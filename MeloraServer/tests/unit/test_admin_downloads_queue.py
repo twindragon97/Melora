@@ -79,12 +79,34 @@ class _Store:
         return EffectivePermissions(permissions=self._permissions, version=1)
 
 
-def _app(reader: _Reader, *, role: Role = Role.ADMIN, interest: AdminQueueInterest | None = None) -> FastAPI:
+class _RevokedOnRereadStore:
+    """Primera lectura con permisos de admin; las siguientes, el resultado `after_first`."""
+
+    def __init__(self, after_first: frozenset[Permission] | Exception) -> None:
+        self._after_first = after_first
+        self.calls = 0
+
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        self.calls += 1
+        if self.calls == 1:
+            return EffectivePermissions(permissions=ROLE_PACKAGES[Role.ADMIN], version=1)
+        if isinstance(self._after_first, Exception):
+            raise self._after_first
+        return EffectivePermissions(permissions=self._after_first, version=2)
+
+
+def _app(
+    reader: _Reader,
+    *,
+    role: Role = Role.ADMIN,
+    interest: AdminQueueInterest | None = None,
+    store: object | None = None,
+) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_admin_downloads_queue_router(reader, interest or AdminQueueInterest())  # type: ignore[arg-type]
     )
-    app.state.permission_store = _Store(ROLE_PACKAGES[role])
+    app.state.permission_store = store or _Store(ROLE_PACKAGES[role])
     now = datetime.now(timezone.utc)
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),
@@ -181,6 +203,44 @@ async def test_a_403_never_notes_interest_even_with_register_true() -> None:
     response = await _get(_app(_Reader(_snapshot()), role=Role.LISTENER, interest=interest), "?register=true")
 
     assert response.status_code == 403
+    assert interest.sessions() == {}
+
+
+async def test_a_permission_revoked_after_the_guard_is_403_and_the_note_is_forgotten() -> None:
+    interest = AdminQueueInterest()
+    store = _RevokedOnRereadStore(frozenset())
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+    assert response.headers["cache-control"] == "no-store"
+    assert interest.sessions() == {}
+    assert store.calls == 2
+    assert reader.calls == 0
+
+
+async def test_a_database_failure_on_the_reread_is_503_and_the_note_is_forgotten() -> None:
+    interest = AdminQueueInterest()
+    store = _RevokedOnRereadStore(DatabaseUnavailableError())
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert response.status_code == 503
+    assert interest.sessions() == {}
+    assert reader.calls == 0
+
+
+async def test_register_false_reads_the_permission_only_once() -> None:
+    interest = AdminQueueInterest()
+    store = _RevokedOnRereadStore(frozenset())
+
+    response = await _get(_app(_Reader(_snapshot()), interest=interest, store=store), "?register=false")
+
+    assert response.status_code == 200
+    assert store.calls == 1
     assert interest.sessions() == {}
 
 

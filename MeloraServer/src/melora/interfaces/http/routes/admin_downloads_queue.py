@@ -18,9 +18,11 @@ from melora.acquisition.admin_queue import (
     AdminQueueReader,
     AdminQueueSnapshot,
 )
-from melora.identity.permissions import Permission
+from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, Role, has_permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.authorization import PermissionCheckUnavailableError, PermissionDeniedError
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
@@ -70,6 +72,30 @@ def _body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
     }
 
 
+async def _recheck_permission_after_noting(
+    request: Request, session: AuthenticatedSession, interest: AdminQueueInterest
+) -> None:
+    """Relee el permiso tras anotar el interés (spec m24c-downloads §1.6.1).
+
+    Entre la lectura de la guarda y `register` hay viajes a la base: si en ese hueco se confirma la
+    retirada del permiso y se procesa `account.permissions_changed`, `forget_user` no encontró nada
+    y la anotación viviría 90 s. Releer después cierra el hueco; falla cerrado, con los mismos
+    errores (y por tanto el mismo 403/503) que la guarda.
+    """
+    store: PermissionStore = request.app.state.permission_store
+    try:
+        effective = await store.load(session.user_id, Role(session.role))
+    except DatabaseUnavailableError as exc:
+        interest.forget_session(session.session_id)
+        raise PermissionCheckUnavailableError from exc
+    except UnknownUserError as exc:
+        interest.forget_session(session.session_id)
+        raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ) from exc
+    if not has_permission(effective.permissions, Permission.DOWNLOADS_QUEUE_READ):
+        interest.forget_session(session.session_id)
+        raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ)
+
+
 def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: AdminQueueInterest) -> APIRouter:
     router = APIRouter()
 
@@ -88,6 +114,7 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: Admin
         # un 403 nunca llega aquí. Un valor no booleano da 422.
         if register:
             interest.register(session.session_id, session.user_id)
+            await _recheck_permission_after_noting(request, session, interest)
         request_id = getattr(request.state, "request_id", None)
         try:
             snapshot = await reader.read()
