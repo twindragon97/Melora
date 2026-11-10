@@ -347,8 +347,11 @@ Pausar, en una transacción `READ COMMITTED` con `SET LOCAL lock_timeout = '5s'`
 
 Reanudar es simétrico (`SET admin_paused_at = NULL, admin_paused_by = NULL WHERE id = 1 AND admin_paused_at IS NOT
 NULL`), con `downloads.queue.resumed`, **y despierta al worker** como hace «Resume all» con el drenador (ADR-0028 §1,
-R-L5) `[A VERIFICAR el canal de despertar del worker; si no existe, el worker arranca en su siguiente sondeo y se
-anota la espera máxima]`.
+R-L5). **Verificado el 2026-11-10: el worker no tiene canal de despertar.** El `wake()` de ADR-0028 es del
+drenador, que vive en la API. El worker vuelve a reclamar cada `job_poll_interval_seconds`, 5 s por defecto
+(`acquisition/settings.py:92`). La centinela de pausa también acota su espera a ese sondeo (`worker.py`, `_run_once`).
+Por eso, después de reanudar, la primera descarga arranca en **≤ 5 s**, sin canal nuevo. Un canal de despertar del
+worker queda fuera de M24c.
 
 **Fila caliente:** la reclamación del worker actualiza la misma fila bajo su lock; el `UPDATE` de la API espera como
 mucho lo que dura una reclamación. Agotado el `lock_timeout` ⇒ `503 unavailable` y el cliente revierte con marca de
@@ -415,7 +418,7 @@ Marco 06 / D06: chips 1-4, aviso de riesgo, «Save» y «Cancel» (D-344). El 4 
 ```sql
 UPDATE public.acquisition_scheduler SET max_parallel_jobs = 4 WHERE max_parallel_jobs > 4;
 ALTER TABLE public.acquisition_scheduler
-  DROP CONSTRAINT <check actual de max_parallel_jobs>,   -- [A VERIFICAR nombre en 0035]
+  DROP CONSTRAINT ck_acquisition_scheduler_max_parallel_jobs,   -- verificado: 0035:119, CHECK (>= 1)
   ADD CONSTRAINT ck_acquisition_scheduler_max_parallel_jobs CHECK (max_parallel_jobs BETWEEN 1 AND 4);
 GRANT UPDATE (max_parallel_jobs) ON public.acquisition_scheduler TO melora_app;
 ```
