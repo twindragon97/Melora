@@ -2189,3 +2189,11 @@ bloquea.
 13. **Sin resalte de las cifras que cambian en vivo.** Es una decisión propia: `ui-feedback.md` regula las acciones
     de la persona, no los cambios remotos, y ni SABnzbd ni Lidarr ni la maqueta lo hacen. Si se quiere, es una
     pieza pequeña.
+14. **Prueba del trigger 0066** (revisión de I2):
+    - sin tiempo límite fuera de `connect` (B1); envolver en `asyncio.wait_for`;
+    - espera fija de 0,5 s, así que un aviso tardío daría un falso verde en las negativas (B2);
+    - que el worker no es dueño de la tabla lo dice un comentario, no una afirmación (B3);
+    - `PREVIOUS` está fijo en 0065: con una 0067 bajará también los downgrades posteriores (auditoría, B3a).
+15. **A→B→A con la lectura de B aún pendiente** (auditoría de R1h, B1, hipótesis): al volver a A puede reaparecer la
+    lectura vieja de A. Es dato propio ya autorizado, no una fuga entre cuentas. Remedio, si se quiere: añadir una
+    generación de sesión al sello.
