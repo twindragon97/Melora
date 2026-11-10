@@ -327,6 +327,11 @@ GRANT UPDATE (admin_paused_at, admin_paused_by) ON public.acquisition_scheduler 
   `_delete_private_state`, antes de llamar a la función. Para eso basta el `GRANT` de esta misma 0067, y la función
   inmutable de 0064 no se toca, de modo que sus 23 pruebas y el script de ataques siguen valiendo. Redefinir
   `delete_user_account` queda descartado.
+- **El borrado avisa por `melora_scheduler`**: el disparador de la 0066 no mira `admin_paused_by` (solo
+  `admin_paused_at`, `max_parallel_jobs` y `brake_*`), así que si el `UPDATE` de arriba afectó a una fila,
+  `delete_user_in_transaction` ejecuta `SELECT pg_notify('melora_scheduler', '')` en la misma transacción (payload
+  vacío; entrega al commit). Con 0 filas no se notifica. (El texto de la 0067, «`admin_paused_by` cambia siempre a
+  la vez que `admin_paused_at`», es inexacto por este camino; la migración está aplicada y no se edita.)
 - La FK queda como alternativa descartada.
 
 ### 2.3 Contratos

@@ -124,6 +124,13 @@ _MARK_PAUSE_AUTHOR_DELETED_SQL = text(
     "UPDATE acquisition_scheduler SET admin_paused_by = :marker WHERE admin_paused_by = :user_id"
 )
 
+#: Mismo canal que `SCHEDULER_CHANNEL` de `realtime/listener.py`. Se repite aquí porque `listener` importa medio
+#: servidor (acquisition, media, lastfm) y `identity` no debe depender de él. Solo admite payload vacío.
+_SCHEDULER_CHANNEL = "melora_scheduler"
+
+# El disparador de la 0066 no mira `admin_paused_by`, así que el aviso lo da este módulo.
+_NOTIFY_SCHEDULER_SQL = text("SELECT pg_notify(:channel, :payload)")
+
 _SQLSTATE_USER_MISSING = "ME007"
 _SQLSTATE_LAST_OWNER = "ME008"
 
@@ -201,7 +208,11 @@ async def delete_user_in_transaction(
     )
     # Antes de `_delete_private_state`, que borra `user_scheduler_state` y `job_requester`: el worker
     # bloquea `acquisition_scheduler` y luego esas tablas, y el orden inverso arriesga un interbloqueo.
-    await connection.execute(_MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER})
+    marked = await connection.execute(
+        _MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER}
+    )
+    if marked.rowcount > 0:
+        await connection.execute(_NOTIFY_SCHEDULER_SQL, {"channel": _SCHEDULER_CHANNEL, "payload": ""})
     await _delete_private_state(connection, user_id)
     try:
         row = (
