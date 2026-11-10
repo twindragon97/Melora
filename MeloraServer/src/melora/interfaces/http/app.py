@@ -1143,7 +1143,11 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
-    app.include_router(build_admin_downloads_queue_router(AdminQueueReader(app_engine)))
+    app.include_router(
+        build_admin_downloads_queue_router(
+            AdminQueueReader(app_engine), app.state.realtime.admin_queue_interest
+        )
+    )
     app.include_router(
         build_admin_invitations_router(
             InvitationCreateService(

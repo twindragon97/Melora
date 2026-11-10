@@ -54,6 +54,7 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.identity.account_events_notify import EVENT_PERMISSIONS_CHANGED, EVENT_STATUS_CHANGED
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.realtime.listener import (
@@ -503,6 +504,8 @@ class HubRegistry:
     scheduler_notices: int = 0
     #: Quién espera qué carátula; sin él `artwork.changed` no se entrega a nadie.
     interest: ArtworkInterest | None = None
+    #: Sesiones de admin que esperan eventos de la cola de descargas (M24c-1b).
+    admin_queue_interest: AdminQueueInterest | None = None
     #: Streams abiertos por sesión, para entregar `artwork.changed` sólo a la sesión interesada.
     _streams_by_session: dict[uuid.UUID, list[Subscriber]] = field(default_factory=dict)
 
@@ -669,7 +672,15 @@ class HubRegistry:
     def notify_account_event(self, event: AccountEvent) -> None:
         """Un cambio de cuenta a todos los streams del usuario (otros dispositivos incluidos).
         Sin streams en este proceso, no hace nada. El nombre del evento es el del aviso; los datos
-        se reconstruyen campo a campo, sin el `user_id`."""
+        se reconstruyen campo a campo, sin el `user_id`.
+
+        El interés de admin se borra **antes** de mirar si hay hub: un admin puede tener interés
+        anotado sin un stream abierto en este proceso (§1.6)."""
+        if self.admin_queue_interest is not None and event.type in (
+            EVENT_PERMISSIONS_CHANGED,
+            EVENT_STATUS_CHANGED,
+        ):
+            self.admin_queue_interest.forget_user(event.user_id)
         hub = self._hubs.get(event.user_id)
         if hub is None:
             return

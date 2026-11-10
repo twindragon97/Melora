@@ -30,6 +30,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.admin_downloads_queue import build_admin_downloads_queue_router
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.admin_queue_interest import AdminQueueInterest
 
 NOW = datetime(2026, 11, 9, 13, 20, tzinfo=timezone.utc)
 ACCOUNT_ID = uuid.UUID(int=7)
@@ -78,9 +79,11 @@ class _Store:
         return EffectivePermissions(permissions=self._permissions, version=1)
 
 
-def _app(reader: _Reader, *, role: Role = Role.ADMIN) -> FastAPI:
+def _app(reader: _Reader, *, role: Role = Role.ADMIN, interest: AdminQueueInterest | None = None) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_admin_downloads_queue_router(reader))  # type: ignore[arg-type]
+    app.include_router(
+        build_admin_downloads_queue_router(reader, interest or AdminQueueInterest())  # type: ignore[arg-type]
+    )
     app.state.permission_store = _Store(ROLE_PACKAGES[role])
     now = datetime.now(timezone.utc)
     session = AuthenticatedSession(
@@ -158,12 +161,27 @@ async def test_an_active_brake_reports_state_reason_and_end() -> None:
     }
 
 
-@pytest.mark.parametrize("query", ["?register=false", "?register=true", ""])
-async def test_register_is_accepted_and_changes_nothing(query: str) -> None:
-    response = await _get(_app(_Reader(_snapshot())), query)
+@pytest.mark.parametrize(
+    ("query", "is_registered"), [("?register=false", False), ("?register=true", True), ("", True)]
+)
+async def test_register_notes_the_session_interest_only_when_true(query: str, is_registered: bool) -> None:
+    interest = AdminQueueInterest()
+
+    response = await _get(_app(_Reader(_snapshot()), interest=interest), query)
 
     assert response.status_code == 200
     assert response.json()["stats"]["queued"] == 4
+    expected = {uuid.UUID(int=99): uuid.UUID(int=1)} if is_registered else {}
+    assert interest.sessions() == expected
+
+
+async def test_a_403_never_notes_interest_even_with_register_true() -> None:
+    interest = AdminQueueInterest()
+
+    response = await _get(_app(_Reader(_snapshot()), role=Role.LISTENER, interest=interest), "?register=true")
+
+    assert response.status_code == 403
+    assert interest.sessions() == {}
 
 
 async def test_an_invalid_register_is_422_no_store() -> None:

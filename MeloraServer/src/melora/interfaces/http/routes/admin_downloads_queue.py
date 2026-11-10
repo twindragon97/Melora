@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from melora.acquisition.admin_queue import (
@@ -19,10 +19,13 @@ from melora.acquisition.admin_queue import (
     AdminQueueSnapshot,
 )
 from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.admin_queue_interest import AdminQueueInterest
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +70,7 @@ def _body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
     }
 
 
-def build_admin_downloads_queue_router(reader: AdminQueueReader) -> APIRouter:
+def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: AdminQueueInterest) -> APIRouter:
     router = APIRouter()
 
     @router.get(
@@ -75,10 +78,16 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader) -> APIRouter:
         include_in_schema=False,
         **requires_permission(Permission.DOWNLOADS_QUEUE_READ),
     )
-    async def get_queue(request: Request, register: bool = True) -> JSONResponse:
-        # `register` (D-345) dirá si esta llamada registra el interés de la sesión en los
-        # eventos de admin. En M24c-1a (sin tiempo real) se acepta y se valida, y no hace
-        # nada: el registro llega con el tramo 1b. Un valor no booleano da 422.
+    async def get_queue(
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+        register: bool = True,
+    ) -> JSONResponse:
+        # `register` (D-345) dice si esta llamada anota el interés de la sesión en los eventos de
+        # admin (§1.5). Se anota en el cuerpo, es decir, después de la dependencia de permiso:
+        # un 403 nunca llega aquí. Un valor no booleano da 422.
+        if register:
+            interest.register(session.session_id, session.user_id)
         request_id = getattr(request.state, "request_id", None)
         try:
             snapshot = await reader.read()

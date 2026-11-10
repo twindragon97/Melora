@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
 from melora.lastfm.link_store import PublishedReadiness
@@ -68,6 +69,8 @@ class RealtimeRuntime:
     read_queue_usage: Callable[[], Awaitable[float]]
     #: Interés por sesión en carátulas (S11b): lo anotan las respuestas, lo consume el hub.
     artwork_interest: ArtworkInterest
+    #: Interés de admin en la cola de descargas (M24c-1b): lo anota la ruta, lo consume el hub.
+    admin_queue_interest: AdminQueueInterest
     #: Hubs por usuario (S8b). `None` cuando quien construye no aporta lector.
     hubs: HubRegistry | None = None
 
@@ -106,10 +109,15 @@ def build_realtime_runtime(
     `interfaces/`."""
     progress_cache = ProgressCache()
     artwork_interest = ArtworkInterest()
+    admin_queue_interest = AdminQueueInterest()
     hubs = (
         None
         if build_reader is None
-        else HubRegistry(reader=build_reader(progress_cache), interest=artwork_interest)
+        else HubRegistry(
+            reader=build_reader(progress_cache),
+            interest=artwork_interest,
+            admin_queue_interest=admin_queue_interest,
+        )
     )
 
     def on_progress(notice: ProgressNotice) -> None:
@@ -278,6 +286,7 @@ def build_realtime_runtime(
         )
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
+        admin_queue_interest=admin_queue_interest,
         enabled=enabled,
         progress_cache=progress_cache,
         listener=listener,
