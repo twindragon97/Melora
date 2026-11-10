@@ -47,5 +47,8 @@ class AdminQueueInterest:
         for session_id in owned:
             del self._by_session[session_id]
 
+    def clear(self) -> None:
+        self._by_session.clear()
+
     def forget_session(self, session_id: UUID) -> None:
         self._by_session.pop(session_id, None)

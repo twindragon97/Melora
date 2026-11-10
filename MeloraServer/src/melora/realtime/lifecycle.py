@@ -135,6 +135,9 @@ def build_realtime_runtime(
         # consulta) en vez de relecturas completas de todos los hubs. Los de
         # progreso sólo adelantan, la caché nunca decide.
         logger.debug("Escucha restablecida")
+        # Mientras el listener estuvo caído se pudieron perder avisos
+        # `permissions_changed`; el cliente rehace su anotación con el GET (≤ 30 s).
+        admin_queue_interest.clear()
         if hubs is not None:
             hubs.notify_downloads_changed()
             # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).

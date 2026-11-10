@@ -109,11 +109,33 @@ def test_status_changed_without_a_hub_forgets_the_interest() -> None:
     assert interest.sessions() == {OTHER_SESSION: OTHER_ADMIN}
 
 
-def test_a_session_revoked_event_does_not_touch_the_interest() -> None:
+def test_a_session_revoked_event_forgets_only_that_session_even_without_a_hub() -> None:
     hubs, interest = _registry_with_interest()
+    interest.register(SESSION_B, ADMIN)
+    assert hubs.hub_of(ADMIN) is None
 
     hubs.notify_account_event(
         AccountEvent(ADMIN, "session.revoked", session_id=SESSION_A, reason_code="user_revoked")
     )
 
-    assert interest.sessions() == {SESSION_A: ADMIN, OTHER_SESSION: OTHER_ADMIN}
+    assert interest.sessions() == {SESSION_B: ADMIN, OTHER_SESSION: OTHER_ADMIN}
+
+
+def test_clear_removes_every_session() -> None:
+    interest = AdminQueueInterest()
+    interest.register(SESSION_A, ADMIN)
+    interest.register(OTHER_SESSION, OTHER_ADMIN)
+
+    interest.clear()
+
+    assert interest.sessions() == {}
+
+
+def test_an_interest_is_gone_at_exactly_90_seconds() -> None:
+    clock = _Clock()
+    interest = AdminQueueInterest(clock=clock)
+    interest.register(SESSION_A, ADMIN)
+
+    clock.now += 90.0
+
+    assert interest.sessions() == {}

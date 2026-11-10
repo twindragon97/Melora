@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -14,6 +16,7 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.realtime.lifecycle import (
     RealtimeRuntime,
+    build_realtime_runtime,
     run_queue_usage_monitor,
     start_realtime,
     stop_realtime,
@@ -54,6 +57,34 @@ def _app_with(runtime: RealtimeRuntime) -> FastAPI:
     app = FastAPI()
     app.state.realtime = runtime
     return app
+
+
+def _built_runtime(*, with_hubs: bool) -> RealtimeRuntime:
+    # `settings` y `engine` sólo se usan al conectar, que aquí no ocurre.
+    return build_realtime_runtime(
+        settings=MagicMock(),
+        engine=MagicMock(),
+        enabled=True,
+        build_reader=(lambda _cache: MagicMock()) if with_hubs else None,
+    )
+
+
+def test_the_hubs_and_the_runtime_share_one_admin_queue_interest() -> None:
+    runtime = _built_runtime(with_hubs=True)
+
+    assert runtime.hubs is not None
+    assert runtime.hubs.admin_queue_interest is runtime.admin_queue_interest
+
+
+@pytest.mark.parametrize("with_hubs", [True, False])
+def test_a_reconnection_clears_the_admin_queue_interest(with_hubs: bool) -> None:
+    runtime = _built_runtime(with_hubs=with_hubs)
+    runtime.admin_queue_interest.register(uuid.UUID(int=11), uuid.UUID(int=1))
+    assert runtime.admin_queue_interest.sessions()
+
+    runtime.listener._on_reconnect()
+
+    assert runtime.admin_queue_interest.sessions() == {}
 
 
 async def test_desactivado_no_arranca_ninguna_tarea() -> None:

@@ -55,7 +55,11 @@ from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
 from melora.realtime.admin_queue_interest import AdminQueueInterest
-from melora.identity.account_events_notify import EVENT_PERMISSIONS_CHANGED, EVENT_STATUS_CHANGED
+from melora.identity.account_events_notify import (
+    EVENT_PERMISSIONS_CHANGED,
+    EVENT_SESSION_REVOKED,
+    EVENT_STATUS_CHANGED,
+)
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.realtime.listener import (
     AccountLinkChange,
@@ -681,6 +685,12 @@ class HubRegistry:
             EVENT_STATUS_CHANGED,
         ):
             self.admin_queue_interest.forget_user(event.user_id)
+        if (
+            self.admin_queue_interest is not None
+            and event.type == EVENT_SESSION_REVOKED
+            and event.session_id is not None
+        ):
+            self.admin_queue_interest.forget_session(event.session_id)
         hub = self._hubs.get(event.user_id)
         if hub is None:
             return
