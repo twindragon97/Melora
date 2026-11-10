@@ -2234,3 +2234,20 @@ bloquea.
     N min)» es una pieza pequeña del cliente (recorrido §2.8, escenario 7).
 13. **Espera fija de 0,5 s en la prueba de la pausa en vivo para el Listener** (`test_admin_queue_pause_realtime.py`).
     En una máquina muy cargada podría perder el aviso (re-revisión del servidor, hallazgo 5).
+
+### 48k. Restos de M24c-3 (concurrencia de 1 a 4, 2026-11-10)
+
+1. **El cliente registra el error en bruto** (`admin_downloads_queue_repository.dart`, `setMaxParallelJobs`). Es un
+   `debugPrint` con `$error`, que solo sale en debug. Sigue la convención de la pausa (auditoría I-1, informativo).
+   Remedio: registrar solo el tipo, como en el servidor.
+2. **El `PUT` del paralelismo no tiene límite de frecuencia.** Lo mismo pasa con la pausa: solo lo usan cuentas con
+   `downloads.settings.manage`, y un valor igual no audita ni escribe (auditoría I-2).
+3. **Parpadeo 3→2→3 con la regla «coincide».** Si llega una lectura vieja con el valor de antes mientras la
+   confirmación sigue pendiente, la fila puede enseñar un instante el valor viejo. Pasa igual en la pausa (re-revisión,
+   punto 2).
+4. **`code: "missing"` también sale con un cuerpo mal formado** que no es JSON. Es cosmético: el cliente nunca lo
+   envía (re-revisión, punto 7 de la primera ronda).
+5. **`_parallelShownNow` se asigna dentro de `build`** (`admin_downloads_queue_view.dart`). Funciona porque Save lo
+   lee tras cerrar la hoja, pero es estado escrito durante el pintado (re-revisión, punto 3; aceptado como menor).
+6. **Cobertura:** el cambio en vivo de un admin lo prueba la integración. No hay prueba de integración del `422` por
+   un tipo no entero (`true`, `"3"`, `3.0`), que solo cubren las unitarias del esquema (re-auditoría, notas LOW/INFO).
