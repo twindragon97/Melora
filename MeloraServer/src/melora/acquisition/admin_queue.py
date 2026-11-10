@@ -120,6 +120,45 @@ class AdminQueueSnapshot:
     generated_at: datetime
 
 
+def admin_queue_body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
+    """Cuerpo JSON de la cola de admin: un solo origen para el `GET` y para el evento de tiempo real."""
+    stats = snapshot.stats
+    return {
+        "stats": {
+            "downloading": stats.downloading,
+            "queued": stats.queued,
+            "failed": stats.failed,
+            "retryable_failed": stats.retryable_failed,
+        },
+        "accounts": [
+            {
+                "user_id": str(account.user_id),
+                "display_name": account.display_name,
+                "username": account.username,
+                "avatar_version": account.avatar_version,
+                "jobs": account.jobs,
+                "tag": account.tag,
+            }
+            for account in snapshot.accounts
+        ],
+        # `paused_by` es siempre null en M24c-1: la columna `admin_paused_by` llega con la 0067
+        # (M24c-2), que además cambia su forma a {user_id, display_name} o {deleted: true}.
+        "pause": {
+            "paused": snapshot.paused_at is not None,
+            "paused_at": snapshot.paused_at.isoformat() if snapshot.paused_at else None,
+            "paused_by": None,
+        },
+        "brake": {
+            "state": snapshot.brake.state,
+            "reason": snapshot.brake.reason,
+            "until": snapshot.brake.until.isoformat() if snapshot.brake.until else None,
+        },
+        "max_parallel_jobs": snapshot.max_parallel_jobs,
+        "max_parallel_jobs_limit": MAX_PARALLEL_JOBS_LIMIT,
+        "generated_at": snapshot.generated_at.isoformat(),
+    }
+
+
 def _brake_of(row: object) -> QueueBrake:
     level = row["brake_level"]  # type: ignore[index]
     until = row["brake_until"]  # type: ignore[index]

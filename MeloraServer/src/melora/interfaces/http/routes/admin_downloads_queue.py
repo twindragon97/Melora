@@ -13,11 +13,7 @@ import logging
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
-from melora.acquisition.admin_queue import (
-    MAX_PARALLEL_JOBS_LIMIT,
-    AdminQueueReader,
-    AdminQueueSnapshot,
-)
+from melora.acquisition.admin_queue import AdminQueueReader, admin_queue_body
 from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, has_permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -32,44 +28,6 @@ from melora.realtime.admin_queue_interest import AdminQueueInterest
 logger = logging.getLogger(__name__)
 
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
-
-
-def _body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
-    stats = snapshot.stats
-    return {
-        "stats": {
-            "downloading": stats.downloading,
-            "queued": stats.queued,
-            "failed": stats.failed,
-            "retryable_failed": stats.retryable_failed,
-        },
-        "accounts": [
-            {
-                "user_id": str(account.user_id),
-                "display_name": account.display_name,
-                "username": account.username,
-                "avatar_version": account.avatar_version,
-                "jobs": account.jobs,
-                "tag": account.tag,
-            }
-            for account in snapshot.accounts
-        ],
-        # `paused_by` es siempre null en M24c-1: la columna `admin_paused_by` llega con la 0067
-        # (M24c-2), que además cambia su forma a {user_id, display_name} o {deleted: true}.
-        "pause": {
-            "paused": snapshot.paused_at is not None,
-            "paused_at": snapshot.paused_at.isoformat() if snapshot.paused_at else None,
-            "paused_by": None,
-        },
-        "brake": {
-            "state": snapshot.brake.state,
-            "reason": snapshot.brake.reason,
-            "until": snapshot.brake.until.isoformat() if snapshot.brake.until else None,
-        },
-        "max_parallel_jobs": snapshot.max_parallel_jobs,
-        "max_parallel_jobs_limit": MAX_PARALLEL_JOBS_LIMIT,
-        "generated_at": snapshot.generated_at.isoformat(),
-    }
 
 
 async def _recheck_permission_after_noting(
@@ -133,6 +91,6 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: Admin
             )
             response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
             return response
-        return JSONResponse(content=_body(snapshot))
+        return JSONResponse(content=admin_queue_body(snapshot))
 
     return router
