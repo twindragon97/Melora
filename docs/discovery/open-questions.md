@@ -4699,6 +4699,32 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-348 · M24c-2 APROBADO (2026-11-10, decidida)
+
+El owner da su **APROBADO** a M24c-2, la pausa global de la cola. Incluye:
+- **Migración 0067:** `admin_paused_by` sin FK, CHECK de 1 a 4 en `max_parallel_jobs` y `GRANT UPDATE` por columna.
+- **Rutas:** `PUT`/`DELETE /api/v1/admin/downloads/queue/pause`, con auditoría estricta, relectura del actor y 503
+  por `lock_timeout`.
+- **Borrado de cuenta:** si se borra quien pausó, `paused_by` pasa a la marca de cuenta borrada (uuid nulo) y se
+  avisa en vivo.
+- **Cliente:**
+  - interruptor con la hoja 03 o el diálogo D03;
+  - nota 04/D04 y «paused by … at …»;
+  - optimista con revertido y marca de error;
+  - el control se oculta sin `downloads.queue.manage`.
+
+Se aprueba sobre `e49724d6`. Los 7 escenarios de §2.8 pasan en la instancia real. El detalle está en
+`docs/quality/m24c-2-review-audit.md` y los restos en mejoras §48j.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- el uuid nulo como marca de cuenta borrada, en lugar de NULL;
+- el texto propio «paused at {hora}» para una pausa sin autor;
+- con pausa y freno a la vez, la nota de pausa va primero;
+- el worker no tiene canal de despertar: al reanudar, arranca en su siguiente sondeo (≤ 5 s).
+
+**Del owner, durante el recorrido:** quitar su pausa propia para la prueba y volver a ponerla después (hecho), y
+retener 15 s la fila del planificador para el escenario 6.
+
 ### D-347 · M24c-1 APROBADO (2026-11-10, decidida)
 
 El owner da su **APROBADO** a M24c-1: la vista de la cola de descargas del servidor (`GET /admin/downloads/queue`),
