@@ -56,6 +56,7 @@ class _World:
         self.deliveries: list[tuple[uuid.UUID, uuid.UUID, HubEvent]] = []
         self.interest = AdminQueueInterest()
         self.during_read: Callable[[], None] | None = None
+        self.failing_sessions: set[uuid.UUID] = set()
 
     def clock(self) -> float:
         return self.now
@@ -76,6 +77,8 @@ class _World:
         return item
 
     def deliver(self, session_id: uuid.UUID, user_id: uuid.UUID, event: HubEvent) -> None:
+        if session_id in self.failing_sessions:
+            raise RuntimeError("stream roto")
         self.deliveries.append((session_id, user_id, event))
 
 
@@ -204,3 +207,67 @@ async def test_failed_read_keeps_the_task_alive_and_retries_with_backoff(world) 
     assert state.sleeps[:2] == [retry_delay(1, lambda: 0.0), retry_delay(2, lambda: 0.0)]
     assert len(state.deliveries) == 1
     assert not hub._task.done()
+
+
+async def test_a_failing_delivery_does_not_starve_the_others_nor_kill_the_task(world) -> None:
+    state, make = world
+    state.interest.register(SESSION_A, ADMIN)
+    state.interest.register(SESSION_B, OTHER_ADMIN)
+    state.failing_sessions = {SESSION_A}
+    state.snapshots = [_snapshot(queued=1), _snapshot(queued=2)]
+    hub = make()
+
+    hub.mark_dirty()
+    await _settle()
+    assert [session for session, _, _ in state.deliveries] == [SESSION_B]
+    assert not hub._task.done()
+
+    hub.mark_dirty()
+    await _settle()
+
+    assert state.read_count == 2
+    assert [session for session, _, _ in state.deliveries] == [SESSION_B, SESSION_B]
+    assert not hub._task.done()
+
+
+async def test_a_mark_arriving_during_the_read_produces_another_read(world) -> None:
+    state, make = world
+    state.interest.register(SESSION_A, ADMIN)
+    state.snapshots = [_snapshot(queued=1), _snapshot(queued=2)]
+    hub = make()
+    marks: list[None] = []
+
+    def mark_once() -> None:
+        if not marks:
+            marks.append(None)
+            hub.mark_dirty()
+
+    state.during_read = mark_once
+    hub.mark_dirty()
+    await _settle()
+
+    assert state.read_count == 2
+    assert len(state.deliveries) == 2
+
+
+async def test_last_sent_is_forgotten_when_interest_lapses(world) -> None:
+    # X enviado, caduca el interés, la cola cambia y vuelve a X: el admin que vuelve debe recibir X.
+    state, make = world
+    state.interest.register(SESSION_A, ADMIN)
+    state.snapshots = [_snapshot(queued=1), _snapshot(queued=1)]
+    hub = make()
+    hub.mark_dirty()
+    await _settle()
+    assert len(state.deliveries) == 1
+
+    state.interest.forget_user(ADMIN)
+    hub.mark_dirty()
+    await _settle()
+    assert state.read_count == 1
+
+    state.interest.register(SESSION_A, ADMIN)
+    hub.mark_dirty()
+    await _settle()
+
+    assert state.read_count == 2
+    assert len(state.deliveries) == 2

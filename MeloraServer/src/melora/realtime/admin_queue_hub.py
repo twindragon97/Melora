@@ -37,7 +37,9 @@ def _log_unexpected_death(task: asyncio.Task[None]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.error("La tarea del hub de admin murió inesperadamente (%s)", type(exc).__name__)
+        logger.error(
+            "La tarea del hub de admin murió inesperadamente (%s)", type(exc).__name__, exc_info=exc
+        )
 
 
 class AdminQueueHub:
@@ -85,6 +87,9 @@ class AdminQueueHub:
             # marcar y produce otra lectura al vencer la ventana (nunca se pierde).
             self._dirty.clear()
             if not self._interest.sessions():
+                # Sin interés nadie ve lo que pasa: el próximo interesado parte de un GET propio, y un
+                # cuerpo igual al último enviado antes del hueco podría ser distinto de lo que vio.
+                self._last_sent = None
                 continue
             self._last_read_at = self._clock()
             try:
@@ -96,7 +101,10 @@ class AdminQueueHub:
                 await self._sleep(retry_delay(failures, self._jitter))
                 continue
             failures = 0
-            self._announce(snapshot)
+            try:
+                self._announce(snapshot)
+            except Exception:
+                logger.warning("Anuncio del hub de admin fallido", exc_info=True)
 
     def _announce(self, snapshot: AdminQueueSnapshot) -> None:
         body = admin_queue_body(snapshot)
@@ -113,4 +121,8 @@ class AdminQueueHub:
         self._last_sent = comparable
         event = HubEvent(type=ADMIN_DOWNLOADS_QUEUE_CHANGED, data=body)
         for session_id, user_id in recipients.items():
-            self._deliver(session_id, user_id, event)
+            try:
+                self._deliver(session_id, user_id, event)
+            except Exception:
+                # Un destinatario que falla no debe privar de la entrega a los demás.
+                logger.warning("Entrega del hub de admin fallida", exc_info=True)
