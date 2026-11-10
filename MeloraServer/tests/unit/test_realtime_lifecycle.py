@@ -77,14 +77,24 @@ def test_the_hubs_and_the_runtime_share_one_admin_queue_interest() -> None:
 
 
 @pytest.mark.parametrize("with_hubs", [True, False])
-def test_a_reconnection_clears_the_admin_queue_interest(with_hubs: bool) -> None:
+def test_finishing_the_subscription_clears_the_admin_queue_interest(with_hubs: bool) -> None:
     runtime = _built_runtime(with_hubs=with_hubs)
     runtime.admin_queue_interest.register(uuid.UUID(int=11), uuid.UUID(int=1))
     assert runtime.admin_queue_interest.sessions()
 
-    runtime.listener._on_reconnect()
+    runtime.listener._on_listening()
 
     assert runtime.admin_queue_interest.sessions() == {}
+
+
+@pytest.mark.parametrize("with_hubs", [True, False])
+def test_a_reconnection_alone_does_not_clear_the_admin_queue_interest(with_hubs: bool) -> None:
+    runtime = _built_runtime(with_hubs=with_hubs)
+    runtime.admin_queue_interest.register(uuid.UUID(int=11), uuid.UUID(int=1))
+
+    runtime.listener._on_reconnect()
+
+    assert runtime.admin_queue_interest.sessions()
 
 
 async def test_desactivado_no_arranca_ninguna_tarea() -> None:

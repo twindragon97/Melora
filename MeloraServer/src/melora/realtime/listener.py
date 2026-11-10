@@ -520,6 +520,9 @@ class RealtimeListener:
     - `on_progress(notice)`: llegó un aviso de progreso válido.
     - `on_reconnect()`: se restableció la escucha tras perderla; se pudieron
       perder avisos, así que quien lo reciba debe marcarlo todo como sucio.
+    - `on_listening()` (opcional): termina la suscripción de los canales, en la
+      primera conexión y en cada reconexión. Antes del primer LISTEN también se
+      pierden avisos, pero ahí `on_reconnect` no se llama.
 
     Los callbacks se llaman desde el bucle de eventos y no deben bloquear; una
     excepción suya se registra (sólo su tipo) y no detiene la escucha.
@@ -582,6 +585,7 @@ class RealtimeListener:
         loved_sync_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_account_event: Callable[[AccountEvent], None] | None = None,
         on_scheduler_changed: Callable[[], None] | None = None,
+        on_listening: Callable[[], None] | None = None,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -636,6 +640,7 @@ class RealtimeListener:
         self._on_downloads_changed = on_downloads_changed
         self._on_progress = on_progress
         self._on_reconnect = on_reconnect
+        self._on_listening = on_listening
         self._sleep = sleep
         self._monotonic = monotonic
         self._connection_lost = asyncio.Event()
@@ -1109,6 +1114,8 @@ class RealtimeListener:
                 continue
 
             delay = RECONNECT_INITIAL_DELAY_SECONDS
+            if self._on_listening is not None:
+                self._call(self._on_listening, "on_listening")
             if needs_resync:
                 self._call(self._on_reconnect, "on_reconnect")
             try:

@@ -135,14 +135,18 @@ def build_realtime_runtime(
         # consulta) en vez de relecturas completas de todos los hubs. Los de
         # progreso sólo adelantan, la caché nunca decide.
         logger.debug("Escucha restablecida")
-        # Mientras el listener estuvo caído se pudieron perder avisos
-        # `permissions_changed`; el cliente rehace su anotación con el GET (≤ 30 s).
-        admin_queue_interest.clear()
         if hubs is not None:
             hubs.notify_downloads_changed()
             # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).
             hubs.notify_all_personalization_invalidated()
             hubs.notify_all_lastfm_reread()
+
+    def on_listening() -> None:
+        # Los avisos `permissions_changed` se pierden mientras no hay LISTEN:
+        # con el listener caído (reconexión) y también antes del primer LISTEN,
+        # cuando la API ya sirve y `on_reconnect` no se llama. No se pueden
+        # reconstruir; el cliente rehace su anotación con el GET (≤ 30 s).
+        admin_queue_interest.clear()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:
@@ -265,6 +269,7 @@ def build_realtime_runtime(
         on_downloads_changed=on_downloads_changed,
         on_progress=on_progress,
         on_reconnect=on_reconnect,
+        on_listening=on_listening,
         read_artwork=artwork_refs.resolve_for_artwork_ids,
         read_artwork_aliases=artwork_refs.aliases_of,
         artwork_interest=artwork_interest,

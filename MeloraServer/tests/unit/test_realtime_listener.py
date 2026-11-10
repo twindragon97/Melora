@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import uuid
+from typing import Any
 
 import pytest
 
@@ -232,7 +233,7 @@ class Harness:
         self.sleeps.append(seconds)
         await asyncio.sleep(0)
 
-    def listener(self, **kwargs: float) -> RealtimeListener:
+    def listener(self, **kwargs: Any) -> RealtimeListener:
         return RealtimeListener(
             connect=self.connect,
             on_downloads_changed=self._on_downloads,
@@ -357,6 +358,22 @@ async def test_lost_connection_reconnects_listens_again_and_signals_resync() -> 
     second.deliver("melora_downloads", "")
     await _stop(task)
     assert harness.downloads == 1
+
+
+async def test_on_listening_is_called_on_the_first_connection_and_on_every_reconnection() -> None:
+    harness = Harness()
+    listening: list[int] = []
+    listener = harness.listener(on_listening=lambda: listening.append(1))
+    task = asyncio.create_task(listener.run())
+    first = await harness.wait_for_connections(1)
+    assert listening == [1]
+    assert harness.reconnects == 0
+
+    first.drop()
+    await harness.wait_for_connections(2)
+    await _stop(task)
+    assert listening == [1, 1]
+    assert harness.reconnects == 1
 
 
 async def test_failed_connects_back_off_from_1_to_30_seconds_then_resync() -> None:
