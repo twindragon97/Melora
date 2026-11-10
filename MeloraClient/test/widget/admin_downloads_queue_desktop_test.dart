@@ -202,7 +202,7 @@ void main() {
       expect(find.text(AppStrings.adminNoFailedDownloads), findsOneWidget);
     });
 
-    testWidgets('los controles de «Queue settings» están deshabilitados', (
+    testWidgets('máximo, reintento y cuentas siguen inertes', (
       WidgetTester tester,
     ) async {
       final QueueAdapter adapter = await _pump(
@@ -215,9 +215,8 @@ void main() {
         find.byType(MeloraToggle),
       );
       expect(toggle.value, isTrue, reason: 'refleja la pausa del servidor');
-      expect(toggle.onChanged, isNull);
+      expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
 
-      await tester.tap(find.byType(MeloraToggle));
       await tester.tap(find.text(AppStrings.adminRetryFailedJobs));
       await tester.tap(find.text(AppStrings.adminMaxParallelJobs));
       await tester.tap(find.text('Marta'));

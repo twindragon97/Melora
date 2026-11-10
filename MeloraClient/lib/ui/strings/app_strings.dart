@@ -2156,6 +2156,19 @@ abstract final class AppStrings {
   static const String adminQueueSettings = 'Queue settings';
   static const String adminPauseQueue = 'Pause the whole queue';
   static const String adminPauseQueueSub = 'Affects every account';
+  static const String adminPauseConfirmTitle =
+      'Pause downloads for every account?';
+  static const String adminPauseConfirmBody =
+      'No account will start new downloads until you turn the queue back on. '
+      'Downloads already running will finish. Each account will see '
+      '«Downloads are paused by the administrator».';
+  static const String adminPauseConfirmAction = 'Pause downloads';
+  static const String adminPausedAnnouncement =
+      'Downloads paused for every account';
+  static const String adminResumedAnnouncement =
+      'Downloads resumed for every account';
+  static const String adminPauseFailed =
+      'Couldn’t change the pause. Try again.';
   static const String adminQueueFailedStat = 'Failed';
   static const String adminMaxParallelJobs = 'Maximum parallel jobs';
   static const String adminRetryFailedJobs = 'Retry failed jobs';

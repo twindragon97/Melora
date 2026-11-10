@@ -15,6 +15,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout_resolver.dart';
@@ -31,6 +32,8 @@ import '../../state/session_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'admin_invite_create.dart' show AdminFlowBanner;
+import 'admin_queue_pause_confirm.dart';
 import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
 /// Cada cuánto se relee la cola mientras la pantalla está abierta.
@@ -59,6 +62,11 @@ class _AdminDownloadsQueueViewState
   /// Gana a la lectura de Riverpod mientras sea más reciente por
   /// `generatedAt`; con la sesión sellada como la lectura.
   AdminQueueReading? _applied;
+
+  /// Respuesta de pausa que se está vigilando y `generatedAt` de la cola que se
+  /// mostraba cuando llegó (ver [_dropConfirmedPauseIfSuperseded]).
+  AdminQueuePause? _trackedConfirmedPause;
+  DateTime? _queueShownWhenConfirmed;
 
   StreamSubscription<RealtimeEvent>? _events;
 
@@ -152,6 +160,59 @@ class _AdminDownloadsQueueViewState
     });
   }
 
+  /// La respuesta del servidor a la última pausa gana a la lectura (para no
+  /// parpadear hasta que la cola se relea), pero solo hasta que la pantalla
+  /// muestre una cola más reciente que la que había al llegar esa respuesta:
+  /// si otro admin cambia la pausa después, eso es lo que debe verse. Se
+  /// compara con `generatedAt` del servidor, no con el reloj de este equipo.
+  void _dropConfirmedPauseIfSuperseded(
+    AdminQueuePause? confirmed,
+    AdminDownloadsQueue? shown,
+  ) {
+    if (confirmed == null) {
+      _trackedConfirmedPause = null;
+      _queueShownWhenConfirmed = null;
+      return;
+    }
+    if (shown == null) {
+      return;
+    }
+    if (!identical(confirmed, _trackedConfirmedPause)) {
+      _trackedConfirmedPause = confirmed;
+      _queueShownWhenConfirmed = shown.generatedAt;
+      return;
+    }
+    final DateTime? baseline = _queueShownWhenConfirmed;
+    if (baseline != null && shown.generatedAt.isAfter(baseline)) {
+      // `dropConfirmed` cambia el estado de un proveedor: no durante `build`.
+      scheduleMicrotask(() {
+        if (mounted) {
+          ref.read(adminQueuePauseControllerProvider.notifier).dropConfirmed();
+        }
+      });
+    }
+  }
+
+  /// Apagar reanuda sin preguntar; encender pide confirmación y «Cancel» no
+  /// cambia nada (el interruptor sigue como estaba porque su valor viene del
+  /// estado, no del toque).
+  Future<void> _onPauseToggled(bool wantsPaused, bool isDesktop) async {
+    final AdminQueuePauseController controller = ref.read(
+      adminQueuePauseControllerProvider.notifier,
+    );
+    if (!wantsPaused) {
+      await controller.setPaused(false);
+      return;
+    }
+    final bool confirmed = await showPauseQueueConfirm(
+      context,
+      isDesktop: isDesktop,
+    );
+    if (confirmed && mounted) {
+      await controller.setPaused(true);
+    }
+  }
+
   Future<void> _refresh() {
     ref.invalidate(adminDownloadsQueueLiveProvider);
     return ref.read(adminDownloadsQueueLiveProvider.future);
@@ -175,6 +236,7 @@ class _AdminDownloadsQueueViewState
     // `Loaded`, vale: así un aviso se mantiene durante la relectura.
     bool isCurrent(AdminQueueReading r) => r.isFor(serverUrl, userId);
     _subscribe(userId);
+    ref.listen(adminQueuePauseControllerProvider, _announcePauseChange);
     AdminQueueReading? reading = async.value;
     AdminDownloadsQueueResult? result = reading != null && isCurrent(reading)
         ? reading.result
@@ -214,6 +276,10 @@ class _AdminDownloadsQueueViewState
         lastGood != null && isCurrent(lastGood)
         ? (lastGood.result as AdminDownloadsQueueLoaded).queue
         : null;
+    _dropConfirmedPauseIfSuperseded(
+      ref.watch(adminQueuePauseControllerProvider).confirmed,
+      lastQueue,
+    );
     // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
     List<Widget> failedOver(String message) => <Widget>[
       _QueueError(message: message, onRetry: _refresh),
@@ -254,6 +320,10 @@ class _AdminDownloadsQueueViewState
   List<Widget> _loadedBody(AdminDownloadsQueue queue, MeloraShell shell) {
     final AdminQueueStats stats = queue.stats;
     final bool isDesktop = shell == MeloraShell.desktop;
+    final AdminQueuePauseState pause = ref.watch(
+      adminQueuePauseControllerProvider,
+    );
+    final AdminQueuePauseError? pauseError = pause.error;
     final Widget accounts = queue.accounts.isEmpty
         ? SettingsGroup(
             shell: shell,
@@ -282,16 +352,16 @@ class _AdminDownloadsQueueViewState
                 _accountRow(account),
             ],
           );
-    final Widget settings = SettingsGroup(
+    final Widget settingsGroup = SettingsGroup(
       shell: shell,
       title: AppStrings.adminQueueSettings,
       rows: <SettingsRow>[
-        // Sin `onToggleChanged` el interruptor queda deshabilitado (M24c-2).
         SettingsRow.toggle(
           label: AppStrings.adminPauseQueue,
           subtitle: AppStrings.adminPauseQueueSub,
-          toggleValue: queue.pause.isPaused,
-          onToggleChanged: null,
+          toggleValue: pause.displayedPaused(queue.pause.isPaused),
+          onToggleChanged: (bool wantsPaused) =>
+              unawaited(_onPauseToggled(wantsPaused, isDesktop)),
         ),
         SettingsRow.value(
           label: AppStrings.adminMaxParallelJobs,
@@ -306,6 +376,21 @@ class _AdminDownloadsQueueViewState
         ),
       ],
     );
+    // Persistente junto al interruptor: sigue hasta el siguiente intento.
+    final Widget settings = pauseError == null
+        ? settingsGroup
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              settingsGroup,
+              const SizedBox(height: 12),
+              AdminFlowBanner(
+                _pauseErrorText(pauseError),
+                radius: isDesktop ? 12 : 14,
+                key: const ValueKey<String>('pause-error'),
+              ),
+            ],
+          );
     return <Widget>[
       if (queue.brake.state != AdminQueueBrakeState.none)
         _BrakeNote(brake: queue.brake),
@@ -343,6 +428,38 @@ class _AdminDownloadsQueueViewState
         )
       else ...<Widget>[accounts, settings],
     ];
+  }
+
+  static String _pauseErrorText(AdminQueuePauseError error) => switch (error) {
+    AdminQueuePauseError.forbidden => AppStrings.adminQueueForbidden,
+    AdminQueuePauseError.unavailable => AppStrings.adminQueueUnavailable,
+    AdminQueuePauseError.failed => AppStrings.adminPauseFailed,
+  };
+
+  /// Anuncia lo que la vista no dice sola: el error que aparece y la
+  /// confirmación del servidor. El interruptor ya cambió antes (optimista).
+  void _announcePauseChange(
+    AdminQueuePauseState? previous,
+    AdminQueuePauseState next,
+  ) {
+    final String? message;
+    if (next.error != null && next.error != previous?.error) {
+      message = _pauseErrorText(next.error!);
+    } else if (next.confirmed != null &&
+        !identical(next.confirmed, previous?.confirmed)) {
+      message = next.confirmed!.isPaused
+          ? AppStrings.adminPausedAnnouncement
+          : AppStrings.adminResumedAnnouncement;
+    } else {
+      return;
+    }
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
   }
 
   Uint8List? _photoOf(AdminQueueAccount account) {
