@@ -154,9 +154,24 @@ class _AdminDownloadsQueueViewState
       _applied = applied;
       _lastGood = applied;
     });
-    // Un evento es siempre posterior al commit: si discrepa de la confirmación,
-    // otro admin cambió la pausa después.
-    _dropConfirmedPauseSoon();
+    // Un evento NO es siempre posterior a nuestro commit: el hub relee, agrupa
+    // 1 s y envía por el WebSocket, así que una lectura hecha justo antes del
+    // commit puede llegar después del 200 (que viaja por otra conexión). Si
+    // coincide con lo confirmado no arriesga nada; si discrepa, no se suelta la
+    // confirmación (volvería atrás sin aviso): se pide una lectura, sellada
+    // después, y esa decide en `build`.
+    final AdminQueuePauseState pause = ref.read(
+      adminQueuePauseControllerProvider,
+    );
+    final AdminQueuePause? confirmed = pause.confirmed;
+    if (confirmed == null) {
+      return;
+    }
+    if (confirmed.isPaused == queue.pause.isPaused) {
+      _dropConfirmedPauseSoon(pause.confirmationSeq);
+    } else {
+      ref.invalidate(adminDownloadsQueueLiveProvider);
+    }
   }
 
   /// La respuesta del servidor a la última pausa gana a la lectura (para no
@@ -176,15 +191,18 @@ class _AdminDownloadsQueueViewState
       isPaused: queue.pause.isPaused,
       requestedAtConfirmationSeq: reading.confirmationSeqAtRequest,
     )) {
-      _dropConfirmedPauseSoon();
+      _dropConfirmedPauseSoon(pause.confirmationSeq);
     }
   }
 
   /// `dropConfirmed` cambia el estado de un proveedor: no durante `build`.
-  void _dropConfirmedPauseSoon() {
+  /// Suelta solo la confirmación [confirmationSeq], no una posterior.
+  void _dropConfirmedPauseSoon(int confirmationSeq) {
     scheduleMicrotask(() {
       if (mounted) {
-        ref.read(adminQueuePauseControllerProvider.notifier).dropConfirmed();
+        ref
+            .read(adminQueuePauseControllerProvider.notifier)
+            .dropConfirmed(confirmationSeq);
       }
     });
   }
@@ -272,6 +290,11 @@ class _AdminDownloadsQueueViewState
         lastGood != null && isCurrent(lastGood)
         ? (lastGood.result as AdminDownloadsQueueLoaded).queue
         : null;
+    // Su valor se lee más abajo y en el cuerpo; el `watch` está para que `build`
+    // se repita cuando cambie la confirmación y se reevalúe la comprobación de
+    // abajo. Como autoDispose, el controlador vive mientras algo lo escucha:
+    // este `watch` (más el `listen` de arriba) lo sostiene entre que
+    // `_readQueue` lo lee y la vista lo muestra.
     ref.watch(adminQueuePauseControllerProvider);
     final AdminQueueReading? fetched = async.value;
     _dropConfirmedPauseIfSuperseded(

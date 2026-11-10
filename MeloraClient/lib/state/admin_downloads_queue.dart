@@ -190,10 +190,11 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
     }
   }
 
-  /// La pantalla ya muestra algo que supera a la confirmación
-  /// ([AdminQueuePauseState.isSupersededBy]).
-  void dropConfirmed() {
-    if (state.confirmed == null) {
+  /// La pantalla ya muestra algo que supera a la confirmación número [seq]
+  /// ([AdminQueuePauseState.isSupersededBy]). Si entretanto hubo otra
+  /// confirmación, no se toca.
+  void dropConfirmed(int seq) {
+    if (state.confirmed == null || seq != state.confirmationSeq) {
       return;
     }
     state = AdminQueuePauseState(

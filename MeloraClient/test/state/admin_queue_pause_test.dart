@@ -280,9 +280,20 @@ void main() {
       await rig.setPaused(true);
       rig.container
           .read(adminQueuePauseControllerProvider.notifier)
-          .dropConfirmed();
+          .dropConfirmed(1);
       expect(rig.state.confirmed, isNull);
       expect(rig.state.displayedPaused(false), isFalse);
+    });
+
+    test('dropConfirmed con la secuencia de otra confirmación no hace nada', () async {
+      final _Rig rig = _Rig((_) => queueJson(_pausedByAccount()));
+      addTearDown(rig.container.dispose);
+      await rig.setPaused(true);
+      rig.container
+          .read(adminQueuePauseControllerProvider.notifier)
+          .dropConfirmed(0);
+      expect(rig.state.confirmed, isNotNull);
+      expect(rig.state.displayedPaused(false), isTrue);
     });
 
     group('reconciliar con una lectura', () {
@@ -346,7 +357,7 @@ void main() {
         final _Rig rig = await confirmedPaused();
         rig.container
             .read(adminQueuePauseControllerProvider.notifier)
-            .dropConfirmed();
+            .dropConfirmed(1);
         expect(rig.state.confirmationSeq, 1);
         await rig.setPaused(false);
         expect(rig.state.confirmationSeq, 2);

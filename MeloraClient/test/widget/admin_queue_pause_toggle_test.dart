@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
 import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
@@ -29,11 +30,40 @@ import '../support/admin_queue_fixtures.dart';
 
 typedef _PauseHandler = FutureOr<ResponseBody> Function(RequestOptions options);
 
+/// El servidor falso con estado. Por defecto contesta cada `GET` con la pausa
+/// vigente; [holdNextGets] retiene los siguientes para que la prueba decida
+/// cuándo y con qué valor contestan (en [held], en el orden en que se pidieron).
+class _FakeServer {
+  bool isPaused = false;
+
+  /// Lo que lleva sellado una lectura nueva. Una lectura posterior a un evento
+  /// es también más nueva por `generatedAt`, como en el servidor real.
+  String generatedAt = '2026-11-09T13:20:00.123456+00:00';
+  int _toHold = 0;
+  final List<Completer<ResponseBody>> held = <Completer<ResponseBody>>[];
+  late final ProviderContainer container;
+
+  void holdNextGets(int count) => _toHold = count;
+
+  FutureOr<ResponseBody> _answerGet() {
+    if (_toHold == 0) {
+      return queueJson(
+        queueBody(paused: isPaused)..['generated_at'] = generatedAt,
+      );
+    }
+    _toHold--;
+    final Completer<ResponseBody> reply = Completer<ResponseBody>();
+    held.add(reply);
+    return reply.future;
+  }
+}
+
 Future<QueueAdapter> _pump(
   WidgetTester tester,
   MeloraShell shell, {
   required bool initiallyPaused,
   required _PauseHandler onPause,
+  _FakeServer? server,
 }) async {
   final bool isDesktop = shell == MeloraShell.desktop;
   tester.view.physicalSize = isDesktop
@@ -43,14 +73,15 @@ Future<QueueAdapter> _pump(
   addTearDown(tester.view.reset);
   // Como el servidor real: tras un `PUT`/`DELETE` aplicado, la cola que lee la
   // pantalla (la confirmación relanza la lectura) ya trae la pausa nueva.
-  bool serverPaused = initiallyPaused;
+  final _FakeServer fake = server ?? _FakeServer();
+  fake.isPaused = initiallyPaused;
   final QueueAdapter adapter = QueueAdapter((RequestOptions options) async {
     if (!options.uri.path.endsWith('/pause')) {
-      return queueJson(queueBody(paused: serverPaused));
+      return fake._answerGet();
     }
     final ResponseBody reply = await onPause(options);
     if (reply.statusCode == 200) {
-      serverPaused = options.method == 'PUT';
+      fake.isPaused = options.method == 'PUT';
     }
     return reply;
   });
@@ -69,6 +100,7 @@ Future<QueueAdapter> _pump(
     ],
   );
   addTearDown(container.dispose);
+  fake.container = container;
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -96,6 +128,33 @@ bool _toggleValue(WidgetTester tester) =>
 List<RequestOptions> _pauseRequests(QueueAdapter adapter) => adapter.requests
     .where((RequestOptions r) => r.uri.path.endsWith('/pause'))
     .toList();
+
+List<RequestOptions> _getRequests(QueueAdapter adapter) => adapter.requests
+    .where((RequestOptions r) => !r.uri.path.endsWith('/pause'))
+    .toList();
+
+Future<void> _confirmPause(WidgetTester tester) async {
+  await tester.tap(find.byType(MeloraToggle));
+  await tester.pumpAndSettle();
+  await tester.tap(_confirmButton);
+  await tester.pumpAndSettle();
+}
+
+const String _laterThanEvent = '2026-11-09T13:30:00.000000+00:00';
+
+const RealtimeHello _hello = RealtimeHello(
+  sessionId: 's1',
+  heartbeatSeconds: 25,
+  streamTtlSeconds: 90,
+);
+
+AdminDownloadsQueueChangedEvent _queueEvent({required bool paused}) =>
+    AdminDownloadsQueueChangedEvent(
+      AdminDownloadsQueue.fromJson(
+        queueBody(paused: paused)
+          ..['generated_at'] = '2026-11-09T13:25:00.000000+00:00',
+      ),
+    );
 
 final Finder _confirmButton = find.byKey(
   const ValueKey<String>('pause-queue-confirm'),
@@ -223,30 +282,131 @@ void main() {
 
       testWidgets('tras confirmar, un evento posterior de otro admin que '
           'reanuda apaga el toggle', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
         await _pump(
           tester,
           shell,
           initiallyPaused: false,
           onPause: (_) => _pauseApplied(paused: true),
+          server: server,
         );
 
-        await tester.tap(find.byType(MeloraToggle));
-        await tester.pumpAndSettle();
-        await tester.tap(_confirmButton);
-        await tester.pumpAndSettle();
+        await _confirmPause(tester);
         expect(_toggleValue(tester), isTrue);
 
-        QueueChannelController.controller.add(
-          AdminDownloadsQueueChangedEvent(
-            AdminDownloadsQueue.fromJson(
-              queueBody(paused: false)
-                ..['generated_at'] = '2026-11-09T13:25:00.000000+00:00',
-            ),
-          ),
-        );
+        // El otro admin reanudó: el evento discrepa, se relee y la lectura,
+        // pedida después de confirmar, lo confirma.
+        server.isPaused = false;
+        server.generatedAt = _laterThanEvent;
+        QueueChannelController.controller.add(_queueEvent(paused: false));
         await tester.pumpAndSettle();
 
         expect(_toggleValue(tester), isFalse);
+      });
+
+      testWidgets('un GET pedido antes de confirmar que contesta tarde con '
+          'el valor viejo no devuelve el interruptor', (
+        WidgetTester tester,
+      ) async {
+        final _FakeServer server = _FakeServer();
+        await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+        server.holdNextGets(1);
+        QueueChannelController.controller.add(_hello);
+        await tester.pumpAndSettle();
+        expect(server.held, hasLength(1));
+
+        server.holdNextGets(1);
+        await _confirmPause(tester);
+        expect(server.held, hasLength(2));
+        expect(_toggleValue(tester), isTrue);
+
+        server.held[0].complete(queueJson(queueBody(paused: false)));
+        await tester.pumpAndSettle();
+
+        expect(_toggleValue(tester), isTrue);
+        expect(_errorMark, findsNothing);
+      });
+
+      testWidgets('un GET pedido después de confirmar que contesta distinto '
+          '(otro admin reanudó) devuelve el interruptor', (
+        WidgetTester tester,
+      ) async {
+        final _FakeServer server = _FakeServer();
+        await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+        server.holdNextGets(1);
+        await _confirmPause(tester);
+        expect(server.held, hasLength(1));
+        expect(_toggleValue(tester), isTrue);
+
+        server.held.single.complete(queueJson(queueBody(paused: false)));
+        await tester.pumpAndSettle();
+
+        expect(_toggleValue(tester), isFalse);
+      });
+
+      testWidgets('un evento con el valor viejo tras el 200 no revierte la '
+          'confirmación y provoca una lectura nueva', (
+        WidgetTester tester,
+      ) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+        server.holdNextGets(1);
+        await _confirmPause(tester);
+        final int getsBefore = _getRequests(adapter).length;
+        server.generatedAt = _laterThanEvent;
+
+        // El servidor leyó justo antes de nuestro commit; el evento llega tarde.
+        QueueChannelController.controller.add(_queueEvent(paused: false));
+        await tester.pumpAndSettle();
+
+        expect(_toggleValue(tester), isTrue);
+        expect(_getRequests(adapter), hasLength(getsBefore + 1));
+        expect(_errorMark, findsNothing);
+      });
+
+      testWidgets('si el admin pierde «manage» con la pantalla abierta, el '
+          'interruptor desaparece', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+        expect(find.byType(MeloraToggle), findsOneWidget);
+
+        final SessionController session = server.container.read(
+          sessionControllerProvider.notifier,
+        );
+        (session as QueueSession).replaceState(
+          server.container
+              .read(sessionControllerProvider)
+              .copyWith(
+                permissions: const <Permission>{Permission.downloadsQueueRead},
+              ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(MeloraToggle), findsNothing);
       });
     });
   }
