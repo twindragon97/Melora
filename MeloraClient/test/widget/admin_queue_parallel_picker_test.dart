@@ -23,6 +23,8 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/state/admin_downloads_queue.dart';
+import 'package:melora_client/ui/melora_toggle.dart';
 import 'package:melora_client/ui/settings_group.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -40,9 +42,35 @@ class _SettingsSession extends QueueSession {
 
 typedef _PutHandler = FutureOr<ResponseBody> Function(RequestOptions options);
 
+/// El servidor falso con estado. [holdNextGets] retiene los siguientes `GET`
+/// para que la prueba decida cuándo y con qué contestan (en [held], por orden).
 class _FakeServer {
   int maxParallel = 2;
+  bool isPaused = false;
   String generatedAt = '2026-11-09T13:20:00.123456+00:00';
+  int _toHold = 0;
+  final List<Completer<ResponseBody>> held = <Completer<ResponseBody>>[];
+
+  void holdNextGets(int count) => _toHold = count;
+
+  FutureOr<ResponseBody> _answerGet() {
+    if (_toHold == 0) {
+      return queueJson(_body()..['generated_at'] = generatedAt);
+    }
+    _toHold--;
+    final Completer<ResponseBody> reply = Completer<ResponseBody>();
+    held.add(reply);
+    return reply.future;
+  }
+
+  // Cifras que no coinciden con 1 a 4 para que el valor de la fila sea el
+  // único texto «3» de la pantalla.
+  Map<String, Object?> _body() => queueBody(
+    maxParallel: maxParallel,
+    paused: isPaused,
+    downloading: 7,
+    queued: 8,
+  );
 }
 
 bool _isPut(RequestOptions r) =>
@@ -63,13 +91,16 @@ Future<QueueAdapter> _pump(
   addTearDown(tester.view.reset);
   final _FakeServer fake = server ?? _FakeServer();
   final QueueAdapter adapter = QueueAdapter((RequestOptions options) async {
+    if (options.uri.path.endsWith('/pause')) {
+      fake.isPaused = options.method == 'PUT';
+      return queueJson(<String, Object?>{
+        'paused': fake.isPaused,
+        'paused_at': fake.isPaused ? '2026-11-09T13:21:00+00:00' : null,
+        'paused_by': null,
+      });
+    }
     if (!_isPut(options)) {
-      return queueJson(
-        // Cifras que no coinciden con 1 a 4 para que el valor de la fila sea
-        // el único texto «3» de la pantalla.
-        queueBody(maxParallel: fake.maxParallel, downloading: 7, queued: 8)
-          ..['generated_at'] = fake.generatedAt,
-      );
+      return fake._answerGet();
     }
     final ResponseBody reply = await onPut(options);
     if (reply.statusCode == 200) {
@@ -123,6 +154,32 @@ final Finder _pickerBody = find.text(AppStrings.adminParallelBody);
 Finder _rowValue(String value) => find.descendant(
   of: find.ancestor(of: _row, matching: find.byType(SettingsGroup)),
   matching: find.text(value),
+);
+
+List<RequestOptions> _gets(QueueAdapter adapter) => adapter.requests
+    .where(
+      (RequestOptions r) =>
+          !_isPut(r) &&
+          !r.uri.path.endsWith('/pause') &&
+          r.method == 'GET',
+    )
+    .toList();
+
+const String _laterThanEvent = '2026-11-09T13:30:00.000000+00:00';
+
+AdminDownloadsQueueChangedEvent _queueEvent({
+  required int maxParallel,
+  bool paused = false,
+  String generatedAt = '2026-11-09T13:25:00.000000+00:00',
+}) => AdminDownloadsQueueChangedEvent(
+  AdminDownloadsQueue.fromJson(
+    queueBody(
+      maxParallel: maxParallel,
+      paused: paused,
+      downloading: 7,
+      queued: 8,
+    )..['generated_at'] = generatedAt,
+  ),
 );
 
 Finder _chip(int value) => find.byKey(ValueKey<String>('parallel-chip-$value'));
@@ -366,31 +423,187 @@ void main() {
         expect(_pickerBody, findsNothing);
       });
 
-      testWidgets('un evento posterior de otro admin con otro valor acaba '
-          'mostrándolo', (WidgetTester tester) async {
+      testWidgets('un evento con el valor viejo tras el 200 no revierte la '
+          'confirmación y provoca una lectura nueva', (
+        WidgetTester tester,
+      ) async {
         final _FakeServer server = _FakeServer();
-        await _pump(tester, shell, onPut: (_) => _applied(3), server: server);
-
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+          server: server,
+        );
+        // La lectura posterior al 200 falla: la confirmación se mantiene y no
+        // hay lectura en vuelo, así que el evento atrasado sí pide otra.
+        server.holdNextGets(1);
         await _openAndSave(tester, 3);
         await tester.pumpAndSettle();
-        expect(find.text('3'), findsOneWidget);
+        expect(server.held, hasLength(1));
+        server.held[0].complete(
+          queueJson(<String, Object>{'code': 'unavailable'}, 503),
+        );
+        await tester.pumpAndSettle();
+        expect(_rowValue('3'), findsOneWidget);
+        final int getsBefore = _gets(adapter).length;
+        server.generatedAt = _laterThanEvent;
+
+        // El servidor leyó justo antes de nuestro commit; el evento llega tarde.
+        QueueChannelController.controller.add(_queueEvent(maxParallel: 2));
+        await tester.pumpAndSettle();
+
+        expect(_rowValue('3'), findsOneWidget);
+        expect(_gets(adapter), hasLength(getsBefore + 1));
+      });
+
+      testWidgets('varios eventos discrepantes con una lectura en vuelo no '
+          'piden más que esa lectura', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+          server: server,
+        );
+        server.holdNextGets(1);
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+        expect(server.held, hasLength(1));
+        addTearDown(() {
+          if (!server.held[0].isCompleted) {
+            server.held[0].complete(queueJson(server._body()));
+          }
+        });
+        final int getsBefore = _gets(adapter).length;
+
+        for (int i = 1; i <= 3; i++) {
+          QueueChannelController.controller.add(
+            _queueEvent(
+              maxParallel: 2,
+              generatedAt: '2026-11-09T13:2$i:00.000000+00:00',
+            ),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(_gets(adapter), hasLength(getsBefore));
+        expect(_rowValue('3'), findsOneWidget);
+      });
+
+      testWidgets('con la pausa y el paralelismo confirmados, un evento que '
+          'coincide con una y discrepa de la otra suelta solo la pausa y pide '
+          'una lectura', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+          server: server,
+        );
+        // Las dos lecturas posteriores a los 200 fallan: las dos confirmaciones
+        // siguen vivas y no hay ninguna lectura en vuelo.
+        server.holdNextGets(2);
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(MeloraToggle));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('pause-queue-confirm')),
+        );
+        await tester.pumpAndSettle();
+        expect(server.held, isNotEmpty);
+        for (final Completer<ResponseBody> reply in server.held) {
+          reply.complete(
+            queueJson(<String, Object>{'code': 'unavailable'}, 503),
+          );
+        }
+        await tester.pumpAndSettle();
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        );
+        expect(
+          container.read(adminQueuePauseControllerProvider).confirmed,
+          isNotNull,
+        );
+        expect(
+          container.read(adminQueueParallelControllerProvider).confirmed,
+          isNotNull,
+        );
+        final int heldBefore = server.held.length;
+        final int getsBefore = _gets(adapter).length;
+        server.holdNextGets(1);
+
+        // Coincide con la pausa (en pausa) y discrepa del paralelismo (2 y no 3).
+        QueueChannelController.controller.add(
+          _queueEvent(maxParallel: 2, paused: true),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          container.read(adminQueuePauseControllerProvider).confirmed,
+          isNull,
+        );
+        expect(
+          container.read(adminQueueParallelControllerProvider).confirmed,
+          isNotNull,
+        );
+        expect(_gets(adapter), hasLength(getsBefore + 1));
+        expect(server.held, hasLength(heldBefore + 1));
+        final Completer<ResponseBody> inFlight = server.held.last;
+        addTearDown(() {
+          if (!inFlight.isCompleted) {
+            inFlight.complete(queueJson(server._body()));
+          }
+        });
+
+        // Con esa lectura en vuelo, otro evento discrepante no relanza.
+        QueueChannelController.controller.add(
+          _queueEvent(
+            maxParallel: 2,
+            paused: true,
+            generatedAt: '2026-11-09T13:26:00.000000+00:00',
+          ),
+        );
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        expect(_gets(adapter), hasLength(getsBefore + 1));
+        expect(
+          container.read(adminQueueParallelControllerProvider).confirmed,
+          isNotNull,
+        );
+      });
+
+      testWidgets('un cambio real de otro admin: el evento discrepa y la '
+          'lectura posterior lo confirma', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+          server: server,
+        );
+        server.holdNextGets(1);
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+        server.held[0].complete(
+          queueJson(<String, Object>{'code': 'unavailable'}, 503),
+        );
+        await tester.pumpAndSettle();
+        expect(_rowValue('3'), findsOneWidget);
+        final int getsBefore = _gets(adapter).length;
 
         // Otro admin lo dejó en 1: el evento discrepa, se relee y la lectura,
         // pedida después de confirmar, lo confirma.
         server.maxParallel = 1;
-        server.generatedAt = '2026-11-09T13:30:00.000000+00:00';
-        QueueChannelController.controller.add(
-          AdminDownloadsQueueChangedEvent(
-            AdminDownloadsQueue.fromJson(
-              queueBody(maxParallel: 1, downloading: 7, queued: 8)
-                ..['generated_at'] = '2026-11-09T13:25:00.000000+00:00',
-            ),
-          ),
-        );
+        server.generatedAt = _laterThanEvent;
+        QueueChannelController.controller.add(_queueEvent(maxParallel: 1));
         await tester.pumpAndSettle();
 
+        expect(_gets(adapter), hasLength(getsBefore + 1));
         expect(find.text('3'), findsNothing);
-        expect(find.text('1'), findsOneWidget);
+        expect(_rowValue('1'), findsOneWidget);
       });
     });
   }
