@@ -105,10 +105,8 @@ async def test_the_bounds_of_the_range_are_accepted(value: int) -> None:
         {"value": 3.5},
         {"value": 3.0},
         {"value": None},
-        {},
-        [3],
     ],
-    ids=["5", "0", "negative", "string", "true", "3.5", "3.0", "null", "missing", "list"],
+    ids=["5", "0", "negative", "string", "true", "3.5", "3.0", "null"],
 )
 async def test_an_invalid_value_is_422_with_its_own_code_and_the_service_is_not_called(body: object) -> None:
     service = _Service()
@@ -121,13 +119,27 @@ async def test_an_invalid_value_is_422_with_its_own_code_and_the_service_is_not_
     assert service.calls == []
 
 
-async def test_a_body_that_is_not_json_is_the_same_422() -> None:
+@pytest.mark.parametrize(
+    ("body", "raw"),
+    [
+        (None, b"{not json"),
+        ([3], None),
+        ({}, None),
+        ({"other": 3}, None),
+    ],
+    ids=["not-json", "list", "empty-object", "no-value-key"],
+)
+async def test_a_malformed_body_is_the_common_validation_error_not_the_range_code(
+    body: object, raw: bytes | None
+) -> None:
     service = _Service()
 
-    response = await _put(_app(service), content=b"{not json")
+    response = await _put(_app(service), json=body, content=raw)
 
     assert response.status_code == 422
-    assert response.json()["code"] == "downloads.max_parallel_jobs_out_of_range"
+    assert response.json()["code"] == "validation_error"
+    assert response.json()["errors"][0]["field"] == "value"
+    assert response.headers["cache-control"] == "no-store"
     assert service.calls == []
 
 

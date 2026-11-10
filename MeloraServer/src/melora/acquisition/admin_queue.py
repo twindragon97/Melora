@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.max_parallel_jobs import MAX_PARALLEL_JOBS_LIMIT
 from melora.acquisition.models import RETRYABLE_FAILURES
 from melora.acquisition.queue_pause import QueuePauseState, pause_state_of, queue_pause_body
 from melora.data.versioned_read import consistent_read
@@ -28,10 +29,6 @@ from melora.platform.errors import DatabaseUnavailableError
 
 BrakeState = Literal["none", "active", "recovering"]
 AccountTag = Literal["active", "queued"]
-
-#: Techo de `max_parallel_jobs` que el admin podrá fijar (M24c-3). Hasta que la 0067 añada
-#: el `CHECK 1..4` es una constante del contrato, no un dato de la base.
-MAX_PARALLEL_JOBS_LIMIT = 4
 
 # Un job vivo es el que ocupa la cola: en curso o esperando. `awaiting_pick` queda fuera
 # a propósito, espera al usuario y no a la cola (D-33).

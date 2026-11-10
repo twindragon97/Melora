@@ -10,6 +10,7 @@ con `record` (estricto) en la misma transacción: sin rastro no hay cambio.
 
 from __future__ import annotations
 
+from typing import TypeGuard
 from uuid import UUID
 
 from sqlalchemy import text
@@ -39,7 +40,7 @@ class MaxParallelJobsDeniedError(Exception):
     """El actor, ya con su fila bloqueada, no está activo o perdió `downloads.settings.manage`."""
 
 
-def is_valid_max_parallel_jobs(value: object) -> bool:
+def is_valid_max_parallel_jobs(value: object) -> TypeGuard[int]:
     """Un entero de verdad dentro del rango: `True` y `3.0` no lo son."""
     return type(value) is int and MIN_PARALLEL_JOBS <= value <= MAX_PARALLEL_JOBS_LIMIT
 

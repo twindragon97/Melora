@@ -31,13 +31,16 @@ from melora.platform.errors import DatabaseUnavailableError
 logger = logging.getLogger(__name__)
 
 
+_NO_VALUE = object()
+
+
 async def _requested_value(request: Request) -> object:
-    """El `value` del cuerpo, o `None` si el cuerpo no es JSON, no es un objeto o no lo trae."""
+    """El `value` del cuerpo, o `_NO_VALUE` si el cuerpo no es JSON, no es un objeto o no trae la clave."""
     try:
         payload = await request.json()
     except ValueError:
-        return None
-    return payload.get("value") if isinstance(payload, dict) else None
+        return _NO_VALUE
+    return payload.get("value", _NO_VALUE) if isinstance(payload, dict) else _NO_VALUE
 
 
 def build_admin_downloads_settings_router(max_parallel_jobs: MaxParallelJobs) -> APIRouter:
@@ -53,6 +56,16 @@ def build_admin_downloads_settings_router(max_parallel_jobs: MaxParallelJobs) ->
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
         value = await _requested_value(request)
+        if value is _NO_VALUE:
+            # Misma forma que el `422` de validación de FastAPI (`error_handlers`).
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="Los datos enviados no son válidos.",
+                request_id=request_id,
+                extra={"errors": [{"field": "value", "code": "missing"}]},
+            )
         if not is_valid_max_parallel_jobs(value):
             return problem_response(
                 status_code=422,
@@ -63,7 +76,7 @@ def build_admin_downloads_settings_router(max_parallel_jobs: MaxParallelJobs) ->
             )
         try:
             current = await max_parallel_jobs.change(
-                value=value,  # type: ignore[arg-type]
+                value=value,
                 actor_user_id=session.user_id,
                 actor_session_id=session.session_id,
             )
