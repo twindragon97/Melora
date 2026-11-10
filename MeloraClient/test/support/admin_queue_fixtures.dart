@@ -24,6 +24,7 @@ Map<String, Object?> queueBody({
   int retryable = 7,
   List<Map<String, Object?>>? accounts,
   bool paused = false,
+  Map<String, Object?>? pausedBy,
   Map<String, Object?>? brake,
   int maxParallel = 2,
 }) => <String, Object?>{
@@ -43,7 +44,7 @@ Map<String, Object?> queueBody({
   'pause': <String, Object?>{
     'paused': paused,
     'paused_at': paused ? '2026-11-09T13:20:00+00:00' : null,
-    'paused_by': null,
+    'paused_by': paused ? pausedBy : null,
   },
   'brake':
       brake ??

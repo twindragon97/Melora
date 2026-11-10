@@ -2156,6 +2156,20 @@ abstract final class AppStrings {
   static const String adminQueueSettings = 'Queue settings';
   static const String adminPauseQueue = 'Pause the whole queue';
   static const String adminPauseQueueSub = 'Affects every account';
+
+  /// Marco 04 de M24c. [time] ya va en hora local; [authorName] es `null`
+  /// cuando no se conoce a quien pausó.
+  static String adminPauseQueueSubPausedBy(String time, String? authorName) =>
+      '$adminPauseQueueSub · paused by ${authorName ?? 'a deleted account'} '
+      'at $time';
+  // Texto propio (no está en las maquetas): pausa anterior a la 0067, sin
+  // autor registrado.
+  static String adminPauseQueueSubPausedAt(String time) =>
+      '$adminPauseQueueSub · paused at $time';
+  static const String adminQueuePausedNoteTitle =
+      'Downloads are paused for every account.';
+  static const String adminQueuePausedNoteBody =
+      'Turn off «Pause the whole queue» to resume.';
   static const String adminPauseConfirmTitle =
       'Pause downloads for every account?';
   static const String adminPauseConfirmBody =

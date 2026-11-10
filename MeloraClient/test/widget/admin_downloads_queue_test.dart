@@ -1,7 +1,7 @@
 // M24c-1a C1a: «Server download queue» en móvil lee `GET
 // /admin/downloads/queue`, no el mock de M0. Los JSON de aquí tienen la forma
 // que emite el servidor (`admin_downloads_queue.py`), con `fromJson` real:
-// `avatar_version` en cada cuenta y `pause.paused_by` siempre `null`.
+// `avatar_version` en cada cuenta y `pause.paused_by` (por defecto `null`; la fixture puede llevar autor).
 library;
 
 import 'dart:async';

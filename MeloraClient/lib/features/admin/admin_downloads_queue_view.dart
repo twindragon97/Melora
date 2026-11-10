@@ -1,10 +1,10 @@
 /// «Server download queue» en móvil, M24c-1a: marcos 01 (en marcha), 02 (freno
 /// automático) y 08 (vacía) de `docs/design/m24c-mobile.html`.
 ///
-/// Solo lectura con datos reales de `GET /admin/downloads/queue`. Los
-/// controles de «Queue settings» se pintan con el valor del servidor pero
-/// quedan inertes: llegan en M24c-2 (pausa), M24c-3 (concurrencia) y M24c-6
-/// (reintento). La fila de cada cuenta no navega hasta M24c-4.
+/// Datos reales de `GET /admin/downloads/queue`. El interruptor de la pausa
+/// global es operativo (M24c-2: nota azul del marco 04 y quién pausó); el resto
+/// de «Queue settings» se pinta con el valor del servidor pero queda inerte
+/// hasta M24c-3 (concurrencia) y M24c-6 (reintento). La fila de cada cuenta no navega hasta M24c-4.
 ///
 /// Se relee al tirar para refrescar y cada [adminQueuePollInterval] mientras
 /// la pantalla está abierta (D-345 1a). Además aplica en vivo
@@ -324,6 +324,9 @@ class _AdminDownloadsQueueViewState
       adminQueuePauseControllerProvider,
     );
     final AdminQueuePauseError? pauseError = pause.error;
+    // La respuesta del servidor gana a la lectura hasta `dropConfirmed`.
+    final AdminQueuePause serverPause = pause.confirmed ?? queue.pause;
+    final bool isPausedShown = pause.displayedPaused(queue.pause.isPaused);
     final Widget accounts = queue.accounts.isEmpty
         ? SettingsGroup(
             shell: shell,
@@ -358,8 +361,8 @@ class _AdminDownloadsQueueViewState
       rows: <SettingsRow>[
         SettingsRow.toggle(
           label: AppStrings.adminPauseQueue,
-          subtitle: AppStrings.adminPauseQueueSub,
-          toggleValue: pause.displayedPaused(queue.pause.isPaused),
+          subtitle: _pauseSubtitle(isPausedShown, serverPause),
+          toggleValue: isPausedShown,
           onToggleChanged: (bool wantsPaused) =>
               unawaited(_onPauseToggled(wantsPaused, isDesktop)),
         ),
@@ -392,6 +395,9 @@ class _AdminDownloadsQueueViewState
             ],
           );
     return <Widget>[
+      // La de pausa va primero (el orden de las maquetas no define el caso
+      // de pausa y freno a la vez; es decisión del encargo).
+      if (isPausedShown) _PausedNote(isDesktop: isDesktop),
       if (queue.brake.state != AdminQueueBrakeState.none)
         _BrakeNote(brake: queue.brake),
       SubPageStats(
@@ -428,6 +434,25 @@ class _AdminDownloadsQueueViewState
         )
       else ...<Widget>[accounts, settings],
     ];
+  }
+
+  /// Quién y cuándo pausó solo se dice si el servidor ya confirmó la pausa: en
+  /// el optimista aún no hay autor ni hora y se queda el texto de siempre.
+  static String _pauseSubtitle(bool isPausedShown, AdminQueuePause server) {
+    final DateTime? pausedAt = server.pausedAt?.toLocal();
+    if (!isPausedShown || !server.isPaused || pausedAt == null) {
+      return AppStrings.adminPauseQueueSub;
+    }
+    final String time = _localClock(pausedAt);
+    return switch (server.pausedBy) {
+      AdminQueuePauseAuthorAccount(:final String displayName) =>
+        AppStrings.adminPauseQueueSubPausedBy(time, displayName),
+      AdminQueuePauseAuthorDeleted() => AppStrings.adminPauseQueueSubPausedBy(
+        time,
+        null,
+      ),
+      null => AppStrings.adminPauseQueueSubPausedAt(time),
+    };
   }
 
   static String _pauseErrorText(AdminQueuePauseError error) => switch (error) {
@@ -705,9 +730,59 @@ class _BrakeNote extends StatelessWidget {
     );
   }
 
-  static String _clock(DateTime local) =>
-      '${local.hour.toString().padLeft(2, '0')}:'
-      '${local.minute.toString().padLeft(2, '0')}';
+  static String _clock(DateTime local) => _localClock(local);
+}
+
+/// Hora local «HH:mm» de la nota del freno y del subtítulo de la pausa.
+String _localClock(DateTime local) =>
+    '${local.hour.toString().padLeft(2, '0')}:'
+    '${local.minute.toString().padLeft(2, '0')}';
+
+/// `.note.info` del marco 04: la cola está pausada para todas las cuentas.
+/// Región que se anuncia al aparecer; sin animación propia.
+class _PausedNote extends StatelessWidget {
+  const _PausedNote({required this.isDesktop});
+
+  final bool isDesktop;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style = AppTypography.caption.copyWith(
+      fontSize: 12.5,
+      height: 1.5,
+      color: AppColors.blueNote,
+    );
+    // Móvil separa las dos frases con salto de línea; escritorio las une.
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey<String>('paused-note'),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+        decoration: BoxDecoration(
+          color: AppColors.tint(AppColors.blue, 0.10),
+          borderRadius: BorderRadius.circular(isDesktop ? 12 : 14),
+          border: Border.all(color: AppColors.tint(AppColors.blue, 0.30)),
+        ),
+        child: Text.rich(
+          TextSpan(
+            style: style,
+            children: <InlineSpan>[
+              TextSpan(
+                text: AppStrings.adminQueuePausedNoteTitle,
+                style: style.copyWith(fontWeight: FontWeight.w700),
+              ),
+              TextSpan(
+                text:
+                    '${isDesktop ? ' ' : '\n'}'
+                    '${AppStrings.adminQueuePausedNoteBody}',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Una espera no se parece a una pausa ni a un fallo (ui-feedback R7): texto
