@@ -15,6 +15,7 @@ from melora.acquisition.admin_queue import (
     QueueStats,
     admin_queue_body,
 )
+from melora.acquisition.queue_pause import QueuePauseState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.admin_queue_hub import ADMIN_DOWNLOADS_QUEUE_CHANGED, AdminQueueHub
 from melora.realtime.admin_queue_interest import AdminQueueInterest
@@ -33,7 +34,7 @@ def _snapshot(*, queued: int = 0, seconds: int = 0) -> AdminQueueSnapshot:
     return AdminQueueSnapshot(
         stats=QueueStats(downloading=0, queued=queued, failed=0, retryable_failed=0),
         accounts=[],
-        paused_at=None,
+        pause=QueuePauseState(paused_at=None, paused_by=None),
         brake=QueueBrake(state="none", reason=None, until=None),
         max_parallel_jobs=2,
         generated_at=BASE_TIME + timedelta(seconds=seconds),

@@ -134,10 +134,11 @@ class QueuePause:
             raise DatabaseUnavailableError(
                 "No se pudo cambiar la pausa de la cola: la base de datos no respondió o no se pudo auditar."
             ) from exc
-        return _state_of(row)
+        return pause_state_of(row)
 
 
-def _state_of(row: object) -> QueuePauseState:
+def pause_state_of(row: object) -> QueuePauseState:
+    """Fila con `admin_paused_at`, `admin_paused_by`, `display_name`, `actor_exists` (ver `_STATE_SQL`)."""
     paused_by_id = row["admin_paused_by"]  # type: ignore[index]
     paused_by = None
     if paused_by_id is not None:

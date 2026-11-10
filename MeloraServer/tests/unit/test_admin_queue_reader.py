@@ -14,6 +14,9 @@ _STATS_ROW = {"downloading": 1, "queued": 2, "failed": 3, "retryable_failed": 1}
 _SCHEDULER_ROW = {
     "max_parallel_jobs": 2,
     "admin_paused_at": None,
+    "admin_paused_by": None,
+    "display_name": None,
+    "actor_exists": False,
     "brake_level": 0,
     "brake_until": None,
     "brake_reason": None,

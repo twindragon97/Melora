@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.models import RETRYABLE_FAILURES
+from melora.acquisition.queue_pause import QueuePauseState, pause_state_of, queue_pause_body
 from melora.data.versioned_read import consistent_read
 from melora.media.avatar_key import avatar_version_of
 from melora.platform.errors import DatabaseUnavailableError
@@ -75,12 +76,15 @@ _ACCOUNTS_SQL = text(
 # El olvido perezoso replica el de la reclamación (0037): el freno ya no existe aunque la
 # fila siga con `brake_level > 0`.
 _SCHEDULER_SQL = text(
-    "SELECT max_parallel_jobs, admin_paused_at, brake_level, brake_until, brake_reason, "
-    "  (brake_level > 0 AND brake_until <= now() "
-    "   AND now() - greatest(brake_until, last_signal_at) "
-    "       >= make_interval(secs => brake_decay_s)) AS brake_forgotten, "
+    "SELECT s.max_parallel_jobs, s.admin_paused_at, s.admin_paused_by, "
+    "  u.display_name, (u.id IS NOT NULL) AS actor_exists, "
+    "  s.brake_level, s.brake_until, s.brake_reason, "
+    "  (s.brake_level > 0 AND s.brake_until <= now() "
+    "   AND now() - greatest(s.brake_until, s.last_signal_at) "
+    "       >= make_interval(secs => s.brake_decay_s)) AS brake_forgotten, "
     "  now() AS generated_at "
-    "FROM acquisition_scheduler WHERE id = 1"
+    "FROM acquisition_scheduler s LEFT JOIN app_user u ON u.id = s.admin_paused_by "
+    "WHERE s.id = 1"
 )
 
 
@@ -113,8 +117,7 @@ class QueueBrake:
 class AdminQueueSnapshot:
     stats: QueueStats
     accounts: list[QueueAccount]
-    #: `admin_paused_at` es la única columna de pausa hasta la 0067 (M24c-2), que añade `admin_paused_by`.
-    paused_at: datetime | None
+    pause: QueuePauseState
     brake: QueueBrake
     max_parallel_jobs: int
     generated_at: datetime
@@ -141,13 +144,7 @@ def admin_queue_body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
             }
             for account in snapshot.accounts
         ],
-        # `paused_by` es siempre null en M24c-1: la columna `admin_paused_by` llega con la 0067
-        # (M24c-2), que además cambia su forma a {user_id, display_name} o {deleted: true}.
-        "pause": {
-            "paused": snapshot.paused_at is not None,
-            "paused_at": snapshot.paused_at.isoformat() if snapshot.paused_at else None,
-            "paused_by": None,
-        },
+        "pause": queue_pause_body(snapshot.pause),
         "brake": {
             "state": snapshot.brake.state,
             "reason": snapshot.brake.reason,
@@ -206,7 +203,7 @@ class AdminQueueReader:
                 )
                 for row in accounts
             ],
-            paused_at=scheduler["admin_paused_at"],
+            pause=pause_state_of(scheduler),
             brake=_brake_of(scheduler),
             max_parallel_jobs=scheduler["max_parallel_jobs"],
             generated_at=scheduler["generated_at"],

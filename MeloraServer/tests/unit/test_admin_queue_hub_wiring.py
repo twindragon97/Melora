@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 from melora.acquisition.admin_queue import AdminQueueSnapshot, QueueBrake, QueueStats
+from melora.acquisition.queue_pause import QueuePauseState
 from melora.realtime.admin_queue_hub import ADMIN_DOWNLOADS_QUEUE_CHANGED
 from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.realtime.hub import DownloadsReading, HubEvent, HubRegistry
@@ -57,7 +58,7 @@ class _AdminQueue:
         return AdminQueueSnapshot(
             stats=QueueStats(downloading=0, queued=1, failed=0, retryable_failed=0),
             accounts=[],
-            paused_at=None,
+            pause=QueuePauseState(paused_at=None, paused_by=None),
             brake=QueueBrake(state="none", reason=None, until=None),
             max_parallel_jobs=2,
             generated_at=datetime(2026, 11, 10, 12, 0, tzinfo=UTC),

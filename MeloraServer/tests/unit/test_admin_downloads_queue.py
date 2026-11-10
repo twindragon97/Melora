@@ -43,7 +43,7 @@ URL = "/api/v1/admin/downloads/queue"
 
 
 def _snapshot(
-    *, paused_at: datetime | None = None, brake: QueueBrake | None = None
+    *, pause: QueuePauseState | None = None, brake: QueueBrake | None = None
 ) -> AdminQueueSnapshot:
     return AdminQueueSnapshot(
         stats=QueueStats(downloading=2, queued=4, failed=9, retryable_failed=7),
@@ -57,7 +57,7 @@ def _snapshot(
                 tag="active",
             )
         ],
-        paused_at=paused_at,
+        pause=pause or QueuePauseState(paused_at=None, paused_by=None),
         brake=brake or QueueBrake(state="none", reason=None, until=None),
         max_parallel_jobs=2,
         generated_at=NOW,
@@ -215,10 +215,34 @@ async def test_a_listener_gets_403_no_store_and_the_reader_is_not_called() -> No
     assert reader.calls == 0
 
 
-async def test_a_paused_queue_reports_when_and_a_null_who() -> None:
-    response = await _get(_app(_Reader(_snapshot(paused_at=NOW))))
+async def test_a_queue_paused_by_an_existing_account_reports_who() -> None:
+    pause = QueuePauseState(paused_at=NOW, paused_by=PausedBy(ACCOUNT_ID, "Joel"))
 
-    assert response.json()["pause"] == {"paused": True, "paused_at": NOW.isoformat(), "paused_by": None}
+    response = await _get(_app(_Reader(_snapshot(pause=pause))))
+
+    assert response.json()["pause"] == {
+        "paused": True,
+        "paused_at": NOW.isoformat(),
+        "paused_by": {"user_id": str(ACCOUNT_ID), "display_name": "Joel"},
+    }
+
+
+async def test_a_queue_paused_by_a_deleted_account_reports_deleted() -> None:
+    pause = QueuePauseState(paused_at=NOW, paused_by=PausedBy(ACCOUNT_ID, None))
+
+    response = await _get(_app(_Reader(_snapshot(pause=pause))))
+
+    assert response.json()["pause"] == {
+        "paused": True,
+        "paused_at": NOW.isoformat(),
+        "paused_by": {"deleted": True},
+    }
+
+
+async def test_a_running_queue_reports_a_null_pause() -> None:
+    response = await _get(_app(_Reader(_snapshot())))
+
+    assert response.json()["pause"] == {"paused": False, "paused_at": None, "paused_by": None}
 
 
 async def test_an_active_brake_reports_state_reason_and_end() -> None:
