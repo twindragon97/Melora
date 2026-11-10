@@ -4699,6 +4699,18 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-347 · M24c-1 APROBADO (2026-11-10, decidida)
+
+El owner da su **APROBADO** a M24c-1: la vista de la cola de descargas del servidor (`GET /admin/downloads/queue`),
+la pantalla de móvil y escritorio, la sección «Administration» de la barra lateral (D-346) y el tiempo real admin
+(migración 0066, trigger `melora_scheduler`, hub y evento `admin.downloads_queue.changed`).
+
+Aprobado sobre `4ad2f73c`. Los seis escenarios de §1.8 pasan. El 6 lo recorrió el orquestador con el owner fuera del
+PC. El detalle está en `docs/quality/m24c-1-review-audit.md` y los restos en mejoras §48h y §48i.
+
+Indicación de trabajo que dio con el APROBADO: las preguntas se lanzan en cuanto existen, con el selector, sin esperar
+a que lea un informe largo.
+
 ### D-346 · Sección «Administration» en la barra lateral de escritorio (2026-11-09, decidida)
 
 Al hacer el escritorio de la cola (M24c-1a C1b) se vio que la barra lateral de la app no tiene la sección
