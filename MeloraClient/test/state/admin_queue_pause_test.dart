@@ -46,12 +46,23 @@ class _Rig {
         ),
       ],
     );
-    // Mantiene vivos los dos proveedores para que `read` no los descarte.
-    container.listen(adminQueuePauseControllerProvider, (_, _) {});
+    openScreen();
   }
 
   final QueueAdapter adapter;
   late final ProviderContainer container;
+  late ProviderSubscription<AdminQueuePauseState> _screen;
+
+  /// La pantalla de la cola es quien mantiene vivo al controlador (es
+  /// autoDispose): abrirla es escucharlo y cerrarla, dejar de hacerlo.
+  void openScreen() {
+    _screen = container.listen(adminQueuePauseControllerProvider, (_, _) {});
+  }
+
+  Future<void> closeScreen() async {
+    _screen.close();
+    await Future<void>.delayed(Duration.zero);
+  }
 
   AdminQueuePauseState get state =>
       container.read(adminQueuePauseControllerProvider);
@@ -207,7 +218,7 @@ void main() {
       expect(rig.state.error, AdminQueuePauseError.failed);
     });
 
-    test('la marca de error dura hasta descartarla o reintentar', () async {
+    test('la marca de error dura hasta reintentar', () async {
       int calls = 0;
       final _Rig rig = _Rig(
         (_) => ++calls == 1
@@ -222,7 +233,9 @@ void main() {
       expect(rig.state.displayedPaused(false), isTrue);
     });
 
-    test('la respuesta de otra sesion no se pinta', () async {
+    test('la respuesta que llega con otra sesion activa no se pinta '
+        '(prueba el sello isFor: el reinicio ya vació el estado, pero la '
+        'respuesta tardía lo volvería a llenar)', () async {
       final Completer<ResponseBody> reply = Completer<ResponseBody>();
       final _Rig rig = _Rig((_) => reply.future);
       addTearDown(rig.container.dispose);
@@ -271,5 +284,148 @@ void main() {
       expect(rig.state.confirmed, isNull);
       expect(rig.state.displayedPaused(false), isFalse);
     });
+
+    group('reconciliar con una lectura', () {
+      // Tras confirmar «pausada» (seq 1).
+      Future<_Rig> confirmedPaused() async {
+        final _Rig rig = _Rig((_) => queueJson(_pausedByAccount()));
+        addTearDown(rig.container.dispose);
+        await rig.setPaused(true);
+        expect(rig.state.confirmationSeq, 1);
+        return rig;
+      }
+
+      test('coincide con lo confirmado: se suelta, sea cual sea su seq', () async {
+        final _Rig rig = await confirmedPaused();
+        expect(
+          rig.state.isSupersededBy(
+            isPaused: true,
+            requestedAtConfirmationSeq: 0,
+          ),
+          isTrue,
+        );
+      });
+
+      test('escenario A: lectura vieja que discrepa y contesta tarde no '
+          'suelta', () async {
+        final _Rig rig = await confirmedPaused();
+        expect(
+          rig.state.isSupersededBy(
+            isPaused: false,
+            requestedAtConfirmationSeq: 0,
+          ),
+          isFalse,
+        );
+        expect(rig.state.displayedPaused(false), isTrue);
+      });
+
+      test('lectura pedida después de confirmar y que discrepa: suelta', () async {
+        final _Rig rig = await confirmedPaused();
+        expect(
+          rig.state.isSupersededBy(
+            isPaused: false,
+            requestedAtConfirmationSeq: 1,
+          ),
+          isTrue,
+        );
+      });
+
+      test('sin confirmación no hay nada que soltar', () {
+        final _Rig rig = _Rig((_) => queueJson(_notPaused()));
+        addTearDown(rig.container.dispose);
+        expect(
+          rig.state.isSupersededBy(
+            isPaused: true,
+            requestedAtConfirmationSeq: 5,
+          ),
+          isFalse,
+        );
+      });
+
+      test('dropConfirmed no baja el número de confirmación', () async {
+        final _Rig rig = await confirmedPaused();
+        rig.container
+            .read(adminQueuePauseControllerProvider.notifier)
+            .dropConfirmed();
+        expect(rig.state.confirmationSeq, 1);
+        await rig.setPaused(false);
+        expect(rig.state.confirmationSeq, 2);
+      });
+
+      test('la lectura de la pantalla se sella al pedirse y la confirmación '
+          'la relanza', () async {
+        final _Rig rig = _Rig(
+          (RequestOptions o) => o.method == 'PUT'
+              ? queueJson(_pausedByAccount())
+              : queueJson(queueBody()),
+        );
+        addTearDown(rig.container.dispose);
+        rig.container.listen(adminDownloadsQueueLiveProvider, (_, _) {});
+
+        final AdminQueueReading before = await rig.container.read(
+          adminDownloadsQueueLiveProvider.future,
+        );
+        expect(before.confirmationSeqAtRequest, 0);
+
+        await rig.setPaused(true);
+        final AdminQueueReading after = await rig.container.read(
+          adminDownloadsQueueLiveProvider.future,
+        );
+        expect(after.confirmationSeqAtRequest, 1);
+        expect(
+          rig.state.isSupersededBy(
+            isPaused: false,
+            requestedAtConfirmationSeq: after.confirmationSeqAtRequest,
+          ),
+          isTrue,
+        );
+      });
+    });
+
+    group('vida del controlador (autoDispose)', () {
+      test('escenario B: al cerrar y reabrir no queda la confirmación vieja '
+          '(otro admin pudo reanudar)', () async {
+        final _Rig rig = await _confirmedThenClosed();
+        rig.openScreen();
+        expect(rig.state.confirmed, isNull);
+        expect(rig.state.confirmationSeq, 0);
+        expect(rig.state.displayedPaused(false), isFalse);
+      });
+
+      test('la marca de error no sobrevive a la pantalla', () async {
+        final _Rig rig = _Rig((_) => queueJson(<String, Object?>{}, 503));
+        addTearDown(rig.container.dispose);
+        await rig.setPaused(true);
+        expect(rig.state.error, AdminQueuePauseError.unavailable);
+
+        await rig.closeScreen();
+        rig.openScreen();
+        expect(rig.state.error, isNull);
+      });
+
+      test('la respuesta que llega con la pantalla cerrada se descarta', () async {
+        final Completer<ResponseBody> reply = Completer<ResponseBody>();
+        final _Rig rig = _Rig((_) => reply.future);
+        addTearDown(rig.container.dispose);
+
+        final Future<void> done = rig.setPaused(true);
+        await rig.closeScreen();
+        reply.complete(queueJson(_pausedByAccount()));
+        await done;
+
+        rig.openScreen();
+        expect(rig.state.confirmed, isNull);
+        expect(rig.state.isInFlight, isFalse);
+      });
+    });
   });
+}
+
+Future<_Rig> _confirmedThenClosed() async {
+  final _Rig rig = _Rig((_) => queueJson(_pausedByAccount()));
+  addTearDown(rig.container.dispose);
+  await rig.setPaused(true);
+  expect(rig.state.confirmed, isNotNull);
+  await rig.closeScreen();
+  return rig;
 }

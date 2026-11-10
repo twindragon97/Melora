@@ -63,11 +63,6 @@ class _AdminDownloadsQueueViewState
   /// `generatedAt`; con la sesión sellada como la lectura.
   AdminQueueReading? _applied;
 
-  /// Respuesta de pausa que se está vigilando y `generatedAt` de la cola que se
-  /// mostraba cuando llegó (ver [_dropConfirmedPauseIfSuperseded]).
-  AdminQueuePause? _trackedConfirmedPause;
-  DateTime? _queueShownWhenConfirmed;
-
   StreamSubscription<RealtimeEvent>? _events;
 
   /// Usuario con el que se abrió la suscripción: el canal se reconstruye al
@@ -158,39 +153,39 @@ class _AdminDownloadsQueueViewState
       _applied = applied;
       _lastGood = applied;
     });
+    // Un evento es siempre posterior al commit: si discrepa de la confirmación,
+    // otro admin cambió la pausa después.
+    _dropConfirmedPauseSoon();
   }
 
   /// La respuesta del servidor a la última pausa gana a la lectura (para no
-  /// parpadear hasta que la cola se relea), pero solo hasta que la pantalla
-  /// muestre una cola más reciente que la que había al llegar esa respuesta:
-  /// si otro admin cambia la pausa después, eso es lo que debe verse. Se
-  /// compara con `generatedAt` del servidor, no con el reloj de este equipo.
-  void _dropConfirmedPauseIfSuperseded(
-    AdminQueuePause? confirmed,
-    AdminDownloadsQueue? shown,
-  ) {
-    if (confirmed == null) {
-      _trackedConfirmedPause = null;
-      _queueShownWhenConfirmed = null;
+  /// parpadear hasta que la cola se relea), pero la pierde ante una lectura que
+  /// la confirma o que se pidió después de ella (ver
+  /// [AdminQueuePauseState.isSupersededBy]).
+  void _dropConfirmedPauseIfSuperseded(AdminQueueReading? reading) {
+    final AdminQueuePauseState pause = ref.read(
+      adminQueuePauseControllerProvider,
+    );
+    if (reading == null || reading.result is! AdminDownloadsQueueLoaded) {
       return;
     }
-    if (shown == null) {
-      return;
+    final AdminDownloadsQueue queue =
+        (reading.result as AdminDownloadsQueueLoaded).queue;
+    if (pause.isSupersededBy(
+      isPaused: queue.pause.isPaused,
+      requestedAtConfirmationSeq: reading.confirmationSeqAtRequest,
+    )) {
+      _dropConfirmedPauseSoon();
     }
-    if (!identical(confirmed, _trackedConfirmedPause)) {
-      _trackedConfirmedPause = confirmed;
-      _queueShownWhenConfirmed = shown.generatedAt;
-      return;
-    }
-    final DateTime? baseline = _queueShownWhenConfirmed;
-    if (baseline != null && shown.generatedAt.isAfter(baseline)) {
-      // `dropConfirmed` cambia el estado de un proveedor: no durante `build`.
-      scheduleMicrotask(() {
-        if (mounted) {
-          ref.read(adminQueuePauseControllerProvider.notifier).dropConfirmed();
-        }
-      });
-    }
+  }
+
+  /// `dropConfirmed` cambia el estado de un proveedor: no durante `build`.
+  void _dropConfirmedPauseSoon() {
+    scheduleMicrotask(() {
+      if (mounted) {
+        ref.read(adminQueuePauseControllerProvider.notifier).dropConfirmed();
+      }
+    });
   }
 
   /// Apagar reanuda sin preguntar; encender pide confirmación y «Cancel» no
@@ -276,9 +271,10 @@ class _AdminDownloadsQueueViewState
         lastGood != null && isCurrent(lastGood)
         ? (lastGood.result as AdminDownloadsQueueLoaded).queue
         : null;
+    ref.watch(adminQueuePauseControllerProvider);
+    final AdminQueueReading? fetched = async.value;
     _dropConfirmedPauseIfSuperseded(
-      ref.watch(adminQueuePauseControllerProvider).confirmed,
-      lastQueue,
+      fetched != null && isCurrent(fetched) ? fetched : null,
     );
     // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
     List<Widget> failedOver(String message) => <Widget>[

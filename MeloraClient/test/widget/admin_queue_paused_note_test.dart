@@ -60,11 +60,26 @@ Future<void> _pump(
       : const Size(412, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final QueueAdapter adapter = QueueAdapter(
-    (RequestOptions options) => options.uri.path.endsWith('/pause')
-        ? onPause!(options)
-        : queueJson(body),
-  );
+  // Como el servidor real: tras un `PUT`/`DELETE` aplicado, la cola que lee la
+  // pantalla (la confirmación relanza la lectura) ya trae la pausa nueva, con
+  // la cuenta de la sesión como autora.
+  Map<String, Object?> currentBody = body;
+  final QueueAdapter adapter = QueueAdapter((RequestOptions options) async {
+    if (!options.uri.path.endsWith('/pause')) {
+      return queueJson(currentBody);
+    }
+    final ResponseBody reply = await onPause!(options);
+    if (reply.statusCode == 200) {
+      final bool isPut = options.method == 'PUT';
+      currentBody = _body(
+        paused: isPut,
+        pausedBy: isPut
+            ? <String, Object?>{'user_id': 'u-joel', 'display_name': 'joel'}
+            : null,
+      );
+    }
+    return reply;
+  });
   QueueChannelController.controller =
       StreamController<RealtimeEvent>.broadcast();
   final ProviderContainer container = ProviderContainer(

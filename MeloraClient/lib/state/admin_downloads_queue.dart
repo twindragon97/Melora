@@ -12,11 +12,16 @@ class AdminQueueReading {
     required this.serverUrl,
     required this.userId,
     required this.result,
+    this.confirmationSeqAtRequest = 0,
   });
 
   final String? serverUrl;
   final String? userId;
   final AdminDownloadsQueueResult result;
+
+  /// [AdminQueuePauseState.confirmationSeq] cuando se lanzó la lectura. Si es
+  /// al menos el de una confirmación, la lectura se pidió después de ella.
+  final int confirmationSeqAtRequest;
 
   /// Si la lectura se hizo con esta sesión (servidor y usuario).
   bool isFor(String? serverUrl, String? userId) =>
@@ -42,8 +47,8 @@ final adminDownloadsQueueLiveProvider =
     );
 
 /// Por qué falló el último intento de pausar o reanudar. Es la marca de error
-/// persistente de la guía de feedback: sigue hasta [AdminQueuePauseController
-/// .dismissError] o hasta el siguiente intento.
+/// persistente de la guía de feedback: sigue hasta el siguiente intento o hasta
+/// que se cierra la pantalla.
 enum AdminQueuePauseError {
   /// `403`: puede que la sesión ya no tenga permiso.
   forbidden,
@@ -58,16 +63,41 @@ enum AdminQueuePauseError {
 /// Estado del interruptor de la pausa global (M24c-2). Es una capa sobre la
 /// lectura de la cola, no una copia de ella.
 class AdminQueuePauseState {
-  const AdminQueuePauseState({this.pendingTarget, this.confirmed, this.error});
+  const AdminQueuePauseState({
+    this.pendingTarget,
+    this.confirmed,
+    this.error,
+    this.confirmationSeq = 0,
+  });
 
   /// Lo que la persona pidió mientras la petición vuela; `null` si no hay
   /// ninguna en vuelo.
   final bool? pendingTarget;
 
   /// Lo que contestó el servidor al último intento. Gana a la lectura de la
-  /// cola hasta que la pantalla llame a
-  /// [AdminQueuePauseController.dropConfirmed] con una lectura posterior.
+  /// cola hasta que [isSupersededBy] diga que algo más fiable lo alcanzó.
   final AdminQueuePause? confirmed;
+
+  /// Número de la última confirmación recibida; nunca baja durante la vida del
+  /// controlador. Las lecturas lo llevan sellado al pedirse (ver
+  /// [AdminQueueReading.confirmationSeqAtRequest]).
+  final int confirmationSeq;
+
+  /// Si una lectura puede quitarle el mando a [confirmed]. Coincidir con la
+  /// confirmación no arriesga nada. Discrepar solo cuenta si se pidió después
+  /// de confirmar: una lectura anterior al `PUT` puede contestar tarde con el
+  /// valor viejo, y el reloj no sirve para distinguirla.
+  bool isSupersededBy({
+    required bool isPaused,
+    required int requestedAtConfirmationSeq,
+  }) {
+    final AdminQueuePause? pause = confirmed;
+    if (pause == null) {
+      return false;
+    }
+    return pause.isPaused == isPaused ||
+        requestedAtConfirmationSeq >= confirmationSeq;
+  }
 
   /// `null` si el último intento salió bien o no hay ninguno.
   final AdminQueuePauseError? error;
@@ -104,6 +134,7 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
     state = AdminQueuePauseState(
       pendingTarget: paused,
       confirmed: state.confirmed,
+      confirmationSeq: state.confirmationSeq,
     );
     final AdminQueuePauseResult result = serverUrl == null
         ? const AdminQueuePauseFailure()
@@ -126,10 +157,17 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
     }
     switch (result) {
       case AdminQueuePauseApplied(:final AdminQueuePause pause):
-        state = AdminQueuePauseState(confirmed: pause);
+        state = AdminQueuePauseState(
+          confirmed: pause,
+          confirmationSeq: state.confirmationSeq + 1,
+        );
+        // Una lectura en vuelo es anterior a esta confirmación: se relanza para
+        // que haya pronto una posterior con la que reconciliar.
+        ref.invalidate(adminDownloadsQueueLiveProvider);
       case AdminQueuePauseForbidden():
         state = AdminQueuePauseState(
           confirmed: state.confirmed,
+          confirmationSeq: state.confirmationSeq,
           error: AdminQueuePauseError.forbidden,
         );
         // Que la cola relea: si de verdad se perdió el permiso, el `GET`
@@ -140,17 +178,20 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
       case AdminQueuePauseUnavailable():
         state = AdminQueuePauseState(
           confirmed: state.confirmed,
+          confirmationSeq: state.confirmationSeq,
           error: AdminQueuePauseError.unavailable,
         );
       case AdminQueuePauseFailure():
         state = AdminQueuePauseState(
           confirmed: state.confirmed,
+          confirmationSeq: state.confirmationSeq,
           error: AdminQueuePauseError.failed,
         );
     }
   }
 
-  /// La pantalla ya muestra una lectura posterior a la confirmación.
+  /// La pantalla ya muestra algo que supera a la confirmación
+  /// ([AdminQueuePauseState.isSupersededBy]).
   void dropConfirmed() {
     if (state.confirmed == null) {
       return;
@@ -158,23 +199,17 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
     state = AdminQueuePauseState(
       pendingTarget: state.pendingTarget,
       error: state.error,
-    );
-  }
-
-  void dismissError() {
-    if (state.error == null) {
-      return;
-    }
-    state = AdminQueuePauseState(
-      pendingTarget: state.pendingTarget,
-      confirmed: state.confirmed,
+      confirmationSeq: state.confirmationSeq,
     );
   }
 }
 
+/// `autoDispose`: vive lo que la pantalla de la cola. Si sobreviviera a ella,
+/// una confirmación o una marca de error viejas reaparecerían al volver, y
+/// podrían ganarle a una lectura fresca (otro admin pudo cambiar la pausa).
 final NotifierProvider<AdminQueuePauseController, AdminQueuePauseState>
 adminQueuePauseControllerProvider =
-    NotifierProvider<AdminQueuePauseController, AdminQueuePauseState>(
+    NotifierProvider.autoDispose<AdminQueuePauseController, AdminQueuePauseState>(
       AdminQueuePauseController.new,
     );
 
@@ -194,8 +229,17 @@ Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
       (s) => s.permissions.contains(Permission.downloadsQueueRead),
     ),
   );
+  // Antes del `await`: lo que cuenta es cuándo se pidió, no cuándo contestó.
+  final int confirmationSeq = register
+      ? ref.read(adminQueuePauseControllerProvider).confirmationSeq
+      : 0;
   AdminQueueReading stamped(AdminDownloadsQueueResult result) =>
-      AdminQueueReading(serverUrl: baseUrl, userId: userId, result: result);
+      AdminQueueReading(
+        serverUrl: baseUrl,
+        userId: userId,
+        result: result,
+        confirmationSeqAtRequest: confirmationSeq,
+      );
   if (baseUrl == null) {
     return stamped(const AdminDownloadsQueueFailure());
   }
