@@ -165,6 +165,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "auth.session.revoked",
         "downloads.queue.paused",
         "downloads.queue.resumed",
+        "downloads.settings.max_parallel_jobs.changed",
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",
         "catalog.album_import.refreshed",

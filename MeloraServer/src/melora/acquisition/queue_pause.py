@@ -18,21 +18,20 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.admin_actor import require_active_with
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.entry import AuditAction, AuditEntry, AuditOutcome, ChangeSummary
 from melora.audit.store import record
-from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore, UnknownUserError
-from melora.identity.permissions import Permission, Role, has_permission
+from melora.identity.permission_store import PermissionStore
+from melora.identity.permissions import Permission
 from melora.platform.errors import DatabaseUnavailableError
 
 # La reclamación del worker actualiza esta misma fila bajo su lock; esperar más que lo que
 # dura una reclamación es un fallo visible (`55P03`, que sale como `DatabaseUnavailableError`).
 _SET_LOCK_TIMEOUT = text("SET LOCAL lock_timeout = '5s'")
 
-# Se bloquea al actor antes que al planificador: es el orden de locks de M24a (`app_user` primero).
-_LOCK_ACTOR_SQL = text("SELECT role, status FROM app_user WHERE id = :user_id FOR UPDATE")
 _PAUSE_SQL = text(
     "UPDATE acquisition_scheduler SET admin_paused_at = now(), admin_paused_by = :actor "
     "WHERE id = 1 AND admin_paused_at IS NULL RETURNING admin_paused_at"
@@ -128,7 +127,13 @@ class QueuePause:
             async with self._engine.connect() as connection:
                 async with connection.begin():
                     await connection.execute(_SET_LOCK_TIMEOUT)
-                    await self._require_active_manager(connection, actor_user_id)
+                    await require_active_with(
+                        connection,
+                        self._permission_store,
+                        actor_user_id,
+                        Permission.DOWNLOADS_QUEUE_MANAGE,
+                        QueuePauseDeniedError,
+                    )
                     transition = (
                         await connection.execute(update_sql, {"actor": actor_user_id})
                     ).mappings().first()
@@ -151,21 +156,6 @@ class QueuePause:
                 "No se pudo cambiar la pausa de la cola: la base de datos no respondió o no se pudo auditar."
             ) from exc
         return pause_state_of(row)
-
-    async def _require_active_manager(self, connection: AsyncConnection, actor_user_id: UUID) -> None:
-        actor_row = (
-            await connection.execute(_LOCK_ACTOR_SQL, {"user_id": actor_user_id})
-        ).mappings().first()
-        if actor_row is None or actor_row["status"] != ACTIVE_STATUS:
-            raise QueuePauseDeniedError
-        try:
-            effective = await self._permission_store.load(
-                actor_user_id, Role(actor_row["role"]), connection=connection
-            )
-        except UnknownUserError as exc:
-            raise QueuePauseDeniedError from exc
-        if not has_permission(effective.permissions, Permission.DOWNLOADS_QUEUE_MANAGE):
-            raise QueuePauseDeniedError
 
 
 def pause_state_of(row: object) -> QueuePauseState:

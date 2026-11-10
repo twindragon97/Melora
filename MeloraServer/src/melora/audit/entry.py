@@ -126,6 +126,8 @@ class AuditAction(StrEnum):
     #: Un admin pausa o reanuda la cola global de descargas (M24c-2 §2.6). Sólo las transiciones reales: el no-op no audita.
     DOWNLOADS_QUEUE_PAUSED = "downloads.queue.paused"
     DOWNLOADS_QUEUE_RESUMED = "downloads.queue.resumed"
+    #: Un admin cambia cuántas descargas corren a la vez (M24c-3 §3.5). Sólo si el valor cambia: el mismo valor no audita.
+    DOWNLOADS_MAX_PARALLEL_JOBS_CHANGED = "downloads.settings.max_parallel_jobs.changed"
 
 
 class AuditOutcome(StrEnum):
@@ -278,6 +280,8 @@ class SummaryKey(StrEnum):
     PERMISSIONS_REVOKED_COUNT = "permissions_revoked_count"
     PERMISSIONS_RESTORED_COUNT = "permissions_restored_count"
     PAUSED_FOR_S = "paused_for_s"
+    FROM = "from"
+    TO = "to"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -443,6 +447,11 @@ class ChangeSummary:
     def queue_resumed(cls, paused_for_s: int) -> ChangeSummary:
         """`{"paused_for_s": 312}`: cuánto estuvo en pausa la cola, en segundos enteros."""
         return cls(facts=((SummaryKey.PAUSED_FOR_S, paused_for_s),))
+
+    @classmethod
+    def max_parallel_jobs_changed(cls, before: int, after: int) -> ChangeSummary:
+        """`{"from": 2, "to": 3}`: el tope de descargas simultáneas antes y después."""
+        return cls(facts=((SummaryKey.FROM, before), (SummaryKey.TO, after)))
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:
