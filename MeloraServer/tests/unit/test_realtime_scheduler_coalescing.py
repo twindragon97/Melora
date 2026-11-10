@@ -117,3 +117,30 @@ async def test_shutdown_cancels_and_awaits_the_coalescer() -> None:
 
     assert task.done()
     assert registry._scheduler_coalescer is None
+
+
+async def test_a_notice_arriving_while_the_coalescer_sleeps_gives_one_mark_at_the_window_end() -> None:
+    fake_time = _FakeTime()
+    registry = _registry(fake_time)
+    hub = _FakeHub()
+    registry._hubs[USER] = hub  # type: ignore[assignment]
+    registry._last_scheduler_mark_at = 0.0
+    release = asyncio.Event()
+
+    async def held_sleep(delay: float) -> None:
+        await release.wait()
+
+    registry.sleep = held_sleep
+    registry.notify_scheduler_changed()
+    await _settle()
+    assert hub.marks == 0
+
+    registry.notify_scheduler_changed()
+    await _settle()
+    assert hub.marks == 0
+
+    release.set()
+    await _settle()
+
+    assert hub.marks == 1
+    assert registry.scheduler_notices == 2

@@ -364,7 +364,13 @@ class UserHub:
         async with self._reading_lock:
             previous = self._sent
             reading = await self._read()
-            if previous is not None and reading.version > previous.version:
+            # Mismo criterio que `refresh`: un aviso del planificador (pausa,
+            # freno) cambia el contenido sin subir la versión, y como aquí se
+            # recuerda la lectura, `refresh` ya no lo vería como cambio.
+            if previous is not None and (
+                reading.version > previous.version
+                or (reading.version == previous.version and _content_changed(previous, reading))
+            ):
                 self._deliver(_changed_event(previous, reading))
             if joining:
                 self._subscribers.append(subscriber)
@@ -637,6 +643,12 @@ class HubRegistry:
         ventana). Los hubs de usuario también dependen de la pausa y del freno (`queue_wait`, spec
         m24c 1.2 y 2.5), pero cada marcado son N relecturas: se agrupan en `_run_scheduler_coalescer`."""
         self.scheduler_notices += 1
+        self.mark_scheduler_state_dirty()
+
+    def mark_scheduler_state_dirty(self) -> None:
+        """Marca el hub de admin y, agrupados, los de usuario, sin contar un aviso. Lo usa también la
+        reconexión de la escucha: se pudieron perder avisos `melora_scheduler`, pero no se recibió
+        ninguno, y `scheduler_notices` cuenta los recibidos."""
         self._mark_admin_queue_dirty()
         if not self._hubs:
             return

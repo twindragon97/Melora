@@ -139,6 +139,8 @@ def build_realtime_runtime(
         logger.debug("Escucha restablecida")
         if hubs is not None:
             hubs.notify_downloads_changed()
+            # Pausa y freno no suben la versión: `notify_downloads_changed` no los recuperaría.
+            hubs.mark_scheduler_state_dirty()
             # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).
             hubs.notify_all_personalization_invalidated()
             hubs.notify_all_lastfm_reread()

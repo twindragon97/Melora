@@ -4,6 +4,7 @@ atómica y progreso (sin base)."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import gc
 import logging
 import uuid
@@ -905,3 +906,87 @@ async def test_solo_paused_by_you_cambia_emite_changed_y_snapshot_con_la_bandera
     snapshot = await newcomer.next()
     assert snapshot.type == "downloads.snapshot"
     assert snapshot.data["paused_by_you"] is True
+
+
+async def test_un_aviso_del_planificador_con_alta_en_la_ventana_llega_a_los_antiguos(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: {**_row("a"), "queue_wait": None}})
+    existing = QueueSubscriber()
+    await _connect(registry, USER, existing)
+
+    slowed = {**_row("a"), "queue_wait": "slowed_down"}
+    reader.readings[USER] = _reading(5, {KEY_A: slowed})
+    newcomer = QueueSubscriber()
+    await registry.subscribe(USER, newcomer)
+
+    (changed,) = existing.drain()
+    assert changed.type == "downloads.changed"
+    assert changed.data["version"] == 5
+    assert changed.data["upserts"] == [slowed]
+    assert [event.type for event in newcomer.drain()] == ["downloads.snapshot"]
+
+
+async def test_misma_version_y_solo_progreso_cambiado_no_emite(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: _downloading_row("a")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    reader.readings[USER] = _reading(5, {KEY_A: {**_downloading_row("a"), "bytes_done": 500}})
+    hub.mark_dirty()
+    await _settle()
+
+    assert subscriber.events.empty()
+    assert len(reader.read_calls) == 2
+
+
+async def test_misma_version_y_lote_cerrado_ya_enviado_no_emite(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(1, {}, bulks={"bulk-1": {"id": "bulk-1", "state": "active"}})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    closed = _reading(
+        2,
+        {},
+        bulks={"bulk-1": {"id": "bulk-1", "state": "completed"}},
+        live_bulk_ids=frozenset(),
+    )
+    reader.readings[USER] = closed
+    hub.mark_dirty()
+    assert (await subscriber.next()).data["version"] == 2
+
+    reader.readings[USER] = closed
+    hub.mark_dirty()
+    await _settle()
+
+    assert subscriber.events.empty()
+    assert len(reader.read_calls) == 3
+
+
+async def test_misma_version_y_una_fila_que_sale_emite_removed(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a"), KEY_B: _row("b")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    reader.readings[USER] = _reading(5, {KEY_B: _row("b")}, removed_row_states={KEY_A: "available"})
+    hub.mark_dirty()
+    event = await subscriber.next()
+
+    assert event.data["version"] == 5
+    assert event.data["upserts"] == []
+    assert [item["track_id"] for item in event.data["removed"]] == ["a"]
+
+
+async def test_misma_version_y_solo_summary_cambiado_emite(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    reader.readings[USER] = dataclasses.replace(
+        _reading(5, {KEY_A: _row("a")}), summary={"queued": 0, "downloading": 1}
+    )
+    hub.mark_dirty()
+    event = await subscriber.next()
+
+    assert event.data["version"] == 5
+    assert event.data["upserts"] == []
+    assert event.data["summary"] == {"queued": 0, "downloading": 1}

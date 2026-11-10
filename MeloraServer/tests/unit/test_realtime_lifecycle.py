@@ -257,3 +257,32 @@ async def test_a_failing_drainer_stop_does_not_prevent_stopping_the_listener(
         await asyncio.wait_for(listener.started.wait(), timeout=2)
 
     assert listener.closed is True
+
+
+async def test_a_reconnection_marks_the_user_hubs_for_the_lost_scheduler_notices() -> None:
+    runtime = _built_runtime(with_hubs=True)
+    assert runtime.hubs is not None
+    marked: list[None] = []
+
+    class _Hub:
+        def mark_dirty(self) -> None:
+            marked.append(None)
+
+        def deliver_event(self, event: object) -> None:
+            return None
+
+        def cancel(self) -> "asyncio.Task[None]":
+            async def done() -> None:
+                return None
+
+            return asyncio.create_task(done())
+
+    runtime.hubs._hubs[uuid.UUID(int=1)] = _Hub()  # type: ignore[assignment]
+
+    runtime.listener._on_reconnect()
+    for _ in range(30):
+        await asyncio.sleep(0)
+
+    assert marked
+    assert runtime.hubs.scheduler_notices == 0
+    await runtime.hubs.shutdown()
