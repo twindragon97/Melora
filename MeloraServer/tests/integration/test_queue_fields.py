@@ -45,7 +45,7 @@ _SCHEDULER_COLUMNS = (
     "brake_decay_s", "max_parallel_jobs", "per_user_slot_share",
 )
 _NEUTRAL_SCHEDULER = (
-    "UPDATE acquisition_scheduler SET admin_paused_at = NULL, brake_level = 0, "
+    "UPDATE acquisition_scheduler SET admin_paused_at = NULL, admin_paused_by = NULL, brake_level = 0, "
     "brake_until = NULL, last_signal_at = NULL, brake_decay_s = 3600, "
     "max_parallel_jobs = 2, per_user_slot_share = 0.5 WHERE id = 1"
 )
@@ -249,7 +249,7 @@ async def test_pausa_de_instancia_freno_y_recuperacion_cada_uno_en_su_peldano(
 
         await _scheduler(test_db_env, "admin_paused_at = now()")
         assert await seen() == {"paused_by_admin"}
-        await _scheduler(test_db_env, "admin_paused_at = NULL")
+        await _scheduler(test_db_env, "admin_paused_at = NULL, admin_paused_by = NULL")
         assert await seen() == {"waiting_turn"}
 
         await _scheduler(test_db_env, "brake_level = 1, brake_until = now() + interval '1 hour'")

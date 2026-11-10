@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from tests.integration.test_account_events_stream_close import (  # noqa: F401  (fixtures por nombre)
     _http,
@@ -33,6 +34,8 @@ from tests.integration.test_me_password_end_to_end import (  # noqa: F401  (fixt
 pytestmark = pytest.mark.asyncio
 
 _QUEUE_PATH = "/api/v1/admin/downloads/queue"
+_PAUSE_PATH = "/api/v1/admin/downloads/queue/pause"
+_UNPAUSE_SQL = text("UPDATE acquisition_scheduler SET admin_paused_at = NULL, admin_paused_by = NULL WHERE id = 1")
 _EVENT = "admin.downloads_queue.changed"
 _ARRIVAL_SECONDS = 3.0
 _QUIET_SECONDS = 3.0
@@ -95,6 +98,41 @@ async def test_a_listener_never_receives_the_event(env: _Env) -> None:
             # Control: el admin si lo recibe, asi que la ausencia en el listener no es una escucha sorda.
             assert await _event_within(admin_stream, _ARRIVAL_SECONDS) is not None
             assert await _event_within(listener_stream, _QUIET_SECONDS) is None
+
+
+async def test_deleting_the_account_that_paused_notifies_the_other_admin(env: _Env) -> None:
+    """El trigger 0066 no mira `admin_paused_by`: solo el `pg_notify` de `user_deletion` hace llegar el cambio.
+
+    A no tiene descargas, asi que `melora_downloads` no marca sucio el hub y el aviso nuevo es la unica via.
+    """
+    owner = await _account(env, "owner")
+    pauser = await _account(env, "admin")
+    watcher = await _account(env, "admin")
+    async with env.owner_engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE session SET reauth_at = now() WHERE id = :id"), {"id": owner.session_id}
+        )
+    try:
+        async with _running_app(env) as app, _http(app) as client:
+            assert (await client.put(_PAUSE_PATH, headers=pauser.headers)).status_code == 200
+            await asyncio.sleep(_LISTENING_SETTLE_SECONDS)
+            stream = _Stream(app, watcher, "watcher")
+            async with _streams(stream):
+                assert (await client.get(_QUEUE_PATH, headers=watcher.headers)).status_code == 200
+                await asyncio.sleep(_LISTENING_SETTLE_SECONDS)
+                while await _event_within(stream, _QUIET_SECONDS) is not None:
+                    pass  # vaciar lo que haya dejado la pausa antes de borrar
+
+                deleted = await client.delete(f"/api/v1/admin/users/{pauser.user_id}", headers=owner.headers)
+                assert deleted.status_code == 204, deleted.text
+
+                data = await _event_within(stream, _ARRIVAL_SECONDS)
+                assert data is not None, "no llego admin.downloads_queue.changed al borrar a quien pauso"
+                assert data["pause"]["paused"] is True
+                assert data["pause"]["paused_by"] == {"deleted": True}, data
+    finally:
+        async with env.owner_engine.begin() as connection:
+            await connection.execute(_UNPAUSE_SQL)
 
 
 async def test_register_false_receives_nothing(env: _Env) -> None:

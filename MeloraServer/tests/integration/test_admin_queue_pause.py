@@ -106,7 +106,7 @@ async def test_resuming_what_is_not_paused_is_200_and_does_not_audit(env: _Env, 
     assert await _audit(env, "downloads.queue.resumed") == []
 
 
-async def test_two_simultaneous_resumes_audit_once(env: _Env, client: httpx.AsyncClient) -> None:
+async def test_resume_is_idempotent_two_deletes_audit_once(env: _Env, client: httpx.AsyncClient) -> None:
     first = await _account(env, "admin")
     second = await _account(env, "admin")
     assert (await client.put(_PAUSE_PATH, headers=first.headers)).status_code == 200
@@ -141,13 +141,23 @@ async def test_listener_gets_403_and_row_is_untouched(env: _Env, client: httpx.A
 
 
 @pytest.mark.parametrize("operation", ["pause", "resume"])
-async def test_service_rereads_actor_and_refuses_a_deactivated_admin(env: _Env, operation: str) -> None:
+@pytest.mark.parametrize(
+    "change",
+    [
+        "status = 'disabled'",
+        "role = 'listener'",
+    ],
+    ids=["deactivated", "demoted"],
+)
+async def test_service_rereads_actor_and_refuses_a_deactivated_or_demoted_admin(
+    env: _Env, operation: str, change: str
+) -> None:
     admin = await _account(env, "admin")
     if operation == "resume":
         async with env.owner_engine.begin() as connection:
             await connection.execute(text("UPDATE acquisition_scheduler SET admin_paused_at = now() WHERE id = 1"))
     async with env.owner_engine.begin() as connection:
-        await connection.execute(text("UPDATE app_user SET status = 'disabled' WHERE id = :id"), {"id": admin.user_id})
+        await connection.execute(text(f"UPDATE app_user SET {change} WHERE id = :id"), {"id": admin.user_id})
     before = await _scheduler(env)
     service = QueuePause(env.app_engine, PermissionStore(env.app_engine))
 

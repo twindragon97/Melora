@@ -12,6 +12,7 @@ from melora.audit.entry import AuditActor
 from melora.data.user_scoped_tables import USER_SCOPED_TABLES
 from melora.identity import user_deletion
 from melora.identity.permissions import Role
+from melora.realtime import listener
 
 _USER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 
@@ -95,3 +96,7 @@ async def test_does_not_notify_when_update_touched_no_row() -> None:
     events = await _run(update_rowcount=0)
 
     assert _notify_indexes(events) == []
+
+
+def test_scheduler_channel_constant_matches_the_listener_one() -> None:
+    assert user_deletion._SCHEDULER_CHANNEL == listener.SCHEDULER_CHANNEL

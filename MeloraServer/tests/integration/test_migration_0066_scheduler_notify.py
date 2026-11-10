@@ -37,6 +37,12 @@ _BASELINE_SQL = (
     "UPDATE acquisition_scheduler SET admin_paused_at = NULL, max_parallel_jobs = 2, brake_level = 1, "
     "brake_until = now() + interval '1 hour', brake_reason = 'rate_limited' WHERE id = 1"
 )
+# En `head` la 0067 ya creo `admin_paused_by`; la base de 0065 (tras el downgrade) no la tiene, por eso hay dos.
+_BASELINE_AT_HEAD_SQL = _BASELINE_SQL.replace(
+    "SET admin_paused_at = NULL,", "SET admin_paused_at = NULL, admin_paused_by = NULL,"
+)
+# Si alguien cambia el principio de `_BASELINE_SQL`, el `replace` no aplicaría y no se notaría.
+assert "admin_paused_by = NULL" in _BASELINE_AT_HEAD_SQL
 _EACH_NOTIFY_COLUMN = [
     "admin_paused_at = now()",
     "max_parallel_jobs = 3",
@@ -110,13 +116,13 @@ async def _function_count(settings: Settings) -> int:
 async def test_0066_cada_una_de_las_cinco_columnas_emite_un_aviso_sin_carga(test_db_env: Settings) -> None:
     await apply_migrations()
     for assignment in _EACH_NOTIFY_COLUMN:
-        await _owner_run(test_db_env, _BASELINE_SQL)
+        await _owner_run(test_db_env, _BASELINE_AT_HEAD_SQL)
         assert await _update_notices(test_db_env, assignment) == [""], assignment
 
 
 async def test_0066_otras_columnas_y_los_updates_sin_cambio_no_emiten(test_db_env: Settings) -> None:
     await apply_migrations()
-    await _owner_run(test_db_env, _BASELINE_SQL)
+    await _owner_run(test_db_env, _BASELINE_AT_HEAD_SQL)
     for assignment in _NEVER_NOTIFY:
         assert await _update_notices(test_db_env, assignment) == [], assignment
 
@@ -151,7 +157,7 @@ async def test_0066_downgrade_quita_el_trigger_y_upgrade_lo_devuelve(test_db_env
         await apply_migrations()
         assert await _trigger_count(test_db_env) == 1
         assert await _function_count(test_db_env) == 1
-        await _owner_run(test_db_env, _BASELINE_SQL)
+        await _owner_run(test_db_env, _BASELINE_AT_HEAD_SQL)
         assert await _update_notices(test_db_env, "brake_level = 2") == [""]
     finally:
         await apply_migrations()

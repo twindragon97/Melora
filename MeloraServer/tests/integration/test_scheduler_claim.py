@@ -55,8 +55,8 @@ _BASE_SETTINGS = {
 _RESET_STATE_SQL = (
     "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
     "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
-    "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL "
-    "WHERE id = 1"
+    "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL, "
+    "admin_paused_by = NULL WHERE id = 1"
 )
 _CLAIM_SQL = (
     "SELECT job_id, track_id, variant_key, attempts, attempt_no, retry_after_ms "

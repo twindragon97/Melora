@@ -64,8 +64,8 @@ _SETTINGS = {
 _RESET_STATE_SQL = (
     "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
     "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
-    "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL "
-    "WHERE id = 1"
+    "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL, "
+    "admin_paused_by = NULL WHERE id = 1"
 )
 _REPORT_SQL = "SELECT public.melora_scheduler_report(:w, :j, :n, :o)"
 _STATE_SQL = (
