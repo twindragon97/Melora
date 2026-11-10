@@ -46,7 +46,7 @@ from tests.integration.test_scheduler_claim import (  # noqa: F401  (seed_world 
 )
 
 _SETTINGS = {
-    "max_parallel_jobs": 30,
+    "max_parallel_jobs": 4,
     "per_user_slot_share": 1.0,
     "start_interval_ms": 0,
     "start_jitter": 0,

@@ -282,7 +282,10 @@ def test_i17_repeated_job_only_brakes_at_base_level_without_escalating(
 NOT_FOUND = "not_found"
 FORGETTING_BASE_SECONDS = 4
 FORGETTING_DECAY_SECONDS = 2
-DUPLICATE_REPORTERS = 3
+DUPLICATE_REPORTERS = 2
+# Tope de la 0067 para `max_parallel_jobs` (CHECK 1..4): los dos intentos reclamados aparte
+# ocupan la mitad, así que los selectores sirven la carga con los otros dos huecos.
+MAX_PARALLEL_JOBS = 4
 LOAD_JOBS = 16
 NOT_FOUND_QUICK = VideoBehaviour(delay_seconds=0.05, failure_class=NOT_FOUND)
 CLEAN_QUICK = VideoBehaviour(delay_seconds=0.05)
@@ -414,14 +417,15 @@ def test_i17_no_attempt_gets_two_reports_under_load_and_none_is_left_unreported(
 ) -> None:
     """`MLR02`: un intento recibe un solo informe, y todo intento cerrado tiene el suyo.
 
-    Tres intentos se reclaman con un worker aparte y, ya con los cuatro selectores
-    sirviendo dieciséis jobs, cada uno recibe dos informes simultáneos: exactamente uno
+    Dos intentos se reclaman con un worker aparte y, ya con los selectores sirviendo
+    dieciséis jobs en los dos huecos que quedan del tope de 4, cada uno recibe dos
+    informes simultáneos: exactamente uno
     entra y el otro recibe `MLR02`. Con la carga terminada, cada job de los selectores
     tiene un intento cerrado con su `scheduler_outcome` (`clean`) y no hay ningún intento
     cerrado sin informe (aquí nadie vence una lease, así que no interviene el reaper).
     """
     run = scheduler_repetition
-    run.configure(max_parallel_jobs=SELECTORS + DUPLICATE_REPORTERS)
+    run.configure(max_parallel_jobs=MAX_PARALLEL_JOBS)
     run.seed_videos([f"cc-load-{index}" for index in range(LOAD_JOBS + DUPLICATE_REPORTERS)])
     claimed = asyncio.run(_claim_open_attempts(run.settings, DUPLICATE_REPORTERS))
     assert len(claimed) == DUPLICATE_REPORTERS, f"el worker aparte reclamó {claimed}"

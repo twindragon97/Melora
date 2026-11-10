@@ -34,12 +34,12 @@ _SETTLE_SECONDS = 0.5
 
 # Estado base con las cinco columnas en un valor conocido; cada caso cambia solo una.
 _BASELINE_SQL = (
-    "UPDATE acquisition_scheduler SET admin_paused_at = NULL, max_parallel_jobs = 30, brake_level = 1, "
+    "UPDATE acquisition_scheduler SET admin_paused_at = NULL, max_parallel_jobs = 2, brake_level = 1, "
     "brake_until = now() + interval '1 hour', brake_reason = 'rate_limited' WHERE id = 1"
 )
 _EACH_NOTIFY_COLUMN = [
     "admin_paused_at = now()",
-    "max_parallel_jobs = 31",
+    "max_parallel_jobs = 3",
     "brake_level = 2",
     "brake_until = now() + interval '2 hours'",
     "brake_reason = 'bot_check'",
@@ -54,7 +54,7 @@ _NEVER_NOTIFY = [
     # Las cinco columnas reasignadas al mismo valor.
     "admin_paused_at = admin_paused_at, max_parallel_jobs = max_parallel_jobs, brake_level = brake_level, "
     "brake_until = brake_until, brake_reason = brake_reason",
-    "max_parallel_jobs = 30, brake_level = 1, brake_reason = 'rate_limited'",
+    "max_parallel_jobs = 2, brake_level = 1, brake_reason = 'rate_limited'",
 ]
 
 

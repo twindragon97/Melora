@@ -423,9 +423,19 @@ async def test_paused_at_sube_la_version_al_confirmar_y_una_vez_y_virtual_time_n
         await _assert_permission_denied(
             test_db_env, "INSERT INTO user_scheduler_state (user_id) VALUES (:u)", {"u": uuid.uuid4()}
         )
+        # La 0067 concede a la app `max_parallel_jobs`, `admin_paused_at` y `admin_paused_by`:
+        # el resto de la fila del scheduler sigue sin poder escribirla.
         await _assert_permission_denied(
-            test_db_env, "UPDATE acquisition_scheduler SET max_parallel_jobs = 9"
+            test_db_env, "UPDATE acquisition_scheduler SET brake_level = 1"
         )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE acquisition_scheduler SET per_user_slot_share = 0.5"
+        )
+        # Y `max_parallel_jobs = 9` ya no falla por permiso sino por el CHECK de 1..4.
+        with pytest.raises(Exception) as over_limit:
+            await _as_app(test_db_env, "UPDATE acquisition_scheduler SET max_parallel_jobs = 9")
+        assert "ck_acquisition_scheduler_max_parallel_jobs" in str(over_limit.value)
+        assert "permission denied" not in str(over_limit.value)
         await _as_app(test_db_env, "SELECT 1 FROM acquisition_scheduler")
     finally:
         await engine.dispose()
