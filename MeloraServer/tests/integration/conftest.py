@@ -237,7 +237,8 @@ async def unpaced_scheduler(test_db_env: Settings):
     reset_state = (
         "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
         "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
-        "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL "
+        "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL, "
+        "admin_paused_by = NULL "
         "WHERE id = 1"
     )
     try:

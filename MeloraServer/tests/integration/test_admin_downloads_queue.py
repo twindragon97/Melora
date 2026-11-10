@@ -44,7 +44,8 @@ async def _clean_queue(env: _Env):
         ).mappings().one()
         await connection.execute(
             text(
-                "UPDATE acquisition_scheduler SET admin_paused_at = NULL, brake_level = 0, brake_until = NULL, "
+                "UPDATE acquisition_scheduler SET admin_paused_at = NULL, admin_paused_by = NULL, "
+                "brake_level = 0, brake_until = NULL, "
                 "brake_reason = NULL, last_signal_at = NULL WHERE id = 1"
             )
         )
