@@ -127,7 +127,8 @@ BEGIN
   PERFORM pg_catalog.pg_notify('melora_scheduler', '');
   RETURN NULL;
 END $$;
-ALTER FUNCTION public.melora_scheduler_notify() OWNER TO melora_owner;
+-- Sin ALTER ... OWNER: el dueño es el rol que aplica las migraciones (env.py), como en todas las anteriores;
+-- el nombre del rol es configurable y no se fija a mano (auditoría de S2a, H2).
 REVOKE ALL ON FUNCTION public.melora_scheduler_notify() FROM PUBLIC;
 
 CREATE TRIGGER tr_acquisition_scheduler_notify
@@ -147,9 +148,15 @@ EXECUTE FUNCTION public.melora_scheduler_notify();
   privilegios y el aviso no debe decir nada; sólo dispara una relectura.
 - **El `WHEN` excluye** `next_start_not_before` y los contadores del freno que la reclamación escribe en cada vuelta:
   sin él, cada reclamación avisaría.
-- No es `SECURITY DEFINER`: `pg_notify` no pide privilegios. `[A VERIFICAR]` que el `UPDATE` hecho dentro de las
-  funciones definer de 0037 dispara el trigger igual (lo hace: los triggers corren siempre), y que `melora_owner`
-  es el dueño de las demás funciones de trigger.
+- No es `SECURITY DEFINER`: `pg_notify` no pide privilegios. El dueño de la función es el rol que aplica las
+  migraciones, y que el `UPDATE` hecho dentro de las funciones definer de 0037 dispare el trigger lo comprueba la
+  integración de S2a.
+- **Para S2b** (auditoría de S2a, H1 y H3):
+  - `HubRegistry.refresh()` descarta la relectura si la `version` no sube (`hub.py:~369`). Un cambio de pausa o de
+    freno no sube la versión del usuario, así que el criterio de envío tiene que ser «cambió el contenido» (por
+    ejemplo `queue_wait`), no «subió la versión».
+  - El aviso `melora_scheduler` necesita su propio agrupador con un intervalo mínimo (1 s) en vez de marcar sucios
+    todos los hubs en cada aviso.
 
 ### 1.3 Contrato · `GET /api/v1/admin/downloads/queue`
 
