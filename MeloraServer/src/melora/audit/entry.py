@@ -123,6 +123,9 @@ class AuditAction(StrEnum):
     #: Una radio `on_demand` nueva (D-325.1). Sin recurso ni resumen: la semilla es actividad privada y las
     #: filas `mix` desalojadas se borran, así que esta entrada es lo único que da el conteo del tope diario.
     PERSONALIZATION_RADIO_ON_DEMAND_CREATED = "personalization.radio_on_demand.created"
+    #: Un admin pausa o reanuda la cola global de descargas (M24c-2 §2.6). Sólo las transiciones reales: el no-op no audita.
+    DOWNLOADS_QUEUE_PAUSED = "downloads.queue.paused"
+    DOWNLOADS_QUEUE_RESUMED = "downloads.queue.resumed"
 
 
 class AuditOutcome(StrEnum):
@@ -274,6 +277,7 @@ class SummaryKey(StrEnum):
     ROLE_AFTER = "role_after"
     PERMISSIONS_REVOKED_COUNT = "permissions_revoked_count"
     PERMISSIONS_RESTORED_COUNT = "permissions_restored_count"
+    PAUSED_FOR_S = "paused_for_s"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -434,6 +438,11 @@ class ChangeSummary:
                 (SummaryKey.PERMISSIONS_RESTORED_COUNT, restored_count),
             )
         )
+
+    @classmethod
+    def queue_resumed(cls, paused_for_s: int) -> ChangeSummary:
+        """`{"paused_for_s": 312}`: cuánto estuvo en pausa la cola, en segundos enteros."""
+        return cls(facts=((SummaryKey.PAUSED_FOR_S, paused_for_s),))
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:

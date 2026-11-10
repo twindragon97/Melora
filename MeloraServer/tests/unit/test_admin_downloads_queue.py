@@ -22,6 +22,7 @@ from melora.acquisition.admin_queue import (
     QueueStats,
     _brake_of,
 )
+from melora.acquisition.queue_pause import PausedBy, QueuePauseState
 from melora.identity.permission_store import (
     CurrentAccountPermissions,
     EffectivePermissions,
@@ -70,6 +71,26 @@ class _Reader:
 
     async def read(self) -> AdminQueueSnapshot:
         self.calls += 1
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+class _Pause:
+    """Doble de `QueuePause`: anota las llamadas y devuelve `outcome` (o lo lanza)."""
+
+    def __init__(self, outcome: QueuePauseState | Exception | None = None) -> None:
+        self.outcome = outcome or QueuePauseState(paused_at=None, paused_by=None)
+        self.calls: list[tuple[str, uuid.UUID, uuid.UUID]] = []
+
+    async def pause(self, *, actor_user_id: uuid.UUID, actor_session_id: uuid.UUID) -> QueuePauseState:
+        return self._answer("pause", actor_user_id, actor_session_id)
+
+    async def resume(self, *, actor_user_id: uuid.UUID, actor_session_id: uuid.UUID) -> QueuePauseState:
+        return self._answer("resume", actor_user_id, actor_session_id)
+
+    def _answer(self, name: str, user_id: uuid.UUID, session_id: uuid.UUID) -> QueuePauseState:
+        self.calls.append((name, user_id, session_id))
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -126,10 +147,15 @@ def _app(
     role: Role = Role.ADMIN,
     interest: AdminQueueInterest | None = None,
     store: object | None = None,
+    queue_pause: object | None = None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
-        build_admin_downloads_queue_router(reader, interest or AdminQueueInterest())  # type: ignore[arg-type]
+        build_admin_downloads_queue_router(
+            reader,  # type: ignore[arg-type]
+            interest or AdminQueueInterest(),
+            queue_pause or _Pause(),  # type: ignore[arg-type]
+        )
     )
     app.state.permission_store = store or _Store(role)
     now = datetime.now(timezone.utc)
@@ -385,3 +411,87 @@ def test_brake_is_active_until_its_end_then_recovering() -> None:
 
     assert active == QueueBrake(state="active", reason="rate_limited", until=until)
     assert recovering.state == "recovering"
+
+
+# -- M24c-2 S3b-1: PUT/DELETE /queue/pause ------------------------------------
+
+PAUSE_URL = URL + "/pause"
+ADMIN_USER_ID = uuid.UUID(int=1)
+ADMIN_SESSION_ID = uuid.UUID(int=99)
+
+
+class _PermissionsStore(_Store):
+    """Una cuenta con exactamente `permissions`, sea cual sea su rol."""
+
+    def __init__(self, permissions: frozenset[Permission]) -> None:
+        super().__init__(Role.ADMIN)
+        self._permissions = permissions
+
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        return EffectivePermissions(permissions=self._permissions, version=1)
+
+
+async def _send(app: FastAPI, method: str) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        return await client.request(method, PAUSE_URL)
+
+
+@pytest.mark.parametrize("method, service_call", [("PUT", "pause"), ("DELETE", "resume")])
+async def test_an_admin_changes_the_pause_as_themselves_with_no_store(method: str, service_call: str) -> None:
+    state = QueuePauseState(paused_at=NOW, paused_by=PausedBy(ADMIN_USER_ID, "Joel"))
+    pause = _Pause(state)
+
+    response = await _send(_app(_Reader(_snapshot()), queue_pause=pause), method)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "paused": True,
+        "paused_at": NOW.isoformat(),
+        "paused_by": {"user_id": str(ADMIN_USER_ID), "display_name": "Joel"},
+    }
+    assert pause.calls == [(service_call, ADMIN_USER_ID, ADMIN_SESSION_ID)]
+
+
+async def test_a_resumed_queue_reports_no_pause_and_a_deleted_actor_says_so() -> None:
+    resumed = await _send(_app(_Reader(_snapshot()), queue_pause=_Pause()), "DELETE")
+    orphan = QueuePauseState(paused_at=NOW, paused_by=PausedBy(ADMIN_USER_ID, None))
+    deleted = await _send(_app(_Reader(_snapshot()), queue_pause=_Pause(orphan)), "PUT")
+
+    assert resumed.json() == {"paused": False, "paused_at": None, "paused_by": None}
+    assert deleted.json()["paused_by"] == {"deleted": True}
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_a_listener_gets_403_on_the_write_and_nothing_is_changed(method: str) -> None:
+    pause = _Pause()
+
+    response = await _send(_app(_Reader(_snapshot()), role=Role.LISTENER, queue_pause=pause), method)
+
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    assert pause.calls == []
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_the_write_needs_manage_and_read_alone_is_403(method: str) -> None:
+    pause = _Pause()
+    store = _PermissionsStore(frozenset({Permission.DOWNLOADS_QUEUE_READ}))
+
+    response = await _send(_app(_Reader(_snapshot()), store=store, queue_pause=pause), method)
+
+    assert response.status_code == 403
+    assert pause.calls == []
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_a_database_failure_is_503_unavailable_with_retry_after(method: str) -> None:
+    pause = _Pause(DatabaseUnavailableError("down"))
+
+    response = await _send(_app(_Reader(_snapshot()), queue_pause=pause), method)
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "unavailable"
+    assert response.headers["retry-after"] == "5"
+    assert response.headers["cache-control"] == "no-store"

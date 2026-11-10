@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from melora.acquisition.admin_queue import AdminQueueReader, admin_queue_body
+from melora.acquisition.queue_pause import QueuePause, queue_pause_body
 from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore
 from melora.identity.permissions import Permission, has_permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -51,8 +52,55 @@ async def _recheck_permission_after_noting(
         raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ)
 
 
-def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: AdminQueueInterest) -> APIRouter:
+def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo completar la operación: la base de datos no está disponible.",
+        request_id=request_id,
+        retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
+def build_admin_downloads_queue_router(
+    reader: AdminQueueReader, interest: AdminQueueInterest, queue_pause: QueuePause
+) -> APIRouter:
     router = APIRouter()
+
+    async def change_pause(request: Request, session: AuthenticatedSession, change) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        try:
+            state = await change(actor_user_id=session.user_id, actor_session_id=session.session_id)
+        except DatabaseUnavailableError:
+            logger.error(
+                "admin.downloads.queue.pause: no se pudo aplicar ni auditar el cambio (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content=queue_pause_body(state))
+
+    @router.put(
+        "/api/v1/admin/downloads/queue/pause",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_QUEUE_MANAGE),
+    )
+    async def pause_queue(
+        request: Request, session: AuthenticatedSession = Depends(require_session)
+    ) -> JSONResponse:
+        return await change_pause(request, session, queue_pause.pause)
+
+    @router.delete(
+        "/api/v1/admin/downloads/queue/pause",
+        include_in_schema=False,
+        **requires_permission(Permission.DOWNLOADS_QUEUE_MANAGE),
+    )
+    async def resume_queue(
+        request: Request, session: AuthenticatedSession = Depends(require_session)
+    ) -> JSONResponse:
+        return await change_pause(request, session, queue_pause.resume)
 
     @router.get(
         "/api/v1/admin/downloads/queue",
@@ -81,16 +129,7 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: Admin
             snapshot = await reader.read()
         except DatabaseUnavailableError:
             logger.error("admin.downloads.queue: base de datos no disponible (request_id=%s)", request_id)
-            response = problem_response(
-                status_code=503,
-                title="Servicio no disponible",
-                code="unavailable",
-                detail="No se pudo completar la operación: la base de datos no está disponible.",
-                request_id=request_id,
-                retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
-            )
-            response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
-            return response
+            return _database_unavailable_response(request_id)
         return JSONResponse(content=admin_queue_body(snapshot))
 
     return router
