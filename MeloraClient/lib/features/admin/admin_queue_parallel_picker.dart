@@ -147,11 +147,12 @@ class _ParallelJobsPickerState extends State<_ParallelJobsPicker> {
           ),
         ),
         SizedBox(height: gap),
-        const Text(
+        Text(
           AppStrings.adminParallelBody,
           style: TextStyle(
             fontSize: 13.5,
-            height: 1.55,
+            // `.lead` (escritorio) 1.55; `.hint` (móvil) 1.45.
+            height: isDesktop ? 1.55 : 1.45,
             fontWeight: FontWeight.w500,
             color: AppColors.textMuted,
           ),
@@ -216,9 +217,13 @@ class _ParallelJobsPickerState extends State<_ParallelJobsPicker> {
                 ? AppColors.tint(AppColors.blue, 0.2)
                 : AppColors.tint(Colors.white, 0.07),
             borderRadius: BorderRadius.circular(99),
-            border: isOn
-                ? Border.all(color: AppColors.tint(AppColors.blue, 0.5))
-                : null,
+            // Borde de 1 px en todos: la maqueta usa `inset box-shadow`, que no
+            // cambia el tamaño, y `Border.all` solo en el marcado sumaría 2 px.
+            border: Border.all(
+              color: isOn
+                  ? AppColors.tint(AppColors.blue, 0.5)
+                  : Colors.transparent,
+            ),
           ),
           child: Text(
             '$value',

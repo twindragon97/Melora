@@ -465,6 +465,38 @@ void main() {
 
         expect(find.byType(MeloraToggle), findsNothing);
       });
+
+      testWidgets('si pierde «manage» con la confirmación abierta, «Pause '
+          'downloads» no pide nada', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+
+        await tester.tap(find.byType(MeloraToggle));
+        await tester.pumpAndSettle();
+        (server.container.read(sessionControllerProvider.notifier)
+                as QueueSession)
+            .replaceState(
+              server.container
+                  .read(sessionControllerProvider)
+                  .copyWith(
+                    permissions: const <Permission>{
+                      Permission.downloadsQueueRead,
+                    },
+                  ),
+            );
+        await tester.pump();
+        await tester.tap(_confirmButton);
+        await tester.pumpAndSettle();
+
+        expect(_pauseRequests(adapter), isEmpty);
+        expect(_errorMark, findsNothing);
+      });
     });
   }
 }

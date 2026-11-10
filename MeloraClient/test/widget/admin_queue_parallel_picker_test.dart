@@ -127,12 +127,14 @@ Finder _rowValue(String value) => find.descendant(
 
 Finder _chip(int value) => find.byKey(ValueKey<String>('parallel-chip-$value'));
 
-/// El chip marcado lleva borde (`inset 0 0 0 1px`); los demás no.
+/// El chip marcado pinta su borde (`inset 0 0 0 1px`); los demás lo llevan
+/// transparente, para que todos midan lo mismo.
 bool _isChipOn(WidgetTester tester, int value) {
   final Container box = tester.widget<Container>(
     find.descendant(of: _chip(value), matching: find.byType(Container)),
   );
-  return (box.decoration! as BoxDecoration).border != null;
+  final Border border = (box.decoration! as BoxDecoration).border! as Border;
+  return border.top.color != Colors.transparent;
 }
 
 Future<void> _openAndSave(WidgetTester tester, int value) async {
@@ -165,6 +167,55 @@ void main() {
         expect(_isChipOn(tester, 3), isFalse);
         expect(_chip(4), findsOneWidget);
         expect(_chip(5), findsNothing);
+      });
+
+      testWidgets('todos los chips miden lo mismo, marcado o no', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, shell, onPut: (_) => _applied(2));
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+
+        final Size marked = tester.getSize(_chip(2));
+        expect(tester.getSize(_chip(1)), marked);
+        expect(tester.getSize(_chip(3)), marked);
+        expect(tester.getSize(_chip(4)), marked);
+      });
+
+      testWidgets('si pierde el permiso con el selector abierto, «Save» no '
+          'pide nada', (WidgetTester tester) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+        );
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        await tester.tap(_chip(3));
+        await tester.pump();
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        );
+        (container.read(sessionControllerProvider.notifier) as QueueSession)
+            .replaceState(
+              container
+                  .read(sessionControllerProvider)
+                  .copyWith(
+                    permissions: const <Permission>{
+                      Permission.downloadsQueueRead,
+                      Permission.downloadsQueueManage,
+                    },
+                  ),
+            );
+        await tester.pump();
+        await tester.tap(_save);
+        await tester.pumpAndSettle();
+
+        expect(_puts(adapter), isEmpty);
+        expect(_errorMark, findsNothing);
       });
 
       testWidgets('«Cancel» no hace ninguna petición ni cambia la fila', (
@@ -272,6 +323,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('3'), findsNothing);
+        expect(_rowValue('2'), findsOneWidget);
         expect(_errorMark, findsOneWidget);
         expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
 
@@ -295,6 +347,7 @@ void main() {
 
         expect(find.text(AppStrings.adminParallelFailed), findsOneWidget);
         expect(find.text('4'), findsNothing);
+        expect(_rowValue('2'), findsOneWidget);
       });
 
       testWidgets('sin «downloads.settings.manage» la fila se ve pero no abre '

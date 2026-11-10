@@ -65,6 +65,10 @@ class _AdminDownloadsQueueViewState
   /// `generatedAt`; con la sesión sellada como la lectura.
   AdminQueueReading? _applied;
 
+  /// El valor de paralelismo que la fila muestra ahora; `_onParallelTapped` lo
+  /// lee al volver del selector, no el capturado al abrirlo.
+  int? _parallelShownNow;
+
   StreamSubscription<RealtimeEvent>? _events;
 
   /// Usuario con el que se abrió la suscripción: el canal se reconstruye al
@@ -259,18 +263,34 @@ class _AdminDownloadsQueueViewState
   /// Abre el selector con el valor mostrado. «Save» con el mismo valor cierra
   /// sin pedir nada (decisión propia: no hay cambio que enviar ni que anunciar).
   Future<void> _onParallelTapped(int shown, int limit, bool isDesktop) async {
+    final SessionState opened = ref.read(sessionControllerProvider);
     final int? chosen = await showParallelJobsPicker(
       context,
       isDesktop: isDesktop,
       current: shown,
       limit: limit,
     );
-    if (chosen == null || chosen == shown || !mounted) {
+    if (chosen == null ||
+        !mounted ||
+        !_isSameSessionWith(opened, Permission.downloadsSettingsManage)) {
+      return;
+    }
+    // Se compara con lo que se muestra ahora: otro admin pudo cambiarlo con
+    // la hoja abierta, y guardar el valor antiguo sí es un cambio.
+    if (chosen == _parallelShownNow) {
       return;
     }
     await ref
         .read(adminQueueParallelControllerProvider.notifier)
         .setMaxParallelJobs(chosen);
+  }
+
+  /// Tras un diálogo: la sesión es la misma que al abrirlo y conserva el permiso.
+  bool _isSameSessionWith(SessionState opened, Permission permission) {
+    final SessionState now = ref.read(sessionControllerProvider);
+    return now.server?.url == opened.server?.url &&
+        now.user?.id == opened.user?.id &&
+        now.permissions.contains(permission);
   }
 
   /// Apagar reanuda sin preguntar; encender pide confirmación y «Cancel» no
@@ -284,11 +304,14 @@ class _AdminDownloadsQueueViewState
       await controller.setPaused(false);
       return;
     }
+    final SessionState opened = ref.read(sessionControllerProvider);
     final bool confirmed = await showPauseQueueConfirm(
       context,
       isDesktop: isDesktop,
     );
-    if (confirmed && mounted) {
+    if (confirmed &&
+        mounted &&
+        _isSameSessionWith(opened, Permission.downloadsQueueManage)) {
       await controller.setPaused(true);
     }
   }
@@ -433,6 +456,7 @@ class _AdminDownloadsQueueViewState
     final int parallelLimit = parallel.displayedLimit(
       queue.maxParallelJobsLimit,
     );
+    _parallelShownNow = parallelShown;
     final AdminQueueParallelError? parallelError = parallel.error;
     final AdminQueuePauseError? pauseError = pause.error;
     // La respuesta del servidor gana a la lectura hasta `dropConfirmed`.
