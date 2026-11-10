@@ -2152,3 +2152,27 @@ bloquea.
      que añadir una prueba con la vista montada mientras cambia `user.id`.
 7. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
    La pantalla no deja peticiones al salir (probado en R1c).
+
+   *Nota (2026-11-10):* el punto 6 se cerró en R1g (`07c19a60`) y R1h (`1d3911c3`), que añadieron el sello de sesión.
+   Queda pendiente un retoque: la comparación del sello está escrita dos veces, en la vista y en
+   `queueEntrySubtitle`. Va a la pieza de tiempo real del cliente como `AdminQueueReading.isFor`.
+
+### 48i. Restos de M24c-1b (tiempo real de la cola de admin, 2026-11-10)
+
+1. **El freno que vence solo no llega en vivo.** El paso de `slowed_down` a `one_at_a_time` o a `waiting_turn` no
+   escribe en `acquisition_scheduler`, así que no hay aviso `melora_scheduler`. Llega con la relectura de unos 30 s
+   (auditoría de S2b-3, R1). Para resolverlo haría falta un temporizador en la API hasta `brake_until`.
+2. **X→Y→X dentro de 1 s.** El hub de admin guarda un único «último enviado». Si una sesión se anota en medio y la
+   cola vuelve a las mismas cifras, esa sesión se queda en Y hasta su relectura de 30 s (re-revisión de R3a). Remedio
+   posible: `_last_sent = None` al registrar interés.
+3. **Una sesión anotada no recibe nada hasta el próximo aviso.** El hub de admin nace con el primer aviso y no con el
+   registro. Lo cubre el `GET` que acaba de hacer (cableado de S2b-2b).
+4. **Una relectura que falla de forma transitoria (503) borra también la anotación anterior.** Es fallar cerrado.
+   Como mucho se pierden eventos hasta el siguiente `GET` (re-auditoría de R2e).
+5. **Un rol desconocido en la guarda general da 500**, no 403/503. Ya era así antes de M24c y no deja pasar nada.
+6. **Prueba frágil de la reconexión** (`test_realtime_lifecycle.py`, la de `mark_scheduler_state_dirty`). Que no se
+   marque por versión depende de que `await MagicMock()` lance. Conviene que `read_versions` sea un `AsyncMock`.
+7. **El disparador en proceso tras una escritura de admin** (§1.4, punto 3) se dejó para M24c-2. Es el único camino que
+   entregaría con el listener caído, así que su encargo debe comprobar que el listener está activo antes de entregar.
+8. **Inferencia del motivo del freno por su duración.** 300 s frente a 1800 s de `bot_check`. Ya se podía deducir
+   antes por `GET /me/downloads`; el tiempo real solo lo hace más preciso (auditoría de S2b-3, informativa).
