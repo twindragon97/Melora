@@ -169,7 +169,12 @@ class _AdminDownloadsQueueViewState
     }
     if (confirmed.isPaused == queue.pause.isPaused) {
       _dropConfirmedPauseSoon(pause.confirmationSeq);
-    } else {
+    } else if (!ref.read(adminDownloadsQueueLiveProvider).isLoading) {
+      // Con una lectura ya en vuelo no se relanza: se selló después de la
+      // confirmación y basta. Invalidar de nuevo descartaría su resultado pero
+      // no cancelaría la petición, y con el hub agrupando cada 1 s serían hasta
+      // 1 GET/s. Si esa lectura falla, la confirmación se mantiene (es lo que
+      // contestó el servidor) hasta la siguiente lectura buena o sondeo.
       ref.invalidate(adminDownloadsQueueLiveProvider);
     }
   }

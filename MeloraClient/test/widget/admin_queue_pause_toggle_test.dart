@@ -148,13 +148,14 @@ const RealtimeHello _hello = RealtimeHello(
   streamTtlSeconds: 90,
 );
 
-AdminDownloadsQueueChangedEvent _queueEvent({required bool paused}) =>
-    AdminDownloadsQueueChangedEvent(
-      AdminDownloadsQueue.fromJson(
-        queueBody(paused: paused)
-          ..['generated_at'] = '2026-11-09T13:25:00.000000+00:00',
-      ),
-    );
+AdminDownloadsQueueChangedEvent _queueEvent({
+  required bool paused,
+  String generatedAt = '2026-11-09T13:25:00.000000+00:00',
+}) => AdminDownloadsQueueChangedEvent(
+  AdminDownloadsQueue.fromJson(
+    queueBody(paused: paused)..['generated_at'] = generatedAt,
+  ),
+);
 
 final Finder _confirmButton = find.byKey(
   const ValueKey<String>('pause-queue-confirm'),
@@ -309,25 +310,42 @@ void main() {
         WidgetTester tester,
       ) async {
         final _FakeServer server = _FakeServer();
+        final Completer<ResponseBody> putReply = Completer<ResponseBody>();
         await _pump(
           tester,
           shell,
           initiallyPaused: false,
-          onPause: (_) => _pauseApplied(paused: true),
+          onPause: (_) => putReply.future,
           server: server,
         );
         server.holdNextGets(1);
         QueueChannelController.controller.add(_hello);
         await tester.pumpAndSettle();
         expect(server.held, hasLength(1));
+        addTearDown(() {
+          if (!putReply.isCompleted) {
+            putReply.complete(_pauseApplied(paused: true));
+          }
+        });
+
+        // El PUT sigue en vuelo cuando la lectura vieja contesta: queda como
+        // valor de la pantalla con secuencia 0, anterior a la confirmación.
+        await tester.tap(find.byType(MeloraToggle));
+        await tester.pumpAndSettle();
+        await tester.tap(_confirmButton);
+        await tester.pump();
+        server.held[0].complete(queueJson(queueBody(paused: false)));
+        await tester.pump();
 
         server.holdNextGets(1);
-        await _confirmPause(tester);
-        expect(server.held, hasLength(2));
-        expect(_toggleValue(tester), isTrue);
-
-        server.held[0].complete(queueJson(queueBody(paused: false)));
+        putReply.complete(_pauseApplied(paused: true));
         await tester.pumpAndSettle();
+        expect(server.held, hasLength(2));
+        addTearDown(() {
+          if (!server.held[1].isCompleted) {
+            server.held[1].complete(queueJson(queueBody(paused: true)));
+          }
+        });
 
         expect(_toggleValue(tester), isTrue);
         expect(_errorMark, findsNothing);
@@ -368,8 +386,15 @@ void main() {
           onPause: (_) => _pauseApplied(paused: true),
           server: server,
         );
+        // La lectura posterior al 200 falla: la confirmación se mantiene y no
+        // hay lectura en vuelo, así que el evento atrasado sí pide otra.
         server.holdNextGets(1);
         await _confirmPause(tester);
+        server.held[0].complete(
+          queueJson(<String, Object>{'code': 'unavailable'}, 503),
+        );
+        await tester.pumpAndSettle();
+        expect(_toggleValue(tester), isTrue);
         final int getsBefore = _getRequests(adapter).length;
         server.generatedAt = _laterThanEvent;
 
@@ -380,6 +405,38 @@ void main() {
         expect(_toggleValue(tester), isTrue);
         expect(_getRequests(adapter), hasLength(getsBefore + 1));
         expect(_errorMark, findsNothing);
+      });
+
+      testWidgets('varios eventos discrepantes con una lectura en vuelo no '
+          'piden más que esa lectura', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          initiallyPaused: false,
+          onPause: (_) => _pauseApplied(paused: true),
+          server: server,
+        );
+        server.holdNextGets(1);
+        await _confirmPause(tester);
+        expect(server.held, hasLength(1));
+        addTearDown(() {
+          if (!server.held[0].isCompleted) {
+            server.held[0].complete(queueJson(queueBody(paused: true)));
+          }
+        });
+        final int getsBefore = _getRequests(adapter).length;
+
+        for (int i = 1; i <= 3; i++) {
+          QueueChannelController.controller.add(
+            _queueEvent(paused: false, generatedAt: '2026-11-09T13:2$i:00Z'),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(_getRequests(adapter), hasLength(getsBefore));
+        expect(_toggleValue(tester), isTrue);
       });
 
       testWidgets('si el admin pierde «manage» con la pantalla abierta, el '
