@@ -2176,3 +2176,16 @@ bloquea.
    entregaría con el listener caído, así que su encargo debe comprobar que el listener está activo antes de entregar.
 8. **Inferencia del motivo del freno por su duración.** 300 s frente a 1800 s de `bot_check`. Ya se podía deducir
    antes por `GET /me/downloads`; el tiempo real solo lo hace más preciso (auditoría de S2b-3, informativa).
+9. **Cliente: suscripción muerta si el canal se rehace sin cambiar de usuario.** La vista se resuscribe solo cuando
+   cambia `userId`. Si el canal se reconstruye por otra vía, la pantalla se queda con la relectura de 30 s
+   (revisión de C2b, L2).
+10. **Cliente: eventos descartados durante la primera carga.** Mientras no hay lectura buena, un evento se
+    descarta; lo recoge el siguiente evento o la relectura (revisión de C2b, L5).
+11. **Cliente: L1 de R4a sin prueba propia.** Quitar `_applied = null` en el 403 no tumba ninguna prueba. Faltaría:
+    evento aplicado, luego 403, luego una lectura más vieja que el evento (re-revisión de R4a).
+12. **Cliente: el repositorio de la cola registra `$error` completo** cuando el cuerpo no cumple el contrato. Un
+    `FormatException` de `DateTime.parse` cita la fecha. Conviene registrar solo `runtimeType`, como hace el parser
+    del canal (auditoría de C2b).
+13. **Sin resalte de las cifras que cambian en vivo.** Es una decisión propia: `ui-feedback.md` regula las acciones
+    de la persona, no los cambios remotos, y ni SABnzbd ni Lidarr ni la maqueta lo hacen. Si se quiere, es una
+    pieza pequeña.
