@@ -139,19 +139,33 @@ class QueueSession extends SessionController {
       displayName: 'Joel',
       email: 'joel@melora.test',
       role: Role.owner,
-      permissions: const <Permission>{Permission.downloadsQueueRead},
+      permissions: permissions,
       avatarArtworkId: null,
       memberSince: DateTime.utc(2026),
       trackCount: 0,
     ),
-    permissions: const <Permission>{Permission.downloadsQueueRead},
+    permissions: permissions,
     rememberDevice: false,
     activeSessions: const [],
   );
+
+  /// Lo que la sesión tiene concedido; por defecto leer y gestionar la cola.
+  Set<Permission> get permissions => const <Permission>{
+    Permission.downloadsQueueRead,
+    Permission.downloadsQueueManage,
+  };
 
   @override
   Future<void> refreshActiveSessions() async {}
 
   /// Para probar qué pasa cuando la sesión cambia con la pantalla abierta.
   void replaceState(SessionState next) => state = next;
+}
+
+/// Sesión que solo puede mirar la cola, no pausarla.
+class QueueReadOnlySession extends QueueSession {
+  @override
+  Set<Permission> get permissions => const <Permission>{
+    Permission.downloadsQueueRead,
+  };
 }

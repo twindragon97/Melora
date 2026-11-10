@@ -25,6 +25,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/realtime_events.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart' show Permission;
 import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
 import '../../state/realtime_channel_controller.dart';
@@ -319,6 +320,11 @@ class _AdminDownloadsQueueViewState
     final AdminQueuePauseState pause = ref.watch(
       adminQueuePauseControllerProvider,
     );
+    final bool canManage = ref.watch(
+      sessionControllerProvider.select(
+        (s) => s.permissions.contains(Permission.downloadsQueueManage),
+      ),
+    );
     final AdminQueuePauseError? pauseError = pause.error;
     // La respuesta del servidor gana a la lectura hasta `dropConfirmed`.
     final AdminQueuePause serverPause = pause.confirmed ?? queue.pause;
@@ -355,13 +361,19 @@ class _AdminDownloadsQueueViewState
       shell: shell,
       title: AppStrings.adminQueueSettings,
       rows: <SettingsRow>[
-        SettingsRow.toggle(
-          label: AppStrings.adminPauseQueue,
-          subtitle: _pauseSubtitle(isPausedShown, serverPause),
-          toggleValue: isPausedShown,
-          onToggleChanged: (bool wantsPaused) =>
-              unawaited(_onPauseToggled(wantsPaused, isDesktop)),
-        ),
+        // Sin permiso de gestión el control se oculta, no se deshabilita.
+        if (canManage)
+          SettingsRow.toggle(
+            label: AppStrings.adminPauseQueue,
+            subtitle: _pauseSubtitle(isPausedShown, serverPause),
+            toggleValue: isPausedShown,
+            // Con una petición en vuelo el toggle ya muestra lo pedido; se
+            // deshabilita para que un toque no se pierda en silencio.
+            onToggleChanged: pause.isInFlight
+                ? null
+                : (bool wantsPaused) =>
+                      unawaited(_onPauseToggled(wantsPaused, isDesktop)),
+          ),
         SettingsRow.value(
           label: AppStrings.adminMaxParallelJobs,
           value: '${queue.maxParallelJobs}',
@@ -735,7 +747,8 @@ String _localClock(DateTime local) =>
     '${local.minute.toString().padLeft(2, '0')}';
 
 /// `.note.info` del marco 04: la cola está pausada para todas las cuentas.
-/// Región que se anuncia al aparecer; sin animación propia.
+/// Sin región en vivo: el anuncio lo da `_announcePauseChange`, y una región
+/// se anunciaría también al abrir la pantalla con la cola ya en pausa.
 class _PausedNote extends StatelessWidget {
   const _PausedNote({required this.isDesktop});
 
@@ -751,7 +764,6 @@ class _PausedNote extends StatelessWidget {
     // Móvil separa las dos frases con salto de línea; escritorio las une.
     return Semantics(
       container: true,
-      liveRegion: true,
       child: Container(
         key: const ValueKey<String>('paused-note'),
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),

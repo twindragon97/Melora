@@ -174,6 +174,20 @@ void main() {
         );
       });
 
+      // `_localTime()` coincide con la hora UTC si la zona del equipo es UTC y
+      // entonces no distingue local de UTC; esta prueba solo vale con desfase.
+      testWidgets(
+        'la hora es la local, no la UTC del servidor',
+        (tester) async {
+          await _pump(tester, shell, _body(paused: true));
+
+          expect(find.textContaining('paused at 14:20'), findsNothing);
+          expect(find.textContaining('paused at ${_localTime()}'), findsOne);
+        },
+        skip: DateTime.parse(_pausedAtUtc).toLocal().hour == 14 &&
+            DateTime.parse(_pausedAtUtc).toLocal().minute == 20,
+      );
+
       testWidgets('sin pausa no hay nota ni autor', (tester) async {
         await _pump(tester, shell, _body(paused: false));
 
