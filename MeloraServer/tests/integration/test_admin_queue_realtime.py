@@ -37,7 +37,8 @@ _EVENT = "admin.downloads_queue.changed"
 _ARRIVAL_SECONDS = 3.0
 _QUIET_SECONDS = 3.0
 _LISTENING_SETTLE_SECONDS = 0.5
-_NEW_PARALLEL = 7
+# Dentro del CHECK 1..4 de la 0067 y distinto del valor por defecto (2), para que el trigger dispare.
+_NEW_PARALLEL = 3
 
 
 async def _event_within(stream: _Stream, seconds: float) -> dict[str, Any] | None:
