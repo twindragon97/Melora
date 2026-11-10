@@ -421,7 +421,10 @@ tampoco llegaba en vivo. Va en el Anexo A.
 
 Marco 06 / D06: chips 1-4, aviso de riesgo, «Save» y «Cancel» (D-344). El 4 es propio y no está medido (D-343 P6).
 
-### 3.2 Migración 0068
+### 3.2 Migración (fusionada en la 0067)
+
+**Ya está hecha.** Por D-345 esta migración se fusionó en la 0067 (`0067_queue_admin_writes`), aplicada a `melora` con
+M24c-2. M24c-3 no lleva migración. Lo que sigue queda como referencia de lo que hace la 0067 para el paralelismo:
 
 ```sql
 UPDATE public.acquisition_scheduler SET max_parallel_jobs = 4 WHERE max_parallel_jobs > 4;
