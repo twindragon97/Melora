@@ -34,6 +34,7 @@ import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import 'admin_invite_create.dart' show AdminFlowBanner;
+import 'admin_queue_parallel_picker.dart';
 import 'admin_queue_pause_confirm.dart';
 import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
@@ -164,12 +165,27 @@ class _AdminDownloadsQueueViewState
       adminQueuePauseControllerProvider,
     );
     final AdminQueuePause? confirmed = pause.confirmed;
-    if (confirmed == null) {
-      return;
+    bool disagrees = false;
+    if (confirmed != null) {
+      if (confirmed.isPaused == queue.pause.isPaused) {
+        _dropConfirmedPauseSoon(pause.confirmationSeq);
+      } else {
+        disagrees = true;
+      }
     }
-    if (confirmed.isPaused == queue.pause.isPaused) {
-      _dropConfirmedPauseSoon(pause.confirmationSeq);
-    } else if (!ref.read(adminDownloadsQueueLiveProvider).isLoading) {
+    // Lo mismo para el paralelismo, con su propia confirmación.
+    final AdminQueueParallelState parallel = ref.read(
+      adminQueueParallelControllerProvider,
+    );
+    final AdminQueueParallelSetting? parallelConfirmed = parallel.confirmed;
+    if (parallelConfirmed != null) {
+      if (parallelConfirmed.maxParallelJobs == queue.maxParallelJobs) {
+        _dropConfirmedParallelSoon(parallel.confirmationSeq);
+      } else {
+        disagrees = true;
+      }
+    }
+    if (disagrees && !ref.read(adminDownloadsQueueLiveProvider).isLoading) {
       // Con una lectura ya en vuelo no se relanza: se selló después de la
       // confirmación y basta. Invalidar de nuevo descartaría su resultado pero
       // no cancelaría la petición, y con el hub agrupando cada 1 s serían hasta
@@ -210,6 +226,51 @@ class _AdminDownloadsQueueViewState
             .dropConfirmed(confirmationSeq);
       }
     });
+  }
+
+  /// Igual que [_dropConfirmedPauseIfSuperseded], para «Maximum parallel jobs».
+  void _dropConfirmedParallelIfSuperseded(AdminQueueReading? reading) {
+    final AdminQueueParallelState parallel = ref.read(
+      adminQueueParallelControllerProvider,
+    );
+    if (reading == null || reading.result is! AdminDownloadsQueueLoaded) {
+      return;
+    }
+    final AdminDownloadsQueue queue =
+        (reading.result as AdminDownloadsQueueLoaded).queue;
+    if (parallel.isSupersededBy(
+      maxParallelJobs: queue.maxParallelJobs,
+      requestedAtConfirmationSeq: reading.parallelConfirmationSeqAtRequest,
+    )) {
+      _dropConfirmedParallelSoon(parallel.confirmationSeq);
+    }
+  }
+
+  void _dropConfirmedParallelSoon(int confirmationSeq) {
+    scheduleMicrotask(() {
+      if (mounted) {
+        ref
+            .read(adminQueueParallelControllerProvider.notifier)
+            .dropConfirmed(confirmationSeq);
+      }
+    });
+  }
+
+  /// Abre el selector con el valor mostrado. «Save» con el mismo valor cierra
+  /// sin pedir nada (decisión propia: no hay cambio que enviar ni que anunciar).
+  Future<void> _onParallelTapped(int shown, int limit, bool isDesktop) async {
+    final int? chosen = await showParallelJobsPicker(
+      context,
+      isDesktop: isDesktop,
+      current: shown,
+      limit: limit,
+    );
+    if (chosen == null || chosen == shown || !mounted) {
+      return;
+    }
+    await ref
+        .read(adminQueueParallelControllerProvider.notifier)
+        .setMaxParallelJobs(chosen);
   }
 
   /// Apagar reanuda sin preguntar; encender pide confirmación y «Cancel» no
@@ -256,6 +317,7 @@ class _AdminDownloadsQueueViewState
     bool isCurrent(AdminQueueReading r) => r.isFor(serverUrl, userId);
     _subscribe(userId);
     ref.listen(adminQueuePauseControllerProvider, _announcePauseChange);
+    ref.listen(adminQueueParallelControllerProvider, _announceParallelChange);
     AdminQueueReading? reading = async.value;
     AdminDownloadsQueueResult? result = reading != null && isCurrent(reading)
         ? reading.result
@@ -302,9 +364,11 @@ class _AdminDownloadsQueueViewState
     // `_readQueue` lo lee y la vista lo muestra.
     ref.watch(adminQueuePauseControllerProvider);
     final AdminQueueReading? fetched = async.value;
-    _dropConfirmedPauseIfSuperseded(
-      fetched != null && isCurrent(fetched) ? fetched : null,
-    );
+    ref.watch(adminQueueParallelControllerProvider);
+    final AdminQueueReading? currentFetched =
+        fetched != null && isCurrent(fetched) ? fetched : null;
+    _dropConfirmedPauseIfSuperseded(currentFetched);
+    _dropConfirmedParallelIfSuperseded(currentFetched);
     // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
     List<Widget> failedOver(String message) => <Widget>[
       _QueueError(message: message, onRetry: _refresh),
@@ -353,6 +417,23 @@ class _AdminDownloadsQueueViewState
         (s) => s.permissions.contains(Permission.downloadsQueueManage),
       ),
     );
+    // Sin el permiso el valor se ve (lo lee quien tiene `queue.read`) pero la
+    // fila no se toca: no se oculta.
+    final bool canChangeParallel = ref.watch(
+      sessionControllerProvider.select(
+        (s) => s.permissions.contains(Permission.downloadsSettingsManage),
+      ),
+    );
+    final AdminQueueParallelState parallel = ref.watch(
+      adminQueueParallelControllerProvider,
+    );
+    final int parallelShown = parallel.displayedMaxParallelJobs(
+      queue.maxParallelJobs,
+    );
+    final int parallelLimit = parallel.displayedLimit(
+      queue.maxParallelJobsLimit,
+    );
+    final AdminQueueParallelError? parallelError = parallel.error;
     final AdminQueuePauseError? pauseError = pause.error;
     // La respuesta del servidor gana a la lectura hasta `dropConfirmed`.
     final AdminQueuePause serverPause = pause.confirmed ?? queue.pause;
@@ -404,7 +485,13 @@ class _AdminDownloadsQueueViewState
           ),
         SettingsRow.value(
           label: AppStrings.adminMaxParallelJobs,
-          value: '${queue.maxParallelJobs}',
+          value: '$parallelShown',
+          // Con una petición en vuelo la fila ya muestra lo pedido y no se toca.
+          onTap: canChangeParallel && !parallel.isInFlight
+              ? () => unawaited(
+                  _onParallelTapped(parallelShown, parallelLimit, isDesktop),
+                )
+              : null,
         ),
         SettingsRow.label(
           label: AppStrings.adminRetryFailedJobs,
@@ -416,18 +503,28 @@ class _AdminDownloadsQueueViewState
       ],
     );
     // Persistente junto al interruptor: sigue hasta el siguiente intento.
-    final Widget settings = pauseError == null
+    final Widget settings = pauseError == null && parallelError == null
         ? settingsGroup
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               settingsGroup,
-              const SizedBox(height: 12),
-              AdminFlowBanner(
-                _pauseErrorText(pauseError),
-                radius: isDesktop ? 12 : 14,
-                key: const ValueKey<String>('pause-error'),
-              ),
+              if (pauseError != null) ...<Widget>[
+                const SizedBox(height: 12),
+                AdminFlowBanner(
+                  _pauseErrorText(pauseError),
+                  radius: isDesktop ? 12 : 14,
+                  key: const ValueKey<String>('pause-error'),
+                ),
+              ],
+              if (parallelError != null) ...<Widget>[
+                const SizedBox(height: 12),
+                AdminFlowBanner(
+                  _parallelErrorText(parallelError),
+                  radius: isDesktop ? 12 : 14,
+                  key: const ValueKey<String>('parallel-error'),
+                ),
+              ],
             ],
           );
     return <Widget>[
@@ -496,6 +593,40 @@ class _AdminDownloadsQueueViewState
     AdminQueuePauseError.unavailable => AppStrings.adminQueueUnavailable,
     AdminQueuePauseError.failed => AppStrings.adminPauseFailed,
   };
+
+  static String _parallelErrorText(AdminQueueParallelError error) =>
+      switch (error) {
+        AdminQueueParallelError.forbidden => AppStrings.adminQueueForbidden,
+        AdminQueueParallelError.unavailable => AppStrings.adminQueueUnavailable,
+        AdminQueueParallelError.outOfRange ||
+        AdminQueueParallelError.failed => AppStrings.adminParallelFailed,
+      };
+
+  /// Anuncia el error que aparece y la confirmación del servidor; la fila ya
+  /// cambió antes (optimista).
+  void _announceParallelChange(
+    AdminQueueParallelState? previous,
+    AdminQueueParallelState next,
+  ) {
+    final String? message;
+    if (next.error != null && next.error != previous?.error) {
+      message = _parallelErrorText(next.error!);
+    } else if (next.confirmed != null &&
+        !identical(next.confirmed, previous?.confirmed)) {
+      message = AppStrings.adminParallelAnnouncement(
+        next.confirmed!.maxParallelJobs,
+      );
+    } else {
+      return;
+    }
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
+  }
 
   /// Anuncia lo que la vista no dice sola: el error que aparece y la
   /// confirmación del servidor. El interruptor ya cambió antes (optimista).

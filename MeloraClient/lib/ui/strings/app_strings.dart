@@ -2185,6 +2185,17 @@ abstract final class AppStrings {
       'Couldn’t change the pause. Try again.';
   static const String adminQueueFailedStat = 'Failed';
   static const String adminMaxParallelJobs = 'Maximum parallel jobs';
+  static const String adminParallelBody =
+      'How many downloads the server runs at the same time, for all accounts '
+      'together.';
+  static const String adminParallelWarning =
+      'More downloads at once make it more likely that YouTube blocks this '
+      'server for a while. If that happens, the server slows down on its own.';
+  static const String adminParallelSave = 'Save';
+  static const String adminParallelFailed =
+      'Couldn’t change the number of parallel jobs. Try again.';
+  static String adminParallelAnnouncement(int value) =>
+      'Maximum parallel jobs set to $value';
   static const String adminRetryFailedJobs = 'Retry failed jobs';
   static String adminRetryableCount(int jobs) => '$jobs can be retried';
   static const String adminNoFailedDownloads = 'No failed downloads';

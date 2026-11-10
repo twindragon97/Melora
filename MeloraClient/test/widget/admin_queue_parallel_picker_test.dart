@@ -1,0 +1,344 @@
+// M24c-3 C4b: «Maximum parallel jobs» (marcos 06 de móvil y D06 de escritorio de
+// `docs/design/m24c-*.html`). Elegir un chip no pide nada; «Save» pide el
+// `PUT`, la fila cambia antes de la respuesta y un error devuelve el valor y
+// deja marca persistente. Los JSON tienen la forma que emite el servidor.
+library;
+
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
+import 'package:melora_client/data/api/auth_repository.dart'
+    show sessionDioProvider;
+import 'package:melora_client/domain/user.dart' show Permission;
+import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/settings_group.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/admin_queue_fixtures.dart';
+
+/// Sesión que gestiona la cola y sus ajustes.
+class _SettingsSession extends QueueSession {
+  @override
+  Set<Permission> get permissions => const <Permission>{
+    Permission.downloadsQueueRead,
+    Permission.downloadsQueueManage,
+    Permission.downloadsSettingsManage,
+  };
+}
+
+typedef _PutHandler = FutureOr<ResponseBody> Function(RequestOptions options);
+
+class _FakeServer {
+  int maxParallel = 2;
+  String generatedAt = '2026-11-09T13:20:00.123456+00:00';
+}
+
+bool _isPut(RequestOptions r) =>
+    r.uri.path.endsWith('/settings/max-parallel-jobs');
+
+Future<QueueAdapter> _pump(
+  WidgetTester tester,
+  MeloraShell shell, {
+  required _PutHandler onPut,
+  _FakeServer? server,
+  SessionController Function()? session,
+}) async {
+  final bool isDesktop = shell == MeloraShell.desktop;
+  tester.view.physicalSize = isDesktop
+      ? const Size(1400, 2000)
+      : const Size(412, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final _FakeServer fake = server ?? _FakeServer();
+  final QueueAdapter adapter = QueueAdapter((RequestOptions options) async {
+    if (!_isPut(options)) {
+      return queueJson(
+        // Cifras que no coinciden con 1 a 4 para que el valor de la fila sea
+        // el único texto «3» de la pantalla.
+        queueBody(maxParallel: fake.maxParallel, downloading: 7, queued: 8)
+          ..['generated_at'] = fake.generatedAt,
+      );
+    }
+    final ResponseBody reply = await onPut(options);
+    if (reply.statusCode == 200) {
+      fake.maxParallel = (options.data as Map<String, dynamic>)['value'] as int;
+    }
+    return reply;
+  });
+  QueueChannelController.controller =
+      StreamController<RealtimeEvent>.broadcast();
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      sessionControllerProvider.overrideWith(session ?? _SettingsSession.new),
+      realtimeChannelControllerProvider.overrideWith(
+        QueueChannelController.new,
+      ),
+      sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: isDesktop ? MeloraTheme.desktop() : MeloraTheme.mobile(),
+        home: const AdminScreen(section: 'queue'),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return adapter;
+}
+
+ResponseBody _applied(int value) => queueJson(<String, Object?>{
+  'max_parallel_jobs': value,
+  'max_parallel_jobs_limit': 4,
+});
+
+List<RequestOptions> _puts(QueueAdapter adapter) =>
+    adapter.requests.where(_isPut).toList();
+
+final Finder _row = find.text(AppStrings.adminMaxParallelJobs);
+final Finder _save = find.byKey(const ValueKey<String>('parallel-save'));
+final Finder _cancel = find.byKey(const ValueKey<String>('parallel-cancel'));
+final Finder _errorMark = find.byKey(const ValueKey<String>('parallel-error'));
+final Finder _pickerBody = find.text(AppStrings.adminParallelBody);
+
+/// El texto [value] dentro de «Queue settings», no en los chips del selector.
+Finder _rowValue(String value) => find.descendant(
+  of: find.ancestor(of: _row, matching: find.byType(SettingsGroup)),
+  matching: find.text(value),
+);
+
+Finder _chip(int value) => find.byKey(ValueKey<String>('parallel-chip-$value'));
+
+/// El chip marcado lleva borde (`inset 0 0 0 1px`); los demás no.
+bool _isChipOn(WidgetTester tester, int value) {
+  final Container box = tester.widget<Container>(
+    find.descendant(of: _chip(value), matching: find.byType(Container)),
+  );
+  return (box.decoration! as BoxDecoration).border != null;
+}
+
+Future<void> _openAndSave(WidgetTester tester, int value) async {
+  await tester.tap(_row);
+  await tester.pumpAndSettle();
+  await tester.tap(_chip(value));
+  await tester.pump();
+  await tester.tap(_save);
+}
+
+void main() {
+  for (final MeloraShell shell in <MeloraShell>[
+    MeloraShell.mobile,
+    MeloraShell.desktop,
+  ]) {
+    group('paralelismo máximo en ${shell.name}', () {
+      testWidgets('la fila abre el selector con el valor actual marcado', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, shell, onPut: (_) => _applied(2));
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+
+        expect(_pickerBody, findsOneWidget);
+        expect(find.text(AppStrings.adminParallelWarning), findsOneWidget);
+        expect(find.text(AppStrings.adminParallelSave), findsOneWidget);
+        expect(_isChipOn(tester, 2), isTrue);
+        expect(_isChipOn(tester, 1), isFalse);
+        expect(_isChipOn(tester, 3), isFalse);
+        expect(_chip(4), findsOneWidget);
+        expect(_chip(5), findsNothing);
+      });
+
+      testWidgets('«Cancel» no hace ninguna petición ni cambia la fila', (
+        WidgetTester tester,
+      ) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+        );
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        await tester.tap(_chip(3));
+        await tester.pump();
+        await tester.tap(_cancel);
+        await tester.pumpAndSettle();
+
+        expect(_pickerBody, findsNothing);
+        expect(_puts(adapter), isEmpty);
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        expect(_isChipOn(tester, 2), isTrue);
+      });
+
+      testWidgets('«Save» con el mismo valor cierra sin pedir nada', (
+        WidgetTester tester,
+      ) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(2),
+        );
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        await tester.tap(_save);
+        await tester.pumpAndSettle();
+
+        expect(_pickerBody, findsNothing);
+        expect(_puts(adapter), isEmpty);
+      });
+
+      testWidgets('elegir 3 y «Save» pide PUT y la fila sale antes de la '
+          'respuesta', (WidgetTester tester) async {
+        final Completer<ResponseBody> response = Completer<ResponseBody>();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => response.future,
+        );
+        addTearDown(() {
+          if (!response.isCompleted) {
+            response.complete(_applied(3));
+          }
+        });
+
+        await _openAndSave(tester, 3);
+        // La fila ya muestra 3 a los pocos milisegundos, antes de que la hoja
+        // termine de cerrarse y mucho antes de la respuesta.
+        await tester.pump();
+        expect(_rowValue('3'), findsOneWidget);
+        await tester.pumpAndSettle();
+
+        expect(response.isCompleted, isFalse);
+        expect(_pickerBody, findsNothing);
+        expect(find.text('3'), findsOneWidget);
+        expect(_puts(adapter).single.method, 'PUT');
+        expect(_puts(adapter).single.data, <String, Object?>{'value': 3});
+
+        response.complete(_applied(3));
+        await tester.pumpAndSettle();
+        expect(find.text('3'), findsOneWidget);
+        expect(_errorMark, findsNothing);
+      });
+
+      testWidgets('con una petición en vuelo la fila no se puede tocar', (
+        WidgetTester tester,
+      ) async {
+        final Completer<ResponseBody> response = Completer<ResponseBody>();
+        await _pump(tester, shell, onPut: (_) => response.future);
+        addTearDown(() {
+          if (!response.isCompleted) {
+            response.complete(_applied(3));
+          }
+        });
+
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+
+        expect(_pickerBody, findsNothing);
+      });
+
+      testWidgets('un 503 devuelve la fila a su valor y deja una marca que '
+          'persiste', (WidgetTester tester) async {
+        await _pump(
+          tester,
+          shell,
+          onPut: (_) => queueJson(<String, Object>{'code': 'unavailable'}, 503),
+        );
+
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+
+        expect(find.text('3'), findsNothing);
+        expect(_errorMark, findsOneWidget);
+        expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 10));
+        expect(_errorMark, findsOneWidget);
+      });
+
+      testWidgets('un 422 usa el texto propio del paralelismo', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          onPut: (_) => queueJson(<String, Object>{
+            'code': 'downloads.max_parallel_jobs_out_of_range',
+          }, 422),
+        );
+
+        await _openAndSave(tester, 4);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.adminParallelFailed), findsOneWidget);
+        expect(find.text('4'), findsNothing);
+      });
+
+      testWidgets('sin «downloads.settings.manage» la fila se ve pero no abre '
+          'nada', (WidgetTester tester) async {
+        await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+          session: QueueSession.new,
+        );
+
+        expect(_row, findsOneWidget);
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+
+        expect(_pickerBody, findsNothing);
+      });
+
+      testWidgets('un evento posterior de otro admin con otro valor acaba '
+          'mostrándolo', (WidgetTester tester) async {
+        final _FakeServer server = _FakeServer();
+        await _pump(tester, shell, onPut: (_) => _applied(3), server: server);
+
+        await _openAndSave(tester, 3);
+        await tester.pumpAndSettle();
+        expect(find.text('3'), findsOneWidget);
+
+        // Otro admin lo dejó en 1: el evento discrepa, se relee y la lectura,
+        // pedida después de confirmar, lo confirma.
+        server.maxParallel = 1;
+        server.generatedAt = '2026-11-09T13:30:00.000000+00:00';
+        QueueChannelController.controller.add(
+          AdminDownloadsQueueChangedEvent(
+            AdminDownloadsQueue.fromJson(
+              queueBody(maxParallel: 1, downloading: 7, queued: 8)
+                ..['generated_at'] = '2026-11-09T13:25:00.000000+00:00',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('3'), findsNothing);
+        expect(find.text('1'), findsOneWidget);
+      });
+    });
+  }
+}
