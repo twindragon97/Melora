@@ -41,6 +41,143 @@ final adminDownloadsQueueLiveProvider =
       (Ref ref) => _readQueue(ref, register: true),
     );
 
+/// Por qué falló el último intento de pausar o reanudar. Es la marca de error
+/// persistente de la guía de feedback: sigue hasta [AdminQueuePauseController
+/// .dismissError] o hasta el siguiente intento.
+enum AdminQueuePauseError {
+  /// `403`: puede que la sesión ya no tenga permiso.
+  forbidden,
+
+  /// `503 unavailable`.
+  unavailable,
+
+  /// Red, cuerpo ilegible o código desconocido.
+  failed,
+}
+
+/// Estado del interruptor de la pausa global (M24c-2). Es una capa sobre la
+/// lectura de la cola, no una copia de ella.
+class AdminQueuePauseState {
+  const AdminQueuePauseState({this.pendingTarget, this.confirmed, this.error});
+
+  /// Lo que la persona pidió mientras la petición vuela; `null` si no hay
+  /// ninguna en vuelo.
+  final bool? pendingTarget;
+
+  /// Lo que contestó el servidor al último intento. Gana a la lectura de la
+  /// cola hasta que la pantalla llame a
+  /// [AdminQueuePauseController.dropConfirmed] con una lectura posterior.
+  final AdminQueuePause? confirmed;
+
+  /// `null` si el último intento salió bien o no hay ninguno.
+  final AdminQueuePauseError? error;
+
+  bool get isInFlight => pendingTarget != null;
+
+  /// Lo que pinta el interruptor: lo pedido mientras vuela (gana a cualquier
+  /// evento en tiempo real), después lo confirmado y, si no hay nada, la
+  /// lectura [fromReading]. Tras un fallo ya no hay pedido: vuelve al valor
+  /// anterior.
+  bool displayedPaused(bool fromReading) =>
+      pendingTarget ?? confirmed?.isPaused ?? fromReading;
+}
+
+class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
+  @override
+  AdminQueuePauseState build() {
+    // El interruptor es de la sesión: cambiar de servidor o de cuenta lo
+    // reinicia (una respuesta en vuelo se descarta con el sello de abajo).
+    ref.watch(sessionControllerProvider.select((s) => s.server?.url));
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    return const AdminQueuePauseState();
+  }
+
+  /// Pausa (`true`) o reanuda (`false`). Un segundo toque con una petición en
+  /// vuelo se ignora.
+  Future<void> setPaused(bool paused) async {
+    if (state.isInFlight) {
+      return;
+    }
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? serverUrl = session.server?.url;
+    final String? userId = session.user?.id;
+    state = AdminQueuePauseState(
+      pendingTarget: paused,
+      confirmed: state.confirmed,
+    );
+    final AdminQueuePauseResult result = serverUrl == null
+        ? const AdminQueuePauseFailure()
+        : await ref
+              .read(adminDownloadsQueueRepositoryProvider)
+              .setPaused(baseUrl: serverUrl, paused: paused);
+    if (!ref.mounted) {
+      return;
+    }
+    // Mismo sello que `AdminQueueReading.isFor`: la respuesta de otra sesión
+    // no se pinta.
+    final SessionState now = ref.read(sessionControllerProvider);
+    final AdminQueueReading stamp = AdminQueueReading(
+      serverUrl: serverUrl,
+      userId: userId,
+      result: const AdminDownloadsQueueFailure(),
+    );
+    if (!stamp.isFor(now.server?.url, now.user?.id)) {
+      return;
+    }
+    switch (result) {
+      case AdminQueuePauseApplied(:final AdminQueuePause pause):
+        state = AdminQueuePauseState(confirmed: pause);
+      case AdminQueuePauseForbidden():
+        state = AdminQueuePauseState(
+          confirmed: state.confirmed,
+          error: AdminQueuePauseError.forbidden,
+        );
+        // Que la cola relea: si de verdad se perdió el permiso, el `GET`
+        // contesta 403 y la pantalla lo trata como siempre.
+        ref
+          ..invalidate(adminDownloadsQueueProvider)
+          ..invalidate(adminDownloadsQueueLiveProvider);
+      case AdminQueuePauseUnavailable():
+        state = AdminQueuePauseState(
+          confirmed: state.confirmed,
+          error: AdminQueuePauseError.unavailable,
+        );
+      case AdminQueuePauseFailure():
+        state = AdminQueuePauseState(
+          confirmed: state.confirmed,
+          error: AdminQueuePauseError.failed,
+        );
+    }
+  }
+
+  /// La pantalla ya muestra una lectura posterior a la confirmación.
+  void dropConfirmed() {
+    if (state.confirmed == null) {
+      return;
+    }
+    state = AdminQueuePauseState(
+      pendingTarget: state.pendingTarget,
+      error: state.error,
+    );
+  }
+
+  void dismissError() {
+    if (state.error == null) {
+      return;
+    }
+    state = AdminQueuePauseState(
+      pendingTarget: state.pendingTarget,
+      confirmed: state.confirmed,
+    );
+  }
+}
+
+final NotifierProvider<AdminQueuePauseController, AdminQueuePauseState>
+adminQueuePauseControllerProvider =
+    NotifierProvider<AdminQueuePauseController, AdminQueuePauseState>(
+      AdminQueuePauseController.new,
+    );
+
 Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
   // Solo la URL y el permiso: vigilar el estado entero relanzaba la
   // petición en cada refresco de token.

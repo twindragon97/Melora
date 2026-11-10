@@ -72,21 +72,63 @@ class AdminQueueAccount {
   final bool isActive;
 }
 
-/// Pausa global puesta por un administrador (M24c-2). [pausedBy] llega siempre
-/// `null` hasta entonces.
+/// Quien puso la pausa global. «Sin autor» es `null` en
+/// [AdminQueuePause.pausedBy], no un tercer subtipo.
+sealed class AdminQueuePauseAuthor {
+  const AdminQueuePauseAuthor();
+
+  /// `{"user_id", "display_name"}` o `{"deleted": true}`.
+  factory AdminQueuePauseAuthor.fromJson(Map<String, dynamic> json) =>
+      json['deleted'] == true
+      ? const AdminQueuePauseAuthorDeleted()
+      : AdminQueuePauseAuthorAccount(
+          userId: json['user_id'] as String,
+          displayName: json['display_name'] as String,
+        );
+}
+
+/// La cuenta que pausó sigue existiendo.
+class AdminQueuePauseAuthorAccount extends AdminQueuePauseAuthor {
+  const AdminQueuePauseAuthorAccount({
+    required this.userId,
+    required this.displayName,
+  });
+
+  final String userId;
+  final String displayName;
+}
+
+/// La cuenta que pausó se borró después.
+class AdminQueuePauseAuthorDeleted extends AdminQueuePauseAuthor {
+  const AdminQueuePauseAuthorDeleted();
+}
+
+/// Pausa global puesta por un administrador (M24c-2).
 class AdminQueuePause {
-  const AdminQueuePause({required this.isPaused, required this.pausedAt});
+  const AdminQueuePause({
+    required this.isPaused,
+    required this.pausedAt,
+    required this.pausedBy,
+  });
 
   factory AdminQueuePause.fromJson(Map<String, dynamic> json) {
     final String? pausedAt = json['paused_at'] as String?;
+    final Map<String, dynamic>? pausedBy =
+        json['paused_by'] as Map<String, dynamic>?;
     return AdminQueuePause(
       isPaused: json['paused'] as bool,
       pausedAt: pausedAt == null ? null : DateTime.parse(pausedAt),
+      pausedBy: pausedBy == null
+          ? null
+          : AdminQueuePauseAuthor.fromJson(pausedBy),
     );
   }
 
   final bool isPaused;
   final DateTime? pausedAt;
+
+  /// `null`: sin pausa o sin autor registrado.
+  final AdminQueuePauseAuthor? pausedBy;
 }
 
 enum AdminQueueBrakeState { none, active, recovering }
@@ -177,6 +219,32 @@ class AdminDownloadsQueueFailure extends AdminDownloadsQueueResult {
   const AdminDownloadsQueueFailure();
 }
 
+sealed class AdminQueuePauseResult {
+  const AdminQueuePauseResult();
+}
+
+/// `200`: el estado que dejó el servidor (las dos operaciones son
+/// idempotentes y devuelven el estado actual).
+class AdminQueuePauseApplied extends AdminQueuePauseResult {
+  const AdminQueuePauseApplied(this.pause);
+  final AdminQueuePause pause;
+}
+
+/// `403`.
+class AdminQueuePauseForbidden extends AdminQueuePauseResult {
+  const AdminQueuePauseForbidden();
+}
+
+/// `503 unavailable`.
+class AdminQueuePauseUnavailable extends AdminQueuePauseResult {
+  const AdminQueuePauseUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible o un código desconocido.
+class AdminQueuePauseFailure extends AdminQueuePauseResult {
+  const AdminQueuePauseFailure();
+}
+
 class AdminDownloadsQueueRepository {
   const AdminDownloadsQueueRepository(this._dio);
 
@@ -212,6 +280,35 @@ class AdminDownloadsQueueRepository {
         'admin queue: respuesta fuera de contrato: $error\n$stackTrace',
       );
       return const AdminDownloadsQueueFailure();
+    }
+  }
+
+  /// `PUT` pausa y `DELETE` reanuda, en la misma ruta y sin cuerpo.
+  Future<AdminQueuePauseResult> setPaused({
+    required String baseUrl,
+    required bool paused,
+  }) async {
+    final String url = '${_trim(baseUrl)}/api/v1/admin/downloads/queue/pause';
+    try {
+      final Response<dynamic> response = paused
+          ? await _dio.put<dynamic>(url)
+          : await _dio.delete<dynamic>(url);
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminQueuePauseFailure();
+      }
+      return AdminQueuePauseApplied(AdminQueuePause.fromJson(body));
+    } on DioException catch (exception) {
+      return switch (exception.response?.statusCode) {
+        403 => const AdminQueuePauseForbidden(),
+        503 => const AdminQueuePauseUnavailable(),
+        _ => const AdminQueuePauseFailure(),
+      };
+    } catch (error, stackTrace) {
+      debugPrint(
+        'admin queue pause: respuesta fuera de contrato: $error\n$stackTrace',
+      );
+      return const AdminQueuePauseFailure();
     }
   }
 
