@@ -277,12 +277,56 @@ async def test_si_la_version_no_supera_la_enviada_no_se_emite_nada(world) -> Non
     reader.readings[USER] = _reading(5, {KEY_A: _row("a")})
     subscriber = QueueSubscriber()
     hub = await _connect(registry, USER, subscriber)
-    reader.readings[USER] = _reading(5, {KEY_B: _row("b")})  # misma versión
+    reader.readings[USER] = _reading(4, {KEY_B: _row("b")})  # versión menor
     hub.mark_dirty()
     await _settle()
 
     assert subscriber.events.empty()
     assert len(reader.read_calls) == 2  # sí releyó, pero no emitió
+    assert hub.last_sent_version == 5
+
+
+async def test_misma_version_y_queue_wait_cambiado_emite_changed_con_esa_version(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: {**_row("a"), "queue_wait": None}})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    slowed = {**_row("a"), "queue_wait": "slowed_down"}
+    reader.readings[USER] = _reading(5, {KEY_A: slowed})
+    hub.mark_dirty()
+    event = await subscriber.next()
+
+    assert event.type == "downloads.changed"
+    assert event.data["version"] == 5
+    assert event.data["upserts"] == [slowed]
+    assert event.data["removed"] == []
+
+
+async def test_misma_version_y_nada_cambiado_no_emite(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a")})
+    hub.mark_dirty()
+    await _settle()
+
+    assert subscriber.events.empty()
+    assert len(reader.read_calls) == 2
+
+
+async def test_misma_version_y_solo_paused_by_you_cambiado_emite(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+    reader.readings[USER] = _reading(5, {KEY_A: _row("a")}, paused_by_you=True)
+    hub.mark_dirty()
+    event = await subscriber.next()
+
+    assert event.data["version"] == 5
+    assert event.data["upserts"] == []
+    assert event.data["paused_by_you"] is True
 
 
 async def test_version_mayor_con_delta_vacio_emite_igualmente(world) -> None:

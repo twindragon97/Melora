@@ -180,6 +180,10 @@ class _SentState:
     version: int
     rows: Mapping[RowKey, RowBody]
     live_bulk_ids: frozenset[str]
+    summary: Mapping[str, object]
+    #: Cuerpos de los lotes vivos; los cerrados se envían una vez y no cuentan.
+    live_bulks: Mapping[str, dict[str, object]]
+    paused_by_you: bool
 
 
 @dataclass(slots=True)
@@ -245,6 +249,23 @@ def _changed_event(previous: _SentState, reading: DownloadsReading) -> HubEvent:
             "summary": reading.summary,
             "paused_by_you": reading.paused_by_you,
         },
+    )
+
+
+def _live_bulks_of(reading: DownloadsReading) -> dict[str, dict[str, object]]:
+    return {
+        bulk_id: body for bulk_id, body in reading.bulks.items() if bulk_id in reading.live_bulk_ids
+    }
+
+
+def _content_changed(previous: _SentState, reading: DownloadsReading) -> bool:
+    delta = compute_delta(previous.rows, reading.rows, reading.removed_row_states)
+    return bool(
+        delta.upserts
+        or delta.removed
+        or reading.summary != previous.summary
+        or _live_bulks_of(reading) != previous.live_bulks
+        or reading.paused_by_you != previous.paused_by_you
     )
 
 
@@ -378,7 +399,12 @@ class UserHub:
             if previous is None:
                 self._remember(reading)
                 return None
-            if reading.version <= previous.version:
+            if reading.version < previous.version:
+                return None
+            # Una pausa o un freno del planificador no suben la versión pero sí
+            # cambian el `queue_wait` de las filas (M24c §2.5): con la misma
+            # versión sólo se envía si el contenido cambió.
+            if reading.version == previous.version and not _content_changed(previous, reading):
                 return None
             event = _changed_event(previous, reading)
             self._remember(reading)
@@ -457,6 +483,9 @@ class UserHub:
             version=reading.version,
             rows=reading.rows,
             live_bulk_ids=reading.live_bulk_ids,
+            summary=reading.summary,
+            live_bulks=_live_bulks_of(reading),
+            paused_by_you=reading.paused_by_you,
         )
         live_jobs = {}
         for body in reading.rows.values():
