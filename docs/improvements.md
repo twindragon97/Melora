@@ -2197,3 +2197,30 @@ bloquea.
 15. **A→B→A con la lectura de B aún pendiente** (auditoría de R1h, B1, hipótesis): al volver a A puede reaparecer la
     lectura vieja de A. Es dato propio ya autorizado, no una fuga entre cuentas. Remedio, si se quiere: añadir una
     generación de sesión al sello.
+
+### 48j. Restos de M24c-2 (pausa global, 2026-11-10)
+
+1. **La sesión no se vuelve a comprobar dentro de la transacción de pausa.** La relectura del actor (R5a) comprueba
+   estado y permiso, pero no que la sesión siga viva. Si en los milisegundos entre la guarda y la transacción alguien
+   revoca esa sesión concreta (cierre de sesión o reautenticación), la pausa se aplica igual. La desactivación sí
+   la cubre el estado. Las rutas de M24a tienen el mismo hueco (re-auditoría del servidor, hipótesis).
+2. **Quien solo puede leer la cola no ve quién la pausó.** El autor y la hora van en el subtítulo del interruptor,
+   que se oculta sin `downloads.queue.manage`. La nota azul no lleva autor. Hoy no existe ningún rol con lectura y sin
+   gestión (re-revisión del cliente, M4).
+3. **La regla «coincide» solo compara `isPaused`.** Una lectura vieja que coincide en el booleano pero trae otro
+   autor u otra hora suelta la confirmación. El subtítulo enseña el dato viejo hasta la lectura nueva, que ya está
+   lanzada (re-revisión del cliente, M1). Remedio: comparar también `pausedAt`.
+4. **La prueba de la hora local se salta en una máquina con zona UTC** (`admin_queue_paused_note_test.dart`).
+   Remedio: probar el formateo como función pura con un `DateTime` con desfase.
+5. **El canal `melora_scheduler` está escrito en dos sitios**: `realtime/listener.py` (`SCHEDULER_CHANNEL`) y
+   `identity/user_deletion.py` (`_SCHEDULER_CHANNEL`). Se repite para no hacer depender `identity` de `realtime`.
+   Ninguna prueba los ata.
+6. **El comentario de la 0067 es inexacto.** Dice que `admin_paused_by` cambia siempre a la vez que
+   `admin_paused_at`, pero el borrado de cuenta lo cambia solo. La migración está aplicada y no se edita. La
+   especificación §2.2 lo aclara.
+7. **El disparador en proceso de §48i.7 sigue sin hacerse.** La pausa avisa por el trigger de la 0066. Con el
+   listener caído, los demás admins lo ven con la relectura de 30 s.
+8. **Una lectura que falla tras confirmar no deja marca propia.** El interruptor se queda en lo que confirmó el
+   servidor hasta la siguiente lectura buena (R6d).
+9. **Espera fija de 0,5 s en la prueba de la pausa en vivo para el Listener** (`test_admin_queue_pause_realtime.py`).
+   En una máquina muy cargada podría perder el aviso (re-revisión del servidor, hallazgo 5).
