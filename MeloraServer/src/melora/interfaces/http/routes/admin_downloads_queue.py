@@ -18,8 +18,8 @@ from melora.acquisition.admin_queue import (
     AdminQueueReader,
     AdminQueueSnapshot,
 )
-from melora.identity.permission_store import PermissionStore, UnknownUserError
-from melora.identity.permissions import Permission, Role, has_permission
+from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, has_permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.authorization import PermissionCheckUnavailableError, PermissionDeniedError
@@ -84,14 +84,17 @@ async def _recheck_permission_after_noting(
     """
     store: PermissionStore = request.app.state.permission_store
     try:
-        effective = await store.load(session.user_id, Role(session.role))
+        current = await store.load_current(session.user_id)
     except DatabaseUnavailableError as exc:
         interest.forget_session(session.session_id)
         raise PermissionCheckUnavailableError from exc
     except UnknownUserError as exc:
         interest.forget_session(session.session_id)
         raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ) from exc
-    if not has_permission(effective.permissions, Permission.DOWNLOADS_QUEUE_READ):
+    # Rol y estado frescos, no los de la sesión: la cuenta pudo degradarse o desactivarse en el hueco.
+    if current.status != ACTIVE_STATUS or not has_permission(
+        current.effective.permissions, Permission.DOWNLOADS_QUEUE_READ
+    ):
         interest.forget_session(session.session_id)
         raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ)
 

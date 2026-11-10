@@ -22,7 +22,11 @@ from melora.acquisition.admin_queue import (
     QueueStats,
     _brake_of,
 )
-from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permission_store import (
+    CurrentAccountPermissions,
+    EffectivePermissions,
+    UnknownUserError,
+)
 from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -72,27 +76,48 @@ class _Reader:
 
 
 class _Store:
-    def __init__(self, permissions: frozenset[Permission]) -> None:
-        self._permissions = permissions
+    def __init__(self, role: Role) -> None:
+        self._role = role
 
     async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
-        return EffectivePermissions(permissions=self._permissions, version=1)
+        return EffectivePermissions(permissions=ROLE_PACKAGES[self._role], version=1)
+
+    async def load_current(self, user_id: uuid.UUID) -> CurrentAccountPermissions:
+        return CurrentAccountPermissions(
+            role=self._role,
+            status="active",
+            effective=EffectivePermissions(permissions=ROLE_PACKAGES[self._role], version=1),
+        )
 
 
-class _RevokedOnRereadStore:
-    """Primera lectura con permisos de admin; las siguientes, el resultado `after_first`."""
+class _RereadStore:
+    """`load` (la guarda) ve a un admin activo; `load_current` (la relectura) da `after_guard`."""
 
-    def __init__(self, after_first: frozenset[Permission] | Exception) -> None:
-        self._after_first = after_first
-        self.calls = 0
+    def __init__(self, after_guard: CurrentAccountPermissions | Exception) -> None:
+        self._after_guard = after_guard
+        self.load_calls = 0
+        self.load_current_calls = 0
+
+    @property
+    def calls(self) -> int:
+        return self.load_calls + self.load_current_calls
 
     async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
-        self.calls += 1
-        if self.calls == 1:
-            return EffectivePermissions(permissions=ROLE_PACKAGES[Role.ADMIN], version=1)
-        if isinstance(self._after_first, Exception):
-            raise self._after_first
-        return EffectivePermissions(permissions=self._after_first, version=2)
+        self.load_calls += 1
+        return EffectivePermissions(permissions=ROLE_PACKAGES[Role.ADMIN], version=1)
+
+    async def load_current(self, user_id: uuid.UUID) -> CurrentAccountPermissions:
+        self.load_current_calls += 1
+        if isinstance(self._after_guard, Exception):
+            raise self._after_guard
+        return self._after_guard
+
+
+def _current(role: Role, *, status: str = "active", permissions: frozenset[Permission] | None = None):
+    package = ROLE_PACKAGES[role] if permissions is None else permissions
+    return CurrentAccountPermissions(
+        role=role, status=status, effective=EffectivePermissions(permissions=package, version=2)
+    )
 
 
 def _app(
@@ -106,7 +131,7 @@ def _app(
     app.include_router(
         build_admin_downloads_queue_router(reader, interest or AdminQueueInterest())  # type: ignore[arg-type]
     )
-    app.state.permission_store = store or _Store(ROLE_PACKAGES[role])
+    app.state.permission_store = store or _Store(role)
     now = datetime.now(timezone.utc)
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),
@@ -208,7 +233,7 @@ async def test_a_403_never_notes_interest_even_with_register_true() -> None:
 
 async def test_a_permission_revoked_after_the_guard_is_403_and_the_note_is_forgotten() -> None:
     interest = AdminQueueInterest()
-    store = _RevokedOnRereadStore(frozenset())
+    store = _RereadStore(_current(Role.ADMIN, permissions=frozenset()))
     reader = _Reader(_snapshot())
 
     response = await _get(_app(reader, interest=interest, store=store), "?register=true")
@@ -221,21 +246,63 @@ async def test_a_permission_revoked_after_the_guard_is_403_and_the_note_is_forgo
     assert reader.calls == 0
 
 
+async def test_a_role_demoted_between_the_guard_and_register_is_403_and_the_note_is_forgotten() -> None:
+    interest = AdminQueueInterest()
+    store = _RereadStore(_current(Role.LISTENER))
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+    assert interest.sessions() == {}
+    assert (store.load_calls, store.load_current_calls) == (1, 1)
+    assert reader.calls == 0
+
+
+async def test_a_disabled_account_on_the_reread_is_403_and_the_note_is_forgotten() -> None:
+    interest = AdminQueueInterest()
+    store = _RereadStore(_current(Role.ADMIN, status="disabled"))
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert response.status_code == 403
+    assert interest.sessions() == {}
+    assert reader.calls == 0
+
+
+async def test_an_account_gone_on_the_reread_is_403_and_the_note_is_forgotten() -> None:
+    interest = AdminQueueInterest()
+    store = _RereadStore(UnknownUserError("gone"))
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+    assert interest.sessions() == {}
+    assert reader.calls == 0
+
+
 async def test_a_database_failure_on_the_reread_is_503_and_the_note_is_forgotten() -> None:
     interest = AdminQueueInterest()
-    store = _RevokedOnRereadStore(DatabaseUnavailableError())
+    store = _RereadStore(DatabaseUnavailableError())
     reader = _Reader(_snapshot())
 
     response = await _get(_app(reader, interest=interest, store=store), "?register=true")
 
     assert response.status_code == 503
+    assert response.json()["code"] == "unavailable"
+    assert response.headers["cache-control"] == "no-store"
+    assert store.calls == 2
     assert interest.sessions() == {}
     assert reader.calls == 0
 
 
 async def test_register_false_reads_the_permission_only_once() -> None:
     interest = AdminQueueInterest()
-    store = _RevokedOnRereadStore(frozenset())
+    store = _RereadStore(_current(Role.ADMIN, permissions=frozenset()))
 
     response = await _get(_app(_Reader(_snapshot()), interest=interest, store=store), "?register=false")
 

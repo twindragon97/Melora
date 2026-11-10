@@ -38,6 +38,17 @@ _SELECT_PERMISSIONS_SQL = text(
 )
 
 
+ACTIVE_STATUS = "active"
+
+# Igual que `_SELECT_PERMISSIONS_SQL` más el rol y el estado de la cuenta.
+_SELECT_CURRENT_SQL = text(
+    "SELECT u.role, u.status, u.permissions_version, g.permission, g.granted "
+    "FROM app_user u "
+    "LEFT JOIN user_permission_grant g ON g.user_id = u.id "
+    "WHERE u.id = :user_id"
+)
+
+
 class UnknownUserError(Exception):
     """Se pidieron los permisos de un usuario que ya no está.
 
@@ -53,6 +64,15 @@ class EffectivePermissions:
 
     permissions: frozenset[Permission]
     version: int
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentAccountPermissions:
+    """Rol y estado frescos de la base, con los permisos resueltos con ese rol."""
+
+    role: Role
+    status: str
+    effective: EffectivePermissions
 
 
 class PermissionStore:
@@ -98,7 +118,41 @@ class PermissionStore:
 
         if not rows:
             raise UnknownUserError(str(user_id))
+        return self._resolve(rows, role)
 
+    async def load_current(self, user_id: UUID) -> CurrentAccountPermissions:
+        """Rol, estado y permisos de `user_id` tal como están **ahora** en la base.
+
+        Existe junto a `load` porque la relectura que sigue a una anotación
+        (p. ej. el interés de admin en la cola) necesita el rol de *después*
+        de anotar, no el que `require_session` leyó al principio de la
+        petición: si en ese hueco se degradó la cuenta o se desactivó, `load`
+        resolvería con el rol viejo y seguiría concediendo. Una sola consulta
+        trae rol, estado y excepciones, así que los tres son coherentes entre
+        sí. Mismos errores que `load`.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                result = await connection.execute(
+                    _SELECT_CURRENT_SQL, {"user_id": user_id}
+                )
+                rows = list(result.mappings().all())
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudieron leer los permisos: la base de datos no respondió."
+            ) from exc
+
+        if not rows:
+            raise UnknownUserError(str(user_id))
+        role = Role(rows[0]["role"])
+        return CurrentAccountPermissions(
+            role=role,
+            status=str(rows[0]["status"]),
+            effective=self._resolve(rows, role),
+        )
+
+    @staticmethod
+    def _resolve(rows: list, role: Role) -> EffectivePermissions:
         grants = [
             PermissionGrant(
                 permission=Permission(row["permission"]), granted=row["granted"]
