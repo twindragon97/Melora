@@ -2229,5 +2229,8 @@ bloquea.
     `gather` sin forzar el solape. La guarda del `WHERE` lo cubre por construcción (auditoría final, bajo).
 12. **El aviso al borrar por consola solo tiene prueba unitaria.** La API y la consola comparten
     `delete_user_in_transaction`, y la integración cubre la API (revisión final, 2-a).
+14. **El registro de auditoría pinta `downloads.queue.paused/resumed` en bruto.** Usa la misma vía genérica que las
+    acciones de catálogo. Una frase como «joel paused downloads for every account» y «… resumed downloads (paused for
+    N min)» es una pieza pequeña del cliente (recorrido §2.8, escenario 7).
 13. **Espera fija de 0,5 s en la prueba de la pausa en vivo para el Listener** (`test_admin_queue_pause_realtime.py`).
     En una máquina muy cargada podría perder el aviso (re-revisión del servidor, hallazgo 5).
