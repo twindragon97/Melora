@@ -115,6 +115,15 @@ REVOKE_REASON_ACCOUNT_DELETED = "account_deleted"
 #: Las sesiones vivas que hay que avisar antes de borrarlas; la usan la consola y la API.
 LIVE_SESSIONS_SQL = text("SELECT id FROM session WHERE user_id = :user_id AND revoked_at IS NULL")
 
+#: Marca de «pausada por una cuenta borrada» en `admin_paused_by`. No es NULL (eso sería una pausa sin autor) y
+#: no tiene fila en `app_user`, así que el `LEFT JOIN` de `acquisition/queue_pause.py` la pinta como borrada.
+#: Vive aquí y no en `acquisition` porque `queue_pause` ya importa `identity` (un ciclo).
+DELETED_ACCOUNT_MARKER = uuid.UUID(int=0)
+
+_MARK_PAUSE_AUTHOR_DELETED_SQL = text(
+    "UPDATE acquisition_scheduler SET admin_paused_by = :marker WHERE admin_paused_by = :user_id"
+)
+
 _SQLSTATE_USER_MISSING = "ME007"
 _SQLSTATE_LAST_OWNER = "ME008"
 
@@ -190,6 +199,9 @@ async def delete_user_in_transaction(
             change_summary=ChangeSummary.empty(),
         ),
     )
+    # Antes de `_delete_private_state`, que borra `user_scheduler_state` y `job_requester`: el worker
+    # bloquea `acquisition_scheduler` y luego esas tablas, y el orden inverso arriesga un interbloqueo.
+    await connection.execute(_MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER})
     await _delete_private_state(connection, user_id)
     try:
         row = (
