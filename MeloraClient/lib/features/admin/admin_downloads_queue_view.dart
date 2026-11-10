@@ -107,6 +107,12 @@ class _AdminDownloadsQueueViewState
     final AdminDownloadsQueueResult? result =
         reading != null && isCurrent(reading) ? reading.result : null;
     _isForbidden = result is AdminDownloadsQueueForbidden;
+    // Olvidar la última buena en cuanto se observa otra sesión: si no, al
+    // volver a la primera (A→B→A) reaparecería una lectura vieja como «actual».
+    final AdminQueueReading? staleLastGood = _lastGood;
+    if (staleLastGood != null && !isCurrent(staleLastGood)) {
+      _lastGood = null;
+    }
     if (_isForbidden) {
       _lastGood = null;
     }

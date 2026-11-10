@@ -413,10 +413,23 @@ String usersAccessSubtitle(WidgetRef ref) {
 /// Subtítulo de «Server download queue»: el número real de trabajos vivos del
 /// mismo `GET` que la pantalla, o una frase neutra mientras carga o si falla.
 String queueEntrySubtitle(WidgetRef ref) {
-  final AdminDownloadsQueueResult? result = ref
+  final String? serverUrl = ref.watch(
+    sessionControllerProvider.select((s) => s.server?.url),
+  );
+  final String? userId = ref.watch(
+    sessionControllerProvider.select((s) => s.user?.id),
+  );
+  final AdminQueueReading? reading = ref
       .watch(adminDownloadsQueueProvider)
-      .value
-      ?.result;
+      .value;
+  // Riverpod conserva el valor anterior al recargar: solo vale el sellado con
+  // la sesión de ahora.
+  final AdminDownloadsQueueResult? result =
+      reading != null &&
+          reading.serverUrl == serverUrl &&
+          reading.userId == userId
+      ? reading.result
+      : null;
   if (result is! AdminDownloadsQueueLoaded) {
     return AppStrings.adminQueueEntryUnknown;
   }

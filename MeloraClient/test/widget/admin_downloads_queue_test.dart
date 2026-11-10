@@ -65,8 +65,9 @@ Future<QueueAdapter> _pump(
 
 Future<QueueAdapter> _pumpHome(
   WidgetTester tester,
-  QueueHandler handler,
-) async {
+  QueueHandler handler, {
+  void Function(ProviderContainer container)? onContainer,
+}) async {
   final QueueAdapter adapter = QueueAdapter(handler);
   final ProviderContainer container = ProviderContainer(
     overrides: [
@@ -78,6 +79,7 @@ Future<QueueAdapter> _pumpHome(
     ],
   );
   addTearDown(container.dispose);
+  onContainer?.call(container);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -689,6 +691,75 @@ void main() {
         (_) => queueJson(<String, Object>{'code': 'unavailable'}, 503),
       );
       expect(find.text(AppStrings.adminQueueEntryUnknown), findsOneWidget);
+    });
+
+    testWidgets('la entrada del perfil ignora la lectura de otra sesión', (
+      WidgetTester tester,
+    ) async {
+      final Completer<ResponseBody> pending = Completer<ResponseBody>();
+      late ProviderContainer container;
+      bool hasChanged = false;
+      await _pumpHome(
+        tester,
+        (_) => hasChanged
+            ? pending.future
+            : queueJson(queueBody(downloading: 2, queued: 4)),
+        onContainer: (ProviderContainer c) => container = c,
+      );
+      expect(find.text(AppStrings.adminQueueSub(6)), findsOneWidget);
+
+      hasChanged = true;
+      final SessionState current = container.read(sessionControllerProvider);
+      (container.read(sessionControllerProvider.notifier) as QueueSession)
+          .replaceState(
+            current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+          );
+      await tester.pump();
+
+      expect(find.text(AppStrings.adminQueueSub(6)), findsNothing);
+      expect(find.text(AppStrings.adminQueueEntryUnknown), findsOneWidget);
+
+      pending.complete(queueJson(queueBody()));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('A→B→A: la cola vieja de A no vuelve como última buena', (
+      WidgetTester tester,
+    ) async {
+      final Completer<ResponseBody> pending = Completer<ResponseBody>();
+      late ProviderContainer container;
+      String mode = 'a';
+      await _pump(
+        tester,
+        (_) => switch (mode) {
+          'a' => queueJson(queueBody()),
+          'b' => queueJson(<String, Object>{'code': 'unavailable'}, 503),
+          _ => pending.future,
+        },
+        onContainer: (ProviderContainer c) => container = c,
+      );
+      expect(find.text('Joel'), findsOneWidget);
+
+      final SessionState sessionA = container.read(sessionControllerProvider);
+      final QueueSession session =
+          container.read(sessionControllerProvider.notifier) as QueueSession;
+      mode = 'b';
+      session.replaceState(
+        sessionA.copyWith(user: sessionA.user!.copyWith(id: 'u-otra')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Joel'), findsNothing);
+
+      mode = 'pending';
+      session.replaceState(sessionA);
+      await tester.pump();
+
+      expect(find.text('Joel'), findsNothing);
+      expect(find.text('9'), findsNothing);
+      expect(find.text(AppStrings.adminQueueLoading), findsOneWidget);
+
+      pending.complete(queueJson(queueBody()));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('mientras carga hay texto propio, no un fallo', (
