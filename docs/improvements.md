@@ -2317,3 +2317,8 @@ Cliente:
 4. **Caso límite:** si un usuario ya es solicitante activo del job vivo y conserva una fila sobre un `failed`
    antiguo, el atajo idempotente no la cierra. `merge_download_rows` la oculta mientras viva el job, y el siguiente
    reintento la cierra. (Revisión, INFO.)
+5. **Dos aserciones de aislamiento que faltan en las pruebas** (re-auditoría, BAJA):
+   - la prueba de dos `failed` propios no comprueba que la fila de B siga intacta;
+   - la del reapuntado no compara antes y después el `bulk_download_request` de B.
+
+   Las demás pruebas del fichero ya cubren a B.
