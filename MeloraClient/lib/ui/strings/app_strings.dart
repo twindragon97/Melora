@@ -2184,6 +2184,26 @@ abstract final class AppStrings {
   static const String adminPauseFailed =
       'Couldn’t change the pause. Try again.';
   static const String adminQueueFailedStat = 'Failed';
+
+  /// Marco 05 de M24c: ficha de una cuenta.
+  static const String adminAccountQueueTitleFallback = 'Account';
+  static const String adminAccountQueueLead =
+      'Downloads this account has waiting or running on the server.';
+  static const String adminAccountQueueDownloading = 'Downloading';
+  static const String adminAccountQueueQueued = 'Queued';
+  static const String adminAccountQueueLoading = 'Loading this account…';
+  static const String adminAccountQueueLoadFailed =
+      'Could not load this account’s downloads.';
+  static const String adminAccountQueueNotFound =
+      'This account no longer exists.';
+  static const String adminAccountQueueBack = 'Back to the queue';
+  // Texto propio (no está en las maquetas): aviso al volver a la lista porque
+  // la cuenta se quedó sin descargas (§4.3 de m24c-downloads.md).
+  static String adminAccountQueueEmptied(String name) =>
+      '$name has no downloads left.';
+  static String adminAccountJobProgress(int percent) => '$percent%';
+  static const String adminAccountJobProgressUnknown =
+      'Progress not known yet';
   static const String adminMaxParallelJobs = 'Maximum parallel jobs';
   static const String adminParallelBody =
       'How many downloads the server runs at the same time, for all accounts '

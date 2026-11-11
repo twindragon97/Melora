@@ -118,6 +118,12 @@ abstract final class Routes {
   static const String adminUserPattern = '/admin/users/:userId';
   static String adminUser(String userId) => '/admin/users/$userId';
 
+  /// Ficha de una cuenta en la cola de descargas del servidor (móvil 05).
+  static const String adminAccountQueuePattern =
+      '/admin/queue/accounts/:userId';
+  static String adminAccountQueue(String userId) =>
+      '/admin/queue/accounts/${Uri.encodeComponent(userId)}';
+
   /// Raíz de las invitaciones: cuelga de «Users and access» en el sidebar.
   static const String adminInvitations = '/admin/invitations';
 

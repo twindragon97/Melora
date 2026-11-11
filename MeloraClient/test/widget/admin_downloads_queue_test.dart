@@ -380,20 +380,14 @@ void main() {
       expect(adapter.requests.length, 2);
     });
 
-    testWidgets('las filas de cuenta muestran el chevron pero no navegan', (
+    // Tocar la fila abre la ficha (M24c-4 C5b): se prueba, con router, en
+    // `admin_account_queue_screen_test.dart`.
+    testWidgets('las filas de cuenta muestran el chevron', (
       WidgetTester tester,
     ) async {
-      final QueueAdapter adapter = await _pump(
-        tester,
-        (_) => queueJson(queueBody()),
-      );
+      await _pump(tester, (_) => queueJson(queueBody()));
 
       expect(find.text('›'), findsNWidgets(3));
-      await tester.tap(find.text('Joel'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(AppStrings.adminQueueTitle), findsOneWidget);
-      expect(adapter.requests.length, 1);
     });
 
     testWidgets('con avatar_version pide la foto y la pinta', (

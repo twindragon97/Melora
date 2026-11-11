@@ -4,7 +4,8 @@
 /// Datos reales de `GET /admin/downloads/queue`. El interruptor de la pausa
 /// global es operativo (M24c-2: nota azul del marco 04 y quién pausó); el resto
 /// de «Queue settings» se pinta con el valor del servidor pero queda inerte
-/// hasta M24c-3 (concurrencia) y M24c-6 (reintento). La fila de cada cuenta no navega hasta M24c-4.
+/// hasta M24c-6 (reintento). En móvil, la fila de cada cuenta abre su ficha (marco 05, M24c-4); en escritorio la
+/// tabla todavía no navega (D05 llega en otra pieza).
 ///
 /// Se relee al tirar para refrescar y cada [adminQueuePollInterval] mientras
 /// la pantalla está abierta (D-345 1a). Además aplica en vivo
@@ -17,8 +18,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/layout_resolver.dart';
+import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
@@ -701,6 +704,13 @@ class _AdminDownloadsQueueViewState
       leadingGradient: adminAvatarGradient(account.userId),
       leadingImageBytes: photo,
       showChevron: true,
+      // Móvil: ruta empujada (05). En escritorio la tabla aún no navega.
+      onTap: () => unawaited(
+        context.push(
+          Routes.adminAccountQueue(account.userId),
+          extra: account.displayName,
+        ),
+      ),
       tag: account.isActive
           ? AppStrings.adminJobActive
           : AppStrings.adminJobQueued,

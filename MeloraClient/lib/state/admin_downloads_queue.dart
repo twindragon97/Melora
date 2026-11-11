@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/admin_downloads_queue_repository.dart';
+import '../domain/server_artwork.dart';
 import '../domain/user.dart';
+import 'artwork_store.dart';
 import 'session_controller.dart';
 
 /// Resultado de una lectura de la cola junto con la sesión con que se pidió.
@@ -97,11 +99,17 @@ Future<AdminAccountReading> _readAccountQueue(Ref ref, String accountId) async {
   if (!canRead) {
     return stamped(const AdminAccountQueueForbidden());
   }
-  return stamped(
-    await ref
-        .watch(adminDownloadsQueueRepositoryProvider)
-        .fetchAccountQueue(baseUrl: baseUrl, userId: accountId, register: true),
-  );
+  final AdminAccountQueueResult result = await ref
+      .watch(adminDownloadsQueueRepositoryProvider)
+      .fetchAccountQueue(baseUrl: baseUrl, userId: accountId, register: true);
+  // Las filas pintan la carátula desde el almacén, no desde el trabajo.
+  if (result is AdminAccountQueueLoaded && ref.mounted) {
+    ref.read(artworkStoreProvider.notifier).mergeAll(<ServerArtwork>[
+      for (final AdminAccountJob job in result.queue.jobs)
+        if (job.artwork != null) job.artwork!,
+    ]);
+  }
+  return stamped(result);
 }
 
 /// Por qué falló el último intento de pausar o reanudar. Es la marca de error
