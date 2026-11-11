@@ -489,6 +489,23 @@ derecho con la cuenta resaltada (D-344).
 `downloads.queue.read`. **Efecto lateral:** registra el interés `(session_id → "account:{user_id}")`, 90 s,
 **reemplazando** el anterior de esa sesión (uno a la vez).
 
+**Precisiones del 2026-11-11** (resuelven lo marcado `[A VERIFICAR]` y lo que la especificación no decía):
+- **Segunda anotación, aparte de la de la cola.** En D05 la tabla y el panel se ven a la vez, así que el interés por
+  una cuenta es un registro propio (`AdminAccountInterest`: sesión → actor y cuenta mirada). Lo de «reemplazando»
+  aplica dentro de ese registro: abrir otra cuenta sustituye la anterior, pero no toca el interés por la cola. Lo
+  borran los mismos caminos que el de la cola: `account.permissions_changed`, `account.status_changed`,
+  `session.revoked`, `on_listening` y el cierre.
+- **Registro igual que la cola.** `?register` (por defecto `true`) y relectura del permiso tras anotar
+  (`_recheck_permission_after_noting`); si falla, se olvida la anotación. El cliente vuelve a leer cada 30 s mientras
+  la ficha esté abierta, para que no caduque a los 90 s.
+- **Mismos predicados que la lista.** Se usan `_RUNNING_STATES_SQL`, `_WAITING_STATES_SQL` y
+  `jr.state IN ('active','paused')` de `acquisition/admin_queue.py`, para que «N jobs» de la lista coincida con las
+  filas de la ficha.
+- **`state` sale del job, no de la fila.** La proyección visible de la fila convierte la pausa propia en `queued` y
+  delataría estado privado (Q5). Ninguna respuesta ni evento lleva la `version` de las descargas del usuario.
+- **`prioritised`** = `acquisition_job.admin_priority IS NOT NULL`. La columna ya existe; el botón llega en M24c-7.
+- **`no-store`** ya lo cubre el prefijo `/api/v1/admin/downloads/` de `response_headers.py`.
+
 `200`, `no-store`:
 
 ```json
@@ -516,11 +533,27 @@ derecho con la cuenta resaltada (D-344).
 ### 4.3 Tiempo real
 
 - `admin.downloads_account.changed` — el cuerpo del `GET` — a las sesiones con interés en esa cuenta, con las mismas
-  reglas de §1.4 y §1.6 (permiso al enviar).
+  reglas de §1.4 y §1.6. Como en la cola, el permiso **no** se relee al enviar: lo garantizan la relectura tras anotar
+  y el borrado por evento (§1.6.1).
+  - **Carátula sin firmar en el evento.** La firma lleva sesión, *nonce* y caducidad, así que un cuerpo no sirve para
+    varias sesiones. El evento lleva `artwork` sin `url` ni `expires_at` (`unsigned_artwork`), igual que los eventos
+    de descargas. El cliente conserva la `url` de la última lectura cuando el `artwork_id` coincide; una carátula
+    nueva muestra el blurhash hasta la siguiente lectura.
+  - **Comparación para no repetir:** un `_last_sent` **por cuenta**, que ignora `generated_at`, los campos firmados y
+    los de progreso (el progreso va por su propio evento).
+  - Hub hermano del de la cola, sin modificar `AdminQueueHub`, que ya está aprobado. El cuerpo sale del mismo lector
+    que el `GET`.
+  - **La primera foto es el `GET`.** El hub siembra esa foto al registrar, o hace un primer envío, para que el
+    progreso fluya desde el principio sin esperar a otro cambio.
 - `admin.download.progress` — `{ job_id, attempt, seq, bytes_done, bytes_total, phase }`, la forma de
   `download.progress` sin `version` — sólo a sesiones con interés en una cuenta cuya última foto enviada contiene ese
   job en `downloading`. Mismo orden por `(attempt, seq)` (ADR-0027 §4).
 - Hoy el progreso sólo se enruta a filas propias (ADR-0027 §3); esta es la ampliación del Anexo A.
+- Ese enrutado **no** reutiliza el filtro `is_paused_by_you` de `UserHub.deliver_progress`: lo que importa es el
+  estado del job, no la pausa propia.
+- Cliente: descarta todo evento cuyo `account.user_id` no sea el de la ficha que muestra, y sella la sesión como la
+  cola. «Vacía ⇒ vuelve a la lista» sólo con un `200` cargado y vacío, nunca por un error, y con aviso según la
+  guía de feedback.
 
 ### 4.4 Auditoría
 
