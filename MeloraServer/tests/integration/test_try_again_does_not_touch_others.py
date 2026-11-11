@@ -237,6 +237,53 @@ async def test_a_queda_con_una_sola_fila_viva_en_el_job_nuevo(test_db_env: Setti
     assert old[0].resolved_at is not None
 
 
+async def test_a_con_filas_vivas_sobre_dos_jobs_fallidos_cierra_las_dos(
+    test_db_env: Settings,
+) -> None:
+    """Dos `failed` de la misma variante son legales (el índice único parcial solo cubre jobs no
+    terminales): el cierre del «Try again» alcanza a todas las filas vivas de A, no a una."""
+    scene = await _scene(test_db_env)
+    (variant,) = await _rows(
+        test_db_env,
+        "SELECT track_id, variant_key FROM acquisition_job WHERE id = :j",
+        {"j": scene.failed_job},
+    )
+    second_job = uuid.uuid4()
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO acquisition_job (id, track_id, variant_key, state, attempts, failure_class, "
+        "failure_reason, terminal_at) SELECT :n, track_id, variant_key, 'failed', 3, 'not_found', "
+        "'sembrado 2', now() - interval '1 hour' FROM acquisition_job WHERE id = :j",
+        {"n": second_job, "j": scene.failed_job},
+    )
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO job_requester (id, job_id, user_id, state, origin) "
+        "SELECT gen_random_uuid(), :n, user_id, 'active', origin FROM job_requester "
+        "WHERE job_id = :j AND user_id = :a",
+        {"n": second_job, "j": scene.failed_job, "a": scene.a.user_id},
+    )
+    before = await _requester_rows(test_db_env, scene.a.user_id)
+    assert {(r.job_id, r.state) for r in before} == {
+        (scene.failed_job, "active"),
+        (second_job, "active"),
+    }
+    assert variant.variant_key
+
+    response = await _click(scene.app, scene.a, on_failed="retry")
+
+    assert response.status_code == 202, response.json()
+    new_job = uuid.UUID(str(response.json()["download"]["job_id"]))
+    assert new_job not in (scene.failed_job, second_job)
+    rows = await _requester_rows(test_db_env, scene.a.user_id)
+    assert {(r.job_id, r.state) for r in rows} == {
+        (scene.failed_job, "cancelled"),
+        (second_job, "cancelled"),
+        (new_job, "active"),
+    }
+    assert [r.job_id for r in rows if r.state in ("active", "paused")] == [new_job]
+
+
 async def test_b_reintenta_con_el_job_de_a_vivo_y_converge_sin_crear_un_tercero(
     test_db_env: Settings,
 ) -> None:
@@ -268,8 +315,10 @@ async def test_b_en_su_cuota_es_rechazado_y_su_fila_vieja_queda_intacta(
     limited_app = create_app(catalog_provider_factory=lambda: _FakeProvider())
     response = await _click(limited_app, scene.b, on_failed="retry")
 
-    assert response.status_code >= 400, response.json()
-    assert "quota" in str(response.json()).lower() or response.status_code == 429
+    # `ensure_quota_available` (search_result_click.py:230) lanza
+    # `ActiveRequestQuotaExceededError`, que `downloads.py:453` traduce a 429.
+    assert response.status_code == 429, response.json()
+    assert response.json()["code"] == "too_many_active_requests"
     # La transacción revierte: ni se cierra la fila vieja ni se crea nada.
     assert await _requester_rows(test_db_env, scene.b.user_id) == b_rows_before
     assert await _job_states(test_db_env) == jobs_before
