@@ -15,6 +15,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
 import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
@@ -31,6 +32,7 @@ class _Server {
   int retryable = 7;
   int queued = 4;
   Completer<ResponseBody>? hold;
+  Completer<ResponseBody>? holdQueue;
   ResponseBody Function(RequestOptions options)? onRetry;
 }
 
@@ -49,6 +51,10 @@ Future<QueueAdapter> _pump(
     if (options.uri.path.endsWith('/failed-jobs/retry')) {
       final Completer<ResponseBody>? held = server.hold;
       return held != null ? held.future : server.onRetry!(options);
+    }
+    final Completer<ResponseBody>? heldQueue = server.holdQueue;
+    if (heldQueue != null) {
+      return heldQueue.future;
     }
     return queueJson(
       queueBody(
@@ -97,6 +103,21 @@ final Finder _confirm = find.byKey(
 Future<void> _openConfirmation(WidgetTester tester) async {
   await tester.tap(find.text(AppStrings.adminRetryFailedJobs));
   await tester.pumpAndSettle();
+}
+
+/// La sesión sigue, pero pierde el permiso de gestionar la cola.
+void _revokeManage(WidgetTester tester) {
+  final ProviderContainer container = ProviderScope.containerOf(
+    tester.element(find.byType(AdminScreen)),
+  );
+  (container.read(sessionControllerProvider.notifier) as QueueSession)
+      .replaceState(
+        container
+            .read(sessionControllerProvider)
+            .copyWith(
+              permissions: const <Permission>{Permission.downloadsQueueRead},
+            ),
+      );
 }
 
 ResponseBody _countChanged(int current) => queueJson(<String, Object?>{
@@ -251,6 +272,72 @@ void main() {
         await tester.pumpAndSettle();
         expect(_posts(adapter), hasLength(1));
         expect(_confirm, findsNothing);
+      });
+
+      testWidgets('sesión cambiada con la hoja abierta: «Retry N» no hace POST', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server()
+          ..onRetry = (RequestOptions options) =>
+              queueJson(<String, Object?>{'retried_jobs': 7, 'requesters': 1});
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        _revokeManage(tester);
+        await tester.pump();
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+
+        expect(_posts(adapter), isEmpty);
+      });
+
+      testWidgets('409 y sesión cambiada durante la relectura: no reabre', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server();
+        server.onRetry = (RequestOptions options) {
+          server.holdQueue = Completer<ResponseBody>();
+          return _countChanged(5);
+        };
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(_posts(adapter), hasLength(1));
+
+        _revokeManage(tester);
+        server.holdQueue!.complete(
+          queueJson(queueBody(failed: 8, retryable: 5, queued: 4)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.adminRetryConfirmTitle(5)), findsNothing);
+        expect(_confirm, findsNothing);
+        expect(_posts(adapter), hasLength(1));
+      });
+
+      testWidgets('arrastrar con el POST en vuelo no cierra la hoja y el 409 '
+          'reabre', (WidgetTester tester) async {
+        final _Server server = _Server()..hold = Completer<ResponseBody>();
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.drag(
+          find.text(AppStrings.adminRetryConfirmTitle(7)),
+          const Offset(0, 600),
+          warnIfMissed: false,
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(AppStrings.adminRetryConfirmTitle(7)), findsOneWidget);
+
+        server.hold!.complete(_countChanged(5));
+        await tester.pumpAndSettle();
+        expect(_posts(adapter), hasLength(1));
+        expect(find.text(AppStrings.adminRetryConfirmTitle(5)), findsOneWidget);
       });
 
       testWidgets('título en singular con N == 1 y plural con N != 1', (

@@ -2358,3 +2358,11 @@ Cliente:
 6. **El log del 503 por la carrera engaña.** Escribe «no se pudo aplicar ni auditar» con `cause=NoneType`, y parece un
    fallo de base cuando es una carrera. Arreglo: registrar `str(exc)` cuando no hay `__cause__`, o usar un mensaje
    propio. (Re-revisión de R13, baja.)
+7. **Cliente: filas y botones con semántica nueva.** `settings_group.dart` anuncia como desactivada toda fila `label`
+   atenuada y sin toque, lo que hoy incluye también «Coming soon» de 2FA. `AdminFlowButton` expone ahora el estado
+   enabled. La batería completa del cliente sigue en verde (4587), pero ninguna prueba fija la fila de 2FA. (Revisión
+   del cliente, B4.)
+8. **Doble anuncio en vuelo:** la región viva y la etiqueta del botón dicen «Retrying…» las dos. (Revisión del
+   cliente, B5.)
+9. **Sin permiso de gestión, la fila de reintento parece activa y no responde,** igual que «Maximum parallel jobs».
+   Habría que atenuarla o anunciarla como desactivada en los dos casos. (Revisión del cliente, B6.)

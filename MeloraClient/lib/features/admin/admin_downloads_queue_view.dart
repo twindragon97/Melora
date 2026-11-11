@@ -364,16 +364,30 @@ class _AdminDownloadsQueueViewState
     while (retryableNow > 0) {
       final int expected = retryableNow;
       AdminRetryFailedResult? outcome;
+      Future<void>? pendingPost;
       final bool confirmed = await showRetryFailedConfirm(
         context,
         isDesktop: isDesktop,
         retryableCount: expected,
         permanentCount: permanentNow,
-        onConfirm: () async {
-          outcome = await controller.retryFailed(expected);
+        onConfirm: () {
+          // La hoja va por el navegador raíz y sobrevive a un cambio de
+          // sesión: sin esta comprobación el POST saldría con otra identidad.
+          if (!_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
+            return Future<void>.value();
+          }
+          return pendingPost = controller
+              .retryFailed(expected)
+              .then((AdminRetryFailedResult? result) => outcome = result);
         },
       );
-      if (!confirmed ||
+      // Si la hoja se cerró por otra vía con el POST en vuelo, el resultado
+      // se trata igualmente.
+      final Future<void>? inFlightPost = pendingPost;
+      if (inFlightPost != null) {
+        await inFlightPost;
+      }
+      if ((!confirmed && outcome == null) ||
           !mounted ||
           !_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
         return;
@@ -393,7 +407,8 @@ class _AdminDownloadsQueueViewState
           final AdminQueueReading reading = await ref.read(
             adminDownloadsQueueLiveProvider.future,
           );
-          if (!mounted) {
+          if (!mounted ||
+              !_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
             return;
           }
           final AdminDownloadsQueueResult result = reading.result;

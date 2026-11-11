@@ -70,6 +70,10 @@ Future<bool> showRetryFailedConfirm(
           context: context,
           useRootNavigator: true,
           isScrollControlled: true,
+          // El arrastre hace `Navigator.pop` directo y `PopScope` no lo
+          // frena: con el POST en vuelo cerraría la hoja. Se cierra con
+          // «Cancel» o tocando fuera.
+          enableDrag: false,
           backgroundColor: Colors.transparent,
           barrierColor: AppColors.sheetScrim,
           builder: (BuildContext sheetContext) => DecoratedBox(
