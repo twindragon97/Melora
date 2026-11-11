@@ -151,6 +151,43 @@ void main() {
     expect(_row('u-joel'), findsOneWidget);
   });
 
+  testWidgets('cambiar de sesión vacía la selección del panel', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await _pump(tester, _Server());
+    await _tap(tester, _row('u-marta'));
+    expect(_panel, findsOneWidget);
+
+    final SessionState current = container.read(sessionControllerProvider);
+    (container.read(sessionControllerProvider.notifier) as QueueSession)
+        .replaceState(
+          current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+        );
+    await tester.pumpAndSettle();
+
+    expect(_panel, findsNothing);
+    expect(_isHighlighted(tester, 'u-marta'), isFalse);
+  });
+
+  testWidgets('la fila y la X del panel llevan cursor de mano', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, _Server());
+    await _tap(tester, _row('u-marta'));
+
+    Finder hand(Finder inner) => find.ancestor(
+      of: inner,
+      matching: find.byWidgetPredicate(
+        (Widget w) => w is MouseRegion && w.cursor == SystemMouseCursors.click,
+      ),
+    );
+    expect(hand(_row('u-marta')), findsWidgets);
+    expect(
+      hand(find.byKey(const ValueKey<String>('account-panel-close'))),
+      findsWidgets,
+    );
+  });
+
   testWidgets('tocar otra cuenta cambia el panel a la nueva', (
     WidgetTester tester,
   ) async {

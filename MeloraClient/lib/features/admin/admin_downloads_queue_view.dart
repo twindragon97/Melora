@@ -86,6 +86,7 @@ class _AdminDownloadsQueueViewState
 
   /// Usuario con el que se abrió la suscripción: el canal se reconstruye al
   /// cambiar de usuario y la suscripción vieja queda muerta.
+  String? _subscribedServerUrl;
   String? _subscribedUserId;
   bool _isSubscribed = false;
 
@@ -120,12 +121,25 @@ class _AdminDownloadsQueueViewState
     super.dispose();
   }
 
-  void _subscribe(String? userId) {
-    if (_isSubscribed && _subscribedUserId == userId) {
+  /// Un id de cuenta de otra sesión no vale en el servidor o usuario nuevos: el
+  /// panel pediría una ficha ajena. Se vacía antes de pintar, sin `setState`.
+  void _clearSelectionOnSessionChange(String? serverUrl, String? userId) {
+    if (_isSubscribed &&
+        (_subscribedServerUrl != serverUrl || _subscribedUserId != userId)) {
+      _selectedAccountId = null;
+      _selectedAccountName = null;
+    }
+  }
+
+  void _subscribe(String? serverUrl, String? userId) {
+    if (_isSubscribed &&
+        _subscribedServerUrl == serverUrl &&
+        _subscribedUserId == userId) {
       return;
     }
     unawaited(_events?.cancel());
     _isSubscribed = true;
+    _subscribedServerUrl = serverUrl;
     _subscribedUserId = userId;
     // Leer el estado reconstruye el canal antes de pedir `events`.
     ref.read(realtimeChannelControllerProvider);
@@ -351,7 +365,8 @@ class _AdminDownloadsQueueViewState
     // como «última buena») si es la de ahora. Cualquier resultado, no solo
     // `Loaded`, vale: así un aviso se mantiene durante la relectura.
     bool isCurrent(AdminQueueReading r) => r.isFor(serverUrl, userId);
-    _subscribe(userId);
+    _clearSelectionOnSessionChange(serverUrl, userId);
+    _subscribe(serverUrl, userId);
     ref.listen(adminQueuePauseControllerProvider, _announcePauseChange);
     ref.listen(adminQueueParallelControllerProvider, _announceParallelChange);
     AdminQueueReading? reading = async.value;
@@ -858,26 +873,29 @@ class _AccountsTable extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isSelected,
-      child: GestureDetector(
-        key: ValueKey<String>('queue-account-row-${account.userId}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onSelect(account),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 58),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? AppColors.tint(AppColors.textPrimary, 0.05)
-                : null,
-            border: Border(
-              top: const BorderSide(color: AppColors.rowDivider),
-              // `inset 3px 0 0 #2E7BFF`: la marca no depende solo del fondo.
-              left: isSelected
-                  ? const BorderSide(color: AppColors.blue, width: 3)
-                  : BorderSide.none,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: ValueKey<String>('queue-account-row-${account.userId}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onSelect(account),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 58),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? AppColors.tint(AppColors.textPrimary, 0.05)
+                  : null,
+              border: Border(
+                top: const BorderSide(color: AppColors.rowDivider),
+                // `inset 3px 0 0 #2E7BFF`: la marca no depende solo del fondo.
+                left: isSelected
+                    ? const BorderSide(color: AppColors.blue, width: 3)
+                    : BorderSide.none,
+              ),
             ),
+            child: _rowContent(account, index, tagColor),
           ),
-          child: _rowContent(account, index, tagColor),
         ),
       ),
     );

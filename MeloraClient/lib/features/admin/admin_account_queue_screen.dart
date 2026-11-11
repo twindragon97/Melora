@@ -89,6 +89,7 @@ class _AdminAccountQueueScreenState
   Timer? _highlightTimer;
 
   StreamSubscription<RealtimeEvent>? _events;
+  String? _subscribedServerUrl;
   String? _subscribedUserId;
   bool _isSubscribed = false;
 
@@ -111,12 +112,15 @@ class _AdminAccountQueueScreenState
     super.dispose();
   }
 
-  void _subscribe(String? userId) {
-    if (_isSubscribed && _subscribedUserId == userId) {
+  void _subscribe(String? serverUrl, String? userId) {
+    if (_isSubscribed &&
+        _subscribedServerUrl == serverUrl &&
+        _subscribedUserId == userId) {
       return;
     }
     unawaited(_events?.cancel());
     _isSubscribed = true;
+    _subscribedServerUrl = serverUrl;
     _subscribedUserId = userId;
     // Leer el estado reconstruye el canal antes de pedir `events`.
     ref.read(realtimeChannelControllerProvider);
@@ -328,7 +332,7 @@ class _AdminAccountQueueScreenState
         _lastGood = fetched;
       }
     }
-    _subscribe(userId);
+    _subscribe(serverUrl, userId);
     final AdminAccountQueue? lastQueue = _lastGood == null
         ? null
         : (_lastGood!.result as AdminAccountQueueLoaded).queue;
@@ -476,16 +480,19 @@ class _AccountPanel extends StatelessWidget {
               button: true,
               label: AppStrings.close,
               excludeSemantics: true,
-              child: GestureDetector(
-                key: const ValueKey<String>('account-panel-close'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onClose,
-                child: const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(
-                    Icons.close,
-                    size: 20,
-                    color: AppColors.textSecondary,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  key: const ValueKey<String>('account-panel-close'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onClose,
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(
+                      Icons.close,
+                      size: 20,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ),

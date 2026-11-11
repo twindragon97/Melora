@@ -22,6 +22,7 @@ import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
 import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/features/admin/admin_account_queue_screen.dart';
+import 'package:melora_client/state/admin_downloads_queue.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -474,5 +475,109 @@ void main() {
     await _settle(tester);
 
     expect(closed, 1);
+  });
+
+  group('ficha de escritorio con sesión y salida', () {
+    Future<({ProviderContainer container, List<int> closed})> pumpPanel(
+      WidgetTester tester,
+      FutureOr<ResponseBody> Function(RequestOptions) handler,
+    ) async {
+      QueueChannelController.controller =
+          StreamController<RealtimeEvent>.broadcast();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          toastSchedulerProvider.overrideWithValue((_, _) {}),
+          sessionControllerProvider.overrideWith(QueueSession.new),
+          realtimeChannelControllerProvider.overrideWith(
+            QueueChannelController.new,
+          ),
+          sessionDioProvider.overrideWithValue(
+            Dio()..httpClientAdapter = QueueAdapter(handler),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final List<int> closed = <int>[];
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: MeloraTheme.desktop(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AdminAccountQueueScreen(
+                  accountId: 'u-marta',
+                  initialName: 'Marta',
+                  onClose: () => closed.add(1),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _settle(tester);
+      return (container: container, closed: closed);
+    }
+
+    testWidgets('tras cambiar de sesión, un changed posterior no se pinta', (
+      WidgetTester tester,
+    ) async {
+      bool failing = false;
+      final result = await pumpPanel(
+        tester,
+        (RequestOptions o) => failing
+            ? queueJson(<String, Object?>{}, 500)
+            : queueJson(_body(_twoJobs)),
+      );
+      expect(find.text('Thunderstruck'), findsOneWidget);
+
+      failing = true;
+      final SessionState current = result.container.read(
+        sessionControllerProvider,
+      );
+      (result.container.read(sessionControllerProvider.notifier)
+              as QueueSession)
+          .replaceState(
+            current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+          );
+      await _settle(tester);
+      expect(find.text('Thunderstruck'), findsNothing);
+
+      await _emit(
+        tester,
+        _changed(<Map<String, Object?>>[_job('j9', 'Nueva')]),
+      );
+      await _settle(tester);
+
+      expect(find.text('Nueva'), findsNothing);
+      expect(find.text('Thunderstruck'), findsNothing);
+    });
+
+    testWidgets('un GET vacío y un changed vacío juntos salen una sola vez', (
+      WidgetTester tester,
+    ) async {
+      bool isEmpty = false;
+      final result = await pumpPanel(
+        tester,
+        (RequestOptions o) =>
+            queueJson(_body(isEmpty ? <Map<String, Object?>>[] : _twoJobs)),
+      );
+      int notices = 0;
+      result.container.listen(toastControllerProvider, (_, next) {
+        if (next.message != null) {
+          notices++;
+        }
+      });
+
+      isEmpty = true;
+      result.container.invalidate(adminAccountQueueProvider('u-marta'));
+      QueueChannelController.controller.add(_changed(<Map<String, Object?>>[]));
+      await _settle(tester);
+
+      expect(result.closed, hasLength(1));
+      expect(notices, 1);
+    });
   });
 }
