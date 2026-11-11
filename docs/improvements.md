@@ -2265,3 +2265,40 @@ bloquea.
    - o llevar el ritmo y el reparto por cuenta a la pantalla de admin.
 
    Cualquiera de los dos sube el riesgo de que YouTube bloquee el servidor.
+9. **Prueba inestable bajo carga:** `tests/unit/test_artwork_fetch_step2.py::TestClaimSql::test_two_workers_process_each_claimed_row_exactly_once`
+   falló una vez mientras corrían a la vez las pruebas de Flutter, y pasó 3 de 3 al repetirla sola (2026-11-11).
+
+### 48l. Restos de M24c-4 (ficha de una cuenta, 2026-11-11)
+
+Servidor:
+1. **Coste del hub de cuentas** (auditoría H2). Cada ciclo sucio, como mucho uno por segundo, lee en serie todas las
+   cuentas que algún admin está mirando, y `notify_progress` recorre las anotaciones en cada aviso. El coste está
+   acotado por el número de sesiones de admin. Remedio, si algún día pesa: leer todas las cuentas en una sola
+   consulta.
+2. **El 404 frente al 200 enseña nombre y usuario de cualquier UUID** a quien tenga `downloads.queue.read`
+   (auditoría H3). No importa hoy: los UUID no se pueden adivinar y el permiso es de admin.
+3. **Si una cuenta se borra mientras se mira, el hub no avisa** (revisión LOW-3). La ficha se queda congelada hasta el
+   siguiente GET, que da 404, como mucho 30 s después.
+4. **`unsigned_artwork` está duplicada** en `acquisition/admin_queue_account_event.py`, para respetar la dirección de
+   las dependencias, y `_recheck_permission_after_noting` se importa como privada desde otro módulo de rutas
+   (revisión LOW-4). Remedio: llevar la primera a `media/artwork_refs.py` y hacer pública o común la segunda.
+5. **Ir y volver de cuenta dentro de 1 s puede saltarse la primera foto del hub** (revisión LOW-2). La primera foto
+   también es el GET, así que no se ve.
+6. **Un 200 sin anotación viva** (re-auditoría INFO-A). Pasa si una petición más nueva de la misma sesión falla y
+   olvida su anotación después de que la vieja respondiera: no llegan avisos en vivo hasta el siguiente GET, como
+   mucho 30 s. Gana la anotación más reciente, por diseño.
+7. **`on_noted()` queda fuera del bloque que olvida** (re-auditoría INFO-B). Hoy no tiene ningún camino de excepción.
+8. **La relectura del permiso tras anotar no comprueba si la sesión está revocada** (re-auditorías). Viene de M24c-1
+   y vale también para la cola. La entrega solo va a streams vivos de esa sesión.
+9. **La prueba de integración de la fila `cancelled` no distingue `IN ('active','paused')` de `<> 'cancelled'`.** Hoy
+   son equivalentes, porque `job_requester.state` solo admite esos tres valores (I7a).
+
+Cliente:
+10. **Tras un reintento, la barra puede quedarse alta hasta el primer progreso del intento nuevo** (re-revisión LOW-A).
+    `AdminAccountJob` no lleva el intento, así que `_keepProgress` conserva el mayor `bytes_done` aunque haya
+    cambiado. Remedio: que el servidor mande `attempt` en cada job y que solo se conserve el progreso si coincide.
+11. **El anuncio de accesibilidad no dice qué títulos cambiaron** («N downloads appeared or moved»). Con N = 1 podría
+    nombrar la pista.
+12. **El panel D05 no tiene «tirar para refrescar»**: solo la relectura de 30 s y «Try again».
+13. **La fila de cuenta y la X son `GestureDetector`, sin ondulación ni estado de hover**; solo tienen el cursor de
+    mano.
