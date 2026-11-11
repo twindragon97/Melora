@@ -2322,3 +2322,9 @@ Cliente:
    - la del reapuntado no compara antes y después el `bulk_download_request` de B.
 
    Las demás pruebas del fichero ya cubren a B.
+6. **Deadlock intermitente al preparar `test_admin_queue_account.py`** (batería completa del 2026-11-11). El
+   `TRUNCATE` de la fixture `_clean_queue` (importada de `test_admin_downloads_queue.py`) chocó con otra conexión:
+   una pedía `AccessExclusiveLock` y la otra `AccessShareLock`, cada una bloqueada por la otra. Le pasó a una prueba
+   distinta en cada ejecución. Falló en la batería y en la primera repetición del fichero a solas; la segunda repetición salió verde. No es de
+   M24c-5: el fichero es de M24c-4. Falta averiguar qué conexión sigue viva al empezar la fixture, posiblemente una
+   que no cierra la prueba anterior.

@@ -196,14 +196,19 @@ async def test_reintentar_un_failed_de_un_pausado_sigue_reactivando_con_download
         )
         assert await _requester_snapshot(test_db_env, user) == before
 
-        # D-238: «Try again» (suelta, on_failed=retry) reactiva.
+        # D-238 + M24c-5: «Try again» (suelta, on_failed=retry) cierra la solicitud vieja
+        # sobre el job failed y adjunta al usuario a un job nuevo con solicitud activa.
         response = await _post(
             app, headers, _DOWNLOADS,
             {"track_id": str(track), "variant_key": "v0",
              "origin": RequesterOrigin.EXPLICIT_DOWNLOAD.value, "on_failed": "retry"},
         )
         assert response.status_code in (200, 201), response.text
-        assert set((await _requester_states(test_db_env, user)).values()) == {"active"}
+        states = await _requester_states(test_db_env, user)
+        assert states[str(job)] == "cancelled", states
+        active_jobs = [j for j, state in states.items() if state == "active"]
+        assert len(active_jobs) == 1, states
+        assert active_jobs[0] != str(job), states
     finally:
         await services.dispose()
 

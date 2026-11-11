@@ -507,7 +507,7 @@ async def test_el_pausado_sobre_un_job_failed_ve_failed_en_filas_y_en_detalle(
         await services.dispose()
 
 
-async def test_try_again_de_un_pausado_reencola_el_job_y_reactiva_su_solicitud(
+async def test_try_again_de_un_pausado_crea_job_nuevo_y_cierra_su_solicitud(
     test_db_env: Settings,
 ) -> None:
     services = _Services(test_db_env)
@@ -520,9 +520,16 @@ async def test_try_again_de_un_pausado_reencola_el_job_y_reactiva_su_solicitud(
         response = await _try_again(app, pair, "retry")
 
         assert response.status_code in (200, 201), response.text
-        assert (await _job_row(test_db_env, pair.job))["state"] == "queued"
-        assert await _requester_states(test_db_env, pair.user_b) == {str(pair.job): "active"}
-        # Reactivar la solicitud no levanta la pausa del usuario (D-234).
+        # M24c-5: el job viejo se queda failed; B queda con la solicitud vieja cancelada y
+        # una activa sobre un job nuevo en queued.
+        assert (await _job_row(test_db_env, pair.job))["state"] == "failed"
+        states_b = await _requester_states(test_db_env, pair.user_b)
+        assert states_b[str(pair.job)] == "cancelled", states_b
+        new_jobs = [j for j, state in states_b.items() if state == "active"]
+        assert len(new_jobs) == 1, states_b
+        assert new_jobs[0] != str(pair.job), states_b
+        assert (await _job_row(test_db_env, uuid.UUID(new_jobs[0])))["state"] == "queued"
+        # Adjuntarse al job nuevo no levanta la pausa del usuario (D-234).
         assert await _paused_at(test_db_env, pair.user_b) == paused_at
         row_b = _row_for(await _rows(app, pair.headers_b), pair.track)
         assert row_b["row_state"] == "queued", row_b
