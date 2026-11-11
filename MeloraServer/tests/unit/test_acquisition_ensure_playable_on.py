@@ -66,6 +66,11 @@ def _patch_pipeline(
     )
     monkeypatch.setattr(store, "attach_requester", AsyncMock())
     monkeypatch.setattr(store, "close_own_failed_requests", AsyncMock(return_value=1))
+    monkeypatch.setattr(
+        service_module.bulk_store,
+        "repoint_active_items_from_failed_jobs",
+        AsyncMock(return_value=0),
+    )
     return lock
 
 
@@ -229,6 +234,10 @@ async def test_try_again_after_failure_never_reaches_the_paused_branch(
     store.close_own_failed_requests.assert_awaited_once()  # type: ignore[attr-defined]
 
 
+def _repoint() -> Any:
+    return service_module.bulk_store.repoint_active_items_from_failed_jobs
+
+
 async def _retry_with_failure(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -285,6 +294,13 @@ async def test_retry_closes_own_failed_requests_then_creates_a_new_job(
     )
     assert result.job_id == new_id
     assert result.created is True
+    _repoint().assert_awaited_once_with(
+        connection,
+        user_id=user_id,
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        target_job_id=new_id,
+    )
 
 
 async def test_retry_converges_when_it_loses_the_creation_race(
@@ -306,6 +322,13 @@ async def test_retry_converges_when_it_loses_the_creation_race(
     )
     assert result.job_id == winner.id
     assert result.created is False
+    _repoint().assert_awaited_once_with(
+        connection,
+        user_id=user_id,
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        target_job_id=winner.id,
+    )
 
 
 async def test_retry_with_a_live_job_closes_the_failure_and_attaches_to_it(
@@ -328,6 +351,13 @@ async def test_retry_with_a_live_job_closes_the_failure_and_attaches_to_it(
     )
     assert result.job_id == live_job.id
     assert result.created is False
+    _repoint().assert_awaited_once_with(
+        connection,
+        user_id=user_id,
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        target_job_id=live_job.id,
+    )
 
 
 @pytest.mark.parametrize("with_live_job", [False, True])
@@ -342,6 +372,7 @@ async def test_without_a_previous_failure_nothing_is_closed(
     )
 
     store.close_own_failed_requests.assert_not_awaited()  # type: ignore[attr-defined]
+    _repoint().assert_not_awaited()
 
 
 async def test_skip_policy_closes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -353,6 +384,7 @@ async def test_skip_policy_closes_nothing(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED
     store.close_own_failed_requests.assert_not_awaited()  # type: ignore[attr-defined]
+    _repoint().assert_not_awaited()
     store.create_job_if_absent.assert_not_awaited()  # type: ignore[attr-defined]
 
 

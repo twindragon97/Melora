@@ -113,6 +113,9 @@ def _patch_pipeline_with_paused_failure(
     )
     monkeypatch.setattr(store, "count_active_requests", AsyncMock(return_value=0))
     monkeypatch.setattr(store, "close_own_failed_requests", AsyncMock(return_value=1))
+    monkeypatch.setattr(
+        bulk_store, "repoint_active_items_from_failed_jobs", AsyncMock(return_value=0)
+    )
     monkeypatch.setattr(store, "create_job_if_absent", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(store, "attach_requester", AsyncMock())
 

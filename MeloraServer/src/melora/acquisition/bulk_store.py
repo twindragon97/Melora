@@ -934,6 +934,47 @@ async def transition_item(
     return result.scalar_one_or_none() is not None
 
 
+async def repoint_active_items_from_failed_jobs(
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    track_id: uuid.UUID,
+    variant_key: str,
+    target_job_id: uuid.UUID,
+) -> int:
+    """Reapunta al job destino los items `active` del usuario que apuntan a un
+    job `failed` de la misma `(track_id, variant_key)` (M24c-5 §5.2.1, punto 2).
+
+    Sin esto, un «Try again» suelto cierra la solicitud sobre el job fallido y
+    el drenador asienta el item como `failed(previous_failure)` mientras el
+    reintento corre. Los items ya `failed` no se tocan. Se filtra por el
+    `user_id` del lote padre. Devuelve cuántos reapuntó.
+    """
+    result = await connection.execute(
+        text(
+            """
+            UPDATE bulk_download_item AS item
+            SET job_id = :target_job_id
+            FROM bulk_download_request AS bulk, acquisition_job AS old_job
+            WHERE bulk.id = item.bulk_id
+              AND bulk.user_id = :user_id
+              AND item.state = 'active'
+              AND old_job.id = item.job_id
+              AND old_job.state = 'failed'
+              AND old_job.track_id = :track_id
+              AND old_job.variant_key = :variant_key
+            """
+        ),
+        {
+            "user_id": user_id,
+            "track_id": track_id,
+            "variant_key": variant_key,
+            "target_job_id": target_job_id,
+        },
+    )
+    return result.rowcount
+
+
 async def list_live_bulk_ids(connection: AsyncConnection, *, user_id: uuid.UUID) -> list[uuid.UUID]:
     """Los lotes del usuario con algo vivo (`_LIVE_BULK_ITEM_SQL`), el criterio
     de `bulk_is_in_progress` para todos a la vez. Los usa la relectura del hub

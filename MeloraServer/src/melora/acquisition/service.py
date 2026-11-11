@@ -633,6 +633,15 @@ class AcquisitionService:
                     track_id=effective_track_id,
                     variant_key=effective_variant_key,
                 )
+                await bulk_store.repoint_active_items_from_failed_jobs(
+                    connection,
+                    user_id=user_id,
+                    track_id=effective_track_id,
+                    variant_key=effective_variant_key,
+                    target_job_id=live_job.id,
+                )
+            # `attach_requester` recalcula el rango efectivo del destino,
+            # ya con los items reapuntados: no hace falta otra llamada.
             await store.attach_requester(
                 connection,
                 job_id=live_job.id,
@@ -702,6 +711,15 @@ class AcquisitionService:
             job_state = concurrent_job.state
             created = False
 
+        if previous_failure is not None:
+            await bulk_store.repoint_active_items_from_failed_jobs(
+                connection,
+                user_id=user_id,
+                track_id=effective_track_id,
+                variant_key=effective_variant_key,
+                target_job_id=job_id,
+            )
+        # `attach_requester` recalcula el rango efectivo (ver arriba).
         await store.attach_requester(
             connection, job_id=job_id, user_id=user_id, origin=origin
         )
