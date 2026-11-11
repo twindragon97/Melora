@@ -2302,3 +2302,18 @@ Cliente:
 12. **El panel D05 no tiene «tirar para refrescar»**: solo la relectura de 30 s y «Try again».
 13. **La fila de cuenta y la X son `GestureDetector`, sin ondulación ni estado de hover**; solo tienen el cursor de
     mano.
+
+### 48m. Restos de M24c-5 («Try again» que no toca a los demás, 2026-11-11)
+
+1. **Crece el histórico de jobs `failed`.** Cada «Try again» que vuelve a fallar deja otra fila `failed`, con sus
+   `job_attempt`, en vez de reutilizar la misma. Está acotado: hay un solo job vivo por variante, se aplica la cuota y
+   cada fila cuesta un ciclo del worker. Falta una retención o purga de jobs `failed` sin solicitantes vivos.
+   (Auditoría, LOW.)
+2. **La convergencia sigue delatando que otra cuenta pidió la pista.** Quien se une a un job vivo ajeno recibe `200`,
+   `created=false` y el estado de ese job. Ya pasaba antes de M24c-5. Para un D-34 estricto habría que normalizar la
+   respuesta. (Auditoría, INFO.)
+3. **M24c-6 debe revisar la carrera** entre el reintento de admin (que reencola el job `failed`) y el cierre de filas
+   de este «Try again», que no bloquea la fila del job. (Auditoría, INFO.)
+4. **Caso límite:** si un usuario ya es solicitante activo del job vivo y conserva una fila sobre un `failed`
+   antiguo, el atajo idempotente no la cierra. `merge_download_rows` la oculta mientras viva el job, y el siguiente
+   reintento la cierra. (Revisión, INFO.)
