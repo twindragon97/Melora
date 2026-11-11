@@ -633,6 +633,10 @@ class AdminFlowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double radius = isDesktop ? 12 : 15;
+    // Con reduceMotion no hay rueda: el texto de la espera ya la comunica.
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     final Color textColor = isSecondary
         ? AppColors.textSecondary
         : Colors.white;
@@ -662,7 +666,7 @@ class AdminFlowButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (isBusy && !isSecondary) ...<Widget>[
+                if (isBusy && !isSecondary && !reduceMotion) ...<Widget>[
                   SizedBox(
                     width: 14,
                     height: 14,

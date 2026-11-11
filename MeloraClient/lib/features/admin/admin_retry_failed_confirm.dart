@@ -182,9 +182,11 @@ class AdminRetryConfirm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double gap = isDesktop ? 16 : 12;
-    const TextStyle bodyStyle = TextStyle(
+    // Móvil: ambos párrafos son `.hint` (1.45); escritorio: el primero es
+    // `.lead` (1.55) y el segundo `.hint` (1.45).
+    final TextStyle bodyStyle = TextStyle(
       fontSize: 13.5,
-      height: 1.55,
+      height: isDesktop ? 1.55 : 1.45,
       fontWeight: FontWeight.w500,
       color: AppColors.textMuted,
     );
@@ -238,7 +240,7 @@ class AdminRetryConfirm extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(height: isDesktop ? 10 : 8),
+          SizedBox(height: gap),
         ],
         Text(
           AppStrings.adminRetryConfirmTitle(retryableCount),
@@ -248,12 +250,15 @@ class AdminRetryConfirm extends StatelessWidget {
           ),
         ),
         SizedBox(height: gap),
-        const Text(AppStrings.adminRetryConfirmBody, style: bodyStyle),
+        Text(AppStrings.adminRetryConfirmBody, style: bodyStyle),
         if (permanentCount > 0) ...<Widget>[
-          SizedBox(height: isDesktop ? 12 : 8),
+          SizedBox(height: gap),
           Text(
             AppStrings.adminRetryConfirmPermanent(permanentCount),
-            style: bodyStyle.copyWith(fontSize: isDesktop ? 13 : 13.5),
+            style: bodyStyle.copyWith(
+              fontSize: isDesktop ? 13 : 13.5,
+              height: 1.45,
+            ),
           ),
         ],
         SizedBox(height: gap),

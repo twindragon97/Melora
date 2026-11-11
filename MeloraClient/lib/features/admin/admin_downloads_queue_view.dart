@@ -54,7 +54,7 @@ class AdminDownloadsQueueView extends ConsumerStatefulWidget {
   const AdminDownloadsQueueView({this.onRetryFailed, super.key});
 
   /// Lo que hace la fila «Retry failed jobs» al tocarla con algo reintentable.
-  /// Sin él la fila no responde.
+  /// Sin él la fila llama a su propio `_onRetryTapped`.
   final VoidCallback? onRetryFailed;
 
   @override
