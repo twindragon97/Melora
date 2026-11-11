@@ -4699,6 +4699,18 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-350 · M24c-3 APROBADO (2026-11-11, decidida)
+
+El owner da su **APROBADO** a M24c-3, la concurrencia de descargas de 1 a 4. Incluye:
+- **Servidor:** `PUT /api/v1/admin/downloads/settings/max-parallel-jobs` con `downloads.settings.manage`, validación
+  estricta de 1 a 4, sin auditoría si el valor no cambia, y auditoría `downloads.settings.max_parallel_jobs.changed`.
+- **Cliente:** fila, hoja 06 y diálogo D06, optimista con confirmación por secuencia, y recomprobación de la sesión al
+  cerrar.
+- **Worker:** 4 ranuras por defecto (D-349).
+
+Se aprueba sobre `1ee46065`. Los 4 escenarios de §3.6 pasan: el 1 y el 4 en la instancia real, y el 2 y el 3 en el
+banco de `melora_ci`. El detalle está en `docs/quality/m24c-3-review-audit.md`, y los restos en mejoras §48k.
+
 ### D-349 · El worker arranca con 4 ranuras (2026-11-10, decidida)
 
 Al recorrer §3.6 de M24c-3 se vio que el worker de la instancia real tiene `MELORA_WORKER_SLOTS=2`, el defecto del
