@@ -404,46 +404,49 @@ async def create_job_if_absent(
 
 # --- Reencolado de un job a `queued` (M2, revisión posterior a M13) --------
 #
-# Tres rutas devuelven un job a `queued`: el reintento manual de abajo (el
-# "Try again" de ADR-0005 §8), el reintento automático tras un fallo
+# Dos rutas devuelven un job a `queued`: el reintento automático tras un fallo
 # clasificado como reintentable, y el reaper tras un lease vencido todavía
-# por debajo de `max_lease_recoveries`. Vivían repartidas entre este módulo y
-# `worker.py` y dos de las tres no limpiaban el progreso (`bytes_done`,
-# `bytes_total`, `progress_updated_at`) del intento muerto -- D-37 prohíbe
-# exactamente eso: un dato que miente sin parecer roto, aquí un porcentaje de
-# una descarga que ya no corre. Las tres quedan juntas aquí a propósito, para
-# que una futura divergencia se note con sólo leer el fichero.
+# por debajo de `max_lease_recoveries`. El "Try again" manual ya no reencola:
+# crea un job nuevo (ADR-0005, enmienda 2026-11-11) y cierra antes las
+# solicitudes propias del `failed` con `close_own_failed_requests`. Las dos
+# rutas que quedan limpian el progreso (`bytes_done`, `bytes_total`,
+# `progress_updated_at`) del intento muerto -- D-37 prohíbe un dato que miente
+# sin parecer roto, aquí un porcentaje de una descarga que ya no corre.
 #
 # `worker.py` conserva el resto de su SQL (reclamación, lease, progreso,
 # `job_attempt`) por la decisión ya documentada en su docstring de módulo:
-# sólo se mueven aquí las tres sentencias de reencolado, que son las que
+# sólo se mueven aquí las sentencias de reencolado, que son las que
 # divergieron.
 
-_RETRY_FAILED_JOB_SQL = text(
-    "UPDATE acquisition_job SET "
-    "  state = 'queued', attempts = 0, next_attempt_at = NULL, "
-    "  failure_class = NULL, failure_reason = NULL, terminal_at = NULL, "
-    "  lease_recoveries = 0, cancel_requested = false, "
-    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
-    "  locked_by = NULL, lease_expires_at = NULL, first_eligible_at = now() "
-    "WHERE id = :job_id AND state = 'failed'"
+# §5.2.1 punto 1: un "Try again" abre un job nuevo, así que las solicitudes
+# del usuario sobre el `failed` viejo se cierran de una vez; si no, ese job
+# seguiría listado como fallo suyo junto al nuevo. Solo las filas de este
+# usuario: las de otros siguen ligadas a su propio fallo.
+_CLOSE_OWN_FAILED_REQUESTS_SQL = text(
+    "UPDATE job_requester AS jr SET state = 'cancelled', resolved_at = now() "
+    "FROM acquisition_job AS j "
+    "WHERE j.id = jr.job_id AND j.state = 'failed' "
+    "  AND j.track_id = :track_id AND j.variant_key = :variant_key "
+    "  AND jr.user_id = :user_id AND jr.state IN ('active', 'paused')"
 )
 
 
-async def retry_failed_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> None:
-    """Reencola un job `failed` (ADR-0005 §8): mismo job, `attempts = 0`.
+async def close_own_failed_requests(
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    track_id: uuid.UUID,
+    variant_key: str,
+) -> int:
+    """Cierra todas las solicitudes de este usuario sobre jobs `failed` de la variante.
 
-    Un job nuevo no se crea -- reutilizar el que ya existe es lo que el ADR
-    llama "reencolar", y es correcto porque en ese instante **no** hay ningún
-    otro job no terminal para esta variante (si lo hubiera, `find_live_job` lo
-    habría encontrado antes y el pipeline nunca llega aquí).
-
-    `attempts = 0` es intencional (ADR-0005 §8): es el presupuesto de
-    reintentos, no el ordinal del historial de `job_attempt`. Ese ordinal
-    (`attempt_no`) no se deriva de este contador: lo asigna
-    `melora_claim_jobs` a partir del historial de `job_attempt`.
+    Devuelve cuántas filas cerró.
     """
-    await connection.execute(_RETRY_FAILED_JOB_SQL, {"job_id": job_id})
+    result = await connection.execute(
+        _CLOSE_OWN_FAILED_REQUESTS_SQL,
+        {"user_id": user_id, "track_id": track_id, "variant_key": variant_key},
+    )
+    return result.rowcount
 
 
 #: H-4 (auditoría de seguridad M13): fencing. A diferencia de
@@ -484,7 +487,8 @@ async def retry_job_after_transient_failure(
     """Reencola tras un fallo que `decide_failure_disposition` (`worker.py`)
     clasificó como reintentable y con cupo (`RetryDisposition`, ADR-0005 §8).
 
-    A diferencia de `retry_failed_job`, `attempts` **no** se pone a 0: ya
+    A diferencia del reencolado de un `failed` (que ya no existe: ahora se
+    crea un job nuevo), `attempts` **no** se pone a 0: ya
     trae el valor incrementado que decidió la disposición -- es el mismo
     contador de presupuesto, que aquí avanza en vez de reiniciarse.
 
@@ -1117,7 +1121,8 @@ class FailedJob:
 
 # Misma relación que `_FIND_OWN_PREVIOUS_FAILURES_SQL` (`jr.state <> 'cancelled'`,
 # `j.state = 'failed'`): lo que ya cuenta como «fallo previo» de este usuario.
-# Un "Try again" reencola el mismo job, que deja de estar `failed` y sale solo.
+# Un "Try again" cierra las solicitudes propias del `failed` y crea un job nuevo,
+# así que el fallo viejo sale de aquí por la exclusión de `cancelled`.
 # La cota es: no se lista un fallo si la pista ya es reproducible
 # (`audio_asset.state = 'available'`, la misma regla de
 # `catalog/availability.py`); sin cota de tiempo propia -- un job `failed`
@@ -1265,10 +1270,9 @@ async def find_own_previous_failures(
     Versión por lote de `find_previous_failure`, con la misma exclusión de
     `jr.state = 'cancelled'` (regla del §8: cancelar es "ya no me interesa",
     y la política de `on_failed` de este usuario es sobre lo que sigue
-    abierto para él). Un reintento ("Try again", `retry_failed_job`) reencola
-    el **mismo** `job_id` en vez de crear uno nuevo, así que un job ya
-    reencolado deja de estar `state = 'failed'` y esta consulta deja de
-    contarlo sin que haga falta excluirlo a mano.
+    abierto para él). Un reintento ("Try again") crea un job nuevo y cierra
+    antes las solicitudes propias del `failed` (`close_own_failed_requests`),
+    así que ese fallo deja de contarse por la exclusión de `cancelled`.
 
     No filtra por `variant_key`: en M13 el `variant_key` de cualquier job de
     un `track_id` es siempre el propio de esa pista (no hay pick de fuente

@@ -65,6 +65,7 @@ def _patch_pipeline(
         store, "create_job_if_absent", AsyncMock(return_value=uuid.uuid4())
     )
     monkeypatch.setattr(store, "attach_requester", AsyncMock())
+    monkeypatch.setattr(store, "close_own_failed_requests", AsyncMock(return_value=1))
     return lock
 
 
@@ -213,7 +214,6 @@ async def test_try_again_after_failure_never_reaches_the_paused_branch(
         "find_previous_failure",
         AsyncMock(return_value=MagicMock(job_id=uuid.uuid4())),
     )
-    monkeypatch.setattr(store, "retry_failed_job", AsyncMock())
 
     result = await _service(5).ensure_playable_on(
         object(),  # type: ignore[arg-type]
@@ -226,7 +226,134 @@ async def test_try_again_after_failure_never_reaches_the_paused_branch(
 
     assert result.outcome is EnsureOutcome.ACCEPTED
     store.find_live_requester_state.assert_not_awaited()  # type: ignore[attr-defined]
-    store.retry_failed_job.assert_awaited_once()  # type: ignore[attr-defined]
+    store.close_own_failed_requests.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def _retry_with_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    has_failure: bool,
+    live_job: Any = None,
+    created_id: uuid.UUID | None = None,
+    concurrent_job: Any = None,
+    on_failed: service_module.OnFailedPolicy = service_module.OnFailedPolicy.RETRY,
+) -> tuple[Any, Any, uuid.UUID, uuid.UUID]:
+    track_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    _patch_pipeline(monkeypatch, track_id=track_id, active_requests=0)
+    if has_failure:
+        monkeypatch.setattr(
+            store,
+            "find_previous_failure",
+            AsyncMock(return_value=MagicMock(job_id=uuid.uuid4())),
+        )
+    # El pipeline pide `find_live_job` dos veces cuando se pierde la carrera:
+    # la primera antes de la política y la segunda al converger.
+    monkeypatch.setattr(
+        store, "find_live_job", AsyncMock(side_effect=[live_job, concurrent_job])
+    )
+    monkeypatch.setattr(store, "create_job_if_absent", AsyncMock(return_value=created_id))
+    connection = object()
+    result = await _service(5).ensure_playable_on(
+        connection,  # type: ignore[arg-type]
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        user_id=user_id,
+        origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        on_failed=on_failed,
+    )
+    return result, connection, track_id, user_id
+
+
+async def test_retry_closes_own_failed_requests_then_creates_a_new_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    new_id = uuid.uuid4()
+    result, connection, track_id, user_id = await _retry_with_failure(
+        monkeypatch, has_failure=True, created_id=new_id
+    )
+
+    store.close_own_failed_requests.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection, user_id=user_id, track_id=track_id, variant_key=_VARIANT_KEY
+    )
+    store.create_job_if_absent.assert_awaited_once()  # type: ignore[attr-defined]
+    store.attach_requester.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection,
+        job_id=new_id,
+        user_id=user_id,
+        origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+    )
+    assert result.job_id == new_id
+    assert result.created is True
+
+
+async def test_retry_converges_when_it_loses_the_creation_race(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    winner = MagicMock(id=uuid.uuid4(), state=service_module.JobState.QUEUED)
+    result, connection, track_id, user_id = await _retry_with_failure(
+        monkeypatch, has_failure=True, created_id=None, concurrent_job=winner
+    )
+
+    store.close_own_failed_requests.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection, user_id=user_id, track_id=track_id, variant_key=_VARIANT_KEY
+    )
+    store.attach_requester.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection,
+        job_id=winner.id,
+        user_id=user_id,
+        origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+    )
+    assert result.job_id == winner.id
+    assert result.created is False
+
+
+async def test_retry_with_a_live_job_closes_the_failure_and_attaches_to_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live_job = MagicMock(id=uuid.uuid4())
+    result, connection, track_id, user_id = await _retry_with_failure(
+        monkeypatch, has_failure=True, live_job=live_job
+    )
+
+    store.close_own_failed_requests.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection, user_id=user_id, track_id=track_id, variant_key=_VARIANT_KEY
+    )
+    store.create_job_if_absent.assert_not_awaited()  # type: ignore[attr-defined]
+    store.attach_requester.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection,
+        job_id=live_job.id,
+        user_id=user_id,
+        origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+    )
+    assert result.job_id == live_job.id
+    assert result.created is False
+
+
+@pytest.mark.parametrize("with_live_job", [False, True])
+async def test_without_a_previous_failure_nothing_is_closed(
+    monkeypatch: pytest.MonkeyPatch, with_live_job: bool
+) -> None:
+    await _retry_with_failure(
+        monkeypatch,
+        has_failure=False,
+        live_job=MagicMock(id=uuid.uuid4()) if with_live_job else None,
+        created_id=uuid.uuid4(),
+    )
+
+    store.close_own_failed_requests.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+async def test_skip_policy_closes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, *_ = await _retry_with_failure(
+        monkeypatch,
+        has_failure=True,
+        on_failed=service_module.OnFailedPolicy.SKIP,
+    )
+
+    assert result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED
+    store.close_own_failed_requests.assert_not_awaited()  # type: ignore[attr-defined]
+    store.create_job_if_absent.assert_not_awaited()  # type: ignore[attr-defined]
 
 
 async def test_core_raises_quota_error_without_swallowing_it(

@@ -30,7 +30,7 @@ mueve ahora sólo porque la instrucción de esta tarea lo prohíbe explícitamen
 **Revisión M2 (posterior a M13):** esa siguiente pasada ocurrió, pero sólo a
 medias y a propósito. Las tres sentencias que devuelven un job a `queued`
 (`retry_job_after_transient_failure`, `requeue_job_after_lease_expiry`, y
-`store.retry_failed_job` que ya vivía en `store.py`) se movieron/consolidaron
+`store.retry_failed_job` que ya vivía en `store.py`, retirada en M24c-5) se movieron/consolidaron
 en `store.py` porque habían divergido en silencio: sólo una de las tres
 limpiaba el progreso (`bytes_done`/`bytes_total`/`progress_updated_at`) del
 intento muerto, y un `GET /me/downloads` enseñaba un porcentaje que mentía

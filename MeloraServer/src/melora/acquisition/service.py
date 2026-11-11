@@ -198,15 +198,14 @@ class EnsuredAvailability:
     #: por sí solo no basta para que `routes/downloads.py` elija entre `200`
     #: y `201` (ADR-0011 §4a): cubre a la vez "se creó una fila nueva",
     #: "nos adjuntamos al job vivo de otro", "repetimos sobre nuestro propio
-    #: job ya admitido" y "reencolamos un `failed` con `on_failed=retry`", y
+    #: job ya admitido" y "creamos un job nuevo tras un `failed` con `on_failed=retry`", y
     #: las cuatro devuelven el mismo `job_state` posible (`REQUESTED`, con un
     #: worker que todavía no reclama nada, todo se queda ahí). Sin esta
     #: bandera la ruta HTTP tendría que adivinar, y adivinar es justo lo que
     #: `.claude/rules/code-style.md` prohíbe. `True` en dos ramas únicamente:
-    #: `store.create_job_if_absent` devolvió una fila de verdad, o se
-    #: reencoló un `failed` propio con `on_failed=retry` (m13-download.md
-    #: §6.1 -- el job existía pero era terminal, así que no había ninguno
-    #: *activo* al que unirse, y `201 created` es la respuesta honesta).
+    #: `store.create_job_if_absent` devolvió una fila de verdad (también tras
+    #: un `failed` propio con `on_failed=retry`, donde se cierra el fallo
+    #: viejo y se crea un job nuevo: ADR-0005, enmienda 2026-11-11).
     #: `False` en cualquier otro caso: ya estaba en la pool, ya éramos
     #: solicitante activo, `failed` con `skip`, o convergencia sobre un job
     #: vivo (propio o ajeno, incluida la carrera perdida).
@@ -624,8 +623,16 @@ class AcquisitionService:
             # Convergencia (paso 5): el job ajeno ya vivo es el
             # destino, tanto si no había `failed` previo como si había
             # uno y la política es `retry` -- no hay nada que
-            # reencolar, el job vivo ya representa el intento en
-            # curso.
+            # crear, el job vivo ya representa el intento en curso.
+            if previous_failure is not None:
+                # El fallo propio queda cerrado igualmente (§5.2.1):
+                # el usuario pidió reintentar y ya no es un fallo suyo.
+                await store.close_own_failed_requests(
+                    connection,
+                    user_id=user_id,
+                    track_id=effective_track_id,
+                    variant_key=effective_variant_key,
+                )
             await store.attach_requester(
                 connection,
                 job_id=live_job.id,
@@ -641,65 +648,59 @@ class AcquisitionService:
             )
 
         if previous_failure is not None:
-            # on_failed = RETRY: se reencola el mismo job (§8), no se
-            # crea uno nuevo. Solo se llega aquí sin job vivo (si lo
-            # hubiera, la rama de arriba ya habría convergido en él).
-            #
-            # `created = True` es una decisión de este implementador
-            # (m13-download.md §6.1), no una propiedad obvia del
-            # código: el job ya existía como fila, pero era
-            # **terminal**, así que "había un job activo al que
-            # unirse" es falso -- no había ninguno vivo antes de esta
-            # llamada --, y de las dos respuestas HTTP disponibles
-            # (`200 joined` / `201 created`), `201` es la honesta.
-            await store.retry_failed_job(
-                connection, job_id=previous_failure.job_id
+            # on_failed = RETRY: el `failed` viejo no se reencola; se
+            # cierran todas las solicitudes propias sobre él y se crea
+            # un job nuevo (ADR-0005, enmienda 2026-11-11, §5.2.1).
+            # Solo se llega aquí sin job vivo (si lo hubiera, la rama
+            # de arriba ya habría convergido en él).
+            await store.close_own_failed_requests(
+                connection,
+                user_id=user_id,
+                track_id=effective_track_id,
+                variant_key=effective_variant_key,
             )
-            job_id = previous_failure.job_id
+
+        created_id = await store.create_job_if_absent(
+            connection,
+            track_id=effective_track_id,
+            variant_key=effective_variant_key,
+        )
+        if created_id is not None:
+            job_id = created_id
+            # El job nace en `queued`, no en `requested`
+            # (m13-download.md §2.2): informar lo que la fila
+            # recién insertada dice de verdad.
             job_state = JobState.QUEUED
             created = True
         else:
-            created_id = await store.create_job_if_absent(
+            # Perdimos la carrera: otra petición concurrente creó
+            # el job entre nuestra lectura y el INSERT. Es la
+            # convergencia bajo contención real de ADR-0005 §15
+            # (I1): nos adjuntamos al que ganó, no reintentamos
+            # la creación.
+            concurrent_job = await store.find_live_job(
                 connection,
                 track_id=effective_track_id,
                 variant_key=effective_variant_key,
             )
-            if created_id is not None:
-                job_id = created_id
-                # El job nace en `queued`, no en `requested`
-                # (m13-download.md §2.2): informar lo que la fila
-                # recién insertada dice de verdad.
-                job_state = JobState.QUEUED
-                created = True
-            else:
-                # Perdimos la carrera: otra petición concurrente creó
-                # el job entre nuestra lectura y el INSERT. Es la
-                # convergencia bajo contención real de ADR-0005 §15
-                # (I1): nos adjuntamos al que ganó, no reintentamos
-                # la creación.
-                concurrent_job = await store.find_live_job(
-                    connection,
-                    track_id=effective_track_id,
-                    variant_key=effective_variant_key,
+            if concurrent_job is None:
+                # No debería poder pasar: el índice único parcial
+                # garantiza que, si nuestro INSERT chocó, hay una
+                # fila viva que chocó con él. Si no está, algo
+                # ajeno a este pipeline la movió a un terminal en
+                # el instante exacto entre el choque y esta
+                # lectura -- una ventana real pero sin camino
+                # conocido en M13 (no hay worker todavía). Un
+                # error explícito es más honesto que inventar un
+                # job.
+                raise DatabaseUnavailableError(
+                    "La convergencia perdió la carrera sin dejar "
+                    "un job vivo al que adjuntarse; vuelve a "
+                    "intentarlo."
                 )
-                if concurrent_job is None:
-                    # No debería poder pasar: el índice único parcial
-                    # garantiza que, si nuestro INSERT chocó, hay una
-                    # fila viva que chocó con él. Si no está, algo
-                    # ajeno a este pipeline la movió a un terminal en
-                    # el instante exacto entre el choque y esta
-                    # lectura -- una ventana real pero sin camino
-                    # conocido en M13 (no hay worker todavía). Un
-                    # error explícito es más honesto que inventar un
-                    # job.
-                    raise DatabaseUnavailableError(
-                        "La convergencia perdió la carrera sin dejar "
-                        "un job vivo al que adjuntarse; vuelve a "
-                        "intentarlo."
-                    )
-                job_id = concurrent_job.id
-                job_state = concurrent_job.state
-                created = False
+            job_id = concurrent_job.id
+            job_state = concurrent_job.state
+            created = False
 
         await store.attach_requester(
             connection, job_id=job_id, user_id=user_id, origin=origin

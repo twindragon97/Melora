@@ -112,11 +112,12 @@ def _patch_pipeline_with_paused_failure(
         AsyncMock(return_value=store.PreviousFailure(job_id=previous_job_id)),
     )
     monkeypatch.setattr(store, "count_active_requests", AsyncMock(return_value=0))
-    monkeypatch.setattr(store, "retry_failed_job", AsyncMock())
+    monkeypatch.setattr(store, "close_own_failed_requests", AsyncMock(return_value=1))
+    monkeypatch.setattr(store, "create_job_if_absent", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(store, "attach_requester", AsyncMock())
 
 
-async def test_try_again_reencola_y_pasa_por_attach_requester_que_reactiva() -> None:
+async def test_try_again_cierra_el_fallo_crea_job_nuevo_y_pasa_por_attach_requester() -> None:
     previous_job_id = uuid.uuid4()
     user_id = uuid.uuid4()
     monkeypatch = pytest.MonkeyPatch()
@@ -132,12 +133,12 @@ async def test_try_again_reencola_y_pasa_por_attach_requester_que_reactiva() -> 
         )
 
         assert result.outcome is EnsureOutcome.ACCEPTED
-        assert result.job_id == previous_job_id
-        store.retry_failed_job.assert_awaited_once_with(  # type: ignore[attr-defined]
-            connection, job_id=previous_job_id
+        store.close_own_failed_requests.assert_awaited_once_with(  # type: ignore[attr-defined]
+            connection, user_id=user_id, track_id=_TRACK, variant_key=_VARIANT_KEY
         )
+        assert result.job_id != previous_job_id
         store.attach_requester.assert_awaited_once_with(  # type: ignore[attr-defined]
-            connection, job_id=previous_job_id, user_id=user_id,
+            connection, job_id=result.job_id, user_id=user_id,
             origin=RequesterOrigin.PLAY_CONFIRM,
         )
     finally:
