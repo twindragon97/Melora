@@ -825,6 +825,14 @@ Hay que revisar (grep) las pruebas que fijan esos recuentos y cualquier otra lis
 6. Si el número de F ≠ `expected` ⇒ `409`.
 7. Movimientos de la Decisión 1, auditoría y `COMMIT`.
 
+Casos límite (revisión de M24c-6, 2026-11-11):
+- Conjunto vacío y `expected = 0` ⇒ `200` con ceros, sin auditar.
+- Cualquier otra discrepancia, incluido conjunto vacío con `expected > 0`, ⇒ `409` con el número actual: D-343 pide
+  el número exacto.
+- Si la primera lectura ya no casa con `expected`, el `409` sale **antes** de tomar ningún bloqueo.
+- Si al perder la carrera de creación el job vivo termina antes de que `find_live_job` lo bloquee, no queda destino.
+  Entonces se responde `503` «vuelve a intentarlo», como en M24c-5, y no un `500`.
+
 El «Try again» de un solicitante de F queda serializado por su clave 5. La admisión de un tercero V sin relación con F
 la resuelve la convergencia de `create_job_if_absent`.
 

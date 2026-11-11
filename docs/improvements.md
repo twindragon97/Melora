@@ -2338,3 +2338,20 @@ Cliente:
    Arreglo de las pruebas: en el `finally` de `client` (`test_me_password_end_to_end.py:169-170`), `await
    application.state.realtime.hubs.shutdown()`.
    El arreglo de fondo, que `create_app` no cree tareas de hub fuera del lifespan, es una pieza propia.
+
+### 48n. Restos de M24c-6 (reintento masivo de admin, 2026-11-11)
+
+1. **Sin `statement_timeout`.** Con muchos fallidos, la transacción retiene las claves 5 de los usuarios afectados,
+   y sus admisiones esperan o reciben `503` mientras dura. La acota el tope de 1000 jobs. (Auditoría, L1.)
+2. **El coste de la selección crece con el histórico de `failed`**, porque agrupa todos los fallidos antes de aplicar
+   el tope. Es el mismo patrón que `_STATS_SQL`. Va ligado a §48m.1. (Auditoría, L2.)
+3. **El recuento y los pares usan filtros distintos:** el recuento usa `<> 'cancelled'` y los pares `IN
+   ('active','paused')`. Un F con solo filas `fulfilled` crearía un destino sin solicitantes. Hoy no puede pasar,
+   porque nada pone `fulfilled` en `job_requester`. Si alguna vez se usa, hay que alinear los dos. (Revisión, B2.)
+4. **Conflicto con una fila previa en el destino.** Con `DO NOTHING`, el usuario conserva su fila de T con su estado
+   y su `requested_at`, y se pierde el `requested_at` más antiguo de F, así que puede bajar en su cola. `requesters`
+   cuenta esa fila igualmente. Opción si molesta: `DO UPDATE SET requested_at = LEAST(...)` sin tocar el estado.
+   (Revisión, B3.)
+5. **Posible deadlock con el borrado de usuario:** `user_deletion` bloquea `app_user` sin la clave 5. Postgres lo
+   detecta (`40P01`); si cae el admin, recibe `503` y no se aplica nada del lote. Es la misma clase de riesgo que
+   cualquier admisión frente al borrado. (Revisión, B4, inferido.)
