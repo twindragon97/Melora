@@ -762,6 +762,103 @@ a quien la pidió solo.
 5. Auditoría estricta y `COMMIT`. Los triggers de M19 suben los contadores de cada solicitante; el admin se entera por
    el disparador en proceso.
 
+#### 6.3.1 Precisiones del 2026-11-11 (verificación antes de implementar, tras M24c-5)
+
+Esta sección **sustituye a §6.3** donde se contradigan. §6.3 se escribió antes de M24c-5, que retiró
+`retry_failed_job`. La verificación (orquestador, 2026-11-11) encontró cuatro cosas que cambian el diseño:
+
+- **Un tercero puede crear L en cualquier momento.** Basta con que cualquier cuenta V pida la pista, y ningún bloqueo
+  sobre F lo impide. Si el admin reencolara F en sitio, chocaría en `ux_acquisition_job_active_per_variant`
+  (`0016:225-231`) con un `23505` que aborta el lote entero. Habría que añadir un `SAVEPOINT` por F.
+- **El reencolado en sitio deja un hueco de versión.** El trigger de `acquisition_job` (`0034:50-60`) sólo avisa a
+  los solicitantes `paused` cuando el estado nuevo es terminal. Con `failed → queued`, un solicitante en pausa no se
+  entera.
+- **La clave 5 tiene que ir primero.** Todo camino de usuario toma la clave 5 y después una fila de job
+  (`find_live_job`, `store.py:216-221`). Un admin que bloquee jobs y luego pida claves 5 forma un ciclo.
+- **El recuento cuenta pistas ya disponibles.** `_STATS_SQL` (`admin_queue.py:40-56`) cuenta un F aunque su pista ya
+  esté disponible. Con M24c-5 eso es el camino normal: A reintenta, L termina y la fila de B sigue viva sobre F.
+  `_LIST_OWN_FAILED_JOBS_SQL` (`store.py:1131-1141`) sí lo excluye.
+
+**Decisión 1: siempre un job nuevo, nunca reencolar en sitio.** Por cada F:
+1. `create_job_if_absent` o, si pierde la carrera, `find_live_job`, igual que M24c-5.
+2. Se **mueven** al job destino los solicitantes no cancelados de F, con un SQL propio que copia `state`
+   (`active`/`paused`), `origin`, `requested_at` y `loose_requested_at`. Si la fila ya existe, `ON CONFLICT … DO
+   NOTHING`. No se usa `attach_requester`, porque fija `active` y perdería la pausa propia.
+3. Se cierran las filas de F (`cancelled`). F se queda `failed`.
+4. Se limpia `cancel_requested` del destino.
+5. Por cada usuario movido se llama a `repoint_active_items_from_failed_jobs` y luego a `recompute_effective_rank`.
+
+Por qué:
+- Es un solo camino, hecho con piezas que M24c-5 ya probó en carrera.
+- Con un L ajeno converge sin error, sin `SAVEPOINT` y sin resucitar el SQL de reencolado.
+- Mover filas sube la versión de los pausados (es un `INSERT` en `job_requester`).
+- Sin efecto visible:
+  - la reclamación (`0037:265-319`) ordena por los `requested_at` de la solicitud, que se copian, y por
+    `first_eligible_at`, que el reencolado viejo también ponía a `now()`;
+  - `created_at` del job sólo cuenta para `admin_priority`, que aún no existe.
+- Coste: el histórico de `failed` crece (§48m.1, ya anotado).
+- **Cambia una frase de D-345 Q0 y de la enmienda de ADR-0005:** «el reencolado del mismo job queda solo para el
+  reintento de admin» deja de ser cierto. Ningún camino reencola ya un `failed`.
+
+**Decisión 2: un predicado único de «fallido».** Un job cuenta como fallido si cumple las tres condiciones:
+- `j.state = 'failed'`;
+- tiene algún solicitante no cancelado;
+- su pista no está disponible: `NOT EXISTS` de `track_asset` con `audio_asset.state = 'available'`, la regla de
+  `catalog/availability.py`.
+
+Será «reintentable» si además su clase está en `RETRYABLE_FAILURES` (`models.py:172`). El predicado vive en un sitio
+y lo usan `_STATS_SQL` y el POST. El `expected` del POST tiene que casar con la cifra que ve el admin.
+
+**Esto cambia un número de la pantalla aprobada de M24c-1:** «Failed» ya no cuenta pistas que se pueden reproducir.
+Hay que revisar (grep) las pruebas que fijan esos recuentos y cualquier otra lista o ficha admin que cuente fallidos.
+
+**Decisión 3: transacción y bloqueos.** `READ COMMITTED`, `lock_timeout` 5 s y `require_active_with` primero. Después:
+1. Lectura sin bloqueo de los pares (F, usuario) candidatos, con el predicado reintentable.
+2. Tope de 1000 F ⇒ `422`.
+3. `lock_active_request_quota` de cada usuario distinto, ordenados.
+4. `SELECT … FOR UPDATE ORDER BY id` de esos F.
+5. En una **sentencia nueva**, se vuelve a leer el conjunto de pares (F, usuario). Si difiere del paso 1 ⇒ `ROLLBACK`
+   y `409 downloads.retry_count_changed`.
+   - Se compara el **conjunto de pares**, no el número: un intercambio deja el número igual con un usuario sin
+     bloquear.
+   - Un `FOR UPDATE` que esperó no reevalúa el `EXISTS` de solicitantes; por eso hace falta la sentencia nueva.
+6. Si el número de F ≠ `expected` ⇒ `409`.
+7. Movimientos de la Decisión 1, auditoría y `COMMIT`.
+
+El «Try again» de un solicitante de F queda serializado por su clave 5. La admisión de un tercero V sin relación con F
+la resuelve la convergencia de `create_job_if_absent`.
+
+**Decisión 4: los items de lote `failed` no se tocan,** como en §5.2.1 punto 2 (revivirlos exigiría
+`reopen_finished_bulk`, que falla si hay otro lote activo de la misma lista). Los `active` que apuntan a F se reapuntan
+al destino (punto 5 de la Decisión 1). El lote no cambia de estado.
+
+**Decisión 5:** `requesters` cuenta las filas de `job_requester` no canceladas que se movieron.
+- Respuesta: `{ "retried_jobs": F, "requesters": filas }`.
+- Auditoría: `{ "jobs": F, "requesters": filas }`, sin ids.
+- `audit_event.action` es `Text` sin `CHECK` (`0007:349`), así que no hace falta migración.
+
+**Sin migración.** Los privilegios de `job_requester` y `bulk_download_item` ya son de tabla. No se escribe en
+columnas nuevas de `acquisition_job`.
+
+**Troceado (una pieza por encargo):**
+
+| Pieza | Agente | Qué |
+|---|---|---|
+| S7a | server-engineer | predicado único de fallido y reintentable; `_STATS_SQL` lo usa; prueba con pista disponible; grep y ajuste de las pruebas que fijan recuentos |
+| S7b | server-engineer | `store`: mover solicitantes de F a destino copiando estado, y cerrar F; unitarias |
+| S7c | server-engineer | auditoría: `AuditAction`, `SummaryKey`, `ChangeSummary` y la lista fija de `test_audit_entry.py` |
+| S7d | server-engineer | servicio, parte 1: selección, claves 5, `FOR UPDATE`, relectura de pares, `409` y `422`; unitarias |
+| S7e | server-engineer | servicio, parte 2: por cada F, crear o converger, mover, reapuntar, recalcular rango y auditar; unitarias |
+| S7f | server-engineer | ruta `POST /api/v1/admin/downloads/failed-jobs/retry` |
+| I8a | test-verifier | integración: clases, `EXISTS`, `expected`, pausa conservada, L preexistente, versión de pausados |
+| I8b | test-verifier | integración: carrera con el «Try again» de un solicitante |
+| I8c | test-verifier | integración: carrera con la admisión de un tercero V |
+| C6a | flutter-client-engineer | repositorio POST, resultado `409` y fixtures |
+| C6b | flutter-client-engineer | fila interactiva, «Nothing to retry» (Q6) y cadenas |
+| C6c | flutter-client-engineer | hoja 07/D07 con N y M, estado en vuelo, reapertura con `409` y aviso |
+
+Antes de I8: diagnosticar §48m.6 (deadlock de la fixture `_clean_queue`), porque I8 la reutilizará.
+
 ### 6.4 Auditoría
 
 `DOWNLOADS_FAILED_JOBS_RETRIED` = `downloads.failed_jobs.retried`, detalle `{ "jobs": 7, "requesters": 9 }`.

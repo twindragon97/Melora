@@ -1089,3 +1089,18 @@ propósito a todos los solicitantes. `store.retry_failed_job` se retira con este
 - Una solicitud que venía de un lote pasa a ser suelta (rango −1, D-228), como cualquier petición suelta.
 
 Especificación: `docs/specifications/m24c-downloads.md` §5.
+
+**Precisión 2026-11-11 (M24c-6, `m24c-downloads.md` §6.3.1).** El reintento administrativo **tampoco** reencola
+el job `failed`. Por cada F crea un job nuevo, o converge con el vivo, y le mueve los solicitantes no cancelados de F
+con su estado (`active` o `paused`), su `origin` y sus marcas de petición. Después cierra las filas de F, que se queda
+`failed`.
+
+Así, la frase de arriba sobre «el reencolado del mismo job» deja de valer: **ningún camino reencola un `failed`**.
+
+Motivos:
+- cualquier cuenta puede crear un job vivo para la misma variante en cualquier momento, y reencolar en sitio chocaría
+  con el índice único parcial y abortaría el lote;
+- el reencolado en sitio no avisaba a los solicitantes en pausa (trigger de 0034).
+
+Efecto para los demás: el reintento del admin, que es a propósito para todos, les cambia la fila a la cola. Coste
+aceptado: el histórico de `failed` crece (mejoras §48m.1).
