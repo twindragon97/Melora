@@ -2251,3 +2251,6 @@ bloquea.
    lee tras cerrar la hoja, pero es estado escrito durante el pintado (re-revisión, punto 3; aceptado como menor).
 6. **Cobertura:** el cambio en vivo de un admin lo prueba la integración. No hay prueba de integración del `422` por
    un tipo no entero (`true`, `"3"`, `3.0`), que solo cubren las unitarias del esquema (re-auditoría, notas LOW/INFO).
+7. **Sin techo de CPU ni memoria en el contenedor `worker`.** D-230 lo pedía como red de seguridad y nunca llegó al
+   compose. Con 4 ranuras (D-349) y `max_parallel_jobs` en 4 pueden coincidir cuatro yt-dlp a la vez. No bloquea:
+   `bestaudio` no transcodifica (revisión y auditoría de `2d186473`).

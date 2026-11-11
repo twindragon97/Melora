@@ -4710,7 +4710,10 @@ límite real sigue en la base: la reclamación de la 0037 calcula `cap` desde `m
 cuando `in_flight >= cap`, contado para toda la instancia. Con 4 ranuras, el ajuste de la app es el único mando. Con
 el valor en 2 no cambia nada.
 
-Sustituye D-230. Un `MELORA_WORKER_SLOTS` explícito en el entorno sigue teniendo prioridad.
+Sustituye solo el número de ranuras de D-230. Su ritmo de ~20 s entre arranques, el freno y el techo de CPU del
+contenedor siguen vigentes. El techo de CPU nunca llegó al compose (no hay `cpus` ni `deploy:` en el servicio
+`worker`), y con 4 ranuras esa red de seguridad pesa más: queda anotado en mejoras §48k. Un `MELORA_WORKER_SLOTS`
+explícito en el entorno sigue teniendo prioridad.
 
 ### D-348 · M24c-2 APROBADO (2026-11-10, decidida)
 
