@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
 import 'package:melora_client/data/api/realtime_events.dart';
@@ -284,6 +285,37 @@ void main() {
         expect(announcements, <String>[AppStrings.adminRetryNothingLeft]);
       });
 
+      testWidgets('nothingLeft deja de mostrarse cuando llegan reintentables '
+          'en directo', (WidgetTester tester) async {
+        final _Server server = _Server();
+        server.onRetry = (RequestOptions options) {
+          server
+            ..failed = 9
+            ..retryable = 0;
+          return _countChanged(0);
+        };
+        await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+        final Finder banner = find.byKey(const ValueKey<String>('retry-error'));
+        expect(banner, findsOneWidget);
+
+        QueueChannelController.controller.add(
+          AdminDownloadsQueueChangedEvent(
+            AdminDownloadsQueue.fromJson(
+              queueBody(failed: 3, retryable: 3, queued: 4)
+                ..['generated_at'] = '2099-01-01T00:00:00.000000+00:00',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(banner, findsNothing);
+        expect(find.text(AppStrings.adminRetryableCount(3)), findsOneWidget);
+      });
+
       testWidgets('apertura normal: la línea de cifra cambiada no aparece', (
         WidgetTester tester,
       ) async {
@@ -405,6 +437,12 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text(AppStrings.adminRetryConfirmTitle(7)), findsOneWidget);
+        if (shell == MeloraShell.mobile) {
+          expect(
+            tester.widget<BottomSheet>(find.byType(BottomSheet)).enableDrag,
+            isFalse,
+          );
+        }
 
         server.hold!.complete(_countChanged(5));
         await tester.pumpAndSettle();

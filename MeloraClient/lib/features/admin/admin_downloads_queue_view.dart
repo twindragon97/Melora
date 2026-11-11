@@ -375,7 +375,8 @@ class _AdminDownloadsQueueViewState
         onConfirm: () {
           // La hoja va por el navegador raíz y sobrevive a un cambio de
           // sesión: sin esta comprobación el POST saldría con otra identidad.
-          if (!_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
+          if (!mounted ||
+              !_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
             return Future<void>.value();
           }
           return pendingPost = controller
@@ -668,9 +669,16 @@ class _AdminDownloadsQueueViewState
       ],
     );
     // Persistente junto al interruptor: sigue hasta el siguiente intento.
-    final AdminQueueRetryError? retryError = ref
+    final AdminQueueRetryError? storedRetryError = ref
         .watch(adminQueueRetryControllerProvider)
         .error;
+    // «Nothing left» describe el estado de entonces: si ahora hay reintentables
+    // el aviso contradiría a la fila.
+    final AdminQueueRetryError? retryError =
+        storedRetryError == AdminQueueRetryError.nothingLeft &&
+            stats.retryableFailed > 0
+        ? null
+        : storedRetryError;
     final Widget settings =
         pauseError == null && parallelError == null && retryError == null
         ? settingsGroup

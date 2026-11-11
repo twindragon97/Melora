@@ -2366,3 +2366,13 @@ Cliente:
    cliente, B5.)
 9. **Sin permiso de gestión, la fila de reintento parece activa y no responde,** igual que «Maximum parallel jobs».
    Habría que atenuarla o anunciarla como desactivada en los dos casos. (Revisión del cliente, B6.)
+10. **El token se fija en el interceptor, no al comprobar la sesión** (re-auditoría del cliente, H-a, informativa,
+    anterior a M24c-6). Entre `_isSameSessionWith` y `SessionInterceptor.onRequest` hay al menos una vuelta del bucle
+    de eventos. Si en ese tramo cambia solo el usuario, en el mismo servidor, el POST sale con el token del usuario
+    nuevo. El servidor lo autoriza según los permisos de ese usuario, y el cliente descarta el resultado. Afecta a
+    todas las acciones de admin. Arreglo opcional: estampar la época de sesión en `options.extra` y que el
+    interceptor rechace la petición si no coincide.
+11. **Márgenes de los párrafos en 07/D07.** Los `<p class="hint">` del HTML no tienen `margin:0` ni reset, así que en
+    el navegador suman su margen por defecto (~1em) al `gap`. El cliente reproduce el `gap` y no ese margen, igual que
+    la confirmación de pausa de M24c-2, que el owner aprobó con el mismo marcado. Desviación posible frente al 1:1;
+    pendiente de que el owner diga si la ve. (Re-revisión del cliente.)
