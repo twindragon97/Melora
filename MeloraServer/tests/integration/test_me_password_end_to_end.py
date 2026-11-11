@@ -168,6 +168,11 @@ async def client(env: _Env):
             yield http_client
     finally:
         await application.state.login_service.aclose()
+        # ASGITransport no ejecuta el lifespan: sin esto, la tarea del AdminAccountHub
+        # sigue leyendo cuando llega el TRUNCATE del siguiente test (deadlock, §48m.6).
+        hubs = application.state.realtime.hubs
+        if hubs is not None:
+            await hubs.shutdown()
 
 
 async def _fetch(env: _Env, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
