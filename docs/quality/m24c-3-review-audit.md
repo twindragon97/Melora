@@ -73,6 +73,22 @@ cuenta a 1. Se hicieron descargas reales de YouTube Music como el Owner de prueb
 
 La auditoría tiene `{"from": 2, "to": 3}` y `{"from": 3, "to": 2}` en `melora`, y `2→3` y `3→1` en el banco.
 
+**Qué se vio en la pantalla y qué se midió en la base.** En la primera pasada del banco (2026-11-11, mañana), los
+escenarios 2 y 3 se hicieron por la API y se leyeron en la base: no se vieron en el emulador. El owner lo preguntó, y
+se repitieron **en el emulador Android**: la app se conectó a `10.0.2.2:8001` como el Owner de prueba, y los cambios
+de valor se hicieron desde la hoja 06. Las descargas se pidieron por consola.
+
+- **Escenario 2:** con 3 elegido en la pantalla, la cola mostraba «DOWNLOADING 3 · QUEUED 3» con el máximo en 3
+  (captura `m3b_run_115110`). La base confirma 3 arranques a las 10:51:04 UTC y nunca 4.
+- **Escenario 3:** se dejó abierta la hoja con el 1 elegido y se pulsó «Save» a las 10:53:05.98 UTC, con 3
+  descargando. La pantalla pasó a «DOWNLOADING 3 · QUEUED 6» con el máximo en 1 (`m3b_r2_115308`): las 3 siguieron.
+  Terminaron a las :10, :11 y :15. La siguiente arrancó a las :15, y a partir de ahí fueron de una en una: la
+  pantalla mostró «DOWNLOADING 1» (`m3b_r2_115330`) hasta vaciarse, a las 10:54:17.
+- Al acabar, la app del emulador volvió a `10.0.2.2:8000` como joel. El banco quedó desmontado otra vez.
+
+El banco necesitó un arreglo de procedimiento: `melora_ci` guarda en `keyring_check` la huella del llavero del banco
+anterior, y la api nueva se niega a arrancar. Los scripts del banco borran ahora esa fila al montar y al desmontar.
+
 **Estado final:**
 - `melora`: valor en 2, cola sin pausar, pausa propia de joel sin tocar. Quedan descargadas 9 pistas pedidas como joel
   para tener cola (Ace of Spades, Chalice of Agony y otras).
