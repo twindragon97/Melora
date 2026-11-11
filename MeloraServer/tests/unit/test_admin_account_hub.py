@@ -311,3 +311,74 @@ async def test_progress_without_interest_goes_nowhere(world) -> None:
     hub = make()
     hub.notify_progress(_notice("j1"))
     assert state.deliveries == []
+
+
+class _GatedRead:
+    """Una lectura que espera a que el test la suelte; el reloj del registro es falso."""
+
+    def __init__(self) -> None:
+        self.t = 100.0
+        self.interest = AdminAccountInterest(clock=lambda: self.t)
+        self.gate = asyncio.Event()
+        self.deliveries: list[tuple[uuid.UUID, HubEvent]] = []
+        self.hub = AdminAccountHub(
+            self.read, self.interest, lambda s, _u, e: self.deliveries.append((s, e)),
+            sleep=lambda _s: _real_sleep(0), jitter=lambda: 0.0,
+        )
+
+    async def read(self, account_id: uuid.UUID) -> dict:
+        body = _body(account_id, title="viejo")
+        await self.gate.wait()
+        return body
+
+    def got(self) -> list[uuid.UUID]:
+        return [s for s, _ in self.deliveries]
+
+
+async def test_a_session_noted_during_the_read_does_not_get_the_older_photo() -> None:
+    w = _GatedRead()
+    try:
+        w.interest.register(SESSION_A, ADMIN, JOEL)  # antes de la lectura
+        w.t = 101.0
+        w.hub.mark_dirty()
+        await _settle()  # la lectura empieza y queda esperando
+        w.t = 102.0
+        w.interest.register(SESSION_B, OTHER_ADMIN, JOEL)  # durante la lectura
+        w.gate.set()
+        await _settle()
+        assert w.got() == [SESSION_A]
+    finally:
+        await asyncio.gather(w.hub.cancel(), return_exceptions=True)
+
+
+async def test_a_session_noted_before_the_read_still_gets_the_first_photo() -> None:
+    w = _GatedRead()
+    try:
+        w.interest.register(SESSION_A, ADMIN, JOEL)
+        w.interest.register(SESSION_B, OTHER_ADMIN, JOEL)
+        w.t = 101.0
+        w.hub.mark_dirty()
+        await _settle()
+        w.gate.set()
+        await _settle()
+        assert sorted(w.got()) == [SESSION_A, SESSION_B]
+    finally:
+        await asyncio.gather(w.hub.cancel(), return_exceptions=True)
+
+
+async def test_the_next_read_serves_the_session_that_was_noted_during_the_previous_one() -> None:
+    w = _GatedRead()
+    try:
+        w.interest.register(SESSION_A, ADMIN, JOEL)
+        w.t = 101.0
+        w.hub.mark_dirty()
+        await _settle()
+        w.t = 102.0
+        w.interest.register(SESSION_B, OTHER_ADMIN, JOEL)
+        w.hub.mark_dirty()  # el on_noted del GET de B
+        w.gate.set()
+        await _settle()
+        # B no recibió la foto vieja; la lectura siguiente (mismo cuerpo) sí se la envía, y A no repite.
+        assert w.got() == [SESSION_A, SESSION_B]
+    finally:
+        await asyncio.gather(w.hub.cancel(), return_exceptions=True)

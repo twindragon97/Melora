@@ -8,6 +8,11 @@ lectura **por cuenta con interés** y un «último enviado» **por cuenta**. Ent
 Primera foto: el estado «ya enviado» se lleva por sesión. Una sesión que acaba de anotarse recibe el
 siguiente cuerpo aunque coincida con el último enviado a las demás, para que el progreso fluya desde el
 principio sin esperar a otro cambio. Las sesiones que ya lo tenían no reciben repetido.
+
+Excepción (R9b): una sesión anotada **después de empezar** una lectura (instante de `register`, reloj
+monotónico del registro) no recibe el cuerpo de esa lectura, que es más viejo que su propio GET. Tampoco
+se marca servida: la lectura que dispara su `on_noted` le envía el cuerpo aunque coincida con el último
+enviado (decisión: redundante como mucho una vez, pero nunca deja a la sesión sin primera foto).
 """
 
 from __future__ import annotations
@@ -162,8 +167,9 @@ class AdminAccountHub:
             self._last_read_at = self._clock()
             try:
                 for account_id in watched:
+                    read_started_at = self._interest.now()
                     body = await self._read(account_id)
-                    self._announce(account_id, body)
+                    self._announce(account_id, body, read_started_at)
             except Exception as exc:
                 failures += 1
                 logger.warning("Lectura del hub de cuentas de admin fallida (%s)", type(exc).__name__)
@@ -178,7 +184,9 @@ class AdminAccountHub:
             del self._last_sent[account_id]
             self._served.pop(account_id, None)
 
-    def _announce(self, account_id: uuid.UUID, body: dict[str, object] | None) -> None:
+    def _announce(
+        self, account_id: uuid.UUID, body: dict[str, object] | None, read_started_at: float
+    ) -> None:
         if body is None:
             self._last_sent.pop(account_id, None)
             self._served.pop(account_id, None)
@@ -191,11 +199,20 @@ class AdminAccountHub:
             return
         changed = comparable != self._last_sent.get(account_id)
         already_served = set() if changed else self._served.get(account_id, set())
+        # Una sesión anotada después de empezar esta lectura ya tiene un GET más nuevo que este cuerpo:
+        # no se le envía y no se marca servida, así la lectura que dispara su `on_noted` sí se lo envía.
+        late = {
+            session_id
+            for session_id in recipients
+            if (noted_at := self._interest.noted_at(session_id)) is not None and noted_at > read_started_at
+        }
         targets = {
-            session_id: actor for session_id, actor in recipients.items() if session_id not in already_served
+            session_id: actor
+            for session_id, actor in recipients.items()
+            if session_id not in already_served and session_id not in late
         }
         self._last_sent[account_id] = comparable
-        self._served[account_id] = set(recipients)
+        self._served[account_id] = set(recipients) - late
         event = HubEvent(type=ADMIN_DOWNLOADS_ACCOUNT_CHANGED, data=body)
         for session_id, actor_user_id in targets.items():
             try:
