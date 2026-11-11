@@ -2254,3 +2254,14 @@ bloquea.
 7. **Sin techo de CPU ni memoria en el contenedor `worker`.** D-230 lo pedía como red de seguridad y nunca llegó al
    compose. Con 4 ranuras (D-349) y `max_parallel_jobs` en 4 pueden coincidir cuatro yt-dlp a la vez. No bloquea:
    `bestaudio` no transcodifica (revisión y auditoría de `2d186473`).
+8. **Con una sola cuenta descargando, subir el paralelismo apenas se nota.** Siguen dos frenos de D-230:
+   - unos 20 s entre arranques (`start_interval_ms`), y una pista baja en ~10 s, así que rara vez coinciden;
+   - una cuenta usa como mucho la mitad de los huecos (`per_user_slot_share` 0,5): con el valor en 3 le toca 1, con
+     4 le tocan 2.
+
+   El owner lo vio al probar M24c-3 y decidió dejarlo así de momento (2026-11-11). Ajustes posibles para más adelante:
+   - que una cuenta sola use todos los huecos cuando no descarga nadie más (toca la reclamación de la 0037, con
+     migración nueva);
+   - o llevar el ritmo y el reparto por cuenta a la pantalla de admin.
+
+   Cualquiera de los dos sube el riesgo de que YouTube bloquee el servidor.
