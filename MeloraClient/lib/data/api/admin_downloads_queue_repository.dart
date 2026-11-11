@@ -427,18 +427,36 @@ AdminAccountQueue mergeAccountQueueArtwork(
   AdminAccountQueue previous,
   AdminAccountQueue next,
 ) {
-  final Map<String, ServerArtwork> previousByJob = <String, ServerArtwork>{
-    for (final AdminAccountJob job in previous.jobs)
-      if (job.artwork != null) job.jobId: job.artwork!,
+  final Map<String, AdminAccountJob> previousByJob = <String, AdminAccountJob>{
+    for (final AdminAccountJob job in previous.jobs) job.jobId: job,
   };
   return AdminAccountQueue(
     account: next.account,
     generatedAt: next.generatedAt,
     jobs: <AdminAccountJob>[
       for (final AdminAccountJob job in next.jobs)
-        job.withArtwork(_keepSignedUrl(previousByJob[job.jobId], job.artwork)),
+        _keepProgress(
+          previousByJob[job.jobId],
+          job.withArtwork(
+            _keepSignedUrl(previousByJob[job.jobId]?.artwork, job.artwork),
+          ),
+        ),
     ],
   );
+}
+
+/// Un `changed` se leyó un instante antes que el último `progress`: si el job
+/// sigue descargando, la barra no retrocede ni pierde un total ya conocido.
+AdminAccountJob _keepProgress(AdminAccountJob? old, AdminAccountJob fresh) {
+  if (old == null ||
+      old.state != AdminAccountJobState.downloading ||
+      fresh.state != AdminAccountJobState.downloading) {
+    return fresh;
+  }
+  final int bytesDone = old.bytesDone > fresh.bytesDone
+      ? old.bytesDone
+      : fresh.bytesDone;
+  return fresh.withProgress(bytesDone, fresh.bytesTotal ?? old.bytesTotal);
 }
 
 ServerArtwork? _keepSignedUrl(ServerArtwork? old, ServerArtwork? fresh) {

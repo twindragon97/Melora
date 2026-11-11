@@ -2201,6 +2201,9 @@ abstract final class AppStrings {
   // la cuenta se quedó sin descargas (§4.3 de m24c-downloads.md).
   static String adminAccountQueueEmptied(String name) =>
       '$name has no downloads left.';
+  static String adminAccountQueueJobsChanged(int count) => count == 1
+      ? '1 download appeared or moved to another group.'
+      : '$count downloads appeared or moved to another group.';
   static String adminAccountJobProgress(int percent) => '$percent%';
   static const String adminAccountJobProgressUnknown =
       'Progress not known yet';

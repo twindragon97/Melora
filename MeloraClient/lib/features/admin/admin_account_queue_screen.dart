@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -189,6 +190,17 @@ class _AdminAccountQueueScreenState
       _store(merged);
       _highlight(changed);
     });
+    if (changed.isNotEmpty && merged.jobs.isNotEmpty) {
+      // R10: se anuncia la aparición o el cambio de grupo, una vez y sin
+      // mover el foco; el porcentaje no es una región viva.
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          AppStrings.adminAccountQueueJobsChanged(changed.length),
+          Directionality.of(context),
+        ),
+      );
+    }
     if (merged.jobs.isEmpty) {
       _leaveBecauseEmpty(merged.account.displayName);
     }
@@ -289,7 +301,8 @@ class _AdminAccountQueueScreenState
     );
     // Riverpod conserva el valor anterior mientras recarga: solo vale si se
     // leyó con la sesión de ahora.
-    final AdminAccountReading? fetched = async.value;
+    // Un `AsyncError` puede conservar el valor anterior: el fallo manda.
+    final AdminAccountReading? fetched = async.hasError ? null : async.value;
     final AdminAccountQueueResult? result =
         fetched != null && fetched.isFor(serverUrl, userId)
         ? fetched.result
@@ -629,11 +642,7 @@ class _JobRow extends StatelessWidget {
         ],
       ),
     );
-    if (!isHighlighted) {
-      return row;
-    }
-    // Se anuncia la fila entera, que ya dice título y artista.
-    return Semantics(liveRegion: true, child: MergeSemantics(child: row));
+    return row;
   }
 
   /// `null` mientras el servidor no sabe el tamaño: no se inventa un 0 %.

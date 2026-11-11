@@ -8,6 +8,9 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter/services.dart'
+    show BasicMessageChannel, StandardMessageCodec;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -269,6 +272,102 @@ void main() {
     await _emit(tester, _progress('j1', attempt: 2, seq: 1, done: 30));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('30%'), findsOneWidget);
+  });
+
+  testWidgets('un changed leído antes que el último progreso no hace '
+      'retroceder la barra ni borra el total', (WidgetTester tester) async {
+    await _open(tester, _twoJobs);
+
+    await _emit(tester, _progress('j1', seq: 1, done: 70));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('70%'), findsOneWidget);
+
+    await _emit(
+      tester,
+      _changed(<Map<String, Object?>>[
+        _job('j1', 'Thunderstruck', done: 58, total: null),
+        _job('j2', 'Welcome to the Jungle', state: 'queued', done: 0),
+      ]),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('70%'), findsOneWidget);
+    expect(find.text('58%'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('account-job-bar-indeterminate')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('el progreso no abre una región viva ni anuncia; la aparición '
+      'de un job sí se anuncia una vez', (WidgetTester tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final List<Object?> announcements = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      const BasicMessageChannel<Object?>(
+        'flutter/accessibility',
+        StandardMessageCodec(),
+      ),
+      (Object? message) async {
+        announcements.add(message);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(
+            const BasicMessageChannel<Object?>(
+              'flutter/accessibility',
+              StandardMessageCodec(),
+            ),
+            null,
+          ),
+    );
+    await _open(tester, _twoJobs);
+    announcements.clear();
+
+    bool hasLiveRegion() {
+      bool found = false;
+      void visit(SemanticsNode node) {
+        if (node.getSemanticsData().flagsCollection.isLiveRegion) {
+          found = true;
+        }
+        node.visitChildren((SemanticsNode child) {
+          visit(child);
+          return true;
+        });
+      }
+
+      // `rootPipelineOwner` no lleva el SemanticsOwner en este binding.
+      // ignore: deprecated_member_use
+      visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+      return found;
+    }
+
+    await _emit(tester, _progress('j1', seq: 1, done: 80));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('80%'), findsOneWidget);
+    expect(announcements, isEmpty);
+    expect(hasLiveRegion(), isFalse);
+
+    await _emit(
+      tester,
+      _changed(<Map<String, Object?>>[
+        _job('j1', 'Thunderstruck', done: 80),
+        _job('j2', 'Welcome to the Jungle', state: 'queued', done: 0),
+        _job('j3', 'Back in Black', state: 'queued', done: 0),
+      ]),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(announcements, hasLength(1));
+    expect(hasLiveRegion(), isFalse);
+
+    // Con el resalte aún puesto, un progreso tampoco anuncia.
+    await _emit(tester, _progress('j1', seq: 2, done: 90));
+    expect(announcements, hasLength(1));
+    expect(hasLiveRegion(), isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    semantics.dispose();
   });
 
   testWidgets('el progreso de un job que la ficha no muestra descargando se '
