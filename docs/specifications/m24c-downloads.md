@@ -620,6 +620,40 @@ cuota: el comportamiento ya existente.
 (ADR-0005 §1), así que job viejo `failed` + job nuevo `queued` para la misma variante es legal. El historial de
 intentos del viejo queda con el viejo, que es correcto: era otro intento.
 
+#### 5.2.1 Precisiones del 2026-11-11 (verificación antes de implementar)
+
+Las marcas «A VERIFICAR» se resolvieron leyendo el código (servidor y cliente, informes de solo lectura). Cambian el
+diseño en tres puntos:
+
+1. **Se cierran todas las filas fallidas propias de la variante, no solo `previous_failure`.** Hoy ya puede haber
+   varias filas no `cancelled` de un usuario sobre jobs `failed` de la misma variante. Pasa, por ejemplo, cuando un
+   reintento converge en el job vivo de otro y ese job falla después. Si solo se cerrara la más reciente, la otra
+   reaparecería como fila fallida (y como «fallo previo») al terminar el intento nuevo sin asset. El cierre se hace
+   también en la rama que converge con un job vivo (`service.py:623-641`).
+2. **Items de lote.** Ningún lote llega a esta rama, porque toda admisión de lote usa `on_failed = SKIP`
+   (`bulk_service.py:757-764`, `import_batch.py:201-208`). Pero un item **`active`** del usuario puede seguir
+   apuntando al job viejo hasta que el drenador lo asiente, y entonces el lote se cerraría como fallido mientras el
+   reintento corre. Por eso, en la misma transacción, esos items se reapuntan al job destino y se recalcula
+   `recompute_effective_rank`. Los items `failed` no se tocan: el job vivo les gana en `merge_download_rows`, y cuando
+   la pista pasa a la pool, la comprobación de asset los oculta.
+3. **Cliente: sin cambios.** Las filas se casan por `track|variant` (`downloads_responses.dart:683-696`), y el
+   reintento solo usa `version` de la respuesta y relee la lista. El reintento externo sondea el `job_id` de la
+   respuesta. **Condición para el servidor:** cerrar la fila vieja y crear la nueva en **una** transacción, para que el
+   usuario reciba un solo evento. Una baja enviada aparte y con versión mayor que el alta borraría la fila nueva
+   (`download_sync_store.dart:514-527`).
+
+Además, `store.retry_failed_job` se queda sin uso y se **retira**, y se corrigen los comentarios que suponían el
+reencolado (`store.py:1118-1121` y `:1268-1271`, `service.py:201-207` y `:644-653`). El reintento administrativo de
+M24c-6 escribe el suyo. La enmienda de ADR-0005 está aplicada (sección «Enmienda 2026-11-11»).
+
+Troceado:
+
+| Pieza | Agente | Qué incluye |
+|---|---|---|
+| S6a | `server-engineer` | Rama de reintento y cierre de filas, en las dos ramas, con sus pruebas unitarias |
+| S6b | `server-engineer` | Reapuntar los items de lote, con sus pruebas unitarias |
+| I5 | `test-verifier` | Integración de §5.7 |
+
 ### 5.3 Alternativa: reencolar el mismo job y apartar a los demás (opción A)
 
 Mantener `retry_failed_job`, y en la misma transacción pasar a los demás solicitantes vivos a un estado nuevo

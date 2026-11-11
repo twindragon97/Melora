@@ -492,7 +492,8 @@ Parámetros de arranque, **configurables de servidor** (D-36): `max_attempts = 5
 
 - **Un reintento no vuelve a cobrar coste de equidad** por sí mismo: el cobro ocurre en cada reclamación efectiva, así que un job que falla y se reintenta consume servicio real y debe pagarlo. Lo que **no** se cobra es el backoff (tiempo de espera sin servicio). Es coherente: la cuota mide uso del recurso escaso, que son los slots de descarga.
 - **Los reintentos automáticos de arriba ocurren dentro de un mismo job**, antes de llegar a terminal. Cuando el job llega a `failed`, **se acabó lo automático**: a partir de ahí solo hay reintento explícito (D-82, punto 4).
-- **Reintento manual** (CAP-041, "Retry failed jobs" M:L1301, y **"Try again" por pista de D-82**): reencola un job `failed` poniendo `attempts = 0`; disponible para el solicitante sobre sus propios jobs y para un administrador de forma masiva. Vuelve a comprobar la pool antes de ejecutar: si entretanto otro camino consiguió el asset, el job se cierra como `available` sin descargar nada. Si el job terminal ya no admite reencolado (por ejemplo, ha sido purgado por retención), se crea uno nuevo por el camino normal del §3 con `on_failed = retry`.
+- **Reintento manual** (CAP-041, "Retry failed jobs" M:L1301, y **"Try again" por pista de D-82**): reencola un job `failed` poniendo `attempts = 0`; disponible para el solicitante sobre sus propios jobs y para un administrador de forma masiva. Vuelve a comprobar la pool antes de ejecutar: si entretanto otro camino consiguió el asset, el job se cierra como `available` sin descargar nada. Si el job terminal ya no admite reencolado (por ejemplo, ha sido purgado por retención), se crea uno nuevo por el camino normal del §3 con `on_failed = retry`. **Para el solicitante, enmendado en
+  M24c-5 (ver «Enmienda 2026-11-11» al final):** ya no reencola, cierra sus filas y entra como petición nueva.
 - **Job envenenado:** si un job supera `max_lease_recoveries = 3` (es decir, mata al worker tres veces por expiración de lease sin error registrado) pasa a `failed` con `failure_class = poison` y se alerta. Evita el bucle "job que reinicia workers eternamente".
 
 ### 9. Workers, leases y jobs huérfanos (persistencia tras reinicio)
@@ -1045,3 +1046,46 @@ línea. «Try again» por el camino suelto no reabre el lote (deuda).
   compartido puede superarlo (ADR-0028, M-1).
 - **§5.7 (despertar del drenador):** no hay señal por evento de M14; «Resume all» despierta al drenador
   con un `asyncio.Event` en el proceso de la API y el sondeo sigue de respaldo.
+
+## Enmienda 2026-11-11 (M24c-5, D-345 Q0): reintento manual de un job `failed` compartido
+
+Sustituye, **para el solicitante**, la frase del §8 «Reintento manual … reencola un job `failed` poniendo
+`attempts = 0`».
+
+**La regla.** El «Try again» de un solicitante **ya no reencola** el job `failed`. En la misma transacción:
+
+1. **Cierra sus propias filas.** Cierra (`cancelled`, `resolved_at = now()`) **todas** las filas `active` o
+   `paused` de ese usuario sobre jobs `failed` de la misma `(track_id, variant_key)`, no solo la del fallo más
+   reciente.
+   - Esto se hace también cuando converge en un job vivo de otro usuario.
+   - Si quedara alguna, reaparecería como fila fallida cuando terminara el intento nuevo.
+2. **Entra como petición nueva por el pipeline del §3.** Es decir:
+   - crea un job;
+   - o, si pierde la carrera o ya había uno vivo, converge con él pasando por **su** cuota.
+3. **Reapunta sus items de lote.** Los items de lote del usuario que sigan `active` sobre el job viejo pasan al
+   job destino.
+   - Sin esto, en la ventana hasta que el drenador los asienta, el lote se cerraría como fallido mientras el
+     reintento corre.
+   - Los items ya `failed` no se tocan: son historia del lote, y la fila que ve el usuario la gana el job vivo
+     por precedencia (`merge_download_rows`).
+
+**Lo que no cambia para los demás.** El job `failed` se queda como está para los demás solicitantes:
+- conservan su «Try again»;
+- su contador de versión no sube;
+- no vuelven a contar en la cuota (§5.7) ni en la equidad (§5).
+
+Si el intento nuevo acaba en `available`, la pista pasa a la pool para todos (§3, D-83), lo que no delata a nadie.
+
+**Por qué.** Reencolar el job de todos cambiaba la fila de otros usuarios sin acción suya (fuga de D-34/D-83) y los
+devolvía a la cuota y a la equidad sin pasar por su admisión (`docs/improvements.md` §28.13).
+
+**El reencolado del mismo job** queda reservado al reintento **administrativo** (M24c-6), que afecta a la vez y a
+propósito a todos los solicitantes. `store.retry_failed_job` se retira con este cambio, y M24c-6 escribe el suyo.
+
+**Consecuencias aceptadas:**
+- `GET /me/downloads/{job_id}` y la cancelación sobre el `job_id` viejo dejan de encontrarlo para quien reintentó.
+  El cliente ya casa las filas por pista y variante, y el reintento externo sondea el `job_id` de la respuesta.
+- El contador `failed` de la cola de admin no baja si al job viejo le quedan otros solicitantes.
+- Una solicitud que venía de un lote pasa a ser suelta (rango −1, D-228), como cualquier petición suelta.
+
+Especificación: `docs/specifications/m24c-downloads.md` §5.
