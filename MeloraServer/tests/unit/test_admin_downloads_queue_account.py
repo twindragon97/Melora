@@ -299,6 +299,57 @@ async def test_late_failure_of_one_account_keeps_the_newer_note_of_another() -> 
         assert interest.sessions_for(ACCOUNT_ID) == {}
 
 
+class _ReaderNotingTheSameAccountThen(_ReaderNotingAnotherAccountThen):
+    """Mientras falla la primera petición por joel, la misma sesión vuelve a pedir joel (la segunda)."""
+
+    async def read(self, user_id: uuid.UUID) -> AccountQueueDetail | None:
+        self._interest.register(ADMIN_SESSION, ADMIN_USER, ACCOUNT_ID)
+        if isinstance(self._outcome, Exception):
+            raise self._outcome
+        return self._outcome
+
+
+async def test_late_failure_keeps_the_newer_note_of_the_same_account() -> None:
+    for outcome in (None, DatabaseUnavailableError("boom")):
+        interest = AdminAccountInterest()
+
+        response = await _get(_app(_ReaderNotingTheSameAccountThen(interest, outcome), interest=interest))  # type: ignore[arg-type]
+
+        assert response.status_code in (404, 503)
+        assert interest.sessions_for(ACCOUNT_ID) == {ADMIN_SESSION: ADMIN_USER}
+
+
+async def test_error_building_the_body_leaves_no_interest_and_does_not_notify(monkeypatch) -> None:
+    from melora.interfaces.http.routes import admin_downloads_queue_account as route_module
+
+    def boom(*args: object, **kwargs: object) -> dict:
+        raise RuntimeError("cuerpo roto")
+
+    monkeypatch.setattr(route_module, "admin_account_queue_body", boom)
+    interest = AdminAccountInterest()
+    noted: list[int] = []
+    app = FastAPI()
+    app.include_router(
+        build_admin_downloads_queue_account_router(
+            _Reader(_detail([])), interest=interest, on_noted=lambda: noted.append(1)  # type: ignore[arg-type]
+        )
+    )
+    app.state.permission_store = _Store(Role.ADMIN)
+    now = datetime.now(timezone.utc)
+    session = AuthenticatedSession(
+        user_id=ADMIN_USER, session_id=ADMIN_SESSION, role=Role.ADMIN.value, remember_device=False,
+        access_token_expires_at=now + timedelta(hours=1), reauth_at=now,
+    )
+    app.dependency_overrides[require_session] = lambda: session
+    install_error_handlers(app)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as client:
+        response = await client.get(URL)
+
+    assert response.status_code == 500
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+    assert noted == []
+
+
 async def test_unexpected_error_in_the_read_leaves_no_interest() -> None:
     interest = AdminAccountInterest()
     app = _app(_Reader(RuntimeError("inesperado")), interest=interest)

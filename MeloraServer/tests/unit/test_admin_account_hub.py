@@ -366,6 +366,24 @@ async def test_a_session_noted_before_the_read_still_gets_the_first_photo() -> N
         await asyncio.gather(w.hub.cancel(), return_exceptions=True)
 
 
+async def test_a_clock_tie_does_not_make_a_session_late_nor_early() -> None:
+    # Con el reloj congelado (empate total) el orden lo dan las anotaciones, no el instante.
+    w = _GatedRead()
+    try:
+        w.interest.register(SESSION_A, ADMIN, JOEL)
+        w.hub.mark_dirty()
+        await _settle()  # la lectura empieza con A ya anotada
+        w.interest.register(SESSION_B, OTHER_ADMIN, JOEL)  # mismo instante, pero después
+        w.gate.set()
+        await _settle()
+        assert w.got() == [SESSION_A]
+        w.hub.mark_dirty()  # el on_noted de B: su lectura empieza con B ya anotada
+        await _settle()
+        assert w.got() == [SESSION_A, SESSION_B]
+    finally:
+        await asyncio.gather(w.hub.cancel(), return_exceptions=True)
+
+
 async def test_the_next_read_serves_the_session_that_was_noted_during_the_previous_one() -> None:
     w = _GatedRead()
     try:

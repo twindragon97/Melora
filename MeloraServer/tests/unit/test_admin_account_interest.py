@@ -126,29 +126,52 @@ async def test_shutdown_clears_the_interest() -> None:
 
 def test_forget_session_if_drops_the_session_watching_that_account() -> None:
     interest = _interest()
-    interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+    witness = interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
 
-    interest.forget_session_if(SESSION_A, ACCOUNT_X)
+    interest.forget_session_if(SESSION_A, witness)
 
     assert interest.sessions_for(ACCOUNT_X) == {}
 
 
 def test_forget_session_if_keeps_a_session_that_moved_to_another_account() -> None:
     interest = _interest()
+    stale = interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
     interest.register(SESSION_A, ADMIN_A, ACCOUNT_Y)
 
-    interest.forget_session_if(SESSION_A, ACCOUNT_X)
+    interest.forget_session_if(SESSION_A, stale)
 
     assert interest.sessions_for(ACCOUNT_Y) == {SESSION_A: ADMIN_A}
 
 
-def test_forget_session_if_does_not_touch_other_sessions_or_unknown_ones() -> None:
+def test_forget_session_if_keeps_a_newer_note_of_the_same_account() -> None:
+    interest = _interest()
+    first = interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+    second = interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+
+    interest.forget_session_if(SESSION_A, first)
+    assert interest.sessions_for(ACCOUNT_X) == {SESSION_A: ADMIN_A}
+
+    interest.forget_session_if(SESSION_A, second)
+    assert interest.sessions_for(ACCOUNT_X) == {}
+
+
+def test_clear_also_drops_the_witnesses() -> None:
     interest = _interest()
     interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
-    interest.register(SESSION_B, ADMIN_B, ACCOUNT_X)
 
-    interest.forget_session_if(SESSION_A, ACCOUNT_X)
-    interest.forget_session_if(uuid.UUID(int=999), ACCOUNT_X)
+    interest.clear()
+
+    assert interest.noted_generation(SESSION_A) is None
+    assert interest._witness_of == {}
+
+
+def test_forget_session_if_does_not_touch_other_sessions_or_unknown_ones() -> None:
+    interest = _interest()
+    witness = interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+    other = interest.register(SESSION_B, ADMIN_B, ACCOUNT_X)
+
+    interest.forget_session_if(SESSION_A, witness)
+    interest.forget_session_if(uuid.UUID(int=999), other)
 
     assert interest.sessions_for(ACCOUNT_X) == {SESSION_B: ADMIN_B}
 

@@ -77,13 +77,14 @@ def build_admin_downloads_queue_account_router(
         # El olvido es condicionado a esta cuenta: si la misma sesión ya anotó otra mientras esta
         # petición fallaba, esa anotación más nueva se conserva.
         noted = register and interest is not None
+        witness: int | None = None
 
         def forget_noted() -> None:
-            if noted:
-                interest.forget_session_if(session.session_id, account_id)
+            if witness is not None:
+                interest.forget_session_if(session.session_id, witness)
 
         if noted:
-            interest.register(session.session_id, session.user_id, account_id)
+            witness = interest.register(session.session_id, session.user_id, account_id)
             try:
                 await _recheck_permission_after_noting(request, session)
             except BaseException:
@@ -110,16 +111,21 @@ def build_admin_downloads_queue_account_router(
         except BaseException:
             forget_noted()
             raise
-        body = admin_account_queue_body(
-            detail,
-            progress_cache=progress_cache,
-            artwork_of=lambda track_id: None
-            if request_artwork is None
-            else request_artwork.track_artwork(track_id),
-        )
+        try:
+            body = admin_account_queue_body(
+                detail,
+                progress_cache=progress_cache,
+                artwork_of=lambda track_id: None
+                if request_artwork is None
+                else request_artwork.track_artwork(track_id),
+            )
+            response = JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+        except BaseException:
+            forget_noted()
+            raise
         if noted and on_noted is not None:
             on_noted()
-        return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+        return response
 
     return router
 

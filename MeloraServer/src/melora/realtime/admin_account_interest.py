@@ -28,23 +28,28 @@ class AdminAccountInterest:
         self._ttl_seconds = ttl_seconds
         #: `sesión -> (admin que mira, cuenta mirada, instante de caducidad)`.
         self._by_session: dict[UUID, tuple[UUID, UUID, float]] = {}
-        #: `sesión -> instante (reloj monotónico) de su última anotación`.
-        self._noted_at: dict[UUID, float] = {}
+        #: Contador monotónico de anotaciones. No es el reloj: dos anotaciones pueden compartir instante
+        #: (el reloj de Windows es grueso) y un empate haría perder a una sesión su primera foto.
+        self._generation = 0
+        #: `sesión -> testigo de su anotación viva`.
+        self._witness_of: dict[UUID, int] = {}
 
-    def now(self) -> float:
-        """El instante según el reloj del registro; el hub lo usa para comparar con `noted_at`."""
-        return self._clock()
+    def generation(self) -> int:
+        """Testigo de la última anotación hecha; el hub lo toma al empezar una lectura."""
+        return self._generation
 
-    def noted_at(self, session_id: UUID) -> float | None:
-        """Instante de la última anotación de la sesión, o `None` si no la hay."""
+    def noted_generation(self, session_id: UUID) -> int | None:
+        """Testigo de la anotación viva de la sesión, o `None` si no la hay."""
         if session_id not in self._by_session:
             return None
-        return self._noted_at.get(session_id)
+        return self._witness_of.get(session_id)
 
-    def register(self, session_id: UUID, actor_user_id: UUID, account_id: UUID) -> None:
-        now = self._clock()
-        self._by_session[session_id] = (actor_user_id, account_id, now + self._ttl_seconds)
-        self._noted_at[session_id] = now
+    def register(self, session_id: UUID, actor_user_id: UUID, account_id: UUID) -> int:
+        """Anota el interés y devuelve el testigo de **esta** anotación (para `forget_session_if`)."""
+        self._by_session[session_id] = (actor_user_id, account_id, self._clock() + self._ttl_seconds)
+        self._generation += 1
+        self._witness_of[session_id] = self._generation
+        return self._generation
 
     def sessions_for(self, account_id: UUID) -> dict[UUID, UUID]:
         """`sesión -> admin` de las anotaciones vivas sobre esa cuenta; poda las caducadas."""
@@ -69,24 +74,24 @@ class AdminAccountInterest:
     def forget_session(self, session_id: UUID) -> None:
         self._by_session.pop(session_id, None)
 
-    def forget_session_if(self, session_id: UUID, account_id: UUID) -> None:
-        """Olvida la sesión solo si sigue mirando `account_id`.
+    def forget_session_if(self, session_id: UUID, witness: int) -> None:
+        """Olvida la sesión solo si su anotación viva es la que devolvió `register` con ese testigo.
 
-        Para el olvido de una petición que falla: si entretanto la misma sesión anotó otra cuenta (el
-        admin toca joel y enseguida marta), esa anotación más nueva no es de la petición que falla.
+        Para el olvido de una petición que falla: si entretanto la misma sesión anotó otra cosa (otra
+        cuenta, o la misma cuenta de nuevo), esa anotación más nueva no es de la petición que falla.
         """
-        entry = self._by_session.get(session_id)
-        if entry is not None and entry[1] == account_id:
+        if session_id in self._by_session and self._witness_of.get(session_id) == witness:
             del self._by_session[session_id]
 
     def clear(self) -> None:
         self._by_session.clear()
+        self._witness_of.clear()
 
     def _prune(self) -> None:
         now = self._clock()
         expired = [session_id for session_id, (_, _, expires_at) in self._by_session.items() if expires_at <= now]
         for session_id in expired:
             del self._by_session[session_id]
-        # Las instantáneas de sesiones olvidadas (forget_*) se barren aquí para no acumularse.
-        for session_id in [key for key in self._noted_at if key not in self._by_session]:
-            del self._noted_at[session_id]
+        # Los testigos de sesiones olvidadas (forget_*) se barren aquí para no acumularse.
+        for session_id in [key for key in self._witness_of if key not in self._by_session]:
+            del self._witness_of[session_id]

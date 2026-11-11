@@ -167,7 +167,7 @@ class AdminAccountHub:
             self._last_read_at = self._clock()
             try:
                 for account_id in watched:
-                    read_started_at = self._interest.now()
+                    read_started_at = self._interest.generation()
                     body = await self._read(account_id)
                     self._announce(account_id, body, read_started_at)
             except Exception as exc:
@@ -185,7 +185,7 @@ class AdminAccountHub:
             self._served.pop(account_id, None)
 
     def _announce(
-        self, account_id: uuid.UUID, body: dict[str, object] | None, read_started_at: float
+        self, account_id: uuid.UUID, body: dict[str, object] | None, read_started_at: int
     ) -> None:
         if body is None:
             self._last_sent.pop(account_id, None)
@@ -201,10 +201,13 @@ class AdminAccountHub:
         already_served = set() if changed else self._served.get(account_id, set())
         # Una sesión anotada después de empezar esta lectura ya tiene un GET más nuevo que este cuerpo:
         # no se le envía y no se marca servida, así la lectura que dispara su `on_noted` sí se lo envía.
+        # Se ordena por generación y no por reloj: con un reloj, un empate sería tardía (y, si la lectura
+        # que dispara su `on_noted` empezara en el mismo instante, también lo sería ahí y no recibiría
+        # nunca su foto) o temprana (y recibiría una foto más vieja que su GET).
         late = {
             session_id
             for session_id in recipients
-            if (noted_at := self._interest.noted_at(session_id)) is not None and noted_at > read_started_at
+            if (noted := self._interest.noted_generation(session_id)) is not None and noted > read_started_at
         }
         targets = {
             session_id: actor
