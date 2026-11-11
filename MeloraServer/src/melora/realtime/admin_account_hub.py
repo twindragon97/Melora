@@ -21,10 +21,12 @@ from collections.abc import Awaitable, Callable
 
 from melora.realtime.admin_account_interest import AdminAccountInterest
 from melora.realtime.hub import Clock, HubEvent, Jitter, Sleep, retry_delay
+from melora.realtime.listener import ProgressNotice
 
 logger = logging.getLogger(__name__)
 
 ADMIN_DOWNLOADS_ACCOUNT_CHANGED = "admin.downloads_account.changed"
+ADMIN_DOWNLOAD_PROGRESS = "admin.download.progress"
 ADMIN_ACCOUNT_MIN_INTERVAL_SECONDS = 1.0
 
 #: Lee el cuerpo del evento de una cuenta (carátulas sin firmar); `None` si la cuenta no existe.
@@ -54,6 +56,16 @@ def _comparable(body: dict[str, object]) -> dict[str, object]:
     if isinstance(jobs, list):
         comparable["jobs"] = [_comparable_job(job) for job in jobs]
     return comparable
+
+
+def _has_downloading_job(body: dict[str, object], job_id: str) -> bool:
+    jobs = body.get("jobs")
+    if not isinstance(jobs, list):
+        return False
+    return any(
+        isinstance(job, dict) and job.get("job_id") == job_id and job.get("state") == "downloading"
+        for job in jobs
+    )
 
 
 def _log_unexpected_death(task: asyncio.Task[None]) -> None:
@@ -98,6 +110,35 @@ class AdminAccountHub:
 
     def mark_dirty(self) -> None:
         self._dirty.set()
+
+    def notify_progress(self, notice: ProgressNotice) -> None:
+        """Reenvía el progreso de un job a las sesiones que miran una cuenta cuya última foto enviada
+        lo tiene en `downloading` (spec m24c-downloads §4.3, tabla §4.6).
+
+        No usa `is_paused_by_you`: la pausa propia es privada y aquí no cuenta. No lleva `version`.
+        El orden `(attempt, seq)` y los avisos repetidos los resuelve ya `ProgressCache.update`, que
+        rechaza lo atrasado o repetido antes de que el aviso llegue a ningún hub; aquí no se repite.
+        """
+        job_id = str(notice.job_id)
+        event = HubEvent(
+            type=ADMIN_DOWNLOAD_PROGRESS,
+            data={
+                "job_id": job_id,
+                "attempt": notice.attempt_no,
+                "seq": notice.seq,
+                "bytes_done": notice.bytes_done,
+                "bytes_total": notice.bytes_total,
+                "phase": str(notice.phase),
+            },
+        )
+        for account_id, last_sent in tuple(self._last_sent.items()):
+            if not _has_downloading_job(last_sent, job_id):
+                continue
+            for session_id, actor_user_id in self._interest.sessions_for(account_id).items():
+                try:
+                    self._deliver(session_id, actor_user_id, event)
+                except Exception as exc:
+                    logger.warning("Entrega del hub de cuentas de admin fallida (%s)", type(exc).__name__)
 
     def cancel(self) -> asyncio.Task[None]:
         """Pide parar la tarea y la devuelve para que quien cierre pueda esperarla."""

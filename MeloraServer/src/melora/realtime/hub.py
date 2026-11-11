@@ -671,6 +671,8 @@ class HubRegistry:
         """Aviso `melora_progress` ya validado por el listener."""
         for hub in tuple(self._hubs.values()):
             hub.deliver_progress(notice)
+        if self._admin_account_hub is not None:
+            self._admin_account_hub.notify_progress(notice)
 
     def notify_artwork_changes(self, changes: Sequence[ArtworkChange]) -> None:
         """Lote de carátulas releídas (S11a). Síncrono: lo llama el listener.

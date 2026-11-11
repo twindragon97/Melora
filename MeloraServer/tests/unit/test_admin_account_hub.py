@@ -258,3 +258,56 @@ async def test_a_failing_recipient_does_not_starve_the_others(world) -> None:
     await asyncio.gather(hub.cancel(), return_exceptions=True)
 
     assert state.sessions_got() == [SESSION_B]
+
+
+def _notice(job_id: str = "j1", attempt: int = 1, seq: int = 5):
+    from melora.acquisition.models import JobPhase
+    from melora.realtime.listener import ProgressNotice
+
+    return ProgressNotice(
+        job_id=job_id, attempt_no=attempt, seq=seq, bytes_done=10, bytes_total=100, phase=JobPhase.FETCHING
+    )
+
+
+async def _watching_joel_and_marta(state, make):
+    hub = make()
+    state.interest.register(SESSION_A, ADMIN, JOEL)
+    state.interest.register(SESSION_B, OTHER_ADMIN, MARTA)
+    state.bodies[MARTA]["jobs"][0]["job_id"] = "j2"
+    hub.mark_dirty()
+    await _settle()
+    state.deliveries.clear()
+    return hub
+
+
+async def test_progress_goes_only_to_sessions_watching_an_account_that_has_the_job(world) -> None:
+    state, make = world
+    hub = await _watching_joel_and_marta(state, make)
+
+    hub.notify_progress(_notice("j1"))
+
+    assert state.sessions_got() == [SESSION_A]
+    event = state.deliveries[0][2]
+    assert event.type == "admin.download.progress"
+    assert event.data == {
+        "job_id": "j1", "attempt": 1, "seq": 5, "bytes_done": 10, "bytes_total": 100, "phase": "fetching"
+    }
+    assert "version" not in event.data
+
+
+async def test_progress_of_a_queued_job_in_the_snapshot_or_unknown_job_goes_nowhere(world) -> None:
+    state, make = world
+    state.bodies[JOEL]["jobs"][0]["state"] = "queued"
+    hub = await _watching_joel_and_marta(state, make)
+
+    hub.notify_progress(_notice("j1"))
+    hub.notify_progress(_notice("nope"))
+
+    assert state.deliveries == []
+
+
+async def test_progress_without_interest_goes_nowhere(world) -> None:
+    state, make = world
+    hub = make()
+    hub.notify_progress(_notice("j1"))
+    assert state.deliveries == []
