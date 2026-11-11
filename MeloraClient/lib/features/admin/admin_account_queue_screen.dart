@@ -25,6 +25,7 @@ import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import 'admin_downloads_queue_view.dart' show adminQueuePollInterval;
+import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
 const double _artworkSize = 40;
 const double _artworkRadius = 9;
@@ -34,6 +35,7 @@ class AdminAccountQueueScreen extends ConsumerStatefulWidget {
   const AdminAccountQueueScreen({
     required this.accountId,
     this.initialName,
+    this.onClose,
     super.key,
   });
 
@@ -41,6 +43,11 @@ class AdminAccountQueueScreen extends ConsumerStatefulWidget {
 
   /// El nombre que la fila de la lista ya conocía: título mientras carga.
   final String? initialName;
+
+  /// Escritorio (D05): la ficha es un panel junto a la tabla y no una ruta.
+  /// Con esto, «volver» (ficha vacía, 404, botón de cerrar) cierra el panel en
+  /// vez de navegar. `null` es la pantalla móvil (marco 05).
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<AdminAccountQueueScreen> createState() =>
@@ -80,7 +87,10 @@ class _AdminAccountQueueScreenState
   }
 
   void _goBack() {
-    if (context.canPop()) {
+    final VoidCallback? closePanel = widget.onClose;
+    if (closePanel != null) {
+      closePanel();
+    } else if (context.canPop()) {
       context.pop();
     } else {
       context.go(Routes.adminSection('queue'));
@@ -184,6 +194,14 @@ class _AdminAccountQueueScreenState
       ),
     };
 
+    if (widget.onClose != null) {
+      return _AccountPanel(
+        accountId: widget.accountId,
+        title: title,
+        onClose: _goBack,
+        children: body,
+      );
+    }
     return SubPage(
       title: title,
       lead: AppStrings.adminAccountQueueLead,
@@ -211,6 +229,91 @@ class _AdminAccountQueueScreenState
       if (queued.isNotEmpty)
         _JobGroup(label: AppStrings.adminAccountQueueQueued, jobs: queued),
     ];
+  }
+}
+
+/// Cabecera y cuerpo del panel D05: avatar de 44, nombre de 22, frase y los
+/// grupos. El panel ya está dentro del scroll de la página.
+class _AccountPanel extends StatelessWidget {
+  const _AccountPanel({
+    required this.accountId,
+    required this.title,
+    required this.onClose,
+    required this.children,
+  });
+
+  final String accountId;
+  final String title;
+  final VoidCallback onClose;
+  final List<Widget> children;
+
+  static const double _avatarSize = 44;
+  static const double _gap = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Container(
+              width: _avatarSize,
+              height: _avatarSize,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: adminAvatarGradient(accountId),
+              ),
+              child: Text(
+                adminInitialsOf(title),
+                style: AppTypography.coverInitials.copyWith(fontSize: 16),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  key: const ValueKey<String>('account-panel-title'),
+                  style: AppTypography.pageTitle.copyWith(fontSize: 22),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: AppStrings.close,
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: const ValueKey<String>('account-panel-close'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onClose,
+                child: const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(
+                    Icons.close,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Text(
+          AppStrings.adminAccountQueueLead,
+          style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+        ),
+        for (final Widget child in children) ...<Widget>[
+          const SizedBox(height: _gap),
+          child,
+        ],
+      ],
+    );
   }
 }
 

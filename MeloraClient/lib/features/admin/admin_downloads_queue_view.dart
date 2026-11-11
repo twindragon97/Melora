@@ -4,8 +4,8 @@
 /// Datos reales de `GET /admin/downloads/queue`. El interruptor de la pausa
 /// global es operativo (M24c-2: nota azul del marco 04 y quién pausó); el resto
 /// de «Queue settings» se pinta con el valor del servidor pero queda inerte
-/// hasta M24c-6 (reintento). En móvil, la fila de cada cuenta abre su ficha (marco 05, M24c-4); en escritorio la
-/// tabla todavía no navega (D05 llega en otra pieza).
+/// hasta M24c-6 (reintento). La fila de cada cuenta abre su ficha: ruta en móvil
+/// (marco 05) y panel junto a la tabla en escritorio (D05), M24c-4.
 ///
 /// Se relee al tirar para refrescar y cada [adminQueuePollInterval] mientras
 /// la pantalla está abierta (D-345 1a). Además aplica en vivo
@@ -36,6 +36,7 @@ import '../../state/session_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'admin_account_queue_screen.dart';
 import 'admin_invite_create.dart' show AdminFlowBanner;
 import 'admin_queue_parallel_picker.dart';
 import 'admin_queue_pause_confirm.dart';
@@ -43,6 +44,10 @@ import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
 /// Cada cuánto se relee la cola mientras la pantalla está abierta.
 const Duration adminQueuePollInterval = Duration(seconds: 30);
+
+/// `.panel` de `m24c-desktop.html`: 460 px con 22 de relleno.
+const double _accountPanelWidth = 460;
+const double _accountPanelPadding = 22;
 
 class AdminDownloadsQueueView extends ConsumerStatefulWidget {
   const AdminDownloadsQueueView({super.key});
@@ -55,6 +60,11 @@ class AdminDownloadsQueueView extends ConsumerStatefulWidget {
 class _AdminDownloadsQueueViewState
     extends ConsumerState<AdminDownloadsQueueView> {
   Timer? _poll;
+
+  /// La cuenta cuya ficha está abierta en el panel de escritorio (D05) y el
+  /// nombre con que se tocó, que es el título mientras la ficha carga.
+  String? _selectedAccountId;
+  String? _selectedAccountName;
 
   /// Última cola que llegó bien: si una relectura falla se sigue pintando con
   /// el aviso encima, en vez de sustituir las cifras por el error (R4). El 403
@@ -435,6 +445,7 @@ class _AdminDownloadsQueueViewState
   List<Widget> _loadedBody(AdminDownloadsQueue queue, MeloraShell shell) {
     final AdminQueueStats stats = queue.stats;
     final bool isDesktop = shell == MeloraShell.desktop;
+    final String? selectedAccountId = _selectedAccountId;
     final AdminQueuePauseState pause = ref.watch(
       adminQueuePauseControllerProvider,
     );
@@ -479,6 +490,13 @@ class _AdminDownloadsQueueViewState
           )
         : isDesktop
         ? _AccountsTable(
+            selectedAccountId: _selectedAccountId,
+            onSelect: (AdminQueueAccount account) => setState(() {
+              _selectedAccountId = account.userId == _selectedAccountId
+                  ? null
+                  : account.userId;
+              _selectedAccountName = account.displayName;
+            }),
             accounts: queue.accounts,
             avatars: <Uint8List?>[
               for (final AdminQueueAccount account in queue.accounts)
@@ -583,7 +601,41 @@ class _AdminDownloadsQueueViewState
         ],
       ),
       // D01 de escritorio: tabla y ajustes lado a lado (`.two`, 1.25fr / 1fr).
-      if (isDesktop)
+      // Con el panel abierto (D05) los ajustes bajan bajo la tabla para que
+      // tabla y panel se vean a la vez.
+      if (isDesktop && selectedAccountId != null)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  accounts,
+                  const SizedBox(height: 22),
+                  settings,
+                ],
+              ),
+            ),
+            const SizedBox(width: 24),
+            Container(
+              key: const ValueKey<String>('queue-account-panel'),
+              width: _accountPanelWidth,
+              padding: const EdgeInsets.all(_accountPanelPadding),
+              decoration: const BoxDecoration(
+                color: AppColors.desktopChrome,
+                border: Border(left: BorderSide(color: AppColors.rowDivider)),
+              ),
+              child: AdminAccountQueueScreen(
+                key: ValueKey<String>(selectedAccountId),
+                accountId: selectedAccountId,
+                initialName: _selectedAccountName,
+                onClose: () => setState(() => _selectedAccountId = null),
+              ),
+            ),
+          ],
+        )
+      else if (isDesktop)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -719,13 +771,20 @@ class _AdminDownloadsQueueViewState
   }
 }
 
-/// D01 de escritorio: tabla «Account · Jobs · State · ›». El chevron se pinta
-/// pero la fila no responde: no navega hasta M24c-4.
+/// D01 de escritorio: tabla «Account · Jobs · State · ›». Tocar una fila abre
+/// su ficha en el panel de la derecha (D05) y la deja resaltada (`.tr.sel`).
 class _AccountsTable extends StatelessWidget {
-  const _AccountsTable({required this.accounts, required this.avatars});
+  const _AccountsTable({
+    required this.accounts,
+    required this.avatars,
+    required this.selectedAccountId,
+    required this.onSelect,
+  });
 
   final List<AdminQueueAccount> accounts;
   final List<Uint8List?> avatars;
+  final String? selectedAccountId;
+  final ValueChanged<AdminQueueAccount> onSelect;
 
   // `.cq`: `2.4fr 1fr 1fr 28px`, gap 14 (`m24c-desktop.html`).
   static const int _accountFlex = 24;
@@ -795,83 +854,103 @@ class _AccountsTable extends StatelessWidget {
     final Color tagColor = account.isActive
         ? AppColors.blueLight
         : AppColors.warningLight;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 58),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.rowDivider)),
+    final bool isSelected = account.userId == selectedAccountId;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        key: ValueKey<String>('queue-account-row-${account.userId}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSelect(account),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? AppColors.tint(AppColors.textPrimary, 0.05)
+                : null,
+            border: Border(
+              top: const BorderSide(color: AppColors.rowDivider),
+              // `inset 3px 0 0 #2E7BFF`: la marca no depende solo del fondo.
+              left: isSelected
+                  ? const BorderSide(color: AppColors.blue, width: 3)
+                  : BorderSide.none,
+            ),
+          ),
+          child: _rowContent(account, index, tagColor),
+        ),
       ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            flex: _accountFlex,
-            child: Row(
-              children: <Widget>[
-                AccountTile(
-                  initials: adminInitialsOf(account.displayName),
-                  gradient: adminAvatarGradient(account.userId),
-                  imageBytes: avatars[index],
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    account.displayName,
-                    style: AppTypography.listTitle,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: _columnGap),
-          Expanded(
-            flex: _jobsFlex,
-            child: Text(
-              AppStrings.adminJobCount(account.jobs),
-              style: AppTypography.caption.copyWith(
-                fontSize: 13,
-                color: AppColors.textSecondary,
+    );
+  }
+
+  Widget _rowContent(AdminQueueAccount account, int index, Color tagColor) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          flex: _accountFlex,
+          child: Row(
+            children: <Widget>[
+              AccountTile(
+                initials: adminInitialsOf(account.displayName),
+                gradient: adminAvatarGradient(account.userId),
+                imageBytes: avatars[index],
               ),
-            ),
-          ),
-          const SizedBox(width: _columnGap),
-          Expanded(
-            flex: _stateFlex,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.tint(tagColor, 0.16),
-                  borderRadius: BorderRadius.circular(99),
-                ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Text(
-                  account.isActive
-                      ? AppStrings.adminJobActive
-                      : AppStrings.adminJobQueued,
-                  style: AppTypography.badge.copyWith(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                    color: tagColor,
-                  ),
+                  account.displayName,
+                  style: AppTypography.listTitle,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: _columnGap),
+        Expanded(
+          flex: _jobsFlex,
+          child: Text(
+            AppStrings.adminJobCount(account.jobs),
+            style: AppTypography.caption.copyWith(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(width: _columnGap),
+        Expanded(
+          flex: _stateFlex,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.tint(tagColor, 0.16),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                account.isActive
+                    ? AppStrings.adminJobActive
+                    : AppStrings.adminJobQueued,
+                style: AppTypography.badge.copyWith(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0,
+                  color: tagColor,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: _columnGap),
-          const SizedBox(
-            width: _chevronWidth,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: AccountChevron(),
-            ),
+        ),
+        const SizedBox(width: _columnGap),
+        const SizedBox(
+          width: _chevronWidth,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: AccountChevron(),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

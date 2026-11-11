@@ -112,12 +112,17 @@ void main() {
       // Sin freno no hay nota.
       expect(find.textContaining('Slowed down'), findsNothing);
       expect(adapter.requests.single.uri.queryParameters['register'], 'true');
-      // El chevron de D01 está en cada fila, y tocar la fila no navega.
+      // El chevron de D01 está en cada fila; tocarla no navega: abre el panel
+      // D05 (M24c-4) en la misma página, que lee la ficha de la cuenta.
       expect(find.text('›'), findsNWidgets(3));
       await tester.tap(find.text('Joel'));
       await tester.pumpAndSettle();
       expect(find.text(AppStrings.adminQueueTitle), findsOneWidget);
-      expect(adapter.requests.length, 1);
+      expect(
+        find.byKey(const ValueKey<String>('queue-account-panel')),
+        findsOneWidget,
+      );
+      expect(adapter.requests.length, 2);
     });
 
     testWidgets('con avatar_version la tabla pide la foto y la pinta', (
@@ -202,7 +207,7 @@ void main() {
       expect(find.text(AppStrings.adminNoFailedDownloads), findsOneWidget);
     });
 
-    testWidgets('máximo, reintento y cuentas siguen inertes', (
+    testWidgets('máximo y reintento siguen inertes', (
       WidgetTester tester,
     ) async {
       final QueueAdapter adapter = await _pump(
@@ -219,7 +224,6 @@ void main() {
 
       await tester.tap(find.text(AppStrings.adminRetryFailedJobs));
       await tester.tap(find.text(AppStrings.adminMaxParallelJobs));
-      await tester.tap(find.text('Marta'));
       await tester.pumpAndSettle();
       // Solo la lectura inicial: ninguna pulsación pide nada.
       expect(adapter.requests.length, 1);
