@@ -115,6 +115,18 @@ def test_an_action_on_many_users_records_how_many_not_who() -> None:
     assert ChangeSummary.affected_users(3).as_json() == {"affected_user_count": 3}
 
 
+def test_failed_jobs_retried_summary_is_exactly_two_counts() -> None:
+    detail = ChangeSummary.failed_jobs_retried(4, 2).as_json()
+
+    assert detail == {"jobs": 4, "requesters": 2}
+    assert set(detail) == {"jobs", "requesters"}
+    assert all(type(value) is int for value in detail.values())
+    with pytest.raises(TypeError):
+        ChangeSummary.failed_jobs_retried(uuid.uuid4(), 2)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        ChangeSummary.failed_jobs_retried(4, "2")  # type: ignore[arg-type]
+
+
 def test_a_system_actor_carries_no_user_identity() -> None:
     with pytest.raises(ValueError):
         AuditActor(kind=ActorKind.SYSTEM, user_id=uuid.uuid4())
@@ -165,6 +177,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "auth.session.revoked",
         "downloads.queue.paused",
         "downloads.queue.resumed",
+        "downloads.failed_jobs.retried",
         "downloads.settings.max_parallel_jobs.changed",
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",

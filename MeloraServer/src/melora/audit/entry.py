@@ -128,6 +128,8 @@ class AuditAction(StrEnum):
     DOWNLOADS_QUEUE_RESUMED = "downloads.queue.resumed"
     #: Un admin cambia cuántas descargas corren a la vez (M24c-3 §3.5). Sólo si el valor cambia: el mismo valor no audita.
     DOWNLOADS_MAX_PARALLEL_JOBS_CHANGED = "downloads.settings.max_parallel_jobs.changed"
+    #: Un admin reintenta en bloque los jobs fallidos (M24c-6 §6.4). El resumen lleva sólo conteos.
+    DOWNLOADS_FAILED_JOBS_RETRIED = "downloads.failed_jobs.retried"
 
 
 class AuditOutcome(StrEnum):
@@ -282,6 +284,8 @@ class SummaryKey(StrEnum):
     PAUSED_FOR_S = "paused_for_s"
     FROM = "from"
     TO = "to"
+    JOBS = "jobs"
+    REQUESTERS = "requesters"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -452,6 +456,11 @@ class ChangeSummary:
     def max_parallel_jobs_changed(cls, before: int, after: int) -> ChangeSummary:
         """`{"from": 2, "to": 3}`: el tope de descargas simultáneas antes y después."""
         return cls(facts=((SummaryKey.FROM, before), (SummaryKey.TO, after)))
+
+    @classmethod
+    def failed_jobs_retried(cls, jobs: int, requesters: int) -> ChangeSummary:
+        """`{"jobs": 4, "requesters": 2}`: cuántos jobs se reintentaron y cuántas solicitudes no canceladas se movieron (filas, §6.3.1 Decisión 5); sólo conteos."""
+        return cls(facts=((SummaryKey.JOBS, jobs), (SummaryKey.REQUESTERS, requesters)))
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:
