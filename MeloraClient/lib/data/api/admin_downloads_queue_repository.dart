@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/server_artwork.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 
 /// Las cuatro cifras de la cabecera. Cada job cuenta una sola vez aunque lo
@@ -297,6 +298,182 @@ class AdminQueueParallelFailure extends AdminQueueParallelResult {
   const AdminQueueParallelFailure();
 }
 
+/// La cuenta mirada en la ficha (`account` del cuerpo de §4.2).
+class AdminAccountQueueOwner {
+  const AdminAccountQueueOwner({
+    required this.userId,
+    required this.displayName,
+    required this.username,
+  });
+
+  factory AdminAccountQueueOwner.fromJson(Map<String, dynamic> json) =>
+      AdminAccountQueueOwner(
+        userId: json['user_id'] as String,
+        displayName: json['display_name'] as String,
+        username: json['username'] as String,
+      );
+
+  final String userId;
+  final String displayName;
+  final String username;
+}
+
+enum AdminAccountJobState { downloading, queued }
+
+/// Una fila de la ficha de una cuenta.
+class AdminAccountJob {
+  const AdminAccountJob({
+    required this.jobId,
+    required this.trackId,
+    required this.title,
+    required this.artist,
+    required this.artwork,
+    required this.state,
+    required this.bytesDone,
+    required this.bytesTotal,
+    required this.isPrioritised,
+  });
+
+  factory AdminAccountJob.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> progress =
+        json['progress'] as Map<String, dynamic>;
+    return AdminAccountJob(
+      jobId: json['job_id'] as String,
+      trackId: json['track_id'] as String,
+      title: json['title'] as String,
+      artist: json['artist'] as String,
+      artwork: ServerArtwork.tryParse(json['artwork']),
+      // Un estado que este cliente no conoce se pinta como en cola.
+      state: json['state'] == 'downloading'
+          ? AdminAccountJobState.downloading
+          : AdminAccountJobState.queued,
+      bytesDone: progress['bytes_done'] as int,
+      bytesTotal: progress['bytes_total'] as int?,
+      isPrioritised: json['prioritised'] == true,
+    );
+  }
+
+  final String jobId;
+  final String trackId;
+  final String title;
+  final String artist;
+  final ServerArtwork? artwork;
+  final AdminAccountJobState state;
+  final int bytesDone;
+
+  /// `null` mientras el servidor no sabe el tamaño.
+  final int? bytesTotal;
+  final bool isPrioritised;
+
+  AdminAccountJob withArtwork(ServerArtwork? artwork) => AdminAccountJob(
+    jobId: jobId,
+    trackId: trackId,
+    title: title,
+    artist: artist,
+    artwork: artwork,
+    state: state,
+    bytesDone: bytesDone,
+    bytesTotal: bytesTotal,
+    isPrioritised: isPrioritised,
+  );
+}
+
+/// El cuerpo de un `200` de la ficha de una cuenta (§4.2); también el del
+/// evento `admin.downloads_account.changed` (§4.3).
+class AdminAccountQueue {
+  const AdminAccountQueue({
+    required this.account,
+    required this.jobs,
+    required this.generatedAt,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory AdminAccountQueue.fromJson(Map<String, dynamic> json) =>
+      AdminAccountQueue(
+        account: AdminAccountQueueOwner.fromJson(
+          json['account'] as Map<String, dynamic>,
+        ),
+        jobs: <AdminAccountJob>[
+          for (final Object? item in json['jobs'] as List)
+            AdminAccountJob.fromJson(item! as Map<String, dynamic>),
+        ],
+        generatedAt: DateTime.parse(json['generated_at'] as String),
+      );
+
+  final AdminAccountQueueOwner account;
+  final List<AdminAccountJob> jobs;
+  final DateTime generatedAt;
+}
+
+/// Pone [next] sobre [previous] conservando las URL de carátula ya firmadas.
+/// El evento en tiempo real lleva `artwork` sin `url` (§4.3): si el
+/// `artwork_id` es el mismo que el del job anterior, se conserva su
+/// `urlTemplate` y su caducidad en vez de dejar la fila sin imagen.
+AdminAccountQueue mergeAccountQueueArtwork(
+  AdminAccountQueue previous,
+  AdminAccountQueue next,
+) {
+  final Map<String, ServerArtwork> previousByJob = <String, ServerArtwork>{
+    for (final AdminAccountJob job in previous.jobs)
+      if (job.artwork != null) job.jobId: job.artwork!,
+  };
+  return AdminAccountQueue(
+    account: next.account,
+    generatedAt: next.generatedAt,
+    jobs: <AdminAccountJob>[
+      for (final AdminAccountJob job in next.jobs)
+        job.withArtwork(_keepSignedUrl(previousByJob[job.jobId], job.artwork)),
+    ],
+  );
+}
+
+ServerArtwork? _keepSignedUrl(ServerArtwork? old, ServerArtwork? fresh) {
+  if (old == null ||
+      fresh == null ||
+      fresh.urlTemplate != null ||
+      old.urlTemplate == null ||
+      old.artworkId != fresh.artworkId) {
+    return fresh;
+  }
+  return ServerArtwork(
+    artworkId: fresh.artworkId,
+    state: fresh.state,
+    blurhash: fresh.blurhash,
+    urlTemplate: old.urlTemplate,
+    expiresAt: old.expiresAt,
+  );
+}
+
+sealed class AdminAccountQueueResult {
+  const AdminAccountQueueResult();
+}
+
+/// `200`.
+class AdminAccountQueueLoaded extends AdminAccountQueueResult {
+  const AdminAccountQueueLoaded(this.queue);
+  final AdminAccountQueue queue;
+}
+
+/// `404 users.not_found`: la cuenta ya no existe.
+class AdminAccountQueueNotFound extends AdminAccountQueueResult {
+  const AdminAccountQueueNotFound();
+}
+
+/// `403`.
+class AdminAccountQueueForbidden extends AdminAccountQueueResult {
+  const AdminAccountQueueForbidden();
+}
+
+/// `503 unavailable`.
+class AdminAccountQueueUnavailable extends AdminAccountQueueResult {
+  const AdminAccountQueueUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible, `401` o un código desconocido.
+class AdminAccountQueueFailure extends AdminAccountQueueResult {
+  const AdminAccountQueueFailure();
+}
+
 class AdminDownloadsQueueRepository {
   const AdminDownloadsQueueRepository(this._dio);
 
@@ -332,6 +509,43 @@ class AdminDownloadsQueueRepository {
         'admin queue: respuesta fuera de contrato: $error\n$stackTrace',
       );
       return const AdminDownloadsQueueFailure();
+    }
+  }
+
+  /// Ficha de una cuenta (§4.2). [register] anota el interés de la sesión en
+  /// esa cuenta 90 s, reemplazando el anterior.
+  Future<AdminAccountQueueResult> fetchAccountQueue({
+    required String baseUrl,
+    required String userId,
+    required bool register,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/downloads/queue/accounts/'
+        '${Uri.encodeComponent(userId)}',
+        queryParameters: <String, Object>{'register': register},
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminAccountQueueFailure();
+      }
+      return AdminAccountQueueLoaded(AdminAccountQueue.fromJson(body));
+    } on DioException catch (exception) {
+      final Object? body = exception.response?.data;
+      final Object? code = body is Map<String, dynamic> ? body['code'] : null;
+      return switch (exception.response?.statusCode) {
+        404 when code == 'users.not_found' => const AdminAccountQueueNotFound(),
+        403 => const AdminAccountQueueForbidden(),
+        503 => const AdminAccountQueueUnavailable(),
+        _ => const AdminAccountQueueFailure(),
+      };
+    } catch (error, stackTrace) {
+      // Solo el tipo: el cuerpo puede llevar nombres de pistas y de cuentas.
+      debugPrint(
+        'admin account queue: respuesta fuera de contrato: '
+        '${error.runtimeType}\n$stackTrace',
+      );
+      return const AdminAccountQueueFailure();
     }
   }
 
@@ -380,7 +594,9 @@ class AdminDownloadsQueueRepository {
       if (body is! Map<String, dynamic>) {
         return const AdminQueueParallelFailure();
       }
-      return AdminQueueParallelApplied(AdminQueueParallelSetting.fromJson(body));
+      return AdminQueueParallelApplied(
+        AdminQueueParallelSetting.fromJson(body),
+      );
     } on DioException catch (exception) {
       final Object? body = exception.response?.data;
       final Object? code = body is Map<String, dynamic> ? body['code'] : null;

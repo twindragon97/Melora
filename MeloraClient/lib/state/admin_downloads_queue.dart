@@ -52,6 +52,58 @@ final adminDownloadsQueueLiveProvider =
       (Ref ref) => _readQueue(ref, register: true),
     );
 
+/// Lectura de la ficha de una cuenta con la sesión con que se pidió (misma
+/// idea que [AdminQueueReading]).
+class AdminAccountReading {
+  const AdminAccountReading({
+    required this.serverUrl,
+    required this.userId,
+    required this.result,
+  });
+
+  final String? serverUrl;
+
+  /// El usuario de la sesión, no la cuenta mirada.
+  final String? userId;
+  final AdminAccountQueueResult result;
+
+  bool isFor(String? serverUrl, String? userId) =>
+      this.serverUrl == serverUrl && this.userId == userId;
+}
+
+/// Ficha de la cuenta [accountId] (`GET .../queue/accounts/{id}`). Siempre con
+/// `register=true`: la ficha abierta quiere el tiempo real de esa cuenta.
+/// `autoDispose`; los fallos son valores, no `AsyncError`.
+final adminAccountQueueProvider = FutureProvider.autoDispose
+    .family<AdminAccountReading, String>(_readAccountQueue);
+
+Future<AdminAccountReading> _readAccountQueue(Ref ref, String accountId) async {
+  final String? baseUrl = ref.watch(
+    sessionControllerProvider.select((s) => s.server?.url),
+  );
+  final String? userId = ref.watch(
+    sessionControllerProvider.select((s) => s.user?.id),
+  );
+  final bool canRead = ref.watch(
+    sessionControllerProvider.select(
+      (s) => s.permissions.contains(Permission.downloadsQueueRead),
+    ),
+  );
+  AdminAccountReading stamped(AdminAccountQueueResult result) =>
+      AdminAccountReading(serverUrl: baseUrl, userId: userId, result: result);
+  if (baseUrl == null) {
+    return stamped(const AdminAccountQueueFailure());
+  }
+  if (!canRead) {
+    return stamped(const AdminAccountQueueForbidden());
+  }
+  return stamped(
+    await ref
+        .watch(adminDownloadsQueueRepositoryProvider)
+        .fetchAccountQueue(baseUrl: baseUrl, userId: accountId, register: true),
+  );
+}
+
 /// Por qué falló el último intento de pausar o reanudar. Es la marca de error
 /// persistente de la guía de feedback: sigue hasta el siguiente intento o hasta
 /// que se cierra la pantalla.
@@ -216,9 +268,10 @@ class AdminQueuePauseController extends Notifier<AdminQueuePauseState> {
 /// podrían ganarle a una lectura fresca (otro admin pudo cambiar la pausa).
 final NotifierProvider<AdminQueuePauseController, AdminQueuePauseState>
 adminQueuePauseControllerProvider =
-    NotifierProvider.autoDispose<AdminQueuePauseController, AdminQueuePauseState>(
-      AdminQueuePauseController.new,
-    );
+    NotifierProvider.autoDispose<
+      AdminQueuePauseController,
+      AdminQueuePauseState
+    >(AdminQueuePauseController.new);
 
 /// Por qué falló el último intento de cambiar «Maximum parallel jobs». Marca de
 /// error persistente, como [AdminQueuePauseError].
