@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-351 · M24c-4: dos desviaciones aceptadas del panel D05 (2026-11-11, decidida)
+
+El owner las vio en una imagen del panel renderizado y las acepta frente a la maqueta 1:1
+(`docs/design/m24c-desktop.html`, D05):
+- **Botón X para cerrar** en la cabecera del panel. La maqueta no lo tiene; el panel también se cierra volviendo a
+  pulsar la fila de la cuenta, y se cierra solo cuando queda vacía.
+- **«Queue settings» debajo de la tabla** cuando el panel está abierto. La maqueta solo muestra la tabla; así la pausa
+  global y el máximo de descargas siguen a mano sin cerrar el panel.
+
 ### D-350 · M24c-3 APROBADO (2026-11-11, decidida)
 
 El owner da su **APROBADO** a M24c-3, la concurrencia de descargas de 1 a 4. Incluye:
