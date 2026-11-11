@@ -2223,8 +2223,16 @@ abstract final class AppStrings {
   static String adminRetryableCount(int jobs) => '$jobs can be retried';
   static const String adminNoFailedDownloads = 'No failed downloads';
   static const String adminNothingToRetry = 'Nothing to retry';
-  static String adminRetryConfirmTitle(int retryable) =>
-      'Retry $retryable failed downloads?';
+  static String adminRetryConfirmTitle(int retryable) => retryable == 1
+      ? 'Retry 1 failed download?'
+      : 'Retry $retryable failed downloads?';
+  static const String adminRetryTooMany =
+      'Too many failed downloads to retry in one go.';
+  static const String adminRetryFailed =
+      'Couldn’t retry the failed downloads. Try again.';
+  static String adminRetryAnnouncement(int jobs) => jobs == 1
+      ? 'Retrying 1 failed download'
+      : 'Retrying $jobs failed downloads';
   static const String adminRetryConfirmBody =
       'They go back to the queue of the accounts that asked for them.';
   static String adminRetryConfirmPermanent(int permanent) =>

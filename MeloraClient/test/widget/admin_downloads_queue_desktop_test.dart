@@ -207,7 +207,7 @@ void main() {
       expect(find.text(AppStrings.adminNoFailedDownloads), findsOneWidget);
     });
 
-    testWidgets('máximo y reintento siguen inertes', (
+    testWidgets('el máximo sigue inerte sin permiso', (
       WidgetTester tester,
     ) async {
       final QueueAdapter adapter = await _pump(
@@ -222,7 +222,8 @@ void main() {
       expect(toggle.value, isTrue, reason: 'refleja la pausa del servidor');
       expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
 
-      await tester.tap(find.text(AppStrings.adminRetryFailedJobs));
+      // El reintento ya no es inerte desde M24c-6: lo cubre
+      // `admin_queue_retry_flow_test.dart`.
       await tester.tap(find.text(AppStrings.adminMaxParallelJobs));
       await tester.pumpAndSettle();
       // Solo la lectura inicial: ninguna pulsación pide nada.

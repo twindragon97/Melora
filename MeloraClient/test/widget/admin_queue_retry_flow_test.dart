@@ -1,0 +1,274 @@
+// M24c-6 C6d: fila «Retry failed jobs» -> confirmación -> repositorio, con el
+// 409 que reabre la confirmación y los errores persistentes. Móvil y escritorio.
+// Los cuerpos tienen la forma que emite el servidor.
+library;
+
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/auth_repository.dart'
+    show sessionDioProvider;
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/admin_queue_fixtures.dart';
+
+/// Servidor falso con estado: la cola que lee la pantalla refleja lo que
+/// hizo el `POST`.
+class _Server {
+  int failed = 9;
+  int retryable = 7;
+  int queued = 4;
+  Completer<ResponseBody>? hold;
+  ResponseBody Function(RequestOptions options)? onRetry;
+}
+
+Future<QueueAdapter> _pump(
+  WidgetTester tester,
+  MeloraShell shell,
+  _Server server,
+) async {
+  final bool isDesktop = shell == MeloraShell.desktop;
+  tester.view.physicalSize = isDesktop
+      ? const Size(1400, 2000)
+      : const Size(412, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final QueueAdapter adapter = QueueAdapter((RequestOptions options) {
+    if (options.uri.path.endsWith('/failed-jobs/retry')) {
+      final Completer<ResponseBody>? held = server.hold;
+      return held != null ? held.future : server.onRetry!(options);
+    }
+    return queueJson(
+      queueBody(
+        failed: server.failed,
+        retryable: server.retryable,
+        queued: server.queued,
+      ),
+    );
+  });
+  QueueChannelController.controller =
+      StreamController<RealtimeEvent>.broadcast();
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      sessionControllerProvider.overrideWith(QueueSession.new),
+      realtimeChannelControllerProvider.overrideWith(
+        QueueChannelController.new,
+      ),
+      sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: isDesktop ? MeloraTheme.desktop() : MeloraTheme.mobile(),
+        home: const AdminScreen(section: 'queue'),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return adapter;
+}
+
+List<RequestOptions> _posts(QueueAdapter adapter) => adapter.requests
+    .where((RequestOptions r) => r.uri.path.endsWith('/failed-jobs/retry'))
+    .toList();
+
+final Finder _confirm = find.byKey(
+  const ValueKey<String>('retry-failed-confirm'),
+);
+
+Future<void> _openConfirmation(WidgetTester tester) async {
+  await tester.tap(find.text(AppStrings.adminRetryFailedJobs));
+  await tester.pumpAndSettle();
+}
+
+ResponseBody _countChanged(int current) => queueJson(<String, Object?>{
+  'code': 'downloads.retry_count_changed',
+  'retryable_failed': current,
+}, 409);
+
+void main() {
+  for (final MeloraShell shell in <MeloraShell>[
+    MeloraShell.mobile,
+    MeloraShell.desktop,
+  ]) {
+    group('reintento masivo en ${shell.name}', () {
+      testWidgets(
+        'Applied: un POST con expected=N, cierra y la cola se actualiza',
+        (WidgetTester tester) async {
+          final _Server server = _Server();
+          server.onRetry = (RequestOptions options) {
+            server
+              ..failed = 2
+              ..retryable = 0
+              ..queued = 11;
+            return queueJson(<String, Object?>{
+              'retried_jobs': 7,
+              'requesters': 2,
+            });
+          };
+          final QueueAdapter adapter = await _pump(tester, shell, server);
+
+          await _openConfirmation(tester);
+          expect(
+            find.text(AppStrings.adminRetryConfirmTitle(7)),
+            findsOneWidget,
+          );
+          expect(
+            find.text(AppStrings.adminRetryConfirmPermanent(2)),
+            findsOneWidget,
+          );
+          await tester.tap(_confirm);
+          await tester.pumpAndSettle();
+
+          expect(_posts(adapter), hasLength(1));
+          expect(_posts(adapter).single.data, <String, Object>{'expected': 7});
+          expect(_confirm, findsNothing);
+          expect(find.text(AppStrings.adminNothingToRetry), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey<String>('retry-error')),
+            findsNothing,
+          );
+        },
+      );
+
+      testWidgets('CountChanged(5): reabre la confirmación con 5 y M releído', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server();
+        server.onRetry = (RequestOptions options) {
+          server
+            ..failed = 8
+            ..retryable = 5;
+          return _countChanged(5);
+        };
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+
+        expect(_posts(adapter), hasLength(1));
+        expect(find.text(AppStrings.adminRetryConfirmTitle(5)), findsOneWidget);
+        expect(
+          find.text(AppStrings.adminRetryConfirmPermanent(3)),
+          findsOneWidget,
+        );
+        expect(
+          find.text(AppStrings.adminRetryConfirmAction(5)),
+          findsOneWidget,
+        );
+
+        // Confirmar de nuevo manda la cifra nueva.
+        server.onRetry = (RequestOptions options) =>
+            queueJson(<String, Object?>{'retried_jobs': 5, 'requesters': 1});
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+        expect(_posts(adapter), hasLength(2));
+        expect(_posts(adapter).last.data, <String, Object>{'expected': 5});
+        expect(_confirm, findsNothing);
+      });
+
+      testWidgets('CountChanged(0): no reabre', (WidgetTester tester) async {
+        final _Server server = _Server();
+        server.onRetry = (RequestOptions options) {
+          server
+            ..failed = 9
+            ..retryable = 0;
+          return _countChanged(0);
+        };
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+
+        expect(_posts(adapter), hasLength(1));
+        expect(_confirm, findsNothing);
+        expect(find.text(AppStrings.adminNothingToRetry), findsOneWidget);
+      });
+
+      testWidgets('Unavailable: cierra y deja el error persistente', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server()
+          ..onRetry = (RequestOptions options) =>
+              queueJson(<String, Object?>{'code': 'unavailable'}, 503);
+        await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pumpAndSettle();
+
+        expect(_confirm, findsNothing);
+        final Finder banner = find.byKey(const ValueKey<String>('retry-error'));
+        expect(banner, findsOneWidget);
+        expect(
+          find.descendant(
+            of: banner,
+            matching: find.text(AppStrings.adminQueueUnavailable),
+          ),
+          findsOneWidget,
+        );
+        // La fila sigue disponible para reintentar.
+        expect(find.text(AppStrings.adminRetryableCount(7)), findsOneWidget);
+      });
+
+      testWidgets('doble toque en «Retry N»: un solo POST', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server()..hold = Completer<ResponseBody>();
+        final QueueAdapter adapter = await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        await tester.tap(_confirm);
+        await tester.pump();
+        await tester.tap(_confirm, warnIfMissed: false);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text(AppStrings.adminRetryInFlight), findsWidgets);
+        expect(_posts(adapter), hasLength(1));
+
+        server.hold!.complete(
+          queueJson(<String, Object?>{'retried_jobs': 7, 'requesters': 1}),
+        );
+        await tester.pumpAndSettle();
+        expect(_posts(adapter), hasLength(1));
+        expect(_confirm, findsNothing);
+      });
+
+      testWidgets('título en singular con N == 1 y plural con N != 1', (
+        WidgetTester tester,
+      ) async {
+        final _Server server = _Server()
+          ..failed = 1
+          ..retryable = 1;
+        await _pump(tester, shell, server);
+
+        await _openConfirmation(tester);
+        expect(find.text('Retry 1 failed download?'), findsOneWidget);
+        expect(find.text('Retry 1'), findsOneWidget);
+        expect(
+          AppStrings.adminRetryConfirmTitle(7),
+          'Retry 7 failed downloads?',
+        );
+      });
+    });
+  }
+}

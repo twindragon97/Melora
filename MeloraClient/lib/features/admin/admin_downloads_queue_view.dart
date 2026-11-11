@@ -40,6 +40,7 @@ import 'admin_account_queue_screen.dart';
 import 'admin_invite_create.dart' show AdminFlowBanner;
 import 'admin_queue_parallel_picker.dart';
 import 'admin_queue_pause_confirm.dart';
+import 'admin_retry_failed_confirm.dart';
 import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
 /// Cada cuánto se relee la cola mientras la pantalla está abierta.
@@ -347,6 +348,69 @@ class _AdminDownloadsQueueViewState
     }
   }
 
+  /// Confirmación con N y M actuales y, al confirmar, el reintento. Si la cola
+  /// cambió (409) la confirmación se reabre con la cifra nueva; con 0 no.
+  Future<void> _onRetryTapped(
+    int retryable,
+    int permanent,
+    bool isDesktop,
+  ) async {
+    final SessionState opened = ref.read(sessionControllerProvider);
+    final AdminQueueRetryController controller = ref.read(
+      adminQueueRetryControllerProvider.notifier,
+    );
+    int retryableNow = retryable;
+    int permanentNow = permanent;
+    while (retryableNow > 0) {
+      final int expected = retryableNow;
+      AdminRetryFailedResult? outcome;
+      final bool confirmed = await showRetryFailedConfirm(
+        context,
+        isDesktop: isDesktop,
+        retryableCount: expected,
+        permanentCount: permanentNow,
+        onConfirm: () async {
+          outcome = await controller.retryFailed(expected);
+        },
+      );
+      if (!confirmed ||
+          !mounted ||
+          !_isSameSessionWith(opened, Permission.downloadsQueueManage)) {
+        return;
+      }
+      switch (outcome) {
+        case AdminRetryFailedApplied(:final int retriedJobs):
+          unawaited(
+            SemanticsService.sendAnnouncement(
+              View.of(context),
+              AppStrings.adminRetryAnnouncement(retriedJobs),
+              Directionality.of(context),
+            ),
+          );
+          return;
+        case AdminRetryFailedCountChanged(:final int retryableFailed):
+          // M sale de la cola releída: cambió junto con N.
+          final AdminQueueReading reading = await ref.read(
+            adminDownloadsQueueLiveProvider.future,
+          );
+          if (!mounted) {
+            return;
+          }
+          final AdminDownloadsQueueResult result = reading.result;
+          if (result is AdminDownloadsQueueLoaded) {
+            permanentNow = (result.queue.stats.failed - retryableFailed).clamp(
+              0,
+              result.queue.stats.failed,
+            );
+          }
+          retryableNow = retryableFailed;
+        default:
+          // El error queda en el banner (`adminQueueRetryControllerProvider`).
+          return;
+      }
+    }
+  }
+
   Future<void> _refresh() {
     ref.invalidate(adminDownloadsQueueLiveProvider);
     return ref.read(adminDownloadsQueueLiveProvider.future);
@@ -373,6 +437,7 @@ class _AdminDownloadsQueueViewState
     _subscribe(serverUrl, userId);
     ref.listen(adminQueuePauseControllerProvider, _announcePauseChange);
     ref.listen(adminQueueParallelControllerProvider, _announceParallelChange);
+    ref.listen(adminQueueRetryControllerProvider, _announceRetryChange);
     AdminQueueReading? reading = async.value;
     AdminDownloadsQueueResult? result = reading != null && isCurrent(reading)
         ? reading.result
@@ -572,13 +637,24 @@ class _AdminDownloadsQueueViewState
           // El texto distingue los tres estados, no solo la atenuación.
           isDimmed: stats.retryableFailed == 0,
           onTap: canManage && stats.retryableFailed > 0
-              ? widget.onRetryFailed
+              ? widget.onRetryFailed ??
+                    () => unawaited(
+                      _onRetryTapped(
+                        stats.retryableFailed,
+                        stats.failed - stats.retryableFailed,
+                        isDesktop,
+                      ),
+                    )
               : null,
         ),
       ],
     );
     // Persistente junto al interruptor: sigue hasta el siguiente intento.
-    final Widget settings = pauseError == null && parallelError == null
+    final AdminQueueRetryError? retryError = ref
+        .watch(adminQueueRetryControllerProvider)
+        .error;
+    final Widget settings =
+        pauseError == null && parallelError == null && retryError == null
         ? settingsGroup
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -598,6 +674,14 @@ class _AdminDownloadsQueueViewState
                   _parallelErrorText(parallelError),
                   radius: isDesktop ? 12 : 14,
                   key: const ValueKey<String>('parallel-error'),
+                ),
+              ],
+              if (retryError != null) ...<Widget>[
+                const SizedBox(height: 12),
+                AdminFlowBanner(
+                  _retryErrorText(retryError),
+                  radius: isDesktop ? 12 : 14,
+                  key: const ValueKey<String>('retry-error'),
                 ),
               ],
             ],
@@ -702,6 +786,31 @@ class _AdminDownloadsQueueViewState
     AdminQueuePauseError.unavailable => AppStrings.adminQueueUnavailable,
     AdminQueuePauseError.failed => AppStrings.adminPauseFailed,
   };
+
+  static String _retryErrorText(AdminQueueRetryError error) => switch (error) {
+    AdminQueueRetryError.tooMany => AppStrings.adminRetryTooMany,
+    AdminQueueRetryError.forbidden => AppStrings.adminQueueForbidden,
+    AdminQueueRetryError.unavailable => AppStrings.adminQueueUnavailable,
+    AdminQueueRetryError.failed => AppStrings.adminRetryFailed,
+  };
+
+  /// Anuncia el error del reintento cuando aparece.
+  void _announceRetryChange(
+    AdminQueueRetryState? previous,
+    AdminQueueRetryState next,
+  ) {
+    final AdminQueueRetryError? error = next.error;
+    if (error == null || error == previous?.error) {
+      return;
+    }
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        _retryErrorText(error),
+        Directionality.of(context),
+      ),
+    );
+  }
 
   static String _parallelErrorText(AdminQueueParallelError error) =>
       switch (error) {

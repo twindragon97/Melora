@@ -430,6 +430,94 @@ adminQueueParallelControllerProvider =
       AdminQueueParallelState
     >(AdminQueueParallelController.new);
 
+/// Por qué falló el último «Retry failed jobs». Marca de error persistente: sigue
+/// hasta el siguiente intento o hasta que se cierra la pantalla.
+enum AdminQueueRetryError {
+  /// `422 downloads.retry_too_many`.
+  tooMany,
+
+  /// `403`: puede que la sesión ya no tenga permiso.
+  forbidden,
+
+  /// `503 unavailable`.
+  unavailable,
+
+  /// Red, `401`, cuerpo ilegible o código desconocido.
+  failed,
+}
+
+class AdminQueueRetryState {
+  const AdminQueueRetryState({this.isInFlight = false, this.error});
+
+  final bool isInFlight;
+  final AdminQueueRetryError? error;
+}
+
+/// El reintento masivo (M24c-6). A diferencia de la pausa no hay valor
+/// optimista que pintar: la hoja de confirmación muestra la espera y las cifras
+/// de la cola cambian al releerla.
+class AdminQueueRetryController extends Notifier<AdminQueueRetryState> {
+  @override
+  AdminQueueRetryState build() {
+    ref.watch(sessionControllerProvider.select((s) => s.server?.url));
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    return const AdminQueueRetryState();
+  }
+
+  /// Reintenta los [expected] jobs que la persona vio. Devuelve el resultado, o
+  /// `null` si ya había uno en vuelo (un segundo toque no hace un segundo `POST`)
+  /// o si la sesión cambió mientras tanto.
+  Future<AdminRetryFailedResult?> retryFailed(int expected) async {
+    if (state.isInFlight) {
+      return null;
+    }
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? serverUrl = session.server?.url;
+    final String? userId = session.user?.id;
+    state = const AdminQueueRetryState(isInFlight: true);
+    final AdminRetryFailedResult result = serverUrl == null
+        ? const AdminRetryFailedFailure()
+        : await ref
+              .read(adminDownloadsQueueRepositoryProvider)
+              .retryFailedJobs(baseUrl: serverUrl, expected: expected);
+    if (!ref.mounted) {
+      return null;
+    }
+    final SessionState now = ref.read(sessionControllerProvider);
+    if (now.server?.url != serverUrl || now.user?.id != userId) {
+      return null;
+    }
+    AdminQueueRetryState failed(AdminQueueRetryError error) =>
+        AdminQueueRetryState(error: error);
+    switch (result) {
+      case AdminRetryFailedApplied() || AdminRetryFailedCountChanged():
+        state = const AdminQueueRetryState();
+        // Las cifras cambiaron (o eran otras): que la cola se relea.
+        ref.invalidate(adminDownloadsQueueLiveProvider);
+      case AdminRetryFailedForbidden():
+        state = failed(AdminQueueRetryError.forbidden);
+        ref
+          ..invalidate(adminDownloadsQueueProvider)
+          ..invalidate(adminDownloadsQueueLiveProvider);
+      case AdminRetryFailedTooMany():
+        state = failed(AdminQueueRetryError.tooMany);
+      case AdminRetryFailedUnavailable():
+        state = failed(AdminQueueRetryError.unavailable);
+      case AdminRetryFailedFailure():
+        state = failed(AdminQueueRetryError.failed);
+    }
+    return result;
+  }
+}
+
+/// `autoDispose`, por la misma razón que el de la pausa.
+final NotifierProvider<AdminQueueRetryController, AdminQueueRetryState>
+adminQueueRetryControllerProvider =
+    NotifierProvider.autoDispose<
+      AdminQueueRetryController,
+      AdminQueueRetryState
+    >(AdminQueueRetryController.new);
+
 Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
   // Solo la URL y el permiso: vigilar el estado entero relanzaba la
   // petición en cada refresco de token.
