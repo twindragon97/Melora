@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-352 · M24c-4 APROBADO (2026-11-11, decidida)
+
+El owner da su **APROBADO** a M24c-4, la ficha de una cuenta en la cola de descargas. Incluye:
+- **Servidor:** `GET /api/v1/admin/downloads/queue/accounts/{user_id}`, el interés de tiempo real por una cuenta y
+  los eventos `admin.downloads_account.changed` y `admin.download.progress`.
+- **Cliente:** la pantalla móvil 05 y el panel de escritorio D05, con D-351.
+
+Se aprueba sobre `bbdda1dc`, con la integración completa en verde (2686) y el servidor reconstruido. Los escenarios
+de §4.5 pasan en el emulador y en escritorio contra el banco de `melora_ci`. En la instancia real, la ficha de joel
+responde bien por la API. El detalle está en `docs/quality/m24c-4-review-audit.md`, y los restos en mejoras §48l.
+
 ### D-351 · M24c-4: dos desviaciones aceptadas del panel D05 (2026-11-11, decidida)
 
 El owner las vio en una imagen del panel renderizado y las acepta frente a la maqueta 1:1
