@@ -352,7 +352,11 @@ class _SettingsRowTile extends StatelessWidget {
 
     final VoidCallback? onTap = row._effectiveOnTap;
     if (onTap == null) {
-      return content;
+      // La atenuación sola no basta: el lector de pantalla debe oír que la
+      // fila está desactivada.
+      return row._kind == _SettingsRowKind.label && row.isDimmed
+          ? Semantics(enabled: false, child: content)
+          : content;
     }
     return Material(
       type: MaterialType.transparency,

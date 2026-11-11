@@ -50,7 +50,11 @@ const double _accountPanelWidth = 460;
 const double _accountPanelPadding = 22;
 
 class AdminDownloadsQueueView extends ConsumerStatefulWidget {
-  const AdminDownloadsQueueView({super.key});
+  const AdminDownloadsQueueView({this.onRetryFailed, super.key});
+
+  /// Lo que hace la fila «Retry failed jobs» al tocarla con algo reintentable.
+  /// Sin él la fila no responde.
+  final VoidCallback? onRetryFailed;
 
   @override
   ConsumerState<AdminDownloadsQueueView> createState() =>
@@ -457,6 +461,15 @@ class _AdminDownloadsQueueViewState
     );
   }
 
+  String _retrySubtitle(AdminQueueStats stats) {
+    if (stats.retryableFailed > 0) {
+      return AppStrings.adminRetryableCount(stats.retryableFailed);
+    }
+    return stats.failed > 0
+        ? AppStrings.adminNothingToRetry
+        : AppStrings.adminNoFailedDownloads;
+  }
+
   List<Widget> _loadedBody(AdminDownloadsQueue queue, MeloraShell shell) {
     final AdminQueueStats stats = queue.stats;
     final bool isDesktop = shell == MeloraShell.desktop;
@@ -555,10 +568,12 @@ class _AdminDownloadsQueueViewState
         ),
         SettingsRow.label(
           label: AppStrings.adminRetryFailedJobs,
-          subtitle: stats.failed == 0
-              ? AppStrings.adminNoFailedDownloads
-              : AppStrings.adminRetryableCount(stats.retryableFailed),
-          isDimmed: stats.failed == 0,
+          subtitle: _retrySubtitle(stats),
+          // El texto distingue los tres estados, no solo la atenuación.
+          isDimmed: stats.retryableFailed == 0,
+          onTap: canManage && stats.retryableFailed > 0
+              ? widget.onRetryFailed
+              : null,
         ),
       ],
     );

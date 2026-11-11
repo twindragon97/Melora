@@ -2222,6 +2222,7 @@ abstract final class AppStrings {
   static const String adminRetryFailedJobs = 'Retry failed jobs';
   static String adminRetryableCount(int jobs) => '$jobs can be retried';
   static const String adminNoFailedDownloads = 'No failed downloads';
+  static const String adminNothingToRetry = 'Nothing to retry';
   static const String adminQueueEntryUnknown = 'All users';
   static const String adminQueueLoading = 'Loading the server queue…';
   static const String adminQueueLoadFailed =
