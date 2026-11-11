@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-353 · M24c-5 APROBADO (2026-11-11, decidida)
+
+El owner da su **APROBADO** a M24c-5. Con D-345 Q0, opción B, «Try again» ya no reencola un job `failed` compartido.
+Cierra las solicitudes propias sobre él y crea un job nuevo, o converge con el vivo. También reapunta los ítems de lote
+activos del propio usuario. No toca las filas, la versión ni la cuota de otras cuentas (ADR-0005, «Enmienda
+2026-11-11»).
+
+Se aprueba sobre `a7db34c0`:
+- Sin migración y sin cambios en el cliente.
+- Integración completa en verde, salvo el deadlock intermitente de M24c-4 (§48m.6).
+- Servidor reconstruido (`:pre-m24c5`).
+- §5.6 recorrido en el emulador contra el banco: el reintento de A no movió nada de B, y el de B se unió al job de A.
+
+Registro: `docs/quality/m24c-5-review-audit.md`. Restos: `docs/improvements.md` §48m.
+
 ### D-352 · M24c-4 APROBADO (2026-11-11, decidida)
 
 El owner da su **APROBADO** a M24c-4, la ficha de una cuenta en la cola de descargas. Incluye:
