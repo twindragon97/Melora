@@ -298,6 +298,48 @@ class AdminQueueParallelFailure extends AdminQueueParallelResult {
   const AdminQueueParallelFailure();
 }
 
+sealed class AdminRetryFailedResult {
+  const AdminRetryFailedResult();
+}
+
+/// `200`: cuántos jobs se reencolaron y a cuántas cuentas afecta.
+class AdminRetryFailedApplied extends AdminRetryFailedResult {
+  const AdminRetryFailedApplied({
+    required this.retriedJobs,
+    required this.requesters,
+  });
+
+  final int retriedJobs;
+  final int requesters;
+}
+
+/// `409 downloads.retry_count_changed`: el número de reintentables cambió
+/// desde que se abrió la confirmación; [retryableFailed] es el actual.
+class AdminRetryFailedCountChanged extends AdminRetryFailedResult {
+  const AdminRetryFailedCountChanged(this.retryableFailed);
+  final int retryableFailed;
+}
+
+/// `422 downloads.retry_too_many`.
+class AdminRetryFailedTooMany extends AdminRetryFailedResult {
+  const AdminRetryFailedTooMany();
+}
+
+/// `403`.
+class AdminRetryFailedForbidden extends AdminRetryFailedResult {
+  const AdminRetryFailedForbidden();
+}
+
+/// `503 unavailable`.
+class AdminRetryFailedUnavailable extends AdminRetryFailedResult {
+  const AdminRetryFailedUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible, `401` o un código desconocido.
+class AdminRetryFailedFailure extends AdminRetryFailedResult {
+  const AdminRetryFailedFailure();
+}
+
 /// La cuenta mirada en la ficha (`account` del cuerpo de §4.2).
 class AdminAccountQueueOwner {
   const AdminAccountQueueOwner({
@@ -644,6 +686,52 @@ class AdminDownloadsQueueRepository {
         'admin queue parallel: respuesta fuera de contrato: $error\n$stackTrace',
       );
       return const AdminQueueParallelFailure();
+    }
+  }
+
+  /// `POST .../failed-jobs/retry` con `{"expected": n}` (§6.2): [expected] es
+  /// el número de reintentables que el administrador vio al confirmar.
+  Future<AdminRetryFailedResult> retryFailedJobs({
+    required String baseUrl,
+    required int expected,
+  }) async {
+    final String url =
+        '${_trim(baseUrl)}/api/v1/admin/downloads/failed-jobs/retry';
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        url,
+        data: <String, Object>{'expected': expected},
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminRetryFailedFailure();
+      }
+      return AdminRetryFailedApplied(
+        retriedJobs: body['retried_jobs'] as int,
+        requesters: body['requesters'] as int,
+      );
+    } on DioException catch (exception) {
+      final Object? body = exception.response?.data;
+      final Map<String, dynamic>? problem = body is Map<String, dynamic>
+          ? body
+          : null;
+      final Object? code = problem?['code'];
+      final Object? current = problem?['retryable_failed'];
+      return switch (exception.response?.statusCode) {
+        409 when code == 'downloads.retry_count_changed' && current is int =>
+          AdminRetryFailedCountChanged(current),
+        422 when code == 'downloads.retry_too_many' =>
+          const AdminRetryFailedTooMany(),
+        403 => const AdminRetryFailedForbidden(),
+        503 => const AdminRetryFailedUnavailable(),
+        _ => const AdminRetryFailedFailure(),
+      };
+    } catch (error, stackTrace) {
+      debugPrint(
+        'admin queue retry: respuesta fuera de contrato: '
+        '${error.runtimeType}\n$stackTrace',
+      );
+      return const AdminRetryFailedFailure();
     }
   }
 
