@@ -71,6 +71,7 @@ class _Seeder:
         requesters: list[tuple[_Account, str]],
         *,
         failure_class: str | None = None,
+        has_available_asset: bool = False,
     ) -> uuid.UUID:
         """Un job con una pista propia y sus solicitantes `(cuenta, estado del solicitante)`."""
         self._counter += 1
@@ -96,6 +97,26 @@ class _Seeder:
                     "now": now,
                 },
             )
+            if has_available_asset:
+                asset_id = uuid.uuid4()
+                await connection.execute(
+                    text(
+                        "INSERT INTO audio_asset (id, content_sha256, storage_ref, byte_size, "
+                        "container, codec, bitrate_bps, sample_rate_hz, channels, "
+                        "duration_ms_measured, source_kind, source_ref, acquired_at, "
+                        "acquired_by_source_id, state) "
+                        "VALUES (:id, :sha256, 'ref', 1000, 'm4a', 'aac', 128000, 44100, 2, "
+                        "200000, 'youtube_music', 'video-id', :now, NULL, 'available')"
+                    ),
+                    {"id": asset_id, "sha256": uuid.uuid4().hex, "now": now},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO track_asset (track_id, asset_id, is_primary, bound_by, bound_at) "
+                        "VALUES (:track_id, :asset_id, true, 'auto', :now)"
+                    ),
+                    {"track_id": track_id, "asset_id": asset_id, "now": now},
+                )
             for account, requester_state in requesters:
                 await connection.execute(
                     text(
@@ -161,6 +182,21 @@ async def test_stats_counting_rules(env: _Env, client: httpx.AsyncClient) -> Non
     assert accounts[str(first.user_id)]["jobs"] == 1
     assert accounts[str(second.user_id)]["jobs"] == 2
     assert {account["tag"] for account in accounts.values()} == {"queued"}
+
+
+async def test_failed_job_with_available_track_does_not_count(env: _Env, client: httpx.AsyncClient) -> None:
+    owner = await _account(env, "owner")
+    requester = await _account(env, "listener")
+    seeder = _Seeder(env)
+    # Reintentable y con solicitante vivo, pero la pista ya suena: no cuenta (M24c-6 §6.3.1).
+    await seeder.job("failed", [(requester, "active")], failure_class="transient", has_available_asset=True)
+    # Control sin asset: cuenta en las dos cifras.
+    await seeder.job("failed", [(requester, "active")], failure_class="transient")
+
+    response = await client.get(_PATH, headers=owner.headers)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["stats"] == {"downloading": 0, "queued": 0, "failed": 1, "retryable_failed": 1}
 
 
 @pytest.mark.parametrize(

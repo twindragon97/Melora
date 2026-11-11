@@ -2326,5 +2326,15 @@ Cliente:
    `TRUNCATE` de la fixture `_clean_queue` (importada de `test_admin_downloads_queue.py`) chocó con otra conexión:
    una pedía `AccessExclusiveLock` y la otra `AccessShareLock`, cada una bloqueada por la otra. Le pasó a una prueba
    distinta en cada ejecución. Falló en la batería y en la primera repetición del fichero a solas; la segunda repetición salió verde. No es de
-   M24c-5: el fichero es de M24c-4. Falta averiguar qué conexión sigue viva al empezar la fixture, posiblemente una
-   que no cierra la prueba anterior.
+   M24c-5: el fichero es de M24c-4.
+
+   **Diagnóstico (2026-11-11), causa probable.** Medido en el log de Postgres: B es siempre `_READ_JOB_ATTEMPTS_SQL`
+   (`store.py:1086`). Lo demás sale de leer el código:
+   - el `GET` de la ficha llama a `on_noted`, que crea `AdminAccountHub`;
+   - el hub arranca una tarea de relectura (`admin_account_hub.py:113`);
+   - la fixture `client` usa `ASGITransport`, que no ejecuta el lifespan, y nadie llama a `HubRegistry.shutdown()`;
+   - la tarea sigue leyendo cuando llega el `TRUNCATE`.
+
+   Arreglo de las pruebas: en el `finally` de `client` (`test_me_password_end_to_end.py:169-170`), `await
+   application.state.realtime.hubs.shutdown()`.
+   El arreglo de fondo, que `create_app` no cree tareas de hub fuera del lifespan, es una pieza propia.

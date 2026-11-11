@@ -21,7 +21,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.max_parallel_jobs import MAX_PARALLEL_JOBS_LIMIT
-from melora.acquisition.models import RETRYABLE_FAILURES
+from melora.acquisition.failed_predicate import (
+    COUNTED_FAILED_SQL,
+    COUNTED_RETRYABLE_FAILED_SQL,
+    TRACK_UNAVAILABLE_SQL,
+)
 from melora.acquisition.queue_pause import QueuePauseState, pause_state_of, queue_pause_body
 from melora.data.versioned_read import consistent_read
 from melora.media.avatar_key import avatar_version_of
@@ -34,7 +38,6 @@ AccountTag = Literal["active", "queued"]
 # a propósito, espera al usuario y no a la cola (D-33).
 _RUNNING_STATES_SQL = "('downloading', 'validating')"
 _WAITING_STATES_SQL = "('requested', 'resolving', 'queued', 'paused')"
-_RETRYABLE_SQL = "(" + ", ".join(f"'{failure.value}'" for failure in sorted(RETRYABLE_FAILURES)) + ")"
 
 # Se agrupa por job para que un job con varios solicitantes cuente una sola vez. El
 # `LEFT JOIN` conserva un `downloading` sin solicitantes: Downloading no exige nadie detrás.
@@ -42,13 +45,13 @@ _STATS_SQL = text(
     "SELECT "
     f"  count(*) FILTER (WHERE state IN {_RUNNING_STATES_SQL}) AS downloading, "
     f"  count(*) FILTER (WHERE state IN {_WAITING_STATES_SQL} AND has_live_requester) AS queued, "
-    "  count(*) FILTER (WHERE state = 'failed' AND has_non_cancelled_requester) AS failed, "
-    "  count(*) FILTER (WHERE state = 'failed' AND has_non_cancelled_requester "
-    f"                   AND failure_class IN {_RETRYABLE_SQL}) AS retryable_failed "
+    f"  count(*) FILTER (WHERE {COUNTED_FAILED_SQL}) AS failed, "
+    f"  count(*) FILTER (WHERE {COUNTED_RETRYABLE_FAILED_SQL}) AS retryable_failed "
     "FROM ("
     "  SELECT j.state, j.failure_class, "
     "    coalesce(bool_or(jr.state IN ('active', 'paused')), false) AS has_live_requester, "
-    "    coalesce(bool_or(jr.state <> 'cancelled'), false) AS has_non_cancelled_requester "
+    "    coalesce(bool_or(jr.state <> 'cancelled'), false) AS has_non_cancelled_requester, "
+    f"    {TRACK_UNAVAILABLE_SQL} AS track_unavailable "
     "  FROM acquisition_job j LEFT JOIN job_requester jr ON jr.job_id = j.id "
     f"  WHERE j.state IN {_RUNNING_STATES_SQL} OR j.state IN {_WAITING_STATES_SQL} "
     "    OR j.state = 'failed' "

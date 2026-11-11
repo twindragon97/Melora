@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
-from melora.acquisition import admin_queue
+from melora.acquisition import admin_queue, failed_predicate
 from melora.acquisition.admin_queue import (
     AdminQueueSnapshot,
     QueueAccount,
@@ -397,9 +397,12 @@ async def test_database_down_is_503_with_retry_after_and_no_store() -> None:
 
 
 def test_only_retryable_failure_classes_enter_the_retryable_count() -> None:
-    retryable = admin_queue._RETRYABLE_SQL
+    retryable = failed_predicate.RETRYABLE_FAILURES_SQL
 
     assert retryable == "('rate_limited', 'transient', 'unavailable')"
+    assert failed_predicate.COUNTED_RETRYABLE_FAILED_SQL in str(admin_queue._STATS_SQL)
+    assert "NOT EXISTS" in failed_predicate.TRACK_UNAVAILABLE_SQL
+    assert failed_predicate.TRACK_UNAVAILABLE_SQL in str(admin_queue._STATS_SQL)
     for permanent in ("upstream_changed", "not_found", "forbidden", "validation", "poison"):
         assert permanent not in retryable
 
