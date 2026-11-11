@@ -2240,6 +2240,10 @@ abstract final class AppStrings {
       "available) and won't be retried.";
   static String adminRetryConfirmAction(int retryable) => 'Retry $retryable';
   static const String adminRetryInFlight = 'Retrying…';
+  static const String adminRetryNothingLeft =
+      "The failed downloads changed. There's nothing left to retry.";
+  static const String adminRetryCountChanged =
+      'The number of failed downloads changed.';
   static const String adminQueueEntryUnknown = 'All users';
   static const String adminQueueLoading = 'Loading the server queue…';
   static const String adminQueueLoadFailed =

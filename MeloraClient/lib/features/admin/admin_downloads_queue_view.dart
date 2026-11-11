@@ -361,6 +361,7 @@ class _AdminDownloadsQueueViewState
     );
     int retryableNow = retryable;
     int permanentNow = permanent;
+    bool countChanged = false;
     while (retryableNow > 0) {
       final int expected = retryableNow;
       AdminRetryFailedResult? outcome;
@@ -370,6 +371,7 @@ class _AdminDownloadsQueueViewState
         isDesktop: isDesktop,
         retryableCount: expected,
         permanentCount: permanentNow,
+        countChanged: countChanged,
         onConfirm: () {
           // La hoja va por el navegador raíz y sobrevive a un cambio de
           // sesión: sin esta comprobación el POST saldría con otra identidad.
@@ -419,6 +421,7 @@ class _AdminDownloadsQueueViewState
             );
           }
           retryableNow = retryableFailed;
+          countChanged = true;
         default:
           // El error queda en el banner (`adminQueueRetryControllerProvider`).
           return;
@@ -807,6 +810,7 @@ class _AdminDownloadsQueueViewState
     AdminQueueRetryError.forbidden => AppStrings.adminQueueForbidden,
     AdminQueueRetryError.unavailable => AppStrings.adminQueueUnavailable,
     AdminQueueRetryError.failed => AppStrings.adminRetryFailed,
+    AdminQueueRetryError.nothingLeft => AppStrings.adminRetryNothingLeft,
   };
 
   /// Anuncia el error del reintento cuando aparece.

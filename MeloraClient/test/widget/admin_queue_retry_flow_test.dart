@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -125,6 +126,31 @@ ResponseBody _countChanged(int current) => queueJson(<String, Object?>{
   'retryable_failed': current,
 }, 409);
 
+/// Recoge lo que la pantalla anuncia a los lectores de pantalla.
+List<String> _captureAnnouncements(WidgetTester tester) {
+  final List<String> announcements = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+    SystemChannels.accessibility,
+    (dynamic message) async {
+      final Map<Object?, Object?> map = message as Map<Object?, Object?>;
+      if (map['type'] == 'announce') {
+        final Map<Object?, Object?> data =
+            map['data']! as Map<Object?, Object?>;
+        announcements.add(data['message']! as String);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+  );
+  return announcements;
+}
+
 void main() {
   for (final MeloraShell shell in <MeloraShell>[
     MeloraShell.mobile,
@@ -196,6 +222,24 @@ void main() {
           find.text(AppStrings.adminRetryConfirmAction(5)),
           findsOneWidget,
         );
+        // La hoja reabierta dice que la cifra cambió y lo anuncia (liveRegion).
+        final Finder changedLine = find.byKey(
+          const ValueKey<String>('retry-failed-count-changed'),
+        );
+        expect(changedLine, findsOneWidget);
+        expect(
+          find.text('The number of failed downloads changed.'),
+          findsOneWidget,
+        );
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        expect(
+          tester.getSemantics(changedLine),
+          matchesSemantics(
+            label: AppStrings.adminRetryCountChanged,
+            isLiveRegion: true,
+          ),
+        );
+        semantics.dispose();
 
         // Confirmar de nuevo manda la cifra nueva.
         server.onRetry = (RequestOptions options) =>
@@ -217,6 +261,8 @@ void main() {
         };
         final QueueAdapter adapter = await _pump(tester, shell, server);
 
+        final List<String> announcements = _captureAnnouncements(tester);
+
         await _openConfirmation(tester);
         await tester.tap(_confirm);
         await tester.pumpAndSettle();
@@ -224,6 +270,29 @@ void main() {
         expect(_posts(adapter), hasLength(1));
         expect(_confirm, findsNothing);
         expect(find.text(AppStrings.adminNothingToRetry), findsOneWidget);
+        // El aviso persistente dice que no se aplicó nada.
+        final Finder banner = find.byKey(const ValueKey<String>('retry-error'));
+        expect(
+          find.descendant(
+            of: banner,
+            matching: find.text(
+              "The failed downloads changed. There's nothing left to retry.",
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(announcements, <String>[AppStrings.adminRetryNothingLeft]);
+      });
+
+      testWidgets('apertura normal: la línea de cifra cambiada no aparece', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, shell, _Server());
+
+        await _openConfirmation(tester);
+
+        expect(_confirm, findsOneWidget);
+        expect(find.text(AppStrings.adminRetryCountChanged), findsNothing);
       });
 
       testWidgets('Unavailable: cierra y deja el error persistente', (
@@ -274,22 +343,25 @@ void main() {
         expect(_confirm, findsNothing);
       });
 
-      testWidgets('sesión cambiada con la hoja abierta: «Retry N» no hace POST', (
-        WidgetTester tester,
-      ) async {
-        final _Server server = _Server()
-          ..onRetry = (RequestOptions options) =>
-              queueJson(<String, Object?>{'retried_jobs': 7, 'requesters': 1});
-        final QueueAdapter adapter = await _pump(tester, shell, server);
+      testWidgets(
+        'sesión cambiada con la hoja abierta: «Retry N» no hace POST',
+        (WidgetTester tester) async {
+          final _Server server = _Server()
+            ..onRetry = (RequestOptions options) => queueJson(<String, Object?>{
+              'retried_jobs': 7,
+              'requesters': 1,
+            });
+          final QueueAdapter adapter = await _pump(tester, shell, server);
 
-        await _openConfirmation(tester);
-        _revokeManage(tester);
-        await tester.pump();
-        await tester.tap(_confirm);
-        await tester.pumpAndSettle();
+          await _openConfirmation(tester);
+          _revokeManage(tester);
+          await tester.pump();
+          await tester.tap(_confirm);
+          await tester.pumpAndSettle();
 
-        expect(_posts(adapter), isEmpty);
-      });
+          expect(_posts(adapter), isEmpty);
+        },
+      );
 
       testWidgets('409 y sesión cambiada durante la relectura: no reabre', (
         WidgetTester tester,

@@ -444,6 +444,9 @@ enum AdminQueueRetryError {
 
   /// Red, `401`, cuerpo ilegible o código desconocido.
   failed,
+
+  /// `409` con 0: otro admin ya los reintentó y no queda nada que reintentar.
+  nothingLeft,
 }
 
 class AdminQueueRetryState {
@@ -490,6 +493,10 @@ class AdminQueueRetryController extends Notifier<AdminQueueRetryState> {
     AdminQueueRetryState failed(AdminQueueRetryError error) =>
         AdminQueueRetryState(error: error);
     switch (result) {
+      case AdminRetryFailedCountChanged(retryableFailed: 0):
+        // No se reabre confirmación: el aviso persistente es la única marca.
+        state = failed(AdminQueueRetryError.nothingLeft);
+        ref.invalidate(adminDownloadsQueueLiveProvider);
       case AdminRetryFailedApplied() || AdminRetryFailedCountChanged():
         state = const AdminQueueRetryState();
         // Las cifras cambiaron (o eran otras): que la cola se relea.

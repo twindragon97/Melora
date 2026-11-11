@@ -27,8 +27,10 @@ Future<bool> showRetryFailedConfirm(
   required int retryableCount,
   required int permanentCount,
   required Future<void> Function() onConfirm,
+  bool countChanged = false,
 }) {
   Widget content() => _RetryFailedHost(
+    countChanged: countChanged,
     isDesktop: isDesktop,
     retryableCount: retryableCount,
     permanentCount: permanentCount,
@@ -102,11 +104,13 @@ class _RetryFailedHost extends StatefulWidget {
     required this.retryableCount,
     required this.permanentCount,
     required this.onConfirm,
+    required this.countChanged,
   });
 
   final bool isDesktop;
   final int retryableCount;
   final int permanentCount;
+  final bool countChanged;
   final Future<void> Function() onConfirm;
 
   @override
@@ -143,6 +147,7 @@ class _RetryFailedHostState extends State<_RetryFailedHost> {
         retryableCount: widget.retryableCount,
         permanentCount: widget.permanentCount,
         isInFlight: _isInFlight,
+        countChanged: widget.countChanged,
         onConfirm: _confirm,
         onCancel: () => Navigator.of(context).pop(false),
       ),
@@ -160,6 +165,7 @@ class AdminRetryConfirm extends StatelessWidget {
     required this.onConfirm,
     required this.onCancel,
     this.isInFlight = false,
+    this.countChanged = false,
     super.key,
   });
 
@@ -167,6 +173,9 @@ class AdminRetryConfirm extends StatelessWidget {
   final int retryableCount;
   final int permanentCount;
   final bool isInFlight;
+
+  /// La confirmación se reabre porque la cifra cambió bajo la persona.
+  final bool countChanged;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
@@ -213,6 +222,23 @@ class AdminRetryConfirm extends StatelessWidget {
           ),
           // 6 px de margen de `.grab` más 12 px de `gap` de `.sheet`.
           const SizedBox(height: 18),
+        ],
+        if (countChanged) ...<Widget>[
+          // Anuncia por sí sola que la cifra no es la que la persona vio.
+          Semantics(
+            liveRegion: true,
+            child: const Text(
+              AppStrings.adminRetryCountChanged,
+              key: ValueKey<String>('retry-failed-count-changed'),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.55,
+                fontWeight: FontWeight.w700,
+                color: AppColors.warningLight,
+              ),
+            ),
+          ),
+          SizedBox(height: isDesktop ? 10 : 8),
         ],
         Text(
           AppStrings.adminRetryConfirmTitle(retryableCount),
