@@ -246,6 +246,7 @@ async def _retry_with_failure(
     created_id: uuid.UUID | None = None,
     concurrent_job: Any = None,
     on_failed: service_module.OnFailedPolicy = service_module.OnFailedPolicy.RETRY,
+    order: Any = None,
 ) -> tuple[Any, Any, uuid.UUID, uuid.UUID]:
     track_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -262,6 +263,12 @@ async def _retry_with_failure(
         store, "find_live_job", AsyncMock(side_effect=[live_job, concurrent_job])
     )
     monkeypatch.setattr(store, "create_job_if_absent", AsyncMock(return_value=created_id))
+    if order is not None:
+        # Un padre común registra el orden relativo de las cuatro escrituras.
+        order.attach_mock(store.close_own_failed_requests, "close")
+        order.attach_mock(store.create_job_if_absent, "create")
+        order.attach_mock(_repoint(), "repoint")
+        order.attach_mock(store.attach_requester, "attach")
     connection = object()
     result = await _service(5).ensure_playable_on(
         connection,  # type: ignore[arg-type]
@@ -272,6 +279,50 @@ async def _retry_with_failure(
         on_failed=on_failed,
     )
     return result, connection, track_id, user_id
+
+
+def _write_order(order: Any) -> list[str]:
+    return [name for name, _args, _kwargs in order.mock_calls]
+
+
+async def test_retry_new_job_orders_close_create_repoint_attach(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = MagicMock()
+    await _retry_with_failure(
+        monkeypatch, has_failure=True, created_id=uuid.uuid4(), order=order
+    )
+    # El reapuntado va antes de `attach_requester`: éste recalcula el rango
+    # efectivo del destino y debe ver ya los items reapuntados.
+    assert _write_order(order) == ["close", "create", "repoint", "attach"]
+
+
+async def test_retry_lost_race_orders_close_create_repoint_attach(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = MagicMock()
+    winner = MagicMock(id=uuid.uuid4(), state=service_module.JobState.QUEUED)
+    await _retry_with_failure(
+        monkeypatch,
+        has_failure=True,
+        created_id=None,
+        concurrent_job=winner,
+        order=order,
+    )
+    assert _write_order(order) == ["close", "create", "repoint", "attach"]
+
+
+async def test_retry_with_a_live_job_orders_close_repoint_attach(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = MagicMock()
+    await _retry_with_failure(
+        monkeypatch,
+        has_failure=True,
+        live_job=MagicMock(id=uuid.uuid4()),
+        order=order,
+    )
+    assert _write_order(order) == ["close", "repoint", "attach"]
 
 
 async def test_retry_closes_own_failed_requests_then_creates_a_new_job(
