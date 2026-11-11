@@ -367,6 +367,18 @@ void main() {
     await _emit(tester, _progress('j1', seq: 2, done: 90));
     expect(announcements, hasLength(1));
     expect(hasLiveRegion(), isFalse);
+
+    // Vaciar la ficha no anuncia: de eso ya avisa el mensaje de vaciado. Más
+    // reciente que el `changed` anterior, o se descartaría sin llegar al anuncio.
+    await _emit(
+      tester,
+      _changed(
+        <Map<String, Object?>>[],
+        generatedAt: '2026-11-11T10:00:09.000000+00:00',
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(announcements, hasLength(1));
     await tester.pump(const Duration(seconds: 2));
     semantics.dispose();
   });
