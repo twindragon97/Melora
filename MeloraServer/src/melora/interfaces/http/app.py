@@ -82,6 +82,10 @@ from melora.interfaces.http.routes.admin_downloads_settings import build_admin_d
 from melora.acquisition.max_parallel_jobs import MaxParallelJobs
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.acquisition.admin_queue import AdminQueueReader
+from melora.acquisition.admin_queue_account import AdminAccountQueueReader
+from melora.interfaces.http.routes.admin_downloads_queue_account import (
+    build_admin_downloads_queue_account_router,
+)
 from melora.acquisition.queue_pause import QueuePause
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
@@ -1149,6 +1153,13 @@ def create_app(
     app.include_router(
         build_admin_downloads_queue_router(
             AdminQueueReader(app_engine), app.state.realtime.admin_queue_interest, QueuePause(app_engine, permission_store)
+        )
+    )
+    app.include_router(
+        build_admin_downloads_queue_account_router(
+            AdminAccountQueueReader(app_engine),
+            app.state.realtime.progress_cache,
+            artwork=artwork_serving,
         )
     )
     app.include_router(
