@@ -365,6 +365,20 @@ class AdminAccountJob {
   final int? bytesTotal;
   final bool isPrioritised;
 
+  /// El mismo job con otro avance; un total desconocido no borra uno conocido.
+  AdminAccountJob withProgress(int bytesDone, int? bytesTotal) =>
+      AdminAccountJob(
+        jobId: jobId,
+        trackId: trackId,
+        title: title,
+        artist: artist,
+        artwork: artwork,
+        state: state,
+        bytesDone: bytesDone,
+        bytesTotal: bytesTotal ?? this.bytesTotal,
+        isPrioritised: isPrioritised,
+      );
+
   AdminAccountJob withArtwork(ServerArtwork? artwork) => AdminAccountJob(
     jobId: jobId,
     trackId: trackId,

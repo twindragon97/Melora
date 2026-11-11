@@ -28,6 +28,36 @@ class AdminDownloadsQueueChangedEvent extends RealtimeEvent {
   final AdminDownloadsQueue queue;
 }
 
+/// `admin.downloads_account.changed`: el cuerpo de la ficha de una cuenta
+/// (§4.3). Su `artwork` viene sin `url` ni `expires_at`.
+class AdminDownloadsAccountChangedEvent extends RealtimeEvent {
+  const AdminDownloadsAccountChangedEvent(this.queue);
+
+  final AdminAccountQueue queue;
+}
+
+/// `admin.download.progress`: progreso de un job en `downloading` de una
+/// ficha vigilada. Sin `version`; el orden es `(attempt, seq)`.
+class AdminDownloadProgressEvent extends RealtimeEvent {
+  const AdminDownloadProgressEvent({
+    required this.jobId,
+    required this.attempt,
+    required this.seq,
+    required this.bytesDone,
+    required this.bytesTotal,
+    required this.phase,
+  });
+
+  final String jobId;
+  final int attempt;
+  final int seq;
+  final int bytesDone;
+
+  /// `null` mientras el servidor no sabe el tamaño.
+  final int? bytesTotal;
+  final String? phase;
+}
+
 class RealtimeHello extends RealtimeEvent {
   const RealtimeHello({
     required this.sessionId,
@@ -363,6 +393,19 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
       case 'admin.downloads_queue.changed':
         return AdminDownloadsQueueChangedEvent(
           AdminDownloadsQueue.fromJson(payload),
+        );
+      case 'admin.downloads_account.changed':
+        return AdminDownloadsAccountChangedEvent(
+          AdminAccountQueue.fromJson(payload),
+        );
+      case 'admin.download.progress':
+        return AdminDownloadProgressEvent(
+          jobId: payload['job_id'] as String,
+          attempt: payload['attempt'] as int,
+          seq: payload['seq'] as int,
+          bytesDone: payload['bytes_done'] as int,
+          bytesTotal: payload['bytes_total'] as int?,
+          phase: payload['phase'] as String?,
         );
       default:
         return null;

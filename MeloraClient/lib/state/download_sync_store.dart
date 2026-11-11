@@ -222,6 +222,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           etaS: event.etaS,
         );
       case AdminDownloadsQueueChangedEvent():
+      case AdminDownloadsAccountChangedEvent():
+      case AdminDownloadProgressEvent():
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():

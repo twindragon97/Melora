@@ -18,7 +18,9 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
+import '../../data/api/realtime_events.dart';
 import '../../state/admin_downloads_queue.dart';
+import '../../state/realtime_channel_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -30,6 +32,14 @@ import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 const double _artworkSize = 40;
 const double _artworkRadius = 9;
 const double _barHeight = 5;
+const Duration _barTween = Duration(milliseconds: 300);
+const Duration _highlightFade = Duration(milliseconds: 250);
+// [propio]: cuánto dura el resaltado de un job nuevo o que cambia de grupo.
+const Duration _highlightDuration = Duration(milliseconds: 1500);
+
+bool _isMotionReduced(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+    View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
 class AdminAccountQueueScreen extends ConsumerStatefulWidget {
   const AdminAccountQueueScreen({
@@ -58,11 +68,28 @@ class _AdminAccountQueueScreenState
     extends ConsumerState<AdminAccountQueueScreen> {
   Timer? _poll;
 
-  /// Última ficha que llegó bien: si una relectura falla se sigue pintando con
-  /// el aviso encima. Lleva el sello de la sesión con que se leyó.
+  /// Última ficha que llegó bien (por lectura o por evento): si una relectura
+  /// falla se sigue pintando con el aviso encima. Lleva el sello de la sesión
+  /// con que se leyó.
   AdminAccountReading? _lastGood;
+
+  /// La última lectura de Riverpod ya adoptada: un `build` que vuelve a ver la
+  /// misma no debe pisar lo que los eventos aplicaron después.
+  AdminAccountReading? _lastFetched;
   bool _isForbidden = false;
   bool _isLeaving = false;
+
+  /// Último `(attempt, seq)` aplicado por job: el progreso viejo se descarta.
+  final Map<String, ({int attempt, int seq})> _progressOrder =
+      <String, ({int attempt, int seq})>{};
+
+  /// Jobs que acaban de aparecer o cambiar de grupo, resaltados un momento.
+  final Set<String> _highlighted = <String>{};
+  Timer? _highlightTimer;
+
+  StreamSubscription<RealtimeEvent>? _events;
+  String? _subscribedUserId;
+  bool _isSubscribed = false;
 
   @override
   void initState() {
@@ -78,7 +105,139 @@ class _AdminAccountQueueScreenState
   @override
   void dispose() {
     _poll?.cancel();
+    _highlightTimer?.cancel();
+    unawaited(_events?.cancel());
     super.dispose();
+  }
+
+  void _subscribe(String? userId) {
+    if (_isSubscribed && _subscribedUserId == userId) {
+      return;
+    }
+    unawaited(_events?.cancel());
+    _isSubscribed = true;
+    _subscribedUserId = userId;
+    // Leer el estado reconstruye el canal antes de pedir `events`.
+    ref.read(realtimeChannelControllerProvider);
+    _events = ref
+        .read(realtimeChannelControllerProvider.notifier)
+        .events
+        .listen(_onRealtimeEvent);
+  }
+
+  void _onRealtimeEvent(RealtimeEvent event) {
+    if (!mounted) {
+      return;
+    }
+    if (event is AdminDownloadsAccountChangedEvent) {
+      _applyAccount(event.queue);
+    } else if (event is AdminDownloadProgressEvent) {
+      _applyProgress(event);
+    } else if (event is RealtimeHello && !_isForbidden) {
+      // El stream se abrió o reabrió: un `GET` con `register=true` rehace el
+      // interés que la API pudo perder.
+      ref.invalidate(adminAccountQueueProvider(widget.accountId));
+    }
+  }
+
+  /// La ficha que se muestra, solo si es de la sesión de ahora. Los eventos no
+  /// llevan sello: se aceptan sobre lo que la pantalla ya muestra.
+  AdminAccountQueue? _shownQueue() {
+    final SessionState session = ref.read(sessionControllerProvider);
+    final AdminAccountReading? shown = _lastGood;
+    if (shown == null || !shown.isFor(session.server?.url, session.user?.id)) {
+      return null;
+    }
+    return (shown.result as AdminAccountQueueLoaded).queue;
+  }
+
+  void _store(AdminAccountQueue queue) {
+    final SessionState session = ref.read(sessionControllerProvider);
+    _lastGood = AdminAccountReading(
+      serverUrl: session.server?.url,
+      userId: session.user?.id,
+      result: AdminAccountQueueLoaded(queue),
+    );
+  }
+
+  void _applyAccount(AdminAccountQueue incoming) {
+    // Un evento de otra cuenta no es de esta ficha.
+    if (incoming.account.userId != widget.accountId) {
+      return;
+    }
+    final AdminAccountQueue? previous = _shownQueue();
+    if (previous == null ||
+        !incoming.generatedAt.isAfter(previous.generatedAt)) {
+      return;
+    }
+    final AdminAccountQueue merged = mergeAccountQueueArtwork(
+      previous,
+      incoming,
+    );
+    final Map<String, AdminAccountJobState> before =
+        <String, AdminAccountJobState>{
+          for (final AdminAccountJob job in previous.jobs) job.jobId: job.state,
+        };
+    final Set<String> changed = <String>{
+      for (final AdminAccountJob job in merged.jobs)
+        if (before[job.jobId] != job.state) job.jobId,
+    };
+    _progressOrder.removeWhere(
+      (String jobId, _) => !merged.jobs.any((job) => job.jobId == jobId),
+    );
+    setState(() {
+      _store(merged);
+      _highlight(changed);
+    });
+    if (merged.jobs.isEmpty) {
+      _leaveBecauseEmpty(merged.account.displayName);
+    }
+  }
+
+  void _applyProgress(AdminDownloadProgressEvent event) {
+    final AdminAccountQueue? previous = _shownQueue();
+    if (previous == null) {
+      return;
+    }
+    // Solo se pinta el avance de un job que la ficha muestra descargando.
+    final int index = previous.jobs.indexWhere(
+      (AdminAccountJob job) => job.jobId == event.jobId,
+    );
+    if (index < 0 ||
+        previous.jobs[index].state != AdminAccountJobState.downloading) {
+      return;
+    }
+    final ({int attempt, int seq})? last = _progressOrder[event.jobId];
+    if (last != null &&
+        (event.attempt < last.attempt ||
+            (event.attempt == last.attempt && event.seq <= last.seq))) {
+      return;
+    }
+    _progressOrder[event.jobId] = (attempt: event.attempt, seq: event.seq);
+    final List<AdminAccountJob> jobs = <AdminAccountJob>[...previous.jobs];
+    jobs[index] = jobs[index].withProgress(event.bytesDone, event.bytesTotal);
+    setState(() {
+      _store(
+        AdminAccountQueue(
+          account: previous.account,
+          jobs: jobs,
+          generatedAt: previous.generatedAt,
+        ),
+      );
+    });
+  }
+
+  void _highlight(Set<String> jobIds) {
+    if (jobIds.isEmpty) {
+      return;
+    }
+    _highlighted.addAll(jobIds);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(_highlightDuration, () {
+      if (mounted) {
+        setState(_highlighted.clear);
+      }
+    });
   }
 
   Future<void> _refresh() {
@@ -144,9 +303,19 @@ class _AdminAccountQueueScreenState
         result is AdminAccountQueueNotFound) {
       _lastGood = null;
     }
-    if (result is AdminAccountQueueLoaded) {
-      _lastGood = fetched;
+    if (result is AdminAccountQueueLoaded &&
+        !identical(fetched, _lastFetched)) {
+      _lastFetched = fetched;
+      // Una lectura anterior a lo que un evento ya aplicó no lo revierte.
+      final AdminAccountReading? shown = _lastGood;
+      if (shown == null ||
+          !result.queue.generatedAt.isBefore(
+            (shown.result as AdminAccountQueueLoaded).queue.generatedAt,
+          )) {
+        _lastGood = fetched;
+      }
     }
+    _subscribe(userId);
     final AdminAccountQueue? lastQueue = _lastGood == null
         ? null
         : (_lastGood!.result as AdminAccountQueueLoaded).queue;
@@ -170,7 +339,9 @@ class _AdminAccountQueueScreenState
                 else
                   const _AccountQueueLoading(),
               ],
-      AdminAccountQueueLoaded(:final AdminAccountQueue queue) => () {
+      AdminAccountQueueLoaded() => () {
+        // `lastQueue` es la lectura o, si un evento la superó, el evento.
+        final AdminAccountQueue queue = lastQueue!;
         if (queue.jobs.isEmpty) {
           _leaveBecauseEmpty(queue.account.displayName);
         }
@@ -225,9 +396,14 @@ class _AdminAccountQueueScreenState
         _JobGroup(
           label: AppStrings.adminAccountQueueDownloading,
           jobs: downloading,
+          highlighted: _highlighted,
         ),
       if (queued.isNotEmpty)
-        _JobGroup(label: AppStrings.adminAccountQueueQueued, jobs: queued),
+        _JobGroup(
+          label: AppStrings.adminAccountQueueQueued,
+          jobs: queued,
+          highlighted: _highlighted,
+        ),
     ];
   }
 }
@@ -319,10 +495,15 @@ class _AccountPanel extends StatelessWidget {
 
 /// `.grp` del marco 05: rótulo en mayúsculas y tarjeta de radio 18.
 class _JobGroup extends StatelessWidget {
-  const _JobGroup({required this.label, required this.jobs});
+  const _JobGroup({
+    required this.label,
+    required this.jobs,
+    required this.highlighted,
+  });
 
   final String label;
   final List<AdminAccountJob> jobs;
+  final Set<String> highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -349,6 +530,7 @@ class _JobGroup extends StatelessWidget {
                     key: ValueKey<String>('account-job-${jobs[i].jobId}'),
                     job: jobs[i],
                     showDivider: i != jobs.length - 1,
+                    isHighlighted: highlighted.contains(jobs[i].jobId),
                   ),
               ],
             ),
@@ -360,22 +542,40 @@ class _JobGroup extends StatelessWidget {
 }
 
 class _JobRow extends StatelessWidget {
-  const _JobRow({required this.job, required this.showDivider, super.key});
+  const _JobRow({
+    required this.job,
+    required this.showDivider,
+    required this.isHighlighted,
+    super.key,
+  });
 
   final AdminAccountJob job;
   final bool showDivider;
+
+  /// Acaba de aparecer o de cambiar de grupo: tinte y filete a la izquierda
+  /// (no solo color) un momento.
+  final bool isHighlighted;
 
   @override
   Widget build(BuildContext context) {
     final bool isDownloading = job.state == AdminAccountJobState.downloading;
     final int? percent = _percentOf(job);
-    return Container(
+    final Widget row = AnimatedContainer(
+      duration: _isMotionReduced(context) ? Duration.zero : _highlightFade,
       constraints: const BoxConstraints(minHeight: 58),
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
       decoration: BoxDecoration(
-        border: showDivider
-            ? const Border(bottom: BorderSide(color: AppColors.rowDivider))
-            : null,
+        color: isHighlighted
+            ? AppColors.tint(AppColors.blueLight, 0.14)
+            : Colors.transparent,
+        border: Border(
+          left: isHighlighted
+              ? const BorderSide(color: AppColors.blueLight, width: 3)
+              : BorderSide.none,
+          bottom: showDivider
+              ? const BorderSide(color: AppColors.rowDivider)
+              : BorderSide.none,
+        ),
       ),
       child: Row(
         children: <Widget>[
@@ -429,6 +629,11 @@ class _JobRow extends StatelessWidget {
         ],
       ),
     );
+    if (!isHighlighted) {
+      return row;
+    }
+    // Se anuncia la fila entera, que ya dice título y artista.
+    return Semantics(liveRegion: true, child: MergeSemantics(child: row));
   }
 
   /// `null` mientras el servidor no sabe el tamaño: no se inventa un 0 %.
@@ -469,8 +674,12 @@ class _ProgressBar extends StatelessWidget {
               height: _barHeight,
               color: _track,
               alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: known / 100,
+              // La barra anima entre valores; sin movimiento, salta.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: known / 100),
+                duration: _isMotionReduced(context) ? Duration.zero : _barTween,
+                builder: (BuildContext context, double factor, Widget? child) =>
+                    FractionallySizedBox(widthFactor: factor, child: child),
                 child: const DecoratedBox(
                   decoration: BoxDecoration(gradient: _fill),
                   child: SizedBox.expand(),
