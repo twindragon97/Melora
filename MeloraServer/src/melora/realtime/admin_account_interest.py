@@ -55,6 +55,16 @@ class AdminAccountInterest:
     def forget_session(self, session_id: UUID) -> None:
         self._by_session.pop(session_id, None)
 
+    def forget_session_if(self, session_id: UUID, account_id: UUID) -> None:
+        """Olvida la sesión solo si sigue mirando `account_id`.
+
+        Para el olvido de una petición que falla: si entretanto la misma sesión anotó otra cuenta (el
+        admin toca joel y enseguida marta), esa anotación más nueva no es de la petición que falla.
+        """
+        entry = self._by_session.get(session_id)
+        if entry is not None and entry[1] == account_id:
+            del self._by_session[session_id]
+
     def clear(self) -> None:
         self._by_session.clear()
 

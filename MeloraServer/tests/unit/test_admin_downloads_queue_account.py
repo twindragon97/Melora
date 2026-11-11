@@ -271,6 +271,59 @@ async def test_database_down_leaves_no_interest() -> None:
     assert interest.sessions_for(ACCOUNT_ID) == {}
 
 
+OTHER_ACCOUNT_ID = uuid.UUID(int=8)
+
+
+class _ReaderNotingAnotherAccountThen:
+    """Mientras lee la cuenta de joel, la misma sesión anota la de marta; luego falla como se pida."""
+
+    def __init__(self, interest: AdminAccountInterest, outcome: AccountQueueDetail | None | Exception) -> None:
+        self._interest = interest
+        self._outcome = outcome
+
+    async def read(self, user_id: uuid.UUID) -> AccountQueueDetail | None:
+        self._interest.register(ADMIN_SESSION, ADMIN_USER, OTHER_ACCOUNT_ID)
+        if isinstance(self._outcome, Exception):
+            raise self._outcome
+        return self._outcome
+
+
+async def test_late_failure_of_one_account_keeps_the_newer_note_of_another() -> None:
+    for outcome in (None, DatabaseUnavailableError("boom")):
+        interest = AdminAccountInterest()
+
+        response = await _get(_app(_ReaderNotingAnotherAccountThen(interest, outcome), interest=interest))  # type: ignore[arg-type]
+
+        assert response.status_code in (404, 503)
+        assert interest.sessions_for(OTHER_ACCOUNT_ID) == {ADMIN_SESSION: ADMIN_USER}
+        assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
+async def test_unexpected_error_in_the_read_leaves_no_interest() -> None:
+    interest = AdminAccountInterest()
+    app = _app(_Reader(RuntimeError("inesperado")), interest=interest)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as client:
+        response = await client.get(URL)
+
+    assert response.status_code == 500
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
+async def test_cancellation_in_the_read_leaves_no_interest() -> None:
+    import asyncio
+
+    interest = AdminAccountInterest()
+    app = _app(_Reader(asyncio.CancelledError()), interest=interest)
+
+    try:
+        await _get(app)
+    except BaseException:  # noqa: BLE001 - la cancelación se propaga hasta el cliente de prueba
+        pass
+
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
 async def test_permission_lost_between_guard_and_note_forgets_the_session() -> None:
     interest = AdminAccountInterest()
     reader = _Reader(_detail([]))

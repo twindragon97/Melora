@@ -72,21 +72,27 @@ def build_admin_downloads_queue_account_router(
             account_id = uuid.UUID(user_id)
         except ValueError:
             return _not_found(request_id)
-        # Se anota antes de leer y se relee el permiso, igual que la cola (§1.6.1); lo que no sea
-        # una respuesta 200 (404, 503, fallo del permiso, cancelación) no deja anotación viva.
+        # Se anota antes de leer y se relee el permiso, igual que la cola (§1.6.1); lo que no termine
+        # en 200 (404, 503, fallo del permiso, cancelación o cualquier excepción) olvida la anotación.
+        # El olvido es condicionado a esta cuenta: si la misma sesión ya anotó otra mientras esta
+        # petición fallaba, esa anotación más nueva se conserva.
         noted = register and interest is not None
+
+        def forget_noted() -> None:
+            if noted:
+                interest.forget_session_if(session.session_id, account_id)
+
         if noted:
             interest.register(session.session_id, session.user_id, account_id)
             try:
                 await _recheck_permission_after_noting(request, session)
             except BaseException:
-                interest.forget_session(session.session_id)
+                forget_noted()
                 raise
         try:
             detail = await reader.read(account_id)
             if detail is None:
-                if noted:
-                    interest.forget_session(session.session_id)
+                forget_noted()
                 return _not_found(request_id)
             track_ids = list(dict.fromkeys(job.track_id for job in detail.jobs))
             # Sin pistas no hace falta firmante: la petición no depende del llavero.
@@ -96,12 +102,14 @@ def build_admin_downloads_queue_account_router(
                 else None
             )
         except DatabaseUnavailableError:
-            if noted:
-                interest.forget_session(session.session_id)
+            forget_noted()
             logger.error(
                 "admin.downloads.queue.account: base de datos no disponible (request_id=%s)", request_id
             )
             return _database_unavailable_response(request_id)
+        except BaseException:
+            forget_noted()
+            raise
         body = admin_account_queue_body(
             detail,
             progress_cache=progress_cache,

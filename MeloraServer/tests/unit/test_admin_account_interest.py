@@ -124,6 +124,35 @@ async def test_shutdown_clears_the_interest() -> None:
     assert interest.sessions_for(ACCOUNT_X) == {}
 
 
+def test_forget_session_if_drops_the_session_watching_that_account() -> None:
+    interest = _interest()
+    interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+
+    interest.forget_session_if(SESSION_A, ACCOUNT_X)
+
+    assert interest.sessions_for(ACCOUNT_X) == {}
+
+
+def test_forget_session_if_keeps_a_session_that_moved_to_another_account() -> None:
+    interest = _interest()
+    interest.register(SESSION_A, ADMIN_A, ACCOUNT_Y)
+
+    interest.forget_session_if(SESSION_A, ACCOUNT_X)
+
+    assert interest.sessions_for(ACCOUNT_Y) == {SESSION_A: ADMIN_A}
+
+
+def test_forget_session_if_does_not_touch_other_sessions_or_unknown_ones() -> None:
+    interest = _interest()
+    interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
+    interest.register(SESSION_B, ADMIN_B, ACCOUNT_X)
+
+    interest.forget_session_if(SESSION_A, ACCOUNT_X)
+    interest.forget_session_if(uuid.UUID(int=999), ACCOUNT_X)
+
+    assert interest.sessions_for(ACCOUNT_X) == {SESSION_B: ADMIN_B}
+
+
 def test_forget_session_and_clear() -> None:
     interest = _interest()
     interest.register(SESSION_A, ADMIN_A, ACCOUNT_X)
