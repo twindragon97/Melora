@@ -2355,3 +2355,6 @@ Cliente:
 5. **Posible deadlock con el borrado de usuario:** `user_deletion` bloquea `app_user` sin la clave 5. Postgres lo
    detecta (`40P01`); si cae el admin, recibe `503` y no se aplica nada del lote. Es la misma clase de riesgo que
    cualquier admisión frente al borrado. (Revisión, B4, inferido.)
+6. **El log del 503 por la carrera engaña.** Escribe «no se pudo aplicar ni auditar» con `cause=NoneType`, y parece un
+   fallo de base cuando es una carrera. Arreglo: registrar `str(exc)` cuando no hay `__cause__`, o usar un mensaje
+   propio. (Re-revisión de R13, baja.)
