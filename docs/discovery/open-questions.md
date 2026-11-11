@@ -4699,6 +4699,19 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-349 · El worker arranca con 4 ranuras (2026-11-10, decidida)
+
+Al recorrer §3.6 de M24c-3 se vio que el worker de la instancia real tiene `MELORA_WORKER_SLOTS=2`, el defecto del
+compose desde D-230, y nunca corre más descargas que ranuras. Con eso, elegir 3 o 4 en «Maximum parallel jobs» se
+guardaba pero no cambiaba nada.
+
+El owner elige **subir el defecto a 4**, el tope del selector, frente a avisarlo en la pantalla o dejarlo anotado. El
+límite real sigue en la base: la reclamación de la 0037 calcula `cap` desde `max_parallel_jobs` (1 con freno) y para
+cuando `in_flight >= cap`, contado para toda la instancia. Con 4 ranuras, el ajuste de la app es el único mando. Con
+el valor en 2 no cambia nada.
+
+Sustituye D-230. Un `MELORA_WORKER_SLOTS` explícito en el entorno sigue teniendo prioridad.
+
 ### D-348 · M24c-2 APROBADO (2026-11-10, decidida)
 
 El owner da su **APROBADO** a M24c-2, la pausa global de la cola. Incluye:

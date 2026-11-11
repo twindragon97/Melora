@@ -317,8 +317,11 @@ services:
       MELORA_WORKER_LEASE_TTL_SECONDS: ${MELORA_WORKER_LEASE_TTL_SECONDS:-}
       MELORA_WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS:-}
       MELORA_WORKER_JOB_POLL_INTERVAL_SECONDS: ${MELORA_WORKER_JOB_POLL_INTERVAL_SECONDS:-}
-      # D-230: 2 slots, igual que `max_parallel_jobs` de la instancia (M15 §1.5).
-      MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-2}
+      # D-349: 4 slots, el tope de `max_parallel_jobs` (M24c-3). El límite real lo pone la base al reclamar
+      # (0037: `in_flight >= cap`, con `cap` sacado de `max_parallel_jobs`), y ese valor lo cambia un admin
+      # desde la app. Con menos slots, 3 y 4 no tendrían efecto. Sustituye los 2 de D-230, que igualaban el
+      # valor fijo de entonces.
+      MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-4}
       MELORA_WORKER_MAX_ATTEMPTS: ${MELORA_WORKER_MAX_ATTEMPTS:-}
       MELORA_WORKER_MAX_LEASE_RECOVERIES: ${MELORA_WORKER_MAX_LEASE_RECOVERIES:-}
       MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS: ${MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS:-}
