@@ -1,8 +1,8 @@
 """`POST /api/v1/admin/downloads/failed-jobs/retry` (M24c-6 S7f, spec m24c-downloads §6.2 y §6.3.1).
 
 Exige `downloads.queue.manage`. La respuesta va `no-store` por el prefijo `/api/v1/admin/downloads/`
-de `ResponseHeadersMiddleware`. `NoLiveJobAfterCreateRaceError` (estado imposible) no se traduce:
-sale como 500 generico.
+de `ResponseHeadersMiddleware`. Perder la carrera de creacion sin job vivo (transitorio) sale como
+`DatabaseUnavailableError`, que se traduce a 503.
 """
 
 from __future__ import annotations

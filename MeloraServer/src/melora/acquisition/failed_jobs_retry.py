@@ -31,10 +31,6 @@ class FailedJobsRetryDeniedError(Exception):
     """El actor, ya con su fila bloqueada, no esta activo o perdio `downloads.queue.manage`."""
 
 
-class NoLiveJobAfterCreateRaceError(Exception):
-    """`create_job_if_absent` perdio la carrera y aun asi no hay job vivo: estado imposible."""
-
-
 @dataclass(frozen=True, slots=True)
 class FailedJobsRetryResult:
     retried_jobs: int
@@ -108,8 +104,11 @@ async def _retry_one(
             connection, track_id=failed_job.track_id, variant_key=failed_job.variant_key
         )
         if live_job is None:
-            raise NoLiveJobAfterCreateRaceError(
-                f"sin job vivo para la pista {failed_job.track_id} tras perder la carrera de creacion"
+            # El job vivo que nos hizo perder terminó entre el choque y la lectura (el worker lo
+            # cerró o su último solicitante canceló): ventana real y transitoria, como en M24c-5.
+            raise DatabaseUnavailableError(
+                "La convergencia perdió la carrera sin dejar un job vivo al que adjuntarse; "
+                "es transitorio, vuelve a intentarlo."
             )
         target_job_id = live_job.id
     moved = await store.move_requesters_to_job(

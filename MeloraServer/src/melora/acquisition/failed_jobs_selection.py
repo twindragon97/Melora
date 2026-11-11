@@ -90,6 +90,10 @@ async def lock_retryable_failed_jobs(connection: AsyncConnection, *, expected: i
         raise RetryCountChangedError(retryable_failed=0)
     if _job_count(first) > MAX_RETRY_JOBS:
         raise RetryTooManyError
+    # Con el conjunto ya distinto del confirmado no se toma ninguna clave 5 ni fila de job: el 422
+    # va antes que el 409 porque el tope es una propiedad del conjunto, no de lo que vio el admin.
+    if _job_count(first) != expected:
+        raise RetryCountChangedError(retryable_failed=_job_count(first))
 
     user_ids = sorted({row.user_id for row in first if row.user_id is not None})
     for user_id in user_ids:

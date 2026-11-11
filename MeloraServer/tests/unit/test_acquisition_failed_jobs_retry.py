@@ -16,8 +16,8 @@ from melora.acquisition.failed_jobs_retry import (
     FailedJobsRetry,
     FailedJobsRetryDeniedError,
     FailedJobsRetryResult,
-    NoLiveJobAfterCreateRaceError,
 )
+from melora.platform.errors import DatabaseUnavailableError
 from melora.acquisition.failed_jobs_selection import RetryJob, RetrySelection
 from melora.acquisition.store import MovedRequesters
 
@@ -128,7 +128,8 @@ async def test_lost_race_uses_live_job_id_as_target(monkeypatch: pytest.MonkeyPa
 
 async def test_lost_race_without_live_job_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     order = _patch(monkeypatch, jobs=(_job(),), created=[None], live_id=None)
-    with pytest.raises(NoLiveJobAfterCreateRaceError):
+    # Transitorio (503 en la ruta), no un 500: el job vivo pudo terminar entre medias.
+    with pytest.raises(DatabaseUnavailableError, match="transitorio"):
         await _retry()
     assert "move" not in _names(order)
     assert "audit" not in _names(order)
