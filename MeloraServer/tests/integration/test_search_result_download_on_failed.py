@@ -165,10 +165,11 @@ async def test_on_failed_skip_explicito_se_comporta_como_el_defecto(
     assert await _jobs(test_db_env) == before
 
 
-async def test_el_mismo_clic_con_on_failed_retry_reencola_el_mismo_job_con_attempts_a_cero(
+async def test_el_mismo_clic_con_on_failed_retry_abre_un_job_nuevo_y_deja_el_fallido_intacto(
     test_db_env: Settings,
 ) -> None:
-    """ADR-0005 8: se reencola el mismo job (no se crea otro) con `attempts = 0`."""
+    """ADR-0005 (enmienda 2026-11-11): el reintento crea un job nuevo; el viejo sigue `failed`
+    y la fila del solicitante sobre el viejo queda `cancelled`."""
     app = create_app(catalog_provider_factory=lambda: _FakeProvider())
     headers, job_id = await _failed_job_after_first_click(test_db_env, app)
 
@@ -177,14 +178,20 @@ async def test_el_mismo_clic_con_on_failed_retry_reencola_el_mismo_job_con_attem
     assert response.status_code == 202, response.json()
     body = response.json()
     assert body["result"] == "accepted"  # admisión uniforme: nunca "created"/"joined"
-    assert body["result"] != "previous_failure_skipped"
     assert body["download"]["state"] != "failed"
-    jobs = await _jobs(test_db_env)
-    assert [row.id for row in jobs] == [job_id]
-    assert jobs[0].state == "queued"
-    assert jobs[0].attempts == 0
-    assert jobs[0].failure_class is None
-    assert jobs[0].terminal_at is None
+    new_job_id = uuid.UUID(str(body["download"]["job_id"]))
+    assert new_job_id != job_id
+    jobs = {row.id: row for row in await _jobs(test_db_env)}
+    assert set(jobs) == {job_id, new_job_id}
+    assert jobs[new_job_id].state == "queued"
+    assert jobs[new_job_id].attempts == 0
+    assert jobs[job_id].state == "failed"
+    assert jobs[job_id].attempts == _PREVIOUS_ATTEMPTS
+    assert jobs[job_id].failure_class == "not_found"
+    old_requesters = await _rows(
+        test_db_env, "SELECT state FROM job_requester WHERE job_id = :j", {"j": job_id}
+    )
+    assert [row.state for row in old_requesters] == ["cancelled"]
 
 
 async def test_on_failed_invalido_da_422_sin_tocar_el_job(test_db_env: Settings) -> None:

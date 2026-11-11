@@ -694,22 +694,17 @@ async def test_cancelacion_en_vuelo_aborta_borra_temporal_y_nunca_queda_availabl
 # ---------------------------------------------------------------------------
 
 
-async def test_reintento_explicito_tras_fallo_no_colisiona_el_ordinal_del_intento(
+async def test_reintento_explicito_tras_fallo_usa_un_job_nuevo_con_su_propio_ordinal(
     test_db_env: Settings, tmp_path: Path
 ) -> None:
-    """Reproduce exactamente la secuencia de H1: job -> falla (no reintentable,
-    a `failed` en un solo intento) -> "Try again" explícito
-    (`ensure_playable(on_failed=RETRY)`, que resetea `attempts` a 0 pero deja
-    las filas de `job_attempt` tal cual) -> el worker lo reclama otra vez.
+    """Secuencia de H1 con la enmienda de ADR-0005 (2026-11-11): job -> falla
+    (no reintentable, a `failed` en un solo intento) -> "Try again" explícito
+    (`ensure_playable(on_failed=RETRY)`) -> el worker reclama otra vez.
 
-    Antes del arreglo, `attempt_no` salía de `acquisition_job.attempts + 1`:
-    tras el reset a 0, el segundo intento recalculaba `attempt_no=1` -- el
-    mismo que ya existía en `job_attempt` del primer intento -- y
-    `ux_job_attempt_no_per_job` (migración `0016`) lo rechazaba con
-    `UniqueViolationError`, dejando el job varado `downloading`. Esta prueba
-    pasa sin esa excepción (si `run_once()` la propagara, la prueba fallaría
-    aquí mismo) y comprueba además que el historial quedó con el ordinal
-    correcto, no sólo que "no explotó".
+    El «Try again» ya no reencola el job fallido: crea uno nuevo. El job viejo
+    conserva su `job_attempt` (ordinal 1, `not_found`) y el nuevo reclama con su
+    propio ordinal 1 sin chocar con `ux_job_attempt_no_per_job` (migración
+    `0016`). Se comprueba el historial de ambos, no sólo que "no explotó".
     """
     owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
@@ -779,21 +774,23 @@ async def test_reintento_explicito_tras_fallo_no_colisiona_el_ordinal_del_intent
                 on_failed=OnFailedPolicy.RETRY,
             )
             assert ensured_retry.outcome is EnsureOutcome.ACCEPTED
-            assert ensured_retry.job_id == job_id
+            new_job_id = ensured_retry.job_id
+            assert new_job_id is not None
+            assert new_job_id != job_id
 
             filas_tras_retry = await _owner_rows(
                 test_db_env,
-                "SELECT state, attempts FROM acquisition_job WHERE id = :id",
-                {"id": job_id},
+                "SELECT id, state, attempts FROM acquisition_job WHERE id IN (:a, :b)",
+                {"a": job_id, "b": new_job_id},
             )
-            assert filas_tras_retry[0]["state"] == "queued"
-            assert filas_tras_retry[0]["attempts"] == 0
+            estado_por_id = {fila["id"]: fila for fila in filas_tras_retry}
+            assert estado_por_id[job_id]["state"] == "failed"
+            assert estado_por_id[new_job_id]["state"] == "queued"
+            assert estado_por_id[new_job_id]["attempts"] == 0
 
-            # --- Segundo intento: el worker lo reclama otra vez. Punto de la
-            # verdad de H1 -- si `attempt_no` siguiera saliendo de `attempts
-            # + 1` (que acaba de resetearse a 0), esto chocaría con la fila
-            # `attempt_no=1` que ya existe y `run_once()` propagaría la
-            # excepción sin clasificar.
+            # --- Segundo intento: el worker reclama el job nuevo. Su ordinal
+            # arranca en 1 sobre su propio historial (vacío) y no puede
+            # chocar con el `attempt_no=1` del job viejo.
             claimed_second = await acquisition_worker.run_once()
             assert claimed_second is True
             assert audio_source.acquire_calls == 2
@@ -804,26 +801,32 @@ async def test_reintento_explicito_tras_fallo_no_colisiona_el_ordinal_del_intent
 
     filas_finales = await _owner_rows(
         test_db_env,
-        "SELECT state FROM acquisition_job WHERE id = :id",
-        {"id": job_id},
+        "SELECT id, state FROM acquisition_job WHERE id IN (:a, :b)",
+        {"a": job_id, "b": new_job_id},
     )
-    assert filas_finales[0]["state"] == "available", (
-        "el segundo intento tenía que publicar la pista -- si se quedó en "
-        "otro estado, algo (no necesariamente H1) rompió el camino feliz"
+    estado_final = {fila["id"]: fila["state"] for fila in filas_finales}
+    assert estado_final[new_job_id] == "available", (
+        "el job nuevo tenía que publicar la pista -- si se quedó en "
+        "otro estado, algo rompió el camino feliz"
     )
+    assert estado_final[job_id] == "failed"
 
     filas_intentos = await _owner_rows(
         test_db_env,
-        "SELECT attempt_no, error_class FROM job_attempt WHERE job_id = :job_id "
-        "ORDER BY attempt_no",
-        {"job_id": job_id},
+        "SELECT job_id, attempt_no, error_class FROM job_attempt "
+        "WHERE job_id IN (:a, :b) ORDER BY attempt_no",
+        {"a": job_id, "b": new_job_id},
     )
-    assert [fila["attempt_no"] for fila in filas_intentos] == [1, 2], (
-        "el historial tiene que tener exactamente dos intentos, con "
-        "ordinales consecutivos y sin colisión"
+    por_job = {
+        jid: [fila for fila in filas_intentos if fila["job_id"] == jid]
+        for jid in (job_id, new_job_id)
+    }
+    assert [(f["attempt_no"], f["error_class"]) for f in por_job[job_id]] == [(1, "not_found")], (
+        "el historial del job fallido tiene que quedar intacto"
     )
-    assert filas_intentos[0]["error_class"] == "not_found"
-    assert filas_intentos[1]["error_class"] is None
+    assert [(f["attempt_no"], f["error_class"]) for f in por_job[new_job_id]] == [(1, None)], (
+        "el job nuevo reclama con su propio ordinal, sin chocar"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1028,17 +1031,17 @@ async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
 # ---------------------------------------------------------------------------
 
 
-async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
+async def test_las_dos_rutas_de_reencolado_limpian_el_progreso(
     test_db_env: Settings,
 ) -> None:
-    """Antes del arreglo, sólo `store.retry_failed_job` limpiaba
-    `bytes_done`/`bytes_total`/`progress_updated_at`; las otras dos rutas
-    (`store.retry_job_after_transient_failure`, usada por el reintento
-    automático tras un fallo reintentable, y `store.requeue_job_after_lease_expiry`,
-    usada por el reaper) dejaban el progreso del intento muerto en la fila --
-    exactamente el dato que D-37 prohíbe. Se siembra un job "sucio" por cada
-    ruta y se llama a la función de `store.py` directamente contra
-    PostgreSQL real.
+    """Las dos rutas que devuelven un job a cola
+    (`store.retry_job_after_transient_failure`, el reintento automático tras un
+    fallo reintentable, y `store.requeue_job_after_lease_expiry`, el reaper)
+    deben dejar `bytes_done`/`bytes_total`/`progress_updated_at` limpios: el
+    progreso del intento muerto es justo el dato que D-37 prohíbe. La tercera
+    ruta (`retry_failed_job`) desapareció con la enmienda de ADR-0005 de
+    2026-11-11: el «Try again» crea un job nuevo. Se siembra un job "sucio" por
+    ruta y, además, un `failed` que debe quedar intacto.
     """
     dirty_now = datetime.now(timezone.utc)
 
@@ -1110,14 +1113,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
     finally:
         await owner_engine.dispose()
 
-    app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
-    try:
-        async with app_engine.begin() as connection:
-            await store.retry_failed_job(connection, job_id=job_failed_id)
-    finally:
-        await app_engine.dispose()
-
-    # Las otras dos sentencias son del worker y escriben `phase`, que `melora_app`
+    # Las dos sentencias son del worker y escriben `phase`, que `melora_app`
     # no puede tocar desde 0035 (D3-A2): se ejecutan con el rol que las usa.
     worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
     try:
@@ -1151,9 +1147,9 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
         {"a": job_failed_id, "b": job_transient_id, "c": job_lease_id},
     )
     por_id = {fila["id"]: fila for fila in filas}
+    assert por_id[job_failed_id]["state"] == "failed"  # el fallido ya no se reencola
 
     for job_id, origen in (
-        (job_failed_id, "retry_failed_job"),
         (job_transient_id, "retry_job_after_transient_failure"),
         (job_lease_id, "requeue_job_after_lease_expiry"),
     ):
