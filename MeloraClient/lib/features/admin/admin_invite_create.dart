@@ -616,6 +616,7 @@ class AdminFlowButton extends StatelessWidget {
     required this.onPressed,
     required this.isDesktop,
     this.isSecondary = false,
+    this.isBusy = false,
     super.key,
   });
 
@@ -624,13 +625,22 @@ class AdminFlowButton extends StatelessWidget {
   final bool isDesktop;
   final bool isSecondary;
 
+  /// En vuelo: el botón ya no responde al toque y se atenúa; el primario
+  /// muestra además una rueda junto a `label`, que debe ser el texto de la
+  /// espera («Retrying…»).
+  final bool isBusy;
+
   @override
   Widget build(BuildContext context) {
     final double radius = isDesktop ? 12 : 15;
+    final Color textColor = isSecondary
+        ? AppColors.textSecondary
+        : Colors.white;
     return Semantics(
       button: true,
+      enabled: !isBusy,
       child: GestureDetector(
-        onTap: onPressed,
+        onTap: isBusy ? null : onPressed,
         child: Container(
           height: isDesktop ? 44 : 50,
           padding: isDesktop
@@ -647,11 +657,30 @@ class AdminFlowButton extends StatelessWidget {
                 : null,
             borderRadius: BorderRadius.circular(radius),
           ),
-          child: Text(
-            label,
-            style: AppTypography.button.copyWith(
-              fontSize: isDesktop ? 13.5 : 14,
-              color: isSecondary ? AppColors.textSecondary : Colors.white,
+          child: Opacity(
+            opacity: isBusy ? 0.6 : 1,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (isBusy && !isSecondary) ...<Widget>[
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: textColor,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  label,
+                  style: AppTypography.button.copyWith(
+                    fontSize: isDesktop ? 13.5 : 14,
+                    color: textColor,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
