@@ -1161,6 +1161,9 @@ def create_app(
             app.state.realtime.progress_cache,
             artwork=artwork_serving,
             interest=app.state.realtime.admin_account_interest,
+            on_noted=None
+            if app.state.realtime.hubs is None
+            else app.state.realtime.hubs.mark_admin_account_dirty,
         )
     )
     app.include_router(

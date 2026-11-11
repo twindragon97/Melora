@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -50,7 +51,9 @@ def build_admin_downloads_queue_account_router(
     progress_cache: ProgressCache | None = None,
     artwork: ArtworkServing | None = None,
     interest: AdminAccountInterest | None = None,
+    on_noted: Callable[[], None] | None = None,
 ) -> APIRouter:
+    """`on_noted` avisa al hub de cuentas tras anotar un interés, para la primera foto (S5c)."""
     router = APIRouter()
 
     @router.get(
@@ -106,6 +109,8 @@ def build_admin_downloads_queue_account_router(
             if request_artwork is None
             else request_artwork.track_artwork(track_id),
         )
+        if noted and on_noted is not None:
+            on_noted()
         return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
 
     return router

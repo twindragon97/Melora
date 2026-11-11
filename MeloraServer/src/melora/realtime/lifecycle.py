@@ -23,6 +23,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.admin_queue import AdminQueueReader
+from melora.acquisition.admin_queue_account import AdminAccountQueueReader
+from melora.acquisition.admin_queue_account_event import AdminAccountEventReader
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
@@ -124,6 +126,9 @@ def build_realtime_runtime(
             admin_queue_interest=admin_queue_interest,
             admin_account_interest=admin_account_interest,
             admin_queue_read=AdminQueueReader(engine).read,
+            admin_account_read=AdminAccountEventReader(
+                AdminAccountQueueReader(engine), ArtworkRefs(engine), progress_cache
+            ).read,
         )
     )
 

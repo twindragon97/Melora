@@ -54,6 +54,7 @@ from melora.acquisition.models import JobPhase, JobState
 
 if TYPE_CHECKING:
     from melora.acquisition.admin_queue import AdminQueueSnapshot
+    from melora.realtime.admin_account_hub import AccountBodyReader, AdminAccountHub
     from melora.realtime.admin_queue_hub import AdminQueueHub
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
@@ -565,6 +566,9 @@ class HubRegistry:
     #: Uno por proceso; se crea en el primer disparador, ya dentro del bucle de eventos.
     _admin_hub: "AdminQueueHub | None" = None
     _admin_hub_closed: bool = False
+    #: Lector del cuerpo del evento de una cuenta (carátulas sin firmar). Sin él no hay hub de cuentas.
+    admin_account_read: "AccountBodyReader | None" = None
+    _admin_account_hub: "AdminAccountHub | None" = None
     #: Streams abiertos por sesión, para entregar `artwork.changed` sólo a la sesión interesada.
     _streams_by_session: dict[uuid.UUID, list[Subscriber]] = field(default_factory=dict)
 
@@ -633,6 +637,7 @@ class HubRegistry:
         los de admin). Síncrono (lo llama el listener): sólo anota y despierta la tarea que agrupa."""
         # Antes del `return`: el hub de admin no depende de que haya hubs de usuario.
         self._mark_admin_queue_dirty()
+        self.mark_admin_account_dirty()
         if not self._hubs:
             return
         self._notice_pending = True
@@ -653,6 +658,7 @@ class HubRegistry:
         reconexión de la escucha: se pudieron perder avisos `melora_scheduler`, pero no se recibió
         ninguno, y `scheduler_notices` cuenta los recibidos."""
         self._mark_admin_queue_dirty()
+        self.mark_admin_account_dirty()
         if not self._hubs:
             return
         self._scheduler_pending = True
@@ -865,7 +871,30 @@ class HubRegistry:
             )
         self._admin_hub.mark_dirty()
 
-    def _deliver_admin_event(self, session_id: uuid.UUID, user_id: uuid.UUID, event: HubEvent) -> None:
+    def mark_admin_account_dirty(self) -> None:
+        """Marca el hub de cuentas de admin (creación perezosa). También lo llama la ruta tras anotar
+        un interés, para que la sesión recién anotada reciba su primera foto sin esperar otro cambio."""
+        if self._admin_hub_closed or self.admin_account_read is None or self.admin_account_interest is None:
+            return
+        if self._admin_account_hub is None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return  # el hub crea su tarea en el constructor: sin bucle no se puede
+            # Import diferido: admin_account_hub importa de este módulo.
+            from melora.realtime.admin_account_hub import AdminAccountHub
+
+            self._admin_account_hub = AdminAccountHub(
+                self.admin_account_read,
+                self.admin_account_interest,
+                self._deliver_admin_event,
+                clock=self.clock,
+                sleep=self.sleep,
+                jitter=self.jitter,
+            )
+        self._admin_account_hub.mark_dirty()
+
+    def _deliver_admin_event(self,session_id: uuid.UUID, user_id: uuid.UUID, event: HubEvent) -> None:
         """Solo a los streams de esa sesión que además pertenecen a `user_id`: una anotación de
         interés no autoriza a entregar a un stream de otro usuario."""
         hub = self._hubs.get(user_id)
@@ -912,13 +941,15 @@ class HubRegistry:
         self._admin_hub_closed = True
         admin_task = None if self._admin_hub is None else self._admin_hub.cancel()
         self._admin_hub = None
+        account_task = None if self._admin_account_hub is None else self._admin_account_hub.cancel()
+        self._admin_account_hub = None
         for hub in self._hubs.values():
             self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
         self._streams_by_session.clear()
         if self.admin_account_interest is not None:
             self.admin_account_interest.clear()
-        pending = [task for task in (*self._closing, checker, coalescer, admin_task) if task is not None]
+        pending = [task for task in (*self._closing, checker, coalescer, admin_task, account_task) if task is not None]
         for task in pending:
             try:
                 await task

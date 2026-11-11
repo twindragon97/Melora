@@ -41,6 +41,11 @@ class AdminAccountInterest:
             if watched == account_id
         }
 
+    def watched_accounts(self) -> set[UUID]:
+        """Las cuentas con alguna anotación viva; poda las caducadas."""
+        self._prune()
+        return {watched for _, watched, _ in self._by_session.values()}
+
     def forget_user(self, actor_user_id: UUID) -> None:
         """Olvida las sesiones del admin `actor_user_id` (no las de quien es mirado)."""
         owned = [session_id for session_id, (actor, _, _) in self._by_session.items() if actor == actor_user_id]
