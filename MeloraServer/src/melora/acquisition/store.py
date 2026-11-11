@@ -408,7 +408,9 @@ async def create_job_if_absent(
 # clasificado como reintentable, y el reaper tras un lease vencido todavía
 # por debajo de `max_lease_recoveries`. El "Try again" manual ya no reencola:
 # crea un job nuevo (ADR-0005, enmienda 2026-11-11) y cierra antes las
-# solicitudes propias del `failed` con `close_own_failed_requests`. Las dos
+# solicitudes propias del `failed` con `close_own_failed_requests`; el
+# reintento masivo de admin tampoco reencola: mueve los solicitantes con
+# `move_requesters_to_job`. Ningún camino reencola un `failed`. Las dos
 # rutas que quedan limpian el progreso (`bytes_done`, `bytes_total`,
 # `progress_updated_at`) del intento muerto -- D-37 prohíbe un dato que miente
 # sin parecer roto, aquí un porcentaje de una descarga que ya no corre.
@@ -447,6 +449,66 @@ async def close_own_failed_requests(
         {"user_id": user_id, "track_id": track_id, "variant_key": variant_key},
     )
     return result.rowcount
+
+
+# §6.3.1 Decisión 1: el reintento masivo de admin mueve los solicitantes de un
+# `failed` F a su job destino T conservando su estado (`active`/`paused`).
+# `attach_requester` no sirve: fija `active` y su `DO UPDATE` pisaría la pausa.
+# Estados de `job_requester`: active, paused, cancelled, fulfilled. Sólo
+# `active`/`paused` se mueven: `fulfilled` es un cierre por éxito y un job
+# `failed` no puede tenerlo, así que se deja intacto (y el índice parcial
+# `ux_job_requester_live` tampoco lo cubre). `cancelled` no se mueve.
+_COPY_REQUESTERS_SQL = text(
+    "INSERT INTO job_requester "
+    "(id, job_id, user_id, origin, state, requested_at, loose_requested_at) "
+    "SELECT gen_random_uuid(), :to_job_id, user_id, origin, state, "
+    "       requested_at, loose_requested_at "
+    "FROM job_requester WHERE job_id = :from_job_id AND state IN ('active', 'paused') "
+    "ON CONFLICT (job_id, user_id) WHERE state IN ('active', 'paused') DO NOTHING"
+)
+_CLOSE_MOVED_REQUESTERS_SQL = text(
+    "UPDATE job_requester SET state = 'cancelled', resolved_at = now() "
+    "WHERE job_id = :from_job_id AND state IN ('active', 'paused') "
+    "RETURNING user_id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class MovedRequesters:
+    """Resultado de `move_requesters_to_job`.
+
+    `row_count` son las filas no canceladas que tenía F (la auditoría cuenta
+    filas); `user_ids` los usuarios distintos, para reapuntar lotes y
+    recalcular rango por usuario.
+    """
+
+    row_count: int
+    user_ids: tuple[uuid.UUID, ...]
+
+
+async def move_requesters_to_job(
+    connection: AsyncConnection,
+    *,
+    from_job_id: uuid.UUID,
+    to_job_id: uuid.UUID,
+) -> MovedRequesters:
+    """Copia las solicitudes vivas de F a T, cierra las de F y libera `cancel_requested` de T.
+
+    Si el usuario ya tiene fila viva en T se respeta la suya (`DO NOTHING`).
+    El rango `eff_*` de las filas nuevas lo recalcula el servicio con
+    `recompute_effective_rank` por usuario.
+    """
+    await connection.execute(
+        _COPY_REQUESTERS_SQL, {"from_job_id": from_job_id, "to_job_id": to_job_id}
+    )
+    closed = (
+        await connection.execute(_CLOSE_MOVED_REQUESTERS_SQL, {"from_job_id": from_job_id})
+    ).all()
+    await connection.execute(_CLEAR_CANCEL_REQUESTED_SQL, {"job_id": to_job_id})
+    return MovedRequesters(
+        row_count=len(closed),
+        user_ids=tuple(dict.fromkeys(row.user_id for row in closed)),
+    )
 
 
 #: H-4 (auditoría de seguridad M13): fencing. A diferencia de
