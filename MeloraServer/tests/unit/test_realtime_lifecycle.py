@@ -13,6 +13,7 @@ from fastapi import FastAPI
 
 from melora.interfaces.http.app import _close_services_on_shutdown
 from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.admin_account_interest import AdminAccountInterest
 from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.realtime.lifecycle import (
     RealtimeRuntime,
@@ -50,6 +51,7 @@ def _runtime(listener: Any, *, enabled: bool = True, usage: Any = None) -> Realt
         read_queue_usage=usage or read_queue_usage,
         artwork_interest=ArtworkInterest(),
         admin_queue_interest=AdminQueueInterest(),
+        admin_account_interest=AdminAccountInterest(),
     )
 
 
@@ -85,6 +87,25 @@ def test_finishing_the_subscription_clears_the_admin_queue_interest(with_hubs: b
     runtime.listener._on_listening()
 
     assert runtime.admin_queue_interest.sessions() == {}
+
+
+def test_the_hubs_and_the_runtime_share_one_admin_account_interest() -> None:
+    runtime = _built_runtime(with_hubs=True)
+
+    assert runtime.hubs is not None
+    assert runtime.hubs.admin_account_interest is runtime.admin_account_interest
+
+
+@pytest.mark.parametrize("with_hubs", [True, False])
+def test_finishing_the_subscription_clears_the_admin_account_interest(with_hubs: bool) -> None:
+    runtime = _built_runtime(with_hubs=with_hubs)
+    account = uuid.UUID(int=21)
+    runtime.admin_account_interest.register(uuid.UUID(int=11), uuid.UUID(int=1), account)
+    assert runtime.admin_account_interest.sessions_for(account)
+
+    runtime.listener._on_listening()
+
+    assert runtime.admin_account_interest.sessions_for(account) == {}
 
 
 @pytest.mark.parametrize("with_hubs", [True, False])

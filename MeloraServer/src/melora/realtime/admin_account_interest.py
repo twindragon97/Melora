@@ -1,0 +1,60 @@
+"""Registro de interés de admin en la ficha de una cuenta de la cola (M24c-4 S5b, spec m24c-downloads §4.2).
+
+Hermano de `AdminQueueInterest`: dice qué sesiones de admin esperan los eventos de **una cuenta
+concreta**. Lo anota `GET /admin/downloads/queue/accounts/{user_id}` (tras pasar el permiso) y lo
+consumirá el hub de admin (S5c).
+
+Una sesión mira una sola cuenta a la vez: anotar otra reemplaza la anterior. Vive en la memoria de la
+instancia; cada anotación dura `ADMIN_ACCOUNT_INTEREST_TTL_SECONDS` y caduca sola.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from uuid import UUID
+
+ADMIN_ACCOUNT_INTEREST_TTL_SECONDS = 90.0
+
+
+class AdminAccountInterest:
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        ttl_seconds: float = ADMIN_ACCOUNT_INTEREST_TTL_SECONDS,
+    ) -> None:
+        self._clock = clock
+        self._ttl_seconds = ttl_seconds
+        #: `sesión -> (admin que mira, cuenta mirada, instante de caducidad)`.
+        self._by_session: dict[UUID, tuple[UUID, UUID, float]] = {}
+
+    def register(self, session_id: UUID, actor_user_id: UUID, account_id: UUID) -> None:
+        self._by_session[session_id] = (actor_user_id, account_id, self._clock() + self._ttl_seconds)
+
+    def sessions_for(self, account_id: UUID) -> dict[UUID, UUID]:
+        """`sesión -> admin` de las anotaciones vivas sobre esa cuenta; poda las caducadas."""
+        self._prune()
+        return {
+            session_id: actor
+            for session_id, (actor, watched, _) in self._by_session.items()
+            if watched == account_id
+        }
+
+    def forget_user(self, actor_user_id: UUID) -> None:
+        """Olvida las sesiones del admin `actor_user_id` (no las de quien es mirado)."""
+        owned = [session_id for session_id, (actor, _, _) in self._by_session.items() if actor == actor_user_id]
+        for session_id in owned:
+            del self._by_session[session_id]
+
+    def forget_session(self, session_id: UUID) -> None:
+        self._by_session.pop(session_id, None)
+
+    def clear(self) -> None:
+        self._by_session.clear()
+
+    def _prune(self) -> None:
+        now = self._clock()
+        expired = [session_id for session_id, (_, _, expires_at) in self._by_session.items() if expires_at <= now]
+        for session_id in expired:
+            del self._by_session[session_id]

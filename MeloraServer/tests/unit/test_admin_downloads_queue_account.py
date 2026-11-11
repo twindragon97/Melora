@@ -33,6 +33,7 @@ from melora.interfaces.http.routes.admin_downloads_queue_account import (
     build_admin_downloads_queue_account_router,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.admin_account_interest import AdminAccountInterest
 
 NOW = datetime(2026, 11, 11, 10, 0, tzinfo=timezone.utc)
 ACCOUNT_ID = uuid.UUID(int=7)
@@ -136,10 +137,16 @@ class _Store:
         )
 
 
-def _app(reader: _Reader, *, role: Role = Role.ADMIN) -> FastAPI:
+def _app(
+    reader: _Reader,
+    *,
+    role: Role = Role.ADMIN,
+    interest: AdminAccountInterest | None = None,
+    store: object | None = None,
+) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_admin_downloads_queue_account_router(reader))  # type: ignore[arg-type]
-    app.state.permission_store = _Store(role)
+    app.include_router(build_admin_downloads_queue_account_router(reader, interest=interest))  # type: ignore[arg-type]
+    app.state.permission_store = store or _Store(role)
     now = datetime.now(timezone.utc)
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),
@@ -209,3 +216,77 @@ async def test_database_down_is_503_with_retry_after() -> None:
 
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
+
+
+# --- interés (S5b) ----------------------------------------------------------------------------
+
+ADMIN_USER = uuid.UUID(int=1)
+ADMIN_SESSION = uuid.UUID(int=99)
+
+
+class _DegradedAfterGuardStore(_Store):
+    """La guarda ve a un admin; la relectura, a un oyente."""
+
+    async def load_current(self, user_id: uuid.UUID) -> CurrentAccountPermissions:
+        return CurrentAccountPermissions(
+            role=Role.LISTENER,
+            status="active",
+            effective=EffectivePermissions(permissions=ROLE_PACKAGES[Role.LISTENER], version=2),
+        )
+
+
+async def test_get_registers_interest_in_that_account() -> None:
+    interest = AdminAccountInterest()
+
+    response = await _get(_app(_Reader(_detail([])), interest=interest))
+
+    assert response.status_code == 200
+    assert interest.sessions_for(ACCOUNT_ID) == {ADMIN_SESSION: ADMIN_USER}
+
+
+async def test_register_false_does_not_register() -> None:
+    interest = AdminAccountInterest()
+
+    response = await _get(_app(_Reader(_detail([])), interest=interest), URL + "?register=false")
+
+    assert response.status_code == 200
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
+async def test_unknown_account_leaves_no_interest() -> None:
+    interest = AdminAccountInterest()
+
+    response = await _get(_app(_Reader(None), interest=interest))
+
+    assert response.status_code == 404
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
+async def test_database_down_leaves_no_interest() -> None:
+    interest = AdminAccountInterest()
+
+    response = await _get(_app(_Reader(DatabaseUnavailableError("boom")), interest=interest))
+
+    assert response.status_code == 503
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+
+
+async def test_permission_lost_between_guard_and_note_forgets_the_session() -> None:
+    interest = AdminAccountInterest()
+    reader = _Reader(_detail([]))
+    app = _app(reader, interest=interest, store=_DegradedAfterGuardStore(Role.ADMIN))
+
+    response = await _get(app)
+
+    assert response.status_code == 403
+    assert interest.sessions_for(ACCOUNT_ID) == {}
+    assert reader.calls == []
+
+
+async def test_user_without_permission_never_registers() -> None:
+    interest = AdminAccountInterest()
+
+    response = await _get(_app(_Reader(_detail([])), role=Role.LISTENER, interest=interest))
+
+    assert response.status_code == 403
+    assert interest.sessions_for(ACCOUNT_ID) == {}

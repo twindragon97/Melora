@@ -2,7 +2,8 @@
 
 Ficha de una cuenta en la cola de admin: sus jobs vivos (Downloading y Queued) con carátula
 firmada para la sesión del admin. Exige `downloads.queue.read`; va `no-store` por prefijo.
-El registro del interés por la cuenta y el tiempo real son otra pieza (S5b/S5c).
+`?register` (por defecto verdadero) anota el interés de la sesión en esa cuenta (S5b); los
+eventos en tiempo real son otra pieza (S5c).
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.routes.admin_downloads_queue import _recheck_permission_after_noting
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.admin_account_interest import AdminAccountInterest
 from melora.realtime.progress_cache import ProgressCache
 
 logger = logging.getLogger(__name__)
@@ -46,6 +49,7 @@ def build_admin_downloads_queue_account_router(
     reader: AdminAccountQueueReader,
     progress_cache: ProgressCache | None = None,
     artwork: ArtworkServing | None = None,
+    interest: AdminAccountInterest | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -58,15 +62,28 @@ def build_admin_downloads_queue_account_router(
         request: Request,
         user_id: str,
         session: AuthenticatedSession = Depends(require_session),
+        register: bool = True,
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
         try:
             account_id = uuid.UUID(user_id)
         except ValueError:
             return _not_found(request_id)
+        # Se anota antes de leer y se relee el permiso, igual que la cola (§1.6.1); lo que no sea
+        # una respuesta 200 (404, 503, fallo del permiso, cancelación) no deja anotación viva.
+        noted = register and interest is not None
+        if noted:
+            interest.register(session.session_id, session.user_id, account_id)
+            try:
+                await _recheck_permission_after_noting(request, session)
+            except BaseException:
+                interest.forget_session(session.session_id)
+                raise
         try:
             detail = await reader.read(account_id)
             if detail is None:
+                if noted:
+                    interest.forget_session(session.session_id)
                 return _not_found(request_id)
             track_ids = list(dict.fromkeys(job.track_id for job in detail.jobs))
             # Sin pistas no hace falta firmante: la petición no depende del llavero.
@@ -76,6 +93,8 @@ def build_admin_downloads_queue_account_router(
                 else None
             )
         except DatabaseUnavailableError:
+            if noted:
+                interest.forget_session(session.session_id)
             logger.error(
                 "admin.downloads.queue.account: base de datos no disponible (request_id=%s)", request_id
             )

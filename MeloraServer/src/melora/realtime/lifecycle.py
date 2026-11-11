@@ -26,6 +26,7 @@ from melora.acquisition.admin_queue import AdminQueueReader
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.admin_account_interest import AdminAccountInterest
 from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
@@ -72,6 +73,8 @@ class RealtimeRuntime:
     artwork_interest: ArtworkInterest
     #: Interés de admin en la cola de descargas (M24c-1b): lo anota la ruta, lo consume el hub.
     admin_queue_interest: AdminQueueInterest
+    #: Interés de admin en una cuenta de la cola (M24c-4 S5b).
+    admin_account_interest: AdminAccountInterest
     #: Hubs por usuario (S8b). `None` cuando quien construye no aporta lector.
     hubs: HubRegistry | None = None
 
@@ -111,6 +114,7 @@ def build_realtime_runtime(
     progress_cache = ProgressCache()
     artwork_interest = ArtworkInterest()
     admin_queue_interest = AdminQueueInterest()
+    admin_account_interest = AdminAccountInterest()
     hubs = (
         None
         if build_reader is None
@@ -118,6 +122,7 @@ def build_realtime_runtime(
             reader=build_reader(progress_cache),
             interest=artwork_interest,
             admin_queue_interest=admin_queue_interest,
+            admin_account_interest=admin_account_interest,
             admin_queue_read=AdminQueueReader(engine).read,
         )
     )
@@ -151,6 +156,7 @@ def build_realtime_runtime(
         # cuando la API ya sirve y `on_reconnect` no se llama. No se pueden
         # reconstruir; el cliente rehace su anotación con el GET (≤ 30 s).
         admin_queue_interest.clear()
+        admin_account_interest.clear()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:
@@ -299,6 +305,7 @@ def build_realtime_runtime(
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         admin_queue_interest=admin_queue_interest,
+        admin_account_interest=admin_account_interest,
         enabled=enabled,
         progress_cache=progress_cache,
         listener=listener,

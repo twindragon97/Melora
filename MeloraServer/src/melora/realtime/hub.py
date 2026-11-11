@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.admin_account_interest import AdminAccountInterest
 from melora.realtime.admin_queue_interest import AdminQueueInterest
 from melora.identity.account_events_notify import (
     EVENT_PERMISSIONS_CHANGED,
@@ -557,6 +558,8 @@ class HubRegistry:
     interest: ArtworkInterest | None = None
     #: Sesiones de admin que esperan eventos de la cola de descargas (M24c-1b).
     admin_queue_interest: AdminQueueInterest | None = None
+    #: Sesiones de admin que esperan eventos de una cuenta concreta de la cola (M24c-4 S5b).
+    admin_account_interest: AdminAccountInterest | None = None
     #: Lector de la cola de admin. Sin él (o sin interés) no hay hub de admin.
     admin_queue_read: "Callable[[], Awaitable[AdminQueueSnapshot]] | None" = None
     #: Uno por proceso; se crea en el primer disparador, ya dentro del bucle de eventos.
@@ -757,6 +760,17 @@ class HubRegistry:
             and event.session_id is not None
         ):
             self.admin_queue_interest.forget_session(event.session_id)
+        if self.admin_account_interest is not None and event.type in (
+            EVENT_PERMISSIONS_CHANGED,
+            EVENT_STATUS_CHANGED,
+        ):
+            self.admin_account_interest.forget_user(event.user_id)
+        if (
+            self.admin_account_interest is not None
+            and event.type == EVENT_SESSION_REVOKED
+            and event.session_id is not None
+        ):
+            self.admin_account_interest.forget_session(event.session_id)
         hub = self._hubs.get(event.user_id)
         if hub is None:
             return
@@ -902,6 +916,8 @@ class HubRegistry:
             self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
         self._streams_by_session.clear()
+        if self.admin_account_interest is not None:
+            self.admin_account_interest.clear()
         pending = [task for task in (*self._closing, checker, coalescer, admin_task) if task is not None]
         for task in pending:
             try:

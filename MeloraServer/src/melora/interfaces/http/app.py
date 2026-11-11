@@ -1160,6 +1160,7 @@ def create_app(
             AdminAccountQueueReader(app_engine),
             app.state.realtime.progress_cache,
             artwork=artwork_serving,
+            interest=app.state.realtime.admin_account_interest,
         )
     )
     app.include_router(
