@@ -38,11 +38,6 @@ def active_brake(reading: ProviderStatusReading, now: datetime) -> dict[str, obj
     return {"level": brake.level, "until": _iso(brake.until), "reason": brake.reason}
 
 
-def _live_rate_limit(until: datetime | None, now: datetime) -> str | None:
-    """Un `rate_limited_until` ya pasado no es estado vigente: el cliente lo pintaría para siempre."""
-    return None if until is None or until <= now else _iso(until)
-
-
 def build_admin_providers_router(
     read_status: Callable[[], Awaitable[ProviderStatusReading]],
     is_lastfm_configured: Callable[[], bool],
@@ -87,7 +82,7 @@ def build_admin_providers_router(
                         "gate": {
                             "stop_reason": gate.stop_reason,
                             "stopped_at": _iso(gate.stopped_at),
-                            "rate_limited_until": _live_rate_limit(gate.rate_limited_until, now()),
+                            "rate_limited_until": _iso(gate.rate_limited_until),
                         },
                         "links_needing_reconnect": reading.lastfm_links_needing_reconnect,
                     },

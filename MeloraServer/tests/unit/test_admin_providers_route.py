@@ -137,7 +137,8 @@ async def test_con_el_freno_vencido_o_a_cero_brake_es_null() -> None:
         assert body["providers"][0]["brake"] is None
 
 
-async def test_rate_limited_until_vencido_es_null_y_futuro_se_conserva() -> None:
+async def test_rate_limited_until_se_devuelve_tal_cual_aunque_haya_vencido() -> None:
+    """DM-6: el disyuntor sigue abierto hasta que la sonda lo pone a NULL; vencer solo da derecho a sondear."""
     expired = _reading(lastfm_gate=LastfmGateReading(None, None, NOW - timedelta(seconds=1)))
     at_now = _reading(lastfm_gate=LastfmGateReading(None, None, NOW))
     future = _reading(lastfm_gate=LastfmGateReading(None, None, NOW + timedelta(seconds=1)))
@@ -147,7 +148,7 @@ async def test_rate_limited_until_vencido_es_null_y_futuro_se_conserva() -> None
         for reading in (expired, at_now, future)
     ]
 
-    assert got == [None, None, "2026-11-12T09:30:01Z"]
+    assert got == ["2026-11-12T09:29:59Z", "2026-11-12T09:30:00Z", "2026-11-12T09:30:01Z"]
 
 
 async def test_sin_datos_todo_es_null() -> None:
