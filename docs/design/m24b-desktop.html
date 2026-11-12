@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Melora M24b - Desktop mockups (instance and providers administration)</title>
+<style>
+/* Tokens and shell copied verbatim from docs/design/m24c-desktop.html (which copies m24a-desktop.html and Melora App Desktop.dc.html: body L15, window L28, top bar L30, sidebar L62-L78, settings L614-L659, modal L806-L826) */
+*{box-sizing:border-box}
+body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#F3F4FA}
+.stage{display:flex;flex-wrap:wrap;gap:30px 26px;justify-content:center;padding:34px 24px 60px;background:radial-gradient(1200px 700px at 12% -8%,rgba(46,123,255,.14),transparent 62%),radial-gradient(900px 600px at 92% 6%,rgba(255,45,135,.1),transparent 64%),#07080F}
+h0{display:block;width:100%;text-align:center;font:800 15px sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#8E93AE;margin-top:14px}
+.cell{display:flex;flex-direction:column;gap:10px;align-items:center}
+.cap{font:700 12px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE;text-align:center}
+.cap b{color:#F3F4FA}
+.box{width:864px;height:540px;overflow:hidden}
+.win{position:relative;width:1440px;height:900px;transform:scale(.6);transform-origin:top left;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#0A0B14;box-shadow:0 40px 90px -40px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06)}
+.top{flex:none;display:flex;align-items:center;gap:16px;padding:11px 16px;background:#0C0E1A;border-bottom:1px solid rgba(255,255,255,.05)}
+.dots{display:flex;gap:7px}.dots b{width:11px;height:11px;border-radius:50%}
+.nb{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.05);color:#B7BBD0;font:700 14px sans-serif;display:flex;align-items:center;justify-content:center}
+.srch{flex:1;max-width:520px;display:flex;align-items:center;gap:10px;height:36px;padding:0 14px;border-radius:10px;background:#131524;border:1px solid rgba(255,255,255,.08);font:500 13.5px sans-serif;color:#6F748F}
+.ring{width:13px;height:13px;border-radius:50%;border:2px solid #7FB0FF}
+kbd{padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.06);font:700 10.5px sans-serif;color:#6F748F}
+.body{flex:1;min-height:0;display:flex}
+aside{flex:none;width:250px;display:flex;flex-direction:column;gap:3px;padding:18px 14px;background:#0C0E1A;border-right:1px solid rgba(255,255,255,.05)}
+.logo{display:flex;align-items:center;gap:10px;padding:0 6px 16px;font:800 19px sans-serif;letter-spacing:-.6px}
+.lg{width:30px;height:30px;border-radius:9px;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}
+.ni{display:flex;align-items:center;gap:11px;min-height:40px;padding:0 12px;border-radius:10px;font:600 13.5px sans-serif;color:#8E93AE}
+.ni i{width:16px;height:16px;border-radius:50%;border:2px solid currentColor}.ni i.sq{border-radius:5px}
+.ni.on{background:rgba(255,255,255,.07);color:#F3F4FA}.ni.on i{background:linear-gradient(135deg,#00C2FF,#FF2D87);border-color:transparent}
+.sep{height:1px;background:rgba(255,255,255,.06);margin:12px 0 10px}
+.sl{padding:0 12px 6px;font:700 10.5px sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#6F748F}
+main{flex:1;min-width:0;overflow:hidden;display:flex}
+.pg{flex:1;min-width:0;padding:26px 30px 30px;display:flex;flex-direction:column;gap:22px}
+.np{flex:none;height:76px;display:flex;align-items:center;gap:14px;padding:0 20px;background:#0C0E1A;border-top:1px solid rgba(255,255,255,.05)}
+.npb{width:46px;height:46px;border-radius:9px;background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.npt{display:flex;flex-direction:column;gap:3px;width:220px}.npt b{font:700 13.5px sans-serif}.npt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.npbar{flex:1;max-width:560px;margin:0 auto;height:4px;border-radius:3px;background:rgba(255,255,255,.1)}.npbar i{display:block;width:35%;height:100%;border-radius:3px;background:linear-gradient(90deg,#2E7BFF,#8B3DFF)}
+h1{margin:0;font:800 28px sans-serif;letter-spacing:-1px}
+.hdr{display:flex;align-items:center;gap:14px}.hdr h1{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B}.badge i{width:5px;height:5px;border-radius:50%;background:#FFC46B}
+.lead{margin:0;font:500 13.5px/1.55 sans-serif;color:#8E93AE}
+.lbl,h2{margin:0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.grp{display:flex;flex-direction:column;gap:10px}
+.card{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:14px;min-height:60px;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.row:last-child{border-bottom:0}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.row .t b{font:600 14px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .t s{text-decoration:none;font:500 12px/1.45 sans-serif;color:#8E93AE}
+.row.dis{opacity:.5}
+.row.live{background:rgba(46,123,255,.1);box-shadow:inset 3px 0 0 #2E7BFF}
+.val{font:600 12.5px sans-serif;color:#7FB0FF}
+.art{flex:none;width:42px;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:800 13px sans-serif;color:rgba(255,255,255,.92)}
+.av{flex:none;width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:800 12px sans-serif;color:#fff}.av.sm{width:32px;height:32px;border-radius:50%;font-size:12.5px}
+.g1{background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}.g2{background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.g3{background:linear-gradient(140deg,#2E7BFF,#00C2FF)}
+.a1{background:linear-gradient(140deg,#FF2D87,#FFB238)}.a2{background:linear-gradient(140deg,#2E7BFF,#8B3DFF)}.a3{background:linear-gradient(140deg,#35D6A4,#2E7BFF)}.a4{background:linear-gradient(140deg,#8B3DFF,#00C2FF)}
+.tag{display:inline-block;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.act{color:#7FB0FF;background:rgba(46,123,255,.16)}.qd{color:#FFC46B;background:rgba(255,178,56,.16)}
+.chev{color:#6F748F;font:700 16px sans-serif}
+.tog{flex:none;width:44px;height:26px;border-radius:99px;background:rgba(255,255,255,.14);padding:3px;display:flex;align-items:center}.tog i{width:20px;height:20px;border-radius:50%;background:#fff}.tog.on{background:linear-gradient(100deg,#2E7BFF,#8B3DFF);justify-content:flex-end}
+.btn{height:44px;padding:0 22px;border-radius:12px;border:0;font:700 13.5px sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
+.btn.sec{background:transparent;border:1px solid rgba(255,255,255,.12);color:#B7BBD0}
+.pill{flex:none;padding:0 13px;height:32px;border-radius:99px;background:rgba(255,255,255,.07);font:700 11.5px sans-serif;color:#B7BBD0;display:inline-flex;align-items:center;white-space:nowrap}
+.stats{display:flex;gap:12px}.stat{padding:13px 18px;border-radius:14px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:5px;min-width:150px}.stat span{font:700 10px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE}.stat b{font:800 20px sans-serif}
+.hint{font:500 12px/1.45 sans-serif;color:#8E93AE}
+.note{padding:13px 15px;border-radius:12px;background:rgba(255,178,56,.1);border:1px solid rgba(255,178,56,.25);font:500 12.5px/1.5 sans-serif;color:#FFC46B}.note.info{background:rgba(46,123,255,.1);border-color:rgba(46,123,255,.3);color:#9CC2FF}.note b{font-weight:700}
+.dimw{position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.7);display:flex;align-items:center;justify-content:center;padding:30px}
+.modal{width:100%;max-width:520px;border-radius:20px;background:#131524;border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 80px -30px rgba(0,0,0,.95);padding:24px;display:flex;flex-direction:column;gap:16px}
+.modal h3{margin:0;font:800 20px sans-serif;letter-spacing:-.6px}
+.mbtn{display:flex;justify-content:flex-end;gap:10px}
+.two{display:grid;grid-template-columns:1.25fr 1fr;gap:22px;align-items:start}
+.bar5{height:5px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden;display:block}
+.bar5 i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#00C2FF,#8B3DFF 60%,#FF2D87)}
+/* Copied from docs/design/m24a-desktop.html L60-L66 (forms, busy button, persistent error) */
+.btn.busy{opacity:.75}.btn.dis{opacity:.45}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.field{display:flex;flex-direction:column;gap:7px}.field label{font:700 12px sans-serif;color:#B7BBD0}
+.inp{min-height:44px;border-radius:12px;background:#0A0B14;border:1px solid rgba(255,255,255,.1);padding:0 14px;display:flex;align-items:center;font:500 14px sans-serif}.inp.err{border-color:#FF5A72}
+.hint.err{color:#FF8FA0}
+.persist{padding:12px 14px;border-radius:12px;background:rgba(255,80,110,.12);border:1px solid rgba(255,80,110,.35);font:600 12.5px/1.45 sans-serif;color:#FF8FA0}
+/* M24b additions (new, not in earlier mockups) */
+.pcard{padding:20px;border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;align-items:center;gap:18px}
+.pcard .who{flex:1;min-width:200px;display:flex;flex-direction:column;gap:5px}.pcard .who b{font:800 20px sans-serif;letter-spacing:-.6px}.pcard .who s{text-decoration:none;font:500 12.5px sans-serif;color:#8E93AE}
+.sst{flex:none;display:flex;gap:22px;align-items:center}.sst span{display:flex;flex-direction:column;gap:3px}.sst b{font:800 17px sans-serif}.sst s{text-decoration:none;font:500 11px sans-serif;color:#8E93AE}
+.ver{display:inline-block;padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.07);font:700 11px sans-serif;color:#B7BBD0}
+.sk{display:block;border-radius:6px;background:rgba(255,255,255,.08)}
+.st{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.st.ok{color:#4ADE80;background:rgba(74,222,128,.13)}.st.wr{color:#FFC46B;background:rgba(255,178,56,.16)}.st.er{color:#FF8FA0;background:rgba(255,80,110,.14)}.st.nu{color:#B7BBD0;background:rgba(255,255,255,.07)}
+.pill.dis{opacity:.45}
+.res{font:600 12px/1.45 sans-serif}.res.ok{color:#4ADE80}.res.er{color:#FF8FA0}.res.nu{color:#B7BBD0}
+.crumb{font:700 12px sans-serif;color:#6F748F;margin-bottom:-14px}
+.blk{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);padding:18px;display:flex;flex-direction:column;gap:12px}
+.big{font:800 22px sans-serif;letter-spacing:-.5px}.big s{text-decoration:none;font:600 14px sans-serif;color:#8E93AE}
+.qbar{position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,.09)}.qbar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#00C2FF,#8B3DFF 60%,#FF2D87)}.qbar u{position:absolute;top:-4px;bottom:-4px;width:2px;border-radius:1px;background:#FFC46B}
+.kv{display:flex;align-items:center;gap:10px;font:500 13px sans-serif;color:#B7BBD0}.kv b{flex:1;font:600 13.5px sans-serif;color:#F3F4FA}
+.dot{display:inline-flex;align-items:center;gap:6px;font:700 11.5px sans-serif;color:#FFC46B}
+/* approval header (not part of the app) */
+.intro{width:100%;max-width:1760px;padding:20px 24px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:10px;font:500 13px/1.55 sans-serif;color:#B7BBD0}
+.intro h2{margin:0;font:800 17px sans-serif;color:#F3F4FA;letter-spacing:0;text-transform:none}
+.intro h4{margin:6px 0 0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase}
+.intro ul{margin:0;padding-left:18px}
+.intro .from{color:#4ADE80}.intro .own{color:#FFC46B}.intro .rev{color:#FF8FA0}
+</style></head><body><div class="stage">
+
+<div class="intro">
+ <h2>M24b-0 · Instance and providers administration · desktop (for approval)</h2>
+ <span>Decisions applied: D-357, D-358, D-359 (open-questions.md) and the spec docs/specifications/m24b-instance.md §1. Data in the frames is illustrative. Status chips always carry a symbol and a word, never colour alone.</span>
+ <h4 class="from">From the prototypes and the spec, reproduced as is</h4>
+ <ul>
+  <li><b>Settings header with the server card</b> (Melora App Desktop.dc.html L617-L631, data L1183): avatar, name, meta line, and three stacked figures. The figures become real: tracks, albums and «{used} / used of {total}» (whole volume, B05). The card is the same for a Listener and an Admin (D-357.3).</li>
+  <li>Window shell, sidebar with the «Administration» section (D-346), cards, rows, modals and forms: from the approved M24a and M24c desktop mockups.</li>
+  <li>Texts fixed by the spec: «Whole disk, including other files», «Not measured yet — the server measures it every hour», «Last.fm isn't configured», «Personal data (all users)», «No credentials needed», «Configured on the server», the Last.fm instruction with the two variables, «Check the key and secret, then restart the server», «Lifted only from the server console», «{n} accounts need to reconnect Last.fm», «Testing…», «Working · {n} ms», «Failed: …», «Not run: …», «Couldn't reach Melora», «Set MELORA_SERVER_NAME on the server to change it», «Audit log kept {n} days», «Security journal needs attention». Chip names from spec §3.4: Working, Having problems, Requires update, Slowed down, Configured, Not configured, Auth error, Suspended, Rate limited.</li>
+  <li>Reauthentication dialog: the existing client strings (app_strings.dart L1236-L1242: «Confirm it's you», «Enter your password to continue.», «Your password», «Continue», «Checking…»).</li>
+  <li>Removed per D-358.5: «Download quality» is not drawn in Settings. Providers have no priority, no on/off and no «Add source» (D-357.1). Last.fm credentials are never edited, only «Configured» / «Not configured» (D-357.2). Server name is read-only (D-358.3). Disk shows only free/total, no breakdown and no «Backups» (D-358.2).</li>
+ </ul>
+ <h4 class="own">Own proposals - this is what you approve</h4>
+ <ul>
+  <li><b>Where it lives:</b> one new sidebar entry <b>«Server»</b> in the Administration group, after «Audit log», following the M24c pattern for «Download queue». It opens a small hub (D02) with the three rows Storage, Providers and Server settings and their live subtitles; each opens its own page with a «Server ›» breadcrumb. <span class="rev">Alternative if you prefer: three sidebar entries and no hub (then the D02 subtitles have nowhere to live).</span></li>
+  <li><b>Version on the card:</b> «v0.24.0» as a small tag at the end of the meta line, after the server address.</li>
+  <li>Card texts: «No music yet» (spec [PROPIO]); error «Couldn't load server details» + «Try again»; with the disk not measurable the third figure reads «—» / «on disk» with no warning.</li>
+  <li>Hub subtitles «All working» / «{n} need attention» (spec [PROPIO]); hub lead text; «—» when a subtitle fails.</li>
+  <li>Storage: three independent blocks side by side; the 40 MB cleanup mark drawn as an amber tick on the 50 MB bar with the caption «Cleanup starts at 40 MB»; «Frozen» badge with a ❄ symbol; the category names «Similar artists and tracks» (graph) and «Charts» (charts).</li>
+  <li>Row helper texts in Server settings («How long the server keeps the audit log», «Where the server writes security events before the audit log», «The server can't write security events») and the Providers page lead.</li>
+  <li>Providers: readable failure classes («Provider changed», «Spotify changed its page», «Rate limited», «Blocked by the provider», «Timed out»); Last.fm's «Last problem» line taken from the current stop (it has no history); disabled Test under a brake with the reason «Can't test while downloads are slowed down»; cooldown text «Test again in {n} s»; «Last checked {when}» line under the result.</li>
+  <li><span class="rev">Test button:</span> D04 frames show the final state (M24b-4, Test enabled). In the M24b-3 delivery the same button is drawn disabled; that is not a separate frame.</li>
+  <li>Retention dialog: title, lead «How many days the server keeps the audit log», field «Days»; generic 422 text «That's below the minimum the server allows» (the server may not return the minimum, spec [A VERIFICAR]); network error keeps the typed value with «Not saved. Check your connection and try again.».</li>
+  <li>Server settings: «Healthy» / «Needs attention» / «Not writable» chips for the security journal; «Couldn't load» + «Try again» inside a row on error.</li>
+  <li>Not drawn on purpose: the Settings groups «Downloads» and «Server» (unchanged by these frames, and «Simultaneous downloads» is open in spec §6 Q7); the M24b-3 disabled-Test variant; a frame for an account without server.settings.manage (the row simply loses «Change»).</li>
+ </ul>
+</div>
+
+<h0>Desktop - Settings › server card (any user)</h0>
+
+<!-- D01a -->
+<div class="cell"><div class="cap"><b>D01a</b> Server card - loading (skeleton, never «0»)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g3">LU</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div></aside>
+<main><div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="pcard"><span class="av g3" style="width:62px;height:62px;border-radius:50%;font-size:21px">LU</span><span class="who"><b>luis</b><s>Listener since 2023 · music.melora.io</s></span>
+<span class="sst"><span><i class="sk" style="width:58px;height:20px"></i><s>tracks</s></span><span><i class="sk" style="width:34px;height:20px"></i><s>albums</s></span><span><i class="sk" style="width:52px;height:20px"></i><s>used of …</s></span></span></div>
+<div class="grp"><h2>Playback</h2><div class="card">
+ <div class="row"><span class="t"><b>Highest quality</b><s>FLAC when available</s></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Gapless playback</b></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Equalizer</b></span><span class="val">Flat</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01b -->
+<div class="cell"><div class="cap"><b>D01b</b> Server card - normal (Listener; an Admin sees the same card)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g3">LU</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div></aside>
+<main><div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="pcard"><span class="av g3" style="width:62px;height:62px;border-radius:50%;font-size:21px">LU</span><span class="who"><b>luis</b><s>Listener since 2023 · music.melora.io <span class="ver">v0.24.0</span></s></span>
+<span class="sst"><span><b>12,480</b><s>tracks</s></span><span><b>186</b><s>albums</s></span><span><b>1.2 TB</b><s>used of 2 TB</s></span></span></div>
+<div class="grp"><h2>Playback</h2><div class="card">
+ <div class="row"><span class="t"><b>Highest quality</b><s>FLAC when available</s></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Gapless playback</b></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Equalizer</b></span><span class="val">Flat</span></div></div></div>
+<div class="grp"><h2>Desktop</h2><div class="card">
+ <div class="row"><span class="t"><b>Download notifications</b></span><span class="tog on"><i></i></span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01c -->
+<div class="cell"><div class="cap"><b>D01c</b> Server card - disk not measurable («—», no warning)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g3">LU</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div></aside>
+<main><div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="pcard"><span class="av g3" style="width:62px;height:62px;border-radius:50%;font-size:21px">LU</span><span class="who"><b>luis</b><s>Listener since 2023 · music.melora.io <span class="ver">v0.24.0</span></s></span>
+<span class="sst"><span><b>12,480</b><s>tracks</s></span><span><b>186</b><s>albums</s></span><span><b style="color:#8E93AE">—</b><s>on disk</s></span></span></div>
+<div class="grp"><h2>Playback</h2><div class="card">
+ <div class="row"><span class="t"><b>Highest quality</b><s>FLAC when available</s></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Gapless playback</b></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Equalizer</b></span><span class="val">Flat</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01d -->
+<div class="cell"><div class="cap"><b>D01d</b> Server card - empty instance (no tracks yet)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="pcard"><span class="av g1" style="width:62px;height:62px;border-radius:50%;font-size:23px">J</span><span class="who"><b>joel</b><s>Owner since 2026 · music.melora.io <span class="ver">v0.24.0</span></s></span>
+<span class="sst"><span><b style="font-size:15px;color:#B7BBD0">No music yet</b><s>search for something to download</s></span><span><b>0.4 TB</b><s>used of 2 TB</s></span></span></div>
+<div class="grp"><h2>Playback</h2><div class="card">
+ <div class="row"><span class="t"><b>Highest quality</b><s>FLAC when available</s></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Gapless playback</b></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Equalizer</b></span><span class="val">Flat</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01e -->
+<div class="cell"><div class="cap"><b>D01e</b> Server card - network or server error (never mock figures)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g3">LU</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div></aside>
+<main><div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="pcard"><span class="av g3" style="width:62px;height:62px;border-radius:50%;font-size:21px">LU</span><span class="who"><b>luis</b><s>Listener since 2023 · music.melora.io</s><span class="hint err">⚠ Couldn't load server details</span></span>
+<span class="sst"><span><b style="color:#8E93AE">—</b><s>tracks</s></span><span><b style="color:#8E93AE">—</b><s>albums</s></span><span><b style="color:#8E93AE">—</b><s>on disk</s></span><span class="pill">Try again</span></span></div>
+<div class="grp"><h2>Playback</h2><div class="card">
+ <div class="row"><span class="t"><b>Highest quality</b><s>FLAC when available</s></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Gapless playback</b></span><span class="tog on"><i></i></span></div>
+ <div class="row"><span class="t"><b>Equalizer</b></span><span class="val">Flat</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Administration › Server (Owner / Admin)</h0>
+
+<!-- D02a -->
+<div class="cell"><div class="cap"><b>D02a</b> Server hub - all working</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><div class="hdr"><h1>Server</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Disk, music providers and settings of this Melora server.</p>
+<div class="card">
+ <div class="row"><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02b -->
+<div class="cell"><div class="cap"><b>D02b</b> Server hub - provider needs attention, journal alarm, one subtitle failed</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><div class="hdr"><h1>Server</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Disk, music providers and settings of this Melora server.</p>
+<div class="card">
+ <div class="row"><span class="t"><b>Storage</b><s>—</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Providers</b><s style="color:#FFC46B">⚠ 1 need attention</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="dot">⚠ Security journal needs attention</span><span class="chev">›</span></div></div>
+<p class="hint">Rows stay clickable when a subtitle can't be loaded («—»).</p>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03a -->
+<div class="cell"><div class="cap"><b>D03a</b> Storage - normal (three independent blocks)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server ›</span><div class="hdr"><h1>Storage</h1><span class="badge"><i></i>Admin</span></div>
+<div class="two" style="grid-template-columns:1fr 1fr">
+ <div class="grp"><h2>Disk</h2><div class="blk"><span class="big">820 GB <s>free of 2 TB</s></span><span class="qbar"><i style="width:59%"></i></span><span class="hint">Whole disk, including other files</span></div>
+  <h2 style="margin-top:12px">Library</h2><div class="stats"><div class="stat"><span>Tracks</span><b>12,480</b></div><div class="stat"><span>Albums</span><b>186</b></div></div></div>
+ <div class="grp"><h2>Last.fm cache</h2><div class="blk">
+  <span class="big">31.4 MB <s>of 50 MB</s></span>
+  <span class="qbar"><i style="width:62.8%"></i><u style="left:80%"></u></span>
+  <span class="hint">Cleanup starts at 40 MB</span>
+  <span class="kv"><b>Similar artists and tracks</b>14.2 MB of 20 MB</span><span class="bar5"><i style="width:71%"></i></span>
+  <span class="kv"><b>Charts</b><span class="st nu">❄ Frozen</span>5.0 MB of 5 MB</span><span class="bar5"><i style="width:100%"></i></span>
+  <span class="kv"><b>Personal data (all users)</b>12.2 MB</span>
+  <span class="hint">Measured 12 min ago</span></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03e -->
+<div class="cell"><div class="cap"><b>D03e</b> Storage - Last.fm cache not measured yet</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server ›</span><div class="hdr"><h1>Storage</h1><span class="badge"><i></i>Admin</span></div>
+<div class="two" style="grid-template-columns:1fr 1fr">
+ <div class="grp"><h2>Disk</h2><div class="blk"><span class="big">820 GB <s>free of 2 TB</s></span><span class="qbar"><i style="width:59%"></i></span><span class="hint">Whole disk, including other files</span></div>
+  <h2 style="margin-top:12px">Library</h2><div class="stats"><div class="stat"><span>Tracks</span><b>12,480</b></div><div class="stat"><span>Albums</span><b>186</b></div></div></div>
+ <div class="grp"><h2>Last.fm cache</h2><div class="blk">
+  <span class="row" style="padding:0;min-height:0;border:0"><span class="t"><b style="color:#B7BBD0">Not measured yet — the server measures it every hour</b></span></span>
+  <span class="hint">Limit 50 MB · cleanup starts at 40 MB</span></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03f -->
+<div class="cell"><div class="cap"><b>D03f</b> Storage - Last.fm not configured (no bar)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server ›</span><div class="hdr"><h1>Storage</h1><span class="badge"><i></i>Admin</span></div>
+<div class="two" style="grid-template-columns:1fr 1fr">
+ <div class="grp"><h2>Disk</h2><div class="blk"><span class="big">820 GB <s>free of 2 TB</s></span><span class="qbar"><i style="width:59%"></i></span><span class="hint">Whole disk, including other files</span></div>
+  <h2 style="margin-top:12px">Library</h2><div class="stats"><div class="stat"><span>Tracks</span><b>12,480</b></div><div class="stat"><span>Albums</span><b>186</b></div></div></div>
+ <div class="grp"><h2>Last.fm cache</h2><div class="blk"><span class="kv"><b style="color:#B7BBD0">Last.fm isn't configured</b><span class="st nu">– Not configured</span></span></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03x -->
+<div class="cell"><div class="cap"><b>D03 error</b> Storage - disk can't be measured; the other blocks still load</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server ›</span><div class="hdr"><h1>Storage</h1><span class="badge"><i></i>Admin</span></div>
+<div class="two" style="grid-template-columns:1fr 1fr">
+ <div class="grp"><h2>Disk</h2><div class="blk"><div class="persist">⚠ Couldn't measure the disk</div><span class="btn sec" style="align-self:flex-start;height:36px">Try again</span></div>
+  <h2 style="margin-top:12px">Library</h2><div class="stats"><div class="stat"><span>Tracks</span><b>12,480</b></div><div class="stat"><span>Albums</span><b>186</b></div></div></div>
+ <div class="grp"><h2>Last.fm cache</h2><div class="blk">
+  <span class="big">31.4 MB <s>of 50 MB</s></span>
+  <span class="qbar"><i style="width:62.8%"></i><u style="left:80%"></u></span>
+  <span class="hint">Cleanup starts at 40 MB</span>
+  <span class="kv"><b>Similar artists and tracks</b>14.2 MB of 20 MB</span><span class="bar5"><i style="width:71%"></i></span>
+  <span class="kv"><b>Charts</b>5.0 MB of 5 MB</span><span class="bar5"><i style="width:100%"></i></span>
+  <span class="kv"><b>Personal data (all users)</b>12.2 MB</span>
+  <span class="hint">Measured 12 min ago</span></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04a -->
+<div class="cell"><div class="cap"><b>D04a</b> Providers - loading (three skeleton rows)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row" style="min-height:84px"><span class="sk" style="width:42px;height:42px;border-radius:9px"></span><span class="t"><i class="sk" style="width:160px;height:14px"></i><i class="sk" style="width:240px;height:11px"></i></span><i class="sk" style="width:80px;height:24px;border-radius:99px"></i></div>
+ <div class="row" style="min-height:84px"><span class="sk" style="width:42px;height:42px;border-radius:9px"></span><span class="t"><i class="sk" style="width:140px;height:14px"></i><i class="sk" style="width:220px;height:11px"></i></span><i class="sk" style="width:80px;height:24px;border-radius:99px"></i></div>
+ <div class="row" style="min-height:84px"><span class="sk" style="width:42px;height:42px;border-radius:9px"></span><span class="t"><i class="sk" style="width:90px;height:14px"></i><i class="sk" style="width:200px;height:11px"></i></span><i class="sk" style="width:80px;height:24px;border-radius:99px"></i></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04b -->
+<div class="cell"><div class="cap"><b>D04b</b> Providers - the list couldn't be loaded</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card"><div class="row" style="min-height:120px;flex-direction:column;justify-content:center;gap:12px"><span class="persist">⚠ Couldn't load the providers. Check your connection and try again.</span><span class="btn sec" style="height:36px">Try again</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04c -->
+<div class="cell"><div class="cap"><b>D04c</b> Providers - all fine (Working / Working / Configured)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>Last problem: Timed out · 6 days ago</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+<p class="hint">Spotify's old problem is followed by a success, so it no longer counts.</p>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04d -->
+<div class="cell"><div class="cap"><b>D04d</b> YouTube Music slowed down (brake active, Test disabled with reason)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed · Downloads resume around 14:32</s><s>Last problem: Rate limited · 4 min ago</s><s class="hint">Can't test while downloads are slowed down</s></span><span class="st wr">⏸ Slowed down</span><span class="pill dis">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04e -->
+<div class="cell"><div class="cap"><b>D04e</b> YouTube Music «Requires update» (provider changed after the last success)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>Last problem: Provider changed · 2 h ago</s></span><span class="st er">✕ Requires update</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04f -->
+<div class="cell"><div class="cap"><b>D04f</b> Spotify «Requires update» + YouTube Music «Having problems» (last failure)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>Last problem: Blocked by the provider · 25 min ago</s></span><span class="st wr">⚠ Having problems</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>Last problem: Spotify changed its page · yesterday</s></span><span class="st er">✕ Requires update</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04g -->
+<div class="cell"><div class="cap"><b>D04g</b> Last.fm «Not configured» (read-only instruction, neutral)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Not configured</s><span class="note info" style="margin-top:4px;padding:9px 12px">Set MELORA_LASTFM_API_KEY and MELORA_LASTFM_SHARED_SECRET on the server and restart it</span></span><span class="st nu">– Not configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04h -->
+<div class="cell"><div class="cap"><b>D04h</b> Last.fm «Auth error» (invalid key or bad signature)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server · Check the key and secret, then restart the server</s><s>Last problem: Invalid key · 3 h ago</s></span><span class="st er">✕ Auth error</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04i -->
+<div class="cell"><div class="cap"><b>D04i</b> Last.fm «Suspended» (only the server console lifts it)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server · Lifted only from the server console</s><s>Last problem: Suspended by Last.fm · 2 days ago</s></span><span class="st er">⛔ Suspended</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04j -->
+<div class="cell"><div class="cap"><b>D04j</b> Last.fm «Rate limited» (circuit breaker open until a time)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server · Rate limited until 15:10</s><s>No problems recorded</s></span><span class="st wr">⏸ Rate limited</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04k -->
+<div class="cell"><div class="cap"><b>D04k</b> Last.fm configured, some accounts need to reconnect (a number, no names)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s><s style="color:#FFC46B">⚠ 2 accounts need to reconnect Last.fm</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Providers › Test</h0>
+
+<!-- D05-pressed -->
+<div class="cell"><div class="cap"><b>D05</b> Test pressed - «Testing…» within 100 ms</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row live"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill" style="gap:8px"><span class="spin" style="width:12px;height:12px"></span>Testing…</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05a -->
+<div class="cell"><div class="cap"><b>D05a</b> Test result - Working · latency</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row live"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s><span class="res ok">✓ Working · 312 ms</span><s>Last checked just now</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05b -->
+<div class="cell"><div class="cap"><b>D05b</b> Test result - Failed (persists until the next Test or leaving)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row" style="box-shadow:inset 3px 0 0 #FF5A72"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s><span class="res er">✕ Failed: Spotify changed its page</span><s>Last checked 1 min ago</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+<p class="hint">The chip keeps reflecting real downloads and imports; the Test result is shown beside it, not mixed into it.</p>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05c -->
+<div class="cell"><div class="cap"><b>D05c</b> Test result - Not run (the server didn't call: stopped)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row live"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server · Lifted only from the server console</s><s>Last problem: Suspended by Last.fm · 2 days ago</s><span class="res nu">– Not run: Last.fm is stopped on this server</span><s>Last checked just now</s></span><span class="st er">⛔ Suspended</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05d -->
+<div class="cell"><div class="cap"><b>D05d</b> Test cooldown after a 429 - countdown from retry_after_s</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s><span class="res ok">✓ Working · 298 ms</span><s>Last checked 18 s ago · tested at most once a minute for the whole server</s></span><span class="st ok">✓ Working</span><span class="pill dis">Test again in 42 s</span></div>
+ <div class="row"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05e -->
+<div class="cell"><div class="cap"><b>D05e</b> Test - network error</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:960px"><span class="crumb">Server ›</span><div class="hdr"><h1>Providers</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">The services this server uses to find and download music. Their settings live on the server.</p>
+<div class="card">
+ <div class="row"><span class="art a1">YT</span><span class="t"><b>YouTube Music</b><s>No credentials needed</s><s>No problems recorded</s></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row" style="box-shadow:inset 3px 0 0 #FF5A72"><span class="art a3">SP</span><span class="t"><b>Spotify import</b><s>No credentials needed</s><s>No problems recorded</s><span class="res er">⚠ Couldn't reach Melora</span></span><span class="st ok">✓ Working</span><span class="pill">Test</span></div>
+ <div class="row"><span class="art a2">FM</span><span class="t"><b>Last.fm</b><s>Configured on the server</s><s>No problems recorded</s></span><span class="st ok">✓ Configured</span><span class="pill">Test</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Server settings</h0>
+
+<!-- D06a -->
+<div class="cell"><div class="cap"><b>D06a</b> Server settings - normal</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><span class="crumb">Server ›</span><div class="hdr"><h1>Server settings</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="row"><span class="t"><b>Server name</b><s>Set MELORA_SERVER_NAME on the server to change it</s></span><span class="val" style="color:#B7BBD0">music.melora.io</span></div>
+ <div class="row"><span class="t"><b>Audit log retention</b><s>How long the server keeps the audit log</s></span><span class="val">365 days</span><span class="pill">Change</span></div>
+ <div class="row"><span class="t"><b>Security journal</b><s>Where the server writes security events before the audit log</s></span><span class="st ok">✓ Healthy</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06b -->
+<div class="cell"><div class="cap"><b>D06b</b> Server settings - journal needs attention, retention failed to load</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><span class="crumb">Server ›</span><div class="hdr"><h1>Server settings</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="row"><span class="t"><b>Server name</b><s>Set MELORA_SERVER_NAME on the server to change it</s></span><span class="val" style="color:#B7BBD0">music.melora.io</span></div>
+ <div class="row"><span class="t"><b>Audit log retention</b><s class="hint err">⚠ Couldn't load</s></span><span class="pill">Try again</span></div>
+ <div class="row"><span class="t"><b>Security journal</b><s>Needs attention: 14 lines pending, oldest 3 h</s></span><span class="st wr">⚠ Needs attention</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06c -->
+<div class="cell"><div class="cap"><b>D06c</b> Server settings - loading retention, journal not writable</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><span class="crumb">Server ›</span><div class="hdr"><h1>Server settings</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="row"><span class="t"><b>Server name</b><s>Set MELORA_SERVER_NAME on the server to change it</s></span><span class="val" style="color:#B7BBD0">music.melora.io</span></div>
+ <div class="row"><span class="t"><b>Audit log retention</b><s>How long the server keeps the audit log</s></span><i class="sk" style="width:64px;height:16px"></i></div>
+ <div class="row"><span class="t"><b>Security journal</b><s>The server can't write security events</s></span><span class="st er">✕ Not writable</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Change audit log retention (dialog)</h0>
+
+<!-- D07a -->
+<div class="cell"><div class="cap"><b>D07a</b> Retention dialog - editing</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server settings</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Audit log retention</h3><p class="lead">How many days the server keeps the audit log. Older entries are deleted.</p><div class="field"><label>Days</label><div class="inp">200</div></div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Save</span></div></div></div>
+</div></div></div>
+
+<!-- D07b -->
+<div class="cell"><div class="cap"><b>D07b</b> Save asks for reauthentication (existing M24a flow)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server settings</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Confirm it's you</h3><p class="lead">Enter your password to continue.</p><div class="field"><label>Your password</label><div class="inp">••••••••</div></div><p class="hint">Then the new retention (200 days) is saved.</p><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Continue</span></div></div></div>
+</div></div></div>
+
+<!-- D07c -->
+<div class="cell"><div class="cap"><b>D07c</b> Saving (after reauthentication, retried automatically)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server settings</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Audit log retention</h3><p class="lead">How many days the server keeps the audit log. Older entries are deleted.</p><div class="field"><label>Days</label><div class="inp" style="opacity:.6">200</div></div><div class="mbtn"><span class="btn sec dis">Cancel</span><span class="btn busy"><span class="spin"></span>Saving…</span></div></div></div>
+</div></div></div>
+
+<!-- D07d -->
+<div class="cell"><div class="cap"><b>D07d</b> Validation error - 422 below the minimum</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server settings</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Audit log retention</h3><p class="lead">How many days the server keeps the audit log. Older entries are deleted.</p><div class="field"><label>Days</label><div class="inp err">30</div><span class="hint err">Keep it for at least 180 days.</span></div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Save</span></div></div></div>
+</div></div></div>
+
+<!-- D07e -->
+<div class="cell"><div class="cap"><b>D07e</b> Network error - keeps the typed value</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server settings</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Audit log retention</h3><p class="lead">How many days the server keeps the audit log. Older entries are deleted.</p><div class="field"><label>Days</label><div class="inp">200</div></div><div class="persist">⚠ Not saved. Check your connection and try again.</div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Save</span></div></div></div>
+</div></div></div>
+
+<!-- D07f -->
+<div class="cell"><div class="cap"><b>D07f</b> Saved - the row changes with the live highlight</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><span class="crumb">Server ›</span><div class="hdr"><h1>Server settings</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="row"><span class="t"><b>Server name</b><s>Set MELORA_SERVER_NAME on the server to change it</s></span><span class="val" style="color:#B7BBD0">music.melora.io</span></div>
+ <div class="row live"><span class="t"><b>Audit log retention</b><s>How long the server keeps the audit log</s></span><span class="val">200 days</span><span class="pill">Change</span></div>
+ <div class="row"><span class="t"><b>Security journal</b><s>Where the server writes security events before the audit log</s></span><span class="st ok">✓ Healthy</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+</div></body></html>
