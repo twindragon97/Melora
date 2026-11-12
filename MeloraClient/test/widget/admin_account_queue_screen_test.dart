@@ -168,9 +168,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Welcome to the Jungle'), findsOneWidget);
-    // En cola: ni barra ni porcentaje; y todavía no hay botones de prioridad.
-    expect(find.text('Download next'), findsNothing);
-    expect(find.text('Next'), findsNothing);
+    // En cola: ni barra ni porcentaje; «Download next» sale (desactivado, sin
+    // `download_next_available`) y ninguna fila lleva «Next».
+    expect(find.text(AppStrings.adminAccountDownloadNext), findsOneWidget);
+    expect(find.text(AppStrings.adminAccountNextTag), findsNothing);
   });
 
   testWidgets('sin tamaño conocido la barra es indeterminada, no un 0 %', (

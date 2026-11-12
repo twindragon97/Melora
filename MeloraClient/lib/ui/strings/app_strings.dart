@@ -2207,6 +2207,16 @@ abstract final class AppStrings {
   static String adminAccountJobProgress(int percent) => '$percent%';
   static const String adminAccountJobProgressUnknown =
       'Progress not known yet';
+  static const String adminAccountDownloadNext = 'Download next';
+  static const String adminAccountRemovePriority = 'Remove priority';
+  static const String adminAccountNextTag = 'Next';
+  static const String adminAccountDownloadNextNeedsMore =
+      'Needs more than one download at a time';
+  static const String adminAccountPriorityWaits =
+      'Waits until more than one download at a time';
+  static const String adminAccountPriorityHint =
+      '«Download next» moves a track ahead of the rest of the server queue.';
+  static const String adminAccountPriorityBusy = 'Working…';
   static const String adminMaxParallelJobs = 'Maximum parallel jobs';
   static const String adminParallelBody =
       'How many downloads the server runs at the same time, for all accounts '

@@ -414,12 +414,23 @@ class _AdminAccountQueueScreenState
           label: AppStrings.adminAccountQueueDownloading,
           jobs: downloading,
           highlighted: _highlighted,
+          downloadNextAvailable: queue.downloadNextAvailable,
         ),
       if (queued.isNotEmpty)
         _JobGroup(
           label: AppStrings.adminAccountQueueQueued,
           jobs: queued,
           highlighted: _highlighted,
+          downloadNextAvailable: queue.downloadNextAvailable,
+        ),
+      if (queued.isNotEmpty)
+        Text(
+          AppStrings.adminAccountPriorityHint,
+          key: const ValueKey<String>('account-priority-hint'),
+          style: AppTypography.caption.copyWith(
+            fontSize: 12,
+            color: AppColors.textMuted,
+          ),
         ),
     ];
   }
@@ -519,11 +530,13 @@ class _JobGroup extends StatelessWidget {
     required this.label,
     required this.jobs,
     required this.highlighted,
+    required this.downloadNextAvailable,
   });
 
   final String label;
   final List<AdminAccountJob> jobs;
   final Set<String> highlighted;
+  final bool downloadNextAvailable;
 
   @override
   Widget build(BuildContext context) {
@@ -546,11 +559,12 @@ class _JobGroup extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 for (int i = 0; i < jobs.length; i++)
-                  _JobRow(
+                  AdminAccountJobRow(
                     key: ValueKey<String>('account-job-${jobs[i].jobId}'),
                     job: jobs[i],
                     showDivider: i != jobs.length - 1,
                     isHighlighted: highlighted.contains(jobs[i].jobId),
+                    downloadNextAvailable: downloadNextAvailable,
                   ),
               ],
             ),
@@ -561,11 +575,20 @@ class _JobGroup extends StatelessWidget {
   }
 }
 
-class _JobRow extends StatelessWidget {
-  const _JobRow({
+/// Fila de un job de la ficha de una cuenta (marco 05 / D05). Pública solo para
+/// probarla directamente: los callbacks y el estado de prioridad los pone la
+/// pantalla (M24c-7 C7c); con callbacks nulos las píldoras se pintan y no hacen
+/// nada.
+class AdminAccountJobRow extends StatelessWidget {
+  const AdminAccountJobRow({
     required this.job,
     required this.showDivider,
     required this.isHighlighted,
+    required this.downloadNextAvailable,
+    this.onDownloadNext,
+    this.onRemovePriority,
+    this.isPriorityBusy = false,
+    this.priorityError,
     super.key,
   });
 
@@ -576,9 +599,30 @@ class _JobRow extends StatelessWidget {
   /// (no solo color) un momento.
   final bool isHighlighted;
 
+  /// Falso: «Download next» no tendría efecto (D-345 Q2, D-355).
+  final bool downloadNextAvailable;
+  final VoidCallback? onDownloadNext;
+  final VoidCallback? onRemovePriority;
+
+  /// Hay una petición de prioridad en vuelo: la píldora lo muestra ya y ignora
+  /// toques.
+  final bool isPriorityBusy;
+
+  /// Marca persistente con el motivo del último fallo de prioridad.
+  final String? priorityError;
+
   @override
   Widget build(BuildContext context) {
     final bool isDownloading = job.state == AdminAccountJobState.downloading;
+    final bool isQueued = !isDownloading;
+    final bool canDownloadNext = isQueued && !job.isPrioritised;
+    final bool waitsForSlot =
+        isQueued && job.isPrioritised && !downloadNextAvailable;
+    final String? reason = canDownloadNext && !downloadNextAvailable
+        ? AppStrings.adminAccountDownloadNextNeedsMore
+        : waitsForSlot
+        ? AppStrings.adminAccountPriorityWaits
+        : null;
     final int? percent = _percentOf(job);
     final Widget row = AnimatedContainer(
       duration: _isMotionReduced(context) ? Duration.zero : _highlightFade,
@@ -630,9 +674,73 @@ class _JobRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   _ProgressBar(percent: percent),
                 ],
+                if (reason != null) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Text(
+                    reason,
+                    key: const ValueKey<String>('account-job-reason'),
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 12,
+                      color: AppColors.warningLight,
+                    ),
+                  ),
+                ],
+                if (priorityError != null) ...<Widget>[
+                  const SizedBox(height: 3),
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      key: const ValueKey<String>('account-job-error'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.error_outline,
+                            size: 14,
+                            color: AppColors.errorLight,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            priorityError!,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 12,
+                              color: AppColors.errorLight,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          if (job.isPrioritised) ...<Widget>[
+            const SizedBox(width: 12),
+            const _NextTag(),
+          ],
+          if (canDownloadNext) ...<Widget>[
+            const SizedBox(width: 12),
+            _PriorityPill(
+              label: AppStrings.adminAccountDownloadNext,
+              onTap: downloadNextAvailable ? onDownloadNext : null,
+              isEnabled: downloadNextAvailable,
+              isBusy: isPriorityBusy,
+              reason: reason,
+            ),
+          ],
+          if (job.isPrioritised) ...<Widget>[
+            const SizedBox(width: 8),
+            _PriorityPill(
+              label: AppStrings.adminAccountRemovePriority,
+              onTap: onRemovePriority,
+              isEnabled: true,
+              isBusy: isPriorityBusy,
+            ),
+          ],
           if (isDownloading) ...<Widget>[
             const SizedBox(width: 12),
             Text(
@@ -659,6 +767,104 @@ class _JobRow extends StatelessWidget {
       return null;
     }
     return (job.bytesDone * 100 ~/ total).clamp(0, 100);
+  }
+}
+
+/// `.tag.act` del marco 05: «Next».
+class _NextTag extends StatelessWidget {
+  const _NextTag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey<String>('account-job-next-tag'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.tint(AppColors.blue, 0.16),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        AppStrings.adminAccountNextTag,
+        style: AppTypography.caption.copyWith(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.blueLight,
+        ),
+      ),
+    );
+  }
+}
+
+/// `.pill` del marco 05. Ocupada o sin callback no reacciona a toques; ocupada
+/// se nota al instante (rueda, o puntos fijos con movimiento reducido).
+class _PriorityPill extends StatelessWidget {
+  const _PriorityPill({
+    required this.label,
+    required this.onTap,
+    required this.isEnabled,
+    required this.isBusy,
+    this.reason,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool isEnabled;
+  final bool isBusy;
+
+  /// Por qué está desactivada; lo lee también el lector de pantalla.
+  final String? reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isActive = isEnabled && !isBusy;
+    final Widget indicator = _isMotionReduced(context)
+        ? const Text('…', key: ValueKey<String>('account-pill-busy-static'))
+        : const SizedBox(
+            key: ValueKey<String>('account-pill-busy-spinner'),
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          );
+    return Semantics(
+      button: true,
+      enabled: isActive,
+      label: reason == null ? label : '$label. $reason',
+      value: isBusy ? AppStrings.adminAccountPriorityBusy : null,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: isActive ? SystemMouseCursors.click : MouseCursor.defer,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: isActive ? onTap : null,
+          child: Opacity(
+            opacity: isEnabled ? 1 : 0.5,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: AppColors.tint(AppColors.textPrimary, 0.07),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              alignment: Alignment.center,
+              child: DefaultTextStyle.merge(
+                style: AppTypography.caption.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (isBusy) ...<Widget>[indicator, const SizedBox(width: 6)],
+                    Text(label, softWrap: false),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
