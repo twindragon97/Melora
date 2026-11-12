@@ -28,8 +28,14 @@
    - hace una llamada mínima de lectura por proveedor;
    - como mucho, un Test por proveedor cada 60 s en toda la instancia (`429` con `retry_after_s`);
    - respeta el freno y la puerta;
-   - el de Last.fm escribe en la puerta como cualquier otra llamada (ADR-0034), y un éxito no levanta una parada vigente
-     (D-359.5);
+   - el de Last.fm escribe en la puerta (ADR-0034, D-359.5):
+     - 10 y 26 paran;
+     - 29 abre el disyuntor;
+     - 13 se trata como la sonda del worker (DM-13, `record_signature_stop`), no como una llamada cualquiera, que lo
+       ignoraría suelto. `auth.getToken` sin sesión solo firma la clave y el secreto, así que un 13 ahí confirma que el
+       secreto está mal, y la parada dura hasta el siguiente arranque.
+
+     Un éxito no levanta una parada vigente;
    - no se guarda ni se audita: queda en el log estructurado (D-359.3, D-359.7);
    - no prueba la extracción de audio de YouTube;
    - el cliente lo desactiva, diciendo el motivo, cuando no se puede probar (D-360.2).
@@ -48,5 +54,9 @@
   worker (ver la especificación §2.6).
 - Las credenciales siguen sin pasar por la API: ninguna respuesta devuelve claves, tokens ni `failure_reason`.
 - Un oyente ve el tamaño de la biblioteca compartida. Es lo aceptado en D-357.3.
-- El limitador del Test vive en memoria del proceso `api`. Si algún día hay varias réplicas de `api`, el límite pasa a ser
-  por réplica y hay que revisarlo.
+- **Supuesto de despliegue:** `api` corre como un solo proceso de uvicorn (`api_entrypoint.py`, sin `workers`). El
+  limitador del Test vive en su memoria y se reinicia con cada arranque. Si algún día hay `workers > 1` o varias
+  réplicas, el límite pasa a ser por proceso y hay que llevarlo a la base (por ejemplo, `pg_try_advisory_lock` por
+  proveedor).
+- `/admin/providers` deja ver a un admin cuándo fue la última importación de Spotify de la instancia, sin quién. Es
+  aceptable mientras `server.status.read` sea solo de administración.
