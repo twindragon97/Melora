@@ -270,7 +270,9 @@ class _Row extends StatelessWidget {
           ? Duration.zero
           : const Duration(milliseconds: 300),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      color: isHighlighted ? const Color(0x333B82F6) : Colors.transparent,
+      color: isHighlighted
+          ? AppColors.tint(AppColors.blueLight, 0.14)
+          : Colors.transparent,
       child: Row(
         children: <Widget>[
           Expanded(

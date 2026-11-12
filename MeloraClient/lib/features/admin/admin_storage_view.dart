@@ -196,7 +196,7 @@ class _UsageBar extends StatelessWidget {
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: const Color(0x17FFFFFF),
+                      color: AppColors.progressTrack,
                       borderRadius: BorderRadius.circular(5),
                     ),
                   ),

@@ -226,7 +226,7 @@ class ServerFiguresRow extends StatelessWidget {
               fontSize: figure.isCompact ? 15 : 17,
               fontWeight: FontWeight.w800,
               letterSpacing: 0,
-              color: figure.isMuted ? const Color(0xFFB7BBD0) : null,
+              color: figure.isMuted ? AppColors.textSecondary : null,
             ),
           ),
         const SizedBox(height: 3),

@@ -371,7 +371,7 @@ class _ServerCard extends ConsumerWidget {
               child: Text.rich(
                 TextSpan(
                   style: AppTypography.caption.copyWith(
-                    color: const Color(0xFFB7BBD0),
+                    color: AppColors.textSecondary,
                   ),
                   children: <InlineSpan>[
                     const TextSpan(text: '${AppStrings.serverCardFailedMobile} · '),

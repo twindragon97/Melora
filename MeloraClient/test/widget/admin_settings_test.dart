@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/app_colors.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
@@ -27,7 +28,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 const String _retentionPath = '/api/v1/admin/settings/audit-retention';
 const String _journalPath = '/api/v1/admin/status/security-journal';
 const String _reauthPath = '/api/v1/auth/reauth';
-const Color _highlightColor = Color(0x333B82F6);
+final Color _highlightColor = AppColors.tint(AppColors.blueLight, 0.14);
 
 Set<Permission> _permissions = <Permission>{};
 String _serverName = 'music.melora.io';
