@@ -45,6 +45,7 @@ class _AdminSession extends FakeSignedInSession {
 class _FakeProviders implements AdminProvidersRepository {
   Object? body = _body();
   bool fails = false;
+  bool forbidden = false;
   Completer<void>? gate;
   int calls = 0;
 
@@ -71,6 +72,9 @@ class _FakeProviders implements AdminProvidersRepository {
   Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async {
     calls++;
     await gate?.future;
+    if (forbidden) {
+      return const AdminProvidersForbidden();
+    }
     if (fails) {
       return const AdminProvidersFailure();
     }
@@ -941,6 +945,99 @@ void main() {
           await tester.pump();
           await tester.pump();
           expect(failed, findsOne);
+        });
+
+        testWidgets(
+          'con el proveedor ya leído por otro (el hub), la primera '
+          'relectura no enseña el esqueleto y, si falla, conserva las filas',
+          (tester) async {
+            final ValueNotifier<bool> showView = ValueNotifier<bool>(false);
+            addTearDown(showView.dispose);
+            await _pump(
+              tester,
+              shell: shell,
+              home: Consumer(
+                builder: (BuildContext context, WidgetRef ref, Widget? child) {
+                  ref.watch(adminProvidersProvider);
+                  return ValueListenableBuilder<bool>(
+                    valueListenable: showView,
+                    builder: (_, bool show, _) =>
+                        show ? child! : const SizedBox.shrink(),
+                  );
+                },
+                child: const AdminScreen(section: 'providers'),
+              ),
+            );
+            expect(_repo.calls, 1, reason: 'el hub ya leyó el proveedor');
+
+            showView.value = true;
+            await tester.pump();
+            await tester.pump();
+            expect(find.text('YouTube Music'), findsOne);
+
+            _repo.gate = Completer<void>();
+            await tester.pump(providersRereadInterval);
+            await tester.pump();
+            expect(_repo.calls, 2);
+            expect(
+              find.text('YouTube Music'),
+              findsOne,
+              reason: 'sin esqueleto',
+            );
+
+            _repo.fails = true;
+            _repo.gate!.complete();
+            await tester.pump();
+            await tester.pump();
+            expect(find.text('YouTube Music'), findsOne);
+            expect(find.text(AppStrings.providersRefreshFailed), findsOne);
+            expect(find.text(AppStrings.providersLoadFailed), findsNothing);
+          },
+        );
+
+        testWidgets('un 403 en la relectura quita la lista y muestra el '
+            'estado restringido', (tester) async {
+          await _pump(tester, shell: shell);
+          expect(find.text('YouTube Music'), findsOne);
+
+          _repo.forbidden = true;
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          await tester.pump();
+
+          expect(find.text('YouTube Music'), findsNothing);
+          expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
+          expect(find.text(AppStrings.restrictedStateTitle), findsOne);
+
+          // Si el permiso vuelve, la lista vuelve.
+          _repo.forbidden = false;
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('YouTube Music'), findsOne);
+          expect(find.text(AppStrings.restrictedStateTitle), findsNothing);
+        });
+
+        testWidgets('un Test con 403 dice que la cuenta no puede ejecutarlo', (
+          tester,
+        ) async {
+          _repo.testOutcome = const ProviderTestForbidden();
+          await _pump(tester, shell: shell);
+          await tester.tap(testButton(0));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+
+          expect(
+            find.text(AppStrings.providersTestForbidden(isDesktop: isDesktop)),
+            findsOne,
+          );
+          expect(
+            find.text(
+              AppStrings.providersTestUnreachable(isDesktop: isDesktop),
+            ),
+            findsNothing,
+          );
         });
 
         testWidgets('el reintento manual sí enseña la espera', (tester) async {

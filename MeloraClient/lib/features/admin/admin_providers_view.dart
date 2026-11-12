@@ -29,6 +29,7 @@ import '../../domain/user.dart';
 import '../../state/admin_providers_provider.dart';
 import '../../state/provider_test_controller.dart';
 import '../../state/session_controller.dart';
+import '../../ui/restricted_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import 'admin_server_hub.dart' show ServerBreadcrumb;
@@ -296,6 +297,37 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
         ref.invalidate(adminProvidersProvider);
       }
     });
+    // `fireImmediately`: el hub o el perfil ya pueden tener el proveedor con
+    // datos al entrar aquí, y sin esto la primera lectura no se guardaría.
+    ref.listenManual(
+      adminProvidersProvider,
+      fireImmediately: true,
+      _onProvidersChanged,
+    );
+  }
+
+  /// Solo asigna campos: no reconstruye (`build` ya vigila el proveedor).
+  void _onProvidersChanged(
+    AsyncValue<AdminProvidersResult>? _,
+    AsyncValue<AdminProvidersResult> next,
+  ) {
+    final AdminProvidersResult? value = next.value;
+    if (value is AdminProvidersForbidden && !next.isLoading) {
+      // Sin permiso la lista anterior ya no vale, por mucho que el sello
+      // coincida.
+      _lastApplied = null;
+    }
+    if (value is AdminProvidersApplied && !next.isLoading) {
+      final SessionState session = ref.read(sessionControllerProvider);
+      _lastApplied = _StampedList(
+        value,
+        serverUrl: session.server?.url,
+        userId: session.user?.id,
+      );
+    }
+    if (!next.isLoading) {
+      _isManualRetry = false;
+    }
   }
 
   @override
@@ -348,23 +380,6 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     final String? userId = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
-    ref.listen(adminProvidersProvider, (
-      _,
-      AsyncValue<AdminProvidersResult> next,
-    ) {
-      final AdminProvidersResult? value = next.value;
-      if (value is AdminProvidersApplied && !next.isLoading) {
-        final SessionState session = ref.read(sessionControllerProvider);
-        _lastApplied = _StampedList(
-          value,
-          serverUrl: session.server?.url,
-          userId: session.user?.id,
-        );
-      }
-      if (!next.isLoading) {
-        _isManualRetry = false;
-      }
-    });
     final AsyncValue<AdminProvidersResult> async = ref.watch(
       adminProvidersProvider,
     );
@@ -410,6 +425,14 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
               content: describeProvider(report, now, isDesktop: isDesktop),
               isDesktop: isDesktop,
             ),
+        ],
+      );
+    } else if (result is AdminProvidersForbidden) {
+      body = _Card(
+        children: <Widget>[
+          RestrictedState(
+            shell: isDesktop ? MeloraShell.desktop : MeloraShell.mobile,
+          ),
         ],
       );
     } else {
@@ -848,6 +871,10 @@ ProviderLine? _testResultLine(
       AppStrings.providersTestUnreachable(isDesktop: isDesktop),
       ProviderLineTone.bad,
     ),
+    ProviderTestForbidden() => ProviderLine(
+      AppStrings.providersTestForbidden(isDesktop: isDesktop),
+      ProviderLineTone.bad,
+    ),
     _ => null,
   };
 }
@@ -974,7 +1001,8 @@ class _ProviderRow extends ConsumerWidget {
     final Color? bar = switch (outcome) {
       ProviderTestDone(verdict: ProviderTestVerdict.ok) => AppColors.success,
       ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
-      ProviderTestUnreachable() => AppColors.errorLight,
+      ProviderTestUnreachable() ||
+      ProviderTestForbidden() => AppColors.errorLight,
       ProviderTestDone() => AppColors.textSecondary,
       _ => null,
     };
@@ -993,7 +1021,8 @@ class _ProviderRow extends ConsumerWidget {
     }
     return switch (entry.outcome) {
       ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
-      ProviderTestUnreachable() => (AppColors.deleteBullet, null),
+      ProviderTestUnreachable() ||
+      ProviderTestForbidden() => (AppColors.deleteBullet, null),
       // D05d: en cuenta atrás la fila ya va sin acento; y con el resultado de
       // hace más de un minuto («just now» ya no aplica), tampoco.
       ProviderTestDone() => _isFresh(entry) ? live : null,

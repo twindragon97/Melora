@@ -131,10 +131,24 @@ void main() {
     },
   );
 
+  test('403 es «forbidden», no un fallo de red', () async {
+    expect(
+      await _test(
+        _Adapter(403, <String, dynamic>{'code': 'x'}),
+        ProviderKind.lastfm,
+      ),
+      isA<ProviderTestForbidden>(),
+    );
+    final AdminProvidersResult list = await DioAdminProvidersRepository(
+      Dio()..httpClientAdapter = _Adapter(403, <String, dynamic>{'code': 'x'}),
+    ).fetchProviders(baseUrl: 'http://melora.test/');
+    expect(list, isA<AdminProvidersForbidden>());
+  });
+
   test(
-    '403, 404, 503 y un cuerpo que no es el contrato son «unreachable»',
+    '404, 503 y un cuerpo que no es el contrato son «unreachable»',
     () async {
-      for (final int status in <int>[403, 404, 503]) {
+      for (final int status in <int>[404, 503]) {
         expect(
           await _test(
             _Adapter(status, <String, dynamic>{'code': 'x'}),

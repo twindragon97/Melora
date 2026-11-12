@@ -2596,6 +2596,8 @@ abstract final class AppStrings {
   static String providersTestNotRun(String reason) => '– Not run: $reason';
   static String providersTestUnreachable({required bool isDesktop}) =>
       "${isDesktop ? '⚠' : '✕'} Couldn't reach Melora";
+  static String providersTestForbidden({required bool isDesktop}) =>
+      "${isDesktop ? '⚠' : '✕'} Your account can't run tests";
   static String providersLastChecked(String ago) => 'Last checked $ago';
   static const String providersTestOncePerMinute =
       'tested at most once a minute for the whole server';

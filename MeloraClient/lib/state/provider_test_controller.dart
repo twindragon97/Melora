@@ -105,7 +105,7 @@ class ProviderTestController
         if (outcome.verdict != ProviderTestVerdict.ok) {
           ref.invalidate(adminProvidersProvider);
         }
-      case ProviderTestUnreachable():
+      case ProviderTestUnreachable() || ProviderTestForbidden():
         _put(
           kind,
           ProviderTestEntry(

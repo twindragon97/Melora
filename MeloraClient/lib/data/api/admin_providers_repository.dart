@@ -157,22 +157,25 @@ class AdminProvidersFailure extends AdminProvidersResult {
   const AdminProvidersFailure();
 }
 
+/// 403: la cuenta ya no tiene `server.status.read`. Distinto de un fallo de red
+/// porque reintentar no lo arregla y la lista anterior ya no debe seguir ahí.
+class AdminProvidersForbidden extends AdminProvidersResult {
+  const AdminProvidersForbidden();
+}
+
 /// Veredicto de `POST /admin/providers/{id}/test` (spec §2.4). `notRun` es un
 /// 200: el servidor no llamó al proveedor porque su estado ya lo impedía.
 enum ProviderTestVerdict { ok, failed, notRun }
 
 /// Resultado de un Test. Sellado: cualquier cosa que no sea el contrato (red,
-/// 403, 404, 503, cuerpo raro) es `ProviderTestUnreachable`.
+/// 404, 503, cuerpo raro) es `ProviderTestUnreachable`; el 403 es
+/// `ProviderTestForbidden`.
 sealed class ProviderTestOutcome {
   const ProviderTestOutcome();
 }
 
 class ProviderTestDone extends ProviderTestOutcome {
-  const ProviderTestDone({
-    required this.verdict,
-    this.reason,
-    this.latencyMs,
-  });
+  const ProviderTestDone({required this.verdict, this.reason, this.latencyMs});
 
   final ProviderTestVerdict verdict;
 
@@ -217,6 +220,11 @@ class ProviderTestUnreachable extends ProviderTestOutcome {
   const ProviderTestUnreachable();
 }
 
+/// 403: la cuenta no tiene `server.maintenance.run`.
+class ProviderTestForbidden extends ProviderTestOutcome {
+  const ProviderTestForbidden();
+}
+
 /// Espera si el 429 no trae `retry_after_s` ni `Retry-After` utilizables: el
 /// servidor prueba como mucho una vez por minuto.
 const int defaultProviderTestCooldownSeconds = 60;
@@ -253,7 +261,10 @@ class DioAdminProvidersRepository implements AdminProvidersRepository {
       );
       return AdminProvidersApplied.fromJson(response.data) ??
           const AdminProvidersFailure();
-    } on DioException {
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 403) {
+        return const AdminProvidersForbidden();
+      }
       return const AdminProvidersFailure();
     }
   }
@@ -273,6 +284,9 @@ class DioAdminProvidersRepository implements AdminProvidersRepository {
       final Response<dynamic>? response = error.response;
       if (response?.statusCode == 429) {
         return ProviderTestCoolingDown(_retryAfterSeconds(response!));
+      }
+      if (response?.statusCode == 403) {
+        return const ProviderTestForbidden();
       }
       return const ProviderTestUnreachable();
     }
