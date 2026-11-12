@@ -2414,3 +2414,10 @@ Auditoría:
 9. **Deriva de la fórmula.** `_DOWNLOAD_NEXT_AVAILABLE_SQL` copia la reserva y el olvido del freno de 0037. Si una
    migración futura cambia la reclamación, el booleano puede quedarse atrás. Solo afecta a la interfaz. La prueba de
    integración de la fórmula la contrasta con la reclamación. (Auditoría, informativa.)
+
+Re-revisión de R16a/R16b:
+
+10. **El anuncio depende de la relectura.** Tras un 200, la fila cambia en el acto por el valor confirmado, pero el
+    resaltado y el anuncio de «moved to next» solo salen cuando la cola mostrada cambia (relectura o evento). Si la
+    relectura falla, el lector de pantalla no anuncia nada. Alternativa: anunciar desde `Applied` y suprimir el
+    duplicado al llegar la relectura. (Re-revisión, observación.)
