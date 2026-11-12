@@ -26,6 +26,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/admin_users_repository.dart';
+import '../../data/api/server_storage_repository.dart';
 import '../../domain/admin.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
@@ -36,6 +37,7 @@ import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/server_stats_provider.dart';
+import '../../state/server_storage_providers.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
@@ -416,6 +418,20 @@ String usersAccessSubtitle(WidgetRef ref) {
       : AppStrings.adminUsersSubUnknown;
 }
 
+/// Subtítulo de «Storage»: el libre/total real del disco (el mismo `GET` que
+/// la pantalla), «Measuring…» mientras espera y «—» si no se pudo medir. La
+/// fila sigue siendo pulsable en los tres casos.
+String storageEntrySubtitle(WidgetRef ref) {
+  final AsyncValue<ServerStorageReading?> disk = ref.watch(serverDiskProvider);
+  if (disk.isLoading) {
+    return AppStrings.adminStorageSubLoading;
+  }
+  final ServerStorageReading? reading = disk.value;
+  return reading == null
+      ? AppStrings.adminStorageSubUnknown
+      : AppStrings.adminStorageSub(reading.freeBytes, reading.totalBytes);
+}
+
 /// Subtítulo de «Server download queue»: el número real de trabajos vivos del
 /// mismo `GET` que la pantalla, o una frase neutra mientras carga o si falla.
 String queueEntrySubtitle(WidgetRef ref) {
@@ -502,7 +518,7 @@ class _AdminCard extends ConsumerWidget {
           _AdminRow(
             icon: Icons.storage_rounded,
             label: AppStrings.adminStorageTitle,
-            subtitle: AppStrings.adminStorageSub(admin.storage),
+            subtitle: storageEntrySubtitle(ref),
             onTap: () => context.push(Routes.adminSection('storage')),
           ),
           _AdminRow(

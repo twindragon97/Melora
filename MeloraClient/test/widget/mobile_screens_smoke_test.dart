@@ -12,6 +12,8 @@ import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
 import 'package:melora_client/data/api/server_stats_repository.dart';
+import 'package:melora_client/data/api/server_storage_repository.dart';
+import 'package:melora_client/data/api/lastfm_cache_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -45,6 +47,7 @@ import '../support/fake_lastfm_repository.dart';
 import '../support/fake_personalization_settings_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_server_stats_repository.dart';
+import '../support/fake_server_status_repositories.dart';
 import '../support/fake_token_store.dart';
 
 class _NoUsersRepository extends AdminUsersRepository {
@@ -80,6 +83,13 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       serverStatsRepositoryProvider.overrideWithValue(
         FakeServerStatsRepository(),
+      ),
+      // Storage y su subtítulo del perfil piden disco y caché de Last.fm.
+      serverStorageRepositoryProvider.overrideWithValue(
+        FakeServerStorageRepository(),
+      ),
+      lastfmCacheRepositoryProvider.overrideWithValue(
+        FakeLastfmCacheRepository(),
       ),
       // Sin tiempo real: los temporizadores no deben quedar pendientes al
       // terminar el test.
@@ -196,7 +206,7 @@ void main() {
     ),
     'Admin storage': (
       const AdminScreen(section: 'storage'),
-      AppStrings.adminStorageDisk,
+      AppStrings.adminStorageTitle,
     ),
     'Admin sources': (
       const AdminScreen(section: 'providers'),

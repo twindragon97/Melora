@@ -49,6 +49,7 @@ import 'admin_audit_view.dart';
 import 'admin_downloads_queue_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
+import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
@@ -102,7 +103,7 @@ class AdminScreen extends ConsumerWidget {
 
     return switch (section) {
       'queue' => const AdminDownloadsQueueView(),
-      'storage' => const _StorageView(),
+      'storage' => const AdminStorageView(),
       'providers' => const _SourcesView(),
       'audit' => const AdminAuditView(),
       // Las invitaciones viven dentro de "Users and access", como en el
@@ -778,61 +779,6 @@ class _InvitationsTable extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Estadísticas de **instancia** (`D-03`). Aquí sí tiene sentido el "12,480
-/// tracks · 186 albums" del prototipo; dentro de "Your library" no.
-class _StorageView extends ConsumerWidget {
-  const _StorageView();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final StorageStats stats = ref.watch(adminControllerProvider).storage;
-    final int total = stats.totalBytes == 0 ? 1 : stats.totalBytes;
-
-    return SubPage(
-      title: AppStrings.adminStorageTitle,
-      lead: AppStrings.adminStorageLead,
-      isAdmin: true,
-      children: <Widget>[
-        StorageBar(
-          label: AppStrings.adminStorageDisk,
-          meta: AppStrings.adminStorageMeta(stats),
-          parts: <StorageBarPart>[
-            StorageBarPart(
-              fraction: stats.audioBytes / total,
-              color: AppColors.blue,
-              label: AppStrings.adminStoragePart(
-                AppStrings.adminStorageAudio,
-                stats.audioBytes,
-              ),
-            ),
-            StorageBarPart(
-              fraction: stats.artworkBytes / total,
-              color: AppColors.violet,
-              label: AppStrings.adminStoragePart(
-                AppStrings.adminStorageArtwork,
-                stats.artworkBytes,
-              ),
-            ),
-          ],
-        ),
-        SubPageStats(
-          stats: <SubPageStat>[
-            SubPageStat(
-              label: AppStrings.adminStorageTracks,
-              value: AppStrings.compactCount(stats.trackCount),
-            ),
-            SubPageStat(
-              label: AppStrings.adminStorageAlbums,
-              value: AppStrings.compactCount(stats.albumCount),
-              color: AppColors.blueLight,
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

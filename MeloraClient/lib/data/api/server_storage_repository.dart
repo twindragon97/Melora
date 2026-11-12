@@ -12,9 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 
 class ServerStorageReading {
-  const ServerStorageReading({required this.freeBytes});
+  const ServerStorageReading({required this.freeBytes, this.totalBytes});
 
   final int freeBytes;
+
+  /// `null` si el servidor no lo mandó o no es válido: la tarjeta de Downloads
+  /// solo necesita el libre; la pantalla Storage enseña «of …» solo con él.
+  final int? totalBytes;
 }
 
 /// `null` si falta `free_bytes` o no es un entero no negativo.
@@ -26,7 +30,11 @@ ServerStorageReading? parseServerStorage(Object? body) {
   if (free is! int || free < 0) {
     return null;
   }
-  return ServerStorageReading(freeBytes: free);
+  final Object? total = body['total_bytes'];
+  return ServerStorageReading(
+    freeBytes: free,
+    totalBytes: total is int && total > 0 ? total : null,
+  );
 }
 
 abstract class ServerStorageRepository {

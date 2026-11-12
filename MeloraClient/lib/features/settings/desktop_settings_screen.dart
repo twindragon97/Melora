@@ -43,6 +43,7 @@ import '../profile/profile_screen.dart'
         canAdministerInstance,
         queueEntrySubtitle,
         serverHost,
+        storageEntrySubtitle,
         usersAccessSubtitle;
 import '../profile/server_figures.dart';
 
@@ -394,7 +395,7 @@ class _AdminGroup extends ConsumerWidget {
         ),
         SettingsRow.navigable(
           label: AppStrings.adminStorageTitle,
-          subtitle: AppStrings.adminStorageSub(admin.storage),
+          subtitle: storageEntrySubtitle(ref),
           onTap: () => context.go(Routes.adminSection('storage')),
         ),
         SettingsRow.navigable(

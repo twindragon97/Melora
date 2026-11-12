@@ -2322,17 +2322,93 @@ abstract final class AppStrings {
   static const String adminStorageTitle = 'Storage';
   static const String adminStorageLead =
       'Disk usage on the machine running Melora.';
-  static const String adminStorageDisk = 'Server disk';
 
-  /// `StorageStats` sabe lo que ocupa Melora, no la capacidad del disco, así
-  /// que no se inventa un "free".
-  static String adminStorageSub(StorageStats stats) =>
-      '${adminStorageBytes(stats.totalBytes)} used · '
-      '${compactCount(stats.trackCount)} tracks';
-  static String adminStorageMeta(StorageStats stats) =>
-      '${adminStorageBytes(stats.totalBytes)} used';
-  static String adminStoragePart(String label, int bytes) =>
-      '$label ${adminStorageBytes(bytes)}';
+  // Pantalla Storage (M24b C2, marcos 03/D03). Tres bloques independientes.
+  static const String storageDiskLabel = 'Disk';
+  static const String storageLibraryLabel = 'Library';
+  static const String storageLastfmLabel = 'Last.fm cache';
+  static const String storageMeasuring = 'Measuring…';
+  static const String storageTryAgain = 'Try again';
+  static const String storageDiskHint = 'Whole disk, including other files';
+  static const String storageDiskFailed = "Couldn't measure the disk";
+  static const String storageLibraryFailed = "Couldn't load the library counts";
+  static const String storageCacheFailed = "Couldn't load the Last.fm cache";
+  static const String storageCacheNotMeasured = 'Not measured yet';
+  static const String storageCacheNotMeasuredHint =
+      'The server measures it every hour.';
+  static const String storageCacheNotConfigured = "Last.fm isn't configured";
+  static const String storageCacheNotConfiguredHint =
+      'There is nothing to cache until it is.';
+  static const String storageCacheFrozen = 'Frozen';
+  static const String storageCachePersonal = 'Personal data (all users)';
+  static String storageDiskFree(int freeBytes) =>
+      '${serverFreeSpaceBytes(freeBytes)} free';
+  static String storageDiskOf(int totalBytes) =>
+      'of ${storageDiskTotal(totalBytes)}';
+
+  /// Subtítulo de la fila «Storage» de los hubs de administración. `—` cuando
+  /// el disco no se pudo medir; la fila sigue siendo pulsable.
+  static String adminStorageSub(int freeBytes, int? totalBytes) => totalBytes ==
+          null
+      ? storageDiskFree(freeBytes)
+      : '${storageDiskFree(freeBytes)} ${storageDiskOf(totalBytes)}';
+  static const String adminStorageSubUnknown = '—';
+  static const String adminStorageSubLoading = 'Measuring…';
+
+  static String storageDiskTotal(int bytes) {
+    final double terabytes = bytes / (1000 * 1000 * 1000 * 1000);
+    if (terabytes >= 1) {
+      return '${_trimmedDecimal(terabytes)} TB';
+    }
+    return '${(bytes / (1000 * 1000 * 1000)).round()} GB';
+  }
+
+  /// La caché usa potencias de 1024 (sus topes son 50, 40 y 20 MiB), y se
+  /// escribe «MB» como en las maquetas.
+  static String storageCacheBytes(int bytes) {
+    const int kibibyte = 1024;
+    const int mebibyte = 1024 * 1024;
+    if (bytes >= mebibyte) {
+      return '${_trimmedDecimal(bytes / mebibyte)} MB';
+    }
+    if (bytes >= kibibyte) {
+      return '${_trimmedDecimal(bytes / kibibyte)} KB';
+    }
+    return '$bytes B';
+  }
+
+  static String _trimmedDecimal(double value) {
+    final String text = value.toStringAsFixed(1);
+    return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
+  }
+
+  static String storageCacheCleanup(int thresholdBytes) =>
+      'Old entries are removed from ${storageCacheBytes(thresholdBytes)}';
+  static String storageCacheLimit(int quotaBytes) =>
+      'of ${storageCacheBytes(quotaBytes)}';
+  static String storageCacheShare(int bytes, int quotaBytes) =>
+      '${storageCacheBytes(bytes)} of ${storageCacheBytes(quotaBytes)}';
+
+  /// Las categorías compartidas conocidas tienen nombre de producto; una
+  /// nueva se enseña tal cual llega en vez de esconderla.
+  static String storageCacheCategory(String category) => switch (category) {
+    'graph' => 'Similar artists and tracks',
+    'charts' => 'Charts',
+    _ => category,
+  };
+
+  static String storageMeasuredAgo(Duration age) {
+    if (age.inMinutes < 1) {
+      return 'Measured just now';
+    }
+    if (age.inHours < 1) {
+      return 'Measured ${age.inMinutes} min ago';
+    }
+    if (age.inDays < 1) {
+      return 'Measured ${age.inHours} h ago';
+    }
+    return 'Measured ${age.inDays} d ago';
+  }
   static const String adminSourcesTitle = 'Download sources';
   static const String adminSourcesLead =
       'Providers the server queries when a track is missing.';
