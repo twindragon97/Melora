@@ -4699,6 +4699,23 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-355 · M24c-7: una fila priorizada cuando la reserva cae a 0 (2026-11-12, decidida)
+
+Contexto: con concurrencia 1 o con el freno activo, la reserva de admin vale 0, y «Download next» va desactivado
+(D-345 Q2).
+
+**Decisión del owner.** Una fila que ya estaba priorizada:
+- conserva la etiqueta «Next»;
+- mantiene activo «Remove priority»;
+- muestra bajo la etiqueta «Waits until more than one download at a time».
+
+La marca no se borra: vuelve a actuar sola cuando hay hueco. Descartados:
+- borrar las marcas automáticamente, porque se pierde la elección del admin y habría que auditar un cambio que no hizo
+  nadie;
+- dejar la etiqueta sin aviso, porque promete algo que no ocurre.
+
+Especificación: `docs/specifications/m24c-downloads.md` §7.3, §7.4 y §7.7.6.
+
 ### D-354 · M24c-6 APROBADO (2026-11-12, decidida)
 
 El owner da su **APROBADO** a M24c-6, el reintento masivo de los fallidos desde la cola del servidor. Sólo se

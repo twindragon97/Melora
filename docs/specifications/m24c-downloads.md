@@ -908,11 +908,18 @@ Marco 05 / D05 con los botones: «Download next» sólo en filas en cola; la fil
 etiqueta «Next», «Remove priority» y el resaltado de cambio en vivo; pie «"Download next" moves a track ahead of the
 rest of the server queue.» (D-344). Sin arrastre ni niveles (D-343 P2).
 
-### 7.2 Migración 0069
+### 7.2 Migración 0068
 
 `GRANT UPDATE (admin_priority) ON public.acquisition_job TO melora_app;` — 0035 (D3-A2) la dejó fuera a propósito
-hasta que tuviera escritor. `[A VERIFICAR]` que `_verify_privileges` de 0035 o una prueba de arquitectura no fija la
-lista de columnas de `melora_app` (si la fija, se amplía allí).
+hasta que tuviera escritor. El número es 0068 y no 0069: D-345 fusionó 0067 y 0068.
+
+Verificado el 2026-11-12:
+- `_verify_privileges` de 0035 solo se ejecuta dentro del `upgrade` de 0035, así que no choca con un `GRANT`
+  posterior.
+- La prueba que fija lo contrario es `tests/integration/test_scheduler_schema.py:466`
+  (`test_melora_app_no_escribe_admin_priority_…`). Se invierte en la misma pieza.
+- Las pruebas de permisos del worker (`test_worker_grants.py`, `tests/architecture/test_scheduler_worker_grants.py`)
+  son de `melora_worker` y no se tocan.
 
 ### 7.3 Contratos
 
@@ -923,9 +930,26 @@ Cuerpo vacío. `200` `{ "job_id": "…", "prioritised": true }`, `no-store`.
   `created_at` (`0037:265`), o sea, el más antiguo primero. §10 Q7 si se quiere «el último pulsado primero».
 - `404 downloads.job_not_found` si no existe **o no tiene ningún solicitante vivo** (no se confirma la existencia
   de jobs que nadie espera).
+  - «Vivo» es `job_requester.state IN ('active', 'paused')`, el mismo conjunto que lista la ficha de cuenta
+    (`admin_queue_account.py:51`).
+  - Contar solo `active` daría 404 sobre una fila que el admin está viendo, y eso delataría la pausa propia, que es
+    privada (D-345 Q5).
 - `409 downloads.job_not_queued` si no está en `requested`/`resolving`/`queued` (ya descarga, aparcado o
   terminal). `DELETE` sobre uno que ya descarga sí se permite (quita la marca; no afecta al intento).
 - Repetir ⇒ `200` sin auditar.
+
+**Disponibilidad.** La ficha de cuenta (`GET` y la foto del hub) añade `download_next_available: bool`. Es `true` si
+la reserva admin es mayor que 0, calculada con la misma expresión que la reclamación (0037):
+- **`cap`:**
+  - vale 1 si el freno sigue en vigor: `brake_level > 0` y **no** cumple ya la condición de olvido perezoso de
+    `0037:147-155`;
+  - si no, vale `max_parallel_jobs`.
+- **Reserva:** `least(floor(cap × admin_priority_max_share), cap − 1) > 0`.
+
+El cambio es aditivo, pero el parser del cliente no puede elegir tipo por la presencia de la clave.
+
+Pausa y freno ya marcan sucio el hub de cuentas (`notify_scheduler_changed` → `mark_admin_account_dirty`), así que el
+campo cambia en vivo.
 
 ### 7.4 Transacción
 
@@ -937,7 +961,15 @@ admin_priority` → auditoría → `COMMIT` → marcar sucio el hub admin en pro
 `admin_limit = least(floor(cap × admin_priority_max_share), cap − 1)`. Con `cap = 2` (por defecto) la reserva es 1:
 el priorizado ocupa el primer hueco que se libere, por delante de la equidad. **Con `cap = 1` — concurrencia 1 o freno
 activo — la reserva es 0 y «Download next» no tiene ningún efecto** (es la regla de D-231: la reserva nunca se lleva
-todos los huecos). Ver §10 Q2: el texto aprobado promete otra cosa.
+todos los huecos).
+
+Decisiones:
+- **D-345 Q2.** Con la reserva a 0, «Download next» sale desactivado con «Needs more than one download at a time».
+- **D-355.** Una fila que ya estaba priorizada conserva «Next» y «Remove priority». Bajo la etiqueta muestra «Waits
+  until more than one download at a time». La marca vuelve a actuar sola cuando hay hueco.
+
+**Cambio solo en `admin_priority`.** El hub de cuentas compara el cuerpo entero (`_comparable`), y `prioritised` va
+en cada fila, así que la relectura emite el cambio aunque no suba ninguna versión de usuario.
 
 Tampoco cuenta para el tope por usuario mientras corre (`0037:304`), por diseño (ADR-0005 §5.10).
 
@@ -966,7 +998,9 @@ tiene la base `[PROPIO]`.
 4. El Listener no ve ningún cambio en su Downloads salvo el arranque de la descarga.
 5. Pulsar sobre una que acaba de empezar a descargar ⇒ marca de error persistente con su motivo, y la fila pasa a
    «Downloading».
-6. (Depende de §10 Q2) Concurrencia 1.
+6. Con concurrencia 1 (o con freno), «Download next» sale desactivado con «Needs more than one download at a time»
+   (D-345 Q2). Una fila ya priorizada conserva «Next» con «Waits until more than one download at a time» (D-355).
+   Al volver a 2, el aviso desaparece en vivo.
 
 ### 7.8 Pruebas obligatorias
 
@@ -977,7 +1011,9 @@ tiene la base `[PROPIO]`.
 | La auditoría no lleva `target_user` | pasar la cuenta de la ficha |
 | No sube el contador de versión de ningún solicitante | escribir también `state` |
 | Integración (I7): con `cap = 2` y un job no prioritario corriendo, la siguiente reclamación elige el priorizado aunque otra cuenta tenga menor `V_u` | `DELETE` del grant (la ruta da `503`/error de permiso) |
-| Integración (I7): `melora_app` sin 0069 no puede escribir la columna (prueba de privilegios existente, ampliada) | — |
+| Integración (I7): `melora_app` puede escribir `admin_priority` con 0068 (se invierte la prueba de `test_scheduler_schema.py:466`) | quitar el `GRANT` |
+| `download_next_available` es `false` con `cap = 1` y con el freno en vigor, y `true` con el freno ya olvidable | ignorar el olvido perezoso |
+| Un job con solo solicitantes en pausa propia da `200`, no `404` | contar solo `active` |
 
 ---
 
