@@ -59,6 +59,19 @@ _ACCOUNT_JOBS_SQL = text(
     "  j.id ASC"
 )
 
+# Misma cuenta que la reserva de admin de la reclamación (0037): el olvido perezoso del freno
+# (líneas ~147-155) y `cap`/`admin_limit` (líneas ~174-178). Hay hueco si `admin_limit > 0`.
+_DOWNLOAD_NEXT_AVAILABLE_SQL = text(
+    "SELECT least(floor(c.cap * s.admin_priority_max_share)::integer, c.cap - 1) > 0 "
+    "FROM acquisition_scheduler s "
+    "CROSS JOIN LATERAL (SELECT CASE WHEN s.brake_level > 0 AND NOT ("
+    "  s.brake_until <= now() "
+    "  AND now() - greatest(s.brake_until, s.last_signal_at) "
+    "      >= make_interval(secs => s.brake_decay_s)) "
+    "  THEN 1 ELSE s.max_parallel_jobs END AS cap) c "
+    "WHERE s.id = 1"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class AccountRef:
@@ -87,6 +100,8 @@ class AccountQueueDetail:
     account: AccountRef
     jobs: list[AccountQueueJob]
     generated_at: datetime
+    #: ¿Queda hueco de reserva de admin ahora mismo? Si no, «Download next» no tendría efecto.
+    download_next_available: bool
 
 
 def job_state_of(state: JobState) -> AccountJobState:
@@ -138,6 +153,7 @@ def admin_account_queue_body(
             }
             for job in detail.jobs
         ],
+        "download_next_available": detail.download_next_available,
         "generated_at": detail.generated_at.isoformat(),
     }
 
@@ -159,6 +175,9 @@ class AdminAccountQueueReader:
                 ]
                 attempts = await read_job_attempts(connection, job_ids=running_ids)
                 generated_at = (await connection.execute(text("SELECT now()"))).scalar_one()
+                download_next_available = bool(
+                    (await connection.execute(_DOWNLOAD_NEXT_AVAILABLE_SQL)).scalar_one()
+                )
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer la cuenta de la cola de descargas: la base de datos no respondió."
@@ -183,4 +202,5 @@ class AdminAccountQueueReader:
                 for row in rows
             ],
             generated_at=generated_at,
+            download_next_available=download_next_available,
         )

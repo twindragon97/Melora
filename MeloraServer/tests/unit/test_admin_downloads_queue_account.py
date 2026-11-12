@@ -56,16 +56,26 @@ def _job(n: int, state: JobState, *, prioritised: bool = False, done: int = 0) -
     )
 
 
-def _detail(jobs: list[AccountQueueJob]) -> AccountQueueDetail:
+def _detail(jobs: list[AccountQueueJob], *, download_next_available: bool = True) -> AccountQueueDetail:
     return AccountQueueDetail(
         account=AccountRef(user_id=ACCOUNT_ID, display_name="Joel", username="joel"),
         jobs=jobs,
         generated_at=NOW,
+        download_next_available=download_next_available,
     )
 
 
-def _body(jobs: list[AccountQueueJob]) -> dict:
-    return admin_account_queue_body(_detail(jobs), progress_cache=None, artwork_of=lambda track_id: None)
+def _body(jobs: list[AccountQueueJob], *, download_next_available: bool = True) -> dict:
+    return admin_account_queue_body(
+        _detail(jobs, download_next_available=download_next_available),
+        progress_cache=None,
+        artwork_of=lambda track_id: None,
+    )
+
+
+def test_body_carries_download_next_available_as_a_bool() -> None:
+    assert _body([], download_next_available=True)["download_next_available"] is True
+    assert _body([], download_next_available=False)["download_next_available"] is False
 
 
 def _all_keys(value: object) -> set[str]:
