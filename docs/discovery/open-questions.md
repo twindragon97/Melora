@@ -4699,6 +4699,23 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-360 · M24b-0: maquetas APROBADAS (2026-11-12, decidida)
+
+El owner aprueba las maquetas `docs/design/m24b-mobile.html` (42 marcos) y `docs/design/m24b-desktop.html` (37
+marcos), sobre `bf12cc4d`. Valen tal como están, incluidos los textos y las disposiciones marcados como propios en la
+cabecera de cada fichero, con dos decisiones:
+
+1. **Escritorio:** una entrada «Server» en el grupo Administration de la barra lateral, después de «Audit log»
+   (patrón de «Download queue» de M24c). Abre un hub con Storage, Providers y Server settings, cada uno con su
+   subtítulo de estado, y cada página lleva la miga «Server ›».
+2. **«Test» cuando no se puede probar** (YouTube Music frenado; Last.fm sin configurar, suspendido o parado por
+   límite de tasa): el botón va **desactivado y dice el motivo**, como en la maqueta móvil. Donde el escritorio lo pinta
+   activo (D04g-j), manda esta decisión. El resultado «Not run» (05c/D05c) queda solo para la carrera: el estado cambió
+   entre la última lectura y el toque.
+
+La retención de auditoría de las maquetas se corrigió al mínimo real de 180 días (`0007_audit.py`,
+`_MINIMUM_RETENTION_DAYS`). El texto del 422 es «Keep it for at least 180 days.».
+
 ### D-359 · M24b: preguntas abiertas de la especificación (2026-11-12, decidida)
 
 Las preguntas Q1-Q8 de `docs/specifications/m24b-instance.md` §6. Todas van con la opción recomendada salvo Q5:
