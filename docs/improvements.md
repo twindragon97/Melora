@@ -2395,3 +2395,12 @@ Cliente (revisión de C7a-C7d):
 4. **409 en `DELETE`.** El cliente solo trata como `NotQueued` el 409 de `PUT`. Hoy el servidor nunca devuelve 409
    en `DELETE`, porque quitar la prioridad vale en cualquier estado, pero si cambiara, el cliente acabaría en «Try
    again» sin releer. (Revisión, baja.)
+
+Servidor (revisión de S8a-S8e):
+
+5. **Relectura de más.** Un `PUT`/`DELETE` repetido, que no cambia nada, también marca sucio el hub de cuentas. Solo
+   cuesta una relectura sin efecto visible. Se evitaría si el servicio devolviera si hubo cambio. (Revisión, baja.)
+6. **`now()` frente a `clock_timestamp()`.** La ficha calcula el olvido del freno con `now()`, el inicio de la
+   transacción; la reclamación usa `clock_timestamp()`. Son milisegundos y no tiene consecuencias. (Revisión, baja.)
+7. **Marca huérfana.** Si un job priorizado se queda sin solicitantes, `DELETE` da 404 y la marca se queda. No tiene
+   efecto, porque la reserva exige un solicitante `active`. (Revisión, informativa.)
