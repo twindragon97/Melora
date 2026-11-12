@@ -4699,6 +4699,20 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-361 · M24b APROBADO (2026-11-12, decidida)
+
+El owner da el **APROBADO** a M24b: administrar la instancia y los proveedores desde la app. Árbol aprobado: `8600d65f`.
+- Registro: `docs/quality/m24b-review-audit.md`.
+- Servidor reconstruido: `melora` en `0069_instance_read_grants`, versión de producto `0.24.0`.
+- Cliente: 4872 verdes.
+- Banco §5.2 recorrido en el emulador, con los 11 criterios vistos. Encontró R6 (`fa09e54e`), revisado y auditado.
+
+Lo aceptado sin ver en pantalla, dicho en la pregunta:
+- el aviso «sin permiso» dentro de la tarjeta de Providers y del Test;
+- el escritorio, que solo tiene pruebas de widget.
+
+Restos en `docs/improvements.md` §49.1-20. El siguiente milestone lo decide el owner.
+
 ### D-360 · M24b-0: maquetas APROBADAS (2026-11-12, decidida)
 
 El owner aprueba las maquetas `docs/design/m24b-mobile.html` (42 marcos) y `docs/design/m24b-desktop.html` (37
