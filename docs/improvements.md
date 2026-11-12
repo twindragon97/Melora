@@ -2376,3 +2376,6 @@ Cliente:
     el navegador suman su margen por defecto (~1em) al `gap`. El cliente reproduce el `gap` y no ese margen, igual que
     la confirmación de pausa de M24c-2, que el owner aprobó con el mismo marcado. Desviación posible frente al 1:1;
     pendiente de que el owner diga si la ve. (Re-revisión del cliente.)
+12. **El aviso «nothing left» puede volver a salir sin un intento nuevo.** Pasa si llegan reintentables en directo y
+    vuelven a 0. Lo que dice sigue siendo cierto, pero «The failed downloads changed…» suena a algo reciente.
+    Alternativa: que el controlador limpie el aviso al ver `retryableFailed > 0`. (Re-revisión de R15, baja.)
