@@ -4699,6 +4699,23 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-356 · M24c-7 APROBADO (2026-11-12, decidida)
+
+El owner da su **APROBADO** a M24c-7, la prioridad de un job desde la ficha de una cuenta («Download next» y
+«Remove priority»). Solo se escribe `acquisition_job.admin_priority` (1 o NULL). La reclamación lo elige por la reserva
+de admin, que vale 0 con concurrencia 1 o con el freno activo (D-345 Q2, D-355).
+
+Se aprueba sobre `fcb656d5`:
+- Migración `0068_job_admin_priority_grant`; `melora` en 0068.
+- Servidor reconstruido (`:pre-m24c7`).
+- Integración completa: 2732 verdes. De las dos rojas, una se arregló (`72675939`) y la otra es ajena (§48p).
+- Cliente: 4653 verdes.
+- §7.7 recorrido en el emulador contra el banco: los seis criterios vistos.
+- En el banco salió un defecto (el evento de progreso perdía el flag), arreglado en R18 (`84871ffc`), revisado,
+  auditado y vuelto a ver.
+- Filas de unos 66 px frente a los 58 del HTML, contadas al owner.
+- Registro: `docs/quality/m24c-7-review-audit.md`. Restos en `docs/improvements.md` §48o.1-17.
+
 ### D-355 · M24c-7: una fila priorizada cuando la reserva cae a 0 (2026-11-12, decidida)
 
 Contexto: con concurrencia 1 o con el freno activo, la reserva de admin vale 0, y «Download next» va desactivado
