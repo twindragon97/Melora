@@ -135,16 +135,39 @@ void main() {
     expect(removed, 1);
   });
 
-  testWidgets('prioritised downloading row keeps Next and Remove priority', (
+  testWidgets('prioritised downloading row shows no Next, Remove or Waits', (
     WidgetTester tester,
   ) async {
     await _pumpRow(
       tester,
       _job(_jobJson('a', state: 'downloading', prioritised: true)),
+      available: false,
     );
-    expect(_nextTag, findsOneWidget);
-    expect(_removePriority, findsOneWidget);
+    expect(_nextTag, findsNothing);
+    expect(_removePriority, findsNothing);
     expect(_downloadNext, findsNothing);
+    expect(find.text(AppStrings.adminAccountPriorityWaits), findsNothing);
+    expect(_reason, findsNothing);
+  });
+
+  testWidgets('pill hit area is 48 px high while the visual stays 32 px', (
+    WidgetTester tester,
+  ) async {
+    int removed = 0;
+    await _pumpRow(
+      tester,
+      _job(_jobJson('a', prioritised: true)),
+      onRemovePriority: () => removed++,
+    );
+    final Finder hit = find.ancestor(
+      of: _removePriority,
+      matching: find.byType(GestureDetector),
+    );
+    expect(tester.getSize(hit.first).height, greaterThanOrEqualTo(48));
+    final Offset center = tester.getCenter(_removePriority);
+    // 20 px por debajo del centro: fuera de los 32 px visuales, dentro de 48.
+    await tester.tapAt(center + const Offset(0, 20));
+    expect(removed, 1);
   });
 
   testWidgets('flag false: Download next disabled with a visible reason', (

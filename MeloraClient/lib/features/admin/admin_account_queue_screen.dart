@@ -696,7 +696,10 @@ class AdminAccountJobRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isDownloading = job.state == AdminAccountJobState.downloading;
     final bool isQueued = !isDownloading;
-    final bool isPrioritised = confirmedPriority ?? job.isPrioritised;
+    // Sólo las filas en cola enseñan la prioridad: el servidor conserva la marca
+    // mientras descarga, pero el diseño (marco 05) no la muestra ahí.
+    final bool isPrioritised =
+        isQueued && (confirmedPriority ?? job.isPrioritised);
     final bool canDownloadNext = isQueued && !isPrioritised;
     final bool waitsForSlot =
         isQueued && isPrioritised && !downloadNextAvailable;
@@ -877,6 +880,8 @@ class _NextTag extends StatelessWidget {
   }
 }
 
+const double _pillHitHeight = 48;
+
 /// `.pill` del marco 05. Ocupada o sin callback no reacciona a toques; ocupada
 /// se nota al instante (rueda, o puntos fijos con movimiento reducido).
 class _PriorityPill extends StatelessWidget {
@@ -918,28 +923,39 @@ class _PriorityPill extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: isActive ? onTap : null,
-          child: Opacity(
-            opacity: isEnabled ? 1 : 0.5,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 32),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: AppColors.tint(AppColors.textPrimary, 0.07),
-                borderRadius: BorderRadius.circular(99),
-              ),
-              alignment: Alignment.center,
-              child: DefaultTextStyle.merge(
-                style: AppTypography.caption.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (isBusy) ...<Widget>[indicator, const SizedBox(width: 6)],
-                    Text(label, softWrap: false),
-                  ],
+          // Zona de toque de 48 px alrededor de la píldora, que visualmente
+          // sigue midiendo 32 px como en el HTML.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: _pillHitHeight),
+            child: Center(
+              widthFactor: 1,
+              child: Opacity(
+                opacity: isEnabled ? 1 : 0.5,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.tint(AppColors.textPrimary, 0.07),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  alignment: Alignment.center,
+                  child: DefaultTextStyle.merge(
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (isBusy) ...<Widget>[
+                          indicator,
+                          const SizedBox(width: 6),
+                        ],
+                        Text(label, softWrap: false),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
