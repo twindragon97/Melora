@@ -2,9 +2,10 @@
 /// `m24b-instance.md` §2.3): el estado de los tres proveedores de la instancia,
 /// en orden fijo. Pide `server.status.read`.
 ///
-/// `brake` y `rate_limited_until` ya llegan `null` si han vencido, así que el
-/// cliente no compara fechas contra el reloj para ellos. El resultado es
-/// sellado: nunca se inventa un proveedor ni una cifra.
+/// `brake` ya llega `null` si ha vencido, así que el cliente no compara fechas
+/// contra el reloj para él. `rate_limited_until` no: por DM-6 puede traer una
+/// hora pasada y seguir significando «Rate limited». El resultado es sellado:
+/// nunca se inventa un proveedor ni una cifra.
 library;
 
 import 'package:dio/dio.dart';

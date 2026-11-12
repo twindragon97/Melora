@@ -3,6 +3,7 @@ import '../../data/api/downloads_responses.dart';
 import '../../data/api/mixes_repository.dart' show MixKind;
 import '../../domain/track.dart';
 import '../../domain/user.dart';
+import '../../state/admin_providers_provider.dart' show ProviderChip;
 
 /// Catálogo único de textos de UI de Melora.
 ///
@@ -2488,7 +2489,8 @@ abstract final class AppStrings {
       "Last.fm keys are set on the server and can't be changed here.";
   static const String providersAllWorking = 'All working';
   static const String providersUnknown = '—';
-  static String providersNeedAttention(int count) => '⚠ $count need attention';
+  static String providersNeedAttention(int count) =>
+      count == 1 ? '⚠ 1 needs attention' : '⚠ $count need attention';
   static const String providersLoadFailed = "Couldn't load the providers";
   static const String providersLoadFailedHint =
       'Check your connection to the server and try again.';
@@ -2533,16 +2535,16 @@ abstract final class AppStrings {
       ? '1 account needs to reconnect Last.fm'
       : '$count accounts need to reconnect Last.fm';
 
-  static String providerChipLabel(String chipName) => switch (chipName) {
-    'working' => 'Working',
-    'slowedDown' => 'Slowed down',
-    'requiresUpdate' => 'Requires update',
-    'havingProblems' => 'Having problems',
-    'notConfigured' => 'Not configured',
-    'authError' => 'Auth error',
-    'suspended' => 'Suspended',
-    'rateLimited' => 'Rate limited',
-    _ => 'Configured',
+  static String providerChipLabel(ProviderChip chip) => switch (chip) {
+    ProviderChip.working => 'Working',
+    ProviderChip.slowedDown => 'Slowed down',
+    ProviderChip.requiresUpdate => 'Requires update',
+    ProviderChip.havingProblems => 'Having problems',
+    ProviderChip.notConfigured => 'Not configured',
+    ProviderChip.authError => 'Auth error',
+    ProviderChip.suspended => 'Suspended',
+    ProviderChip.rateLimited => 'Rate limited',
+    ProviderChip.configured => 'Configured',
   };
 
   /// Clase de fallo legible (maquetas 04). Las que la maqueta no enseña se
@@ -2567,7 +2569,8 @@ abstract final class AppStrings {
   static String lastfmStopProblem(String stopReason) => switch (stopReason) {
     'invalid_key' => 'Last.fm rejected the key',
     'bad_signature' => 'Last.fm rejected the signature',
-    _ => 'Last.fm suspended this server',
+    'suspended' => 'Last.fm suspended this server',
+    _ => 'Last.fm stopped this server',
   };
   static const String lastfmRateLimitedProblem = 'Too many requests';
 

@@ -673,12 +673,11 @@ void main() {
         tester,
       ) async {
         await _pump(tester, shell: shell);
-        final int callsBefore = _repo.calls;
 
         await tester.tap(find.text(AppStrings.providersTest).first);
         await tester.pump();
 
-        expect(_repo.calls, callsBefore);
+        expect(_repo.tested, isEmpty);
         expect(
           find.ancestor(
             of: find.text(AppStrings.providersTest).first,
@@ -834,6 +833,44 @@ void main() {
           );
           expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
         });
+
+        testWidgets('el tic de 30 s no cambia el error por el esqueleto', (
+          tester,
+        ) async {
+          _repo.fails = true;
+          await _pump(tester, shell: shell);
+          final Finder failed = find.text(
+            isDesktop
+                ? AppStrings.providersLoadFailedDesktop
+                : AppStrings.providersLoadFailed,
+          );
+          expect(failed, findsOne);
+
+          _repo.gate = Completer<void>();
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          expect(_repo.calls, 2);
+          expect(failed, findsOne, reason: 'relectura periódica en vuelo');
+
+          _repo.gate!.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(failed, findsOne);
+        });
+
+        testWidgets('el reintento manual sí enseña la espera', (tester) async {
+          _repo.fails = true;
+          await _pump(tester, shell: shell);
+
+          _repo.gate = Completer<void>();
+          await tester.tap(find.text(AppStrings.providersTryAgain));
+          await tester.pump();
+          expect(find.text(AppStrings.providersTryAgain), findsNothing);
+
+          _repo.gate!.complete();
+          await tester.pump();
+          await tester.pump();
+        });
       });
 
       group('botón «Test» (C4)', () {
@@ -913,11 +950,11 @@ void main() {
           _repo.testOutcome = _outcome('not_run', reason: 'breaker_open');
           await _pump(tester, shell: shell);
 
-          await tapTest(tester, 1);
+          await tapTest(tester, 2);
           await settleTest(tester);
 
           expect(
-            find.text('– Not run: Spotify is paused for this server'),
+            find.text('– Not run: Last.fm is paused for this server'),
             findsOne,
           );
           expect(_repo.calls, 2);
@@ -1001,9 +1038,7 @@ void main() {
           expect(find.text(cantTestSlowed), findsOne);
         });
 
-        testWidgets('el resultado se anuncia a lectores de pantalla', (
-          tester,
-        ) async {
+        List<String> captureAnnouncements(WidgetTester tester) {
           final List<String> announcements = <String>[];
           tester.binding.defaultBinaryMessenger
               .setMockDecodedMessageHandler<dynamic>(
@@ -1026,14 +1061,65 @@ void main() {
                   null,
                 ),
           );
+          return announcements;
+        }
+
+        testWidgets('el resultado se anuncia sin glifos', (tester) async {
+          final List<String> announcements = captureAnnouncements(tester);
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+          await settleTest(tester);
+
+          expect(announcements, <String>['YouTube Music: Working · 312 ms']);
+        });
+
+        testWidgets('tras un 429 se anuncia la cuenta atrás de su shell', (
+          tester,
+        ) async {
+          final List<String> announcements = captureAnnouncements(tester);
+          _repo.testOutcome = const ProviderTestCoolingDown(42);
           await _pump(tester, shell: shell);
 
           await tapTest(tester, 0);
           await settleTest(tester);
 
           expect(announcements, <String>[
-            'YouTube Music: ✓ Working · 312 ms',
+            shell == MeloraShell.desktop
+                ? 'YouTube Music: Test again in 42 s'
+                : 'YouTube Music: Test again in 0:42',
           ]);
+        });
+
+        testWidgets('si la pantalla ya no está, no se anuncia', (tester) async {
+          final List<String> announcements = captureAnnouncements(tester);
+          _repo.testGate = Completer<void>();
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+          await tester.pumpWidget(const SizedBox.shrink());
+          _repo.testGate!.complete();
+          await tester.pump();
+          await tester.pump();
+
+          expect(announcements, isEmpty);
+        });
+
+        testWidgets('el motivo se lee una sola vez', (tester) async {
+          final SemanticsHandle handle = tester.ensureSemantics();
+          _repo.body = _body(
+            yt: _yt(
+              brake: <String, dynamic>{
+                'level': 1,
+                'until': _ahead(const Duration(minutes: 5)),
+                'reason': 'rate_limited',
+              },
+            ),
+          );
+          await _pump(tester, shell: shell);
+
+          expect(find.bySemanticsLabel(RegExp('slowed down')), findsOne);
+          handle.dispose();
         });
 
         for (final bool useDisableAnimations in <bool>[true, false]) {

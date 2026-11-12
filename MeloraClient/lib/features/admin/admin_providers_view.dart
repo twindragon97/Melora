@@ -263,6 +263,10 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
   bool _isVisible = true;
   bool _isForeground = true;
 
+  /// Lo pone el botón «Try again» de la lista fallida; se apaga al acabar la
+  /// lectura.
+  bool _isManualRetry = false;
+
   bool get _canReread => _isVisible && _isForeground;
 
   @override
@@ -327,10 +331,14 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     final AdminProvidersResult? result = applied ?? fetched;
     final bool refreshFailed =
         applied != null && fetched is AdminProvidersFailure && !async.isLoading;
-    // Una relectura periódica no tapa lo que ya se ve; un reintento tras un
-    // fallo, sin nada que enseñar, sí enseña la espera.
+    if (!async.isLoading) {
+      _isManualRetry = false;
+    }
+    // Una relectura automática no tapa lo que ya se ve, ni siquiera el error
+    // persistente; solo el reintento manual tras un fallo enseña la espera.
     final bool isWaiting =
-        async.isLoading && (result == null || result is AdminProvidersFailure);
+        async.isLoading &&
+        (result == null || (result is AdminProvidersFailure && _isManualRetry));
 
     final Widget body;
     if (isWaiting) {
@@ -353,7 +361,11 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
         ],
       );
     } else {
-      void retry() => ref.invalidate(adminProvidersProvider);
+      void retry() {
+        _isManualRetry = true;
+        ref.invalidate(adminProvidersProvider);
+      }
+
       body = isDesktop
           ? _DesktopFailedList(onRetry: retry)
           : _FailedList(onRetry: retry);
@@ -797,13 +809,16 @@ class _ProviderRow extends ConsumerWidget {
     final ProviderTestOutcome? outcome = await ref
         .read(providerTestControllerProvider.notifier)
         .run(kind);
-    if (outcome == null) {
+    // Si el usuario ya salió de la pantalla, no se anuncia nada.
+    if (outcome == null || !context.mounted) {
       return;
     }
     final String result = switch (outcome) {
       ProviderTestCoolingDown(:final int retryAfterSeconds) =>
-        AppStrings.providersTestAgainMobile(retryAfterSeconds),
-      _ => _testResultLine(kind, outcome, isDesktop)?.text ?? '',
+        isDesktop
+            ? AppStrings.providersTestAgainDesktop(retryAfterSeconds)
+            : AppStrings.providersTestAgainMobile(retryAfterSeconds),
+      _ => _withoutGlyph(_testResultLine(kind, outcome, isDesktop)?.text ?? ''),
     };
     unawaited(
       SemanticsService.sendAnnouncement(
@@ -813,6 +828,10 @@ class _ProviderRow extends ConsumerWidget {
       ),
     );
   }
+
+  /// El lector pronunciaría «✓», «✕», «–» o «⚠»; solo se quitan del anuncio.
+  static String _withoutGlyph(String text) =>
+      text.replaceFirst(RegExp(r'^[✓✕–⚠]\s*'), '');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1048,7 +1067,7 @@ class _StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color color = _chipColor(chip);
-    final String label = AppStrings.providerChipLabel(chip.name);
+    final String label = AppStrings.providerChipLabel(chip);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -1155,7 +1174,8 @@ class _TestButton extends StatelessWidget {
         Semantics(
           button: true,
           enabled: tap != null,
-          label: hint == null ? label : '$label, $hint',
+          // El motivo o «Last checked» ya se lee como su propio `_Hint`.
+          label: label,
           excludeSemantics: true,
           child: tap == null
               ? Opacity(opacity: isBusy ? 1 : 0.45, child: pill)
