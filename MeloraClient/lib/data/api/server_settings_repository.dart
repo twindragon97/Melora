@@ -62,10 +62,9 @@ sealed class RetentionChangeResult {
 }
 
 class RetentionChanged extends RetentionChangeResult {
-  const RetentionChanged({required this.days, required this.previousDays});
+  const RetentionChanged({required this.days});
 
   final int days;
-  final int previousDays;
 }
 
 /// `403 auth.reauth_required`: hay que confirmar la contraseña y reintentar.
@@ -132,11 +131,10 @@ class ServerSettingsRepository {
         data: <String, int>{'retention_days': days},
       );
       final int? saved = _daysOf(response.data, 'retention_days');
-      final int? previous = _daysOf(response.data, 'previous_retention_days');
-      if (saved == null || previous == null) {
+      if (saved == null) {
         return const RetentionChangeFailure(reachedServer: true);
       }
-      return RetentionChanged(days: saved, previousDays: previous);
+      return RetentionChanged(days: saved);
     } on DioException catch (exception) {
       final int? status = exception.response?.statusCode;
       final Object? body = _decode(exception.response?.data);

@@ -1,5 +1,5 @@
 /// Controlador de Administración: usuarios gestionados, invitaciones, cola
-/// global de descargas, almacenamiento y proveedores
+/// global de descargas y proveedores
 /// (`m0-client-architecture.md` §6, bloque B3b).
 ///
 /// Las comprobaciones de `D-24` que hace este controlador son **UX, no
@@ -47,7 +47,6 @@ class AdminState {
     required this.invitations,
     required this.globalDownloadQueue,
     required this.isGlobalQueuePaused,
-    required this.storage,
     required this.providers,
   });
 
@@ -55,7 +54,6 @@ class AdminState {
   final List<Invitation> invitations;
   final List<DownloadRequest> globalDownloadQueue;
   final bool isGlobalQueuePaused;
-  final StorageStats storage;
   final List<ProviderStatus> providers;
 
   AdminState copyWith({
@@ -63,7 +61,6 @@ class AdminState {
     List<Invitation>? invitations,
     List<DownloadRequest>? globalDownloadQueue,
     bool? isGlobalQueuePaused,
-    StorageStats? storage,
     List<ProviderStatus>? providers,
   }) {
     return AdminState(
@@ -71,7 +68,6 @@ class AdminState {
       invitations: invitations ?? this.invitations,
       globalDownloadQueue: globalDownloadQueue ?? this.globalDownloadQueue,
       isGlobalQueuePaused: isGlobalQueuePaused ?? this.isGlobalQueuePaused,
-      storage: storage ?? this.storage,
       providers: providers ?? this.providers,
     );
   }
@@ -86,7 +82,6 @@ class AdminState {
         _listEquals(other.invitations, invitations) &&
         _listEquals(other.globalDownloadQueue, globalDownloadQueue) &&
         other.isGlobalQueuePaused == isGlobalQueuePaused &&
-        other.storage == storage &&
         _listEquals(other.providers, providers);
   }
 
@@ -96,7 +91,6 @@ class AdminState {
     Object.hashAll(invitations),
     Object.hashAll(globalDownloadQueue),
     isGlobalQueuePaused,
-    storage,
     Object.hashAll(providers),
   );
 
@@ -121,7 +115,6 @@ class AdminController extends Notifier<AdminState> {
         mock_admin.globalDownloadQueue,
       ),
       isGlobalQueuePaused: false,
-      storage: mock_admin.instanceStorageStats,
       providers: List<ProviderStatus>.of(mock_admin.providerStatuses),
     );
   }

@@ -126,61 +126,6 @@ class Invitation {
   String toString() => 'Invitation(id: $id, role: $role, isUsed: $isUsed)';
 }
 
-/// Estadísticas de almacenamiento de la instancia.
-class StorageStats {
-  const StorageStats({
-    required this.totalBytes,
-    required this.audioBytes,
-    required this.artworkBytes,
-    required this.trackCount,
-    required this.albumCount,
-  });
-
-  final int totalBytes;
-  final int audioBytes;
-  final int artworkBytes;
-  final int trackCount;
-  final int albumCount;
-
-  StorageStats copyWith({
-    int? totalBytes,
-    int? audioBytes,
-    int? artworkBytes,
-    int? trackCount,
-    int? albumCount,
-  }) {
-    return StorageStats(
-      totalBytes: totalBytes ?? this.totalBytes,
-      audioBytes: audioBytes ?? this.audioBytes,
-      artworkBytes: artworkBytes ?? this.artworkBytes,
-      trackCount: trackCount ?? this.trackCount,
-      albumCount: albumCount ?? this.albumCount,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is StorageStats &&
-        other.totalBytes == totalBytes &&
-        other.audioBytes == audioBytes &&
-        other.artworkBytes == artworkBytes &&
-        other.trackCount == trackCount &&
-        other.albumCount == albumCount;
-  }
-
-  @override
-  int get hashCode =>
-      Object.hash(totalBytes, audioBytes, artworkBytes, trackCount, albumCount);
-
-  @override
-  String toString() =>
-      'StorageStats(totalBytes: $totalBytes, '
-      'trackCount: $trackCount)';
-}
-
 /// Estado de configuración de un proveedor externo (por ejemplo, la fuente
 /// de adquisición de audio). **Nunca** guarda el secreto ni una versión
 /// enmascarada de él: solo si está configurado y si funciona.

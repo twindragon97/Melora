@@ -91,16 +91,6 @@ final List<Invitation> invitations = <Invitation>[
   usedInvitation,
 ];
 
-/// Estadísticas de **instancia** (no confundir con los contadores de "Your
-/// library", que son del usuario y viven en `mock_library.dart`, `D-03`).
-const StorageStats instanceStorageStats = StorageStats(
-  totalBytes: 1200000000000, // 1.2 TB
-  audioBytes: 1150000000000,
-  artworkBytes: 50000000000,
-  trackCount: 12480,
-  albumCount: 186,
-);
-
 /// Cola global de descargas con atribución (qué usuario pidió cada una).
 /// Mantenida a mano en paralelo a `requestersByTrackId` de
 /// `mock_catalog.dart`: ese mapa es la vista ligera de privacidad

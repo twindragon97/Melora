@@ -304,9 +304,9 @@ void main() {
       expect(
         await put(() => _saved(200, 365)),
         isA<RetentionChanged>().having(
-          (RetentionChanged r) => r.previousDays,
-          'previous',
-          365,
+          (RetentionChanged r) => r.days,
+          'days',
+          200,
         ),
       );
       expect(
