@@ -2501,3 +2501,18 @@ Revisión y auditoría del cliente:
    (Re-revisión, nit.)
 9. **«Streaming quality»** sigue en Settings. No estaba en D-358.5 ni en D-359.2. Decisión del owner si se quiere
    quitar. (C6a, informativa.)
+
+Revisión y auditoría del estado de proveedores y del Test (S3-S5):
+
+10. **Clasificación de Spotify desigual entre estado y Test.** Una importación real con `EMBED_SHAPE_CHANGED` se
+    guarda como `unavailable` (`playlist_import_service.py:55`), y el chip dice «Having problems». El Test traduce
+    ese código a `provider_changed` («Requires update»). `TOKEN_NOT_FOUND`, `TOKEN_REJECTED` y `REDIRECT_REJECTED` dan
+    `unexpected_response`. Hay que alinear las dos tablas o dejarlo escrito como decisión. (Revisión de S4, baja.)
+11. **`latency_ms` del Test incluye la lectura del estado** (7 SELECT) y no solo la llamada al proveedor. Medir desde
+    `try_start`. (Revisión de S4, baja.)
+12. **Tiempo agotado con el hilo vivo.** `asyncio.wait_for` cancela la corrutina, pero no el `to_thread(get_token)`.
+    Un 10, 26 o 29 que llegue después de los 10 s no se escribe en la puerta. Es improbable: el `REQUEST_TIMEOUT` del
+    cliente es de 3 s y el total, de 8 s. (Revisión y auditoría de S5, informativa.)
+13. **Índices para el estado de proveedores.** `max(terminal_at) WHERE state='available'` y el último `failed` recorren
+    `acquisition_job` entera, y `playlist_import` igual. Medido el 2026-11-12: 216 jobs y 1 importación. Si crece, un
+    índice parcial `ON acquisition_job (terminal_at DESC) WHERE state IN ('available','failed')`. (S3, baja.)
