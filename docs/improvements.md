@@ -2546,3 +2546,9 @@ Fuera de M24b, vista en la batería final:
     - Desde M24b esta acción se hace desde la app, y `change_summary` trae `retention_days_before` y
       `retention_days_after`. Daría para «changed audit log retention from 730 to 365 days».
     - Visto en el banco de M24b. (Texto de interfaz, baja.)
+20. **Esqueleto en la relectura de apertura sin probar.** En `admin_providers_test.dart` (~L973-977), la prueba
+    ajustada en R6 deja que el GET de apertura termine sin `gate`. «La primera relectura no enseña el esqueleto» solo se
+    comprueba en la del tic de 30 s.
+    - Por análisis no aparece el esqueleto: `_lastApplied` se rellena de forma síncrona antes de invalidar.
+    - Arreglo: `_repo.gate = Completer<void>()` antes de abrir, y comprobar la lista con la lectura pendiente.
+    - (Re-revisión de R6, baja.)
