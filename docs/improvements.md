@@ -2540,3 +2540,9 @@ Fuera de M24b, vista en la batería final:
     - Ejecutado solo, el fichero da 22 en verde.
     - Viene de M22b.
     - Arreglo: calcular `NOW` en un *fixture* por prueba. (Prueba frágil, media.)
+19. **Acciones de auditoría sin frase.** `settings.audit_retention.changed` sale en crudo en la pantalla de auditoría
+    de M24a: «scratch-admin · settings.audit_retention.changed». Pasa lo mismo con `toolchain.ytdlp.update`.
+    - Es la reserva genérica `auditGeneric` de `admin_audit_view.dart` (~L128).
+    - Desde M24b esta acción se hace desde la app, y `change_summary` trae `retention_days_before` y
+      `retention_days_after`. Daría para «changed audit log retention from 730 to 365 days».
+    - Visto en el banco de M24b. (Texto de interfaz, baja.)
