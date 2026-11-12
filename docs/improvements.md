@@ -2521,3 +2521,7 @@ Revisión y auditoría del estado de proveedores y del Test (S3-S5):
     `unexpected_response`. Distinguirlo exige tocar `lastfm_client.py`, con efecto en `link_service`. (R4 B7, baja.)
 15. **Un 403 o 404 del cliente se ve como «Couldn't reach Melora».** Pasa en Providers y en el Test. No filtra nada,
     pero si se retira el permiso a mitad de sesión, el mensaje engaña. (Auditoría de C3/C4, baja.)
+16. **Comprobar al arrancar que el Test tiene las tres sondas.** `build_admin_provider_test_router` no comprueba que
+    `set(probes) == set(PROVIDER_IDS)`. Si faltara una, el Test respondería `failed/unexpected_response`, consumiría
+    la ventana de 60 s y el fallo no se vería al arrancar. Hoy `app.py` registra las tres. Un `ValueError` al construir
+    el router lo cerraría. (Re-revisión y re-auditoría de R4, baja.)
