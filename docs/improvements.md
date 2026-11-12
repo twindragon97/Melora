@@ -2462,3 +2462,7 @@ Re-revisión de I9a/I9b:
     `test_admin_downloads_queue.py:207-216` escriben `brake_decay_s`; el fixture `_scheduler` de
     `test_scheduler_claim.py` no la guarda ni la restaura. Hoy es inocuo porque escriben 3600, el valor por defecto.
     Remedio: añadirla a `_BASE_SETTINGS`. (Re-revisión de I9c, baja.)
+17. **El flag de la ficha y la recuperación del freno.** `download_next_available` depende de una caída del freno que
+    ocurre con el tiempo. Con la ficha abierta y sin movimiento de jobs ni cambios de ajustes, ningún evento lo
+    refresca, así que «Download next» puede seguir desactivado un rato después de que la reserva vuelva. El cambio de
+    concurrencia sí refresca en vivo (medido en el banco §7.7). (Re-revisión de R18, baja.)
