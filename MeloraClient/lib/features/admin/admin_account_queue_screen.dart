@@ -408,6 +408,12 @@ class _AdminAccountQueueScreenState
       for (final AdminAccountJob job in queue.jobs)
         if (job.state == AdminAccountJobState.queued) job,
     ];
+    final AdminJobPriorityState priority = ref.watch(
+      adminJobPriorityControllerProvider,
+    );
+    final AdminJobPriorityController priorityController = ref.read(
+      adminJobPriorityControllerProvider.notifier,
+    );
     return <Widget>[
       if (downloading.isNotEmpty)
         _JobGroup(
@@ -415,6 +421,8 @@ class _AdminAccountQueueScreenState
           jobs: downloading,
           highlighted: _highlighted,
           downloadNextAvailable: queue.downloadNextAvailable,
+          priority: priority,
+          priorityController: priorityController,
         ),
       if (queued.isNotEmpty)
         _JobGroup(
@@ -422,6 +430,8 @@ class _AdminAccountQueueScreenState
           jobs: queued,
           highlighted: _highlighted,
           downloadNextAvailable: queue.downloadNextAvailable,
+          priority: priority,
+          priorityController: priorityController,
         ),
       if (queued.isNotEmpty)
         Text(
@@ -531,12 +541,25 @@ class _JobGroup extends StatelessWidget {
     required this.jobs,
     required this.highlighted,
     required this.downloadNextAvailable,
+    required this.priority,
+    required this.priorityController,
   });
 
   final String label;
   final List<AdminAccountJob> jobs;
   final Set<String> highlighted;
   final bool downloadNextAvailable;
+  final AdminJobPriorityState priority;
+  final AdminJobPriorityController priorityController;
+
+  static String? _errorText(AdminJobPriorityError? error) => switch (error) {
+    null => null,
+    AdminJobPriorityError.alreadyStarted =>
+      AppStrings.adminAccountPriorityAlreadyStarted,
+    AdminJobPriorityError.gone => AppStrings.adminAccountPriorityGone,
+    AdminJobPriorityError.forbidden => AppStrings.adminAccountPriorityForbidden,
+    AdminJobPriorityError.failed => AppStrings.adminAccountPriorityFailed,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -565,6 +588,12 @@ class _JobGroup extends StatelessWidget {
                     showDivider: i != jobs.length - 1,
                     isHighlighted: highlighted.contains(jobs[i].jobId),
                     downloadNextAvailable: downloadNextAvailable,
+                    onDownloadNext: () =>
+                        priorityController.setPriority(jobs[i].jobId),
+                    onRemovePriority: () =>
+                        priorityController.clearPriority(jobs[i].jobId),
+                    isPriorityBusy: priority.busyJobIds.contains(jobs[i].jobId),
+                    priorityError: _errorText(priority.errors[jobs[i].jobId]),
                   ),
               ],
             ),

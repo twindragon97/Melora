@@ -525,6 +525,127 @@ adminQueueRetryControllerProvider =
       AdminQueueRetryState
     >(AdminQueueRetryController.new);
 
+/// Por qué falló el último «Download next» / «Remove priority» de un job.
+enum AdminJobPriorityError {
+  /// `409`: el job ya empezó a descargarse.
+  alreadyStarted,
+
+  /// `404`: el job ya no existe.
+  gone,
+
+  /// `403`: puede que la sesión ya no tenga permiso.
+  forbidden,
+
+  /// `503`, red, cuerpo ilegible o código desconocido.
+  failed,
+}
+
+class AdminJobPriorityState {
+  const AdminJobPriorityState({
+    this.busyJobIds = const <String>{},
+    this.errors = const <String, AdminJobPriorityError>{},
+  });
+
+  /// Jobs con una petición de prioridad en vuelo.
+  final Set<String> busyJobIds;
+
+  /// Marca persistente por job: sigue hasta el siguiente intento sobre ese job.
+  final Map<String, AdminJobPriorityError> errors;
+}
+
+/// «Download next» y «Remove priority» de la ficha de una cuenta (M24c-7). Cada
+/// job tiene su propia espera y su propio error; un segundo toque sobre un job
+/// ocupado no hace otra petición.
+class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
+  @override
+  AdminJobPriorityState build() {
+    ref.watch(sessionControllerProvider.select((s) => s.server?.url));
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    return const AdminJobPriorityState();
+  }
+
+  Future<void> setPriority(String jobId) => _change(
+    jobId,
+    (String baseUrl) => ref
+        .read(adminDownloadsQueueRepositoryProvider)
+        .setJobPriority(baseUrl: baseUrl, jobId: jobId),
+  );
+
+  Future<void> clearPriority(String jobId) => _change(
+    jobId,
+    (String baseUrl) => ref
+        .read(adminDownloadsQueueRepositoryProvider)
+        .clearJobPriority(baseUrl: baseUrl, jobId: jobId),
+  );
+
+  Future<void> _change(
+    String jobId,
+    Future<AdminJobPriorityResult> Function(String baseUrl) send,
+  ) async {
+    if (state.busyJobIds.contains(jobId)) {
+      return;
+    }
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? serverUrl = session.server?.url;
+    final String? userId = session.user?.id;
+    state = AdminJobPriorityState(
+      busyJobIds: <String>{...state.busyJobIds, jobId},
+      errors: <String, AdminJobPriorityError>{...state.errors}..remove(jobId),
+    );
+    final AdminJobPriorityResult result = serverUrl == null
+        ? const AdminJobPriorityFailure()
+        : await send(serverUrl);
+    if (!ref.mounted) {
+      return;
+    }
+    final SessionState now = ref.read(sessionControllerProvider);
+    if (now.server?.url != serverUrl || now.user?.id != userId) {
+      return;
+    }
+    final AdminJobPriorityError? error = switch (result) {
+      AdminJobPriorityApplied() => null,
+      AdminJobPriorityNotQueued() => AdminJobPriorityError.alreadyStarted,
+      AdminJobPriorityNotFound() => AdminJobPriorityError.gone,
+      AdminJobPriorityForbidden() => AdminJobPriorityError.forbidden,
+      AdminJobPriorityUnavailable() ||
+      AdminJobPriorityFailure() => AdminJobPriorityError.failed,
+    };
+    final Map<String, AdminJobPriorityError> errors = <String, AdminJobPriorityError>{
+      ...state.errors,
+    };
+    if (error != null) {
+      errors[jobId] = error;
+    }
+    state = AdminJobPriorityState(
+      busyJobIds: <String>{...state.busyJobIds}..remove(jobId),
+      errors: errors,
+    );
+    switch (result) {
+      case AdminJobPriorityApplied() ||
+          AdminJobPriorityNotQueued() ||
+          AdminJobPriorityNotFound():
+        // La fila debe mostrar lo que el servidor tiene ahora (orden, «Next» o
+        // «Downloading») aunque el tiempo real no esté disponible.
+        ref.invalidate(adminAccountQueueProvider);
+      case AdminJobPriorityForbidden():
+        ref
+          ..invalidate(adminDownloadsQueueProvider)
+          ..invalidate(adminDownloadsQueueLiveProvider)
+          ..invalidate(adminAccountQueueProvider);
+      case AdminJobPriorityUnavailable() || AdminJobPriorityFailure():
+        break;
+    }
+  }
+}
+
+/// `autoDispose`, por la misma razón que el de la pausa.
+final NotifierProvider<AdminJobPriorityController, AdminJobPriorityState>
+adminJobPriorityControllerProvider =
+    NotifierProvider.autoDispose<
+      AdminJobPriorityController,
+      AdminJobPriorityState
+    >(AdminJobPriorityController.new);
+
 Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
   // Solo la URL y el permiso: vigilar el estado entero relanzaba la
   // petición en cada refresco de token.

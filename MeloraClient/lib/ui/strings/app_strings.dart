@@ -2217,6 +2217,14 @@ abstract final class AppStrings {
   static const String adminAccountPriorityHint =
       '«Download next» moves a track ahead of the rest of the server queue.';
   static const String adminAccountPriorityBusy = 'Working…';
+  static const String adminAccountPriorityAlreadyStarted =
+      'It already started downloading.';
+  static const String adminAccountPriorityGone =
+      'This download no longer exists.';
+  static const String adminAccountPriorityForbidden =
+      'You can no longer manage the queue.';
+  static const String adminAccountPriorityFailed =
+      "Couldn't change the priority. Try again.";
   static const String adminMaxParallelJobs = 'Maximum parallel jobs';
   static const String adminParallelBody =
       'How many downloads the server runs at the same time, for all accounts '
