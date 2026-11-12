@@ -35,6 +35,16 @@ def test_lastfm_cache_declara_y_exige_server_status_read() -> None:
     assert Permission.SERVER_STATUS_READ in enforced
 
 
+def test_providers_declara_y_exige_server_status_read() -> None:
+    route = _only_get_route("/api/v1/admin/providers")
+
+    declared = (route.openapi_extra or {}).get(CAPABILITY_MARKER)
+    enforced = {declared_permission_of(d.call) for d in route.dependant.dependencies}
+
+    assert declared == Permission.SERVER_STATUS_READ.value
+    assert Permission.SERVER_STATUS_READ in enforced
+
+
 def test_server_stats_exige_sesion_y_ningun_permiso() -> None:
     route = _only_get_route(_SERVER_STATS_PATH)
 

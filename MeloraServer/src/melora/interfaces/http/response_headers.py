@@ -73,6 +73,7 @@ _MAX_ACCEPTABLE_LENGTH = 200
 # (`storage`, `security-journal`, `lastfm-cache`: ninguna prueba fija su `private`) y
 # las estadísticas del servidor, que son del instante de la consulta.
 _NO_STORE_PREFIXES = (
+    "/api/v1/admin/providers",
     "/api/v1/admin/downloads/",
     "/api/v1/admin/status/",
     "/api/v1/server/stats",

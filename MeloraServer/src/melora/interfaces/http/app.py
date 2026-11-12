@@ -122,7 +122,9 @@ from melora.interfaces.http.routes.invitations_public import (
 )
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
+from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
+from melora.interfaces.http.routes.admin_providers import build_admin_providers_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.lastfm.cache_usage_reader import read_cache_usage
 from melora.identity.password_change import PasswordChangeService
@@ -1376,6 +1378,12 @@ def create_app(
         build_admin_lastfm_cache_router(
             lambda: read_cache_usage(app_engine),
             # Cacheado en el proceso: no relee el entorno por petición.
+            lambda: load_lastfm_credentials() is not None,
+        )
+    )
+    app.include_router(
+        build_admin_providers_router(
+            lambda: read_provider_status(app_engine),
             lambda: load_lastfm_credentials() is not None,
         )
     )
