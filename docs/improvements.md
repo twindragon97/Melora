@@ -2516,3 +2516,8 @@ Revisión y auditoría del estado de proveedores y del Test (S3-S5):
 13. **Índices para el estado de proveedores.** `max(terminal_at) WHERE state='available'` y el último `failed` recorren
     `acquisition_job` entera, y `playlist_import` igual. Medido el 2026-11-12: 216 jobs y 1 importación. Si crece, un
     índice parcial `ON acquisition_job (terminal_at DESC) WHERE state IN ('available','failed')`. (S3, baja.)
+14. **Token de Last.fm vacío visto como red.** `get_token` lanza `LastFmError(UNAVAILABLE)` con `MAYBE_DELIVERED` por
+    defecto (`lastfm_client.py` ~L234), igual que un fallo de red. El Test lo traduce a `unreachable` y no a
+    `unexpected_response`. Distinguirlo exige tocar `lastfm_client.py`, con efecto en `link_service`. (R4 B7, baja.)
+15. **Un 403 o 404 del cliente se ve como «Couldn't reach Melora».** Pasa en Providers y en el Test. No filtra nada,
+    pero si se retira el permiso a mitad de sesión, el mensaje engaña. (Auditoría de C3/C4, baja.)
