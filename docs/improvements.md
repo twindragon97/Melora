@@ -2529,3 +2529,14 @@ Revisión y auditoría del estado de proveedores y del Test (S3-S5):
     `fetched is AdminProvidersForbidden`, la vista sigue mirando el sello. Que no se vea nada depende de que el oyente
     haya vaciado `_lastApplied` antes del `build`, y hoy es así. Forzar `applied = null` en `build` ante `Forbidden`
     lo haría explícito. (Re-auditoría de R5e, defensa en profundidad, baja.)
+
+Fuera de M24b, vista en la batería final:
+
+18. **`NOW` de `test_lastfm_loved_item_store.py` se fija al importar.** Es la línea 26,
+    `NOW = datetime.now(timezone.utc)`. Si el fichero se ejecuta más de una hora después de recoger las pruebas,
+    `NOW + 1 h` ya ha pasado. Entonces fallan `test_next_batch_excluye_not_before_futuro_y_no_pendientes` y
+    `test_has_reservable_por_clase`.
+    - Pasó en la batería 2 de M24b: duró 2 h 08 y dio 2 rojas de 2763.
+    - Ejecutado solo, el fichero da 22 en verde.
+    - Viene de M22b.
+    - Arreglo: calcular `NOW` en un *fixture* por prueba. (Prueba frágil, media.)
