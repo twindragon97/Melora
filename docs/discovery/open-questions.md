@@ -4699,6 +4699,26 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-359 · M24b: preguntas abiertas de la especificación (2026-11-12, decidida)
+
+Las preguntas Q1-Q8 de `docs/specifications/m24b-instance.md` §6. Todas van con la opción recomendada salvo Q5:
+
+1. **Versión (Q5): se crea una versión de producto.**
+   - Es la elección del owner frente a la recomendación de no mostrar versión.
+   - Será un número semántico (p. ej. `0.24.0`) escrito en el proyecto del servidor, que se sube a mano al cerrar cada
+     milestone.
+   - El servidor lo lee y lo anuncia en el handshake.
+   - La tarjeta del servidor lo muestra como «v0.24.0», a cualquier usuario, igual que el resto de la tarjeta (D-357.3).
+   - No sustituye a `api_version`, que sigue siendo la versión del contrato.
+2. **«Simultaneous downloads» de Settings de usuario (Q7):** se quita (C6).
+3. **Resultado del Test (Q3):** no se guarda. Se ve en la pantalla de quien lo lanzó; sin tabla ni migración.
+4. **Relectura de Providers (Q8):** cada 30 s mientras está visible.
+5. **Test de Last.fm (Q1):** escribe en la puerta como cualquier llamada (ADR-0034): un 10, 13, 26 o 29 para el envío.
+   Un éxito no levanta una parada vigente.
+6. **Clases de fallo (Q6):** las del §3. `transient` y `unavailable` sueltos no cuentan.
+7. **Permiso y auditoría del Test (Q2, Q4):** `server.maintenance.run`. Sin auditoría: log estructurado y límite de un
+   Test por proveedor cada 60 s.
+
 ### D-358 · M24b, bloques 2-4: estado, disco, ajustes y lo que queda fuera (2026-11-12, decidida)
 
 Resto de preguntas de `docs/discovery/m24b-inventory.md` §2. Todas con la opción recomendada salvo la del disco:

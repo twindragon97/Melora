@@ -84,7 +84,7 @@ escritorio, las pantallas de admin van en la sección lateral «Administration»
 
 - **Dónde está:** en móvil, en la cabecera del perfil (`profile_screen.dart:668-697`, hoy `serverStats()` con mock). En
   escritorio, en la cabecera de Settings (D:L1183).
-- **Qué muestra:** «{N} tracks · {M} albums · {usado} used of {total}». «Usado» es `total − libre` **del volumen
+- **Qué muestra:** «v{server_version}» (D-359.1) y «{N} tracks · {M} albums · {usado} used of {total}». «Usado» es `total − libre` **del volumen
   entero** (B05), no solo de Melora.
 - **Estados a pintar:**
 
@@ -225,9 +225,20 @@ Hoja en móvil y diálogo en escritorio, con un campo numérico en días.
 
 **Respuesta `200`:**
 ```json
-{ "track_count": 12480, "album_count": 186,
+{ "server_version": "0.24.0", "track_count": 12480, "album_count": 186,
   "disk": { "free_bytes": 0, "total_bytes": 0, "measured_at": "…Z" } }
 ```
+
+**`server_version` (D-359.1).** Es la versión de producto, semántica, escrita en `MeloraServer/pyproject.toml`
+(`[project] version`, hoy `0.1.0`). El servidor la lee al arrancar con `importlib.metadata.version("melora")`, que
+funciona en la imagen porque el paquete va instalado. Se sube a mano al cerrar cada milestone; M24b la deja en
+`0.24.0`. No sustituye a `api_version` del handshake.
+
+**Precisión del orquestador sobre D-359.1: va en esta ruta autenticada, no en el handshake.** En el selector se dijo
+«la anuncia en el saludo inicial», pero el handshake (`routes/server.py`) responde sin sesión. Publicar ahí la versión
+exacta permite a cualquiera que alcance el puerto saber qué versión corre y buscarle fallos conocidos. Lo que ve el
+usuario no cambia, porque la tarjeta solo se pinta con sesión. Si el owner la quiere también antes de iniciar sesión,
+se añade al handshake en una pieza aparte.
 - **Si el disco no se puede medir:** `"disk": null` y `200`. No se responde `503`, para no tumbar la tarjeta entera por
   una cifra.
 - **Si la base no está:** `503 unavailable`.
@@ -466,7 +477,7 @@ Los estados de D-29 quedan así:
 
 | pieza | qué | pruebas obligatorias (mutación vista en rojo y revertida) |
 |---|---|---|
-| **S1** | `GET /server/stats` + extracción de la medición del disco + docstring | un oyente obtiene `200`; disco que falla → `disk: null` y `200`; un asset `quarantined` no cuenta; un álbum sin pistas `available` no cuenta; sin sesión → `401` |
+| **S1** | `GET /server/stats` (con `server_version`, D-359.1) + extracción de la medición del disco + docstring; `pyproject` a `0.24.0` | `server_version` coincide con los metadatos del paquete; un oyente obtiene `200`; disco que falla → `disk: null` y `200`; un asset `quarantined` no cuenta; un álbum sin pistas `available` no cuenta; sin sesión → `401` |
 | **I1** | integración de S1 contra `melora_ci`, sembrando assets en varios estados | la respuesta no tiene claves fuera del contrato (prueba de forma cerrada) |
 | **C1** | tarjeta 01/D01 con `fromJson` sobre la forma real y retirada del mock `serverStats` | estados a-e; ninguna cifra de mock alcanzable |
 | **S2** | 0069 + `GET /admin/status/lastfm-cache` | `loved`/`profile` nunca salen por separado; tabla vacía → `measured_at: null`; oyente → `403` |
