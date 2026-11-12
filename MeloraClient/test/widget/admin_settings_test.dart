@@ -105,8 +105,22 @@ ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
   },
 );
 
-ResponseBody _problem(int status, String code) =>
-    _json(<String, Object?>{'code': code, 'title': code}, status);
+/// La forma de `problem_json.problem_response` (ADR-0011 §2): `code` y los
+/// campos extra, como `errors`, en el nivel superior.
+ResponseBody _problem(
+  int status,
+  String code, {
+  List<Map<String, Object?>>? errors,
+}) => _json(<String, Object?>{
+  'type': 'about:blank',
+  'title': code,
+  'status': status,
+  'detail': 'detalle',
+  'code': code,
+  'request_id': 'req-1',
+  'retry_after_s': null,
+  'errors': ?errors,
+}, status);
 
 Map<String, Object?> _journal({
   bool alarm = false,
@@ -125,16 +139,26 @@ ResponseBody _saved(int days, int previous) => _json(<String, Object?>{
   'previous_retention_days': previous,
 });
 
-ResponseBody _belowMinimum() => _json(<String, Object?>{
-  'code': 'validation_error',
-  'errors': <Map<String, Object?>>[
-    <String, Object?>{'field': 'retention_days', 'code': 'below_minimum'},
-  ],
-}, 422);
+ResponseBody _fieldRejected(String code, [String field = 'retention_days']) =>
+    _problem(
+      422,
+      'validation_error',
+      errors: <Map<String, Object?>>[
+        <String, Object?>{'field': field, 'code': code},
+      ],
+    );
+
+ResponseBody _belowMinimum() => _fieldRejected('below_minimum');
 
 /// El servidor tal como está al empezar: 365 días y diario sano.
 class _Server {
   int retentionStatus = 200;
+
+  /// Lo que devuelve el `GET`; un `PUT` aceptado lo cambia, como el real.
+  int servedDays = 365;
+
+  /// El `PUT` no llega: no hay respuesta HTTP.
+  bool putConnectionError = false;
   Object journal = _journal();
 
   /// Respuestas del `PUT`, en orden; la última se repite.
@@ -147,14 +171,24 @@ class _Server {
   Future<ResponseBody> handle(RequestOptions o) async {
     if (o.uri.path == _retentionPath && o.method == 'GET') {
       return retentionStatus == 200
-          ? _json(<String, Object?>{'retention_days': 365})
+          ? _json(<String, Object?>{'retention_days': servedDays})
           : _problem(retentionStatus, 'unavailable');
     }
     if (o.uri.path == _retentionPath && o.method == 'PUT') {
       await putGate?.future;
+      if (putConnectionError) {
+        throw DioException.connectionError(
+          requestOptions: o,
+          reason: 'sin red',
+        );
+      }
       final int at = putIndex < puts.length ? putIndex : puts.length - 1;
       putIndex++;
-      return puts[at]();
+      final ResponseBody response = puts[at]();
+      if (response.statusCode == 200) {
+        servedDays = (o.data as Map<String, dynamic>)['retention_days'] as int;
+      }
+      return response;
     }
     if (o.uri.path == _journalPath) {
       return _json(journal);
@@ -281,12 +315,38 @@ void main() {
       );
       expect(await put(_belowMinimum), isA<RetentionBelowMinimum>());
       expect(
-        await put(() => _problem(403, 'auth.permission_denied')),
-        isA<RetentionChangeFailure>(),
+        await put(() => _problem(503, 'unavailable')),
+        isA<RetentionChangeFailure>().having(
+          (RetentionChangeFailure r) => r.reachedServer,
+          'reachedServer',
+          true,
+        ),
       );
       expect(
-        await put(() => _problem(503, 'unavailable')),
+        await put(() => _problem(403, 'auth.permission_denied')),
+        isA<RetentionPermissionDenied>(),
+      );
+      expect(
+        await put(() => _fieldRejected('less_than_equal')),
+        isA<RetentionAboveMaximum>(),
+      );
+      expect(
+        await put(() => _fieldRejected('int_type')),
+        isA<RetentionInvalidDays>(),
+      );
+      // Un 422 de otro campo no es un error de `retention_days`.
+      expect(
+        await put(() => _fieldRejected('missing', 'otro')),
         isA<RetentionChangeFailure>(),
+      );
+      // 200 con cuerpo que no es el contrato: llegó y no sirve.
+      expect(
+        await put(() => _json(<String, Object?>{'x': 1})),
+        isA<RetentionChangeFailure>().having(
+          (RetentionChangeFailure r) => r.reachedServer,
+          'reachedServer',
+          true,
+        ),
       );
     });
   });
@@ -436,10 +496,99 @@ void main() {
         await _tapSave(tester);
         await tester.pumpAndSettle();
 
-        expect(find.text(AppStrings.retentionNetworkError), findsOne);
+        // Un 503 llegó al servidor: no se habla de red.
+        expect(find.text(AppStrings.retentionServerError), findsOne);
+        expect(find.text(AppStrings.retentionNetworkError), findsNothing);
         expect(find.text('200'), findsOne);
         expect(find.text(AppStrings.retentionRetry), findsOne);
         expect(find.text('365 days'), findsOne);
+      });
+
+      testWidgets('M1: sin respuesta sí habla de red', (tester) async {
+        _server.putConnectionError = true;
+        await _pump(tester, shell);
+        await _openEditor(tester);
+        await tester.enterText(find.byType(TextField), '200');
+        await _tapSave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.retentionNetworkError), findsOne);
+        expect(find.text(AppStrings.retentionServerError), findsNothing);
+      });
+
+      Future<void> saveAndExpect(
+        WidgetTester tester,
+        ResponseBody Function() response,
+        String days,
+        String message, {
+        bool isField = false,
+      }) async {
+        _server.puts = <ResponseBody Function()>[response];
+        await _pump(tester, shell);
+        await _openEditor(tester);
+        await tester.enterText(find.byType(TextField), days);
+        await _tapSave(tester);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(isField ? '✕ $message' : message),
+          findsOne,
+          reason: message,
+        );
+        expect(find.text(AppStrings.retentionNetworkError), findsNothing);
+        expect(find.text('365 days'), findsOne);
+      }
+
+      testWidgets('M1: 422 sobre el máximo es error del campo', (tester) async {
+        await saveAndExpect(
+          tester,
+          () => _fieldRejected('less_than_equal'),
+          '36500',
+          AppStrings.retentionAboveMaximum,
+          isField: true,
+        );
+      });
+
+      testWidgets('M1: otro 422 de retention_days es error del campo', (
+        tester,
+      ) async {
+        await saveAndExpect(
+          tester,
+          () => _fieldRejected('int_type'),
+          '200',
+          AppStrings.retentionInvalid,
+          isField: true,
+        );
+      });
+
+      testWidgets('M1: 403 de permiso no habla de red', (tester) async {
+        await saveAndExpect(
+          tester,
+          () => _problem(403, 'auth.permission_denied'),
+          '200',
+          AppStrings.retentionPermissionDenied,
+        );
+      });
+
+      testWidgets('M1: cuerpo roto no habla de red', (tester) async {
+        await saveAndExpect(
+          tester,
+          () => _json(<String, Object?>{'x': 1}),
+          '200',
+          AppStrings.retentionServerError,
+        );
+      });
+
+      testWidgets('M1: el máximo se valida en el cliente sin enviar', (
+        tester,
+      ) async {
+        await _pump(tester, shell);
+        await _openEditor(tester);
+        await tester.enterText(find.byType(TextField), '36501');
+        await _tapSave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text('✕ ${AppStrings.retentionAboveMaximum}'), findsOne);
+        expect(_adapter.count('PUT', _retentionPath), 0);
       });
 
       testWidgets('07c: mientras guarda dice «Saving…» y no se repite', (
@@ -466,6 +615,57 @@ void main() {
       });
     });
   }
+
+  testWidgets(
+    'H1: tras guardar, el perfil y la pantalla reabierta ven el nuevo',
+    (tester) async {
+      _server.puts = <ResponseBody Function()>[() => _saved(200, 365)];
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: Column(
+              children: <Widget>[
+                Consumer(
+                  builder: (_, WidgetRef ref, _) =>
+                      Text(serverSettingsEntrySubtitle(ref)),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AdminScreen(section: 'settings'),
+                    ),
+                  ),
+                  child: const Text('abrir'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Audit log kept 365 days'), findsOne);
+
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await _openEditor(tester);
+      await tester.enterText(find.byType(TextField), '200');
+      await _tapSave(tester);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('200 days'), findsOne);
+
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Audit log kept 200 days'), findsOne);
+      expect(find.text('Audit log kept 365 days'), findsNothing);
+
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('200 days'), findsOne);
+      expect(find.text('365 days'), findsNothing);
+    },
+  );
 
   group('subtítulo de la fila en los hubs', () {
     Future<void> pumpRow(WidgetTester tester) => _pump(

@@ -31,5 +31,5 @@ class FakeServerSettingsRepository implements ServerSettingsRepository {
   Future<RetentionChangeResult> changeAuditRetention({
     required String baseUrl,
     required int days,
-  }) async => const RetentionChangeFailure();
+  }) async => const RetentionChangeFailure(reachedServer: false);
 }

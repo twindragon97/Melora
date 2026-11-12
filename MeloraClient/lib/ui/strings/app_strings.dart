@@ -2403,6 +2403,13 @@ abstract final class AppStrings {
   static const String retentionEmpty = 'Enter a number of days.';
   static const String retentionBelowMinimum =
       'Keep it for at least 180 days.';
+  static const String retentionAboveMaximum =
+      'Keep it for at most 36,500 days.';
+  static const String retentionInvalid = 'Enter a whole number of days.';
+  static const String retentionPermissionDenied =
+      "Your account can't change this setting. Nothing was changed.";
+  static const String retentionServerError =
+      'Melora had a problem saving this. Nothing was changed. Your value is still here.';
   static const String retentionNetworkError =
       "Couldn't reach Melora. Nothing was changed. Your value is still here.";
   static String retentionChanged(int days) =>

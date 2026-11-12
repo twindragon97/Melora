@@ -453,6 +453,11 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
       _announce(AppStrings.retentionEmpty);
       return;
     }
+    if (days > retentionMaximumDays) {
+      setState(() => _fieldError = AppStrings.retentionAboveMaximum);
+      _announce(AppStrings.retentionAboveMaximum);
+      return;
+    }
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null) {
       return;
@@ -481,19 +486,45 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
         // Canceló la contraseña: no se cambió nada y el valor sigue aquí.
         setState(() => _isSaving = false);
       case RetentionChanged(days: final int saved):
+        // Quien vigile la lectura (la fila del perfil, bajo esta pantalla) debe
+        // ver el valor nuevo; la fila de aquí sigue con `_savedDays`.
+        // Quien vigile la lectura (la fila del perfil, bajo esta pantalla) debe
+        // ver el valor nuevo; la fila de aquí sigue con `_savedDays`.
+        ref.invalidate(auditRetentionProvider);
         navigator.pop(saved);
       case RetentionBelowMinimum():
-        setState(() {
-          _isSaving = false;
-          _fieldError = AppStrings.retentionBelowMinimum;
-        });
-        _announce(AppStrings.retentionBelowMinimum);
-      default:
-        setState(() {
-          _isSaving = false;
-          _banner = AppStrings.retentionNetworkError;
-        });
+        _showFieldError(AppStrings.retentionBelowMinimum);
+      case RetentionAboveMaximum():
+        _showFieldError(AppStrings.retentionAboveMaximum);
+      case RetentionInvalidDays():
+        _showFieldError(AppStrings.retentionInvalid);
+      case RetentionPermissionDenied():
+        _showBanner(AppStrings.retentionPermissionDenied);
+      case RetentionChangeFailure(reachedServer: final bool reachedServer):
+        _showBanner(
+          reachedServer
+              ? AppStrings.retentionServerError
+              : AppStrings.retentionNetworkError,
+        );
+      case RetentionReauthRequired():
+        // `runWithRecentReauth` ya reintentó; si sigue pidiéndola, no cambió.
+        _showBanner(AppStrings.retentionServerError);
     }
+  }
+
+  void _showFieldError(String message) {
+    setState(() {
+      _isSaving = false;
+      _fieldError = message;
+    });
+    _announce(message);
+  }
+
+  void _showBanner(String message) {
+    setState(() {
+      _isSaving = false;
+      _banner = message;
+    });
   }
 
   @override

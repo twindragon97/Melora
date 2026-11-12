@@ -78,10 +78,32 @@ class RetentionBelowMinimum extends RetentionChangeResult {
   const RetentionBelowMinimum();
 }
 
-/// Red, 5xx, permiso denegado o un cuerpo que no es el contrato.
-class RetentionChangeFailure extends RetentionChangeResult {
-  const RetentionChangeFailure();
+/// Más días de los que el servidor admite (`less_than_equal`), o el cliente los
+/// rechazó antes de enviar.
+class RetentionAboveMaximum extends RetentionChangeResult {
+  const RetentionAboveMaximum();
 }
+
+/// Cualquier otro `422` sobre `retention_days`: el valor no es un número válido.
+class RetentionInvalidDays extends RetentionChangeResult {
+  const RetentionInvalidDays();
+}
+
+/// `403` distinto de la reautenticación: la cuenta ya no puede cambiarlo.
+class RetentionPermissionDenied extends RetentionChangeResult {
+  const RetentionPermissionDenied();
+}
+
+/// No hubo respuesta (red), 5xx o un cuerpo que no es el contrato.
+/// [reachedServer] separa «no llegó» de «llegó y falló».
+class RetentionChangeFailure extends RetentionChangeResult {
+  const RetentionChangeFailure({required this.reachedServer});
+
+  final bool reachedServer;
+}
+
+/// Tope de días que acepta el servidor (`_RETENTION_DAYS_SANITY_MAXIMUM`).
+const int retentionMaximumDays = 36500;
 
 class ServerSettingsRepository {
   const ServerSettingsRepository(this._dio);
@@ -112,19 +134,30 @@ class ServerSettingsRepository {
       final int? saved = _daysOf(response.data, 'retention_days');
       final int? previous = _daysOf(response.data, 'previous_retention_days');
       if (saved == null || previous == null) {
-        return const RetentionChangeFailure();
+        return const RetentionChangeFailure(reachedServer: true);
       }
       return RetentionChanged(days: saved, previousDays: previous);
     } on DioException catch (exception) {
       final int? status = exception.response?.statusCode;
       final Object? body = _decode(exception.response?.data);
-      if (status == 403 && _codeOf(body) == 'auth.reauth_required') {
-        return const RetentionReauthRequired();
+      if (status == 403) {
+        return _codeOf(body) == 'auth.reauth_required'
+            ? const RetentionReauthRequired()
+            : const RetentionPermissionDenied();
       }
-      if (status == 422 && _hasBelowMinimum(body)) {
-        return const RetentionBelowMinimum();
+      if (status == 422) {
+        final String? fieldCode = _retentionFieldErrorCode(body);
+        if (fieldCode == 'below_minimum') {
+          return const RetentionBelowMinimum();
+        }
+        if (fieldCode == 'less_than_equal') {
+          return const RetentionAboveMaximum();
+        }
+        if (fieldCode != null) {
+          return const RetentionInvalidDays();
+        }
       }
-      return const RetentionChangeFailure();
+      return RetentionChangeFailure(reachedServer: status != null);
     }
   }
 
@@ -165,17 +198,20 @@ class ServerSettingsRepository {
     return code is String ? code : null;
   }
 
-  static bool _hasBelowMinimum(Object? body) {
+  /// El `code` del primer error sobre `retention_days`, o `null` si el cuerpo
+  /// no trae ninguno (un `422` sin ese campo no es un error del campo).
+  static String? _retentionFieldErrorCode(Object? body) {
     final Object? errors = body is Map ? body['errors'] : null;
     if (errors is! List<dynamic>) {
-      return false;
+      return null;
     }
-    return errors.any(
-      (Object? error) =>
-          error is Map &&
-          error['field'] == 'retention_days' &&
-          error['code'] == 'below_minimum',
-    );
+    for (final Object? error in errors) {
+      if (error is Map && error['field'] == 'retention_days') {
+        final Object? code = error['code'];
+        return code is String ? code : '';
+      }
+    }
+    return null;
   }
 
   static String _trim(String baseUrl) => baseUrl.endsWith('/')
