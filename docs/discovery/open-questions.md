@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-354 · M24c-6 APROBADO (2026-11-12, decidida)
+
+El owner da su **APROBADO** a M24c-6, el reintento masivo de los fallidos desde la cola del servidor. Sólo se
+reintentan las clases transitorias (`transient`, `unavailable`, `rate_limited`). Ningún camino reencola un job
+`failed`: sus solicitantes pasan a un job nuevo o al vivo de la misma variante, igual que «Try again» (ADR-0005,
+«Precisión 2026-11-11 (M24c-6)»). Si el número cambió, la hoja se reabre con el nuevo (`409`).
+
+Se aprueba sobre `39ea38cd`:
+- Sin migración.
+- Integración completa en verde (2718), con el deadlock de §48m.6 resuelto en la fixture.
+- Servidor reconstruido (`:pre-m24c6`).
+- §6.5 recorrido en el emulador contra el banco: los cinco criterios vistos.
+
+Registro: `docs/quality/m24c-6-review-audit.md`. Restos: `docs/improvements.md` §48n.
+
 ### D-353 · M24c-5 APROBADO (2026-11-11, decidida)
 
 El owner da su **APROBADO** a M24c-5. Con D-345 Q0, opción B, «Try again» ya no reencola un job `failed` compartido.
