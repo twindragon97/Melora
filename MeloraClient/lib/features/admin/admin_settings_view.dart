@@ -649,6 +649,11 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
               ? AppStrings.retentionServerError
               : AppStrings.retentionNetworkError,
         );
+      case RetentionChangeUnconfirmed():
+        // El servidor respondió 2xx: probablemente guardó. La fila relee el
+        // valor real en vez de quedarse con el viejo.
+        ref.invalidate(auditRetentionProvider);
+        _showBanner(AppStrings.retentionUnconfirmed);
       case RetentionReauthRequired():
         // `runWithRecentReauth` ya reintentó; si sigue pidiéndola, no cambió.
         _showBanner(AppStrings.retentionServerError);

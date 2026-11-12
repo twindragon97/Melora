@@ -106,6 +106,15 @@ ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
   },
 );
 
+/// 200 con content-type JSON y un cuerpo que no es JSON.
+ResponseBody _undecodableOk() => ResponseBody.fromString(
+  'esto no es json',
+  200,
+  headers: <String, List<String>>{
+    Headers.contentTypeHeader: <String>['application/json'],
+  },
+);
+
 /// La forma de `problem_json.problem_response` (ADR-0011 §2): `code` y los
 /// campos extra, como `errors`, en el nivel superior.
 ResponseBody _problem(
@@ -340,14 +349,14 @@ void main() {
         await put(() => _fieldRejected('missing', 'otro')),
         isA<RetentionChangeFailure>(),
       );
-      // 200 con cuerpo que no es el contrato: llegó y no sirve.
+      // 200 con cuerpo que no es el contrato: probablemente guardó.
       expect(
         await put(() => _json(<String, Object?>{'x': 1})),
-        isA<RetentionChangeFailure>().having(
-          (RetentionChangeFailure r) => r.reachedServer,
-          'reachedServer',
-          true,
-        ),
+        isA<RetentionChangeUnconfirmed>(),
+      );
+      expect(
+        await put(_undecodableOk),
+        isA<RetentionChangeUnconfirmed>(),
       );
     });
   });
@@ -644,14 +653,27 @@ void main() {
         );
       });
 
-      testWidgets('M1: cuerpo roto no habla de red', (tester) async {
-        await saveAndExpect(
+      for (final (String name, ResponseBody Function() body) in [
+        ('otra forma', () => _json(<String, Object?>{'x': 1})),
+        ('no decodificable', _undecodableOk),
+      ]) {
+        testWidgets('O1: 2xx $name no afirma que no cambió y relee', (
           tester,
-          () => _json(<String, Object?>{'x': 1}),
-          '200',
-          AppStrings.retentionServerError,
-        );
-      });
+        ) async {
+          _server.puts = <ResponseBody Function()>[body];
+          await _pump(tester, shell);
+          final int readsBefore = _adapter.count('GET', _retentionPath);
+          await _openEditor(tester);
+          await tester.enterText(find.byType(TextField), '200');
+          await _tapSave(tester);
+          await tester.pumpAndSettle();
+
+          expect(find.text(AppStrings.retentionUnconfirmed), findsOne);
+          expect(find.text(AppStrings.retentionServerError), findsNothing);
+          expect(find.text(AppStrings.retentionNetworkError), findsNothing);
+          expect(_adapter.count('GET', _retentionPath), readsBefore + 1);
+        });
+      }
 
       testWidgets('M1: el máximo se valida en el cliente sin enviar', (
         tester,

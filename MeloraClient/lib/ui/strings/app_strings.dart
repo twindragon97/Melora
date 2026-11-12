@@ -2420,6 +2420,8 @@ abstract final class AppStrings {
       "Your account can't change this setting. Nothing was changed.";
   static const String retentionServerError =
       'Melora had a problem saving this. Nothing was changed. Your value is still here.';
+  static const String retentionUnconfirmed =
+      "Couldn't confirm the change. Check the value below.";
   static const String retentionNetworkError =
       "Couldn't reach Melora. Nothing was changed. Your value is still here.";
   static String retentionChanged(int days) =>

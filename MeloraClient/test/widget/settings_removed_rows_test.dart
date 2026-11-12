@@ -12,6 +12,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/features/settings/desktop_settings_screen.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 const List<String> _removedLabels = <String>[
   'download quality',
@@ -46,13 +47,25 @@ Future<void> _pump(
   await tester.pump();
 }
 
+/// Texto plano de cualquier `Text` (también `Text.rich`) o `RichText`.
+bool _plainTextContains(Widget widget, String label) {
+  final String? plain = switch (widget) {
+    Text(:final String? data, :final InlineSpan? textSpan) =>
+      data ?? textSpan?.toPlainText(),
+    RichText(:final InlineSpan text) => text.toPlainText(),
+    _ => null,
+  };
+  return (plain ?? '').toLowerCase().contains(label);
+}
+
 void _expectNoRemovedRows() {
+  // Una fila vecina del mismo grupo debe pintarse: si la pantalla no pintara
+  // nada, las ausencias de abajo pasarían igual.
+  expect(find.text(AppStrings.settingsStreamingQuality), findsOneWidget);
   for (final String label in _removedLabels) {
     expect(
       find.byWidgetPredicate(
-        (Widget widget) =>
-            widget is Text &&
-            (widget.data ?? '').toLowerCase().contains(label),
+        (Widget widget) => _plainTextContains(widget, label),
       ),
       findsNothing,
       reason: '«$label» ya no existe',

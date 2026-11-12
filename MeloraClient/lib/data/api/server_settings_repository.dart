@@ -101,6 +101,12 @@ class RetentionChangeFailure extends RetentionChangeResult {
   final bool reachedServer;
 }
 
+/// Un 2xx cuyo cuerpo no se pudo interpretar: el servidor casi seguro aplicó el
+/// cambio, así que no se puede decir que no cambió nada.
+class RetentionChangeUnconfirmed extends RetentionChangeResult {
+  const RetentionChangeUnconfirmed();
+}
+
 /// Tope de días que acepta el servidor (`_RETENTION_DAYS_SANITY_MAXIMUM`).
 const int retentionMaximumDays = 36500;
 
@@ -132,11 +138,15 @@ class ServerSettingsRepository {
       );
       final int? saved = _daysOf(response.data, 'retention_days');
       if (saved == null) {
-        return const RetentionChangeFailure(reachedServer: true);
+        return const RetentionChangeUnconfirmed();
       }
       return RetentionChanged(days: saved);
     } on DioException catch (exception) {
       final int? status = exception.response?.statusCode;
+      // Dio no pudo decodificar el cuerpo de una respuesta que llegó bien.
+      if (exception.error is FormatException) {
+        return const RetentionChangeUnconfirmed();
+      }
       final Object? body = _decode(exception.response?.data);
       if (status == 403) {
         return _codeOf(body) == 'auth.reauth_required'
