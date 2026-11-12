@@ -1,7 +1,6 @@
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../data/api/mixes_repository.dart' show MixKind;
-import '../../domain/admin.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
 
@@ -2481,11 +2480,101 @@ abstract final class AppStrings {
     }
     return 'Measured ${age.inDays} d ago';
   }
-  static const String adminSourcesTitle = 'Download sources';
-  static const String adminSourcesLead =
-      'Providers the server queries when a track is missing.';
-  static String adminSourcesSub(int configured, int total) =>
-      '$configured of $total configured';
+  static const String adminProvidersLead = 'Services the server relies on.';
+  static const String adminProvidersLeadDesktop =
+      'The services this server uses to find and download music. Their '
+      'settings live on the server.';
+  static const String adminProvidersLastfmHint =
+      "Last.fm keys are set on the server and can't be changed here.";
+  static const String providersAllWorking = 'All working';
+  static const String providersUnknown = '—';
+  static String providersNeedAttention(int count) => '⚠ $count need attention';
+  static const String providersLoadFailed = "Couldn't load the providers";
+  static const String providersLoadFailedHint =
+      'Check your connection to the server and try again.';
+  static const String providersTryAgain = 'Try again';
+  static const String providersTest = 'Test';
+  static const String providersNoCredentials = 'No credentials needed';
+  static const String providersConfiguredOnServer = 'Configured on the server';
+  static const String providersNotConfigured = 'Not configured';
+  static const String providersLastfmSetup =
+      'Set MELORA_LASTFM_API_KEY and MELORA_LASTFM_SHARED_SECRET on the '
+      'server and restart it';
+  static const String providersAuthErrorDetail =
+      'Check the key and secret, then restart the server';
+  static const String providersSuspendedDetail =
+      'Lifted only from the server console';
+  static const String providersNoProblems = 'No problems recorded';
+  static const String providersUpdateYoutube =
+      'Update the server to restore downloads.';
+  static const String providersUpdateSpotify =
+      'Update the server to restore playlist imports.';
+  static const String providersCantTestSlowed = "Can't test while slowed down";
+  static const String providersCantTestNotConfigured =
+      "Can't test until it's configured";
+  static const String providersCantTestSuspended = "Can't test while suspended";
+  static const String providersCantTestRateLimited =
+      "Can't test while rate limited";
+  static String providersResumeAround(String time) =>
+      'Downloads resume around $time';
+  static const String providersRetryingSoon = 'Retrying soon';
+  static String providersPausedUntil(String time) => 'Paused until $time';
+  static String providersLastProblem(String problem, String? ago) =>
+      ago == null ? 'Last problem: $problem' : 'Last problem: $problem · $ago';
+  static String providersReconnect(int count) => count == 1
+      ? '1 account needs to reconnect Last.fm'
+      : '$count accounts need to reconnect Last.fm';
+
+  static String providerChipLabel(String chipName) => switch (chipName) {
+    'working' => 'Working',
+    'slowedDown' => 'Slowed down',
+    'requiresUpdate' => 'Requires update',
+    'havingProblems' => 'Having problems',
+    'notConfigured' => 'Not configured',
+    'authError' => 'Auth error',
+    'suspended' => 'Suspended',
+    'rateLimited' => 'Rate limited',
+    _ => 'Configured',
+  };
+
+  /// Clase de fallo legible (maquetas 04). Las que la maqueta no enseña se
+  /// redactan en el mismo tono.
+  static String providerFailureClass(String failureClass) =>
+      switch (failureClass) {
+        'rate_limited' => 'YouTube rate limit',
+        'upstream_changed' => 'YouTube changed something',
+        'forbidden' => 'YouTube refused the request',
+        'provider_changed' => 'Spotify changed something',
+        'upstream_timeout' => 'Connection timed out',
+        'unavailable' => 'Service unavailable',
+        _ => 'Unknown problem',
+      };
+
+  static String providerSpotifyFailureClass(String failureClass) =>
+      switch (failureClass) {
+        'rate_limited' => 'Spotify rate limit',
+        _ => providerFailureClass(failureClass),
+      };
+
+  static String lastfmStopProblem(String stopReason) => switch (stopReason) {
+    'invalid_key' => 'Last.fm rejected the key',
+    'bad_signature' => 'Last.fm rejected the signature',
+    _ => 'Last.fm suspended this server',
+  };
+  static const String lastfmRateLimitedProblem = 'Too many requests';
+
+  static String providerAgo(Duration age) {
+    if (age.inMinutes < 1) {
+      return 'just now';
+    }
+    if (age.inHours < 1) {
+      return '${age.inMinutes} min ago';
+    }
+    if (age.inDays < 1) {
+      return '${age.inHours} h ago';
+    }
+    return age.inDays == 1 ? '1 day ago' : '${age.inDays} days ago';
+  }
   static const String adminUserDisabled = 'Disabled';
   static const String adminActionApplied = 'Done';
 
@@ -2518,25 +2607,6 @@ abstract final class AppStrings {
       return adminStorageBytes(bytes);
     }
     return '${(bytes / (1000 * 1000)).round()} MB';
-  }
-
-  /// `D-29`: de un proveedor se muestra su **estado**, nunca su secreto.
-  static const String adminProviderConfigured = 'Configured';
-  static const String adminProviderNotConfigured = 'Not configured';
-  static const String adminProviderNeedsUpdate = 'Needs update';
-  static const String adminProviderAuthError = 'Authentication error';
-
-  static String adminProviderStateLabel(ProviderConfigState state) {
-    switch (state) {
-      case ProviderConfigState.configured:
-        return 'Configured';
-      case ProviderConfigState.notConfigured:
-        return 'Not configured';
-      case ProviderConfigState.needsUpdate:
-        return 'Needs update';
-      case ProviderConfigState.authError:
-        return 'Authentication error';
-    }
   }
 
   // ---------------------------------------------------------------------

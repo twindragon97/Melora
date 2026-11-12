@@ -9,14 +9,8 @@
 /// convención de nombre de variable y por el código, no por un campo real
 /// del dominio.
 ///
-/// Los proveedores que se listan son los **puertos reales de v1** descritos
-/// en ADR-0002, no marcas inventadas: catálogo y búsqueda, adquisición de
-/// audio, importación de playlists y recomendaciones. YouTube Music aparece
-/// dos veces porque cubre dos puertos distintos con configuración distinta
-/// (`D-02`, `D-29`: Melora intenta primero sin credenciales, así que el
-/// puerto de audio puede estar sin configurar y el de catálogo funcionando).
-/// Así los cuatro valores de `ProviderConfigState` quedan representados sin
-/// prometer ningún proveedor que Melora no tenga.
+/// Los proveedores ya no salen de aquí: los lee `admin_providers_provider.dart`
+/// de `GET /admin/providers` (M24b C3).
 library;
 
 import 'mock_clock.dart';
@@ -133,34 +127,5 @@ final List<DownloadRequest> globalDownloadQueue = <DownloadRequest>[
     trackId: 'track-the-song-remains-the-same',
     requestedByUserId: joel.id,
     requestedAt: MockClock.minutesAgo(30),
-  ),
-];
-
-/// Proveedores externos. Nunca guarda el secreto ni una versión enmascarada
-/// de él (`D-29`): solo id, nombre, estado y última comprobación.
-final List<ProviderStatus> providerStatuses = <ProviderStatus>[
-  ProviderStatus(
-    id: 'provider-youtube-music-catalog',
-    name: 'YouTube Music — catalog & search',
-    state: ProviderConfigState.configured,
-    lastCheckedAt: MockClock.minutesAgo(5),
-  ),
-  ProviderStatus(
-    id: 'provider-spotify-import',
-    name: 'Spotify import',
-    state: ProviderConfigState.needsUpdate,
-    lastCheckedAt: MockClock.daysAgo(3),
-  ),
-  ProviderStatus(
-    id: 'provider-lastfm',
-    name: 'Last.fm',
-    state: ProviderConfigState.authError,
-    lastCheckedAt: MockClock.hoursAgo(1),
-  ),
-  ProviderStatus(
-    id: 'provider-youtube-music-audio',
-    name: 'YouTube Music — audio download',
-    state: ProviderConfigState.notConfigured,
-    lastCheckedAt: MockClock.daysAgo(10),
   ),
 ];

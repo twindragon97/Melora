@@ -159,13 +159,13 @@ _surfaces = <({String name, MeloraShell shell, Widget home, String providersTitl
     name: 'tarjeta del perfil móvil',
     shell: MeloraShell.mobile,
     home: const ProfileScreen(),
-    providersTitle: AppStrings.adminSourcesTitle,
+    providersTitle: AppStrings.adminProvidersTitle,
   ),
   (
     name: 'grupo de Ajustes de escritorio',
     shell: MeloraShell.desktop,
     home: const DesktopSettingsScreen(),
-    providersTitle: AppStrings.adminSourcesTitle,
+    providersTitle: AppStrings.adminProvidersTitle,
   ),
   (
     name: 'hub de escritorio',

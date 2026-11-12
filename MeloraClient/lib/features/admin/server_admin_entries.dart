@@ -10,9 +10,9 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/admin.dart';
+import '../../data/api/admin_providers_repository.dart';
 import '../../domain/user.dart';
-import '../../state/admin_controller.dart';
+import '../../state/admin_providers_provider.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/profile_screen.dart'
     show
@@ -27,16 +27,12 @@ class ServerAdminEntry {
     required this.icon,
     required this.permission,
     required this.subtitle,
-    this.hubTitle,
     this.warning,
   });
 
   /// Segmento de la ruta `/admin/<section>`.
   final String section;
   final String title;
-
-  /// Título propio del hub de escritorio, si difiere del de las otras listas.
-  final String? hubTitle;
   final IconData icon;
   final Permission permission;
   final String Function(WidgetRef ref) subtitle;
@@ -45,13 +41,18 @@ class ServerAdminEntry {
   final String? Function(WidgetRef ref)? warning;
 }
 
-/// Todavía con los datos de mock de `AdminController` (pieza C3).
+/// «All working», «⚠ {n} need attention» o «—» mientras no hay lista (§3.4).
 String providersEntrySubtitle(WidgetRef ref) {
-  final AdminState admin = ref.watch(adminControllerProvider);
-  final int configured = admin.providers
-      .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
-      .length;
-  return AppStrings.adminSourcesSub(configured, admin.providers.length);
+  final AdminProvidersResult? result = ref
+      .watch(adminProvidersProvider)
+      .value;
+  if (result is! AdminProvidersApplied) {
+    return AppStrings.providersUnknown;
+  }
+  final int attention = providersNeedingAttention(result.providers);
+  return attention == 0
+      ? AppStrings.providersAllWorking
+      : AppStrings.providersNeedAttention(attention);
 }
 
 String? serverSettingsEntryWarning(WidgetRef ref) =>
@@ -67,8 +68,7 @@ final List<ServerAdminEntry> serverAdminEntries = <ServerAdminEntry>[
   ),
   const ServerAdminEntry(
     section: 'providers',
-    title: AppStrings.adminSourcesTitle,
-    hubTitle: AppStrings.adminProvidersTitle,
+    title: AppStrings.adminProvidersTitle,
     icon: Icons.swap_horiz_rounded,
     permission: Permission.serverStatusRead,
     subtitle: providersEntrySubtitle,

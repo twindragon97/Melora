@@ -1,0 +1,101 @@
+/// Estado de los proveedores de la instancia (`GET /admin/providers`) y el
+/// chip que el cliente calcula con él (spec `m24b-instance.md` §3.4).
+///
+/// El servidor no manda el chip: lo decide esta tabla. El provider se relee al
+/// abrir, al reintentar y cada 30 s mientras la pantalla está visible (D-359.4);
+/// no hay empuje en tiempo real.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/admin_providers_repository.dart';
+import 'session_controller.dart';
+
+enum ProviderChip {
+  working,
+  slowedDown,
+  requiresUpdate,
+  havingProblems,
+  notConfigured,
+  authError,
+  suspended,
+  rateLimited,
+  configured,
+}
+
+/// Los chips que no cuentan como «necesita atención» en el hub (§3.4).
+const Set<ProviderChip> _quietChips = <ProviderChip>{
+  ProviderChip.working,
+  ProviderChip.configured,
+  ProviderChip.notConfigured,
+};
+
+/// Una clase de fallo cuenta si es posterior al último éxito, o si no hubo
+/// ninguno.
+bool _isAfterLastSuccess(ProviderReport report) {
+  final ProviderLastFailure? failure = report.lastFailure;
+  if (failure == null) {
+    return false;
+  }
+  final DateTime? success = report.lastSuccessAt;
+  return success == null || failure.at.isAfter(success);
+}
+
+/// Tabla de verdad del §3.4, en el orden de la especificación.
+ProviderChip providerChip(ProviderReport report) {
+  switch (report.kind) {
+    case ProviderKind.youtubeMusic:
+      if (report.brakeUntil != null) {
+        return ProviderChip.slowedDown;
+      }
+      if (!_isAfterLastSuccess(report)) {
+        return ProviderChip.working;
+      }
+      return report.lastFailure!.failureClass == 'upstream_changed'
+          ? ProviderChip.requiresUpdate
+          : ProviderChip.havingProblems;
+    case ProviderKind.spotifyImport:
+      if (!_isAfterLastSuccess(report)) {
+        return ProviderChip.working;
+      }
+      return report.lastFailure!.failureClass == 'provider_changed'
+          ? ProviderChip.requiresUpdate
+          : ProviderChip.havingProblems;
+    case ProviderKind.lastfm:
+      if (!report.isConfigured) {
+        return ProviderChip.notConfigured;
+      }
+      if (report.stopReason == 'invalid_key' ||
+          report.stopReason == 'bad_signature') {
+        return ProviderChip.authError;
+      }
+      if (report.stopReason == 'suspended') {
+        return ProviderChip.suspended;
+      }
+      if (report.rateLimitedUntil != null) {
+        return ProviderChip.rateLimited;
+      }
+      return ProviderChip.configured;
+  }
+}
+
+/// Cuántos proveedores piden atención: los que no están en Working,
+/// Configured ni Not configured.
+int providersNeedingAttention(List<ProviderReport> reports) => reports
+    .where(
+      (ProviderReport report) => !_quietChips.contains(providerChip(report)),
+    )
+    .length;
+
+final FutureProvider<AdminProvidersResult> adminProvidersProvider =
+    FutureProvider.autoDispose<AdminProvidersResult>((Ref ref) {
+      final String? baseUrl = ref.watch(
+        sessionControllerProvider.select((SessionState s) => s.server?.url),
+      );
+      if (baseUrl == null) {
+        return const AdminProvidersFailure();
+      }
+      return ref
+          .watch(adminProvidersRepositoryProvider)
+          .fetchProviders(baseUrl: baseUrl);
+    });

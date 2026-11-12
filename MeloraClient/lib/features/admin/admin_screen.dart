@@ -28,14 +28,11 @@ import 'package:go_router/go_router.dart';
 import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_invitations_repository.dart';
 import '../../data/api/admin_users_repository.dart';
-import '../../domain/admin.dart';
 import '../../domain/user.dart';
-import '../../state/admin_controller.dart';
 import '../../state/admin_users.dart';
 import '../../state/session_controller.dart';
 import '../../ui/restricted_state.dart';
@@ -50,6 +47,7 @@ import 'admin_downloads_queue_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
 import 'admin_server_hub.dart';
+import 'admin_providers_view.dart';
 import 'admin_settings_view.dart';
 import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
@@ -113,7 +111,7 @@ class AdminScreen extends ConsumerWidget {
       'server' => const AdminServerHub(),
       'storage' => const AdminStorageView(),
       'settings' => const AdminSettingsView(),
-      'providers' => const _SourcesView(),
+      'providers' => const AdminProvidersView(),
       'audit' => const AdminAuditView(),
       // Las invitaciones viven dentro de "Users and access", como en el
       // prototipo.
@@ -788,48 +786,6 @@ class _InvitationsTable extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// `D-29`: solo estados. El secreto no se enseña, no se enmascara y no se
-/// devuelve al cliente después de guardarse.
-class _SourcesView extends ConsumerWidget {
-  const _SourcesView();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AdminState admin = ref.watch(adminControllerProvider);
-
-    return SubPage(
-      title: AppStrings.adminSourcesTitle,
-      lead: AppStrings.adminSourcesLead,
-      isAdmin: true,
-      desktopBreadcrumb: const ServerBreadcrumb(),
-      children: <Widget>[
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          rows: <SettingsRow>[
-            for (int i = 0; i < admin.providers.length; i++)
-              SettingsRow.label(
-                label: admin.providers[i].name,
-                leadingInitials: adminInitialsOf(admin.providers[i].name),
-                leadingGradient: AppGradients.cover(
-                  const <String>['zep', 'night', 'thunder'][i % 3],
-                ),
-                tag: AppStrings.adminProviderStateLabel(
-                  admin.providers[i].state,
-                ),
-                tagColor: switch (admin.providers[i].state) {
-                  ProviderConfigState.configured => AppColors.success,
-                  ProviderConfigState.notConfigured => AppColors.textMuted,
-                  ProviderConfigState.needsUpdate => AppColors.warningLight,
-                  ProviderConfigState.authError => AppColors.errorLight,
-                },
-              ),
-          ],
-        ),
-      ],
     );
   }
 }

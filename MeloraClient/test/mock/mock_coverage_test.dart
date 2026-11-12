@@ -41,13 +41,6 @@ void main() {
     expect(requesters.difference(knownIds), isEmpty);
   });
 
-  test('existen los cuatro valores de ProviderConfigState', () {
-    final Set<ProviderConfigState> covered = providerStatuses
-        .map((ProviderStatus p) => p.state)
-        .toSet();
-    expect(covered, ProviderConfigState.values.toSet());
-  });
-
   test('existen los tres estados de invitación además de la válida '
       '(expirada, revocada, usada)', () {
     // La invitación válida: ni revocada, ni usada, ni caducada.

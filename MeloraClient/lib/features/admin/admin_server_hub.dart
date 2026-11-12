@@ -44,7 +44,7 @@ class AdminServerHub extends ConsumerWidget {
               permissions,
             ))
               SettingsRow.label(
-                label: entry.hubTitle ?? entry.title,
+                label: entry.title,
                 subtitle: entry.subtitle(ref),
                 warning: entry.warning?.call(ref),
                 showChevron: true,

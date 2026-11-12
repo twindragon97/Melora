@@ -47,28 +47,24 @@ class AdminState {
     required this.invitations,
     required this.globalDownloadQueue,
     required this.isGlobalQueuePaused,
-    required this.providers,
   });
 
   final List<ManagedUser> managedUsers;
   final List<Invitation> invitations;
   final List<DownloadRequest> globalDownloadQueue;
   final bool isGlobalQueuePaused;
-  final List<ProviderStatus> providers;
 
   AdminState copyWith({
     List<ManagedUser>? managedUsers,
     List<Invitation>? invitations,
     List<DownloadRequest>? globalDownloadQueue,
     bool? isGlobalQueuePaused,
-    List<ProviderStatus>? providers,
   }) {
     return AdminState(
       managedUsers: managedUsers ?? this.managedUsers,
       invitations: invitations ?? this.invitations,
       globalDownloadQueue: globalDownloadQueue ?? this.globalDownloadQueue,
       isGlobalQueuePaused: isGlobalQueuePaused ?? this.isGlobalQueuePaused,
-      providers: providers ?? this.providers,
     );
   }
 
@@ -81,8 +77,7 @@ class AdminState {
         _listEquals(other.managedUsers, managedUsers) &&
         _listEquals(other.invitations, invitations) &&
         _listEquals(other.globalDownloadQueue, globalDownloadQueue) &&
-        other.isGlobalQueuePaused == isGlobalQueuePaused &&
-        _listEquals(other.providers, providers);
+        other.isGlobalQueuePaused == isGlobalQueuePaused;
   }
 
   @override
@@ -91,7 +86,6 @@ class AdminState {
     Object.hashAll(invitations),
     Object.hashAll(globalDownloadQueue),
     isGlobalQueuePaused,
-    Object.hashAll(providers),
   );
 
   @override
@@ -115,7 +109,6 @@ class AdminController extends Notifier<AdminState> {
         mock_admin.globalDownloadQueue,
       ),
       isGlobalQueuePaused: false,
-      providers: List<ProviderStatus>.of(mock_admin.providerStatuses),
     );
   }
 

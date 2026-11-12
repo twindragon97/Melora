@@ -96,6 +96,34 @@ class _Adapter implements HttpClientAdapter {
         'total_bytes': _totalBytes,
       });
     }
+    if (path == '/api/v1/admin/providers') {
+      return _json(<String, Object?>{
+        'providers': <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'youtube_music',
+            'configuration': 'not_required',
+            'last_failure': null,
+            'last_success_at': null,
+          },
+          <String, Object?>{
+            'id': 'spotify_import',
+            'configuration': 'not_required',
+            'last_failure': null,
+            'last_success_at': null,
+          },
+          <String, Object?>{
+            'id': 'lastfm',
+            'configuration': 'configured',
+            'gate': <String, Object?>{
+              'stop_reason': null,
+              'stopped_at': null,
+              'rate_limited_until': null,
+            },
+            'links_needing_reconnect': 0,
+          },
+        ],
+      });
+    }
     if (path == '/api/v1/admin/settings/audit-retention') {
       return _json(<String, Object?>{'retention_days': 365});
     }
@@ -281,6 +309,7 @@ void main() {
 
       expect(find.text(AppStrings.adminStorageSubUnknown), findsOneWidget);
       // El resto de filas no se ve afectado.
+      expect(find.text(AppStrings.providersAllWorking), findsOneWidget);
       expect(find.text(AppStrings.settingsEntrySub(365)), findsOneWidget);
 
       await tester.tap(find.text(AppStrings.adminStorageTitle));

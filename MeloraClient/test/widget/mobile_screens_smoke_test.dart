@@ -11,6 +11,7 @@ import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
+import 'package:melora_client/data/api/admin_providers_repository.dart';
 import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/data/api/server_settings_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
@@ -59,6 +60,12 @@ class _NoUsersRepository extends AdminUsersRepository {
       const AdminUsersLoaded(<AdminUserSummary>[]);
 }
 
+class _NoProvidersRepository implements AdminProvidersRepository {
+  @override
+  Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async =>
+      const AdminProvidersFailure();
+}
+
 class _NoQueueRepository extends AdminDownloadsQueueRepository {
   _NoQueueRepository() : super(Dio());
 
@@ -84,6 +91,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       serverStatsRepositoryProvider.overrideWithValue(
         FakeServerStatsRepository(),
+      ),
+      adminProvidersRepositoryProvider.overrideWithValue(
+        _NoProvidersRepository(),
       ),
       // Storage y su subtítulo del perfil piden disco y caché de Last.fm.
       serverStorageRepositoryProvider.overrideWithValue(
@@ -214,7 +224,7 @@ void main() {
     ),
     'Admin sources': (
       const AdminScreen(section: 'providers'),
-      AppStrings.adminSourcesTitle,
+      AppStrings.adminProvidersTitle,
     ),
     'Last.fm': (const LastFmScreen(), AppStrings.lastFmConnectTitle),
     'Spotify import': (
