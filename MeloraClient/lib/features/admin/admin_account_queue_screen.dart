@@ -708,10 +708,22 @@ class AdminAccountJobRow extends StatelessWidget {
         ? AppStrings.adminAccountPriorityWaits
         : null;
     final int? percent = _percentOf(job);
+    final bool hasPill = canDownloadNext || isPrioritised;
+    // La zona de toque de la píldora mide 48 px y la visual 32: los 8 px de
+    // diferencia salen del relleno vertical para que la fila siga midiendo lo
+    // que el HTML (58 px) y el resto de filas.
+    final double pillInset = hasPill ? (_pillHitHeight - 32) / 2 : 0;
+    final double verticalPadding = 11 - pillInset;
+    final bool hasNotes = reason != null || priorityError != null;
     final Widget row = AnimatedContainer(
       duration: _isMotionReduced(context) ? Duration.zero : _highlightFade,
       constraints: const BoxConstraints(minHeight: 58),
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
+      padding: EdgeInsets.fromLTRB(
+        15,
+        verticalPadding,
+        15,
+        hasNotes ? 11 : verticalPadding,
+      ),
       decoration: BoxDecoration(
         color: isHighlighted
             ? AppColors.tint(AppColors.blueLight, 0.14)
@@ -725,7 +737,18 @@ class AdminAccountJobRow extends StatelessWidget {
               : BorderSide.none,
         ),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              // Tope para que, con fuentes anchas o textos largos, la píldora
+              // se recorte con puntos suspensivos en vez de dejar al título
+              // sin sitio y desbordar la fila.
+              final double pillMaxWidth =
+                  constraints.maxWidth * _pillMaxWidthFraction;
+              return Row(
         children: <Widget>[
           ArtworkImage.server(
             artworkId: job.artwork?.artworkId,
@@ -735,7 +758,9 @@ class AdminAccountJobRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: pillInset),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
@@ -758,48 +783,8 @@ class AdminAccountJobRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   _ProgressBar(percent: percent),
                 ],
-                if (reason != null) ...<Widget>[
-                  const SizedBox(height: 3),
-                  Text(
-                    reason,
-                    key: const ValueKey<String>('account-job-reason'),
-                    style: AppTypography.caption.copyWith(
-                      fontSize: 12,
-                      color: AppColors.warningLight,
-                    ),
-                  ),
-                ],
-                if (priorityError != null) ...<Widget>[
-                  const SizedBox(height: 3),
-                  Semantics(
-                    liveRegion: true,
-                    child: Row(
-                      key: const ValueKey<String>('account-job-error'),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        const Padding(
-                          padding: EdgeInsets.only(top: 1),
-                          child: Icon(
-                            Icons.error_outline,
-                            size: 14,
-                            color: AppColors.errorLight,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            priorityError!,
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 12,
-                              color: AppColors.errorLight,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
               ],
+            ),
             ),
           ),
           if (isPrioritised) ...<Widget>[
@@ -814,6 +799,7 @@ class AdminAccountJobRow extends StatelessWidget {
               isEnabled: downloadNextAvailable,
               isBusy: isPriorityBusy,
               reason: reason,
+              maxWidth: pillMaxWidth,
             ),
           ],
           if (isPrioritised) ...<Widget>[
@@ -823,6 +809,7 @@ class AdminAccountJobRow extends StatelessWidget {
               onTap: onRemovePriority,
               isEnabled: true,
               isBusy: isPriorityBusy,
+              maxWidth: pillMaxWidth,
             ),
           ],
           if (isDownloading) ...<Widget>[
@@ -838,6 +825,59 @@ class AdminAccountJobRow extends StatelessWidget {
               ),
             ),
           ],
+        ],
+              );
+            },
+          ),
+          // Bajo el título y a todo el ancho restante: con las etiquetas y las
+          // píldoras a la derecha, la columna del título queda estrecha y estas
+          // líneas largas no caben a su lado.
+          if (reason != null || priorityError != null)
+            Padding(
+              padding: const EdgeInsets.only(left: _artworkSize + 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  if (reason != null)
+                    Text(
+                      reason,
+                      key: const ValueKey<String>('account-job-reason'),
+                      style: AppTypography.caption.copyWith(
+                        fontSize: 12,
+                        color: AppColors.warningLight,
+                      ),
+                    ),
+                  if (priorityError != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Row(
+                        key: const ValueKey<String>('account-job-error'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.error_outline,
+                              size: 14,
+                              color: AppColors.errorLight,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              priorityError!,
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 12,
+                                color: AppColors.errorLight,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -880,6 +920,7 @@ class _NextTag extends StatelessWidget {
 }
 
 const double _pillHitHeight = 48;
+const double _pillMaxWidthFraction = 0.45;
 
 /// `.pill` del marco 05. Ocupada o sin callback no reacciona a toques; ocupada
 /// se nota al instante (rueda, o puntos fijos con movimiento reducido).
@@ -889,10 +930,14 @@ class _PriorityPill extends StatelessWidget {
     required this.onTap,
     required this.isEnabled,
     required this.isBusy,
+    required this.maxWidth,
     this.reason,
   });
 
   final String label;
+
+  /// Ancho máximo de la píldora; más allá, la etiqueta se recorta.
+  final double maxWidth;
   final VoidCallback? onTap;
   final bool isEnabled;
   final bool isBusy;
@@ -925,7 +970,10 @@ class _PriorityPill extends StatelessWidget {
           // Zona de toque de 48 px alrededor de la píldora, que visualmente
           // sigue midiendo 32 px como en el HTML.
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: _pillHitHeight),
+            constraints: BoxConstraints(
+              minHeight: _pillHitHeight,
+              maxWidth: maxWidth,
+            ),
             child: Center(
               widthFactor: 1,
               child: Opacity(
@@ -951,7 +999,14 @@ class _PriorityPill extends StatelessWidget {
                           indicator,
                           const SizedBox(width: 6),
                         ],
-                        Text(label, softWrap: false),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),

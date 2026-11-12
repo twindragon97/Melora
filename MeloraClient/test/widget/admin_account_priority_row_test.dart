@@ -29,10 +29,11 @@ Map<String, Object?> _jobJson(
   String id, {
   String state = 'queued',
   bool prioritised = false,
+  String? title,
 }) => <String, Object?>{
   'job_id': id,
   'track_id': 't-$id',
-  'title': 'Title $id',
+  'title': title ?? 'Title $id',
   'artist': 'Artist $id',
   'artwork': null,
   'state': state,
@@ -66,8 +67,9 @@ Future<void> _pumpRow(
   bool busy = false,
   String? error,
   bool disableAnimations = false,
+  double width = 600,
 }) async {
-  tester.view.physicalSize = const Size(600, 800);
+  tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -278,6 +280,94 @@ void main() {
     // Tras un rebuild sigue ahí: no es un aviso efímero.
     await tester.pump(const Duration(seconds: 5));
     expect(find.text('The server did not answer'), findsOneWidget);
+  });
+
+  group('layout (R17b)', () {
+    const String longTitle =
+        'A very long track title that must ellipsize instead of pushing';
+    const String error = 'The server did not answer, try again in a moment';
+
+    for (final double width in <double>[360, 412]) {
+      testWidgets('no overflow at $width: prioritised + error, busy or not', (
+        WidgetTester tester,
+      ) async {
+        for (final bool busy in <bool>[false, true]) {
+          await _pumpRow(
+            tester,
+            _job(_jobJson('a', prioritised: true, title: longTitle)),
+            width: width,
+            busy: busy,
+            error: error,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text(error), findsOneWidget);
+        }
+      });
+
+      testWidgets('no overflow at $width: disabled pill + reason, waits', (
+        WidgetTester tester,
+      ) async {
+        await _pumpRow(
+          tester,
+          _job(_jobJson('a', title: longTitle)),
+          width: width,
+          available: false,
+          error: error,
+        );
+        expect(tester.takeException(), isNull);
+        await _pumpRow(
+          tester,
+          _job(_jobJson('a', prioritised: true, title: longTitle)),
+          width: width,
+          available: false,
+          busy: true,
+          error: error,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text(AppStrings.adminAccountPriorityWaits), findsOneWidget);
+      });
+    }
+
+    testWidgets('queued row with a pill measures 58 px; 20 px below hits', (
+      WidgetTester tester,
+    ) async {
+      int removed = 0;
+      await _pumpRow(
+        tester,
+        _job(_jobJson('a', prioritised: true)),
+        onRemovePriority: () => removed++,
+      );
+      // El alto es el del texto más los 11 + 11 del HTML (marco 05): la zona de
+      // toque de 48 px no añade nada (con ella a pelo serían 48 + 22 = 70).
+      // En el HTML el texto mide ~36 y sale 58; con la tipografía de Flutter
+      // el texto mide más y sale 66.
+      double textHeight() =>
+          tester.getRect(find.text('Artist a')).bottom -
+          tester.getRect(find.text('Title a')).top;
+      expect(
+        tester.getSize(find.byType(AdminAccountJobRow)).height,
+        closeTo(textHeight() + 22, 0.5),
+      );
+      expect(tester.getSize(find.byType(AdminAccountJobRow)).height, 66);
+      await tester.tapAt(
+        tester.getCenter(_removePriority) + const Offset(0, 20),
+      );
+      expect(removed, 1);
+      await _pumpRow(tester, _job(_jobJson('a')));
+      expect(
+        tester.getSize(find.byType(AdminAccountJobRow)).height,
+        closeTo(textHeight() + 22, 0.5),
+      );
+    });
+
+    testWidgets('downloading row height is unchanged', (
+      WidgetTester tester,
+    ) async {
+      await _pumpRow(tester, _job(_jobJson('a', state: 'downloading')));
+      // Medido: 11 + título + artista + barra + 11; este camino no toca el
+      // relleno (sin píldora, sin notas).
+      expect(tester.getSize(find.byType(AdminAccountJobRow)).height, 75);
+    });
   });
 
   group('screen', () {
