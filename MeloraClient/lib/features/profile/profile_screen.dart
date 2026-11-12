@@ -8,11 +8,8 @@
 /// aquí no protege nada, solo evita enseñar una puerta que no se puede abrir.
 ///
 /// Diferencias con el prototipo, por decisión:
-/// - La línea bajo el nombre y las cifras de la tarjeta del servidor no
-///   enseñan "12,480 tracks" a cualquiera: son **estadísticas de instancia**
-///   y solo las ve quien puede leer los ajustes del servidor (`D-03`,
-///   `m0-client-architecture.md` §9.2). El resto ve la versión y sus propias
-///   sesiones.
+/// - Las cifras de la tarjeta del servidor las ve cualquier usuario (D-357.3,
+///   M24b) y salen de `GET /server/stats`, no del mock de administración.
 /// - No existe "This device": su contenido eran copias offline y caché del
 ///   móvil, fuera de v1 (`D-04`).
 library;
@@ -38,6 +35,7 @@ import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/server_stats_provider.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
@@ -45,6 +43,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/user_avatar.dart';
 import '../common/page_layout.dart';
 import '../common/unsent_listens_warning.dart';
+import 'server_figures.dart';
 import 'sub_page.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -91,9 +90,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     final User? user = session.user;
     final bool canAdminister = canAdministerInstance(session.permissions);
-    final bool canReadInstanceStats = session.permissions.contains(
-      Permission.serverSettingsRead,
-    );
 
     return Scaffold(
       backgroundColor: AppColors.app,
@@ -110,11 +106,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             _ProfileHeader(user: user, likedCount: likedCount),
             const SizedBox(height: 22),
             if (session.server != null) ...<Widget>[
-              _ServerCard(
-                server: session.server!,
-                sessionCount: session.activeSessions.length,
-                showInstanceStats: canReadInstanceStats,
-              ),
+              _ServerCard(server: session.server!),
               const SizedBox(height: 22),
             ],
             if (canAdminister) ...<Widget>[
@@ -287,28 +279,23 @@ class _ProfileHeader extends StatelessWidget {
   }
 }
 
-/// Tarjeta del servidor (M:L469-483): host, píldora "Online" y tres cifras.
+/// Tarjeta del servidor (M:L469-483, maquetas M24b 01a-01e): host con la
+/// versión debajo, píldora "Online" y tres cifras reales de `/server/stats`.
+/// Con error, toda la tarjeta reintenta al tocarla.
 class _ServerCard extends ConsumerWidget {
-  const _ServerCard({
-    required this.server,
-    required this.sessionCount,
-    required this.showInstanceStats,
-  });
+  const _ServerCard({required this.server});
 
   final ServerInfo server;
-  final int sessionCount;
-  final bool showInstanceStats;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<(String, String)> stats = serverStats(
-      ref,
-      server: server,
-      sessionCount: sessionCount,
-      showInstanceStats: showInstanceStats,
+    final ServerCardView view = buildServerCardView(
+      ref.watch(serverStatsProvider),
+      isDesktop: false,
     );
+    final bool hasFailed = view.phase == ServerCardPhase.failed;
 
-    return Container(
+    final Widget card = Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -321,9 +308,21 @@ class _ServerCard extends ConsumerWidget {
           Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  serverHost(server.url),
-                  style: AppTypography.cardTitle.copyWith(fontSize: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      serverHost(server.url),
+                      style: AppTypography.cardTitle.copyWith(fontSize: 14),
+                    ),
+                    const SizedBox(height: 3),
+                    if (view.phase == ServerCardPhase.loading)
+                      const ExcludeSemantics(
+                        child: ServerSkeletonBar(width: 46, height: 11),
+                      )
+                    else if (view.versionLabel != null)
+                      Text(view.versionLabel!, style: AppTypography.caption),
+                  ],
                 ),
               ),
               Container(
@@ -360,33 +359,40 @@ class _ServerCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: <Widget>[
-              for (int i = 0; i < stats.length; i++) ...<Widget>[
-                if (i != 0) const SizedBox(width: 22),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      stats[i].$1,
-                      style: AppTypography.sectionTitle.copyWith(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0,
+          ServerFiguresRow(view: view, labelFontSize: 11.5),
+          if (hasFailed) ...<Widget>[
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Text.rich(
+                TextSpan(
+                  style: AppTypography.caption.copyWith(
+                    color: const Color(0xFFB7BBD0),
+                  ),
+                  children: <InlineSpan>[
+                    const TextSpan(text: '${AppStrings.serverCardFailedMobile} · '),
+                    TextSpan(
+                      text: AppStrings.serverCardRetryMobile,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.blueLight,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      stats[i].$2,
-                      style: AppTypography.caption.copyWith(fontSize: 11.5),
                     ),
                   ],
                 ),
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
         ],
       ),
+    );
+    if (!hasFailed) {
+      return card;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => ref.invalidate(serverStatsProvider),
+      child: card,
     );
   }
 }
@@ -661,40 +667,4 @@ class _ProfileRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Cifras de la tarjeta del servidor, como pares (valor, rótulo).
-///
-/// Las de instancia ("12,480 tracks · 186 albums · 1.2 TB") solo las ve quien
-/// puede leer los ajustes del servidor (`D-03`, §9.2); el resto ve la versión
-/// y sus propias sesiones. La comparten el perfil móvil y los ajustes de
-/// escritorio.
-List<(String, String)> serverStats(
-  WidgetRef ref, {
-  required ServerInfo server,
-  required int sessionCount,
-  required bool showInstanceStats,
-}) {
-  if (showInstanceStats) {
-    final StorageStats storage = ref.watch(adminControllerProvider).storage;
-    return <(String, String)>[
-      (
-        AppStrings.compactCount(storage.trackCount),
-        AppStrings.profileStatTracks,
-      ),
-      (
-        AppStrings.compactCount(storage.albumCount),
-        AppStrings.profileStatAlbums,
-      ),
-      (
-        AppStrings.adminStorageBytes(storage.audioBytes + storage.artworkBytes),
-        AppStrings.profileStatOnDisk,
-      ),
-    ];
-  }
-  return <(String, String)>[
-    if (server.serverVersion != null)
-      (server.serverVersion!, AppStrings.profileStatVersion),
-    ('$sessionCount', AppStrings.profileStatDevices),
-  ];
 }

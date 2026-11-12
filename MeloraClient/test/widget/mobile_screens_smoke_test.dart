@@ -11,6 +11,7 @@ import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
+import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -43,6 +44,7 @@ import '../support/fake_handshake_repository.dart';
 import '../support/fake_lastfm_repository.dart';
 import '../support/fake_personalization_settings_repository.dart';
 import '../support/fake_library_saves_repository.dart';
+import '../support/fake_server_stats_repository.dart';
 import '../support/fake_token_store.dart';
 
 class _NoUsersRepository extends AdminUsersRepository {
@@ -76,6 +78,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+      serverStatsRepositoryProvider.overrideWithValue(
+        FakeServerStatsRepository(),
+      ),
       // Sin tiempo real: los temporizadores no deben quedar pendientes al
       // terminar el test.
       playbackSchedulerProvider.overrideWithValue((_, _) {}),

@@ -1142,8 +1142,36 @@ abstract final class AppStrings {
   static const String profileStatTracks = 'tracks';
   static const String profileStatAlbums = 'albums';
   static const String profileStatOnDisk = 'on disk';
-  static const String profileStatVersion = 'version';
-  static const String profileStatDevices = 'signed-in devices';
+  static const String serverCardNoMusic = 'No music yet';
+  static const String serverCardNoMusicMobileHint = '0 tracks · 0 albums';
+  static const String serverCardNoMusicDesktopHint =
+      'search for something to download';
+  static const String serverCardFailedMobile =
+      "Couldn't load the server figures";
+  static const String serverCardRetryMobile = 'Tap to retry';
+  static const String serverCardFailedDesktop = "Couldn't load server details";
+  static const String serverCardRetryDesktop = 'Try again';
+  static const String serverCardLoading = 'Loading server figures';
+  static const String serverCardUnknown = '—';
+  static String serverCardVersion(String version) =>
+      version.startsWith('v') ? version : 'v$version';
+  static String serverCardUsedOf(String total) => 'used of $total';
+
+  /// Tamaño de disco para la tarjeta: «1.2 TB», «48 GB» o «512 MB», sin el
+  /// «.0» sobrante («2 TB»).
+  static String serverCardDiskBytes(int bytes) {
+    const int megabyte = 1000 * 1000;
+    const int gigabyte = 1000 * megabyte;
+    const int terabyte = 1000 * gigabyte;
+    if (bytes >= terabyte) {
+      final String terabytes = (bytes / terabyte).toStringAsFixed(1);
+      return '${terabytes.endsWith('.0') ? terabytes.substring(0, terabytes.length - 2) : terabytes} TB';
+    }
+    if (bytes >= gigabyte) {
+      return '${(bytes / gigabyte).round()} GB';
+    }
+    return '${(bytes / megabyte).round()} MB';
+  }
   static const String profileServer = 'Server';
   static const String profileChangeServer = 'Change server';
   static const String profileChangingServer =

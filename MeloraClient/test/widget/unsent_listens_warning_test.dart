@@ -11,6 +11,7 @@ import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
+import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
@@ -26,6 +27,7 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_personalization_settings_repository.dart';
+import '../support/fake_server_stats_repository.dart';
 
 class _FakeOutbox extends ListenOutbox {
   _FakeOutbox(this.count);
@@ -163,6 +165,9 @@ Future<_FakeSession> _pump(
     ProviderScope(
       overrides: [
         platformOverrideProvider.overrideWithValue(shell),
+        serverStatsRepositoryProvider.overrideWithValue(
+          FakeServerStatsRepository(),
+        ),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         sessionControllerProvider.overrideWith(() => session),

@@ -30,6 +30,7 @@ import '../../state/admin_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
+import '../../state/server_stats_provider.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/hoverable.dart';
@@ -42,8 +43,8 @@ import '../profile/profile_screen.dart'
         canAdministerInstance,
         queueEntrySubtitle,
         serverHost,
-        serverStats,
         usersAccessSubtitle;
+import '../profile/server_figures.dart';
 
 class DesktopSettingsScreen extends ConsumerWidget {
   const DesktopSettingsScreen({super.key});
@@ -227,16 +228,10 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
         (LibrarySavesState saves) => saves.summary?.likedTracks,
       ),
     );
-    final List<(String, String)> stats = session.server == null
-        ? const <(String, String)>[]
-        : serverStats(
-            ref,
-            server: session.server!,
-            sessionCount: session.activeSessions.length,
-            showInstanceStats: session.permissions.contains(
-              Permission.serverSettingsRead,
-            ),
-          );
+    final ServerCardView? view = session.server == null
+        ? null
+        : buildServerCardView(ref.watch(serverStatsProvider), isDesktop: true);
+    final bool hasFailed = view?.phase == ServerCardPhase.failed;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -284,44 +279,87 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
                   ),
                 if (session.server != null) ...<Widget>[
                   const SizedBox(height: 3),
-                  Text(
-                    serverHost(session.server!.url),
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.success,
-                      fontWeight: FontWeight.w600,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        serverHost(session.server!.url),
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.success,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (view?.versionLabel != null) ...<Widget>[
+                        const SizedBox(width: 8),
+                        Text(
+                          view!.versionLabel!,
+                          style: AppTypography.caption.copyWith(fontSize: 11),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+                if (hasFailed) ...<Widget>[
+                  const SizedBox(height: 5),
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 14,
+                          color: AppColors.error,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            AppStrings.serverCardFailedDesktop,
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.error,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ],
             ),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              for (int i = 0; i < stats.length; i++) ...<Widget>[
-                if (i != 0) const SizedBox(width: 22),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      stats[i].$1,
-                      style: AppTypography.sectionTitle.copyWith(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0,
+          if (view != null)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                ServerFiguresRow(view: view, labelFontSize: 11),
+                if (hasFailed) ...<Widget>[
+                  const SizedBox(width: 22),
+                  Hoverable(
+                    onTap: () => ref.invalidate(serverStatsProvider),
+                    builder: (bool hovered) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.tint(
+                          AppColors.blueLight,
+                          hovered ? 0.2 : 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        AppStrings.serverCardRetryDesktop,
+                        style: AppTypography.chip.copyWith(
+                          color: AppColors.blueLight,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      stats[i].$2,
-                      style: AppTypography.caption.copyWith(fontSize: 11),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ],
-            ],
-          ),
+            ),
         ],
       ),
     );
