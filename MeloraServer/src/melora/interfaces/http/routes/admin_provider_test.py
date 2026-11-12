@@ -7,8 +7,8 @@ el Test funcionó y su resultado es `failed`. La respuesta nunca lleva URL, cuer
 Límite: un Test por proveedor cada 60 s en toda la instancia. `api` es un solo proceso de uvicorn (sin
 `workers`, `api_entrypoint.py`), así que el limitador vive en memoria. La ventana empieza al entrar la petición.
 
-Last.fm es la pieza S5: sin sonda registrada responde `not_run / not_configured` si no hay credenciales y `404`
-si las hay (S5 registra su sonda en `probes["lastfm"]`).
+Last.fm (S5): sin credenciales `not_run / not_configured`; con parada `not_run / stopped`; con el disyuntor
+abierto `not_run / breaker_open`. Ninguno llama ni consume la ventana. La sonda escribe en la puerta (D-359.5).
 """
 
 from __future__ import annotations
@@ -74,6 +74,20 @@ def _body(
     )
 
 
+def _not_run_reason(provider_id: str, reading: ProviderStatusReading, at: datetime) -> str | None:
+    """Motivo por el que el Test no llama: freno de YouTube Music, o parada/disyuntor de Last.fm.
+
+    El disyuntor se lee como en la puerta (`rate_limited_until IS NOT NULL`, sin reloj, DM-6).
+    """
+    if provider_id == "youtube_music":
+        return "brake_active" if active_brake(reading, at) is not None else None
+    if reading.lastfm_gate.stop_reason is not None:
+        return "stopped"
+    if reading.lastfm_gate.rate_limited_until is not None:
+        return "breaker_open"
+    return None
+
+
 def build_admin_provider_test_router(
     read_status: Callable[[], Awaitable[ProviderStatusReading]],
     probes: dict[str, Probe],
@@ -105,21 +119,22 @@ def build_admin_provider_test_router(
         if provider_id not in PROVIDER_IDS:
             return not_found(request)
 
-        if provider_id == "lastfm" and "lastfm" not in probes:
-            if is_lastfm_configured():
-                return not_found(request)
+        if provider_id == "lastfm" and not is_lastfm_configured():
             return _body(provider_id, "not_run", "not_configured", None, now())
+        if provider_id not in probes:
+            return not_found(request)
 
-        if provider_id == "youtube_music":
+        if provider_id in ("youtube_music", "lastfm"):
             try:
                 reading = await read_status()
             except (OSError, SQLAlchemyError, DatabaseUnavailableError):
                 request_id = request_id_of(request)
                 logger.error("admin.provider_test: estado no disponible (request_id=%s)", request_id)
                 return database_unavailable_response(request_id)
-            if active_brake(reading, now()) is not None:
-                logger.info("admin.provider_test provider=%s result=not_run reason=brake_active", provider_id)
-                return _body(provider_id, "not_run", "brake_active", None, now())
+            not_run_reason = _not_run_reason(provider_id, reading, now())
+            if not_run_reason is not None:
+                logger.info("admin.provider_test provider=%s result=not_run reason=%s", provider_id, not_run_reason)
+                return _body(provider_id, "not_run", not_run_reason, None, now())
 
         retry_in = window.try_start(provider_id, entered_at)
         if retry_in is not None:

@@ -122,7 +122,7 @@ from melora.interfaces.http.routes.invitations_public import (
 )
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
-from melora.interfaces.http.provider_probes import probe_spotify_import, probe_youtube_music
+from melora.interfaces.http.provider_probes import probe_lastfm, probe_spotify_import, probe_youtube_music
 from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
@@ -288,7 +288,13 @@ from melora.interfaces.http.routes.lastfm_callback import (
     CALLBACK_RATE_LIMIT_PER_MINUTE as LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE,
     build_lastfm_callback_router,
 )
-from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
+from melora.providers.lastfm_client import (
+    Delivery,
+    LastFmClient,
+    LastFmError,
+    LastFmErrorKind,
+    build_lastfm_http_client,
+)
 from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.platform.security_journal.health import read_journal_health
@@ -1389,12 +1395,19 @@ def create_app(
             lambda: load_lastfm_credentials() is not None,
         )
     )
+    def get_lastfm_instance_token() -> str:
+        credentials = load_lastfm_credentials()
+        if credentials is None:  # carrera con un cambio de entorno: la ruta ya comprobó que había
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT)
+        return LastFmClient(credentials, lastfm_http_client).get_token()
+
     app.include_router(
         build_admin_provider_test_router(
             lambda: read_provider_status(app_engine),
             {
                 "youtube_music": lambda: probe_youtube_music(shared_provider_factory),
                 "spotify_import": lambda: probe_spotify_import(app.state.playlist_import_provider.read_playlist_head),
+                "lastfm": lambda: probe_lastfm(get_lastfm_instance_token, app.state.lastfm_gate),
             },
             lambda: load_lastfm_credentials() is not None,
         )

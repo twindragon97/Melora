@@ -8,13 +8,28 @@ alimenta el freno y forzarla bajo demanda podría empeorarlo.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Final
 
+from melora.lastfm.gate import (
+    CODE_BAD_SIGNATURE,
+    CODE_INVALID_KEY,
+    CODE_RATE_LIMIT,
+    CODE_SUSPENDED,
+    LastFmGate,
+)
 from melora.providers.catalog import MusicCatalogProvider, SearchKind
 from melora.providers.errors import ProviderError, RateLimited, UpstreamChanged, UpstreamUnavailable
+from melora.providers.lastfm_client import LastFmError
 from melora.providers.playlist_import import ImportErrorCode, PlaylistHead, PlaylistImportError
+
+logger = logging.getLogger(__name__)
+
+#: `auth.getToken` con una clave que Last.fm no reconoce. No escribe la puerta (`stop_reason_for` no lo mapea).
+CODE_AUTH_FAILED: Final = 4
 
 #: Consulta fija y estable. La búsqueda del adaptador no tiene caché propia (la caché de búsqueda vive en
 #: `ExternalSearchService`, que aquí no se usa), así que siempre llega al proveedor.
@@ -67,3 +82,39 @@ async def probe_spotify_import(read_head: Callable[[str], Awaitable[PlaylistHead
     except PlaylistImportError as error:
         return ProbeOutcome("failed", _SPOTIFY_REASONS.get(error.code, "unexpected_response"))
     return OK if head.sample else ProbeOutcome("failed", "unexpected_response")
+
+
+#: Traducción de los códigos de Last.fm a motivos del Test (§2.4). El 4 solo llega con `auth.getToken`.
+_LASTFM_REASONS: Final = {
+    CODE_INVALID_KEY: "invalid_key",
+    CODE_AUTH_FAILED: "invalid_key",
+    CODE_BAD_SIGNATURE: "bad_signature",
+    CODE_SUSPENDED: "suspended",
+    CODE_RATE_LIMIT: "rate_limited",
+}
+
+
+async def probe_lastfm(get_token: Callable[[], str], gate: LastFmGate) -> ProbeOutcome:
+    """`auth.getToken` firmado. Escribe en la puerta como cualquier otra llamada (ADR-0034, D-359.5).
+
+    El token se descarta sin guardarlo. Un éxito no levanta paradas ni cierra el disyuntor.
+    """
+    try:
+        await asyncio.to_thread(get_token)
+    except LastFmError as error:
+        await _record_in_gate(gate, error)
+        if error.error_code is None:
+            return ProbeOutcome("failed", "unreachable")
+        return ProbeOutcome("failed", _LASTFM_REASONS.get(error.error_code, "unexpected_response"))
+    return OK
+
+
+async def _record_in_gate(gate: LastFmGate, error: LastFmError) -> None:
+    """13 con `getToken` es la misma confirmación que la sonda del worker (DM-13): para `bad_signature`."""
+    try:
+        if error.error_code == CODE_BAD_SIGNATURE:
+            await gate.record_signature_stop()
+        else:
+            await gate.record_auth_failure(error)
+    except Exception as write_error:  # noqa: BLE001 - el resultado del Test se da igualmente
+        logger.error("admin.provider_test lastfm gate_write_failed (%s)", type(write_error).__name__)

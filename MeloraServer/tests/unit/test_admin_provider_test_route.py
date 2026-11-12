@@ -368,6 +368,13 @@ class _RecordingEngine:
         return _Context()
 
 
+class _BeginningEngine_base(_RecordingEngine):
+    """Como `_RecordingEngine`, también para `engine.begin()` (escrituras de la puerta)."""
+
+    def begin(self):
+        return self.connect()
+
+
 async def test_the_test_only_issues_select_statements() -> None:
     engine = _RecordingEngine()
     env = Env()
