@@ -27,6 +27,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/admin_queue_fixtures.dart';
 
@@ -51,7 +52,9 @@ Map<String, Object?> _body(
   List<Map<String, Object?>> jobs, {
   String userId = 'u-marta',
   String generatedAt = '2026-11-11T10:00:00.123456+00:00',
+  bool downloadNextAvailable = false,
 }) => <String, Object?>{
+  'download_next_available': downloadNextAvailable,
   'account': <String, Object?>{
     'user_id': userId,
     'display_name': 'Marta',
@@ -108,13 +111,15 @@ Future<void> _settle(WidgetTester tester) async {
 /// Abre la lista (marcador) y empuja encima la ficha de Marta.
 Future<GoRouter> _open(
   WidgetTester tester,
-  List<Map<String, Object?>> jobs,
-) async {
+  List<Map<String, Object?>> jobs, {
+  bool downloadNextAvailable = false,
+}) async {
   tester.view.physicalSize = const Size(412, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final QueueAdapter adapter = QueueAdapter(
-    (RequestOptions o) => queueJson(_body(jobs)),
+    (RequestOptions o) =>
+        queueJson(_body(jobs, downloadNextAvailable: downloadNextAvailable)),
   );
   final ProviderContainer container = ProviderContainer(
     overrides: [
@@ -273,6 +278,27 @@ void main() {
     await _emit(tester, _progress('j1', attempt: 2, seq: 1, done: 30));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('30%'), findsOneWidget);
+  });
+
+  testWidgets('el progreso conserva download_next_available de la ficha', (
+    WidgetTester tester,
+  ) async {
+    await _open(tester, _twoJobs, downloadNextAvailable: true);
+    expect(find.text(AppStrings.adminAccountDownloadNext), findsOneWidget);
+    expect(
+      find.text(AppStrings.adminAccountDownloadNextNeedsMore),
+      findsNothing,
+    );
+
+    await _emit(tester, _progress('j1', seq: 1, done: 80));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('80%'), findsOneWidget);
+    expect(find.text(AppStrings.adminAccountDownloadNext), findsOneWidget);
+    expect(
+      find.text(AppStrings.adminAccountDownloadNextNeedsMore),
+      findsNothing,
+    );
   });
 
   testWidgets('un changed leído antes que el último progreso no hace '

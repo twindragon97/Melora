@@ -2450,3 +2450,15 @@ Re-revisión de I9a/I9b:
    El efecto es menor: sólo se borran lápidas ya caducadas, pero el lote deja de acotar la transacción. Arreglo
    probable: materializar los ids en un CTE (`WITH victims AS (SELECT ... LIMIT ... FOR UPDATE SKIP LOCKED) DELETE ...
    USING victims`) y reproducir antes con `EXPLAIN` tras un `ANALYZE` en `melora_ci`. (Batería, media.)
+
+### 48o (cont.). Restos del banco §7.7 y de la re-revisión de I9c (2026-11-12)
+
+15. **El error de prioridad sobrevive a un cambio de estado.** La marca persistente («It already started
+    downloading.») dura hasta el siguiente intento sobre ese job (`AdminJobPriorityState.errors`). Si el job vuelve a
+    `queued` (por ejemplo, tras un fallo transitorio que reintenta), la fila en cola sigue diciendo que ya empezó. Se vio
+    en el banco devolviendo el job a la cola a mano. Alternativa: soltar el error cuando cambia el estado mostrado del
+    job. (Banco, baja.)
+16. **`brake_decay_s` sin restaurar en el fixture.** `test_job_priority_claim.py` (caso `brake_recovering`) y
+    `test_admin_downloads_queue.py:207-216` escriben `brake_decay_s`; el fixture `_scheduler` de
+    `test_scheduler_claim.py` no la guarda ni la restaura. Hoy es inocuo porque escriben 3600, el valor por defecto.
+    Remedio: añadirla a `_BASE_SETTINGS`. (Re-revisión de I9c, baja.)

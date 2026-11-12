@@ -481,7 +481,7 @@ class AdminAccountQueue {
     required this.account,
     required this.jobs,
     required this.generatedAt,
-    this.downloadNextAvailable = false,
+    required this.downloadNextAvailable,
   });
 
   /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.

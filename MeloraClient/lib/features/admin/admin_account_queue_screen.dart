@@ -264,6 +264,7 @@ class _AdminAccountQueueScreenState
           account: previous.account,
           jobs: jobs,
           generatedAt: previous.generatedAt,
+          downloadNextAvailable: previous.downloadNextAvailable,
         ),
       );
     });
