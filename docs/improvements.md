@@ -2466,3 +2466,38 @@ Re-revisión de I9a/I9b:
     ocurre con el tiempo. Con la ficha abierta y sin movimiento de jobs ni cambios de ajustes, ningún evento lo
     refresca, así que «Download next» puede seguir desactivado un rato después de que la reserva vuelva. El cambio de
     concurrencia sí refresca en vivo (medido en el banco §7.7). (Re-revisión de R18, baja.)
+
+## 49. Restos de M24b (instancia y proveedores, 2026-11-12)
+
+Auditoría del servidor:
+
+1. **Correlación temporal en `/server/stats`.** Cualquier sesión puede consultar las cifras a menudo y deducir que
+   alguien acaba de añadir audio. Es la consecuencia aceptada de D-357.3 (ADR-0042). Si se quiere mitigar: recalcular
+   cada N minutos o redondear. (Auditoría, baja.)
+2. **Rol `melora_app` escrito a mano en la 0069**, igual que en la 0067 y la 0068. La 0048 lo resuelve con
+   `validate_role_name(load_settings().db_app.user)`. Solo importa en un despliegue con otro nombre de rol. Unificar en
+   una migración futura, sin tocar las aplicadas. (Auditoría, baja.)
+3. **`/server/stats` sin límite de peticiones.** Cada petición hace un `DISTINCT` y un `statvfs`. El coste es bajo con
+   una biblioteca personal. (Auditoría, baja.)
+
+Revisión y auditoría del cliente:
+
+4. **Defensa en profundidad del comodín de `AdminScreen`.** Una cuenta con solo `server.status.read` o
+   `server.settings.read` vería las filas Users y Queue y abriría sus rutas, y el servidor le daría 403. Ninguna cuenta
+   real está en ese caso. Remedio: exigir `usersRead` y `downloadsQueueRead` por sección, como ya hace
+   `serverSectionAllowed`. (Re-auditoría, baja.)
+5. **D07 de escritorio.** El diálogo usa el texto de la hoja móvil, no «How many days the server keeps the audit log.
+   Older entries are deleted.». El aviso de red difiere de D07e. «Cancel» no se atenúa mientras guarda (D07c).
+   (Re-revisión, baja.)
+6. **D06 de escritorio:** pinta los títulos de grupo «Server» y «Security», que la maqueta no tiene. **D06c:** muestra
+   «Measuring…» en vez de un esqueleto. (Re-revisión, baja.)
+7. **«Try again» de Storage** con área de 44 px y aspecto de enlace; Settings usa píldora de 48. (Re-revisión, baja.)
+8. **Detalles de código:**
+   - `TextStyle` directo en `admin_storage_view.dart` (L426, L441, L503);
+   - comentario duplicado en `admin_settings_view.dart` (~L632-635);
+   - orden de imports en `desktop_settings_screen.dart:38`;
+   - `lastfm_cache_repository.dart` no rechaza `total_bytes` ni `private_bytes` negativos.
+
+   (Re-revisión, nit.)
+9. **«Streaming quality»** sigue en Settings. No estaba en D-358.5 ni en D-359.2. Decisión del owner si se quiere
+   quitar. (C6a, informativa.)
