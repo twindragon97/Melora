@@ -340,6 +340,46 @@ class AdminRetryFailedFailure extends AdminRetryFailedResult {
   const AdminRetryFailedFailure();
 }
 
+sealed class AdminJobPriorityResult {
+  const AdminJobPriorityResult();
+}
+
+/// `200`: [prioritised] es el estado en que quedó el job.
+class AdminJobPriorityApplied extends AdminJobPriorityResult {
+  const AdminJobPriorityApplied({
+    required this.jobId,
+    required this.prioritised,
+  });
+
+  final String jobId;
+  final bool prioritised;
+}
+
+/// `404 downloads.job_not_found`.
+class AdminJobPriorityNotFound extends AdminJobPriorityResult {
+  const AdminJobPriorityNotFound();
+}
+
+/// `409 downloads.job_not_queued`: el job ya no está en cola (solo en `PUT`).
+class AdminJobPriorityNotQueued extends AdminJobPriorityResult {
+  const AdminJobPriorityNotQueued();
+}
+
+/// `403`.
+class AdminJobPriorityForbidden extends AdminJobPriorityResult {
+  const AdminJobPriorityForbidden();
+}
+
+/// `503 unavailable`.
+class AdminJobPriorityUnavailable extends AdminJobPriorityResult {
+  const AdminJobPriorityUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible, `401` o un código desconocido.
+class AdminJobPriorityFailure extends AdminJobPriorityResult {
+  const AdminJobPriorityFailure();
+}
+
 /// La cuenta mirada en la ficha (`account` del cuerpo de §4.2).
 class AdminAccountQueueOwner {
   const AdminAccountQueueOwner({
@@ -441,6 +481,7 @@ class AdminAccountQueue {
     required this.account,
     required this.jobs,
     required this.generatedAt,
+    this.downloadNextAvailable = false,
   });
 
   /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
@@ -454,11 +495,17 @@ class AdminAccountQueue {
             AdminAccountJob.fromJson(item! as Map<String, dynamic>),
         ],
         generatedAt: DateTime.parse(json['generated_at'] as String),
+        // Ausente significa falso; nunca se decide nada por la presencia.
+        downloadNextAvailable: json['download_next_available'] == true,
       );
 
   final AdminAccountQueueOwner account;
   final List<AdminAccountJob> jobs;
   final DateTime generatedAt;
+
+  /// Si la reserva de admin es mayor que 0 (§7.3). Con concurrencia 1 o con el freno en vigor es falso, y
+  /// «Download next» no tendría efecto (D-345 Q2, D-355).
+  final bool downloadNextAvailable;
 }
 
 /// Pone [next] sobre [previous] conservando las URL de carátula ya firmadas.
@@ -475,6 +522,7 @@ AdminAccountQueue mergeAccountQueueArtwork(
   return AdminAccountQueue(
     account: next.account,
     generatedAt: next.generatedAt,
+    downloadNextAvailable: next.downloadNextAvailable,
     jobs: <AdminAccountJob>[
       for (final AdminAccountJob job in next.jobs)
         _keepProgress(
@@ -732,6 +780,59 @@ class AdminDownloadsQueueRepository {
         '${error.runtimeType}\n$stackTrace',
       );
       return const AdminRetryFailedFailure();
+    }
+  }
+
+  /// `PUT .../jobs/{id}/priority`: «Download next» (§7.3), sin cuerpo.
+  Future<AdminJobPriorityResult> setJobPriority({
+    required String baseUrl,
+    required String jobId,
+  }) => _changeJobPriority(baseUrl, jobId, prioritise: true);
+
+  /// `DELETE .../jobs/{id}/priority`: «Remove priority» (§7.3), sin cuerpo.
+  Future<AdminJobPriorityResult> clearJobPriority({
+    required String baseUrl,
+    required String jobId,
+  }) => _changeJobPriority(baseUrl, jobId, prioritise: false);
+
+  Future<AdminJobPriorityResult> _changeJobPriority(
+    String baseUrl,
+    String jobId, {
+    required bool prioritise,
+  }) async {
+    final String url =
+        '${_trim(baseUrl)}/api/v1/admin/downloads/jobs/'
+        '${Uri.encodeComponent(jobId)}/priority';
+    try {
+      final Response<dynamic> response = prioritise
+          ? await _dio.put<dynamic>(url)
+          : await _dio.delete<dynamic>(url);
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminJobPriorityFailure();
+      }
+      return AdminJobPriorityApplied(
+        jobId: body['job_id'] as String,
+        prioritised: body['prioritised'] as bool,
+      );
+    } on DioException catch (exception) {
+      final Object? body = exception.response?.data;
+      final Object? code = body is Map<String, dynamic> ? body['code'] : null;
+      return switch (exception.response?.statusCode) {
+        404 when code == 'downloads.job_not_found' =>
+          const AdminJobPriorityNotFound(),
+        409 when prioritise && code == 'downloads.job_not_queued' =>
+          const AdminJobPriorityNotQueued(),
+        403 => const AdminJobPriorityForbidden(),
+        503 => const AdminJobPriorityUnavailable(),
+        _ => const AdminJobPriorityFailure(),
+      };
+    } catch (error, stackTrace) {
+      debugPrint(
+        'admin queue priority: respuesta fuera de contrato: '
+        '${error.runtimeType}\n$stackTrace',
+      );
+      return const AdminJobPriorityFailure();
     }
   }
 
