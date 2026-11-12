@@ -56,7 +56,11 @@ invalidación a `false`, y la prueba nueva pasa a «Expected: 2, Actual: 1».
 - El resto de los no bloqueantes está en `docs/improvements.md` §49.1-20.
 
 **Baterías:**
-- Cliente: **4872 verdes** sobre el árbol final, con R6.
+- Cliente: **4872 verdes** sobre el árbol final, con R6. Lo ejecutó el orquestador sobre `HEAD`, y `flutter analyze`
+  sale sin incidencias.
+  - El agente de R6 vio una vez en rojo `w1_list_rotation_from_store_test` (escritorio, álbum externo). Fue con su
+    mutación puesta y no se repitió en ninguna de las dos ejecuciones completas posteriores. Queda vigilado como
+    posible prueba frágil.
 - Servidor, unitarias + arquitectura: 7641 verdes.
 - Integración completa 1, tras la 0069: 2744 verdes y 1 omitida.
 - Integración completa 2, sobre el árbol final del servidor: 2761 verdes, 1 omitida y 2 rojas (2 h 08 min).
@@ -126,6 +130,11 @@ recompilado. Se separa lo **visto en pantalla** de lo **medido**. Capturas en el
 - Se bajó a `scratch-admin` a oyente con Providers abierta (`server.status.read` no se puede retirar suelto).
 - Visto tras la relectura: «Administration · Restricted · You don't have permission to view this section», sin restos de
   la lista.
+- Lo que **no** se vio: el `RestrictedState` *dentro* de Providers y «Your account can't run tests». Al cambiar el rol,
+  la sesión pierde el permiso de administración entero y se restringe la pantalla completa antes que la tarjeta. El
+  banco no tiene forma de quitar solo `server.status.read` o solo `server.maintenance.run`: el catálogo no deja
+  retirarlos sueltos (`users.permission_not_revocable`). Esos dos estados quedan cubiertos solo por pruebas de widget
+  (R5e).
 
 **Instancia real, solo lectura:** como joel, la tarjeta muestra «v0.24.0 · 184 tracks · 12 albums», y Storage «871 GB
 free of 1.1 TB». 12 álbumes con 184 pistas es correcto: 133 pistas no tienen fila en `album_track`, y solo cuentan los
@@ -134,7 +143,13 @@ free of 1.1 TB». 12 álbumes con 184 pistas es correcto: 133 pistas no tienen f
 **No verificable en el banco** (cubierto solo por pruebas, como dice §5.2):
 - disco no medible (`503` / `disk: null`);
 - diario de seguridad en alarma;
-- `timeout` del Test.
+- `timeout` del Test;
+- «sin permiso» dentro de la tarjeta de Providers y en el Test (ver arriba).
+
+**Escritorio: solo pruebas de widget.** El recorrido fue en el emulador Android. La entrada «Server» de la barra
+lateral, su hub y la miga (D-360), y las pantallas D04-D07, no se han visto con la aplicación de Windows en marcha en
+este milestone. Las desviaciones de escritorio de abajo salen de las revisiones de código contra la maqueta, no de verlo
+en pantalla.
 
 **Desviaciones conocidas respecto a las maquetas (no bloqueantes):**
 - Escritorio, Providers (D04):
@@ -151,7 +166,7 @@ free of 1.1 TB». 12 álbumes con 184 pistas es correcto: 133 pistas no tienen f
 **Limpieza:**
 - La app del emulador vuelve a 8000 como joel.
 - Banco desmontado: contenedores y volúmenes borrados, `bench_off.sql` aplicado y los assets sembrados borrados de
-  `melora_ci`.
+  `melora_ci`. La retención de auditoría de `melora_ci`, que el criterio 10 dejó en 365, vuelve a 730.
 - Contraseñas y tokens de prueba borrados.
 - Emulador apagado.
 - No quedan procesos de la sesión vivos.
