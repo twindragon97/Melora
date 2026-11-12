@@ -13,7 +13,7 @@ from melora.interfaces.http.routes.admin_provider_test import build_admin_provid
 from melora.lastfm.gate import GateState, LastFmGate, StopReason
 from melora.lastfm.gate_store import PostgresGateStore
 from melora.providers.lastfm_client import Delivery, LastFmError, LastFmErrorKind
-from tests.unit.test_admin_provider_test_route import NOW, Env, _BeginningEngine_base
+from tests.unit.test_admin_provider_test_route import NOW, Env, _RecordingEngineWithBegin
 
 LASTFM_TOKEN = "TOKEN-SECRETO-DE-LASTFM"
 
@@ -211,7 +211,7 @@ async def test_lastfm_error_log_and_response_never_carry_secrets(caplog) -> None
 
 
 async def test_lastfm_test_writes_only_to_the_gate_table() -> None:
-    engine = _BeginningEngine_base()
+    engine = _RecordingEngineWithBegin()
     gate = LastFmGate(PostgresGateStore(engine), base_seconds=60.0, max_seconds=3600.0)  # type: ignore[arg-type]
 
     def fail() -> str:

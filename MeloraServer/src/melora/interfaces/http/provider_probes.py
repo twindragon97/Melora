@@ -24,7 +24,7 @@ from melora.lastfm.gate import (
 from melora.providers.catalog import MusicCatalogProvider, SearchKind
 from melora.providers.errors import ProviderError, RateLimited, UpstreamChanged, UpstreamUnavailable
 from melora.providers.lastfm_client import LastFmError
-from melora.providers.playlist_import import ImportErrorCode, PlaylistHead, PlaylistImportError
+from melora.providers.playlist_import import ImportErrorCode, PlaylistHead, PlaylistImportError, RetrievalPath
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,10 @@ async def probe_spotify_import(read_head: Callable[[str], Awaitable[PlaylistHead
         head = await read_head(SPOTIFY_TEST_PLAYLIST_ID)
     except PlaylistImportError as error:
         return ProbeOutcome("failed", _SPOTIFY_REASONS.get(error.code, "unexpected_response"))
+    if head.retrieval_path is RetrievalPath.EMBED_FALLBACK:
+        # El adaptador cae en silencio al embed cuando falla la vía principal; la lectura sale bien pero las
+        # importaciones grandes se degradarían, así que no es un «ok».
+        return ProbeOutcome("failed", "provider_changed")
     return OK if head.sample else ProbeOutcome("failed", "unexpected_response")
 
 

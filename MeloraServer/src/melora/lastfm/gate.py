@@ -37,7 +37,8 @@ class StopReason(StrEnum):
     SUSPENDED = "suspended"
     #: 10. El arranque la limpia: el arreglo es cambiar el entorno y reiniciar.
     INVALID_KEY = "invalid_key"
-    #: 13 confirmado por la sonda del worker (`record_signature_stop`); un 13 de auth no basta. Igual que `INVALID_KEY`.
+    #: 13 confirmado por la sonda del worker o por el Test de la API (`record_signature_stop`; ADR-0042 §2,
+    #: DM-13); un 13 suelto de auth no basta. Igual que `INVALID_KEY`.
     BAD_SIGNATURE = "bad_signature"
 
 
@@ -155,7 +156,14 @@ class LastFmGate:
             await self._store.record_stop(reason)
 
     async def record_signature_stop(self) -> None:
-        """Parada `bad_signature`: solo tras una sonda del worker que confirma el 13 (ADR-0034 §2)."""
+        """Parada `bad_signature`: solo tras una confirmación del 13 (ADR-0034 §2): la sonda del worker o el
+        Test de proveedores de la API (ADR-0042 §2, DM-13).
+
+        Asimetría deliberada: `auth.getToken` desde `link_service` ignora un 13 suelto
+        (`record_auth_failure`), mientras que desde el Test del administrador ese mismo 13 sí para, porque
+        el Test es una petición explícita de verificar la firma y el 13 con `getToken` es la misma
+        confirmación que la sonda.
+        """
         await self._store.record_stop(StopReason.BAD_SIGNATURE)
 
     async def probe(self, call: Callable[[], Awaitable[object]]) -> ProbeResult:

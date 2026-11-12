@@ -121,8 +121,6 @@ def build_admin_provider_test_router(
 
         if provider_id == "lastfm" and not is_lastfm_configured():
             return _body(provider_id, "not_run", "not_configured", None, now())
-        if provider_id not in probes:
-            return not_found(request)
 
         if provider_id in ("youtube_music", "lastfm"):
             try:

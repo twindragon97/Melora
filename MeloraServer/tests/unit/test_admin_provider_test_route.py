@@ -32,7 +32,7 @@ from melora.interfaces.http.provider_status_reader import (
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
 from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
-from melora.providers.playlist_import import ImportErrorCode, PlaylistImportError
+from melora.providers.playlist_import import ImportErrorCode, PlaylistImportError, RetrievalPath
 
 NOW = datetime(2026, 11, 12, 9, 30, 0, tzinfo=timezone.utc)
 SECRET_URL = "https://secret.example/embed?token=SUPERSECRET"
@@ -212,15 +212,6 @@ async def test_unknown_provider_is_404_and_does_not_consume_a_window() -> None:
     assert env.calls == []
 
 
-async def test_lastfm_without_credentials_is_not_run_and_with_them_is_404_until_s5() -> None:
-    unconfigured = await Env(configured=False).post("lastfm")
-    configured = await Env(configured=True).post("lastfm")
-
-    body = unconfigured.json()
-    assert (unconfigured.status_code, body["result"], body["reason"]) == (200, "not_run", "not_configured")
-    assert configured.status_code == 404
-
-
 async def test_unreadable_state_fails_closed_with_503_and_no_call() -> None:
     env = Env(reading=OSError("down"))
 
@@ -294,8 +285,9 @@ async def test_youtube_probe_maps_the_adapter_outcome(adapter: FakeYouTube, expe
 
 
 class _Head:
-    def __init__(self, sample: tuple) -> None:
+    def __init__(self, sample: tuple, retrieval_path: RetrievalPath = RetrievalPath.GRAPHQL) -> None:
         self.sample = sample
+        self.retrieval_path = retrieval_path
 
 
 @pytest.mark.parametrize(
@@ -329,6 +321,15 @@ async def test_spotify_probe_needs_at_least_one_track() -> None:
 
     assert (await probe_spotify_import(with_track)).result == "ok"
     assert (await probe_spotify_import(empty)).reason == "unexpected_response"
+
+
+async def test_spotify_probe_fails_when_the_adapter_fell_back_to_the_embed() -> None:
+    async def fell_back(_id: str):
+        return _Head((object(),), RetrievalPath.EMBED_FALLBACK)
+
+    outcome = await probe_spotify_import(fell_back)
+
+    assert (outcome.result, outcome.reason) == ("failed", "provider_changed")
 
 
 # --- nada se escribe ------------------------------------------------------------------------------
@@ -368,14 +369,14 @@ class _RecordingEngine:
         return _Context()
 
 
-class _BeginningEngine_base(_RecordingEngine):
+class _RecordingEngineWithBegin(_RecordingEngine):
     """Como `_RecordingEngine`, también para `engine.begin()` (escrituras de la puerta)."""
 
     def begin(self):
         return self.connect()
 
 
-async def test_the_test_only_issues_select_statements() -> None:
+async def test_the_status_reader_behind_the_route_only_issues_select_statements() -> None:
     engine = _RecordingEngine()
     env = Env()
     env.replace_router(
