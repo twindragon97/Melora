@@ -2379,3 +2379,19 @@ Cliente:
 12. **El aviso «nothing left» puede volver a salir sin un intento nuevo.** Pasa si llegan reintentables en directo y
     vuelven a 0. Lo que dice sigue siendo cierto, pero «The failed downloads changed…» suena a algo reciente.
     Alternativa: que el controlador limpie el aviso al ver `retryableFailed > 0`. (Re-revisión de R15, baja.)
+
+### 48o. Restos de M24c-7 (prioridad: «Download next», 2026-11-12)
+
+Cliente (revisión de C7a-C7d):
+
+1. **Efectos dentro de `build`.** Al adoptar una relectura, `_noteChanges` resalta, arma el temporizador y anuncia
+   durante `build`. Lo protege la guarda `identical(fetched, _lastFetched)`, pero es frágil si alguien la mueve.
+   Alternativa: calcular en `build` y anunciar en un `addPostFrameCallback`. (Revisión, baja.)
+2. **Errores de filas que ya no están.** El mapa de errores del controlador de prioridad conserva las entradas de
+   jobs que desaparecieron. Es poca memoria y no tiene efecto visible: el proveedor es `autoDispose` y hay uno por
+   pantalla. (Revisión, baja.)
+3. **Dos anuncios seguidos.** Un job que cambia de grupo y de prioridad en la misma actualización produce el
+   anuncio de grupo y el del título; Android puede cortar el primero. (Revisión, baja.)
+4. **409 en `DELETE`.** El cliente solo trata como `NotQueued` el 409 de `PUT`. Hoy el servidor nunca devuelve 409
+   en `DELETE`, porque quitar la prioridad vale en cualquier estado, pero si cambiara, el cliente acabaría en «Try
+   again» sin releer. (Revisión, baja.)
