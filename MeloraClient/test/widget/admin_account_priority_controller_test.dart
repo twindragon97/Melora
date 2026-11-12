@@ -166,6 +166,48 @@ void main() {
       },
     );
 
+    test('Applied keeps the confirmed priority until the shown queue has it', () async {
+      final _Unit unit = _unit();
+      final Future<void> done = unit.controller.setPriority('j1');
+      unit.repository.reply.complete(
+        const AdminJobPriorityApplied(jobId: 'j1', prioritised: true),
+      );
+      await done;
+      expect(unit.state.confirmed, <String, bool>{'j1': true});
+      // Una cola antigua (sin prioridad) no la suelta.
+      unit.controller.settle(<String, bool>{'j1': false});
+      expect(unit.state.confirmed, <String, bool>{'j1': true});
+      // La cola mostrada ya la lleva: se suelta.
+      unit.controller.settle(<String, bool>{'j1': true});
+      expect(unit.state.confirmed, isEmpty);
+    });
+
+    test('a confirmed priority is dropped when the job disappears', () async {
+      final _Unit unit = _unit();
+      final Future<void> done = unit.controller.setPriority('j1');
+      unit.repository.reply.complete(
+        const AdminJobPriorityApplied(jobId: 'j1', prioritised: true),
+      );
+      await done;
+      unit.controller.settle(<String, bool>{'j2': false});
+      expect(unit.state.confirmed, isEmpty);
+    });
+
+    test('a new attempt drops the previous confirmation', () async {
+      final _Unit unit = _unit();
+      final Future<void> first = unit.controller.setPriority('j1');
+      unit.repository.reply.complete(
+        const AdminJobPriorityApplied(jobId: 'j1', prioritised: true),
+      );
+      await first;
+      unit.repository.reply = Completer<AdminJobPriorityResult>();
+      final Future<void> second = unit.controller.clearPriority('j1');
+      expect(unit.state.confirmed, isEmpty);
+      unit.repository.reply.complete(const AdminJobPriorityFailure());
+      await second;
+      expect(unit.state.confirmed, isEmpty);
+    });
+
     final Map<String, (AdminJobPriorityResult, AdminJobPriorityError, bool)>
     failures = <String, (AdminJobPriorityResult, AdminJobPriorityError, bool)>{
       'NotQueued': (
@@ -350,6 +392,106 @@ void main() {
         adapter.requests.where((RequestOptions r) => r.method == 'PUT'),
         hasLength(1),
       );
+    });
+
+    testWidgets('the row shows Next before the reread lands and never masks '
+        'a later server change', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      bool prioritised = false;
+      Completer<void>? readGate;
+      final QueueAdapter adapter = QueueAdapter((RequestOptions o) async {
+        if (o.method == 'PUT') {
+          prioritised = true;
+          readGate = Completer<void>();
+          return queueJson(<String, Object?>{
+            'job_id': 'j2',
+            'prioritised': true,
+          });
+        }
+        final Completer<void>? gate = readGate;
+        if (gate != null) {
+          await gate.future;
+        }
+        return queueJson(
+          _body(<Map<String, Object?>>[
+            _jobJson('j1', state: 'downloading'),
+            _jobJson('j2', prioritised: prioritised),
+          ]),
+        );
+      });
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          toastSchedulerProvider.overrideWithValue((_, _) {}),
+          sessionControllerProvider.overrideWith(QueueSession.new),
+          realtimeChannelControllerProvider.overrideWith(
+            QueueChannelController.new,
+          ),
+          sessionDioProvider.overrideWithValue(
+            Dio()..httpClientAdapter = adapter,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final GoRouter router = GoRouter(
+        initialLocation: Routes.adminAccountQueue('u-marta'),
+        routes: <RouteBase>[
+          GoRoute(
+            path: Routes.adminAccountQueuePattern,
+            builder: (_, GoRouterState state) => AdminAccountQueueScreen(
+              accountId: state.pathParameters['userId']!,
+              initialName: 'Marta',
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: MeloraTheme.mobile(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (int i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      await settle();
+      await tester.tap(find.text(AppStrings.adminAccountDownloadNext));
+      await settle();
+      // La relectura sigue pendiente: la fila ya enseña lo confirmado.
+      expect(readGate!.isCompleted, isFalse);
+      expect(
+        container.read(adminJobPriorityControllerProvider).busyJobIds,
+        isEmpty,
+      );
+      expect(find.text(AppStrings.adminAccountNextTag), findsOneWidget);
+      expect(find.text(AppStrings.adminAccountRemovePriority), findsOneWidget);
+      expect(find.text(AppStrings.adminAccountDownloadNext), findsNothing);
+
+      // Llega la relectura: se suelta lo confirmado y sigue «Next».
+      readGate!.complete();
+      await settle();
+      expect(
+        container.read(adminJobPriorityControllerProvider).confirmed,
+        isEmpty,
+      );
+      expect(find.text(AppStrings.adminAccountNextTag), findsOneWidget);
+
+      // Otro admin la quita: el cambio posterior del servidor se ve.
+      prioritised = false;
+      container.invalidate(adminAccountQueueProvider('u-marta'));
+      await settle();
+      expect(find.text(AppStrings.adminAccountNextTag), findsNothing);
+      expect(find.text(AppStrings.adminAccountDownloadNext), findsOneWidget);
     });
 
     testWidgets('409 shows the persistent row error', (

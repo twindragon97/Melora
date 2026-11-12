@@ -449,6 +449,18 @@ class _AdminAccountQueueScreenState
     final AdminJobPriorityController priorityController = ref.read(
       adminJobPriorityControllerProvider.notifier,
     );
+    if (priority.confirmed.isNotEmpty) {
+      // Lo confirmado se suelta cuando la cola mostrada ya lo refleja; no se
+      // muta el estado durante el build.
+      final Map<String, bool> shown = <String, bool>{
+        for (final AdminAccountJob job in queue.jobs) job.jobId: job.isPrioritised,
+      };
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          priorityController.settle(shown);
+        }
+      });
+    }
     return <Widget>[
       if (downloading.isNotEmpty)
         _JobGroup(
@@ -627,6 +639,7 @@ class _JobGroup extends StatelessWidget {
                         priorityController.setPriority(jobs[i].jobId),
                     onRemovePriority: () =>
                         priorityController.clearPriority(jobs[i].jobId),
+                    confirmedPriority: priority.confirmed[jobs[i].jobId],
                     isPriorityBusy: priority.busyJobIds.contains(jobs[i].jobId),
                     priorityError: _errorText(priority.errors[jobs[i].jobId]),
                   ),
@@ -653,6 +666,7 @@ class AdminAccountJobRow extends StatelessWidget {
     this.onRemovePriority,
     this.isPriorityBusy = false,
     this.priorityError,
+    this.confirmedPriority,
     super.key,
   });
 
@@ -675,13 +689,17 @@ class AdminAccountJobRow extends StatelessWidget {
   /// Marca persistente con el motivo del último fallo de prioridad.
   final String? priorityError;
 
+  /// Prioridad que el servidor acaba de confirmar y que `job` aún no refleja.
+  final bool? confirmedPriority;
+
   @override
   Widget build(BuildContext context) {
     final bool isDownloading = job.state == AdminAccountJobState.downloading;
     final bool isQueued = !isDownloading;
-    final bool canDownloadNext = isQueued && !job.isPrioritised;
+    final bool isPrioritised = confirmedPriority ?? job.isPrioritised;
+    final bool canDownloadNext = isQueued && !isPrioritised;
     final bool waitsForSlot =
-        isQueued && job.isPrioritised && !downloadNextAvailable;
+        isQueued && isPrioritised && !downloadNextAvailable;
     final String? reason = canDownloadNext && !downloadNextAvailable
         ? AppStrings.adminAccountDownloadNextNeedsMore
         : waitsForSlot
@@ -782,7 +800,7 @@ class AdminAccountJobRow extends StatelessWidget {
               ],
             ),
           ),
-          if (job.isPrioritised) ...<Widget>[
+          if (isPrioritised) ...<Widget>[
             const SizedBox(width: 12),
             const _NextTag(),
           ],
@@ -796,7 +814,7 @@ class AdminAccountJobRow extends StatelessWidget {
               reason: reason,
             ),
           ],
-          if (job.isPrioritised) ...<Widget>[
+          if (isPrioritised) ...<Widget>[
             const SizedBox(width: 8),
             _PriorityPill(
               label: AppStrings.adminAccountRemovePriority,

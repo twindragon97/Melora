@@ -544,10 +544,16 @@ class AdminJobPriorityState {
   const AdminJobPriorityState({
     this.busyJobIds = const <String>{},
     this.errors = const <String, AdminJobPriorityError>{},
+    this.confirmed = const <String, bool>{},
   });
 
   /// Jobs con una petición de prioridad en vuelo.
   final Set<String> busyJobIds;
+
+  /// Prioridad que el servidor confirmó por job y que la cola mostrada aún no
+  /// refleja: la fila la pinta ya, para que entre el fin de la espera y la
+  /// relectura no parezca que nada pasó. Se suelta con [settle].
+  final Map<String, bool> confirmed;
 
   /// Marca persistente por job: sigue hasta el siguiente intento sobre ese job.
   final Map<String, AdminJobPriorityError> errors;
@@ -562,6 +568,25 @@ class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
     ref.watch(sessionControllerProvider.select((s) => s.server?.url));
     ref.watch(sessionControllerProvider.select((s) => s.user?.id));
     return const AdminJobPriorityState();
+  }
+
+  /// Suelta lo confirmado que la cola mostrada ya refleja (mismo valor) o cuyo
+  /// job ya no está: desde ahí manda el servidor, y un cambio posterior suyo no
+  /// queda tapado. [shown] es la prioridad por job de la cola que se pinta.
+  void settle(Map<String, bool> shown) {
+    final Map<String, bool> pending = <String, bool>{
+      for (final MapEntry<String, bool> entry in state.confirmed.entries)
+        if (shown[entry.key] case final bool value when value != entry.value)
+          entry.key: entry.value,
+    };
+    if (pending.length == state.confirmed.length) {
+      return;
+    }
+    state = AdminJobPriorityState(
+      busyJobIds: state.busyJobIds,
+      errors: state.errors,
+      confirmed: pending,
+    );
   }
 
   Future<void> setPriority(String jobId) => _change(
@@ -591,6 +616,7 @@ class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
     state = AdminJobPriorityState(
       busyJobIds: <String>{...state.busyJobIds, jobId},
       errors: <String, AdminJobPriorityError>{...state.errors}..remove(jobId),
+      confirmed: <String, bool>{...state.confirmed}..remove(jobId),
     );
     final AdminJobPriorityResult result = serverUrl == null
         ? const AdminJobPriorityFailure()
@@ -616,9 +642,14 @@ class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
     if (error != null) {
       errors[jobId] = error;
     }
+    final Map<String, bool> confirmed = <String, bool>{...state.confirmed};
+    if (result case AdminJobPriorityApplied(:final bool prioritised)) {
+      confirmed[jobId] = prioritised;
+    }
     state = AdminJobPriorityState(
       busyJobIds: <String>{...state.busyJobIds}..remove(jobId),
       errors: errors,
+      confirmed: confirmed,
     );
     switch (result) {
       case AdminJobPriorityApplied() ||
