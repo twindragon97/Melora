@@ -2492,6 +2492,8 @@ abstract final class AppStrings {
   static const String providersLoadFailed = "Couldn't load the providers";
   static const String providersLoadFailedHint =
       'Check your connection to the server and try again.';
+  static const String providersRefreshFailed =
+      "Couldn't refresh. Showing the last known state.";
   static const String providersTryAgain = 'Try again';
   static const String providersTest = 'Test';
   static const String providersNoCredentials = 'No credentials needed';

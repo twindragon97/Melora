@@ -666,6 +666,120 @@ void main() {
         expect(_repo.calls, 2);
       });
 
+      testWidgets('tapada o en segundo plano no relee; al volver, una vez', (
+        tester,
+      ) async {
+        final ValueNotifier<bool> isTabActive = ValueNotifier<bool>(true);
+        addTearDown(isTabActive.dispose);
+        await _pump(
+          tester,
+          shell: shell,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: isTabActive,
+            builder: (_, bool active, _) => TickerMode(
+              enabled: active,
+              child: const AdminScreen(section: 'providers'),
+            ),
+          ),
+        );
+        expect(_repo.calls, 1);
+
+        isTabActive.value = false;
+        await tester.pump();
+        await tester.pump(providersRereadInterval * 3);
+        expect(_repo.calls, 1, reason: 'pestaña tapada: sin lecturas');
+
+        isTabActive.value = true;
+        await tester.pump();
+        await tester.pump();
+        expect(_repo.calls, 2, reason: 'al volver, una lectura');
+
+        for (final AppLifecycleState state in <AppLifecycleState>[
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump(providersRereadInterval * 3);
+        expect(_repo.calls, 2, reason: 'app en segundo plano: sin lecturas');
+
+        for (final AppLifecycleState state in <AppLifecycleState>[
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pump();
+        await tester.pump();
+        expect(_repo.calls, 3, reason: 'al volver a primer plano, una lectura');
+      });
+
+      group('relectura que falla con filas ya mostradas', () {
+        Finder testButton(int row) => find.text(AppStrings.providersTest).at(row);
+
+        setUp(() => _AdminSession.canTest = true);
+
+        testWidgets('la marca del Test y la cuenta atrás sobreviven', (
+          tester,
+        ) async {
+          _repo.testOutcome = _outcome('failed', reason: 'invalid_key');
+          await _pump(tester, shell: shell);
+          await tester.tap(testButton(2));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
+
+          _repo.fails = true;
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          await tester.pump();
+
+          expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
+          expect(find.text('YouTube Music'), findsOne);
+          expect(find.text(AppStrings.providersRefreshFailed), findsOne);
+          expect(find.text(AppStrings.providersLoadFailed), findsNothing);
+
+          _repo.fails = false;
+          await tester.tap(find.text(AppStrings.providersTryAgain));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
+          expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
+        });
+
+        testWidgets('un Test en vuelo no se pierde', (tester) async {
+          await _pump(tester, shell: shell);
+          _repo.testGate = Completer<void>();
+          await tester.tap(testButton(0));
+          await tester.pump();
+          expect(find.text(AppStrings.providersTesting), findsOne);
+
+          _repo.fails = true;
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(AppStrings.providersTesting), findsOne);
+
+          _repo.testGate!.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(find.text('✓ Working · 312 ms'), findsOne);
+        });
+
+        testWidgets('sin lista que enseñar sigue el estado de error de lista', (
+          tester,
+        ) async {
+          _repo.fails = true;
+          await _pump(tester, shell: shell);
+          expect(find.text(AppStrings.providersLoadFailed), findsOne);
+          expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
+        });
+      });
+
       group('botón «Test» (C4)', () {
         String mark(String text) =>
             shell == MeloraShell.desktop && text.startsWith('✕ Couldn')

@@ -208,20 +208,59 @@ class AdminProvidersView extends ConsumerStatefulWidget {
   ConsumerState<AdminProvidersView> createState() => _AdminProvidersViewState();
 }
 
-class _AdminProvidersViewState extends ConsumerState<AdminProvidersView> {
+class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
+    with WidgetsBindingObserver {
   Timer? _reread;
+
+  /// Última lista que se pudo leer: una relectura fallida no la sustituye.
+  AdminProvidersApplied? _lastApplied;
+
+  /// Con la pantalla tapada (otra pestaña del móvil) o la app en segundo
+  /// plano no se pide nada (D-359.4, «mientras está visible»).
+  bool _isVisible = true;
+  bool _isForeground = true;
+
+  bool get _canReread => _isVisible && _isForeground;
 
   @override
   void initState() {
     super.initState();
-    _reread = Timer.periodic(
-      providersRereadInterval,
-      (_) => ref.invalidate(adminProvidersProvider),
-    );
+    WidgetsBinding.instance.addObserver(this);
+    _reread = Timer.periodic(providersRereadInterval, (_) {
+      if (_canReread) {
+        ref.invalidate(adminProvidersProvider);
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool wasHidden = !_isVisible;
+    // `indexedStack` mantiene montada la rama tapada con los tickers apagados.
+    _isVisible = TickerMode.valuesOf(context).enabled;
+    if (wasHidden && _canReread) {
+      // No se puede invalidar durante la construcción.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _canReread) {
+          ref.invalidate(adminProvidersProvider);
+        }
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final bool wasBackground = !_isForeground;
+    _isForeground = state == AppLifecycleState.resumed;
+    if (wasBackground && _canReread) {
+      ref.invalidate(adminProvidersProvider);
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reread?.cancel();
     super.dispose();
   }
@@ -230,12 +269,23 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView> {
   Widget build(BuildContext context) {
     final bool isDesktop =
         ref.watch(meloraShellProvider) == MeloraShell.desktop;
+    // Mantiene vivo el controlador del Test mientras la pantalla esté montada:
+    // si no, una lista que falla deja las filas sin oyente y se pierde la marca
+    // y la cuenta atrás.
+    ref.listen(providerTestControllerProvider, (_, _) {});
     final AsyncValue<AdminProvidersResult> async = ref.watch(
       adminProvidersProvider,
     );
-    final AdminProvidersResult? result = async.value;
+    final AdminProvidersResult? fetched = async.value;
+    if (fetched is AdminProvidersApplied) {
+      _lastApplied = fetched;
+    }
+    final AdminProvidersApplied? applied = _lastApplied;
+    final AdminProvidersResult? result = applied ?? fetched;
+    final bool refreshFailed =
+        applied != null && fetched is AdminProvidersFailure && !async.isLoading;
     // Una relectura periódica no tapa lo que ya se ve; un reintento tras un
-    // fallo sí enseña la espera, para que no se parezca a seguir fallando.
+    // fallo, sin nada que enseñar, sí enseña la espera.
     final bool isWaiting =
         async.isLoading && (result == null || result is AdminProvidersFailure);
 
@@ -271,6 +321,10 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView> {
       isAdmin: true,
       desktopBreadcrumb: const ServerBreadcrumb(),
       children: <Widget>[
+        if (refreshFailed)
+          _RefreshFailedNotice(
+            onRetry: () => ref.invalidate(adminProvidersProvider),
+          ),
         body,
         if (!isWaiting && result is AdminProvidersApplied && !isDesktop)
           const Padding(
@@ -311,6 +365,57 @@ class _Hint extends StatelessWidget {
     return Text(
       text,
       style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+    );
+  }
+}
+
+/// Aviso persistente sobre las filas cuando una relectura falla pero ya había
+/// una lista que enseñar.
+class _RefreshFailedNotice extends StatelessWidget {
+  const _RefreshFailedNotice({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        liveRegion: true,
+        child: Row(
+          children: <Widget>[
+            const Icon(
+              Icons.warning_amber_rounded,
+              size: 16,
+              color: AppColors.warningLight,
+            ),
+            const SizedBox(width: 8),
+            const Expanded(child: _Hint(AppStrings.providersRefreshFailed)),
+            Semantics(
+              button: true,
+              label: AppStrings.providersTryAgain,
+              excludeSemantics: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRetry,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: _retryTapHeight),
+                  child: Align(
+                    child: Text(
+                      AppStrings.providersTryAgain,
+                      style: AppTypography.chip.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.blueLight,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
