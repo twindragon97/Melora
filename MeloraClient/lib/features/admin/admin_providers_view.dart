@@ -2,9 +2,10 @@
 ///
 /// Tres filas fijas (YouTube Music, Spotify import, Last.fm) con el estado real
 /// de `GET /admin/providers`, sin prioridad, interruptor ni «Add source». El
-/// botón «Test» se pinta desactivado: su acción es la pieza C4. Cuando probar
-/// no se puede (freno, Last.fm sin configurar, suspendido o con límite), la
-/// fila dice el motivo.
+/// botón «Test» (C4, marco 05/D05) prueba el proveedor y enseña el resultado
+/// en la propia fila. Cuando probar no se puede (freno, Last.fm sin
+/// configurar, suspendido o con límite) o falta `server.maintenance.run`,
+/// queda desactivado y, si hay motivo, la fila lo dice.
 ///
 /// Se relee cada 30 s mientras la pantalla está montada (D-359.4); la espera
 /// se pinta como esqueleto y un fallo deja un mensaje persistente con «Try
@@ -12,8 +13,10 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout_resolver.dart';
@@ -22,7 +25,10 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_providers_repository.dart';
+import '../../domain/user.dart';
 import '../../state/admin_providers_provider.dart';
+import '../../state/provider_test_controller.dart';
+import '../../state/session_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import 'admin_server_hub.dart' show ServerBreadcrumb;
@@ -36,7 +42,7 @@ const double _retryTapHeight = 44;
 /// Sangría de las líneas bajo el título en móvil (icono 36 + hueco 12).
 const double _mobileLineIndent = 48;
 
-enum ProviderLineTone { normal, warn, bad, mono }
+enum ProviderLineTone { normal, warn, bad, mono, ok, neutral }
 
 class ProviderLine {
   const ProviderLine(this.text, [this.tone = ProviderLineTone.normal]);
@@ -460,10 +466,53 @@ Color _lineColor(ProviderLineTone tone) => switch (tone) {
   ProviderLineTone.normal => AppColors.textMuted,
   ProviderLineTone.warn => AppColors.warningLight,
   ProviderLineTone.bad => AppColors.errorLight,
-  ProviderLineTone.mono => AppColors.textSecondary,
+  ProviderLineTone.mono || ProviderLineTone.neutral => AppColors.textSecondary,
+  ProviderLineTone.ok => AppColors.success,
 };
 
-class _ProviderRow extends StatelessWidget {
+/// Nombre corto del proveedor dentro de una frase de resultado.
+String _shortName(ProviderKind kind) => switch (kind) {
+  ProviderKind.youtubeMusic => 'YouTube',
+  ProviderKind.spotifyImport => 'Spotify',
+  ProviderKind.lastfm => 'Last.fm',
+};
+
+/// La línea de resultado de un Test, con su tono. `null` si no hay ninguna.
+ProviderLine? _testResultLine(
+  ProviderKind kind,
+  ProviderTestOutcome? outcome,
+  bool isDesktop,
+) {
+  final String name = _shortName(kind);
+  return switch (outcome) {
+    ProviderTestDone(verdict: ProviderTestVerdict.ok, :final int? latencyMs) =>
+      ProviderLine(
+        AppStrings.providersTestWorking(latencyMs),
+        ProviderLineTone.ok,
+      ),
+    ProviderTestDone(verdict: ProviderTestVerdict.failed, :final String? reason) =>
+      ProviderLine(
+        AppStrings.providersTestFailed(
+          AppStrings.providerTestFailedReason(reason, name),
+        ),
+        ProviderLineTone.bad,
+      ),
+    ProviderTestDone(verdict: ProviderTestVerdict.notRun, :final String? reason) =>
+      ProviderLine(
+        AppStrings.providersTestNotRun(
+          AppStrings.providerTestNotRunReason(reason, name),
+        ),
+        ProviderLineTone.neutral,
+      ),
+    ProviderTestUnreachable() => ProviderLine(
+      AppStrings.providersTestUnreachable(isDesktop: isDesktop),
+      ProviderLineTone.bad,
+    ),
+    _ => null,
+  };
+}
+
+class _ProviderRow extends ConsumerWidget {
   const _ProviderRow({
     required this.kind,
     required this.content,
@@ -474,8 +523,104 @@ class _ProviderRow extends StatelessWidget {
   final ProviderRowContent content;
   final bool isDesktop;
 
+  Future<void> _runTest(BuildContext context, WidgetRef ref) async {
+    // Antes del `await`: el contexto puede no estar montado cuando conteste.
+    final FlutterView view = View.of(context);
+    final TextDirection textDirection = Directionality.of(context);
+    final ProviderTestOutcome? outcome = await ref
+        .read(providerTestControllerProvider.notifier)
+        .run(kind);
+    if (outcome == null) {
+      return;
+    }
+    final String result = switch (outcome) {
+      ProviderTestCoolingDown(:final int retryAfterSeconds) =>
+        AppStrings.providersTestAgainMobile(retryAfterSeconds),
+      _ => _testResultLine(kind, outcome, isDesktop)?.text ?? '',
+    };
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        view,
+        '${_name(kind)}: $result',
+        textDirection,
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ProviderTestEntry entry =
+        ref.watch(providerTestControllerProvider)[kind] ??
+        const ProviderTestEntry();
+    final bool canRun = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState s) => s.permissions.contains(Permission.serverMaintenanceRun),
+      ),
+    );
+    final ProviderLine? resultLine = _testResultLine(
+      kind,
+      entry.outcome,
+      isDesktop,
+    );
+    final DateTime? checkedAt = entry.lastCheckedAt;
+    final String? lastChecked = checkedAt == null
+        ? null
+        : AppStrings.providersLastChecked(
+            AppStrings.providerAgo(DateTime.now().difference(checkedAt)),
+          );
+    final ProviderRowContent shown = ProviderRowContent(
+      chip: content.chip,
+      cantTestReason: content.cantTestReason,
+      lines: <ProviderLine>[
+        ...content.lines,
+        ?resultLine,
+        if (isDesktop && lastChecked != null)
+          ProviderLine(
+            entry.isCoolingDown
+                ? '$lastChecked · ${AppStrings.providersTestOncePerMinute}'
+                : lastChecked,
+          ),
+      ],
+    );
+    final String buttonLabel = entry.isTesting
+        ? AppStrings.providersTesting
+        : entry.isCoolingDown
+        ? (isDesktop
+              ? AppStrings.providersTestAgainDesktop(entry.cooldownSeconds)
+              : AppStrings.providersTestAgainMobile(entry.cooldownSeconds))
+        : AppStrings.providersTest;
+    final bool isEnabled =
+        canRun &&
+        content.cantTestReason == null &&
+        !entry.isTesting &&
+        !entry.isCoolingDown;
+    final Widget testButton = _TestButton(
+      label: buttonLabel,
+      hint: content.cantTestReason ?? (isDesktop ? null : lastChecked),
+      isBusy: entry.isTesting,
+      onTap: isEnabled ? () => _runTest(context, ref) : null,
+    );
+    final Color? accent = switch (entry.outcome) {
+      ProviderTestDone(verdict: ProviderTestVerdict.ok) => AppColors.success,
+      ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
+      ProviderTestUnreachable() => AppColors.errorLight,
+      ProviderTestDone() => AppColors.textSecondary,
+      _ => null,
+    };
+    final Widget row = _rowBody(shown, testButton);
+    if (accent == null) {
+      return row;
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.06),
+        border: Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      child: row,
+    );
+  }
+
+  Widget _rowBody(ProviderRowContent content, Widget testButton) {
     final Widget icon = Container(
       width: 36,
       height: 36,
@@ -513,7 +658,6 @@ class _ProviderRow extends StatelessWidget {
           ),
       ],
     );
-    final Widget testButton = _TestButton(reason: content.cantTestReason);
     final Text title = Text(
       _name(kind),
       style: AppTypography.cardTitle.copyWith(fontSize: 14),
@@ -596,50 +740,97 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-/// «Test» sin acción hasta C4, siempre desactivado; con el motivo al lado
-/// cuando probar no tiene sentido (D-360.2).
-class _TestButton extends StatelessWidget {
-  const _TestButton({required this.reason});
+/// Diámetro del indicador de «Testing…» (marco 05).
+const double _testSpinnerSize = 11;
 
-  final String? reason;
+/// «Test» con su texto de al lado. `onTap == null` lo deja desactivado (sin
+/// permiso, con motivo, probando o en cuenta atrás, D-360.2). Mientras prueba
+/// se pinta en azul con un indicador que se para con movimiento reducido.
+class _TestButton extends StatelessWidget {
+  const _TestButton({
+    required this.label,
+    required this.hint,
+    required this.isBusy,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? hint;
+  final bool isBusy;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    final Color textColor = isBusy
+        ? AppColors.blueLight
+        : AppColors.textSecondary;
+    final Widget pill = Container(
+      constraints: const BoxConstraints(minHeight: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isBusy
+            ? AppColors.blue.withValues(alpha: 0.16)
+            : AppColors.progressTrack,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (isBusy) ...<Widget>[
+            SizedBox(
+              width: _testSpinnerSize,
+              height: _testSpinnerSize,
+              child: reduceMotion
+                  ? DecoratedBox(
+                      key: const ValueKey<String>('provider-test-spinner-still'),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.blueLight, width: 2),
+                      ),
+                    )
+                  : const CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.blueLight,
+                    ),
+            ),
+            const SizedBox(width: 7),
+          ],
+          Text(
+            label,
+            style: AppTypography.chip.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+    final VoidCallback? tap = onTap;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        if (reason != null)
-          Flexible(child: _Hint(reason!))
+        if (hint != null)
+          Flexible(child: _Hint(hint!))
         else
           const SizedBox.shrink(),
         const SizedBox(width: 10),
         Semantics(
           button: true,
-          enabled: false,
-          label: reason == null
-              ? AppStrings.providersTest
-              : '${AppStrings.providersTest}, $reason',
+          enabled: tap != null,
+          label: hint == null ? label : '$label, $hint',
           excludeSemantics: true,
-          child: Opacity(
-            opacity: 0.45,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 32),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.progressTrack,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                AppStrings.providersTest,
-                style: AppTypography.chip.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
+          child: tap == null
+              ? Opacity(opacity: isBusy ? 1 : 0.45, child: pill)
+              : GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: tap,
+                  child: pill,
                 ),
-              ),
-            ),
-          ),
         ),
       ],
     );

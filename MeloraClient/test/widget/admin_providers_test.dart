@@ -1,11 +1,12 @@
 // M24b C3: pantalla «Providers» de administración (marcos 04a-04k / D04), la
 // tabla de verdad del chip (§3.4) y el subtítulo de su fila. Las filas salen de
 // `fromJson` sobre la forma exacta de `GET /admin/providers`; nada del mock debe
-// ser alcanzable. El botón «Test» no tiene acción hasta C4.
+// ser alcanzable. C4: el botón «Test» (marco 05/D05) y sus cinco resultados.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -26,11 +27,15 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_signed_in_session.dart';
 
 class _AdminSession extends FakeSignedInSession {
+  /// `server.maintenance.run`: lo que habilita el botón «Test» (C4).
+  static bool canTest = false;
+
   @override
   SessionState build() => super.build().copyWith(
-    permissions: const <Permission>{
+    permissions: <Permission>{
       Permission.usersRead,
       Permission.serverStatusRead,
+      if (canTest) Permission.serverMaintenanceRun,
     },
   );
 }
@@ -40,6 +45,25 @@ class _FakeProviders implements AdminProvidersRepository {
   bool fails = false;
   Completer<void>? gate;
   int calls = 0;
+
+  /// Lo que contesta el POST del Test, con la forma real del servidor.
+  ProviderTestOutcome testOutcome = ProviderTestDone.fromJson(
+    _testBody('ok', latencyMs: 312),
+  )!;
+  Completer<void>? testGate;
+  final List<ProviderKind> tested = <ProviderKind>[];
+  void Function()? onTested;
+
+  @override
+  Future<ProviderTestOutcome> testProvider({
+    required String baseUrl,
+    required ProviderKind kind,
+  }) async {
+    tested.add(kind);
+    await testGate?.future;
+    onTested?.call();
+    return testOutcome;
+  }
 
   @override
   Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async {
@@ -119,6 +143,27 @@ Map<String, dynamic> _body({
   'providers': <Map<String, dynamic>>[yt ?? _yt(), sp ?? _sp(), fm ?? _fm()],
 };
 
+/// Cuerpo de `POST /admin/providers/{id}/test` (spec §2.4).
+Map<String, dynamic> _testBody(
+  String result, {
+  String? reason,
+  int? latencyMs,
+}) => <String, dynamic>{
+  'provider': 'lastfm',
+  'result': result,
+  'reason': reason,
+  'latency_ms': latencyMs,
+  'checked_at': '2026-11-12T12:00:00Z',
+};
+
+ProviderTestOutcome _outcome(
+  String result, {
+  String? reason,
+  int? latencyMs,
+}) => ProviderTestDone.fromJson(
+  _testBody(result, reason: reason, latencyMs: latencyMs),
+)!;
+
 ProviderReport _report(Map<String, dynamic> json) =>
     ProviderReport.fromJson(json)!;
 
@@ -169,6 +214,7 @@ void _expectNoMock() {
 void main() {
   setUp(() {
     FakeSignedInSession.userId = 'user-a';
+    _AdminSession.canTest = false;
     _repo = _FakeProviders();
   });
 
@@ -618,6 +664,236 @@ void main() {
         await tester.pump();
         await tester.pump(providersRereadInterval * 3);
         expect(_repo.calls, 2);
+      });
+
+      group('botón «Test» (C4)', () {
+        String mark(String text) =>
+            shell == MeloraShell.desktop && text.startsWith('✕ Couldn')
+            ? text.replaceFirst('✕', '⚠')
+            : text;
+
+        Finder testButton(int row) => find.text(AppStrings.providersTest).at(row);
+
+        Future<void> tapTest(WidgetTester tester, int row) async {
+          await tester.tap(testButton(row));
+          await tester.pump();
+        }
+
+        Future<void> settleTest(WidgetTester tester) async {
+          await tester.pump();
+          await tester.pump();
+        }
+
+        setUp(() => _AdminSession.canTest = true);
+
+        testWidgets('«Testing…» se ve en el primer fotograma y un segundo toque '
+            'se ignora', (tester) async {
+          _repo.testGate = Completer<void>();
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+
+          expect(find.text(AppStrings.providersTesting), findsOne);
+          expect(find.byType(CircularProgressIndicator), findsOne);
+          await tester.tap(find.text(AppStrings.providersTesting));
+          await tester.pump();
+          expect(_repo.tested, <ProviderKind>[ProviderKind.youtubeMusic]);
+
+          _repo.testGate!.complete();
+          await settleTest(tester);
+          expect(find.text(AppStrings.providersTesting), findsNothing);
+        });
+
+        testWidgets('a: «Working · n ms» en la fila y «Last checked just now»', (
+          tester,
+        ) async {
+          await _pump(tester, shell: shell);
+          await tapTest(tester, 0);
+          await settleTest(tester);
+
+          expect(find.text('✓ Working · 312 ms'), findsOne);
+          expect(find.text('Last checked just now'), findsOne);
+          expect(_repo.calls, 1, reason: 'ok no relee la lista');
+        });
+
+        testWidgets('b: «Failed: motivo» persiste y relee el chip de Last.fm', (
+          tester,
+        ) async {
+          _repo.testOutcome = _outcome('failed', reason: 'invalid_key');
+          await _pump(tester, shell: shell);
+          _repo.onTested = () =>
+              _repo.body = _body(fm: _fm(stopReason: 'invalid_key'));
+
+          await tapTest(tester, 2);
+          await settleTest(tester);
+
+          expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
+          expect(_repo.calls, 2);
+          expect(find.text('Auth error'), findsOne);
+
+          // Persiste a través de la relectura periódica.
+          await tester.pump(providersRereadInterval);
+          await settleTest(tester);
+          expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
+        });
+
+        testWidgets('c: «Not run: motivo» cuando el servidor no llamó', (
+          tester,
+        ) async {
+          _repo.testOutcome = _outcome('not_run', reason: 'breaker_open');
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 1);
+          await settleTest(tester);
+
+          expect(
+            find.text('– Not run: Spotify is paused for this server'),
+            findsOne,
+          );
+          expect(_repo.calls, 2);
+        });
+
+        testWidgets('d: tras un 429 el botón espera y vuelve a activarse', (
+          tester,
+        ) async {
+          _repo.testOutcome = const ProviderTestCoolingDown(3);
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+          await settleTest(tester);
+
+          final String cooling = shell == MeloraShell.desktop
+              ? 'Test again in 3 s'
+              : 'Test again in 0:03';
+          expect(find.text(cooling), findsOne);
+          expect(_repo.tested.length, 1);
+          await tester.tap(find.text(cooling));
+          await tester.pump();
+          expect(_repo.tested.length, 1, reason: 'desactivado en la espera');
+
+          await tester.pump(const Duration(seconds: 2));
+          expect(
+            find.text(
+              shell == MeloraShell.desktop
+                  ? 'Test again in 1 s'
+                  : 'Test again in 0:01',
+            ),
+            findsOne,
+          );
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.textContaining('Test again'), findsNothing);
+
+          _repo.testOutcome = _outcome('ok', latencyMs: 90);
+          await tapTest(tester, 0);
+          await settleTest(tester);
+          expect(_repo.tested.length, 2);
+          expect(find.text('✓ Working · 90 ms'), findsOne);
+        });
+
+        testWidgets('e: error de red, «Couldn\'t reach Melora»', (tester) async {
+          _repo.testOutcome = const ProviderTestUnreachable();
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+          await settleTest(tester);
+
+          expect(find.text(mark("✕ Couldn't reach Melora")), findsOne);
+          expect(find.text(AppStrings.providersTest), findsNWidgets(3));
+        });
+
+        testWidgets('sin server.maintenance.run el botón no hace nada', (
+          tester,
+        ) async {
+          _AdminSession.canTest = false;
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+
+          expect(_repo.tested, isEmpty);
+          expect(find.text(AppStrings.providersTesting), findsNothing);
+        });
+
+        testWidgets('con freno sigue desactivado y con su motivo', (tester) async {
+          _repo.body = _body(
+            yt: _yt(
+              brake: <String, dynamic>{
+                'level': 1,
+                'until': _ahead(const Duration(minutes: 5)),
+                'reason': 'rate_limited',
+              },
+            ),
+          );
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+
+          expect(_repo.tested, isEmpty);
+          expect(find.text(AppStrings.providersCantTestSlowed), findsOne);
+        });
+
+        testWidgets('el resultado se anuncia a lectores de pantalla', (
+          tester,
+        ) async {
+          final List<String> announcements = <String>[];
+          tester.binding.defaultBinaryMessenger
+              .setMockDecodedMessageHandler<dynamic>(
+                SystemChannels.accessibility,
+                (dynamic message) async {
+                  final Map<Object?, Object?> map =
+                      message as Map<Object?, Object?>;
+                  if (map['type'] == 'announce') {
+                    final Map<Object?, Object?> data =
+                        map['data']! as Map<Object?, Object?>;
+                    announcements.add(data['message']! as String);
+                  }
+                  return null;
+                },
+              );
+          addTearDown(
+            () => tester.binding.defaultBinaryMessenger
+                .setMockDecodedMessageHandler<dynamic>(
+                  SystemChannels.accessibility,
+                  null,
+                ),
+          );
+          await _pump(tester, shell: shell);
+
+          await tapTest(tester, 0);
+          await settleTest(tester);
+
+          expect(announcements, <String>[
+            'YouTube Music: ✓ Working · 312 ms',
+          ]);
+        });
+
+        for (final bool useDisableAnimations in <bool>[true, false]) {
+          testWidgets('con movimiento reducido el indicador no gira '
+              '(${useDisableAnimations ? 'disableAnimations' : 'reduceMotion'})', (
+            tester,
+          ) async {
+            tester.platformDispatcher.accessibilityFeaturesTestValue =
+                FakeAccessibilityFeatures(
+                  disableAnimations: useDisableAnimations,
+                  reduceMotion: !useDisableAnimations,
+                );
+            addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+            );
+            _repo.testGate = Completer<void>();
+            await _pump(tester, shell: shell);
+
+            await tapTest(tester, 0);
+
+            expect(find.text(AppStrings.providersTesting), findsOne);
+            expect(find.byType(CircularProgressIndicator), findsNothing);
+            expect(
+              find.byKey(const ValueKey<String>('provider-test-spinner-still')),
+              findsOne,
+            );
+            _repo.testGate!.complete();
+            await settleTest(tester);
+          });
+        }
       });
     });
   }

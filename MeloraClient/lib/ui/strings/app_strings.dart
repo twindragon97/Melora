@@ -2575,6 +2575,50 @@ abstract final class AppStrings {
     }
     return age.inDays == 1 ? '1 day ago' : '${age.inDays} days ago';
   }
+
+  // M24b C4: botón «Test» (marcos 05 / D05).
+  static const String providersTesting = 'Testing…';
+  static String providersTestWorking(int? latencyMs) => latencyMs == null
+      ? '✓ Working'
+      : '✓ Working · $latencyMs ms';
+  static String providersTestFailed(String reason) => '✕ Failed: $reason';
+  static String providersTestNotRun(String reason) => '– Not run: $reason';
+  static String providersTestUnreachable({required bool isDesktop}) =>
+      "${isDesktop ? '⚠' : '✕'} Couldn't reach Melora";
+  static String providersLastChecked(String ago) => 'Last checked $ago';
+  static const String providersTestOncePerMinute =
+      'tested at most once a minute for the whole server';
+  static String providersTestAgainMobile(int seconds) =>
+      'Test again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  static String providersTestAgainDesktop(int seconds) =>
+      'Test again in $seconds s';
+
+  /// Motivo legible de un Test fallido (`reason` del servidor); `name` es el
+  /// proveedor («Spotify», «YouTube», «Last.fm»).
+  static String providerTestFailedReason(String? reason, String name) =>
+      switch (reason) {
+        'invalid_key' => 'Last.fm rejected the key',
+        'bad_signature' => 'Last.fm rejected the signature',
+        'suspended' => 'Last.fm suspended this server',
+        'rate_limited' => '$name rate limit',
+        'timeout' => "$name didn't answer in time",
+        'unreachable' => "$name couldn't be reached",
+        'provider_changed' => '$name changed its page',
+        'unexpected_response' => '$name sent an unexpected answer',
+        _ => 'Unknown problem',
+      };
+
+  /// Motivo legible de un Test no ejecutado: el servidor no llamó al
+  /// proveedor.
+  static String providerTestNotRunReason(String? reason, String name) =>
+      switch (reason) {
+        'not_configured' => "$name isn't configured",
+        'stopped' => '$name is stopped on this server',
+        'breaker_open' => '$name is paused for this server',
+        'brake_active' => 'downloads are slowed down',
+        _ => '$name is not available right now',
+      };
+
   static const String adminUserDisabled = 'Disabled';
   static const String adminActionApplied = 'Done';
 

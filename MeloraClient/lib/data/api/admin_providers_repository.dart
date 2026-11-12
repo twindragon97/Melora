@@ -156,8 +156,83 @@ class AdminProvidersFailure extends AdminProvidersResult {
   const AdminProvidersFailure();
 }
 
+/// Veredicto de `POST /admin/providers/{id}/test` (spec §2.4). `notRun` es un
+/// 200: el servidor no llamó al proveedor porque su estado ya lo impedía.
+enum ProviderTestVerdict { ok, failed, notRun }
+
+/// Resultado de un Test. Sellado: cualquier cosa que no sea el contrato (red,
+/// 403, 404, 503, cuerpo raro) es `ProviderTestUnreachable`.
+sealed class ProviderTestOutcome {
+  const ProviderTestOutcome();
+}
+
+class ProviderTestDone extends ProviderTestOutcome {
+  const ProviderTestDone({
+    required this.verdict,
+    this.reason,
+    this.latencyMs,
+  });
+
+  final ProviderTestVerdict verdict;
+
+  /// Código tal cual lo manda el servidor (`invalid_key`, `timeout`…).
+  final String? reason;
+  final int? latencyMs;
+
+  static const Map<String, ProviderTestVerdict> _verdicts =
+      <String, ProviderTestVerdict>{
+        'ok': ProviderTestVerdict.ok,
+        'failed': ProviderTestVerdict.failed,
+        'not_run': ProviderTestVerdict.notRun,
+      };
+
+  /// `null` si el cuerpo no tiene la forma del contrato.
+  static ProviderTestDone? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return null;
+    }
+    final ProviderTestVerdict? verdict = _verdicts[json['result']];
+    if (verdict == null) {
+      return null;
+    }
+    final Object? reason = json['reason'];
+    final Object? latency = json['latency_ms'];
+    return ProviderTestDone(
+      verdict: verdict,
+      reason: reason is String ? reason : null,
+      latencyMs: latency is int ? latency : null,
+    );
+  }
+}
+
+/// 429: hay un Test reciente para todo el servidor.
+class ProviderTestCoolingDown extends ProviderTestOutcome {
+  const ProviderTestCoolingDown(this.retryAfterSeconds);
+
+  final int retryAfterSeconds;
+}
+
+class ProviderTestUnreachable extends ProviderTestOutcome {
+  const ProviderTestUnreachable();
+}
+
+/// Espera si el 429 no trae `retry_after_s` ni `Retry-After` utilizables: el
+/// servidor prueba como mucho una vez por minuto.
+const int defaultProviderTestCooldownSeconds = 60;
+
+String _providerPathId(ProviderKind kind) => switch (kind) {
+  ProviderKind.youtubeMusic => 'youtube_music',
+  ProviderKind.spotifyImport => 'spotify_import',
+  ProviderKind.lastfm => 'lastfm',
+};
+
 abstract class AdminProvidersRepository {
   Future<AdminProvidersResult> fetchProviders({required String baseUrl});
+
+  Future<ProviderTestOutcome> testProvider({
+    required String baseUrl,
+    required ProviderKind kind,
+  });
 }
 
 class DioAdminProvidersRepository implements AdminProvidersRepository {
@@ -165,20 +240,57 @@ class DioAdminProvidersRepository implements AdminProvidersRepository {
 
   final Dio _dio;
 
+  static String _trim(String baseUrl) => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+
   @override
   Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async {
-    final String trimmed = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
-        '$trimmed/api/v1/admin/providers',
+        '${_trim(baseUrl)}/api/v1/admin/providers',
       );
       return AdminProvidersApplied.fromJson(response.data) ??
           const AdminProvidersFailure();
     } on DioException {
       return const AdminProvidersFailure();
     }
+  }
+
+  @override
+  Future<ProviderTestOutcome> testProvider({
+    required String baseUrl,
+    required ProviderKind kind,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/providers/${_providerPathId(kind)}/test',
+      );
+      return ProviderTestDone.fromJson(response.data) ??
+          const ProviderTestUnreachable();
+    } on DioException catch (error) {
+      final Response<dynamic>? response = error.response;
+      if (response?.statusCode == 429) {
+        return ProviderTestCoolingDown(_retryAfterSeconds(response!));
+      }
+      return const ProviderTestUnreachable();
+    }
+  }
+
+  static int _retryAfterSeconds(Response<dynamic> response) {
+    final Object? body = response.data;
+    final Object? fromBody = body is Map<String, dynamic>
+        ? body['retry_after_s']
+        : null;
+    if (fromBody is int && fromBody > 0) {
+      return fromBody;
+    }
+    final int? fromHeader = int.tryParse(
+      response.headers.value('retry-after') ?? '',
+    );
+    return fromHeader != null && fromHeader > 0
+        ? fromHeader
+        : defaultProviderTestCooldownSeconds;
   }
 }
 

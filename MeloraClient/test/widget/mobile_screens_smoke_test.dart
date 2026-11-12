@@ -62,6 +62,12 @@ class _NoUsersRepository extends AdminUsersRepository {
 
 class _NoProvidersRepository implements AdminProvidersRepository {
   @override
+  Future<ProviderTestOutcome> testProvider({
+    required String baseUrl,
+    required ProviderKind kind,
+  }) async => const ProviderTestUnreachable();
+
+  @override
   Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async =>
       const AdminProvidersFailure();
 }
