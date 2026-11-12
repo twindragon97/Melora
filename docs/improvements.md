@@ -2525,3 +2525,7 @@ Revisión y auditoría del estado de proveedores y del Test (S3-S5):
     `set(probes) == set(PROVIDER_IDS)`. Si faltara una, el Test respondería `failed/unexpected_response`, consumiría
     la ventana de 60 s y el fallo no se vería al arrancar. Hoy `app.py` registra las tres. Un `ValueError` al construir
     el router lo cerraría. (Re-revisión y re-auditoría de R4, baja.)
+17. **Ocultar la lista ante un 403 depende del orden de los oyentes.** En `admin_providers_view.dart` (~L388-393), si
+    `fetched is AdminProvidersForbidden`, la vista sigue mirando el sello. Que no se vea nada depende de que el oyente
+    haya vaciado `_lastApplied` antes del `build`, y hoy es así. Forzar `applied = null` en `build` ante `Forbidden`
+    lo haría explícito. (Re-auditoría de R5e, defensa en profundidad, baja.)
