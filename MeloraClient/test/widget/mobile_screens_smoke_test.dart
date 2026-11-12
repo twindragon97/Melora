@@ -12,6 +12,7 @@ import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
 import 'package:melora_client/data/api/server_stats_repository.dart';
+import 'package:melora_client/data/api/server_settings_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -90,6 +91,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       ),
       lastfmCacheRepositoryProvider.overrideWithValue(
         FakeLastfmCacheRepository(),
+      ),
+      serverSettingsRepositoryProvider.overrideWithValue(
+        FakeServerSettingsRepository(),
       ),
       // Sin tiempo real: los temporizadores no deben quedar pendientes al
       // terminar el test.

@@ -36,6 +36,8 @@ import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../data/api/server_settings_repository.dart';
+import '../../state/server_settings_providers.dart';
 import '../../state/server_stats_provider.dart';
 import '../../state/server_storage_providers.dart';
 import '../../state/session_controller.dart';
@@ -432,6 +434,30 @@ String storageEntrySubtitle(WidgetRef ref) {
       : AppStrings.adminStorageSub(reading.freeBytes, reading.totalBytes);
 }
 
+/// Subtítulo de «Server settings»: la retención real y, si el diario de
+/// seguridad pide atención, ese aviso en su lugar (solo con `server.status.read`).
+String serverSettingsEntrySubtitle(WidgetRef ref) {
+  final Set<Permission> permissions = ref
+      .watch(sessionControllerProvider)
+      .permissions;
+  if (permissions.contains(Permission.serverStatusRead)) {
+    final SecurityJournalStatus? journal = ref
+        .watch(securityJournalProvider)
+        .value;
+    if (journal != null && journal.needsAttention) {
+      return AppStrings.settingsEntryAttention;
+    }
+  }
+  final AsyncValue<int?> retention = ref.watch(auditRetentionProvider);
+  if (retention.isLoading) {
+    return AppStrings.settingsEntrySubLoading;
+  }
+  final int? days = retention.value;
+  return days == null
+      ? AppStrings.settingsEntrySubUnknown
+      : AppStrings.settingsEntrySub(days);
+}
+
 /// Subtítulo de «Server download queue»: el número real de trabajos vivos del
 /// mismo `GET` que la pantalla, o una frase neutra mientras carga o si falla.
 String queueEntrySubtitle(WidgetRef ref) {
@@ -521,6 +547,16 @@ class _AdminCard extends ConsumerWidget {
             subtitle: storageEntrySubtitle(ref),
             onTap: () => context.push(Routes.adminSection('storage')),
           ),
+          if (ref
+              .watch(sessionControllerProvider)
+              .permissions
+              .contains(Permission.serverSettingsRead))
+            _AdminRow(
+              icon: Icons.tune_rounded,
+              label: AppStrings.settingsTitle,
+              subtitle: serverSettingsEntrySubtitle(ref),
+              onTap: () => context.push(Routes.adminSection('settings')),
+            ),
           _AdminRow(
             icon: Icons.swap_horiz_rounded,
             label: AppStrings.adminSourcesTitle,

@@ -1,0 +1,499 @@
+// M24b C5: pantalla «Server settings» (06a-06d / D06) y cambio de retención
+// (07a-07f / D07). Los cuerpos tienen la forma exacta que emite el servidor y
+// pasan por el `fromJson` y el Dio reales; solo la red es un adaptador.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/auth_repository.dart'
+    show sessionDioProvider;
+import 'package:melora_client/data/api/server_settings_repository.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/features/profile/profile_screen.dart'
+    show serverSettingsEntrySubtitle;
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+const String _retentionPath = '/api/v1/admin/settings/audit-retention';
+const String _journalPath = '/api/v1/admin/status/security-journal';
+const String _reauthPath = '/api/v1/auth/reauth';
+const Color _highlightColor = Color(0x333B82F6);
+
+Set<Permission> _permissions = <Permission>{};
+String _serverName = 'music.melora.io';
+
+class _Session extends SessionController {
+  @override
+  SessionState build() => SessionState(
+    phase: ConnectionPhase.authenticated,
+    server: ServerInfo(
+      serverName: _serverName,
+      url: 'http://192.168.1.20:8080',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: const <String>[],
+    ),
+    user: User(
+      id: 'u-joel',
+      username: 'joel',
+      displayName: 'Joel',
+      email: 'joel@melora.test',
+      role: Role.owner,
+      permissions: _permissions,
+      avatarArtworkId: null,
+      memberSince: DateTime.utc(2026),
+      trackCount: 0,
+    ),
+    permissions: _permissions,
+    rememberDevice: false,
+    activeSessions: const [],
+  );
+
+  @override
+  Future<void> refreshActiveSessions() async {}
+}
+
+class _Call {
+  _Call(this.method, this.path, this.data);
+  final String method;
+  final String path;
+  final Object? data;
+}
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.handler);
+  final FutureOr<ResponseBody> Function(RequestOptions options) handler;
+  final List<_Call> calls = <_Call>[];
+
+  int count(String method, String path) =>
+      calls.where((_Call c) => c.method == method && c.path == path).length;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls.add(_Call(options.method, options.uri.path, options.data));
+    return handler(options);
+  }
+}
+
+ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
+  jsonEncode(body),
+  status,
+  headers: <String, List<String>>{
+    Headers.contentTypeHeader: <String>[
+      status >= 400 ? 'application/problem+json' : 'application/json',
+    ],
+  },
+);
+
+ResponseBody _problem(int status, String code) =>
+    _json(<String, Object?>{'code': code, 'title': code}, status);
+
+Map<String, Object?> _journal({
+  bool alarm = false,
+  int pending = 0,
+  int? age,
+  bool writable = true,
+}) => <String, Object?>{
+  'alarm': alarm,
+  'pending_lines': pending,
+  'oldest_pending_age_seconds': age,
+  'is_writable': writable,
+};
+
+ResponseBody _saved(int days, int previous) => _json(<String, Object?>{
+  'retention_days': days,
+  'previous_retention_days': previous,
+});
+
+ResponseBody _belowMinimum() => _json(<String, Object?>{
+  'code': 'validation_error',
+  'errors': <Map<String, Object?>>[
+    <String, Object?>{'field': 'retention_days', 'code': 'below_minimum'},
+  ],
+}, 422);
+
+/// El servidor tal como está al empezar: 365 días y diario sano.
+class _Server {
+  int retentionStatus = 200;
+  Object journal = _journal();
+
+  /// Respuestas del `PUT`, en orden; la última se repite.
+  List<ResponseBody Function()> puts = <ResponseBody Function()>[];
+  int putIndex = 0;
+
+  /// Si se da, el `PUT` espera a que se complete.
+  Completer<void>? putGate;
+
+  Future<ResponseBody> handle(RequestOptions o) async {
+    if (o.uri.path == _retentionPath && o.method == 'GET') {
+      return retentionStatus == 200
+          ? _json(<String, Object?>{'retention_days': 365})
+          : _problem(retentionStatus, 'unavailable');
+    }
+    if (o.uri.path == _retentionPath && o.method == 'PUT') {
+      await putGate?.future;
+      final int at = putIndex < puts.length ? putIndex : puts.length - 1;
+      putIndex++;
+      return puts[at]();
+    }
+    if (o.uri.path == _journalPath) {
+      return _json(journal);
+    }
+    if (o.uri.path == _reauthPath) {
+      return _json(<String, Object?>{
+        'reauthenticated_at': '2026-11-12T10:00:00Z',
+        'fresh_for_seconds': 300,
+      });
+    }
+    return _problem(404, 'not_found');
+  }
+}
+
+late _Server _server;
+late _Adapter _adapter;
+
+Future<void> _pump(
+  WidgetTester tester,
+  MeloraShell shell, {
+  Widget home = const AdminScreen(section: 'settings'),
+}) async {
+  tester.view.physicalSize = shell == MeloraShell.mobile
+      ? const Size(412, 900)
+      : const Size(1400, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  _adapter = _Adapter(_server.handle);
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      sessionControllerProvider.overrideWith(_Session.new),
+      sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = _adapter),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: shell == MeloraShell.mobile
+            ? MeloraTheme.mobile()
+            : MeloraTheme.desktop(),
+        home: home,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openEditor(WidgetTester tester) async {
+  await tester.tap(find.text(AppStrings.settingsChange));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapSave(WidgetTester tester) async {
+  await tester.tap(find.text(AppStrings.retentionSave));
+  await tester.pump();
+}
+
+int _highlightedRows(WidgetTester tester) => tester
+    .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+    .where(
+      (AnimatedContainer c) =>
+          (c.decoration as BoxDecoration?)?.color == _highlightColor,
+    )
+    .length;
+
+void main() {
+  setUp(() {
+    _server = _Server();
+    _serverName = 'music.melora.io';
+    _permissions = <Permission>{
+      Permission.serverSettingsRead,
+      Permission.serverSettingsManage,
+      Permission.serverStatusRead,
+    };
+  });
+
+  group('contratos', () {
+    test('SecurityJournalStatus.fromJson sobre la forma real', () {
+      final SecurityJournalStatus? status = SecurityJournalStatus.fromJson(
+        _journal(alarm: true, pending: 37, age: 7200),
+      );
+      expect(status!.pendingLines, 37);
+      expect(status.oldestPendingAgeSeconds, 7200);
+      expect(status.needsAttention, isTrue);
+      expect(SecurityJournalStatus.fromJson(_journal())!.needsAttention, false);
+      expect(
+        SecurityJournalStatus.fromJson(
+          _journal(writable: false),
+        )!.needsAttention,
+        isTrue,
+      );
+      expect(SecurityJournalStatus.fromJson('basura'), isNull);
+      expect(
+        SecurityJournalStatus.fromJson(<String, Object?>{'alarm': true}),
+        isNull,
+      );
+    });
+
+    test('el PUT distingue reauth, below_minimum y fallo', () async {
+      Future<RetentionChangeResult> put(ResponseBody Function() body) {
+        final ServerSettingsRepository repository = ServerSettingsRepository(
+          Dio()..httpClientAdapter = _Adapter((_) => body()),
+        );
+        return repository.changeAuditRetention(
+          baseUrl: 'http://melora.test/',
+          days: 200,
+        );
+      }
+
+      expect(
+        await put(() => _saved(200, 365)),
+        isA<RetentionChanged>().having(
+          (RetentionChanged r) => r.previousDays,
+          'previous',
+          365,
+        ),
+      );
+      expect(
+        await put(() => _problem(403, 'auth.reauth_required')),
+        isA<RetentionReauthRequired>(),
+      );
+      expect(await put(_belowMinimum), isA<RetentionBelowMinimum>());
+      expect(
+        await put(() => _problem(403, 'auth.permission_denied')),
+        isA<RetentionChangeFailure>(),
+      );
+      expect(
+        await put(() => _problem(503, 'unavailable')),
+        isA<RetentionChangeFailure>(),
+      );
+    });
+  });
+
+  for (final MeloraShell shell in MeloraShell.values) {
+    group('Server settings (${shell.name})', () {
+      testWidgets('06a: normal, nombre de solo lectura', (tester) async {
+        await _pump(tester, shell);
+
+        expect(find.text(AppStrings.settingsServerNameHelp), findsOne);
+        expect(find.text('music.melora.io'), findsOne);
+        expect(find.text('365 days'), findsOne);
+        expect(find.text(AppStrings.settingsChange), findsOne);
+        expect(find.text(AppStrings.settingsJournalHealthy), findsOne);
+      });
+
+      testWidgets('06b: el diario pide atención', (tester) async {
+        _server.journal = _journal(alarm: true, pending: 37, age: 7200);
+        await _pump(tester, shell);
+
+        expect(
+          find.text('Needs attention: 37 lines pending, oldest 2 h'),
+          findsOne,
+        );
+        expect(find.text(AppStrings.settingsJournalHealthy), findsNothing);
+      });
+
+      testWidgets(
+        '06c: retención sin cargar, diario no escribible, sin nombre',
+        (tester) async {
+          _serverName = '';
+          _server.retentionStatus = 503;
+          _server.journal = _journal(writable: false);
+          await _pump(tester, shell);
+
+          expect(find.text('192.168.1.20'), findsOne);
+          expect(find.text(AppStrings.settingsRetentionFailed), findsOne);
+          expect(find.text(AppStrings.settingsJournalNotWritable), findsOne);
+          expect(find.text(AppStrings.settingsChange), findsNothing);
+
+          // «Try again» relee solo la retención.
+          _server.retentionStatus = 200;
+          final int journalCalls = _adapter.count('GET', _journalPath);
+          await tester.tap(find.text(AppStrings.settingsTryAgain).first);
+          await tester.pumpAndSettle();
+          expect(find.text('365 days'), findsOne);
+          expect(_adapter.count('GET', _journalPath), journalCalls);
+        },
+      );
+
+      testWidgets('06d: sin manage la retención es de solo lectura', (
+        tester,
+      ) async {
+        _permissions = <Permission>{
+          Permission.serverSettingsRead,
+          Permission.serverStatusRead,
+        };
+        await _pump(tester, shell);
+
+        expect(find.text('365 days'), findsOne);
+        expect(find.text(AppStrings.settingsChange), findsNothing);
+      });
+
+      testWidgets('sin server.status.read la fila del diario se oculta', (
+        tester,
+      ) async {
+        _permissions = <Permission>{
+          Permission.serverSettingsRead,
+          Permission.serverSettingsManage,
+        };
+        await _pump(tester, shell);
+
+        expect(find.text(AppStrings.settingsJournal), findsNothing);
+        expect(_adapter.count('GET', _journalPath), 0);
+        expect(find.text('365 days'), findsOne);
+      });
+
+      testWidgets('07: 403 reauth, hoja, reintento y éxito con resaltado', (
+        tester,
+      ) async {
+        _server.puts = <ResponseBody Function()>[
+          () => _problem(403, 'auth.reauth_required'),
+          () => _saved(200, 365),
+        ];
+        await _pump(tester, shell);
+        await _openEditor(tester);
+
+        await tester.enterText(find.byType(TextField), '200');
+        await _tapSave(tester);
+        await tester.pump(const Duration(seconds: 1));
+
+        // La hoja de contraseña está encima del editor.
+        expect(find.text(AppStrings.reauthContinue), findsOne);
+        expect(_adapter.count('PUT', _retentionPath), 1);
+        // La hoja acaba de montarse: se deja terminar su deslizamiento.
+        await tester.pump(const Duration(seconds: 1));
+
+        await tester.enterText(
+          find.widgetWithText(TextField, AppStrings.reauthPassword),
+          'hunter2-correct',
+        );
+        await tester.tap(find.text(AppStrings.reauthContinue));
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+
+        expect(_adapter.count('PUT', _retentionPath), 2);
+        expect(
+          _adapter.calls.where((_Call c) => c.method == 'PUT').last.data,
+          <String, int>{'retention_days': 200},
+        );
+        expect(find.text('200 days'), findsOne);
+        expect(find.text('365 days'), findsNothing);
+        expect(_highlightedRows(tester), 1);
+
+        // El resaltado se apaga solo.
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(_highlightedRows(tester), 0);
+      });
+
+      testWidgets(
+        '07d: 422 below_minimum queda en el campo y conserva el valor',
+        (tester) async {
+          _server.puts = <ResponseBody Function()>[_belowMinimum];
+          await _pump(tester, shell);
+          await _openEditor(tester);
+
+          await tester.enterText(find.byType(TextField), '30');
+          await _tapSave(tester);
+          await tester.pumpAndSettle();
+
+          expect(find.text('✕ ${AppStrings.retentionBelowMinimum}'), findsOne);
+          expect(find.text('30'), findsOne);
+          expect(find.text('365 days'), findsOne);
+        },
+      );
+
+      testWidgets('07e: error de red conserva el valor tecleado', (
+        tester,
+      ) async {
+        _server.puts = <ResponseBody Function()>[
+          () => _problem(503, 'unavailable'),
+        ];
+        await _pump(tester, shell);
+        await _openEditor(tester);
+
+        await tester.enterText(find.byType(TextField), '200');
+        await _tapSave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.retentionNetworkError), findsOne);
+        expect(find.text('200'), findsOne);
+        expect(find.text(AppStrings.retentionRetry), findsOne);
+        expect(find.text('365 days'), findsOne);
+      });
+
+      testWidgets('07c: mientras guarda dice «Saving…» y no se repite', (
+        tester,
+      ) async {
+        _server.putGate = Completer<void>();
+        _server.puts = <ResponseBody Function()>[() => _saved(200, 365)];
+        await _pump(tester, shell);
+        await _openEditor(tester);
+
+        await tester.enterText(find.byType(TextField), '200');
+        await _tapSave(tester);
+        await tester.pump();
+
+        expect(find.text(AppStrings.retentionSaving), findsOne);
+        await tester.tap(find.text(AppStrings.retentionSaving));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(_adapter.count('PUT', _retentionPath), 1);
+
+        _server.putGate!.complete();
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text('200 days'), findsOne);
+      });
+    });
+  }
+
+  group('subtítulo de la fila en los hubs', () {
+    Future<void> pumpRow(WidgetTester tester) => _pump(
+      tester,
+      MeloraShell.mobile,
+      home: Scaffold(
+        body: Consumer(
+          builder: (_, WidgetRef ref, _) =>
+              Text(serverSettingsEntrySubtitle(ref)),
+        ),
+      ),
+    );
+
+    testWidgets('«Audit log kept {n} days»', (tester) async {
+      await pumpRow(tester);
+      expect(find.text('Audit log kept 365 days'), findsOne);
+    });
+
+    testWidgets('con la alarma del diario lo dice', (tester) async {
+      _server.journal = _journal(alarm: true, pending: 3, age: 60);
+      await pumpRow(tester);
+      expect(find.text(AppStrings.settingsEntryAttention), findsOne);
+    });
+
+    testWidgets('«—» si no se pudo leer', (tester) async {
+      _server.retentionStatus = 503;
+      await pumpRow(tester);
+      expect(find.text('—'), findsOne);
+    });
+  });
+}

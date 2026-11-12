@@ -2355,6 +2355,54 @@ abstract final class AppStrings {
   static const String adminStorageSubUnknown = '—';
   static const String adminStorageSubLoading = 'Measuring…';
 
+  // Pantalla Server settings (M24b C5, marcos 06/07 y D06/D07).
+  static const String settingsTitle = 'Server settings';
+  static const String settingsServerGroup = 'Server';
+  static const String settingsSecurityGroup = 'Security';
+  static const String settingsServerName = 'Server name';
+  static const String settingsServerNameHelp =
+      'Set MELORA_SERVER_NAME on the server to change it';
+  static const String settingsRetention = 'Audit log retention';
+  static const String settingsRetentionFailed = "Couldn't load";
+  static const String settingsTryAgain = 'Try again';
+  static const String settingsChange = 'Change';
+  static const String settingsJournal = 'Security journal';
+  static const String settingsJournalFailed = "Couldn't load";
+  static const String settingsJournalHealthy = 'Healthy';
+  static const String settingsJournalNotWritable = 'Not writable';
+  static String settingsDays(int days) => days == 1 ? '1 day' : '$days days';
+  static String settingsJournalAttention(int lines, String? oldest) =>
+      oldest == null
+      ? 'Needs attention: $lines lines pending'
+      : 'Needs attention: $lines lines pending, oldest $oldest';
+  static String settingsAge(int seconds) {
+    if (seconds < 3600) {
+      return '${seconds < 60 ? 1 : seconds ~/ 60} min';
+    }
+    return seconds < 86400 ? '${seconds ~/ 3600} h' : '${seconds ~/ 86400} d';
+  }
+
+  /// Subtítulo de la fila «Server settings» de los hubs.
+  static String settingsEntrySub(int days) => 'Audit log kept $days days';
+  static const String settingsEntrySubLoading = 'Loading…';
+  static const String settingsEntrySubUnknown = '—';
+  static const String settingsEntryAttention =
+      '⚠ Security journal needs attention';
+  static const String retentionSheetHint =
+      'How long the server keeps the record of sign-ins and admin actions. '
+      'Older entries are deleted.';
+  static const String retentionField = 'Days';
+  static const String retentionSave = 'Save';
+  static const String retentionSaving = 'Saving…';
+  static const String retentionRetry = 'Try again';
+  static const String retentionEmpty = 'Enter a number of days.';
+  static const String retentionBelowMinimum =
+      'Keep it for at least 180 days.';
+  static const String retentionNetworkError =
+      "Couldn't reach Melora. Nothing was changed. Your value is still here.";
+  static String retentionChanged(int days) =>
+      'Audit log retention is now ${settingsDays(days)}.';
+
   static String storageDiskTotal(int bytes) {
     final double terabytes = bytes / (1000 * 1000 * 1000 * 1000);
     if (terabytes >= 1) {

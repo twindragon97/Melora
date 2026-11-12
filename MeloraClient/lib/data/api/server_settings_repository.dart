@@ -1,0 +1,189 @@
+/// Repositorio de los ajustes de servidor de administración (M24b C5, spec
+/// `m24b-instance.md` §1 marcos 06/07):
+///
+/// - `GET`/`PUT /api/v1/admin/settings/audit-retention`;
+/// - `GET /api/v1/admin/status/security-journal`.
+///
+/// Un fallo de lectura nunca se rellena con una cifra inventada: devuelve
+/// `null` y la pantalla lo pinta como «Couldn't load».
+library;
+
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_repository.dart' show sessionDioProvider;
+
+/// Estado del diario de seguridad. Solo hechos: el texto lo decide la pantalla.
+class SecurityJournalStatus {
+  const SecurityJournalStatus({
+    required this.hasAlarm,
+    required this.pendingLines,
+    required this.oldestPendingAgeSeconds,
+    required this.isWritable,
+  });
+
+  final bool hasAlarm;
+  final int pendingLines;
+  final int? oldestPendingAgeSeconds;
+  final bool isWritable;
+
+  /// Hace falta mirarlo: no se puede escribir o el servidor levantó la alarma.
+  bool get needsAttention => !isWritable || hasAlarm;
+
+  /// `null` si el cuerpo no tiene la forma del contrato.
+  static SecurityJournalStatus? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? alarm = json['alarm'];
+    final Object? pending = json['pending_lines'];
+    final Object? age = json['oldest_pending_age_seconds'];
+    final Object? writable = json['is_writable'];
+    if (alarm is! bool ||
+        pending is! int ||
+        pending < 0 ||
+        writable is! bool ||
+        (age != null && (age is! int || age < 0))) {
+      return null;
+    }
+    return SecurityJournalStatus(
+      hasAlarm: alarm,
+      pendingLines: pending,
+      oldestPendingAgeSeconds: age as int?,
+      isWritable: writable,
+    );
+  }
+}
+
+sealed class RetentionChangeResult {
+  const RetentionChangeResult();
+}
+
+class RetentionChanged extends RetentionChangeResult {
+  const RetentionChanged({required this.days, required this.previousDays});
+
+  final int days;
+  final int previousDays;
+}
+
+/// `403 auth.reauth_required`: hay que confirmar la contraseña y reintentar.
+class RetentionReauthRequired extends RetentionChangeResult {
+  const RetentionReauthRequired();
+}
+
+/// `422` con `below_minimum` sobre `retention_days`.
+class RetentionBelowMinimum extends RetentionChangeResult {
+  const RetentionBelowMinimum();
+}
+
+/// Red, 5xx, permiso denegado o un cuerpo que no es el contrato.
+class RetentionChangeFailure extends RetentionChangeResult {
+  const RetentionChangeFailure();
+}
+
+class ServerSettingsRepository {
+  const ServerSettingsRepository(this._dio);
+
+  final Dio _dio;
+
+  /// Los días de retención, o `null` si no se pudieron leer.
+  Future<int?> fetchAuditRetention({required String baseUrl}) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/settings/audit-retention',
+      );
+      return _daysOf(response.data, 'retention_days');
+    } on DioException {
+      return null;
+    }
+  }
+
+  Future<RetentionChangeResult> changeAuditRetention({
+    required String baseUrl,
+    required int days,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.put<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/settings/audit-retention',
+        data: <String, int>{'retention_days': days},
+      );
+      final int? saved = _daysOf(response.data, 'retention_days');
+      final int? previous = _daysOf(response.data, 'previous_retention_days');
+      if (saved == null || previous == null) {
+        return const RetentionChangeFailure();
+      }
+      return RetentionChanged(days: saved, previousDays: previous);
+    } on DioException catch (exception) {
+      final int? status = exception.response?.statusCode;
+      final Object? body = _decode(exception.response?.data);
+      if (status == 403 && _codeOf(body) == 'auth.reauth_required') {
+        return const RetentionReauthRequired();
+      }
+      if (status == 422 && _hasBelowMinimum(body)) {
+        return const RetentionBelowMinimum();
+      }
+      return const RetentionChangeFailure();
+    }
+  }
+
+  Future<SecurityJournalStatus?> fetchSecurityJournal({
+    required String baseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/status/security-journal',
+      );
+      return SecurityJournalStatus.fromJson(response.data);
+    } on DioException {
+      return null;
+    }
+  }
+
+  static int? _daysOf(Object? body, String key) {
+    if (body is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? value = body[key];
+    return value is int && value > 0 ? value : null;
+  }
+
+  static Object? _decode(Object? data) {
+    if (data is String && data.isNotEmpty) {
+      try {
+        return jsonDecode(data);
+      } on FormatException {
+        return null;
+      }
+    }
+    return data;
+  }
+
+  static String? _codeOf(Object? body) {
+    final Object? code = body is Map ? body['code'] : null;
+    return code is String ? code : null;
+  }
+
+  static bool _hasBelowMinimum(Object? body) {
+    final Object? errors = body is Map ? body['errors'] : null;
+    if (errors is! List<dynamic>) {
+      return false;
+    }
+    return errors.any(
+      (Object? error) =>
+          error is Map &&
+          error['field'] == 'retention_days' &&
+          error['code'] == 'below_minimum',
+    );
+  }
+
+  static String _trim(String baseUrl) => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+}
+
+final Provider<ServerSettingsRepository> serverSettingsRepositoryProvider =
+    Provider<ServerSettingsRepository>((Ref ref) {
+      return ServerSettingsRepository(ref.watch(sessionDioProvider));
+    });

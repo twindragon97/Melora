@@ -43,6 +43,7 @@ import '../profile/profile_screen.dart'
         canAdministerInstance,
         queueEntrySubtitle,
         serverHost,
+        serverSettingsEntrySubtitle,
         storageEntrySubtitle,
         usersAccessSubtitle;
 import '../profile/server_figures.dart';
@@ -398,6 +399,15 @@ class _AdminGroup extends ConsumerWidget {
           subtitle: storageEntrySubtitle(ref),
           onTap: () => context.go(Routes.adminSection('storage')),
         ),
+        if (ref
+            .watch(sessionControllerProvider)
+            .permissions
+            .contains(Permission.serverSettingsRead))
+          SettingsRow.navigable(
+            label: AppStrings.settingsTitle,
+            subtitle: serverSettingsEntrySubtitle(ref),
+            onTap: () => context.go(Routes.adminSection('settings')),
+          ),
         SettingsRow.navigable(
           label: AppStrings.adminSourcesTitle,
           subtitle: AppStrings.adminSourcesSub(

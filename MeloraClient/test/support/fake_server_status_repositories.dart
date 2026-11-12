@@ -2,6 +2,7 @@
 // que construyen la pantalla Storage o el hub sin querer red real (M24b C2).
 
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
+import 'package:melora_client/data/api/server_settings_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
 
 class FakeServerStorageRepository implements ServerStorageRepository {
@@ -14,4 +15,21 @@ class FakeLastfmCacheRepository implements LastfmCacheRepository {
   @override
   Future<LastfmCacheResult> fetchUsage({required String baseUrl}) async =>
       const LastfmCacheFailure();
+}
+
+/// Doble de los ajustes de servidor (M24b C5): nada que leer, nada que cambiar.
+class FakeServerSettingsRepository implements ServerSettingsRepository {
+  @override
+  Future<int?> fetchAuditRetention({required String baseUrl}) async => null;
+
+  @override
+  Future<SecurityJournalStatus?> fetchSecurityJournal({
+    required String baseUrl,
+  }) async => null;
+
+  @override
+  Future<RetentionChangeResult> changeAuditRetention({
+    required String baseUrl,
+    required int days,
+  }) async => const RetentionChangeFailure();
 }

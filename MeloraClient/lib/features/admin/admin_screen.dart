@@ -49,6 +49,7 @@ import 'admin_audit_view.dart';
 import 'admin_downloads_queue_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
+import 'admin_settings_view.dart';
 import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
 
@@ -104,6 +105,7 @@ class AdminScreen extends ConsumerWidget {
     return switch (section) {
       'queue' => const AdminDownloadsQueueView(),
       'storage' => const AdminStorageView(),
+      'settings' => const AdminSettingsView(),
       'providers' => const _SourcesView(),
       'audit' => const AdminAuditView(),
       // Las invitaciones viven dentro de "Users and access", como en el
