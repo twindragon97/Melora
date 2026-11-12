@@ -2478,8 +2478,6 @@ abstract final class AppStrings {
   static const String adminInvitationExpired = 'Expired';
   static const String adminStorageTracks = 'Tracks';
   static const String adminStorageAlbums = 'Albums';
-  static const String adminStorageAudio = 'Audio';
-  static const String adminStorageArtwork = 'Artwork';
 
   static String adminStorageBytes(int bytes) {
     final double gigabytes = bytes / (1000 * 1000 * 1000);
