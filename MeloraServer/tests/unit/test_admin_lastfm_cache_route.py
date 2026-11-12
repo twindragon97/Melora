@@ -14,6 +14,7 @@ from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
 from melora.lastfm.cache_budget import (
     CHARTS_QUOTA_BYTES,
@@ -63,6 +64,7 @@ def _app(role: Role, reading: CacheUsageReading | Exception, configured: bool = 
         )
         app.dependency_overrides[require_session] = lambda: authenticated
     install_error_handlers(app)
+    app.add_middleware(ResponseHeadersMiddleware)
     return app
 
 
@@ -132,6 +134,15 @@ async def test_sin_sesion_recibe_401() -> None:
     response = await _get(_app(Role.ADMIN, _reading(graph=1), session=False))
 
     assert response.status_code == 401
+
+
+async def test_el_200_y_el_403_van_no_store() -> None:
+    ok = await _get(_app(Role.ADMIN, _reading(graph=1)))
+    denied = await _get(_app(Role.LISTENER, _reading(graph=1)))
+
+    assert (ok.status_code, denied.status_code) == (200, 403)
+    assert ok.headers["cache-control"] == "no-store"
+    assert denied.headers["cache-control"] == "no-store"
 
 
 async def test_base_caida_responde_503() -> None:

@@ -69,8 +69,14 @@ _MAX_ACCEPTABLE_LENGTH = 200
 # Rutas cuyas respuestas, éxito o error, van `no-store` (M24c §0.3). Las dependencias
 # y el enrutado rechazan antes de llegar al handler de la ruta, así que la cabecera
 # solo puede decidirse aquí. No se generaliza a todas las rutas: el `private` del
-# resto tiene pruebas que lo comprueban.
-_NO_STORE_PREFIXES = ("/api/v1/admin/downloads/",)
+# resto tiene pruebas que lo comprueban. M24b §0.2 añade el estado de administración
+# (`storage`, `security-journal`, `lastfm-cache`: ninguna prueba fija su `private`) y
+# las estadísticas del servidor, que son del instante de la consulta.
+_NO_STORE_PREFIXES = (
+    "/api/v1/admin/downloads/",
+    "/api/v1/admin/status/",
+    "/api/v1/server/stats",
+)
 
 
 def cache_control_for_path(path: str) -> str:

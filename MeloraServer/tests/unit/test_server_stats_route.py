@@ -17,6 +17,7 @@ from melora.catalog.library_counts import LibraryCounts
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes import server_stats as module
 
 NOW = datetime(2026, 11, 12, 9, 30, 0, tzinfo=timezone.utc)
@@ -61,6 +62,7 @@ def _client(
     if authenticated:
         app.dependency_overrides[require_session] = lambda: SESSION
     install_error_handlers(app)
+    app.add_middleware(ResponseHeadersMiddleware)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
 
 
@@ -117,6 +119,17 @@ async def test_sin_sesion_responde_401() -> None:
         response = await client.get(PATH)
 
     assert response.status_code == 401
+
+
+async def test_el_200_y_el_401_van_no_store() -> None:
+    async with _client() as client:
+        ok = await client.get(PATH)
+    async with _client(authenticated=False) as client:
+        unauthenticated = await client.get(PATH)
+
+    assert (ok.status_code, unauthenticated.status_code) == (200, 401)
+    assert ok.headers["cache-control"] == "no-store"
+    assert unauthenticated.headers["cache-control"] == "no-store"
 
 
 async def test_con_la_base_caida_responde_503() -> None:
