@@ -2421,3 +2421,16 @@ Re-revisión de R16a/R16b:
     resaltado y el anuncio de «moved to next» solo salen cuando la cola mostrada cambia (relectura o evento). Si la
     relectura falla, el lector de pantalla no anuncia nada. Alternativa: anunciar desde `Applied` y suprimir el
     duplicado al llegar la relectura. (Re-revisión, observación.)
+
+Re-revisión de R17a/R17b:
+
+11. **Carrera de un frame.** La base del valor confirmado es el `generatedAt` de la cola *mostrada*, no el de la
+    *recibida*. Si una relectura con una foto anterior al 200 llega en el mismo frame que el 200, la fila puede
+    enseñar un instante la prioridad vieja, hasta que llega la relectura. Alternativa: guardar el último `generatedAt`
+    recibido. (Re-revisión, baja.)
+12. **Espaciado de las notas.** Con píldora, entre el subtítulo y el motivo o el error hay 8 px (antes 3). Sin píldora,
+    el error queda pegado a la barra de progreso: pasa tras un 409 en una fila que ya descarga. Alternativa: un hueco
+    fijo según haya píldora. (Re-revisión, cosmética.)
+13. **Elipsis en la píldora.** A 360 px y con texto grande (≥1,3), «Remove priority» ocupada puede verse como
+    «Remove pri…». La etiqueta para el lector de pantalla sigue completa. Hay que mirarlo a mano con fuente grande.
+    (Re-revisión, baja.)
