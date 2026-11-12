@@ -2517,6 +2517,12 @@ abstract final class AppStrings {
   static const String providersCantTestSuspended = "Can't test while suspended";
   static const String providersCantTestRateLimited =
       "Can't test while rate limited";
+  static const String providersCantTestSlowedDesktop =
+      "Can't test while downloads are slowed down";
+  static const String providersLoadFailedDesktop =
+      "⚠ Couldn't load the providers. Check your connection and try again.";
+  static String providersRateLimitedUntil(String time) =>
+      'Rate limited until $time';
   static String providersResumeAround(String time) =>
       'Downloads resume around $time';
   static const String providersRetryingSoon = 'Retrying soon';
@@ -2567,7 +2573,7 @@ abstract final class AppStrings {
 
   static String providerAgo(Duration age) {
     if (age.inMinutes < 1) {
-      return 'just now';
+      return age.inSeconds < 1 ? 'just now' : '${age.inSeconds} s ago';
     }
     if (age.inHours < 1) {
       return '${age.inMinutes} min ago';

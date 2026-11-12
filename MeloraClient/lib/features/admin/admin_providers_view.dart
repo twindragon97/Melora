@@ -42,7 +42,8 @@ const double _retryTapHeight = 44;
 /// Sangría de las líneas bajo el título en móvil (icono 36 + hueco 12).
 const double _mobileLineIndent = 48;
 
-enum ProviderLineTone { normal, warn, bad, mono, ok, neutral }
+/// `info`: la caja informativa de D04g (`.note.info`), solo en escritorio.
+enum ProviderLineTone { normal, warn, bad, mono, ok, neutral, info }
 
 class ProviderLine {
   const ProviderLine(this.text, [this.tone = ProviderLineTone.normal]);
@@ -84,8 +85,59 @@ ProviderLine _lastProblemLine(
   tone,
 );
 
+String _joined(String first, String second) => '$first · $second';
+
+/// «Configured on the server» y el detalle del chip de Last.fm. Móvil: una
+/// línea con tono por detalle (04h-04j). Escritorio: una sola línea con « · »
+/// y la redacción de D04h-D04j.
+List<ProviderLine> _configuredLines(
+  ProviderChip chip,
+  DateTime? limitedUntil,
+  DateTime now,
+  bool isDesktop,
+) {
+  const ProviderLine configured = ProviderLine(
+    AppStrings.providersConfiguredOnServer,
+  );
+  // El disyuntor sigue abierto hasta que la sonda del servidor lo cierra
+  // (DM-6): la hora puede ser ya pasada.
+  final bool isStillLimited = limitedUntil != null && limitedUntil.isAfter(now);
+  final (String, ProviderLineTone)? detail = switch (chip) {
+    ProviderChip.authError => (
+      AppStrings.providersAuthErrorDetail,
+      ProviderLineTone.bad,
+    ),
+    ProviderChip.suspended => (
+      AppStrings.providersSuspendedDetail,
+      ProviderLineTone.bad,
+    ),
+    ProviderChip.rateLimited => (
+      isStillLimited
+          ? (isDesktop
+                ? AppStrings.providersRateLimitedUntil(_clock(limitedUntil))
+                : AppStrings.providersPausedUntil(_clock(limitedUntil)))
+          : AppStrings.providersRetryingSoon,
+      ProviderLineTone.warn,
+    ),
+    _ => null,
+  };
+  if (detail == null) {
+    return const <ProviderLine>[configured];
+  }
+  if (isDesktop) {
+    return <ProviderLine>[
+      ProviderLine(_joined(configured.text, detail.$1)),
+    ];
+  }
+  return <ProviderLine>[configured, ProviderLine(detail.$1, detail.$2)];
+}
+
 /// Texto y tono de cada fila según el §3.4 y los marcos 04c-04k.
-ProviderRowContent describeProvider(ProviderReport report, DateTime now) {
+ProviderRowContent describeProvider(
+  ProviderReport report,
+  DateTime now, {
+  bool isDesktop = false,
+}) {
   final ProviderChip chip = providerChip(report);
   switch (report.kind) {
     case ProviderKind.youtubeMusic:
@@ -96,10 +148,19 @@ ProviderRowContent describeProvider(ProviderReport report, DateTime now) {
       return ProviderRowContent(
         chip: chip,
         cantTestReason: chip == ProviderChip.slowedDown
-            ? AppStrings.providersCantTestSlowed
+            ? (isDesktop
+                  ? AppStrings.providersCantTestSlowedDesktop
+                  : AppStrings.providersCantTestSlowed)
             : null,
         lines: <ProviderLine>[
-          if (brakeUntil != null)
+          if (brakeUntil != null && isDesktop)
+            ProviderLine(
+              _joined(
+                AppStrings.providersNoCredentials,
+                AppStrings.providersResumeAround(_clock(brakeUntil)),
+              ),
+            )
+          else if (brakeUntil != null)
             ProviderLine(
               AppStrings.providersResumeAround(_clock(brakeUntil)),
               ProviderLineTone.warn,
@@ -133,14 +194,15 @@ ProviderRowContent describeProvider(ProviderReport report, DateTime now) {
       );
     case ProviderKind.lastfm:
       if (chip == ProviderChip.notConfigured) {
-        return const ProviderRowContent(
+        return ProviderRowContent(
           chip: ProviderChip.notConfigured,
           cantTestReason: AppStrings.providersCantTestNotConfigured,
           lines: <ProviderLine>[
-            ProviderLine(AppStrings.providersNotConfigured),
+            const ProviderLine(AppStrings.providersNotConfigured),
             ProviderLine(
               AppStrings.providersLastfmSetup,
-              ProviderLineTone.mono,
+              // D04g: en escritorio es una caja informativa, no una línea mono.
+              isDesktop ? ProviderLineTone.info : ProviderLineTone.mono,
             ),
           ],
         );
@@ -155,26 +217,7 @@ ProviderRowContent describeProvider(ProviderReport report, DateTime now) {
           _ => null,
         },
         lines: <ProviderLine>[
-          const ProviderLine(AppStrings.providersConfiguredOnServer),
-          if (chip == ProviderChip.authError)
-            const ProviderLine(
-              AppStrings.providersAuthErrorDetail,
-              ProviderLineTone.bad,
-            ),
-          if (chip == ProviderChip.suspended)
-            const ProviderLine(
-              AppStrings.providersSuspendedDetail,
-              ProviderLineTone.bad,
-            ),
-          if (chip == ProviderChip.rateLimited)
-            ProviderLine(
-              // El disyuntor sigue abierto hasta que la sonda del servidor lo
-              // cierra (DM-6): la hora puede ser ya pasada.
-              limitedUntil!.isAfter(now)
-                  ? AppStrings.providersPausedUntil(_clock(limitedUntil))
-                  : AppStrings.providersRetryingSoon,
-              ProviderLineTone.warn,
-            ),
+          ..._configuredLines(chip, limitedUntil, now, isDesktop),
           if (stopReason != null)
             _lastProblemLine(
               AppStrings.lastfmStopProblem(stopReason),
@@ -304,13 +347,16 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
           for (final ProviderReport report in result.providers)
             _ProviderRow(
               kind: report.kind,
-              content: describeProvider(report, now),
+              content: describeProvider(report, now, isDesktop: isDesktop),
               isDesktop: isDesktop,
             ),
         ],
       );
     } else {
-      body = _FailedList(onRetry: () => ref.invalidate(adminProvidersProvider));
+      void retry() => ref.invalidate(adminProvidersProvider);
+      body = isDesktop
+          ? _DesktopFailedList(onRetry: retry)
+          : _FailedList(onRetry: retry);
     }
 
     return SubPage(
@@ -350,7 +396,20 @@ class _Card extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.cardBorder),
       ),
-      child: Column(children: children),
+      child: Column(
+        children: <Widget>[
+          for (int i = 0; i < children.length; i++) ...<Widget>[
+            // `.prov{border-bottom}`: el último no lleva separador.
+            if (i > 0)
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: AppColors.rowDivider,
+              ),
+            children[i],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -455,6 +514,7 @@ class _FailedList extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               const _Hint(AppStrings.providersLoadFailedHint),
+              const SizedBox(height: 8),
               Semantics(
                 button: true,
                 label: AppStrings.providersTryAgain,
@@ -462,18 +522,109 @@ class _FailedList extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onRetry,
+                  // Área pulsable de 44 con la píldora azul de 04b dentro.
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
                       minHeight: _retryTapHeight,
                     ),
                     child: Align(
                       alignment: Alignment.centerLeft,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.tint(AppColors.blue, 0.16),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          AppStrings.providersTryAgain,
+                          style: AppTypography.chip.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.blueLight,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// D04b: bloque rojo persistente en una línea y «Try again» secundario.
+class _DesktopFailedList extends StatelessWidget {
+  const _DesktopFailedList({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Card(
+      children: <Widget>[
+        Container(
+          constraints: const BoxConstraints(minHeight: 120),
+          padding: const EdgeInsets.all(18),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Semantics(
+                liveRegion: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.tint(AppColors.errorLight, 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.tint(AppColors.errorLight, 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    AppStrings.providersLoadFailedDesktop,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.failedLight,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Semantics(
+                button: true,
+                label: AppStrings.providersTryAgain,
+                excludeSemantics: true,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onRetry,
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.tint(AppColors.textPrimary, 0.12),
+                        ),
+                      ),
                       child: Text(
                         AppStrings.providersTryAgain,
                         style: AppTypography.chip.copyWith(
-                          fontSize: 13,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.blueLight,
+                          color: AppColors.textSecondary,
                         ),
                       ),
                     ),
@@ -573,6 +724,17 @@ Color _lineColor(ProviderLineTone tone) => switch (tone) {
   ProviderLineTone.bad => AppColors.errorLight,
   ProviderLineTone.mono || ProviderLineTone.neutral => AppColors.textSecondary,
   ProviderLineTone.ok => AppColors.success,
+  ProviderLineTone.info => AppColors.blueLight,
+};
+
+/// Glifo del chip en escritorio (D04c-D04j); en móvil el chip va sin glifo.
+String _chipGlyph(ProviderChip chip) => switch (chip) {
+  ProviderChip.working || ProviderChip.configured => '✓',
+  ProviderChip.slowedDown || ProviderChip.rateLimited => '⏸',
+  ProviderChip.requiresUpdate || ProviderChip.authError => '✕',
+  ProviderChip.havingProblems => '⚠',
+  ProviderChip.notConfigured => '–',
+  ProviderChip.suspended => '⛔',
 };
 
 /// Nombre corto del proveedor dentro de una frase de resultado.
@@ -685,6 +847,10 @@ class _ProviderRow extends ConsumerWidget {
                 ? '$lastChecked · ${AppStrings.providersTestOncePerMinute}'
                 : lastChecked,
           ),
+        // D04d: en escritorio el motivo va en la columna de texto, antes del
+        // chip; en móvil, junto al botón.
+        if (isDesktop && content.cantTestReason != null)
+          ProviderLine(content.cantTestReason!),
       ],
     );
     final String buttonLabel = entry.isTesting
@@ -701,28 +867,55 @@ class _ProviderRow extends ConsumerWidget {
         !entry.isCoolingDown;
     final Widget testButton = _TestButton(
       label: buttonLabel,
-      hint: content.cantTestReason ?? (isDesktop ? null : lastChecked),
+      hint: isDesktop ? null : content.cantTestReason ?? lastChecked,
+      fillsRow: !isDesktop,
       isBusy: entry.isTesting,
       onTap: isEnabled ? () => _runTest(context, ref) : null,
     );
-    final Color? accent = switch (entry.outcome) {
+    final Widget row = _rowBody(shown, testButton);
+    final (Color, Color?)? accent = isDesktop
+        ? _desktopAccent(entry)
+        : _mobileAccent(entry.outcome);
+    if (accent == null) {
+      return row;
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.$2,
+        border: Border(left: BorderSide(color: accent.$1, width: 3)),
+      ),
+      child: row,
+    );
+  }
+
+  /// Móvil (05a-05e): verde, rojo o gris según el resultado; nada al probar.
+  (Color, Color?)? _mobileAccent(ProviderTestOutcome? outcome) {
+    final Color? bar = switch (outcome) {
       ProviderTestDone(verdict: ProviderTestVerdict.ok) => AppColors.success,
       ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
       ProviderTestUnreachable() => AppColors.errorLight,
       ProviderTestDone() => AppColors.textSecondary,
       _ => null,
     };
-    final Widget row = _rowBody(shown, testButton);
-    if (accent == null) {
-      return row;
-    }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.06),
-        border: Border(left: BorderSide(color: accent, width: 3)),
-      ),
-      child: row,
+    return bar == null ? null : (bar, bar.withValues(alpha: 0.06));
+  }
+
+  /// Escritorio (D05-D05e, `.row.live`): azul al probar y con Working / Not
+  /// run; con Failed o error de red, solo la barra roja, sin tinte.
+  (Color, Color?)? _desktopAccent(ProviderTestEntry entry) {
+    final (Color, Color?) live = (
+      AppColors.blue,
+      AppColors.tint(AppColors.blue, 0.1),
     );
+    if (entry.isTesting) {
+      return live;
+    }
+    return switch (entry.outcome) {
+      ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
+      ProviderTestUnreachable() => (AppColors.deleteBullet, null),
+      ProviderTestDone() => live,
+      _ => null,
+    };
   }
 
   Widget _rowBody(ProviderRowContent content, Widget testButton) {
@@ -748,19 +941,22 @@ class _ProviderRow extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         for (final ProviderLine line in content.lines)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              line.text,
-              style: AppTypography.caption.copyWith(
-                fontSize: line.tone == ProviderLineTone.mono ? 11 : 12,
-                fontFamily: line.tone == ProviderLineTone.mono
-                    ? 'monospace'
-                    : null,
-                color: _lineColor(line.tone),
+          if (line.tone == ProviderLineTone.info)
+            _InfoNote(line.text)
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                line.text,
+                style: AppTypography.caption.copyWith(
+                  fontSize: line.tone == ProviderLineTone.mono ? 11 : 12,
+                  fontFamily: line.tone == ProviderLineTone.mono
+                      ? 'monospace'
+                      : null,
+                  color: _lineColor(line.tone),
+                ),
               ),
             ),
-          ),
       ],
     );
     final Text title = Text(
@@ -815,6 +1011,34 @@ class _ProviderRow extends ConsumerWidget {
   }
 }
 
+/// `.note.info` de D04g: la instrucción de Last.fm sin configurar.
+class _InfoNote extends StatelessWidget {
+  const _InfoNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.tint(AppColors.blue, 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.tint(AppColors.blue, 0.3)),
+      ),
+      child: Text(
+        text,
+        style: AppTypography.caption.copyWith(
+          fontSize: 12.5,
+          color: AppColors.blueLight,
+        ),
+      ),
+    );
+  }
+}
+
 class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.chip, required this.isDesktop});
 
@@ -825,8 +1049,6 @@ class _StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color color = _chipColor(chip);
     final String label = AppStrings.providerChipLabel(chip.name);
-    final bool isOk =
-        chip == ProviderChip.working || chip == ProviderChip.configured;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -834,7 +1056,7 @@ class _StatusChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(99),
       ),
       child: Text(
-        isDesktop && isOk ? '✓ $label' : label,
+        isDesktop ? '${_chipGlyph(chip)} $label' : label,
         style: AppTypography.chip.copyWith(
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
@@ -855,12 +1077,17 @@ class _TestButton extends StatelessWidget {
   const _TestButton({
     required this.label,
     required this.hint,
+    required this.fillsRow,
     required this.isBusy,
     required this.onTap,
   });
 
   final String label;
   final String? hint;
+
+  /// Móvil (`.pa .hint{flex:1}`): el texto ocupa el resto y la píldora va al
+  /// borde derecho, haya texto o no.
+  final bool fillsRow;
   final bool isBusy;
   final VoidCallback? onTap;
 
@@ -917,13 +1144,14 @@ class _TestButton extends StatelessWidget {
     );
     final VoidCallback? tap = onTap;
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: fillsRow ? MainAxisSize.max : MainAxisSize.min,
       children: <Widget>[
-        if (hint != null)
-          Flexible(child: _Hint(hint!))
-        else
-          const SizedBox.shrink(),
-        const SizedBox(width: 10),
+        if (fillsRow) ...<Widget>[
+          Expanded(
+            child: hint == null ? const SizedBox.shrink() : _Hint(hint!),
+          ),
+          const SizedBox(width: 10),
+        ],
         Semantics(
           button: true,
           enabled: tap != null,

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/app_colors.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/admin_providers_repository.dart';
@@ -399,8 +400,27 @@ void main() {
 
   for (final MeloraShell shell in MeloraShell.values) {
     group('Providers (${shell.name})', () {
+      final bool isDesktop = shell == MeloraShell.desktop;
+      // En escritorio todos los chips llevan glifo (D04c-D04j).
+      const Map<String, String> glyphs = <String, String>{
+        'Working': '✓',
+        'Configured': '✓',
+        'Slowed down': '⏸',
+        'Requires update': '✕',
+        'Having problems': '⚠',
+        'Not configured': '–',
+        'Auth error': '✕',
+        'Suspended': '⛔',
+        'Rate limited': '⏸',
+      };
       String tick(String label, {bool ok = false}) =>
-          shell == MeloraShell.desktop && ok ? '✓ $label' : label;
+          isDesktop ? '${glyphs[label]} $label' : label;
+      final String cantTestSlowed = isDesktop
+          ? AppStrings.providersCantTestSlowedDesktop
+          : AppStrings.providersCantTestSlowed;
+      // En escritorio el detalle va en la misma línea, tras « · » (D04h-D04j).
+      String detail(String text) =>
+          isDesktop ? '${AppStrings.providersConfiguredOnServer} · $text' : text;
 
       testWidgets('a: cargando, esqueleto y sin cifras', (tester) async {
         _repo.gate = Completer<void>();
@@ -423,8 +443,12 @@ void main() {
         _repo.fails = true;
         await _pump(tester, shell: shell);
 
-        expect(find.text(AppStrings.providersLoadFailed), findsOne);
-        expect(find.text(AppStrings.providersLoadFailedHint), findsOne);
+        if (isDesktop) {
+          expect(find.text(AppStrings.providersLoadFailedDesktop), findsOne);
+        } else {
+          expect(find.text(AppStrings.providersLoadFailed), findsOne);
+          expect(find.text(AppStrings.providersLoadFailedHint), findsOne);
+        }
         expect(find.text('YouTube Music'), findsNothing);
 
         _repo.fails = false;
@@ -434,6 +458,7 @@ void main() {
         expect(_repo.calls, 2);
         expect(find.text('YouTube Music'), findsOne);
         expect(find.text(AppStrings.providersLoadFailed), findsNothing);
+        expect(find.text(AppStrings.providersLoadFailedDesktop), findsNothing);
       });
 
       testWidgets('c: todo bien, tres filas fijas sin avisos', (tester) async {
@@ -477,13 +502,21 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Slowed down'), findsOne);
-        expect(find.text('Downloads resume around ${_clock(until)}'), findsOne);
+        expect(find.text(tick('Slowed down')), findsOne);
+        final String resume = 'Downloads resume around ${_clock(until)}';
+        expect(
+          find.text(
+            isDesktop
+                ? '${AppStrings.providersNoCredentials} · $resume'
+                : resume,
+          ),
+          findsOne,
+        );
         expect(
           find.text('Last problem: YouTube rate limit · 6 min ago'),
           findsOne,
         );
-        expect(find.text(AppStrings.providersCantTestSlowed), findsOne);
+        expect(find.text(cantTestSlowed), findsOne);
         expect(find.textContaining("Can't test"), findsOne);
       });
 
@@ -496,7 +529,7 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Requires update'), findsOne);
+        expect(find.text(tick('Requires update')), findsOne);
         expect(
           find.text('Last problem: YouTube changed something · 2 h ago'),
           findsOne,
@@ -519,8 +552,8 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Requires update'), findsOne);
-        expect(find.text('Having problems'), findsOne);
+        expect(find.text(tick('Requires update')), findsOne);
+        expect(find.text(tick('Having problems')), findsOne);
         expect(
           find.text('Last problem: Spotify changed something · 1 day ago'),
           findsOne,
@@ -538,7 +571,10 @@ void main() {
         _repo.body = _body(fm: _fm(configuration: 'not_configured'));
         await _pump(tester, shell: shell);
 
-        expect(find.text('Not configured'), findsNWidgets(2));
+        expect(find.text('Not configured'), findsNWidgets(isDesktop ? 1 : 2));
+        if (isDesktop) {
+          expect(find.text(tick('Not configured')), findsOne);
+        }
         expect(find.text(AppStrings.providersLastfmSetup), findsOne);
         expect(find.text(AppStrings.providersCantTestNotConfigured), findsOne);
         expect(find.text(AppStrings.providersConfiguredOnServer), findsNothing);
@@ -555,8 +591,11 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Auth error'), findsOne);
-        expect(find.text(AppStrings.providersAuthErrorDetail), findsOne);
+        expect(find.text(tick('Auth error')), findsOne);
+        expect(
+          find.text(detail(AppStrings.providersAuthErrorDetail)),
+          findsOne,
+        );
         expect(
           find.text('Last problem: Last.fm rejected the key · 40 min ago'),
           findsOne,
@@ -573,8 +612,8 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Suspended'), findsOne);
-        expect(find.text(AppStrings.providersSuspendedDetail), findsOne);
+        expect(find.text(tick('Suspended')), findsOne);
+        expect(find.text(detail(AppStrings.providersSuspendedDetail)), findsOne);
         expect(
           find.text('Last problem: Last.fm suspended this server · 1 day ago'),
           findsOne,
@@ -589,8 +628,17 @@ void main() {
         _repo.body = _body(fm: _fm(limitedUntil: until));
         await _pump(tester, shell: shell);
 
-        expect(find.text('Rate limited'), findsOne);
-        expect(find.text('Paused until ${_clock(until)}'), findsOne);
+        expect(find.text(tick('Rate limited')), findsOne);
+        expect(
+          find.text(
+            detail(
+              isDesktop
+                  ? 'Rate limited until ${_clock(until)}'
+                  : 'Paused until ${_clock(until)}',
+            ),
+          ),
+          findsOne,
+        );
         expect(find.text(AppStrings.providersCantTestRateLimited), findsOne);
       });
 
@@ -603,9 +651,10 @@ void main() {
         );
         await _pump(tester, shell: shell);
 
-        expect(find.text('Rate limited'), findsOne);
-        expect(find.text(AppStrings.providersRetryingSoon), findsOne);
+        expect(find.text(tick('Rate limited')), findsOne);
+        expect(find.text(detail(AppStrings.providersRetryingSoon)), findsOne);
         expect(find.textContaining('Paused until'), findsNothing);
+        expect(find.textContaining('Rate limited until'), findsNothing);
         expect(find.text(AppStrings.providersCantTestRateLimited), findsOne);
       });
 
@@ -775,7 +824,14 @@ void main() {
         ) async {
           _repo.fails = true;
           await _pump(tester, shell: shell);
-          expect(find.text(AppStrings.providersLoadFailed), findsOne);
+          expect(
+            find.text(
+              isDesktop
+                  ? AppStrings.providersLoadFailedDesktop
+                  : AppStrings.providersLoadFailed,
+            ),
+            findsOne,
+          );
           expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
         });
       });
@@ -843,7 +899,7 @@ void main() {
 
           expect(find.text('✕ Failed: Last.fm rejected the key'), findsOne);
           expect(_repo.calls, 2);
-          expect(find.text('Auth error'), findsOne);
+          expect(find.text(tick('Auth error')), findsOne);
 
           // Persiste a través de la relectura periódica.
           await tester.pump(providersRereadInterval);
@@ -942,7 +998,7 @@ void main() {
           await tapTest(tester, 0);
 
           expect(_repo.tested, isEmpty);
-          expect(find.text(AppStrings.providersCantTestSlowed), findsOne);
+          expect(find.text(cantTestSlowed), findsOne);
         });
 
         testWidgets('el resultado se anuncia a lectores de pantalla', (
@@ -1009,8 +1065,127 @@ void main() {
           });
         }
       });
+
+      group('fidelidad a las maquetas (R5b)', () {
+        setUp(() => _AdminSession.canTest = true);
+
+        /// Barra izquierda de 3 px de la fila que contiene `title`, si la hay.
+        Color? accentBar(WidgetTester tester, String title) {
+          for (final DecoratedBox box in tester.widgetList<DecoratedBox>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(DecoratedBox),
+            ),
+          )) {
+            final Decoration decoration = box.decoration;
+            if (decoration is BoxDecoration &&
+                decoration.border is Border &&
+                (decoration.border! as Border).left.width == 3) {
+              return (decoration.border! as Border).left.color;
+            }
+          }
+          return null;
+        }
+
+        testWidgets('móvil: la píldora «Test» va al borde derecho de la fila, '
+            'con o sin texto de pista', (tester) async {
+          _repo.body = _body(
+            yt: _yt(
+              brake: <String, dynamic>{
+                'level': 1,
+                'until': _ahead(const Duration(minutes: 5)),
+                'reason': 'rate_limited',
+              },
+            ),
+          );
+          await _pump(tester, shell: shell);
+          if (isDesktop) {
+            return;
+          }
+
+          // Texto del chip (padding 10) y del botón (padding 12) acaban en el
+          // mismo borde derecho de la fila.
+          final double chipEdge =
+              tester.getTopRight(find.text('Working').first).dx + 10;
+          final Finder pills = find.text(AppStrings.providersTest);
+          for (int row = 0; row < 3; row++) {
+            expect(
+              tester.getTopRight(pills.at(row)).dx + 12,
+              closeTo(chipEdge, 1),
+              reason: 'fila $row',
+            );
+          }
+        });
+
+        testWidgets('escritorio: el motivo de «Test» va antes del chip, en una '
+            'columna que parte el texto', (tester) async {
+          _repo.body = _body(
+            yt: _yt(
+              brake: <String, dynamic>{
+                'level': 1,
+                'until': _ahead(const Duration(minutes: 5)),
+                'reason': 'rate_limited',
+              },
+            ),
+          );
+          await _pump(tester, shell: shell);
+          if (!isDesktop) {
+            return;
+          }
+
+          expect(
+            tester.getTopLeft(find.text(cantTestSlowed)).dx,
+            lessThan(tester.getTopLeft(find.text(tick('Slowed down'))).dx),
+          );
+        });
+
+        testWidgets('escritorio: «Testing…» y un resultado correcto pintan la '
+            'fila en azul; Failed, solo barra roja; móvil no cambia', (
+          tester,
+        ) async {
+          _repo.testGate = Completer<void>();
+          await _pump(tester, shell: shell);
+          await tester.tap(find.text(AppStrings.providersTest).first);
+          await tester.pump();
+
+          expect(
+            accentBar(tester, 'YouTube Music'),
+            isDesktop ? AppColors.blue : isNull,
+          );
+
+          _repo.testGate!.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(
+            accentBar(tester, 'YouTube Music'),
+            isDesktop ? AppColors.blue : AppColors.success,
+          );
+        });
+
+        testWidgets('escritorio: un Test fallido deja solo la barra roja', (
+          tester,
+        ) async {
+          _repo.testOutcome = _outcome('failed', reason: 'invalid_key');
+          await _pump(tester, shell: shell);
+          await tester.tap(find.text(AppStrings.providersTest).at(2));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+
+          expect(
+            accentBar(tester, 'Last.fm'),
+            isDesktop ? AppColors.deleteBullet : AppColors.errorLight,
+          );
+        });
+      });
     });
   }
+
+  test('«Last checked» por debajo de un minuto cuenta segundos', () {
+    expect(AppStrings.providerAgo(const Duration(seconds: 18)), '18 s ago');
+    expect(AppStrings.providerAgo(Duration.zero), 'just now');
+    expect(AppStrings.providerAgo(const Duration(minutes: 1)), '1 min ago');
+  });
 
   group('subtítulo de la fila en el hub', () {
     Future<void> pumpRow(WidgetTester tester) async {
