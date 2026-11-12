@@ -20,8 +20,12 @@ class MeloraTextField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.textInputAction,
+    this.enabled = true,
     super.key,
   });
+
+  /// `false` atenúa el campo y no deja editarlo (p. ej. mientras guarda).
+  final bool enabled;
 
   final String label;
   final TextEditingController controller;
@@ -62,7 +66,15 @@ class MeloraTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.6,
+      child: _field(),
+    );
+  }
+
+  Widget _field() {
     return TextField(
+      enabled: enabled,
       controller: controller,
       obscureText: obscureText,
       keyboardType: keyboardType,
@@ -73,7 +85,7 @@ class MeloraTextField extends StatelessWidget {
       style: AppTypography.body,
       cursorColor: AppColors.blue,
       decoration: InputDecoration(
-        labelText: label,
+        labelText: label.isEmpty ? null : label,
         labelStyle: AppTypography.caption,
         errorText: errorText,
         errorStyle: AppTypography.caption.copyWith(color: AppColors.error),

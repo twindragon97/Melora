@@ -32,6 +32,7 @@ class SettingsRow {
     this.isDimmed = false,
     this.labelColor,
     this.showChevron = false,
+    this.warning,
   }) : _kind = _SettingsRowKind.label,
        value = null,
        toggleValue = null,
@@ -44,6 +45,7 @@ class SettingsRow {
     this.subtitle,
     this.onTap,
   }) : _kind = _SettingsRowKind.value,
+       warning = null,
        isTagPlainText = false,
        labelColor = null,
        showChevron = false,
@@ -64,6 +66,7 @@ class SettingsRow {
     this.subtitle,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.toggle,
+       warning = null,
        isTagPlainText = false,
        labelColor = null,
        showChevron = false,
@@ -82,6 +85,7 @@ class SettingsRow {
     this.subtitle,
     this.value,
     this.disabledReason,
+    this.warning,
   }) : _kind = _SettingsRowKind.navigable,
        isTagPlainText = false,
        labelColor = null,
@@ -121,6 +125,10 @@ class SettingsRow {
   /// Pinta el `›` al final aunque no haya `onTap`: el marco lo dibuja en filas
   /// que todavía no navegan (cuentas de la cola, hasta M24c-4).
   final bool showChevron;
+
+  /// Aviso aparte, en ámbar y con icono, a la derecha de la fila (el «dot» de
+  /// D02b). No sustituye al subtítulo.
+  final String? warning;
 
   /// Fila de etiqueta que se pinta atenuada y no responde (p. ej. una función
   /// que aún no existe, con su etiqueta «Coming soon»).
@@ -365,6 +373,27 @@ class _SettingsRowTile extends StatelessWidget {
   }
 
   Widget? _trailing() {
+    if (row.warning != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 14,
+            color: AppColors.warningLight,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            row.warning!,
+            style: AppTypography.chip.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.warningLight,
+            ),
+          ),
+        ],
+      );
+    }
     if (row.tag != null) {
       final Color color = row.tagColor ?? AppColors.textMuted;
       if (row.isTagPlainText) {

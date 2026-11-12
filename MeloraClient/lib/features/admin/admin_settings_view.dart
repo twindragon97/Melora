@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/server_settings_repository.dart';
@@ -39,8 +40,8 @@ import '../reauth/reauth_sheet.dart';
 /// Cuánto dura el resaltado de la fila tras guardar.
 const Duration _highlightDuration = Duration(milliseconds: 1800);
 
-/// Altura mínima del área pulsable de «Change» y «Try again».
-const double _tapHeight = 44;
+/// Lado mínimo del área pulsable de «Change» y «Try again».
+const double _tapSize = 48;
 
 bool _reduceMotion(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
@@ -112,6 +113,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
       Permission.serverStatusRead,
     );
     final AsyncValue<int?> retention = ref.watch(auditRetentionProvider);
+    final bool isDesktop = ref.watch(meloraShellProvider) == MeloraShell.desktop;
 
     return SubPage(
       title: AppStrings.settingsTitle,
@@ -123,52 +125,74 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
           rows: <Widget>[
             _Row(
               label: AppStrings.settingsServerName,
-              help: AppStrings.settingsServerNameHelp,
-              value: Text(name, style: _valueStyle),
+              subtitle: const _Help(AppStrings.settingsServerNameHelp),
+              trailing: Text(
+                name,
+                style: _valueStyle.copyWith(color: AppColors.textSecondary),
+              ),
             ),
           ],
         ),
         _Group(
           label: AppStrings.settingsSecurityGroup,
           rows: <Widget>[
-            _retentionRow(retention, canManage),
-            if (canReadStatus) const _JournalRow(),
+            _retentionRow(retention, canManage, isDesktop),
+            if (canReadStatus) _JournalRow(isDesktop: isDesktop),
           ],
         ),
       ],
     );
   }
 
-  Widget _retentionRow(AsyncValue<int?> retention, bool canManage) {
+  /// Móvil (06a): el valor es el subtítulo y «Change» una píldora. Escritorio
+  /// (D06a): texto de ayuda, valor a la derecha y la píldora.
+  Widget _retentionRow(
+    AsyncValue<int?> retention,
+    bool canManage,
+    bool isDesktop,
+  ) {
     if (retention.isLoading && _savedDays == null) {
-      return const _Row(
+      return _Row(
         label: AppStrings.settingsRetention,
-        value: Text(AppStrings.storageMeasuring, style: _mutedStyle),
+        subtitle: isDesktop
+            ? const _Help(AppStrings.settingsRetentionHelp)
+            : const _Help(AppStrings.storageMeasuring),
+        trailing: isDesktop
+            ? const Text(AppStrings.storageMeasuring, style: _mutedStyle)
+            : null,
       );
     }
     final int? days = _savedDays ?? retention.value;
     if (days == null) {
       return _Row(
         label: AppStrings.settingsRetention,
-        value: _FailedValue(
-          message: AppStrings.settingsRetentionFailed,
-          onRetry: () => ref.invalidate(auditRetentionProvider),
+        subtitle: const _FailedHint(AppStrings.settingsRetentionFailed),
+        trailing: _Pill(
+          label: AppStrings.settingsTryAgain,
+          isBlue: true,
+          onTap: () => ref.invalidate(auditRetentionProvider),
         ),
       );
     }
+    final String valueText = AppStrings.settingsDays(days);
     return _Row(
       label: AppStrings.settingsRetention,
       isHighlighted: _isHighlighted,
-      // Wrap y no Row: en 412 px el valor y «Change» no caben a la vez junto a
-      // la etiqueta, y «Change» pasa a la línea de abajo en vez de salirse.
-      value: Wrap(
-        alignment: WrapAlignment.end,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 14,
+      subtitle: isDesktop
+          ? const _Help(AppStrings.settingsRetentionHelp)
+          : _Help(
+              valueText,
+              color: _isHighlighted ? AppColors.blueLight : null,
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(AppStrings.settingsDays(days), style: _valueStyle),
+          if (isDesktop) ...<Widget>[
+            Text(valueText, style: _valueStyle),
+            const SizedBox(width: 14),
+          ],
           if (canManage)
-            _LinkButton(
+            _Pill(
               label: AppStrings.settingsChange,
               onTap: () => _change(days),
             ),
@@ -229,14 +253,14 @@ class _Group extends StatelessWidget {
 class _Row extends StatelessWidget {
   const _Row({
     required this.label,
-    required this.value,
-    this.help,
+    this.subtitle,
+    this.trailing,
     this.isHighlighted = false,
   });
 
   final String label;
-  final String? help;
-  final Widget value;
+  final Widget? subtitle;
+  final Widget? trailing;
   final bool isHighlighted;
 
   @override
@@ -257,32 +281,55 @@ class _Row extends StatelessWidget {
                   label,
                   style: AppTypography.cardTitle.copyWith(fontSize: 14),
                 ),
-                if (help != null)
-                  Text(
-                    help!,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textMuted,
-                    ),
-                  ),
+                if (subtitle != null) ...<Widget>[
+                  const SizedBox(height: 2),
+                  subtitle!,
+                ],
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          Flexible(child: value),
+          if (trailing != null) ...<Widget>[
+            const SizedBox(width: 12),
+            trailing!,
+          ],
         ],
       ),
     );
   }
 }
 
-class _LinkButton extends StatelessWidget {
-  const _LinkButton({required this.label, required this.onTap});
+/// Línea de apoyo bajo la etiqueta de una fila.
+class _Help extends StatelessWidget {
+  const _Help(this.text, {this.color});
+
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: AppTypography.caption.copyWith(
+        color: color ?? AppColors.textMuted,
+      ),
+    );
+  }
+}
+
+/// `.pill` de las maquetas. El área pulsable mide al menos 48 px; la píldora
+/// visible es más pequeña.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.onTap, this.isBlue = false});
 
   final String label;
   final VoidCallback onTap;
 
+  /// «Try again» va en azul (06c); «Change», neutra.
+  final bool isBlue;
+
   @override
   Widget build(BuildContext context) {
+    final Color color = isBlue ? AppColors.blueLight : AppColors.textPrimary;
     return Semantics(
       button: true,
       label: label,
@@ -292,15 +339,26 @@ class _LinkButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _tapHeight),
+          key: ValueKey<String>('settings-pill-$label'),
+          constraints: const BoxConstraints(
+            minWidth: _tapSize,
+            minHeight: _tapSize,
+          ),
           child: Center(
             widthFactor: 1,
-            child: Text(
-              label,
-              style: AppTypography.chip.copyWith(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.blueLight,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.tint(color, isBlue ? 0.16 : 0.1),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                label,
+                style: AppTypography.chip.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
               ),
             ),
           ),
@@ -310,99 +368,182 @@ class _LinkButton extends StatelessWidget {
   }
 }
 
-/// Fallo persistente de una lectura, con su reintento propio.
-class _FailedValue extends StatelessWidget {
-  const _FailedValue({required this.message, required this.onRetry});
+/// Fallo persistente de una lectura: icono y texto, nunca solo color.
+class _FailedHint extends StatelessWidget {
+  const _FailedHint(this.message);
 
   final String message;
-  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(
-              Icons.warning_amber_rounded,
-              size: 16,
-              color: AppColors.warningLight,
-            ),
-            const SizedBox(width: 6),
-            Flexible(child: Text(message, style: _mutedStyle)),
-          ],
+        const Icon(
+          Icons.warning_amber_rounded,
+          size: 14,
+          color: AppColors.warningLight,
         ),
-        _LinkButton(label: AppStrings.settingsTryAgain, onTap: onRetry),
+        const SizedBox(width: 5),
+        Flexible(child: _Help(message)),
       ],
     );
   }
 }
 
 class _JournalRow extends ConsumerWidget {
-  const _JournalRow();
+  const _JournalRow({required this.isDesktop});
+
+  final bool isDesktop;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<SecurityJournalStatus?> journal = ref.watch(
       securityJournalProvider,
     );
-    final Widget value;
     if (journal.isLoading) {
-      value = const Text(AppStrings.storageMeasuring, style: _mutedStyle);
-    } else if (journal.value == null) {
-      value = _FailedValue(
-        message: AppStrings.settingsJournalFailed,
-        onRetry: () => ref.invalidate(securityJournalProvider),
+      return _Row(
+        label: AppStrings.settingsJournal,
+        subtitle: _Help(
+          isDesktop
+              ? AppStrings.settingsJournalHelp
+              : AppStrings.storageMeasuring,
+        ),
+        trailing: isDesktop
+            ? const Text(AppStrings.storageMeasuring, style: _mutedStyle)
+            : null,
       );
-    } else {
-      value = _JournalValue(status: journal.value!);
     }
-    return _Row(label: AppStrings.settingsJournal, value: value);
+    final SecurityJournalStatus? status = journal.value;
+    if (status == null) {
+      return _Row(
+        label: AppStrings.settingsJournal,
+        subtitle: const _FailedHint(AppStrings.settingsJournalFailed),
+        trailing: _Pill(
+          label: AppStrings.settingsTryAgain,
+          isBlue: true,
+          onTap: () => ref.invalidate(securityJournalProvider),
+        ),
+      );
+    }
+    final _JournalDisplay shown = _JournalDisplay.of(status);
+    // Móvil (06a-c): el estado es el subtítulo. Escritorio (D06a-c): ayuda o
+    // detalle como subtítulo y el estado como chip a la derecha.
+    return _Row(
+      label: AppStrings.settingsJournal,
+      subtitle: isDesktop
+          ? _Help(shown.desktopSubtitle)
+          : _StatusText(shown: shown, text: shown.detail),
+      trailing: isDesktop
+          ? _StatusChip(shown: shown, text: shown.chipText)
+          : null,
+    );
   }
 }
 
-class _JournalValue extends StatelessWidget {
-  const _JournalValue({required this.status});
+/// Qué enseñar del diario según su estado, con icono y color además del texto.
+class _JournalDisplay {
+  const _JournalDisplay({
+    required this.icon,
+    required this.color,
+    required this.chipText,
+    required this.detail,
+    required this.desktopSubtitle,
+  });
 
-  final SecurityJournalStatus status;
+  final IconData icon;
+  final Color color;
+
+  /// Etiqueta corta del chip de escritorio.
+  final String chipText;
+
+  /// Texto completo del subtítulo móvil.
+  final String detail;
+  final String desktopSubtitle;
+
+  factory _JournalDisplay.of(SecurityJournalStatus status) {
+    if (!status.isWritable) {
+      return const _JournalDisplay(
+        icon: Icons.error_outline_rounded,
+        color: AppColors.error,
+        chipText: AppStrings.settingsJournalNotWritable,
+        detail: AppStrings.settingsJournalNotWritable,
+        desktopSubtitle: AppStrings.settingsJournalNotWritableHelp,
+      );
+    }
+    if (status.hasAlarm) {
+      final String attention = AppStrings.settingsJournalAttention(
+        status.pendingLines,
+        status.oldestPendingAgeSeconds == null
+            ? null
+            : AppStrings.settingsAge(status.oldestPendingAgeSeconds!),
+      );
+      return _JournalDisplay(
+        icon: Icons.warning_amber_rounded,
+        color: AppColors.warningLight,
+        chipText: AppStrings.settingsJournalNeedsAttentionChip,
+        detail: attention,
+        desktopSubtitle: attention,
+      );
+    }
+    return const _JournalDisplay(
+      icon: Icons.check_rounded,
+      color: AppColors.success,
+      chipText: AppStrings.settingsJournalHealthy,
+      detail: AppStrings.settingsJournalHealthy,
+      desktopSubtitle: AppStrings.settingsJournalHelp,
+    );
+  }
+}
+
+class _StatusText extends StatelessWidget {
+  const _StatusText({required this.shown, required this.text});
+
+  final _JournalDisplay shown;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final (IconData, Color, String) shown = !status.isWritable
-        ? (
-            Icons.error_outline_rounded,
-            AppColors.error,
-            AppStrings.settingsJournalNotWritable,
-          )
-        : status.hasAlarm
-        ? (
-            Icons.warning_amber_rounded,
-            AppColors.warningLight,
-            AppStrings.settingsJournalAttention(
-              status.pendingLines,
-              status.oldestPendingAgeSeconds == null
-                  ? null
-                  : AppStrings.settingsAge(status.oldestPendingAgeSeconds!),
-            ),
-          )
-        : (
-            Icons.check_rounded,
-            AppColors.success,
-            AppStrings.settingsJournalHealthy,
-          );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Icon(shown.$1, size: 16, color: shown.$2),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(shown.$3, style: _valueStyle.copyWith(color: shown.$2)),
-        ),
+        Icon(shown.icon, size: 14, color: shown.color),
+        const SizedBox(width: 5),
+        Flexible(child: _Help(text, color: shown.color)),
       ],
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.shown, required this.text});
+
+  final _JournalDisplay shown;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.tint(shown.color, 0.16),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(shown.icon, size: 14, color: shown.color),
+          const SizedBox(width: 5),
+          Text(
+            text,
+            style: AppTypography.chip.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: shown.color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -541,8 +682,25 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          // Móvil (07a): sin etiqueta y con «days» dentro del campo. Escritorio
+          // (D07a): etiqueta «Days».
           MeloraTextField(
-            label: AppStrings.retentionField,
+            label: shell == MeloraShell.desktop
+                ? AppStrings.retentionField
+                : '',
+            suffix: shell == MeloraShell.desktop
+                ? null
+                : const Padding(
+                    padding: EdgeInsets.only(right: AppSpacing.lg),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(
+                        AppStrings.retentionDaysSuffix,
+                        style: _mutedStyle,
+                      ),
+                    ),
+                  ),
+            enabled: !_isSaving,
             controller: _days,
             autofocus: true,
             keyboardType: TextInputType.number,

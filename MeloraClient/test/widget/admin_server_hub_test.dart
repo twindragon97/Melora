@@ -75,9 +75,10 @@ class _Session extends SessionController {
 }
 
 class _Adapter implements HttpClientAdapter {
-  _Adapter({required this.storageWorks});
+  _Adapter({required this.storageWorks, this.journalAlarm = false});
 
   final bool storageWorks;
+  final bool journalAlarm;
 
   @override
   void close({bool force = false}) {}
@@ -100,9 +101,9 @@ class _Adapter implements HttpClientAdapter {
     }
     if (path == '/api/v1/admin/status/security-journal') {
       return _json(<String, Object?>{
-        'alarm': false,
-        'pending_lines': 0,
-        'oldest_pending_age_seconds': null,
+        'alarm': journalAlarm,
+        'pending_lines': journalAlarm ? 14 : 0,
+        'oldest_pending_age_seconds': journalAlarm ? 10800 : null,
         'is_writable': true,
       });
     }
@@ -125,6 +126,7 @@ Future<GoRouter> _pump(
   Set<Permission> permissions, {
   String location = '/',
   bool storageWorks = true,
+  bool journalAlarm = false,
 }) async {
   tester.view.physicalSize = const Size(1440, 1000);
   tester.view.devicePixelRatio = 1;
@@ -161,7 +163,11 @@ Future<GoRouter> _pump(
       playlistsRepositoryProvider.overrideWithValue(FakePlaylistsRepository()),
       sessionControllerProvider.overrideWith(() => _Session(permissions)),
       sessionDioProvider.overrideWithValue(
-        Dio()..httpClientAdapter = _Adapter(storageWorks: storageWorks),
+        Dio()
+          ..httpClientAdapter = _Adapter(
+            storageWorks: storageWorks,
+            journalAlarm: journalAlarm,
+          ),
       ),
     ],
   );
@@ -252,6 +258,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(AppStrings.settingsEntrySub(365)), findsOneWidget);
+    });
+
+    testWidgets('D02b: con la alarma del diario, la fila muestra la retención '
+        'y además el aviso', (tester) async {
+      await _pump(tester, both, location: '/admin/server', journalAlarm: true);
+
+      expect(find.text(AppStrings.settingsEntrySub(365)), findsOneWidget);
+      expect(find.text(AppStrings.settingsEntryAttention), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
     });
 
     testWidgets('un subtítulo que falla pinta «—» y la fila sigue pulsable', (

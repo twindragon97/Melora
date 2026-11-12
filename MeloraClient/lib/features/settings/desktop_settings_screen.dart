@@ -44,6 +44,7 @@ import '../profile/profile_screen.dart'
         queueEntrySubtitle,
         serverHost,
         serverSettingsEntrySubtitle,
+        serverSettingsNeedsAttention,
         storageEntrySubtitle,
         usersAccessSubtitle;
 import '../profile/server_figures.dart';
@@ -406,6 +407,9 @@ class _AdminGroup extends ConsumerWidget {
           SettingsRow.navigable(
             label: AppStrings.settingsTitle,
             subtitle: serverSettingsEntrySubtitle(ref),
+            warning: serverSettingsNeedsAttention(ref)
+                ? AppStrings.settingsEntryAttention
+                : null,
             onTap: () => context.go(Routes.adminSection('settings')),
           ),
         SettingsRow.navigable(

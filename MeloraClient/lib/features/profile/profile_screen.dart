@@ -434,20 +434,24 @@ String storageEntrySubtitle(WidgetRef ref) {
       : AppStrings.adminStorageSub(reading.freeBytes, reading.totalBytes);
 }
 
-/// Subtítulo de «Server settings»: la retención real y, si el diario de
-/// seguridad pide atención, ese aviso en su lugar (solo con `server.status.read`).
-String serverSettingsEntrySubtitle(WidgetRef ref) {
+/// Si el diario de seguridad pide atención (solo con `server.status.read`).
+/// Las filas lo pintan **junto** al subtítulo de la retención, no en su lugar
+/// (02b/D02b).
+bool serverSettingsNeedsAttention(WidgetRef ref) {
   final Set<Permission> permissions = ref
       .watch(sessionControllerProvider)
       .permissions;
-  if (permissions.contains(Permission.serverStatusRead)) {
-    final SecurityJournalStatus? journal = ref
-        .watch(securityJournalProvider)
-        .value;
-    if (journal != null && journal.needsAttention) {
-      return AppStrings.settingsEntryAttention;
-    }
+  if (!permissions.contains(Permission.serverStatusRead)) {
+    return false;
   }
+  final SecurityJournalStatus? journal = ref
+      .watch(securityJournalProvider)
+      .value;
+  return journal != null && journal.needsAttention;
+}
+
+/// Subtítulo de «Server settings»: la retención real.
+String serverSettingsEntrySubtitle(WidgetRef ref) {
   final AsyncValue<int?> retention = ref.watch(auditRetentionProvider);
   if (retention.isLoading) {
     return AppStrings.settingsEntrySubLoading;
@@ -555,6 +559,9 @@ class _AdminCard extends ConsumerWidget {
               icon: Icons.tune_rounded,
               label: AppStrings.settingsTitle,
               subtitle: serverSettingsEntrySubtitle(ref),
+              warning: serverSettingsNeedsAttention(ref)
+                  ? AppStrings.settingsEntryAttention
+                  : null,
               onTap: () => context.push(Routes.adminSection('settings')),
             ),
           _AdminRow(
@@ -588,12 +595,16 @@ class _AdminRow extends StatelessWidget {
     required this.label,
     required this.subtitle,
     required this.onTap,
+    this.warning,
   });
 
   final IconData icon;
   final String label;
   final String subtitle;
   final VoidCallback onTap;
+
+  /// Segunda línea ámbar con icono (02b): un aviso que acompaña al subtítulo.
+  final String? warning;
 
   @override
   Widget build(BuildContext context) {
@@ -629,6 +640,29 @@ class _AdminRow extends StatelessWidget {
                       subtitle,
                       style: AppTypography.caption.copyWith(fontSize: 11.5),
                     ),
+                    if (warning != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 13,
+                              color: AppColors.warningLight,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                warning!,
+                                style: AppTypography.caption.copyWith(
+                                  fontSize: 11.5,
+                                  color: AppColors.warningLight,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),

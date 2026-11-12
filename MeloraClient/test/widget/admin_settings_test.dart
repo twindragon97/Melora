@@ -20,7 +20,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart'
-    show serverSettingsEntrySubtitle;
+    show ProfileScreen, serverSettingsEntrySubtitle;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -363,6 +363,68 @@ void main() {
         expect(find.text(AppStrings.settingsJournalHealthy), findsOne);
       });
 
+      if (shell == MeloraShell.mobile) {
+        testWidgets('06a móvil: el valor es subtítulo y «Change» es una píldora '
+            'de al menos 48 px', (tester) async {
+          await _pump(tester, shell);
+
+          // El valor vive en la columna de la etiqueta, no a la derecha.
+          final double valueLeft = tester.getTopLeft(find.text('365 days')).dx;
+          final double labelLeft = tester
+              .getTopLeft(find.text(AppStrings.settingsRetention))
+              .dx;
+          expect(valueLeft, labelLeft);
+
+          final Finder pill = find.byKey(
+            const ValueKey<String>('settings-pill-Change'),
+          );
+          final Size size = tester.getSize(pill);
+          expect(size.width, greaterThanOrEqualTo(48));
+          expect(size.height, greaterThanOrEqualTo(48));
+          expect(
+            tester.getCenter(pill).dx,
+            greaterThan(tester.getCenter(find.text('365 days')).dx),
+          );
+        });
+      }
+
+      testWidgets('07c: mientras guarda el campo no se puede editar', (
+        tester,
+      ) async {
+        _server.putGate = Completer<void>();
+        _server.puts = <ResponseBody Function()>[() => _saved(200, 365)];
+        await _pump(tester, shell);
+        await _openEditor(tester);
+        expect(tester.widget<TextField>(find.byType(TextField)).enabled, true);
+
+        await tester.enterText(find.byType(TextField), '200');
+        await _tapSave(tester);
+        await tester.pump();
+
+        expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+
+        _server.putGate!.complete();
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      if (shell == MeloraShell.mobile) {
+        testWidgets('07a móvil: «days» va dentro del campo, sin etiqueta', (
+          tester,
+        ) async {
+          await _pump(tester, shell);
+          await _openEditor(tester);
+          expect(
+            find.descendant(
+              of: find.byType(TextField),
+              matching: find.text(AppStrings.retentionDaysSuffix),
+            ),
+            findsOne,
+          );
+          expect(find.text(AppStrings.retentionField), findsNothing);
+        });
+      }
+
       testWidgets('06b: el diario pide atención', (tester) async {
         _server.journal = _journal(alarm: true, pending: 37, age: 7200);
         await _pump(tester, shell);
@@ -684,10 +746,35 @@ void main() {
       expect(find.text('Audit log kept 365 days'), findsOne);
     });
 
-    testWidgets('con la alarma del diario lo dice', (tester) async {
+    testWidgets('con la alarma el subtítulo sigue siendo la retención', (
+      tester,
+    ) async {
       _server.journal = _journal(alarm: true, pending: 3, age: 60);
       await pumpRow(tester);
+      expect(find.text('Audit log kept 365 days'), findsOne);
+      expect(find.text(AppStrings.settingsEntryAttention), findsNothing);
+    });
+
+    testWidgets('con la alarma, la fila del perfil muestra la retención y '
+        'el aviso con icono', (tester) async {
+      _server.journal = _journal(alarm: true, pending: 3, age: 60);
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        home: const Scaffold(body: ProfileScreen()),
+      );
+      expect(find.text('Audit log kept 365 days'), findsOne);
       expect(find.text(AppStrings.settingsEntryAttention), findsOne);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text(AppStrings.settingsEntryAttention),
+            matching: find.byType(Row),
+          ).first,
+          matching: find.byIcon(Icons.warning_amber_rounded),
+        ),
+        findsOne,
+      );
     });
 
     testWidgets('«—» si no se pudo leer', (tester) async {

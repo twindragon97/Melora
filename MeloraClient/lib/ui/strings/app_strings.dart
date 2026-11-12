@@ -2392,7 +2392,17 @@ abstract final class AppStrings {
   static const String settingsEntrySubLoading = 'Loading…';
   static const String settingsEntrySubUnknown = '—';
   static const String settingsEntryAttention =
-      '⚠ Security journal needs attention';
+      'Security journal needs attention';
+
+  /// Textos de ayuda bajo la retención y el diario (D06a/D06c, escritorio).
+  static const String settingsRetentionHelp =
+      'How long the server keeps the audit log';
+  static const String settingsJournalHelp =
+      'Where the server writes security events before the audit log';
+  static const String settingsJournalNotWritableHelp =
+      "The server can't write security events";
+  static const String settingsJournalNeedsAttentionChip = 'Needs attention';
+  static const String retentionDaysSuffix = 'days';
   static const String retentionSheetHint =
       'How long the server keeps the record of sign-ins and admin actions. '
       'Older entries are deleted.';

@@ -23,7 +23,10 @@ import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/profile_screen.dart'
-    show serverSettingsEntrySubtitle, storageEntrySubtitle;
+    show
+        serverSettingsEntrySubtitle,
+        serverSettingsNeedsAttention,
+        storageEntrySubtitle;
 import '../profile/sub_page.dart';
 
 class AdminServerHub extends ConsumerWidget {
@@ -69,6 +72,9 @@ class AdminServerHub extends ConsumerWidget {
               SettingsRow.label(
                 label: AppStrings.settingsTitle,
                 subtitle: serverSettingsEntrySubtitle(ref),
+                warning: serverSettingsNeedsAttention(ref)
+                    ? AppStrings.settingsEntryAttention
+                    : null,
                 showChevron: true,
                 onTap: () => context.go(Routes.adminSection('settings')),
               ),
