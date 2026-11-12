@@ -3,15 +3,16 @@
 Espacio libre y total del volumen de medios del proceso API, para la tarjeta
 «Server free space» del escritorio. Exige `server.status.read` (Admin y Owner).
 
-El valor es agregado de la instancia y revela el consumo global, por eso es de
-administración y no viaja en `summary` ni en `/me/*`. No hay caché: `statvfs` es
-barato. Si no se puede medir (la ruta no existe o falla el `stat`) responde
-`503 storage_unavailable`; nunca un número inventado.
+El valor es agregado de la instancia y no viaja en `summary` ni en `/me/*`. Esta
+ruta es de administración; la tarjeta del servidor que ve cualquier sesión
+(D-357.3) vive en `GET /api/v1/server/stats` y comparte la medición
+(`volume_measurement.py`). No hay caché: `statvfs` es barato. Si no se puede
+medir (la ruta no existe o falla el `stat`) responde `503 storage_unavailable`;
+nunca un número inventado.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import shutil
 from collections.abc import Awaitable, Callable
@@ -24,6 +25,7 @@ from fastapi.responses import JSONResponse
 from melora.identity.permissions import Permission
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.volume_measurement import measure_volume
 from melora.platform.security_journal.health import JournalHealth
 
 logger = logging.getLogger(__name__)
@@ -54,8 +56,7 @@ def build_admin_status_router(
     )
     async def read_storage(request: Request) -> JSONResponse:
         try:
-            # `statvfs` es barato pero bloqueante: fuera del bucle de eventos.
-            usage = await asyncio.to_thread(disk_usage, media_root)
+            measurement = await measure_volume(media_root, disk_usage, now)
         except OSError:
             # Mensaje fijo: la ruta es de la instancia y no hace falta en el log.
             request_id = getattr(request.state, "request_id", None)
@@ -71,16 +72,7 @@ def build_admin_status_router(
                 request_id=request_id,
                 retry_after_s=_STORAGE_UNAVAILABLE_RETRY_AFTER_SECONDS,
             )
-        total_bytes, _used_bytes, free_bytes = usage
-        measured_at = now().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-        return JSONResponse(
-            status_code=200,
-            content={
-                "free_bytes": int(free_bytes),
-                "total_bytes": int(total_bytes),
-                "measured_at": measured_at,
-            },
-        )
+        return JSONResponse(status_code=200, content=measurement.as_body())
 
     if read_journal_health is not None:
         _add_security_journal_route(router, read_journal_health)

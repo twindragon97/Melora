@@ -1,6 +1,6 @@
 [project]
 name = "melora-server"
-version = "0.1.0"
+version = "0.24.0"
 description = "Backend autohospedado y multiusuario de Melora."
 readme = "README.md"
 requires-python = ">=3.12"

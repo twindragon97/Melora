@@ -177,6 +177,7 @@ from melora.interfaces.http.routes.search_result_click import (
 from melora.interfaces.http.routes.health import router as health_router
 from melora.interfaces.http.routes.refresh import build_refresh_router
 from melora.interfaces.http.routes.server import build_server_router
+from melora.interfaces.http.routes.server_stats import build_server_stats_router
 from melora.matching.service import ResolutionService
 from melora.providers.catalog import MusicCatalogProvider
 from melora.matching.target_source import MatchTargetSource
@@ -1358,6 +1359,9 @@ def create_app(
         )
     )
     app.include_router(build_admin_settings_router(audit_retention_setting))
+    app.include_router(
+        build_server_stats_router(app_engine, media_root or DEFAULT_MEDIA_ROOT)
+    )
     app.include_router(
         build_admin_status_router(
             media_root or DEFAULT_MEDIA_ROOT,
