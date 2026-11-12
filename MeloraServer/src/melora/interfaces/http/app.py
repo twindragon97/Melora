@@ -79,8 +79,10 @@ from melora.identity.user_directory import UserDirectory
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_downloads_queue import build_admin_downloads_queue_router
 from melora.interfaces.http.routes.admin_downloads_failed_jobs import build_admin_downloads_failed_jobs_router
+from melora.interfaces.http.routes.admin_downloads_job_priority import build_admin_downloads_job_priority_router
 from melora.interfaces.http.routes.admin_downloads_settings import build_admin_downloads_settings_router
 from melora.acquisition.failed_jobs_retry import FailedJobsRetry
+from melora.acquisition.job_priority import JobPriority
 from melora.acquisition.max_parallel_jobs import MaxParallelJobs
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.acquisition.admin_queue import AdminQueueReader
@@ -1173,6 +1175,14 @@ def create_app(
     )
     app.include_router(
         build_admin_downloads_failed_jobs_router(FailedJobsRetry(app_engine, permission_store))
+    )
+    app.include_router(
+        build_admin_downloads_job_priority_router(
+            JobPriority(app_engine, permission_store),
+            on_changed=None
+            if app.state.realtime.hubs is None
+            else app.state.realtime.hubs.mark_admin_account_dirty,
+        )
     )
     app.include_router(
         build_admin_invitations_router(
