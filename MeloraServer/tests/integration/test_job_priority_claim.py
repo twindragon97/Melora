@@ -79,17 +79,27 @@ _FAR_PAST = "now() - interval '30 days'"
 
 
 @pytest.mark.parametrize(
-    ("max_jobs", "share", "brake", "expected_flag", "compare_claim"),
+    ("max_jobs", "share", "brake", "expected_flag"),
     [
-        (1, 0.5, None, False, True),
-        (1, 1.0, None, False, True),  # floor(1 * 1.0) = 1, pero el tope `cap - 1` lo deja en 0
-        (2, 0.5, None, True, True),
-        (4, 0.5, None, True, True),
-        (2, 0.0, None, False, True),
-        (4, 0.5, "in_force", False, True),
-        (2, 0.5, "forgettable", True, True),
+        (1, 0.5, None, False),
+        (1, 1.0, None, False),  # floor(1 * 1.0) = 1, pero el tope `cap - 1` lo deja en 0
+        (2, 0.5, None, True),
+        (4, 0.5, None, True),
+        (2, 0.0, None, False),
+        (4, 0.5, "in_force", False),
+        (2, 0.5, "forgettable", True),
+        (4, 0.5, "recovering", False),  # cap = 1 -> reserva admin 0, aunque max_jobs sea 4
     ],
-    ids=["max1", "max1_share1", "max2", "max4", "share0", "brake_in_force", "brake_forgettable"],
+    ids=[
+        "max1",
+        "max1_share1",
+        "max2",
+        "max4",
+        "share0",
+        "brake_in_force",
+        "brake_forgettable",
+        "brake_recovering",
+    ],
 )
 async def test_download_next_available_coincide_con_la_reserva_de_la_reclamacion(
     test_db_env: Settings,
@@ -100,7 +110,6 @@ async def test_download_next_available_coincide_con_la_reserva_de_la_reclamacion
     share: float,
     brake: str | None,
     expected_flag: bool,
-    compare_claim: bool,
 ) -> None:
     admin = await _account(env, "owner")
     await _set_scheduler(
@@ -118,6 +127,14 @@ async def test_download_next_available_coincide_con_la_reserva_de_la_reclamacion
             f"UPDATE acquisition_scheduler SET brake_level = 1, brake_reason = 'rate_limited', "  # noqa: S608
             f"last_signal_at = {_FAR_PAST}, brake_until = {_FAR_PAST} WHERE id = 1",
         )
+    elif brake == "recovering":
+        # Freno ya vencido pero dentro de `brake_decay_s`: no se olvida, la reclamacion usa cap = 1.
+        await _owner_run(
+            test_db_env,
+            "UPDATE acquisition_scheduler SET brake_level = 1, brake_reason = 'rate_limited', "
+            "brake_decay_s = 3600, last_signal_at = now() - interval '1 second', "
+            "brake_until = now() - interval '1 second' WHERE id = 1",
+        )
     world = await seed_world([(5.0, True), (0.0, True)])
     job_a = await _add_job(test_db_env, world, {0: "active"}, admin_priority=1)
     job_b = await _add_job(test_db_env, world, {1: "active"})
@@ -128,6 +145,6 @@ async def test_download_next_available_coincide_con_la_reserva_de_la_reclamacion
     if brake == "in_force":
         # Con el freno vigente la funcion no reclama nada: ni la reserva ni la justicia.
         assert _claimed_job_ids(await _claim(test_db_env)) == []
-    elif compare_claim:
+    else:
         expected_job = job_a if expected_flag else job_b
         assert _claimed_job_ids(await _claim(test_db_env)) == [expected_job]
