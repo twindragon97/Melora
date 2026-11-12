@@ -4699,6 +4699,42 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-358 · M24b, bloques 2-4: estado, disco, ajustes y lo que queda fuera (2026-11-12, decidida)
+
+Resto de preguntas de `docs/discovery/m24b-inventory.md` §2. Todas con la opción recomendada salvo la del disco:
+
+1. **Estado de un proveedor (P5):** sale de la configuración (configurado o no) y del último fallo real observado, más un
+   botón «Test» bajo demanda. Sin sondeo periódico.
+2. **Disco (P4):** **solo libre y total del volumen**, lo que ya da `GET /admin/status/storage`. Elección del owner
+   frente a la recomendación: no hay desglose de audio y carátulas.
+3. **Nombre del servidor (P3):** solo lectura en la app, con el host como respaldo. Se cambia en el entorno.
+4. **«Server settings» (P10):** pantalla nueva de admin con la retención de la auditoría (editable, con la
+   reautenticación que ya exige el servidor) y el estado del diario de seguridad (solo lectura).
+5. **Calidad (P9):** se quitan «Minimum quality» y «Download quality». Como mucho, se informa del formato real de la
+   fuente.
+6. **Registro (P11):** solo invitaciones (D-06), sin interruptor.
+7. **Ajustes de despliegue (P12):** se quedan en entorno y no se exponen.
+8. **Cookies o token de YouTube Music (P8):** fuera de M24b (D-29).
+9. **Caché (P14):** solo métricas (la caché de Last.fm frente a su tope, ADR-0012 §9). D-41 y D-45 se deciden aparte.
+10. **P7** (cambiar o borrar la clave de Last.fm desde la app) no aplica: las credenciales siguen en entorno (D-357.2).
+
+### D-357 · M24b, bloque 1: alcance (2026-11-12, decidida)
+
+Preguntas P1, P6, P2 y P13 de `docs/discovery/m24b-inventory.md` §2. Respuestas del owner:
+
+1. **«Download sources» (P1):** pasa a ser una pantalla «Providers» de estado. Lista las integraciones reales
+   (YouTube Music, Spotify import, Last.fm) con su estado y salud. No lleva prioridad, ni encendido/apagado, ni «Add
+   source» (D-02 sigue en pie).
+2. **Credenciales de Last.fm de la instancia (P6):** **siguen en entorno**, como decidió M21 (D-288.4). La app solo
+   muestra si están configuradas; para cambiarlas hay que tocar el servidor y reiniciarlo. Con esto, la parte de P7 sobre
+   qué pasa al cambiar la clave desde la app queda fuera de M24b.
+3. **Recuentos y disco de la instancia (P2):** los ve **cualquier usuario** en la tarjeta del servidor, no solo Admin y
+   Owner. Es elección explícita del owner frente a la recomendación (coherencia con M16 Q4). Se acepta que revela el
+   tamaño de la biblioteca compartida a los oyentes. Lo que sí es de admin (pantallas de proveedores y de ajustes) sigue
+   protegido por sus permisos.
+4. **Diseño (P13):** maquetas HTML de móvil y escritorio, aprobadas por el owner antes de implementar, como en M24a y
+   M24c.
+
 ### D-356 · M24c-7 APROBADO (2026-11-12, decidida)
 
 El owner da su **APROBADO** a M24c-7, la prioridad de un job desde la ficha de una cuenta («Download next» y
