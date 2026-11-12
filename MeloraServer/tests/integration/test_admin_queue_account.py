@@ -27,7 +27,7 @@ from tests.integration.test_me_password_end_to_end import (  # noqa: F401
 
 _LIST_PATH = "/api/v1/admin/downloads/queue"
 _JOB_KEYS = {"job_id", "track_id", "title", "artist", "artwork", "state", "progress", "prioritised"}
-_BODY_KEYS = {"account", "jobs", "generated_at"}
+_BODY_KEYS = {"account", "jobs", "generated_at", "download_next_available"}
 _ACCOUNT_KEYS = {"user_id", "display_name", "username"}
 
 

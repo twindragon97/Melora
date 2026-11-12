@@ -2439,3 +2439,14 @@ Re-revisión de I9a/I9b:
 
 14. **`DELETE` sobre un job sin solicitantes vivos da 404** y la marca se queda (ver 7). Es coherente con §7.3: no se
     confirma la existencia de jobs que nadie espera. Falta una prueba que lo fije. (Re-revisión, informativa.)
+
+### 48p. Purga del outbox de scrobbles: el lote puede pasar de 500 (visto en la batería de M24c-7, 2026-11-12)
+
+1. **`delete_old_terminals` borró 700 filas con `batch_size=500`.** La prueba
+   `test_scrobble_purge.py::test_batches_of_500_take_two_passes_and_the_purge_is_idempotent` falló una vez en la
+   batería completa (`assert 700 == 500`) y pasó 3 de 3 veces aislada. No toca M24c-7. Hipótesis, no medida: el
+   `DELETE ... WHERE id IN (SELECT ... LIMIT :batch_size FOR UPDATE SKIP LOCKED)` de `scrobble_outbox_store.py` no
+   garantiza el `LIMIT` si el planificador reevalúa la subconsulta (depende de las estadísticas que deja la batería).
+   El efecto es menor: sólo se borran lápidas ya caducadas, pero el lote deja de acotar la transacción. Arreglo
+   probable: materializar los ids en un CTE (`WITH victims AS (SELECT ... LIMIT ... FOR UPDATE SKIP LOCKED) DELETE ...
+   USING victims`) y reproducir antes con `EXPLAIN` tras un `ANALYZE` en `melora_ci`. (Batería, media.)
