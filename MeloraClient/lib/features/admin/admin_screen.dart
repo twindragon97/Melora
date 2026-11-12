@@ -53,6 +53,7 @@ import 'admin_server_hub.dart';
 import 'admin_settings_view.dart';
 import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
+import 'server_admin_entries.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
 /// `.panel` del prototipo: 420 px con 22 de relleno, fondo propio y filete a
@@ -70,14 +71,14 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
 
-    // El registro tiene su propio permiso (`audit.read`); el resto, cualquiera
+    // El registro tiene su propio permiso (`audit.read`) y las secciones del
+    // servidor, los suyos (`server_admin_entries.dart`); el resto, cualquiera
     // de los administrativos.
     final bool isAllowed = switch (section) {
       'audit' => session.permissions.contains(Permission.auditRead),
-      'server' =>
-        session.permissions.contains(Permission.serverStatusRead) ||
-            session.permissions.contains(Permission.serverSettingsRead),
-      _ => canAdministerInstance(session.permissions),
+      _ =>
+        serverSectionAllowed(section, session.permissions) ??
+            canAdministerInstance(session.permissions),
     };
     if (!isAllowed) {
       // El texto explica que faltan permisos **sin revelar** qué contiene la

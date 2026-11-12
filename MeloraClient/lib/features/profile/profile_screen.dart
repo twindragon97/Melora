@@ -27,11 +27,9 @@ import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../data/api/server_storage_repository.dart';
-import '../../domain/admin.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
-import '../../state/admin_controller.dart';
 import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
@@ -45,6 +43,7 @@ import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/user_avatar.dart';
+import '../admin/server_admin_entries.dart';
 import '../common/page_layout.dart';
 import '../common/unsent_listens_warning.dart';
 import 'server_figures.dart';
@@ -239,6 +238,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 bool canAdministerInstance(Set<Permission> permissions) =>
     permissions.contains(Permission.usersRead) ||
     permissions.contains(Permission.serverSettingsRead) ||
+    permissions.contains(Permission.serverStatusRead) ||
     permissions.contains(Permission.downloadsQueueRead);
 
 /// `https://music.melora.io` → `music.melora.io`, como lo escribe el prototipo.
@@ -393,10 +393,14 @@ class _ServerCard extends ConsumerWidget {
     if (!hasFailed) {
       return card;
     }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => ref.invalidate(serverStatsProvider),
-      child: card,
+    return Semantics(
+      button: true,
+      label: AppStrings.serverCardRetryMobile,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => ref.invalidate(serverStatsProvider),
+        child: card,
+      ),
     );
   }
 }
@@ -495,11 +499,6 @@ class _AdminCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AdminState admin = ref.watch(adminControllerProvider);
-    final int configured = admin.providers
-        .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
-        .length;
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -545,34 +544,16 @@ class _AdminCard extends ConsumerWidget {
             subtitle: queueEntrySubtitle(ref),
             onTap: () => context.push(Routes.adminSection('queue')),
           ),
-          _AdminRow(
-            icon: Icons.storage_rounded,
-            label: AppStrings.adminStorageTitle,
-            subtitle: storageEntrySubtitle(ref),
-            onTap: () => context.push(Routes.adminSection('storage')),
-          ),
-          if (ref
-              .watch(sessionControllerProvider)
-              .permissions
-              .contains(Permission.serverSettingsRead))
+          for (final ServerAdminEntry entry in visibleServerAdminEntries(
+            ref.watch(sessionControllerProvider).permissions,
+          ))
             _AdminRow(
-              icon: Icons.tune_rounded,
-              label: AppStrings.settingsTitle,
-              subtitle: serverSettingsEntrySubtitle(ref),
-              warning: serverSettingsNeedsAttention(ref)
-                  ? AppStrings.settingsEntryAttention
-                  : null,
-              onTap: () => context.push(Routes.adminSection('settings')),
+              icon: entry.icon,
+              label: entry.title,
+              subtitle: entry.subtitle(ref),
+              warning: entry.warning?.call(ref),
+              onTap: () => context.push(Routes.adminSection(entry.section)),
             ),
-          _AdminRow(
-            icon: Icons.swap_horiz_rounded,
-            label: AppStrings.adminSourcesTitle,
-            subtitle: AppStrings.adminSourcesSub(
-              configured,
-              admin.providers.length,
-            ),
-            onTap: () => context.push(Routes.adminSection('providers')),
-          ),
           if (ref
               .watch(sessionControllerProvider)
               .permissions

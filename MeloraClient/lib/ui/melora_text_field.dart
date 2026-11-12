@@ -21,8 +21,12 @@ class MeloraTextField extends StatelessWidget {
     this.onSubmitted,
     this.textInputAction,
     this.enabled = true,
+    this.semanticLabel,
     super.key,
   });
+
+  /// Nombre para el lector de pantalla cuando [label] va vacío por diseño.
+  final String? semanticLabel;
 
   /// `false` atenúa el campo y no deja editarlo (p. ej. mientras guarda).
   final bool enabled;
@@ -68,7 +72,9 @@ class MeloraTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Opacity(
       opacity: enabled ? 1 : 0.6,
-      child: _field(),
+      child: semanticLabel == null
+          ? _field()
+          : Semantics(label: semanticLabel, child: _field()),
     );
   }
 

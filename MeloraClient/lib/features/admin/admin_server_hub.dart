@@ -15,19 +15,13 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/admin.dart';
 import '../../domain/user.dart';
-import '../../state/admin_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
-import '../profile/profile_screen.dart'
-    show
-        serverSettingsEntrySubtitle,
-        serverSettingsNeedsAttention,
-        storageEntrySubtitle;
 import '../profile/sub_page.dart';
+import 'server_admin_entries.dart';
 
 class AdminServerHub extends ConsumerWidget {
   const AdminServerHub({super.key});
@@ -37,10 +31,6 @@ class AdminServerHub extends ConsumerWidget {
     final Set<Permission> permissions = ref
         .watch(sessionControllerProvider)
         .permissions;
-    final AdminState admin = ref.watch(adminControllerProvider);
-    final int configured = admin.providers
-        .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
-        .length;
 
     return SubPage(
       title: AppStrings.adminServerTitle,
@@ -50,33 +40,15 @@ class AdminServerHub extends ConsumerWidget {
         SettingsGroup(
           shell: MeloraShell.desktop,
           rows: <SettingsRow>[
-            if (permissions.contains(Permission.serverStatusRead))
+            for (final ServerAdminEntry entry in visibleServerAdminEntries(
+              permissions,
+            ))
               SettingsRow.label(
-                label: AppStrings.adminStorageTitle,
-                subtitle: storageEntrySubtitle(ref),
+                label: entry.hubTitle ?? entry.title,
+                subtitle: entry.subtitle(ref),
+                warning: entry.warning?.call(ref),
                 showChevron: true,
-                onTap: () => context.go(Routes.adminSection('storage')),
-              ),
-            if (permissions.contains(Permission.serverStatusRead))
-              // Todavía con los datos de mock de `AdminController` (pieza C3).
-              SettingsRow.label(
-                label: AppStrings.adminProvidersTitle,
-                subtitle: AppStrings.adminSourcesSub(
-                  configured,
-                  admin.providers.length,
-                ),
-                showChevron: true,
-                onTap: () => context.go(Routes.adminSection('providers')),
-              ),
-            if (permissions.contains(Permission.serverSettingsRead))
-              SettingsRow.label(
-                label: AppStrings.settingsTitle,
-                subtitle: serverSettingsEntrySubtitle(ref),
-                warning: serverSettingsNeedsAttention(ref)
-                    ? AppStrings.settingsEntryAttention
-                    : null,
-                showChevron: true,
-                onTap: () => context.go(Routes.adminSection('settings')),
+                onTap: () => context.go(Routes.adminSection(entry.section)),
               ),
           ],
         ),

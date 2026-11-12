@@ -684,7 +684,9 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
         children: <Widget>[
           // Móvil (07a): sin etiqueta y con «days» dentro del campo. Escritorio
           // (D07a): etiqueta «Days».
+          // Sin etiqueta visible, el lector de pantalla sigue oyendo «Days».
           MeloraTextField(
+            semanticLabel: AppStrings.retentionField,
             label: shell == MeloraShell.desktop
                 ? AppStrings.retentionField
                 : '',

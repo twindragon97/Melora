@@ -23,10 +23,8 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/admin.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/user.dart';
-import '../../state/admin_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
@@ -37,15 +35,13 @@ import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
+import '../admin/server_admin_entries.dart';
 import '../common/unsent_listens_warning.dart';
 import '../profile/profile_screen.dart'
     show
         canAdministerInstance,
         queueEntrySubtitle,
         serverHost,
-        serverSettingsEntrySubtitle,
-        serverSettingsNeedsAttention,
-        storageEntrySubtitle,
         usersAccessSubtitle;
 import '../profile/server_figures.dart';
 
@@ -376,11 +372,6 @@ class _AdminGroup extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AdminState admin = ref.watch(adminControllerProvider);
-    final int configured = admin.providers
-        .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
-        .length;
-
     return SettingsGroup(
       shell: MeloraShell.desktop,
       title: AppStrings.profileAdminTitle,
@@ -395,31 +386,15 @@ class _AdminGroup extends ConsumerWidget {
           subtitle: queueEntrySubtitle(ref),
           onTap: () => context.go(Routes.adminSection('queue')),
         ),
-        SettingsRow.navigable(
-          label: AppStrings.adminStorageTitle,
-          subtitle: storageEntrySubtitle(ref),
-          onTap: () => context.go(Routes.adminSection('storage')),
-        ),
-        if (ref
-            .watch(sessionControllerProvider)
-            .permissions
-            .contains(Permission.serverSettingsRead))
+        for (final ServerAdminEntry entry in visibleServerAdminEntries(
+          ref.watch(sessionControllerProvider).permissions,
+        ))
           SettingsRow.navigable(
-            label: AppStrings.settingsTitle,
-            subtitle: serverSettingsEntrySubtitle(ref),
-            warning: serverSettingsNeedsAttention(ref)
-                ? AppStrings.settingsEntryAttention
-                : null,
-            onTap: () => context.go(Routes.adminSection('settings')),
+            label: entry.title,
+            subtitle: entry.subtitle(ref),
+            warning: entry.warning?.call(ref),
+            onTap: () => context.go(Routes.adminSection(entry.section)),
           ),
-        SettingsRow.navigable(
-          label: AppStrings.adminSourcesTitle,
-          subtitle: AppStrings.adminSourcesSub(
-            configured,
-            admin.providers.length,
-          ),
-          onTap: () => context.go(Routes.adminSection('providers')),
-        ),
         if (ref
             .watch(sessionControllerProvider)
             .permissions

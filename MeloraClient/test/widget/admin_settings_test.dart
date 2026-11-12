@@ -423,6 +423,18 @@ void main() {
           );
           expect(find.text(AppStrings.retentionField), findsNothing);
         });
+
+        testWidgets('07a móvil: sin etiqueta visible, el lector dice «Days»', (
+          tester,
+        ) async {
+          await _pump(tester, shell);
+          await _openEditor(tester);
+
+          expect(
+            tester.getSemantics(find.byType(TextField)).label,
+            contains(AppStrings.retentionField),
+          );
+        });
       }
 
       testWidgets('06b: el diario pide atención', (tester) async {
