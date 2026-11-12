@@ -31,7 +31,7 @@ def _failure(failure: LastFailure | None) -> dict[str, str] | None:
     return None if failure is None else {"class": failure.failure_class, "at": _iso(failure.at)}
 
 
-def _active_brake(reading: ProviderStatusReading, now: datetime) -> dict[str, object] | None:
+def active_brake(reading: ProviderStatusReading, now: datetime) -> dict[str, object] | None:
     brake = reading.youtube_brake
     if brake is None or brake.level == 0 or brake.until is None or brake.until <= now:
         return None
@@ -73,7 +73,7 @@ def build_admin_providers_router(
                         "configuration": "not_required",
                         "last_failure": _failure(reading.youtube_last_failure),
                         "last_success_at": _iso(reading.youtube_last_success_at),
-                        "brake": _active_brake(reading, now()),
+                        "brake": active_brake(reading, now()),
                     },
                     {
                         "id": "spotify_import",

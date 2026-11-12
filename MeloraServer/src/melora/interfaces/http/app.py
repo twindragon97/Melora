@@ -122,8 +122,10 @@ from melora.interfaces.http.routes.invitations_public import (
 )
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
+from melora.interfaces.http.provider_probes import probe_spotify_import, probe_youtube_music
 from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
+from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
 from melora.interfaces.http.routes.admin_providers import build_admin_providers_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.lastfm.cache_usage_reader import read_cache_usage
@@ -1384,6 +1386,16 @@ def create_app(
     app.include_router(
         build_admin_providers_router(
             lambda: read_provider_status(app_engine),
+            lambda: load_lastfm_credentials() is not None,
+        )
+    )
+    app.include_router(
+        build_admin_provider_test_router(
+            lambda: read_provider_status(app_engine),
+            {
+                "youtube_music": lambda: probe_youtube_music(shared_provider_factory),
+                "spotify_import": lambda: probe_spotify_import(app.state.playlist_import_provider.read_playlist_head),
+            },
             lambda: load_lastfm_credentials() is not None,
         )
     )
