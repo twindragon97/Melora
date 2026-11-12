@@ -449,18 +449,17 @@ class _AdminAccountQueueScreenState
     final AdminJobPriorityController priorityController = ref.read(
       adminJobPriorityControllerProvider.notifier,
     );
-    if (priority.confirmed.isNotEmpty) {
-      // Lo confirmado se suelta cuando la cola mostrada ya lo refleja; no se
-      // muta el estado durante el build.
-      final Map<String, bool> shown = <String, bool>{
-        for (final AdminAccountJob job in queue.jobs) job.jobId: job.isPrioritised,
-      };
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          priorityController.settle(shown);
-        }
-      });
-    }
+    // Siempre se comunica la cola mostrada: el controlador necesita su
+    // `generatedAt` cuando llegue un 200. No se muta el estado durante el build.
+    final Map<String, bool> shown = <String, bool>{
+      for (final AdminAccountJob job in queue.jobs) job.jobId: job.isPrioritised,
+    };
+    final DateTime shownGeneratedAt = queue.generatedAt;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        priorityController.settle(shown, shownGeneratedAt);
+      }
+    });
     return <Widget>[
       if (downloading.isNotEmpty)
         _JobGroup(

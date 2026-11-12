@@ -563,25 +563,43 @@ class AdminJobPriorityState {
 /// job tiene su propia espera y su propio error; un segundo toque sobre un job
 /// ocupado no hace otra petición.
 class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
+  /// `generatedAt` de la última cola mostrada que la pantalla comunicó.
+  DateTime? _shownGeneratedAt;
+
+  /// Por job confirmado: `generatedAt` de la cola mostrada cuando llegó el 200.
+  /// Solo una cola estrictamente más nueva puede soltar lo confirmado.
+  final Map<String, DateTime> _confirmedAfter = <String, DateTime>{};
+
   @override
   AdminJobPriorityState build() {
     ref.watch(sessionControllerProvider.select((s) => s.server?.url));
     ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    _shownGeneratedAt = null;
+    _confirmedAfter.clear();
     return const AdminJobPriorityState();
   }
 
-  /// Suelta lo confirmado que la cola mostrada ya refleja (mismo valor) o cuyo
-  /// job ya no está: desde ahí manda el servidor, y un cambio posterior suyo no
-  /// queda tapado. [shown] es la prioridad por job de la cola que se pinta.
-  void settle(Map<String, bool> shown) {
+  /// Suelta lo confirmado cuando la cola mostrada es posterior al 200 (sea cual
+  /// sea su valor: otro admin pudo revertirlo) o el job ya no está: desde ahí
+  /// manda el servidor. Un evento más antiguo que el 200 no lo suelta. [shown]
+  /// es la prioridad por job de la cola que se pinta y [generatedAt] su
+  /// `generatedAt`; se llama con cada cola mostrada para conocer la de
+  /// referencia cuando llegue un 200.
+  void settle(Map<String, bool> shown, DateTime generatedAt) {
+    _shownGeneratedAt = generatedAt;
     final Map<String, bool> pending = <String, bool>{
       for (final MapEntry<String, bool> entry in state.confirmed.entries)
-        if (shown[entry.key] case final bool value when value != entry.value)
+        if (shown.containsKey(entry.key) &&
+            !generatedAt.isAfter(
+              _confirmedAfter[entry.key] ??
+                  DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            ))
           entry.key: entry.value,
     };
     if (pending.length == state.confirmed.length) {
       return;
     }
+    _confirmedAfter.removeWhere((String jobId, _) => !pending.containsKey(jobId));
     state = AdminJobPriorityState(
       busyJobIds: state.busyJobIds,
       errors: state.errors,
@@ -616,7 +634,7 @@ class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
     state = AdminJobPriorityState(
       busyJobIds: <String>{...state.busyJobIds, jobId},
       errors: <String, AdminJobPriorityError>{...state.errors}..remove(jobId),
-      confirmed: <String, bool>{...state.confirmed}..remove(jobId),
+      confirmed: state.confirmed,
     );
     final AdminJobPriorityResult result = serverUrl == null
         ? const AdminJobPriorityFailure()
@@ -644,7 +662,12 @@ class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {
     }
     final Map<String, bool> confirmed = <String, bool>{...state.confirmed};
     if (result case AdminJobPriorityApplied(:final bool prioritised)) {
+      // Lo confirmado sobrevive a un nuevo intento hasta que llega su
+      // resultado: si falla, la fila sigue mostrando lo que el servidor tiene.
       confirmed[jobId] = prioritised;
+      _confirmedAfter[jobId] =
+          _shownGeneratedAt ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     }
     state = AdminJobPriorityState(
       busyJobIds: <String>{...state.busyJobIds}..remove(jobId),
