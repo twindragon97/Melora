@@ -2434,3 +2434,8 @@ Re-revisión de R17a/R17b:
 13. **Elipsis en la píldora.** A 360 px y con texto grande (≥1,3), «Remove priority» ocupada puede verse como
     «Remove pri…». La etiqueta para el lector de pantalla sigue completa. Hay que mirarlo a mano con fuente grande.
     (Re-revisión, baja.)
+
+Re-revisión de I9a/I9b:
+
+14. **`DELETE` sobre un job sin solicitantes vivos da 404** y la marca se queda (ver 7). Es coherente con §7.3: no se
+    confirma la existencia de jobs que nadie espera. Falta una prueba que lo fije. (Re-revisión, informativa.)
