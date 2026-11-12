@@ -179,34 +179,60 @@ class _AdminAccountQueueScreenState
       previous,
       incoming,
     );
-    final Map<String, AdminAccountJobState> before =
-        <String, AdminAccountJobState>{
-          for (final AdminAccountJob job in previous.jobs) job.jobId: job.state,
-        };
-    final Set<String> changed = <String>{
-      for (final AdminAccountJob job in merged.jobs)
-        if (before[job.jobId] != job.state) job.jobId,
-    };
     _progressOrder.removeWhere(
       (String jobId, _) => !merged.jobs.any((job) => job.jobId == jobId),
     );
     setState(() {
       _store(merged);
-      _highlight(changed);
+      _noteChanges(previous, merged);
     });
-    if (changed.isNotEmpty && merged.jobs.isNotEmpty) {
-      // R10: se anuncia la aparición o el cambio de grupo, una vez y sin
-      // mover el foco; el porcentaje no es una región viva.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          AppStrings.adminAccountQueueJobsChanged(changed.length),
-          Directionality.of(context),
-        ),
-      );
-    }
     if (merged.jobs.isEmpty) {
       _leaveBecauseEmpty(merged.account.displayName);
+    }
+  }
+
+  /// Resalta y anuncia lo que `next` cambia respecto a lo que se mostraba, sea
+  /// cual sea el camino que lo trae (evento o relectura): un job nuevo, que
+  /// cambia de grupo o que gana o pierde prioridad.
+  void _noteChanges(AdminAccountQueue previous, AdminAccountQueue next) {
+    final Map<String, AdminAccountJob> before = <String, AdminAccountJob>{
+      for (final AdminAccountJob job in previous.jobs) job.jobId: job,
+    };
+    final Set<String> groupChanged = <String>{
+      for (final AdminAccountJob job in next.jobs)
+        if (before[job.jobId]?.state != job.state) job.jobId,
+    };
+    final List<AdminAccountJob> priorityFlipped = <AdminAccountJob>[
+      for (final AdminAccountJob job in next.jobs)
+        if (before[job.jobId] case final AdminAccountJob old
+            when old.isPrioritised != job.isPrioritised)
+          job,
+    ];
+    _highlight(<String>{
+      ...groupChanged,
+      for (final AdminAccountJob job in priorityFlipped) job.jobId,
+    });
+    if (next.jobs.isEmpty) {
+      return;
+    }
+    // R10: se anuncia la aparición o el cambio de grupo, una vez y sin mover
+    // el foco; el porcentaje no es una región viva. La prioridad se anuncia
+    // por job, con su título, porque el cambio es de posición y no de grupo.
+    final List<String> messages = <String>[
+      if (groupChanged.isNotEmpty)
+        AppStrings.adminAccountQueueJobsChanged(groupChanged.length),
+      for (final AdminAccountJob job in priorityFlipped)
+        job.isPrioritised
+            ? AppStrings.adminAccountJobMovedToNext(job.title)
+            : AppStrings.adminAccountJobBackInPlace(job.title),
+    ];
+    if (messages.isEmpty) {
+      return;
+    }
+    final view = View.of(context);
+    final TextDirection direction = Directionality.of(context);
+    for (final String message in messages) {
+      unawaited(SemanticsService.sendAnnouncement(view, message, direction));
     }
   }
 
@@ -329,6 +355,15 @@ class _AdminAccountQueueScreenState
           !result.queue.generatedAt.isBefore(
             (shown.result as AdminAccountQueueLoaded).queue.generatedAt,
           )) {
+        // Si un evento ya trajo este cambio, `shown` ya lo lleva y no hay
+        // diferencia que resaltar dos veces. `_highlight` solo muta el set y
+        // arma el temporizador: no llama a `setState` durante el `build`.
+        if (shown != null) {
+          _noteChanges(
+            (shown.result as AdminAccountQueueLoaded).queue,
+            result.queue,
+          );
+        }
         _lastGood = fetched;
       }
     }

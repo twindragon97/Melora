@@ -2204,6 +2204,10 @@ abstract final class AppStrings {
   static String adminAccountQueueJobsChanged(int count) => count == 1
       ? '1 download appeared or moved to another group.'
       : '$count downloads appeared or moved to another group.';
+  static String adminAccountJobMovedToNext(String title) =>
+      '$title moved to next.';
+  static String adminAccountJobBackInPlace(String title) =>
+      '$title is back in its place.';
   static String adminAccountJobProgress(int percent) => '$percent%';
   static const String adminAccountJobProgressUnknown =
       'Progress not known yet';
