@@ -10,8 +10,8 @@ Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S1-IT y §1
   `downloading`/`validating`;
 - `paused_at` sube `user_download_version` al confirmar y una sola vez por
   transaccion; cobrar `virtual_time` no la sube;
-- D3-A2: `melora_app` no escribe `acquisition_job.admin_priority` y si el resto de
-  columnas concedidas.
+- D3-A2 + 0068: `melora_app` actualiza `acquisition_job.admin_priority` (desde M24c-7)
+  pero no la inserta, ademas del resto de columnas concedidas.
 
 Los usuarios dados de alta con `create_user` dejan filas de auditoria y no se pueden
 borrar: llevan el prefijo `uss-` y se quedan en `melora_ci`.
@@ -442,7 +442,7 @@ async def test_paused_at_sube_la_version_al_confirmar_y_una_vez_y_virtual_time_n
         await _unseed(test_db_env, seeded)
 
 
-# --- 5. D3-A2: admin_priority sin escritor en melora_app ----------------------
+# --- 5. D3-A2 + 0068: admin_priority se actualiza pero no se inserta desde melora_app ---
 
 
 async def _app_column_privileges(settings: Settings, privilege: str) -> dict[str, bool]:
@@ -463,22 +463,24 @@ async def _app_column_privileges(settings: Settings, privilege: str) -> dict[str
         await engine.dispose()
 
 
-async def test_melora_app_no_escribe_admin_priority_y_si_las_columnas_concedidas(
+async def test_melora_app_actualiza_admin_priority_pero_no_la_inserta(
     test_db_env: Settings,
 ) -> None:
     update = await _app_column_privileges(test_db_env, "UPDATE")
     insert = await _app_column_privileges(test_db_env, "INSERT")
     assert "admin_priority" in update
-    assert {column for column, allowed in update.items() if allowed} == _APP_UPDATE_COLUMNS
+    assert {column for column, allowed in update.items() if allowed} == (
+        _APP_UPDATE_COLUMNS | {"admin_priority"}
+    )
     assert {column for column, allowed in insert.items() if allowed} == _APP_INSERT_COLUMNS
-    assert update["admin_priority"] is False
+    assert update["admin_priority"] is True
     assert insert["admin_priority"] is False
 
     seeded = await _seed_job(test_db_env)
     new_job = uuid.uuid4()
     try:
-        # Escrituras reales: la prohibida falla por permiso y las concedidas pasan.
-        await _assert_permission_denied(
+        # Escrituras reales: el UPDATE de admin_priority pasa y el INSERT falla por permiso.
+        await _as_app(
             test_db_env,
             "UPDATE acquisition_job SET admin_priority = 5 WHERE id = :j",
             {"j": seeded.job_id},
