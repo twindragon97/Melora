@@ -23,6 +23,7 @@ from melora.audit.entry import (
     AuditActor,
     AuditEntry,
     AuditOutcome,
+    AuditResource,
     AuditResourceType,
     ChangeSummary,
     PersonalField,
@@ -127,6 +128,29 @@ def test_failed_jobs_retried_summary_is_exactly_two_counts() -> None:
         ChangeSummary.failed_jobs_retried(4, "2")  # type: ignore[arg-type]
 
 
+def test_job_priority_actions_have_exact_values() -> None:
+    assert AuditAction.DOWNLOADS_JOB_PRIORITISED.value == "downloads.job.prioritised"
+    assert AuditAction.DOWNLOADS_JOB_PRIORITY_REMOVED.value == "downloads.job.priority_removed"
+    assert AuditResourceType.ACQUISITION_JOB.value == "acquisition_job"
+
+
+@pytest.mark.parametrize(
+    "action", [AuditAction.DOWNLOADS_JOB_PRIORITISED, AuditAction.DOWNLOADS_JOB_PRIORITY_REMOVED]
+)
+def test_job_priority_entry_builds_without_target_user(action: AuditAction) -> None:
+    job_id = uuid.uuid4()
+
+    entry = _entry(
+        action=action,
+        resource=AuditResource(AuditResourceType.ACQUISITION_JOB, job_id),
+        change_summary=ChangeSummary.empty(),
+    )
+
+    assert entry.target_user is None
+    assert entry.resource.type is AuditResourceType.ACQUISITION_JOB
+    assert entry.change_summary.as_json() == {}
+
+
 def test_a_system_actor_carries_no_user_identity() -> None:
     with pytest.raises(ValueError):
         AuditActor(kind=ActorKind.SYSTEM, user_id=uuid.uuid4())
@@ -178,6 +202,8 @@ def test_audit_action_identifiers_are_stable() -> None:
         "downloads.queue.paused",
         "downloads.queue.resumed",
         "downloads.failed_jobs.retried",
+        "downloads.job.prioritised",
+        "downloads.job.priority_removed",
         "downloads.settings.max_parallel_jobs.changed",
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",

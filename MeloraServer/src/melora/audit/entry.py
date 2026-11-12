@@ -130,6 +130,11 @@ class AuditAction(StrEnum):
     DOWNLOADS_MAX_PARALLEL_JOBS_CHANGED = "downloads.settings.max_parallel_jobs.changed"
     #: Un admin reintenta en bloque los jobs fallidos (M24c-6 §6.4). El resumen lleva sólo conteos.
     DOWNLOADS_FAILED_JOBS_RETRIED = "downloads.failed_jobs.retried"
+    #: Un admin sube («Download next») o quita la prioridad de un job (M24c-7). Resumen vacío y SIN `target_user` a
+    #: propósito, aunque el admin actúe desde la ficha de una cuenta: registrarlo diría «la cuenta X pidió esta pista»
+    #: (D-343 P10). El job se identifica por el recurso `acquisition_job`.
+    DOWNLOADS_JOB_PRIORITISED = "downloads.job.prioritised"
+    DOWNLOADS_JOB_PRIORITY_REMOVED = "downloads.job.priority_removed"
 
 
 class AuditOutcome(StrEnum):
@@ -157,6 +162,8 @@ class AuditResourceType(StrEnum):
     TRACK = "track"
     ALBUM = "album"
     INVITE = "invite"
+    #: El id es el UUID del job de adquisición: un id operativo ya en la base, no un dato personal.
+    ACQUISITION_JOB = "acquisition_job"
 
 
 class PersonalField(StrEnum):
