@@ -297,6 +297,7 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
         ref.invalidate(adminProvidersProvider);
       }
     });
+    final bool isAlreadyRead = ref.exists(adminProvidersProvider);
     // `fireImmediately`: el hub o el perfil ya pueden tener el proveedor con
     // datos al entrar aquí, y sin esto la primera lectura no se guardaría.
     ref.listenManual(
@@ -304,6 +305,17 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
       fireImmediately: true,
       _onProvidersChanged,
     );
+    // El hub o el perfil mantienen vivo el proveedor (subtítulo de la fila) y
+    // la vista reutilizaría su valor cacheado: al abrir se relee siempre
+    // (D-359.4). No se puede invalidar durante la construcción. Si nadie lo
+    // tenía, la propia lectura de `build` ya es la nueva: no se duplica.
+    if (isAlreadyRead) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _canReread) {
+          ref.invalidate(adminProvidersProvider);
+        }
+      });
+    }
   }
 
   /// Solo asigna campos: no reconstruye (`build` ya vigila el proveedor).

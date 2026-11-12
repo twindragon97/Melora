@@ -974,11 +974,12 @@ void main() {
             await tester.pump();
             await tester.pump();
             expect(find.text('YouTube Music'), findsOne);
+            expect(_repo.calls, 2, reason: 'al abrir se relee');
 
             _repo.gate = Completer<void>();
             await tester.pump(providersRereadInterval);
             await tester.pump();
-            expect(_repo.calls, 2);
+            expect(_repo.calls, 3);
             expect(
               find.text('YouTube Music'),
               findsOne,
@@ -1554,6 +1555,59 @@ void main() {
       await pumpRow(tester);
       expect(find.text(AppStrings.providersUnknown), findsOne);
       expect(find.textContaining('configured'), findsNothing);
+    });
+  });
+
+  group('al abrir', () {
+    testWidgets('relee aunque la fila del hub mantenga vivo el proveedor', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        shell: MeloraShell.mobile,
+        settle: false,
+        home: Scaffold(
+          body: Consumer(
+            builder: (BuildContext context, WidgetRef ref, _) => Column(
+              children: <Widget>[
+                // La fila del hub: mantiene vivo `adminProvidersProvider`.
+                Text(providersEntrySubtitle(ref)),
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AdminScreen(section: 'providers'),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(AppStrings.providersAllWorking), findsOne);
+      expect(_repo.calls, 1);
+
+      // El freno aparece en el servidor después de la primera lectura.
+      _repo.body = _body(
+        yt: _yt(
+          brake: <String, dynamic>{
+            'level': 1,
+            'until': _ahead(const Duration(minutes: 20)),
+            'reason': 'rate_limited',
+          },
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+
+      expect(_repo.calls, 2);
+      expect(find.text('Slowed down'), findsOne);
     });
   });
 }
