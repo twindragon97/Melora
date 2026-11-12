@@ -2404,3 +2404,13 @@ Servidor (revisión de S8a-S8e):
    transacción; la reclamación usa `clock_timestamp()`. Son milisegundos y no tiene consecuencias. (Revisión, baja.)
 7. **Marca huérfana.** Si un job priorizado se queda sin solicitantes, `DELETE` da 404 y la marca se queda. No tiene
    efecto, porque la reserva exige un solicitante `active`. (Revisión, informativa.)
+
+Auditoría:
+
+8. **Inferencia de la pausa privada.** Un job cuyos solicitantes lo tienen todos en pausa propia se puede priorizar
+   (200), pero la reclamación solo elige solicitantes `active`, así que nunca arranca. Un admin que ve «Next» sin
+   arrancar podría deducir la pausa. Es consecuencia de D-345 Q5, y sin prioridad la fila tampoco arrancaría.
+   Alternativa: mostrar en ese caso el mismo aviso de espera que D-355. (Auditoría, baja.)
+9. **Deriva de la fórmula.** `_DOWNLOAD_NEXT_AVAILABLE_SQL` copia la reserva y el olvido del freno de 0037. Si una
+   migración futura cambia la reclamación, el booleano puede quedarse atrás. Solo afecta a la interfaz. La prueba de
+   integración de la fórmula la contrasta con la reclamación. (Auditoría, informativa.)
