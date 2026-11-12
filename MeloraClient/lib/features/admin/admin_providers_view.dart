@@ -39,6 +39,10 @@ const Duration providersRereadInterval = Duration(seconds: 30);
 /// Altura mínima del área pulsable de «Try again».
 const double _retryTapHeight = 44;
 
+/// Cuánto dura el acento azul de escritorio tras un Test correcto: lo que dura
+/// «just now» / «N s ago» en la fila.
+const Duration _liveAccentDuration = Duration(minutes: 1);
+
 /// Sangría de las líneas bajo el título en móvil (icono 36 + hueco 12).
 const double _mobileLineIndent = 48;
 
@@ -125,9 +129,7 @@ List<ProviderLine> _configuredLines(
     return const <ProviderLine>[configured];
   }
   if (isDesktop) {
-    return <ProviderLine>[
-      ProviderLine(_joined(configured.text, detail.$1)),
-    ];
+    return <ProviderLine>[ProviderLine(_joined(configured.text, detail.$1))];
   }
   return <ProviderLine>[configured, ProviderLine(detail.$1, detail.$2)];
 }
@@ -244,6 +246,21 @@ ProviderRowContent describeProvider(
   }
 }
 
+class _StampedList {
+  const _StampedList(
+    this.list, {
+    required this.serverUrl,
+    required this.userId,
+  });
+
+  final AdminProvidersApplied list;
+  final String? serverUrl;
+  final String? userId;
+
+  bool isFor(String? currentServerUrl, String? currentUserId) =>
+      serverUrl == currentServerUrl && userId == currentUserId;
+}
+
 class AdminProvidersView extends ConsumerStatefulWidget {
   const AdminProvidersView({super.key});
 
@@ -255,8 +272,9 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     with WidgetsBindingObserver {
   Timer? _reread;
 
-  /// Última lista que se pudo leer: una relectura fallida no la sustituye.
-  AdminProvidersApplied? _lastApplied;
+  /// Última lista que se pudo leer: una relectura fallida no la sustituye. Lleva
+  /// el sello del servidor y la cuenta que la pidieron: con otra sesión no vale.
+  _StampedList? _lastApplied;
 
   /// Con la pantalla tapada (otra pestaña del móvil) o la app en segundo
   /// plano no se pide nada (D-359.4, «mientras está visible»).
@@ -299,7 +317,11 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bool wasBackground = !_isForeground;
-    _isForeground = state == AppLifecycleState.resumed;
+    // En escritorio perder el foco pasa a `inactive` y la ventana sigue a la
+    // vista (D-359.4): solo ocultarla o enviarla al fondo para la relectura.
+    _isForeground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     if (wasBackground && _canReread) {
       ref.invalidate(adminProvidersProvider);
     }
@@ -320,20 +342,50 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     // si no, una lista que falla deja las filas sin oyente y se pierde la marca
     // y la cuenta atrás.
     ref.listen(providerTestControllerProvider, (_, _) {});
+    final String? serverUrl = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.server?.url),
+    );
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
+    );
+    ref.listen(adminProvidersProvider, (
+      _,
+      AsyncValue<AdminProvidersResult> next,
+    ) {
+      final AdminProvidersResult? value = next.value;
+      if (value is AdminProvidersApplied && !next.isLoading) {
+        final SessionState session = ref.read(sessionControllerProvider);
+        _lastApplied = _StampedList(
+          value,
+          serverUrl: session.server?.url,
+          userId: session.user?.id,
+        );
+      }
+      if (!next.isLoading) {
+        _isManualRetry = false;
+      }
+    });
     final AsyncValue<AdminProvidersResult> async = ref.watch(
       adminProvidersProvider,
     );
     final AdminProvidersResult? fetched = async.value;
-    if (fetched is AdminProvidersApplied) {
-      _lastApplied = fetched;
-    }
-    final AdminProvidersApplied? applied = _lastApplied;
-    final AdminProvidersResult? result = applied ?? fetched;
+    final _StampedList? stamped = _lastApplied;
+    // Mientras relee, `value` es lo anterior (quizá de otra sesión): solo vale
+    // una lectura terminada o la guardada con el sello de la sesión actual.
+    final AdminProvidersApplied? applied =
+        fetched is AdminProvidersApplied && !async.isLoading
+        ? fetched
+        : (stamped != null && stamped.isFor(serverUrl, userId)
+              ? stamped.list
+              : null);
+    final AdminProvidersResult? result =
+        applied ?? (fetched is AdminProvidersApplied ? null : fetched);
+    // El aviso se queda mientras el último resultado sea un fallo y haya lista:
+    // una relectura periódica en vuelo no lo desmonta (ni lo vuelve a anunciar).
     final bool refreshFailed =
-        applied != null && fetched is AdminProvidersFailure && !async.isLoading;
-    if (!async.isLoading) {
-      _isManualRetry = false;
-    }
+        applied != null &&
+        fetched is AdminProvidersFailure &&
+        !(async.isLoading && _isManualRetry);
     // Una relectura automática no tapa lo que ya se ve, ni siquiera el error
     // persistente; solo el reintento manual tras un fallo enseña la espera.
     final bool isWaiting =
@@ -381,7 +433,10 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
       children: <Widget>[
         if (refreshFailed)
           _RefreshFailedNotice(
-            onRetry: () => ref.invalidate(adminProvidersProvider),
+            onRetry: () {
+              _isManualRetry = true;
+              ref.invalidate(adminProvidersProvider);
+            },
           ),
         body,
         if (!isWaiting && result is AdminProvidersApplied && !isDesktop)
@@ -769,14 +824,20 @@ ProviderLine? _testResultLine(
         AppStrings.providersTestWorking(latencyMs),
         ProviderLineTone.ok,
       ),
-    ProviderTestDone(verdict: ProviderTestVerdict.failed, :final String? reason) =>
+    ProviderTestDone(
+      verdict: ProviderTestVerdict.failed,
+      :final String? reason,
+    ) =>
       ProviderLine(
         AppStrings.providersTestFailed(
           AppStrings.providerTestFailedReason(reason, name),
         ),
         ProviderLineTone.bad,
       ),
-    ProviderTestDone(verdict: ProviderTestVerdict.notRun, :final String? reason) =>
+    ProviderTestDone(
+      verdict: ProviderTestVerdict.notRun,
+      :final String? reason,
+    ) =>
       ProviderLine(
         AppStrings.providersTestNotRun(
           AppStrings.providerTestNotRunReason(reason, name),
@@ -840,7 +901,8 @@ class _ProviderRow extends ConsumerWidget {
         const ProviderTestEntry();
     final bool canRun = ref.watch(
       sessionControllerProvider.select(
-        (SessionState s) => s.permissions.contains(Permission.serverMaintenanceRun),
+        (SessionState s) =>
+            s.permissions.contains(Permission.serverMaintenanceRun),
       ),
     );
     final ProviderLine? resultLine = _testResultLine(
@@ -932,9 +994,18 @@ class _ProviderRow extends ConsumerWidget {
     return switch (entry.outcome) {
       ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
       ProviderTestUnreachable() => (AppColors.deleteBullet, null),
-      ProviderTestDone() => live,
+      // D05d: en cuenta atrás la fila ya va sin acento; y con el resultado de
+      // hace más de un minuto («just now» ya no aplica), tampoco.
+      ProviderTestDone() => _isFresh(entry) ? live : null,
       _ => null,
     };
+  }
+
+  bool _isFresh(ProviderTestEntry entry) {
+    final DateTime? checkedAt = entry.lastCheckedAt;
+    return !entry.isCoolingDown &&
+        checkedAt != null &&
+        DateTime.now().difference(checkedAt) < _liveAccentDuration;
   }
 
   Widget _rowBody(ProviderRowContent content, Widget testButton) {
@@ -1137,10 +1208,15 @@ class _TestButton extends StatelessWidget {
               height: _testSpinnerSize,
               child: reduceMotion
                   ? DecoratedBox(
-                      key: const ValueKey<String>('provider-test-spinner-still'),
+                      key: const ValueKey<String>(
+                        'provider-test-spinner-still',
+                      ),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.blueLight, width: 2),
+                        border: Border.all(
+                          color: AppColors.blueLight,
+                          width: 2,
+                        ),
                       ),
                     )
                   : const CircularProgressIndicator(

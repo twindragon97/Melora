@@ -92,6 +92,11 @@ final FutureProvider<AdminProvidersResult> adminProvidersProvider =
       final String? baseUrl = ref.watch(
         sessionControllerProvider.select((SessionState s) => s.server?.url),
       );
+      // El usuario también cuenta: una respuesta pedida por la cuenta anterior
+      // no debe llegar a la pantalla de la siguiente.
+      ref.watch(
+        sessionControllerProvider.select((SessionState s) => s.user?.id),
+      );
       if (baseUrl == null) {
         return const AdminProvidersFailure();
       }

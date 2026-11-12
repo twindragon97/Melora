@@ -22,6 +22,7 @@ import 'package:melora_client/features/admin/admin_providers_view.dart'
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/admin/server_admin_entries.dart';
 import 'package:melora_client/state/admin_providers_provider.dart';
+import 'package:melora_client/state/provider_test_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -75,6 +76,20 @@ class _FakeProviders implements AdminProvidersRepository {
     }
     return AdminProvidersApplied.fromJson(body) ??
         const AdminProvidersFailure();
+  }
+}
+
+/// Resultados de Test ya hechos: el reloj de las pruebas no avanza
+/// `DateTime.now()`, así que la antigüedad se siembra.
+class _SeededTests extends ProviderTestController {
+  _SeededTests(this.entries);
+
+  final Map<ProviderKind, ProviderTestEntry> entries;
+
+  @override
+  Map<ProviderKind, ProviderTestEntry> build() {
+    super.build();
+    return entries;
   }
 }
 
@@ -157,13 +172,10 @@ Map<String, dynamic> _testBody(
   'checked_at': '2026-11-12T12:00:00Z',
 };
 
-ProviderTestOutcome _outcome(
-  String result, {
-  String? reason,
-  int? latencyMs,
-}) => ProviderTestDone.fromJson(
-  _testBody(result, reason: reason, latencyMs: latencyMs),
-)!;
+ProviderTestOutcome _outcome(String result, {String? reason, int? latencyMs}) =>
+    ProviderTestDone.fromJson(
+      _testBody(result, reason: reason, latencyMs: latencyMs),
+    )!;
 
 ProviderReport _report(Map<String, dynamic> json) =>
     ProviderReport.fromJson(json)!;
@@ -175,6 +187,7 @@ Future<void> _pump(
   required MeloraShell shell,
   Widget? home,
   bool settle = true,
+  List<Override> extraOverrides = const <Override>[],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = shell == MeloraShell.mobile
@@ -186,6 +199,7 @@ Future<void> _pump(
     sessionControllerProvider.overrideWith(_AdminSession.new),
     adminProvidersRepositoryProvider.overrideWithValue(_repo),
     serverStatsRepositoryProvider.overrideWithValue(_NoStats()),
+    ...extraOverrides,
   ];
   await tester.pumpWidget(
     ProviderScope(
@@ -419,8 +433,9 @@ void main() {
           ? AppStrings.providersCantTestSlowedDesktop
           : AppStrings.providersCantTestSlowed;
       // En escritorio el detalle va en la misma línea, tras « · » (D04h-D04j).
-      String detail(String text) =>
-          isDesktop ? '${AppStrings.providersConfiguredOnServer} · $text' : text;
+      String detail(String text) => isDesktop
+          ? '${AppStrings.providersConfiguredOnServer} · $text'
+          : text;
 
       testWidgets('a: cargando, esqueleto y sin cifras', (tester) async {
         _repo.gate = Completer<void>();
@@ -613,7 +628,10 @@ void main() {
         await _pump(tester, shell: shell);
 
         expect(find.text(tick('Suspended')), findsOne);
-        expect(find.text(detail(AppStrings.providersSuspendedDetail)), findsOne);
+        expect(
+          find.text(detail(AppStrings.providersSuspendedDetail)),
+          findsOne,
+        );
         expect(
           find.text('Last problem: Last.fm suspended this server · 1 day ago'),
           findsOne,
@@ -764,10 +782,77 @@ void main() {
         expect(_repo.calls, 3, reason: 'al volver a primer plano, una lectura');
       });
 
+      testWidgets('sin foco (inactive) la ventana sigue a la vista y relee', (
+        tester,
+      ) async {
+        await _pump(tester, shell: shell);
+        expect(_repo.calls, 1);
+
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await tester.pump(providersRereadInterval);
+        await tester.pump();
+        expect(_repo.calls, 2);
+      });
+
       group('relectura que falla con filas ya mostradas', () {
-        Finder testButton(int row) => find.text(AppStrings.providersTest).at(row);
+        Finder testButton(int row) =>
+            find.text(AppStrings.providersTest).at(row);
 
         setUp(() => _AdminSession.canTest = true);
+
+        testWidgets('el aviso no parpadea ni se reanuncia en cada tic', (
+          tester,
+        ) async {
+          await _pump(tester, shell: shell);
+          _repo.fails = true;
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          await tester.pump();
+          final Finder notice = find.text(AppStrings.providersRefreshFailed);
+          expect(notice, findsOne);
+          final Element mounted = tester.element(notice);
+
+          _repo.gate = Completer<void>();
+          await tester.pump(providersRereadInterval);
+          await tester.pump();
+          expect(_repo.calls, 3);
+          expect(notice, findsOne, reason: 'relectura periódica en vuelo');
+          expect(tester.element(notice), same(mounted));
+
+          _repo.gate!.complete();
+          await tester.pump();
+          await tester.pump();
+          expect(notice, findsOne);
+          expect(
+            tester.element(notice),
+            same(mounted),
+            reason: 'sin desmontar, la región viva no vuelve a anunciar',
+          );
+        });
+
+        testWidgets('con otra cuenta no se ve la lista de la anterior', (
+          tester,
+        ) async {
+          addTearDown(() => FakeSignedInSession.userId = 'user-a');
+          await _pump(tester, shell: shell);
+          expect(find.text('YouTube Music'), findsOne);
+
+          _repo.fails = true;
+          final ProviderContainer container = ProviderScope.containerOf(
+            tester.element(find.byType(AdminScreen)),
+          );
+          (container.read(sessionControllerProvider.notifier)
+                  as FakeSignedInSession)
+              .signInAs('user-b');
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+
+          expect(find.text('YouTube Music'), findsNothing);
+          expect(find.text(AppStrings.providersRefreshFailed), findsNothing);
+        });
 
         testWidgets('la marca del Test y la cuenta atrás sobreviven', (
           tester,
@@ -879,7 +964,8 @@ void main() {
             ? text.replaceFirst('✕', '⚠')
             : text;
 
-        Finder testButton(int row) => find.text(AppStrings.providersTest).at(row);
+        Finder testButton(int row) =>
+            find.text(AppStrings.providersTest).at(row);
 
         Future<void> tapTest(WidgetTester tester, int row) async {
           await tester.tap(testButton(row));
@@ -893,35 +979,39 @@ void main() {
 
         setUp(() => _AdminSession.canTest = true);
 
-        testWidgets('«Testing…» se ve en el primer fotograma y un segundo toque '
-            'se ignora', (tester) async {
-          _repo.testGate = Completer<void>();
-          await _pump(tester, shell: shell);
+        testWidgets(
+          '«Testing…» se ve en el primer fotograma y un segundo toque '
+          'se ignora',
+          (tester) async {
+            _repo.testGate = Completer<void>();
+            await _pump(tester, shell: shell);
 
-          await tapTest(tester, 0);
+            await tapTest(tester, 0);
 
-          expect(find.text(AppStrings.providersTesting), findsOne);
-          expect(find.byType(CircularProgressIndicator), findsOne);
-          await tester.tap(find.text(AppStrings.providersTesting));
-          await tester.pump();
-          expect(_repo.tested, <ProviderKind>[ProviderKind.youtubeMusic]);
+            expect(find.text(AppStrings.providersTesting), findsOne);
+            expect(find.byType(CircularProgressIndicator), findsOne);
+            await tester.tap(find.text(AppStrings.providersTesting));
+            await tester.pump();
+            expect(_repo.tested, <ProviderKind>[ProviderKind.youtubeMusic]);
 
-          _repo.testGate!.complete();
-          await settleTest(tester);
-          expect(find.text(AppStrings.providersTesting), findsNothing);
-        });
+            _repo.testGate!.complete();
+            await settleTest(tester);
+            expect(find.text(AppStrings.providersTesting), findsNothing);
+          },
+        );
 
-        testWidgets('a: «Working · n ms» en la fila y «Last checked just now»', (
-          tester,
-        ) async {
-          await _pump(tester, shell: shell);
-          await tapTest(tester, 0);
-          await settleTest(tester);
+        testWidgets(
+          'a: «Working · n ms» en la fila y «Last checked just now»',
+          (tester) async {
+            await _pump(tester, shell: shell);
+            await tapTest(tester, 0);
+            await settleTest(tester);
 
-          expect(find.text('✓ Working · 312 ms'), findsOne);
-          expect(find.text('Last checked just now'), findsOne);
-          expect(_repo.calls, 1, reason: 'ok no relee la lista');
-        });
+            expect(find.text('✓ Working · 312 ms'), findsOne);
+            expect(find.text('Last checked just now'), findsOne);
+            expect(_repo.calls, 1, reason: 'ok no relee la lista');
+          },
+        );
 
         testWidgets('b: «Failed: motivo» persiste y relee el chip de Last.fm', (
           tester,
@@ -997,7 +1087,9 @@ void main() {
           expect(find.text('✓ Working · 90 ms'), findsOne);
         });
 
-        testWidgets('e: error de red, «Couldn\'t reach Melora»', (tester) async {
+        testWidgets('e: error de red, «Couldn\'t reach Melora»', (
+          tester,
+        ) async {
           _repo.testOutcome = const ProviderTestUnreachable();
           await _pump(tester, shell: shell);
 
@@ -1020,7 +1112,9 @@ void main() {
           expect(find.text(AppStrings.providersTesting), findsNothing);
         });
 
-        testWidgets('con freno sigue desactivado y con su motivo', (tester) async {
+        testWidgets('con freno sigue desactivado y con su motivo', (
+          tester,
+        ) async {
           _repo.body = _body(
             yt: _yt(
               brake: <String, dynamic>{
@@ -1040,20 +1134,17 @@ void main() {
 
         List<String> captureAnnouncements(WidgetTester tester) {
           final List<String> announcements = <String>[];
-          tester.binding.defaultBinaryMessenger
-              .setMockDecodedMessageHandler<dynamic>(
-                SystemChannels.accessibility,
-                (dynamic message) async {
-                  final Map<Object?, Object?> map =
-                      message as Map<Object?, Object?>;
-                  if (map['type'] == 'announce') {
-                    final Map<Object?, Object?> data =
-                        map['data']! as Map<Object?, Object?>;
-                    announcements.add(data['message']! as String);
-                  }
-                  return null;
-                },
-              );
+          tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<
+            dynamic
+          >(SystemChannels.accessibility, (dynamic message) async {
+            final Map<Object?, Object?> map = message as Map<Object?, Object?>;
+            if (map['type'] == 'announce') {
+              final Map<Object?, Object?> data =
+                  map['data']! as Map<Object?, Object?>;
+              announcements.add(data['message']! as String);
+            }
+            return null;
+          });
           addTearDown(
             () => tester.binding.defaultBinaryMessenger
                 .setMockDecodedMessageHandler<dynamic>(
@@ -1123,32 +1214,35 @@ void main() {
         });
 
         for (final bool useDisableAnimations in <bool>[true, false]) {
-          testWidgets('con movimiento reducido el indicador no gira '
-              '(${useDisableAnimations ? 'disableAnimations' : 'reduceMotion'})', (
-            tester,
-          ) async {
-            tester.platformDispatcher.accessibilityFeaturesTestValue =
-                FakeAccessibilityFeatures(
-                  disableAnimations: useDisableAnimations,
-                  reduceMotion: !useDisableAnimations,
-                );
-            addTearDown(
-              tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-            );
-            _repo.testGate = Completer<void>();
-            await _pump(tester, shell: shell);
+          testWidgets(
+            'con movimiento reducido el indicador no gira '
+            '(${useDisableAnimations ? 'disableAnimations' : 'reduceMotion'})',
+            (tester) async {
+              tester.platformDispatcher.accessibilityFeaturesTestValue =
+                  FakeAccessibilityFeatures(
+                    disableAnimations: useDisableAnimations,
+                    reduceMotion: !useDisableAnimations,
+                  );
+              addTearDown(
+                tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+              );
+              _repo.testGate = Completer<void>();
+              await _pump(tester, shell: shell);
 
-            await tapTest(tester, 0);
+              await tapTest(tester, 0);
 
-            expect(find.text(AppStrings.providersTesting), findsOne);
-            expect(find.byType(CircularProgressIndicator), findsNothing);
-            expect(
-              find.byKey(const ValueKey<String>('provider-test-spinner-still')),
-              findsOne,
-            );
-            _repo.testGate!.complete();
-            await settleTest(tester);
-          });
+              expect(find.text(AppStrings.providersTesting), findsOne);
+              expect(find.byType(CircularProgressIndicator), findsNothing);
+              expect(
+                find.byKey(
+                  const ValueKey<String>('provider-test-spinner-still'),
+                ),
+                findsOne,
+              );
+              _repo.testGate!.complete();
+              await settleTest(tester);
+            },
+          );
         }
       });
 
@@ -1246,6 +1340,45 @@ void main() {
             accentBar(tester, 'YouTube Music'),
             isDesktop ? AppColors.blue : AppColors.success,
           );
+        });
+
+        testWidgets('escritorio: el azul se apaga en la cuenta atrás y con el '
+            'resultado de hace más de un minuto', (tester) async {
+          await _pump(
+            tester,
+            shell: shell,
+            extraOverrides: <Override>[
+              providerTestControllerProvider.overrideWith(
+                () => _SeededTests(<ProviderKind, ProviderTestEntry>{
+                  ProviderKind.youtubeMusic: ProviderTestEntry(
+                    outcome: _outcome('ok', latencyMs: 312),
+                    lastCheckedAt: DateTime.now().subtract(
+                      const Duration(minutes: 2),
+                    ),
+                  ),
+                  ProviderKind.spotifyImport: ProviderTestEntry(
+                    outcome: _outcome('ok', latencyMs: 312),
+                    lastCheckedAt: DateTime.now(),
+                    cooldownSeconds: 40,
+                  ),
+                  ProviderKind.lastfm: ProviderTestEntry(
+                    outcome: _outcome('ok', latencyMs: 312),
+                    lastCheckedAt: DateTime.now(),
+                  ),
+                }),
+              ),
+            ],
+          );
+
+          expect(
+            accentBar(tester, 'Last.fm'),
+            isDesktop ? AppColors.blue : AppColors.success,
+          );
+          if (!isDesktop) {
+            return;
+          }
+          expect(accentBar(tester, 'YouTube Music'), isNull);
+          expect(accentBar(tester, 'Spotify import'), isNull);
         });
 
         testWidgets('escritorio: un Test fallido deja solo la barra roja', (
