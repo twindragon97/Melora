@@ -24,6 +24,7 @@ import '../../state/server_stats_provider.dart';
 import '../../state/server_storage_providers.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'admin_server_hub.dart' show ServerBreadcrumb;
 
 /// Altura mínima del área pulsable de «Try again».
 const double _retryTapHeight = 44;
@@ -52,6 +53,7 @@ class AdminStorageView extends ConsumerWidget {
       title: AppStrings.adminStorageTitle,
       lead: AppStrings.adminStorageLead,
       isAdmin: true,
+      desktopBreadcrumb: const ServerBreadcrumb(),
       children: <Widget>[
         if (isDesktop)
           Row(

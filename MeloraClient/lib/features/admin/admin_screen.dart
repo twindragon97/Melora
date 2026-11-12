@@ -49,6 +49,7 @@ import 'admin_audit_view.dart';
 import 'admin_downloads_queue_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
+import 'admin_server_hub.dart';
 import 'admin_settings_view.dart';
 import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
@@ -71,9 +72,13 @@ class AdminScreen extends ConsumerWidget {
 
     // El registro tiene su propio permiso (`audit.read`); el resto, cualquiera
     // de los administrativos.
-    final bool isAllowed = section == 'audit'
-        ? session.permissions.contains(Permission.auditRead)
-        : canAdministerInstance(session.permissions);
+    final bool isAllowed = switch (section) {
+      'audit' => session.permissions.contains(Permission.auditRead),
+      'server' =>
+        session.permissions.contains(Permission.serverStatusRead) ||
+            session.permissions.contains(Permission.serverSettingsRead),
+      _ => canAdministerInstance(session.permissions),
+    };
     if (!isAllowed) {
       // El texto explica que faltan permisos **sin revelar** qué contiene la
       // sección restringida.
@@ -104,6 +109,7 @@ class AdminScreen extends ConsumerWidget {
 
     return switch (section) {
       'queue' => const AdminDownloadsQueueView(),
+      'server' => const AdminServerHub(),
       'storage' => const AdminStorageView(),
       'settings' => const AdminSettingsView(),
       'providers' => const _SourcesView(),
@@ -798,6 +804,7 @@ class _SourcesView extends ConsumerWidget {
       title: AppStrings.adminSourcesTitle,
       lead: AppStrings.adminSourcesLead,
       isAdmin: true,
+      desktopBreadcrumb: const ServerBreadcrumb(),
       children: <Widget>[
         SettingsGroup(
           shell: MeloraShell.mobile,

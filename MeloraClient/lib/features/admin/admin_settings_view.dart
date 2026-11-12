@@ -33,6 +33,7 @@ import '../../ui/strings/app_strings.dart';
 import '../onboarding/onboarding_widgets.dart' show StatusBanner;
 import '../profile/profile_screen.dart' show serverHost;
 import '../profile/sub_page.dart';
+import 'admin_server_hub.dart' show ServerBreadcrumb;
 import '../reauth/reauth_sheet.dart';
 
 /// Cuánto dura el resaltado de la fila tras guardar.
@@ -115,6 +116,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
     return SubPage(
       title: AppStrings.settingsTitle,
       isAdmin: true,
+      desktopBreadcrumb: const ServerBreadcrumb(),
       children: <Widget>[
         _Group(
           label: AppStrings.settingsServerGroup,

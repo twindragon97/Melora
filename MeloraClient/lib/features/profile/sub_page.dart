@@ -27,9 +27,14 @@ class SubPage extends ConsumerWidget {
     this.largeTitle = false,
     this.gap = 20,
     this.desktopHeaderAction,
+    this.desktopBreadcrumb,
     this.onRefresh,
     super.key,
   });
+
+  /// Miga sobre el título en escritorio (`.crumb` de M24b D03+). En móvil no se
+  /// usa: el «‹» ya vuelve a la pantalla anterior.
+  final Widget? desktopBreadcrumb;
 
   final String title;
 
@@ -63,14 +68,25 @@ class SubPage extends ConsumerWidget {
           letterSpacing: -1,
         ),
       );
+      final Widget titleRow = desktopHeaderAction == null
+          ? desktopTitle
+          : Row(
+              children: <Widget>[
+                Expanded(child: desktopTitle),
+                desktopHeaderAction!,
+              ],
+            );
       final List<Widget> desktopBlocks = <Widget>[
-        if (desktopHeaderAction == null)
-          desktopTitle
+        // `.crumb` de la maqueta: pegada al título, no a la separación común.
+        if (desktopBreadcrumb == null)
+          titleRow
         else
-          Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Expanded(child: desktopTitle),
-              desktopHeaderAction!,
+              desktopBreadcrumb!,
+              const SizedBox(height: 10),
+              titleRow,
             ],
           ),
         if (isAdmin)

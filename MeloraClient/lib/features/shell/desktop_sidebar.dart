@@ -38,9 +38,10 @@ const List<(NavGlyph, String, String)> _sidebarEntries =
 
 /// Entrada de la sección «Administration»: se muestra solo con su permiso.
 class _AdminEntry {
-  const _AdminEntry(this.permission, this.label, this.route, this.roots);
+  const _AdminEntry(this.permissions, this.label, this.route, this.roots);
 
-  final Permission permission;
+  /// Basta con uno de ellos.
+  final Set<Permission> permissions;
   final String label;
   final String route;
 
@@ -48,25 +49,39 @@ class _AdminEntry {
   final List<String> roots;
 }
 
-/// Orden de la maqueta (m24c-desktop): usuarios, cola, auditoría.
+/// Orden de la maqueta (m24c-desktop, m24b-desktop D02): usuarios, cola,
+/// auditoría, servidor.
 final List<_AdminEntry> _adminEntries = <_AdminEntry>[
   _AdminEntry(
-    Permission.usersRead,
+    <Permission>{Permission.usersRead},
     AppStrings.adminUsersTitle,
     Routes.adminSection('users'),
     <String>[Routes.adminSection('users'), Routes.adminInvitations],
   ),
   _AdminEntry(
-    Permission.downloadsQueueRead,
+    <Permission>{Permission.downloadsQueueRead},
     AppStrings.desktopSidebarDownloadQueue,
     Routes.adminSection('queue'),
     <String>[Routes.adminSection('queue')],
   ),
   _AdminEntry(
-    Permission.auditRead,
+    <Permission>{Permission.auditRead},
     AppStrings.auditTitle,
     Routes.adminSection('audit'),
     <String>[Routes.adminSection('audit')],
+  ),
+  // El hub y sus páginas hijas (Storage, Providers, Server settings) lo
+  // dejan activo.
+  _AdminEntry(
+    <Permission>{Permission.serverStatusRead, Permission.serverSettingsRead},
+    AppStrings.adminServerTitle,
+    Routes.adminSection('server'),
+    <String>[
+      Routes.adminSection('server'),
+      Routes.adminSection('storage'),
+      Routes.adminSection('providers'),
+      Routes.adminSection('settings'),
+    ],
   ),
 ];
 
@@ -92,7 +107,7 @@ class DesktopSidebar extends ConsumerWidget {
     final int downloads = activeDesktopDownloadsCount(ref);
     final List<_AdminEntry> adminEntries = <_AdminEntry>[
       for (final _AdminEntry entry in _adminEntries)
-        if (session.permissions.contains(entry.permission)) entry,
+        if (entry.permissions.any(session.permissions.contains)) entry,
     ];
     final List<Widget> adminSection = <Widget>[
       if (adminEntries.isNotEmpty) ...<Widget>[

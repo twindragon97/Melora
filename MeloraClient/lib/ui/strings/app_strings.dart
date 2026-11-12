@@ -2319,6 +2319,11 @@ abstract final class AppStrings {
     'unavailable_streak' => 'Several tracks in a row were unavailable',
     _ => null,
   };
+  static const String adminServerTitle = 'Server';
+  static const String adminServerLead =
+      'Disk, music providers and settings of this Melora server.';
+  static const String adminServerBreadcrumb = 'Server ›';
+  static const String adminProvidersTitle = 'Providers';
   static const String adminStorageTitle = 'Storage';
   static const String adminStorageLead =
       'Disk usage on the machine running Melora.';
