@@ -66,6 +66,7 @@ DECLARE
     v_seq integer := 0;
     v_step_rows integer;
     v_row record;
+    v_job record;
     v_audio_outcome text := 'none';
     v_survivor_has_audio boolean;
     v_absorbed_has_audio boolean;
@@ -641,7 +642,79 @@ BEGIN
                audio_asset_ids = v_moved_asset_ids
          WHERE cm.id = p_merge_id;
 
-        -- S2d-2: cancelacion del job activo de A.
+        -- 11. Cancelacion de los jobs vivos de A (4.5). A desaparece del catalogo, asi que se cierran todos sus
+        -- solicitantes sin consultar si queda alguien. `validating` y los terminales no se tocan (decision del
+        -- owner, 2026-11-13); `downloading` solo levanta la bandera, porque los temporales son del worker.
+        -- Hay un job vivo por variante, de ahi el bucle.
+        FOR v_job IN
+            SELECT j.id, j.variant_key, j.state, j.cancel_requested
+              FROM public.acquisition_job AS j
+             WHERE j.track_id = p_absorbed
+               AND j.state NOT IN ('available', 'failed', 'cancelled')
+             ORDER BY j.id
+               FOR UPDATE
+        LOOP
+            IF v_job.state IN ('requested', 'resolving', 'queued', 'awaiting_pick', 'paused') THEN
+                UPDATE public.acquisition_job AS j
+                   SET state = 'cancelled', terminal_at = pg_catalog.now()
+                 WHERE j.id = v_job.id;
+                v_seq := v_seq + 1;
+                INSERT INTO public.catalog_merge_moved_row
+                    (merge_id, seq, table_name, user_id, row_key, before, action)
+                VALUES (p_merge_id, v_seq, 'acquisition_job', NULL,
+                        pg_catalog.jsonb_build_object('id', v_job.id),
+                        pg_catalog.jsonb_build_object('state', v_job.state), 'updated');
+                INSERT INTO public.job_event (id, job_id, kind, from_state, to_state)
+                VALUES (pg_catalog.gen_random_uuid(), v_job.id, 'merge_cancelled', v_job.state, 'cancelled');
+            ELSIF v_job.state = 'downloading' THEN
+                UPDATE public.acquisition_job AS j
+                   SET cancel_requested = true
+                 WHERE j.id = v_job.id;
+                v_seq := v_seq + 1;
+                INSERT INTO public.catalog_merge_moved_row
+                    (merge_id, seq, table_name, user_id, row_key, before, action)
+                VALUES (p_merge_id, v_seq, 'acquisition_job', NULL,
+                        pg_catalog.jsonb_build_object('id', v_job.id),
+                        pg_catalog.jsonb_build_object('cancel_requested', v_job.cancel_requested), 'updated');
+                INSERT INTO public.job_event (id, job_id, kind, from_state, to_state)
+                VALUES (pg_catalog.gen_random_uuid(), v_job.id, 'merge_cancel_requested', v_job.state, v_job.state);
+            ELSE
+                CONTINUE;
+            END IF;
+
+            -- `job_requester` no esta en `_MOVED_TABLES` de 0070 (CHECK del diario), asi que esta liquidacion no
+            -- deja fila en `catalog_merge_moved_row`; la traza del job es `job_event`.
+            UPDATE public.job_requester AS r
+               SET state = 'cancelled', resolved_at = pg_catalog.now()
+             WHERE r.job_id = v_job.id AND r.state IN ('active', 'paused');
+
+            -- Un diferido no guarda `job_id`: se cierra por pista y variante o el drenador volveria a pedirlo.
+            WITH old AS (
+                SELECT i.id, i.state, i.deferred_reason, q.user_id
+                  FROM public.bulk_download_item AS i
+                  JOIN public.bulk_download_request AS q ON q.id = i.bulk_id
+                 WHERE (i.job_id = v_job.id AND i.state IN ('active', 'needs_pick'))
+                    OR (i.state = 'deferred' AND i.track_id = p_absorbed AND i.variant_key = v_job.variant_key)
+                   FOR UPDATE OF i
+            ), upd AS (
+                UPDATE public.bulk_download_item AS i
+                   SET state = 'cancelled', deferred_reason = NULL, resolved_at = pg_catalog.now()
+                  FROM old
+                 WHERE i.id = old.id
+             RETURNING i.id
+            )
+            INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+            SELECT p_merge_id,
+                   v_seq + pg_catalog.row_number() OVER (ORDER BY old.id),
+                   'bulk_download_item',
+                   old.user_id,
+                   pg_catalog.jsonb_build_object('id', old.id),
+                   pg_catalog.jsonb_build_object('state', old.state, 'deferred_reason', old.deferred_reason),
+                   'updated'
+              FROM old JOIN upd ON upd.id = old.id;
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_seq := v_seq + v_step_rows;
+        END LOOP;
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation THEN
             -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)`.

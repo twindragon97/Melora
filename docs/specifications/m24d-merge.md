@@ -606,6 +606,18 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
    `bulk_download_item` sí se reutiliza tal cual: además de los `active`/`needs_pick` con ese `job_id`, cierra los
    `deferred` de la **misma pista y variante**, porque un diferido no guarda `job_id` y el drenador volvería a
    pedirlo. Aquí sin el filtro por `user_id` del lote, porque no es la retirada de una persona.
+
+   **`job_requester` no se escribe en el diario (S2d-2).** No está en `_MOVED_TABLES` de 0070, y el CHECK
+   `ck_catalog_merge_moved_row_table` lo rechaza. No es un olvido de 0070: §4.2 ya decide que **el undo no
+   relanza descargas**, así que una fila de diario para los solicitantes prometería algo que el undo no hará.
+   `acquisition_job` y `bulk_download_item` sí están en la lista y sí se escriben, como registro de lo que
+   cambió. Los `job_event` son append-only y tampoco se deshacen.
+
+   **El merge puede tener que cancelar más de un job.** La única parcial de `acquisition_job` es por
+   `(track_id, variant_key)`, así que A puede tener varios jobs vivos a la vez, uno por variante. El paso
+   recorre todos los no terminales de A.
+
+   `job_event.id` **no tiene default** (medido): hay que generarlo con `gen_random_uuid()`.
 4. Confirma.
 5. **Solo después del commit:** avisos a los solicitantes, eventos de tiempo real y señal al worker. Si el commit falla,
    no sale ninguno.
