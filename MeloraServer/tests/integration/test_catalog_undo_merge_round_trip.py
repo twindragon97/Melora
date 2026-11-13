@@ -4,9 +4,14 @@ Las piezas anteriores prueban cada tabla por separado; esta caza lo que se haya 
 `_SNAPSHOT_TABLES` (una columna que no vuelve, una fila que sobra). La instantanea usa `to_jsonb(t)`: una columna
 futura de ellas entra sola. NO cubre una tabla nueva que nadie anada a esa lista.
 
-Las descargas (`acquisition_job`, `job_requester`, `bulk_download_item`) quedan FUERA de la foto: la fusion las cancela
-y el undo no las relanza (§4.2), asi que antes y despues no pueden ser iguales. Se comprueban aparte, en la misma
-prueba: siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
+Quedan FUERA de la foto, porque antes y despues no pueden ser iguales, y se comprueban aparte en la misma prueba:
+
+- Las descargas (`acquisition_job`, `job_requester`, `bulk_download_item`): la fusion las cancela y el undo no las
+  relanza (§4.2). Siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
+- Las dos colas de Last.fm (`lastfm_love_queue`, `lastfm_love_sent`), por D-368: las filas que el merge BORRO (la forma
+  `deleted`, el duplicado) no se reponen, porque la de B ya cubre ese tema y ninguna condicion sobre `lastfm_link`
+  distingue un desvinculado de una re-autorizacion. Las movidas (`updated`) si vuelven. Tras el undo: lo de antes menos
+  lo que el merge borro, y la fila de B intacta.
 """
 
 from __future__ import annotations
@@ -54,8 +59,6 @@ _SNAPSHOT_TABLES: dict[str, tuple[str, str]] = {
     "playlist_item": (_IN_TRACKS, "t.id"),
     "lastfm_loved_item": (_IN_TRACKS, "t.user_id, t.artist_key, t.title_key"),
     "match_resolution": (_IN_TRACKS, "t.id"),
-    "lastfm_love_queue": (_IN_TRACKS, "t.user_id, t.track_id"),
-    "lastfm_love_sent": (_IN_TRACKS, "t.user_id, t.track_id"),
     "album_track": (_IN_TRACKS, "t.album_id, t.track_id"),
     "mix_candidate_resolution": (_IN_TRACKS, "t.artist_key, t.title_key"),
     "track_asset": (_IN_TRACKS, "t.track_id, t.asset_id"),
@@ -73,6 +76,20 @@ async def _snapshot(settings: Settings, tracks: list[uuid.UUID], artwork: uuid.U
         )
         snapshot[table] = [row[0] for row in rows]
     return snapshot
+
+
+_LASTFM_TABLES = ("lastfm_love_queue", "lastfm_love_sent")
+
+
+async def _lastfm_rows(settings: Settings, tracks: list[uuid.UUID]) -> dict[str, dict[tuple, dict]]:
+    """Filas de las dos colas de Last.fm por (user_id, track_id), enteras (`to_jsonb`)."""
+    rows = {}
+    for table in _LASTFM_TABLES:
+        found = await _owner_rows(
+            settings, f"SELECT user_id, track_id, to_jsonb(t) FROM {table} t WHERE track_id = ANY(:ids)", {"ids": tracks}
+        )
+        rows[table] = {(row[0], row[1]): row[2] for row in found}
+    return rows
 
 
 def _differences(before: dict[str, list], after: dict[str, list]) -> dict[str, tuple]:
@@ -130,6 +147,8 @@ async def test_merge_then_undo_leaves_every_table_exactly_as_it_was(
     tracks = [a, b, c]
     before = await _snapshot(test_db_env, tracks, artwork)
     assert all(before[table] for table in _SNAPSHOT_TABLES), {t: len(r) for t, r in before.items()}
+    lastfm_before = await _lastfm_rows(test_db_env, tracks)
+    assert all(len(rows) == 3 for rows in lastfm_before.values()), lastfm_before
 
     merge_id = await _merge(test_db_env, actor, a, b)
     merged = await _snapshot(test_db_env, tracks, artwork)
@@ -150,6 +169,15 @@ async def test_merge_then_undo_leaves_every_table_exactly_as_it_was(
     assert await _merged_into(test_db_env, c) == a
     assert await _undone_at(test_db_env, merge_id) is not None
     assert await _journal_rows(test_db_env, merge_id) == 0
+
+    # Last.fm, aparte de la foto (D-368): la fila de u2 sobre A (la `deleted`, choque con la suya sobre B) NO vuelve; la
+    # de u1 (movida, `updated`) si, y la de u2 sobre B sigue como estaba.
+    lastfm_after = await _lastfm_rows(test_db_env, tracks)
+    for table in _LASTFM_TABLES:
+        expected = {key: row for key, row in lastfm_before[table].items() if key != (users[1], a)}
+        assert len(expected) == 2, table
+        assert lastfm_after[table] == expected, table
+        assert lastfm_after[table][(users[1], b)] == lastfm_before[table][(users[1], b)], table
 
     # Descargas, aparte de la foto: la fusion las cancelo y el undo NO las relanza. Sin ramas de `acquisition_job` y
     # `bulk_download_item` en el CASE del undo, aqui salia `case_not_found` y la transaccion entera se iba atras

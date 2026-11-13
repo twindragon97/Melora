@@ -337,28 +337,14 @@ BEGIN
                              WHERE user_id = v_row.user_id
                                AND track_id = v_merge.survivor_id;
                         WHEN 'deleted' THEN
-                            -- Sin condicion, a proposito y al reves que track_like: alli la fila de B llevaba el valor
-                            -- de A y hay que ver si el usuario lo conservo; aqui la fila de B no se toco, el unico
-                            -- efecto del merge fue borrar la de A y el inverso exacto es reinsertarla. La fila entera
-                            -- vuelve por jsonb_populate_record, asi state y claimed_at vuelven juntos (CHECK) y una
-                            -- columna nueva NOT NULL DEFAULT si rompe: populate_record suministra NULL explicito y el
-                            -- DEFAULT no se aplica (23502, atrapado por el handler).
-                            -- Solo si el vinculo es el MISMO que existia al fusionar (mismo principio que 4.1 con los
-                            -- likes: lo que el usuario borro no resucita). Desvincular y la purga de instancia borran
-                            -- la cola y el vinculo, y el diario sobrevive; si el usuario revincula, un love repuesto
-                            -- podria salir a otra cuenta. No se filtra por status: un auth_error lo pone el sistema, la
-                            -- cola sigue viva y el usuario no borro nada (love_enqueue.py: cualquier fila cuenta).
-                            -- linked_at sirve para identificar el vinculo porque el unico INSERT no lo escribe (toma
-                            -- el DEFAULT) y el unico UPDATE nunca lo toca: es inmutable por vinculo.
-                            INSERT INTO public.lastfm_love_queue
-                            SELECT r.*
-                              FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_queue, v_row.before) AS r
-                             WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
-                               AND EXISTS (
-                                   SELECT 1 FROM public.lastfm_link AS lk
-                                    WHERE lk.user_id = v_row.user_id AND lk.linked_at <= v_merge.merged_at
-                               )
-                            ON CONFLICT (user_id, track_id) DO NOTHING;
+                            -- No se repone nada, a proposito (D-368). La forma 'deleted' solo aparece cuando las dos
+                            -- pistas tenian fila para el mismo usuario: el merge borro el DUPLICADO y la fila que
+                            -- sobrevive ya cubre ese artista y titulo en Last.fm; reponerla encolaria un segundo love
+                            -- del mismo tema. Ademas ninguna condicion sobre lastfm_link distingue un desvinculado de
+                            -- una re-autorizacion (ambos dejan una fila nueva), y la que se probo perdia datos.
+                            -- La rama 'updated' de arriba si repone: solo mueve la PK de una fila que existe, asi que es
+                            -- segura por construccion y no necesita condicion.
+                            NULL;
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_queue (%)', v_row.action;
                     END CASE;
@@ -371,18 +357,10 @@ BEGIN
                              WHERE user_id = v_row.user_id
                                AND track_id = v_merge.survivor_id;
                         WHEN 'deleted' THEN
-                            -- El merge solo borro la fila de A y B no se toco; solo si el vinculo es el mismo que
-                            -- existia al fusionar, sin mirar status (ver lastfm_love_queue: lo borrado por desvincular
-                            -- o purgar no resucita, y un auth_error del sistema no bloquea la reposicion).
-                            INSERT INTO public.lastfm_love_sent
-                            SELECT r.*
-                              FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_sent, v_row.before) AS r
-                             WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
-                               AND EXISTS (
-                                   SELECT 1 FROM public.lastfm_link AS lk
-                                    WHERE lk.user_id = v_row.user_id AND lk.linked_at <= v_merge.merged_at
-                               )
-                            ON CONFLICT (user_id, track_id) DO NOTHING;
+                            -- No se repone nada, a proposito (D-368): ver lastfm_love_queue. El merge borro el duplicado
+                            -- y la fila de B ya cubre ese tema; reponer enviaria un segundo registro del mismo love.
+                            -- 'updated' (arriba) si repone y es segura por construccion.
+                            NULL;
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_sent (%)', v_row.action;
                     END CASE;

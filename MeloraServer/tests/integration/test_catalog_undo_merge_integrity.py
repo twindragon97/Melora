@@ -25,11 +25,11 @@ from tests.integration.test_catalog_merge_tracks_skeleton import (  # noqa: F401
     _track,
     actor,
 )
-from tests.integration.test_catalog_merge_tracks_likes import _OLD, _queue, users  # noqa: F401  (users es fixture)
+from tests.integration.test_catalog_merge_tracks_likes import users  # noqa: F401  (users es fixture)
 from tests.integration.test_catalog_merge_tracks_private import _journal, _playlist_item
 from tests.integration.test_catalog_undo_merge_gate import _undo
 from tests.integration.test_catalog_undo_merge_audio import _undone_and_journal
-from tests.integration.test_catalog_undo_merge_private import _link_lastfm, _two_tracks
+from tests.integration.test_catalog_undo_merge_private import _two_tracks
 from tests.integration.test_catalog_undo_merge_track_rows import _undone_at
 
 
@@ -127,16 +127,20 @@ async def test_control_the_same_clash_without_the_function_does_show_the_detail(
     assert "Key (" in _whole_error_text(caught.value), _whole_error_text(caught.value)
 
 
-async def _love_queue_on_both(settings: Settings, actor, user: uuid.UUID) -> tuple:
-    """Fusiona con `user` con cola sobre A (reclamada) y sobre B: el diario lleva la fila de A como `deleted`."""
-    await _link_lastfm(settings, user)
-    a, b = await _two_tracks(settings)
-    await _queue(settings, user, a, state="sending", attempts=2, version=4, claimed_at=_OLD)
-    await _queue(settings, user, b)
+async def _shared_asset_on_both(settings: Settings, actor) -> tuple:
+    """Fusiona A y B con el MISMO asset: el diario lleva la fila de A de `track_asset` como `deleted`.
+
+    Rama de catalogo (sin usuario) que repone la fila entera con `jsonb_populate_record`. Las de Last.fm ya no lo hacen
+    (D-368: no reponen nada), asi que ya no sirven para alcanzar el manejador.
+    """
+    a, b = await _track(settings), await _track(settings)
+    asset = await _asset(settings)
+    await _bind(settings, a, asset, True)
+    await _bind(settings, b, asset, False)
     merge_id = await _merge(settings, actor, a, b)
-    rows = await _journal(settings, merge_id, "lastfm_love_queue")
-    assert [row[3] for row in rows] == ["deleted"]
-    return a, b, merge_id
+    rows = await _journal(settings, merge_id, "track_asset")
+    assert "deleted" in [row[3] for row in rows], rows
+    return a, b, asset, merge_id
 
 
 async def _journal_snapshot(settings: Settings, merge_id: uuid.UUID) -> list:
@@ -149,20 +153,19 @@ async def _journal_snapshot(settings: Settings, merge_id: uuid.UUID) -> list:
 
 
 async def test_check_violation_on_a_deteriorated_journal_row_is_integrity_error_without_detail(
-    test_db_env: Settings, actor, users
+    test_db_env: Settings, actor, audio
 ) -> None:
-    u1 = users[0]
-    a, b, merge_id = await _love_queue_on_both(test_db_env, actor, u1)
-    # state = 'sending' con claimed_at null viola ck_lastfm_love_queue_claimed_matches_state.
+    a, b, asset, merge_id = await _shared_asset_on_both(test_db_env, actor)
+    # bound_by fuera de ('auto', 'admin') viola ck_track_asset_bound_by.
     await _owner(
         test_db_env,
-        "UPDATE catalog_merge_moved_row SET before = jsonb_set(before, '{claimed_at}', 'null'::jsonb) "
-        "WHERE merge_id = :m AND table_name = 'lastfm_love_queue'",
+        "UPDATE catalog_merge_moved_row SET before = jsonb_set(before, '{bound_by}', '\"x\"'::jsonb) "
+        "WHERE merge_id = :m AND table_name = 'track_asset' AND action = 'deleted'",
         {"m": merge_id},
     )
     journal_before = await _journal_snapshot(test_db_env, merge_id)
 
-    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [u1, a, b])
+    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [actor[0], a, b, asset])
 
     assert await _journal_snapshot(test_db_env, merge_id) == journal_before
     assert await _undone_at(test_db_env, merge_id) is None
@@ -170,20 +173,19 @@ async def test_check_violation_on_a_deteriorated_journal_row_is_integrity_error_
 
 
 async def test_not_null_violation_on_a_deteriorated_journal_row_is_integrity_error_without_detail(
-    test_db_env: Settings, actor, users
+    test_db_env: Settings, actor, audio
 ) -> None:
-    u1 = users[0]
-    a, b, merge_id = await _love_queue_on_both(test_db_env, actor, u1)
-    # Sin la clave, jsonb_populate_record suministra NULL explicito y next_attempt_at es NOT NULL.
+    a, b, asset, merge_id = await _shared_asset_on_both(test_db_env, actor)
+    # Sin la clave, jsonb_populate_record suministra NULL explicito y bound_by es NOT NULL.
     await _owner(
         test_db_env,
-        "UPDATE catalog_merge_moved_row SET before = before - 'next_attempt_at' "
-        "WHERE merge_id = :m AND table_name = 'lastfm_love_queue'",
+        "UPDATE catalog_merge_moved_row SET before = before - 'bound_by' "
+        "WHERE merge_id = :m AND table_name = 'track_asset' AND action = 'deleted'",
         {"m": merge_id},
     )
     journal_before = await _journal_snapshot(test_db_env, merge_id)
 
-    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [u1, a, b])
+    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [actor[0], a, b, asset])
 
     assert await _journal_snapshot(test_db_env, merge_id) == journal_before
     assert await _undone_at(test_db_env, merge_id) is None

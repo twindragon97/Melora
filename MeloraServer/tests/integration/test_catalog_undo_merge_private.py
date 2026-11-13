@@ -216,7 +216,10 @@ async def test_love_sent_updated_round_trips_with_its_values(test_db_env: Settin
     assert (rows[a]["artist"], rows[a]["track"], rows[a]["sent_at"]) == ("ArA", "TiA", _OLD)
 
 
-async def test_love_sent_deleted_comes_back_whole(test_db_env: Settings, actor, users) -> None:
+async def test_love_sent_deleted_is_not_restored_and_the_survivor_row_stays(
+    test_db_env: Settings, actor, users
+) -> None:
+    """D-368: la forma `deleted` borro el duplicado; la fila de B ya cubre el tema y reponer seria un segundo love."""
     u1 = users[0]
     await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
@@ -227,14 +230,17 @@ async def test_love_sent_deleted_comes_back_whole(test_db_env: Settings, actor, 
         "UPDATE lastfm_love_sent SET artist = 'ArA', track = 'TiA', sent_at = :at WHERE user_id = :u AND track_id = :t",
         {"at": _OLD, "u": u1, "t": a},
     )
-    before = await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)
+    kept_b = (await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1))[b]
     merge_id = await _merge(test_db_env, actor, a, b)
     assert list(await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)) == [b]
     assert [row[3] for row in await _journal(test_db_env, merge_id, "lastfm_love_sent")] == ["deleted"]
 
     await _undo(test_db_env, actor, merge_id)
 
-    assert await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1) == before
+    assert await _undone_at(test_db_env, merge_id) is not None
+    rows = await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)
+    assert list(rows) == [b]
+    assert rows[b] == kept_b
 
 
 # ---- lastfm_love_queue ----
@@ -266,9 +272,10 @@ async def test_love_queue_updated_keeps_the_worker_state(test_db_env: Settings, 
     )
 
 
-async def test_love_queue_deleted_restores_the_whole_row_satisfying_the_check(
+async def test_love_queue_deleted_is_not_restored_and_the_survivor_row_stays(
     test_db_env: Settings, actor, users
 ) -> None:
+    """D-368: la fila de A (reclamada) no vuelve; la de B queda intacta y el undo termina bien."""
     u1 = users[0]
     await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
@@ -282,9 +289,9 @@ async def test_love_queue_deleted_restores_the_whole_row_satisfying_the_check(
 
     await _undo(test_db_env, actor, merge_id)
 
+    assert await _undone_at(test_db_env, merge_id) is not None
     after = await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1)
-    assert after[a] == before[a]
-    assert after[a]["state"] == "sending" and after[a]["claimed_at"] is not None
+    assert list(after) == [b]
     assert after[b] == before[b]
 
 
@@ -340,8 +347,9 @@ async def test_unlinking_and_linking_again_does_not_resurrect_what_the_first_lin
 ) -> None:
     """Un vínculo nuevo no autoriza a resucitar lo que se borró con el anterior; un `love` resucitado saldría a la cuenta nueva.
 
-    Desvincular y volver a vincular con OTRA cuenta de Last.fm (nombre distinto): `linked_at` del vínculo nuevo es
-    posterior al merge, así que la condición `linked_at <= merged_at` lo rechaza aunque el estado sea `linked`.
+    Desvincular y volver a vincular con OTRA cuenta de Last.fm (nombre distinto). Desde D-368 no hay ninguna
+    condición sobre el vínculo: la forma `deleted` **no se repone nunca**, así que este caso está cubierto por
+    construcción. La prueba se queda como regresión: si alguien volviera a reponerla, cae.
     """
     u1 = users[0]
     merge_id, _a, b, kept = await _merged_with_queue_and_sent_on_both(test_db_env, actor, u1)
@@ -363,19 +371,25 @@ async def test_unlinking_and_linking_again_does_not_resurrect_what_the_first_lin
         assert rows[b] == before[b]
 
 
-async def test_a_link_in_auth_error_still_gets_its_queue_and_sent_back(test_db_env: Settings, actor, users) -> None:
-    """`auth_error` lo pone el sistema, no el usuario: su cola está viva y no ha borrado nada, así que se repone.
-
-    `lastfm/love_enqueue.py` cuenta cualquier fila de vínculo; el vínculo es el mismo (`linked_at` intacto).
+async def test_reauthorising_the_same_account_loses_nothing_silently_on_undo(
+    test_db_env: Settings, actor, users
+) -> None:
+    """D-368. Re-autorizar la MISMA cuenta tras una sesion caducada (`link_store`: DELETE de la fila del vinculo e
+    INSERT de otra con `linked_at = now()`, sin borrar ningun dato) dejaba un `linked_at` posterior al merge; la
+    condicion `linked_at <= merged_at` saltaba entonces las filas en silencio y luego se borraba el diario: perdida
+    permanente. Este era el caso que perdia datos. Ahora las ramas `deleted` no reponen nada, el undo termina bien, las
+    filas de B siguen intactas y el diario queda a cero.
     """
     u1 = users[0]
-    merge_id, a, b, kept = await _merged_with_queue_and_sent_on_both(test_db_env, actor, u1)
-    await _owner(test_db_env, "UPDATE lastfm_link SET status = 'auth_error' WHERE user_id = :u", {"u": u1})
+    merge_id, _a, b, kept = await _merged_with_queue_and_sent_on_both(test_db_env, actor, u1)
+    await _owner(test_db_env, "DELETE FROM lastfm_link WHERE user_id = :u", {"u": u1})
+    await _link_lastfm(test_db_env, u1)  # mismo lastfm_username, linked_at = now()
 
     await _undo(test_db_env, actor, merge_id)
 
+    assert await _undone_at(test_db_env, merge_id) is not None
+    assert await _journal_rows(test_db_env, merge_id) == 0
     for table, before in kept.items():
         rows = await _rows_as_dicts(test_db_env, table, u1)
-        assert sorted(rows) == sorted([a, b]), table
-        assert rows[a] == before[a], table
+        assert list(rows) == [b], table
         assert rows[b] == before[b], table
