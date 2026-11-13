@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-366 · M24d-0: maquetas APROBADAS (2026-11-13, decidida)
+
+El owner aprueba, con la opción recomendada, las maquetas de `a102c7c1`:
+- `docs/design/m24d-mobile.html`, con 34 marcos;
+- `docs/design/m24d-desktop.html`, con 30 marcos.
+
+Valen tal como están, incluidos los textos propios que lista la cabecera de cada fichero.
+
+Correcciones del orquestador antes de enseñarlas:
+- los pares de ejemplo quedan dentro del umbral de candidatos (Δ ≤ 15 s y mismo `version_type`);
+- el título del diálogo es «Merge these tracks?» y «Merge these artists?», porque los duplicados se llaman igual.
+
+Nota: los candidatos de pista exigen además el mismo `version_type` (spec §5.3). Es más estrecho que D-363.2, y se
+le dice al owner.
+
 ### D-365 · M24d: preguntas de la especificación (2026-11-13, decidida)
 
 El owner elige las cinco opciones recomendadas de `docs/specifications/m24d-merge.md` §7:
