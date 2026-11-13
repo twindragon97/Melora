@@ -165,7 +165,7 @@ BEGIN
 
         -- 7. Diario en orden inverso. CASE sin ELSE: una table_name sin rama levanta case_not_found (H1, sin EXECUTE).
         FOR v_row IN
-            SELECT r.table_name, r.row_key, r.before
+            SELECT r.table_name, r.user_id, r.row_key, r.before
               FROM public.catalog_merge_moved_row AS r
              WHERE r.merge_id = p_merge_id
              ORDER BY r.seq DESC
@@ -190,6 +190,47 @@ BEGIN
                     ELSE
                         -- Sin silencio: el diario se borra al final. Es un defecto, no un error de negocio (P0001).
                         RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para track (claves: %)',
+                            (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
+                    END IF;
+                WHEN 'playlist_item' THEN
+                    -- Guardia de propiedad (3.2): la tabla no tiene user_id, el dueno es el de su lista. El AND sobre
+                    -- track_id es "sigue como lo dejo el merge"; un item borrado despues no resucita (sin fila).
+                    UPDATE public.playlist_item
+                       SET track_id = v_merge.absorbed_id
+                     WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                       AND track_id = v_merge.survivor_id
+                       AND EXISTS (
+                           SELECT 1 FROM public.playlist AS p
+                            WHERE p.id = playlist_item.playlist_id AND p.user_id = v_row.user_id
+                       );
+                WHEN 'lastfm_loved_item' THEN
+                    -- El guardia es trivial (el dueno esta en la clave) pero hace la regla uniforme.
+                    UPDATE public.lastfm_loved_item
+                       SET track_id = v_merge.absorbed_id
+                     WHERE user_id = (v_row.row_key ->> 'user_id')::pg_catalog.uuid
+                       AND artist_key = v_row.row_key ->> 'artist_key'
+                       AND title_key = v_row.row_key ->> 'title_key'
+                       AND track_id = v_merge.survivor_id
+                       AND user_id = v_row.user_id;
+                WHEN 'match_resolution' THEN
+                    IF v_row.before ? 'track_id' THEN
+                        -- Pendiente movida: solo se repone si sigue pendiente (4.2).
+                        UPDATE public.match_resolution
+                           SET track_id = v_merge.absorbed_id
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND track_id = v_merge.survivor_id
+                           AND state = 'needs_choice'
+                           AND requested_by_user_id = v_row.user_id;
+                    ELSIF v_row.before ? 'state' THEN
+                        -- Pendiente descartada por choque: se quedo en A (track_id sigue siendo el absorbido).
+                        UPDATE public.match_resolution
+                           SET state = 'needs_choice'
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND state = 'dismissed'
+                           AND track_id = v_merge.absorbed_id
+                           AND requested_by_user_id = v_row.user_id;
+                    ELSE
+                        RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para match_resolution (claves: %)',
                             (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
                     END IF;
             END CASE;
