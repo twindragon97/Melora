@@ -520,7 +520,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | `match_resolution.source_reference`, `audio_asset.source_ref`, `acquisition_job.source_ref` | texto del proveedor | no aplica |
 | `artwork_id` de cada entidad (0039:142) | tiene FK a `artwork` | §4.2 y §4.4 |
 | `recent_search` (0019) | solo texto de la consulta | no aplica |
-| tablas creadas con SQL crudo (estilo 0035) | [A VERIFICAR en S1] Grep de `CREATE TABLE` en `op.execute` | — |
+| tablas creadas con SQL crudo | **Resuelto (M4, 2026-11-13).** Las únicas son `acquisition_scheduler` y `user_scheduler_state`, de 0035. Ninguna referencia `track` ni `artist` | nada que hacer |
 
 ---
 
@@ -532,7 +532,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 
 | pieza | qué | pruebas obligatorias (mutación vista en rojo y revertida) |
 |---|---|---|
-| **S1a** | 0070 (§3.1). Los [A VERIFICAR] de §3.1 y §4.8 que se resuelven con Grep los resuelve el orquestador antes | CHECK rechaza `merged_into_id = id`; CHECK de `moved_row` rechaza fila privada con `user_id` NULL; prueba de grants: `melora_app` sin privilegio sobre `catalog_merge_moved_row`, solo `SELECT` en `catalog_merge`; bootstrap con TRUNCATE; batería completa |
+| **S1a** | 0070 (§3.1). Los [A VERIFICAR] de §3.1 y §4.8 que se resolvían con Grep ya están resueltos (M3-M6 de la revisión) | CHECK rechaza `merged_into_id = id`; CHECK de `moved_row` rechaza fila privada con `user_id` NULL; prueba de grants: `melora_app` sin privilegio sobre `catalog_merge_moved_row`, solo `SELECT` en `catalog_merge`; bootstrap con TRUNCATE; batería completa |
 | **S1b** | pruebas de arquitectura de base | `proconfig` de toda función `SECURITY DEFINER` con `pg_temp` al final; existe `GRANT UPDATE (artwork_id)` de 0039 sobre `track` (y `artist`) para `melora_app`; ningún `EXECUTE` de las funciones de merge al rol del worker |
 | **S2a** | 0071: esqueleto de la función (bloqueo, stale, `track`, compresión de cadenas, `catalog_merge`, carátula) | sin unitarias (§0.1); la migración aplica |
 | **I1a** | pruebas de S2a | cadena A→B, B→C deja A→C; stale; sin ciclo |
