@@ -235,20 +235,36 @@ BEGIN
                     END IF;
                 WHEN 'track_like' THEN
                     -- Se reparte por action: deleted y updated comparten la forma de before ({liked_at}). Cada rama
-                    -- lleva su propia condicion y no depende del orden del seq. El valor que el merge dejo en la fila
+                    -- lleva su propia condicion, pero el orden del seq es parte del contrato: `deleted` va primero y
+                    -- esta fijado en 0071 (los `kind`) con su prueba; reordenarlo pierde el like de A. El valor que el merge dejo en la fila
                     -- de B es el liked_at de A, que esta en el before de la fila deleted del mismo usuario; si el
                     -- usuario rehizo el like de B despues, su liked_at ya no coincide y lo creado en B se queda en B (4.1).
                     CASE v_row.action
                         WHEN 'deleted' THEN
                             -- Like de A borrado por el merge: se repone solo si la fila de B sigue existiendo (4.2).
-                            -- Existencia simple, no fechas: que un like rehecho lleve fecha posterior no esta medido.
+                            -- Existencia, mas igualdad de fecha si el merge toco la fila de B (ver abajo); nunca orden.
                             INSERT INTO public.track_like (user_id, track_id, liked_at)
                             SELECT v_row.user_id,
                                    v_merge.absorbed_id,
                                    (v_row.before ->> 'liked_at')::pg_catalog.timestamptz
                              WHERE EXISTS (
                                    SELECT 1 FROM public.track_like AS tl
-                                    WHERE tl.user_id = v_row.user_id AND tl.track_id = v_merge.survivor_id
+                                    WHERE tl.user_id = v_row.user_id
+                                      AND tl.track_id = v_merge.survivor_id
+                                      AND (
+                                          -- El LEAST no cambio nada: el merge no toco la fila de B, su valor original
+                                          -- no esta registrado y la existencia es lo unico comprobable.
+                                          NOT EXISTS (
+                                              SELECT 1 FROM public.catalog_merge_moved_row AS o
+                                               WHERE o.merge_id = p_merge_id
+                                                 AND o.table_name = 'track_like'
+                                                 AND o.user_id = v_row.user_id
+                                                 AND o.action IN ('inserted', 'updated')
+                                          )
+                                          -- Si lo toco, B debe seguir con el liked_at de A (igualdad, no orden): si
+                                          -- difiere, el usuario borro y rehizo el like, y lo de B se queda en B.
+                                          OR tl.liked_at = (v_row.before ->> 'liked_at')::pg_catalog.timestamptz
+                                      )
                              )
                             ON CONFLICT (user_id, track_id) DO NOTHING;
                         WHEN 'inserted' THEN

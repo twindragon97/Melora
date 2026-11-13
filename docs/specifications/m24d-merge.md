@@ -555,9 +555,34 @@ quedar **primero** en el undo. Comprobado caso a caso con ese orden:
 | el usuario quitó el like de B y lo volvió a poner | igual que arriba | no repone A y no toca B: el `liked_at` de B ya no es el de A |
 
 Las ramas de B (`inserted`, `updated`) comparan el `liked_at` actual de B con el de A, que leen del `deleted`
-del **mismo usuario y el mismo merge**; es lo que mantiene vivo un «me gusta» rehecho sobre B. La rama de A usa
-la **existencia** de la fila de B, tal cual dice §4.2, y no una comparación de fechas: eso supondría que un
-«me gusta» rehecho siempre lleva fecha posterior, que no está medido.
+del **mismo usuario y el mismo merge**; es lo que mantiene vivo un «me gusta» rehecho sobre B.
+
+**La condición de la rama de A, corregida tras verla en rojo (I2b-1, 2026-11-13).** La versión anterior de este
+párrafo decía «la existencia de la fila de B, y no una comparación de fechas». **Era un defecto**, y lo destapó
+una prueba que se negó a debilitarse: con la existencia sola, las dos ramas **discrepan sobre la misma fila de
+B**. En el caso «B no tenía like», si el usuario quita el like de B y lo vuelve a poner, la rama `inserted` la
+trata como **suya** y la deja —correcto—, mientras la rama `deleted` la trata como **del merge** y repone el de
+A. El usuario acaba con **dos** likes donde tenía uno, y le **resucita** un like que había quitado, que es justo
+lo que §4.1 prohíbe.
+
+La condición correcta repone el like de A si la fila de B existe **y además** una de estas dos:
+
+1. este usuario **no** tiene fila `inserted` ni `updated` en este merge —el caso en que el `LEAST` no cambió
+   nada—, porque entonces el merge no tocó la fila de B y su valor original no está registrado en ninguna parte,
+   así que la existencia es lo único comprobable; **y es lo correcto**: ahí el usuario tenía like en **las dos**,
+   de modo que acabar con dos después del undo es exactamente su estado anterior;
+2. el `liked_at` de B es **igual** al `before.liked_at` de esta misma fila `deleted` (que es el de A, y es lo que
+   el merge dejó en B en los casos `inserted` y `updated`).
+
+Es **igualdad**, no `<=`: no supone nada sobre el orden de las fechas de un like rehecho.
+
+**Y es decisión interna, no de producto, porque está medido** (2026-11-13, `melora_ci` y el código): los únicos
+escritores de `track_like` son `library/like_store.py` y `lastfm/loved_like_writer.py`, los dos
+`INSERT ... ON CONFLICT DO NOTHING`, y **`melora_app` no tiene `UPDATE` sobre `track_like`** —solo `SELECT`,
+`INSERT` y `DELETE`; el `UPDATE` lo tiene únicamente `melora_owner`, que es el definer de las funciones de
+M24d—. O sea que un `liked_at` distinto **solo** puede venir de que el usuario borrara el like y lo volviera a
+poner, que es el supuesto en el que se apoya la condición. Si algún día un escritor cambia `liked_at` en sitio,
+esta condición deja de valer y **pasa a ser pregunta para el owner**.
 
 **Las demás tablas privadas no tienen esta dependencia**: §4.2.1 les da una sola forma por usuario. **Y el audio
 tampoco** (comprobado al encontrar esto, 2026-11-13): sus tres bloques —bajar las principales de B, el choque de
