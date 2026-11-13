@@ -176,7 +176,12 @@ Por D-211 y D-212 la identidad deja de ser sólo de Library → Artists:
 
 ## Revisar si
 
-- M24 trae el merge de artistas (resolver los conflictos de MBID contados).
+- ~~M24 trae el merge de artistas (resolver los conflictos de MBID contados).~~
+  **Hecho (2026-11-13, M24d-2, ADR-0043).** El merge de artistas lo hace un
+  admin, nunca el sistema. Dos artistas con **MBID distinto no se pueden
+  fusionar**: son artistas distintos y el intento se rechaza. Los candidatos se
+  proponen por nombre normalizado o por MBID igual, y el nombre solo propone
+  (D-206 sigue intacto).
 - La cobertura medida de enlaces de YTM en MusicBrainz resulta baja (añadir
   Wikidata).
 - Se admite OMV o UGC en el clic (id por `get_watch_playlist`).

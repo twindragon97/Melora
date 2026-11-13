@@ -506,7 +506,7 @@ Las operaciones de invalidación son **idempotentes y ejecutables sin el worker*
 6. **Calibración** de objetivos, pesos, umbrales, ventanas y del tope global de resolución y su reparto con instancias reales. Igual que en ADR-0001 §10.1: **nunca** se usarán datos privados de usuarios como dataset; la observabilidad es de contadores agregados.
 7. **Qué muestra exactamente Home en `insufficient` (incluido `not_linked`) y en `warming`** más allá de lo que autoriza D-49 (residuo de D-14, también listado en ADR-0003 §6.6). Es diseño de UI, no de motor.
 8. **Política ante un `artist_key` que Last.fm corrige a otro artista** (`autocorrect`, R6): cuándo se reescribe la semilla del perfil y cuándo se conserva la original.
-9. **Efecto de un `merge` administrativo de `Track`** (ADR-0001 §9) sobre los mixes publicados que apuntan al id antiguo. `TrackAlias` lo resuelve en lectura; queda por decidir si además se reescriben los `mix_item` o se espera a la siguiente regeneración.
+9. ~~**Efecto de un `merge` administrativo de `Track`** (ADR-0001 §9) sobre los mixes publicados que apuntan al id antiguo. `TrackAlias` lo resuelve en lectura; queda por decidir si además se reescriben los `mix_item` o se espera a la siguiente regeneración.~~ **Cerrado (2026-11-13, M24d, ADR-0043 decisión 5).** No hay `TrackAlias`: se resuelve en lectura con `merged_into_id`, de un salto. Los `mix_item` y los `recommendation_item` **no se reescriben**: se espera a la siguiente regeneración. Lo único que se vigila es que la superviviente no salga dos veces en un mix que ya contenía las dos.
 
 ## Conflictos detectados con artefactos existentes
 

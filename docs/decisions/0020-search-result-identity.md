@@ -136,6 +136,12 @@ GRANT INSERT ON artist, track, track_artist TO "<rol app>";
 
 Corregir (rebind, merge, split) sí necesitará `UPDATE`/`DELETE`, y eso es de M24, con su propio rol o su propia decisión; no se adelanta aquí.
 
+> **Enmienda 2026-11-13 (M24d, ADR-0043 decisión 3).** Queda decidido, y no es
+> un rol nuevo: la escritura va en funciones `SECURITY DEFINER` propiedad de
+> `melora_owner`, con `EXECUTE` solo para `melora_app`. **`melora_app` no
+> recibe ningún `UPDATE` ni `DELETE` nuevo** sobre tablas existentes, y
+> `melora_worker` sigue sin privilegios sobre el catálogo.
+
 ### 2. Duplicados de pista canónica
 
 **Decisión: antes de crear, solo se busca por `video_id` (R0). No se busca por texto, ni exacto ni aproximado.** Si dos usuarios eligen dos `video_id` distintos de la misma canción, **salen dos pistas canónicas**. Es una consecuencia aceptada y la corrige el **merge** de ADR-0001 §9.

@@ -297,6 +297,21 @@ Operaciones explícitas, con permiso, auditadas y reversibles en la medida de lo
 > A). `track_like.track_id` es `ON DELETE RESTRICT`: el merge tiene que
 > hacerlo explícitamente. Si M24 trae merge de álbumes o artistas, la misma
 > regla vale para los álbumes guardados y los artistas seguidos.
+>
+> **2026-11-13 (M24d, ADR-0043).** Al implementarlo cambian dos cosas de este
+> punto:
+>
+> - **No hay `TrackAlias`.** Los ids antiguos resuelven con `merged_into_id`,
+>   comprimido a un salto, como ya hace `artwork`. Una tabla aparte duplicaría
+>   esa columna sin un caso que la pida.
+> - **El historial no se reescribe.** `listen` se lee con un salto
+>   (`COALESCE(merged_into_id, id)`) y sigue siendo solo inserción. Lo mismo
+>   vale para `mix_item` y `recommendation_item`, que además se sustituyen al
+>   regenerar. Lo que sí se reescribe son las relaciones únicas y visibles:
+>   likes, ítems de playlist, love de Last.fm y lo guardado.
+>
+> El merge de artistas existe desde M24d-2, con la regla de los likes para los
+> artistas seguidos. Los álbumes siguen fuera.
 
 - **Split:** separar identidades fusionadas por error; genera una `Track` nueva y deja las referencias privadas en la original salvo reasignación explícita.
 - Toda corrección queda en un log de auditoría con actor, motivo y estado anterior.

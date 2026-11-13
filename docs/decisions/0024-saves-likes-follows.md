@@ -114,6 +114,14 @@ la pide para creaciones con efectos no repetibles, que esto no es).
     se introduce un predicado `album_visible_sql` sin variación real; si la
     página de álbum gana un filtro, guardar lo hereda en el mismo cambio.
   - Inexistente, no visible o fusionada ⇒ el mismo 404 con el mismo cuerpo.
+
+    > **Enmienda 2026-11-13 (M24d, ADR-0043).** «Fusionada» deja de dar 404:
+    > el id antiguo **resuelve a la superviviente** y la acción se aplica sobre
+    > ella. Inexistente y no visible siguen dando el mismo 404. Además,
+    > `contains` responde con **las claves que se pidieron** y el valor de la
+    > superviviente, porque el cliente instalado descarta una clave que no haya
+    > pedido.
+
     Una relación que ya existe no se vuelve a comprobar (es mía y ya la vi), y
     `DELETE` nunca comprueba visibilidad. Los listados y `contains` muestran lo
     propio aunque haya dejado de verse.
