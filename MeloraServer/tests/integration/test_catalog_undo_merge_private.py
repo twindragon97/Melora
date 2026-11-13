@@ -1,0 +1,268 @@
+"""M24d I2b-2: el undo de `playlist_item`, `lastfm_loved_item`, `match_resolution` y las dos colas de Last.fm.
+
+Cada prueba siembra solo lo que necesita: si el diario llevara una tabla sin rama en `catalog_undo_merge` (0072),
+la funcion revienta a proposito y la prueba lo ve.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from melora.platform.config import Settings
+from tests.integration.test_catalog_merge_tracks_likes import (  # noqa: F401  (users es una fixture)
+    _OLD,
+    _queue,
+    _sent,
+    users,
+)
+from tests.integration.test_catalog_merge_tracks_private import (
+    _journal,
+    _loved,
+    _playlist_item,
+    _resolution,
+)
+from tests.integration.test_catalog_merge_tracks_skeleton import (  # noqa: F401  (actor es una fixture)
+    _merge,
+    _owner,
+    _owner_rows,
+    _track,
+    actor,
+)
+from tests.integration.test_catalog_undo_merge_gate import _undo
+
+
+async def _two_tracks(settings: Settings) -> tuple[uuid.UUID, uuid.UUID]:
+    a = await _track(settings)
+    b = await _track(settings)
+    return a, b
+
+
+async def _item(settings: Settings, item_id: uuid.UUID) -> tuple | None:
+    rows = await _owner_rows(
+        settings, "SELECT track_id, position, added_at FROM playlist_item WHERE id = :id", {"id": item_id}
+    )
+    return tuple(rows[0]) if rows else None
+
+
+async def _resolution_state(settings: Settings, resolution_id: uuid.UUID) -> tuple | None:
+    rows = await _owner_rows(
+        settings, "SELECT track_id, state FROM match_resolution WHERE id = :id", {"id": resolution_id}
+    )
+    return tuple(rows[0]) if rows else None
+
+
+async def _rows_as_dicts(settings: Settings, table: str, user: uuid.UUID) -> dict[uuid.UUID, dict]:
+    rows = await _owner_rows(settings, f"SELECT * FROM {table} WHERE user_id = :u", {"u": user})
+    return {row._mapping["track_id"]: dict(row._mapping) for row in rows}
+
+
+# ---- playlist_item ----
+
+
+async def test_playlist_item_round_trips_keeping_id_position_and_added_at(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    item_id = await _playlist_item(test_db_env, users[0], a)
+    await _owner(
+        test_db_env,
+        "UPDATE playlist_item SET position = 7, added_at = :at WHERE id = :id",
+        {"at": _OLD, "id": item_id},
+    )
+    before = await _item(test_db_env, item_id)
+    assert before is not None and before[1:] == (7, _OLD)
+
+    merge_id = await _merge(test_db_env, actor, a, b)
+    moved = await _item(test_db_env, item_id)
+    assert moved is not None and moved[0] == b
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _item(test_db_env, item_id) == (a, 7, _OLD)
+
+
+async def test_playlist_item_deleted_after_the_merge_does_not_come_back(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    item_id = await _playlist_item(test_db_env, users[0], a)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(test_db_env, "DELETE FROM playlist_item WHERE id = :id", {"id": item_id})
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _item(test_db_env, item_id) is None
+
+
+async def test_playlist_item_of_a_list_that_changed_owner_is_not_touched(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    item_id = await _playlist_item(test_db_env, users[0], a)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(
+        test_db_env,
+        "UPDATE playlist SET user_id = :u2 WHERE id = (SELECT playlist_id FROM playlist_item WHERE id = :id)",
+        {"u2": users[1], "id": item_id},
+    )
+
+    await _undo(test_db_env, actor, merge_id)
+
+    moved = await _item(test_db_env, item_id)
+    assert moved is not None and moved[0] == b
+
+
+async def test_playlist_item_moved_to_a_third_track_after_the_merge_stays_there(
+    test_db_env: Settings, actor, users
+) -> None:
+    a, b = await _two_tracks(test_db_env)
+    c = await _track(test_db_env)
+    item_id = await _playlist_item(test_db_env, users[0], a)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(test_db_env, "UPDATE playlist_item SET track_id = :c WHERE id = :id", {"c": c, "id": item_id})
+
+    await _undo(test_db_env, actor, merge_id)
+
+    moved = await _item(test_db_env, item_id)
+    assert moved is not None and moved[0] == c
+
+
+# ---- lastfm_loved_item ----
+
+
+async def test_loved_item_round_trips_with_its_three_field_key(test_db_env: Settings, actor, users) -> None:
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _loved(test_db_env, u1, a)
+    sql = "SELECT user_id, artist_key, title_key, track_id FROM lastfm_loved_item WHERE user_id = :u"
+
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert [tuple(r) for r in await _owner_rows(test_db_env, sql, {"u": u1})] == [(u1, "a-k", "t-k", b)]
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert [tuple(r) for r in await _owner_rows(test_db_env, sql, {"u": u1})] == [(u1, "a-k", "t-k", a)]
+
+
+# ---- match_resolution ----
+
+
+async def test_moved_pending_resolution_returns_to_a_and_stays_pending(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    resolution = await _resolution(test_db_env, a, users[0])
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert await _resolution_state(test_db_env, resolution) == (b, "needs_choice")
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _resolution_state(test_db_env, resolution) == (a, "needs_choice")
+
+
+async def test_pending_dismissed_by_collision_is_pending_again_on_a(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    on_a = await _resolution(test_db_env, a, users[0])
+    on_b = await _resolution(test_db_env, b, users[0])
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert await _resolution_state(test_db_env, on_a) == (a, "dismissed")
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _resolution_state(test_db_env, on_a) == (a, "needs_choice")
+    assert await _resolution_state(test_db_env, on_b) == (b, "needs_choice")
+
+
+async def test_resolution_no_longer_pending_is_not_put_back(test_db_env: Settings, actor, users) -> None:
+    a, b = await _two_tracks(test_db_env)
+    resolution = await _resolution(test_db_env, a, users[0])
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(test_db_env, "UPDATE match_resolution SET state = 'dismissed' WHERE id = :id", {"id": resolution})
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _resolution_state(test_db_env, resolution) == (b, "dismissed")
+
+
+# ---- lastfm_love_sent ----
+
+
+async def test_love_sent_updated_round_trips_with_its_values(test_db_env: Settings, actor, users) -> None:
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _sent(test_db_env, u1, a)
+    await _owner(
+        test_db_env,
+        "UPDATE lastfm_love_sent SET artist = 'ArA', track = 'TiA', sent_at = :at WHERE user_id = :u",
+        {"at": _OLD, "u": u1},
+    )
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert list(await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)) == [b]
+
+    await _undo(test_db_env, actor, merge_id)
+
+    rows = await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)
+    assert list(rows) == [a]
+    assert (rows[a]["artist"], rows[a]["track"], rows[a]["sent_at"]) == ("ArA", "TiA", _OLD)
+
+
+async def test_love_sent_deleted_comes_back_whole(test_db_env: Settings, actor, users) -> None:
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _sent(test_db_env, u1, a)
+    await _sent(test_db_env, u1, b)
+    await _owner(
+        test_db_env,
+        "UPDATE lastfm_love_sent SET artist = 'ArA', track = 'TiA', sent_at = :at WHERE user_id = :u AND track_id = :t",
+        {"at": _OLD, "u": u1, "t": a},
+    )
+    before = await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert list(await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)) == [b]
+    assert [row[3] for row in await _journal(test_db_env, merge_id, "lastfm_love_sent")] == ["deleted"]
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1) == before
+
+
+# ---- lastfm_love_queue ----
+
+
+async def test_love_queue_updated_keeps_the_worker_state(test_db_env: Settings, actor, users) -> None:
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _queue(test_db_env, u1, a, state="sending", attempts=3, version=5, claimed_at=_OLD)
+    await _owner(
+        test_db_env,
+        "UPDATE lastfm_love_queue SET next_attempt_at = :at WHERE user_id = :u",
+        {"at": _OLD, "u": u1},
+    )
+    before = (await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1))[a]
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert [row[3] for row in await _journal(test_db_env, merge_id, "lastfm_love_queue")] == ["updated"]
+
+    await _undo(test_db_env, actor, merge_id)
+
+    rows = await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1)
+    assert list(rows) == [a]
+    assert rows[a] == before
+    assert (rows[a]["state"], rows[a]["claimed_at"], rows[a]["attempts"], rows[a]["version"]) == (
+        "sending",
+        _OLD,
+        3,
+        5,
+    )
+
+
+async def test_love_queue_deleted_restores_the_whole_row_satisfying_the_check(
+    test_db_env: Settings, actor, users
+) -> None:
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _queue(test_db_env, u1, a, state="sending", attempts=2, version=4, claimed_at=_OLD)
+    await _queue(test_db_env, u1, b)
+    before = await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1)
+    assert len(before[a]) == 11
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert list(await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1)) == [b]
+    assert [row[3] for row in await _journal(test_db_env, merge_id, "lastfm_love_queue")] == ["deleted"]
+
+    await _undo(test_db_env, actor, merge_id)
+
+    after = await _rows_as_dicts(test_db_env, "lastfm_love_queue", u1)
+    assert after[a] == before[a]
+    assert after[a]["state"] == "sending" and after[a]["claimed_at"] is not None
+    assert after[b] == before[b]
