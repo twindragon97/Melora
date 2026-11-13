@@ -216,6 +216,29 @@ async def test_love_sent_updated_round_trips_with_its_values(test_db_env: Settin
     assert (rows[a]["artist"], rows[a]["track"], rows[a]["sent_at"]) == ("ArA", "TiA", _OLD)
 
 
+async def test_love_sent_recreated_after_the_merge_is_not_relabelled_by_the_undo(
+    test_db_env: Settings, actor, users
+) -> None:
+    """D-369: el row_key (user, track) no distingue la fila movida de una recreada; sent_at si."""
+    u1 = users[0]
+    a, b = await _two_tracks(test_db_env)
+    await _sent(test_db_env, u1, a)  # sent_at = _NOW
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(test_db_env, "DELETE FROM lastfm_love_sent WHERE user_id = :u", {"u": u1})
+    await _owner(
+        test_db_env,
+        "INSERT INTO lastfm_love_sent (user_id, track_id, artist, track, sent_at) VALUES (:u, :t, 'New', 'New', :at)",
+        {"u": u1, "t": b, "at": _OLD},
+    )
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _undone_at(test_db_env, merge_id) is not None
+    rows = await _rows_as_dicts(test_db_env, "lastfm_love_sent", u1)
+    assert list(rows) == [b]
+    assert (rows[b]["artist"], rows[b]["sent_at"]) == ("New", _OLD)
+
+
 async def test_love_sent_deleted_is_not_restored_and_the_survivor_row_stays(
     test_db_env: Settings, actor, users
 ) -> None:

@@ -352,10 +352,13 @@ BEGIN
                     -- Misma logica que lastfm_love_queue (rama aparte para no usar SQL dinamico).
                     CASE v_row.action
                         WHEN 'updated' THEN
+                            -- D-369: sent_at identifica la fila que el merge movio (nadie lo cambia). Una fila recreada
+                            -- despues para (usuario, superviviente) tiene otro y se queda donde esta.
                             UPDATE public.lastfm_love_sent
                                SET track_id = v_merge.absorbed_id
                              WHERE user_id = v_row.user_id
-                               AND track_id = v_merge.survivor_id;
+                               AND track_id = v_merge.survivor_id
+                               AND sent_at = (v_row.before ->> 'sent_at')::pg_catalog.timestamptz;
                         WHEN 'deleted' THEN
                             -- No se repone nada, a proposito (D-368): ver lastfm_love_queue. El merge borro el duplicado
                             -- y la fila de B ya cubre ese tema; reponer enviaria un segundo registro del mismo love.

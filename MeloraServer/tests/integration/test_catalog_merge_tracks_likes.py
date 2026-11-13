@@ -26,20 +26,6 @@ from tests.integration.test_user_deletion import _insert_user
 _NOW = datetime.now(timezone.utc).replace(microsecond=0)
 _OLD = _NOW - timedelta(days=10)
 _OLDER = _NOW - timedelta(days=20)
-_LOVE_SENT_COLUMNS = {"user_id", "track_id", "artist", "track", "sent_at"}
-_LOVE_QUEUE_COLUMNS = {
-    "user_id",
-    "track_id",
-    "action",
-    "artist",
-    "track",
-    "state",
-    "attempts",
-    "next_attempt_at",
-    "claimed_at",
-    "version",
-    "created_at",
-}
 
 
 @pytest.fixture
@@ -184,7 +170,7 @@ async def test_claimed_love_queue_row_keeps_its_state_when_moved(test_db_env: Se
     ]
 
 
-async def test_colliding_love_sent_is_deleted_with_the_whole_row(test_db_env: Settings, actor, users) -> None:
+async def test_colliding_love_sent_is_deleted_without_a_copy_of_the_row(test_db_env: Settings, actor, users) -> None:
     u1, u2, _ = users
     a, b = [await _track(test_db_env) for _ in range(2)]
     await _sent(test_db_env, u1, a)
@@ -204,12 +190,16 @@ async def test_colliding_love_sent_is_deleted_with_the_whole_row(test_db_env: Se
     assert len(journal) == 2
     assert by_action["deleted"][0] == u1
     assert by_action["deleted"][1] == {"user_id": str(u1), "track_id": str(a)}
-    assert set(by_action["deleted"][2]) == _LOVE_SENT_COLUMNS
-    assert by_action["deleted"][2]["track_id"] == str(a)
-    assert tuple(by_action["updated"][:3]) == (u2, {"user_id": str(u2), "track_id": str(b)}, {"track_id": str(a)})
+    # D-370: sin copia de la fila (nadie la lee desde D-368 y la purga de la ToS no limpia el diario).
+    assert by_action["deleted"][2] is None
+    updated_before = by_action["updated"][2]
+    assert tuple(by_action["updated"][:2]) == (u2, {"user_id": str(u2), "track_id": str(b)})
+    # D-369: el `updated` lleva track_id y el discriminador sent_at.
+    assert set(updated_before) == {"track_id", "sent_at"}
+    assert updated_before["track_id"] == str(a)
 
 
-async def test_colliding_love_queue_is_deleted_with_the_whole_row(test_db_env: Settings, actor, users) -> None:
+async def test_colliding_love_queue_is_deleted_without_a_copy_of_the_row(test_db_env: Settings, actor, users) -> None:
     u1, _, _ = users
     a, b = [await _track(test_db_env) for _ in range(2)]
     await _queue(test_db_env, u1, a, attempts=2, version=4)
@@ -226,8 +216,7 @@ async def test_colliding_love_queue_is_deleted_with_the_whole_row(test_db_env: S
     user_id, row_key, before, action = journal[0]
     assert (user_id, action) == (u1, "deleted")
     assert row_key == {"user_id": str(u1), "track_id": str(a)}
-    assert set(before) == _LOVE_QUEUE_COLUMNS
-    assert (before["attempts"], before["version"], before["state"], before["track_id"]) == (2, 4, "pending", str(a))
+    assert before is None  # D-370
 
 
 async def test_seq_is_consecutive_across_the_six_tables(test_db_env: Settings, actor, users) -> None:

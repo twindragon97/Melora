@@ -343,15 +343,18 @@ BEGIN
              WHERE s.track_id = p_absorbed
                AND kept.track_id = p_survivor
                AND kept.user_id = s.user_id
-         RETURNING s.user_id, pg_catalog.to_jsonb(s) AS whole_row
+         RETURNING s.user_id
         )
+        -- before = NULL a proposito (D-370): desde D-368 el undo no repone la forma 'deleted', asi que nadie lee la
+        -- fila entera; y ni desvincular ni la purga de la ToS limpian el diario, con lo que guardarla dejaria una
+        -- copia de lo que esa purga promete borrar. El row_key ya lleva user_id (CHECK H3 de 0070).
         INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
         SELECT p_merge_id,
                v_seq + pg_catalog.row_number() OVER (ORDER BY r.user_id),
                'lastfm_love_sent',
                r.user_id,
                pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed),
-               r.whole_row,
+               NULL,
                'deleted'
           FROM removed AS r;
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
@@ -361,15 +364,19 @@ BEGIN
             UPDATE public.lastfm_love_sent AS s
                SET track_id = p_survivor
              WHERE s.track_id = p_absorbed
-         RETURNING s.user_id
+         RETURNING s.user_id, s.sent_at
         )
+        -- D-369: el row_key (user_id, track_id) no distingue la fila que el merge movio de una recreada despues.
+        -- sent_at lo fija el INSERT y ningun escritor lo cambia (el upsert de loved_like_writer no lo toca), asi que
+        -- sirve de identidad: el undo exige que coincida y no re-etiqueta una fila nueva a la pista absorbida.
+        -- (lastfm_love_queue no tiene discriminador: love_enqueue reescribe created_at en su upsert.)
         INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
         SELECT p_merge_id,
                v_seq + pg_catalog.row_number() OVER (ORDER BY m.user_id),
                'lastfm_love_sent',
                m.user_id,
                pg_catalog.jsonb_build_object('user_id', m.user_id, 'track_id', p_survivor),
-               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed, 'sent_at', m.sent_at),
                'updated'
           FROM moved AS m;
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
@@ -382,15 +389,16 @@ BEGIN
              WHERE q.track_id = p_absorbed
                AND kept.track_id = p_survivor
                AND kept.user_id = q.user_id
-         RETURNING q.user_id, pg_catalog.to_jsonb(q) AS whole_row
+         RETURNING q.user_id
         )
+        -- before = NULL a proposito (D-370, D-368): ver lastfm_love_sent.
         INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
         SELECT p_merge_id,
                v_seq + pg_catalog.row_number() OVER (ORDER BY r.user_id),
                'lastfm_love_queue',
                r.user_id,
                pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed),
-               r.whole_row,
+               NULL,
                'deleted'
           FROM removed AS r;
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;

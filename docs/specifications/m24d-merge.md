@@ -1003,9 +1003,35 @@ esa forma solo la **clave** (`row_key`, que ya lleva `user_id` para el CHECK de 
 opción que menos superficie deja, y no pierde nada porque ya no se repone.
 2. **Elimina la clase entera de fallos**, no un caso: ni resucita lo borrado (B2, F1) ni lo pierde en silencio
    (M3, M-1). Las dos direcciones desaparecen porque ya no hay nada que decidir.
-3. **La forma `updated` sigue reponiéndose y es segura por construcción**: solo mueve la PK de una fila que
-   **existe**. Si el usuario desvinculó, no hay fila y el `UPDATE` no toca nada; si re-autorizó, la fila sigue
-   ahí y devolverla es lo correcto. No necesita ninguna condición.
+3. **La forma `updated` sigue reponiéndose**: solo mueve la PK de una fila que **existe**. Si el usuario
+   desvinculó, no hay fila y el `UPDATE` no toca nada; si re-autorizó, la fila sigue ahí y devolverla es lo
+   correcto. **Matizado por D-369/D-371:** «segura por construcción» era demasiado: no distingue la fila que el
+   merge movió de una **recreada** después, y eso sí necesitaba condición en `lastfm_love_sent`.
+
+#### D-371 · D-369 solo se aplica a `lastfm_love_sent`; la cola queda como riesgo aceptado (owner, 2026-11-13)
+
+La medición que D-369 exigía **paró la mitad del arreglo**, y el agente hizo lo correcto: informó y **no
+inventó un sustituto**.
+
+- **`lastfm_love_sent.sent_at` sirve**: sus dos únicos escritores son un `INSERT` plano y un upsert que
+  actualiza `artist` y `track` y **no** `sent_at`; el merge solo cambia `track_id`. **D-369 aplicado ahí**: el
+  `before` de la forma `updated` lleva `sent_at` y la rama del undo lo exige.
+- **`lastfm_love_queue.created_at` NO sirve**: `love_enqueue.py` lo reescribe (`created_at = now()`) en el
+  upsert de «última intención». Y medido además: `created_at` **sostiene la caducidad** de la cola
+  (`love_queue_store.py` lo usa en dos ventanas de expiración), así que dejarlo quieto cambiaría la conducta de
+  M22. `version` tampoco sirve: una fila recreada arranca en el valor por defecto y **puede coincidir** con el
+  registrado. No queda ninguna columna.
+
+**Decisión del owner: dejarlo así y anotarlo.** Lo que el arreglo de `sent` **sí** cierra es el caso dañino —el
+unlove que retira **el tema equivocado**, porque `claim_next` toma `artist`/`track` de `lastfm_love_sent`—. Lo
+que queda es más estrecho: si entre el merge y el undo esa cola se usa y se recrea, el undo re-etiqueta la fila
+nueva y un unlike posterior de la superviviente puede **no llegar a Last.fm sin avisar**
+(`love_enqueue._SELECT_HAS_LOVE_TRACE` exige rastro en `sent` **o** en la cola, y la cola se fue).
+
+**Si algún día molesta, el arreglo está apuntado:** una columna nueva inmutable en `lastfm_love_queue`, escrita
+por `love_enqueue`, registrada en el `before` de la forma `updated` de 0071 y exigida por el undo. Cuesta una
+migración sobre una tabla **que ya existe en la base del owner**, más código de M22 y pruebas, por un caso
+estrecho.
 4. Los «me gusta» de Melora (`track_like`) **sí** se reponen, así que el estado que el usuario ve no cambia.
 
 **Consecuencias en las pruebas, medidas antes de encargarlo:** las dos tablas salen de la igualdad de la
