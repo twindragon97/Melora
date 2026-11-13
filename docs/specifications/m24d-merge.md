@@ -514,8 +514,18 @@ copiarlos a mano, que es lo que se quiere para una fila que el worker puede tene
 | solo A tiene audio | **intercambio**. Los `track_asset` de A pasan a B (ids en `catalog_merge.audio_asset_ids`). Las `track_recording` se cruzan en tres pasos por `ux_track_recording_one_per_track`: guardar y borrar la de B, mover la de A a B, reinsertar la de B en A | inverso; **bloqueado con `audio_changed`** si los `track_asset` de B ya no son exactamente los movidos |
 | ninguna | nada se mueve | trivial |
 
-[A VERIFICAR en S2d] qué hacer si B tiene filas `track_asset` en estado no disponible (`quarantined`, `missing`) al
-recibir las de A: propuesta, se quedan con `is_primary = false` y se guardan en `moved_row`.
+**Resuelto en S2d (medido en `melora_ci`, 2026-11-13).** Si B tiene filas `track_asset` en estado no disponible
+(`quarantined`, `missing`) al recibir las de A, **se quedan con `is_primary = false` y se guardan en `moved_row`**.
+Y no es una preferencia: `track_asset` **no tiene ninguna restricción que impida dos filas `is_primary` sobre la
+misma pista** (su única es la PK `(track_id, asset_id)`). Sin bajar la de B, la base aceptaría dejar a B con dos
+principales y el lector elegiría una al azar. La PK sí obliga a lo otro: si B ya tuviera el **mismo** `asset_id`
+que se mueve, la fila de A se borra en vez de moverse.
+
+Datos medidos que usa esta sección: `track_asset (track_id!, asset_id!, is_primary!, bound_by!, bound_at!)`, PK
+`(track_id, asset_id)`. `track_recording` tiene **tres** únicas: `id`, `ux_track_recording_one_per_track (track_id)`
+y `ux_track_recording_video (video_id)`; el cruce en tres pasos sortea la segunda y no toca la tercera, porque
+`video_id` no cambia. `audio_asset.state` ∈ `('downloading','validating','available','quarantined','missing','superseded')`.
+`catalog_merge.audio_outcome` ∈ `('keep_survivor','take_absorbed','none')` y `audio_asset_ids` es un array NOT NULL.
 
 Así la grabación de B corresponde a su audio, y el `video_id` de la otra sigue llevando a B a través de A por R0
 (ADR-0020 L300).
@@ -634,7 +644,8 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **S2b-2** | 0071: privadas **con colisión de PK** — `track_like`, `lastfm_love_queue`, `lastfm_love_sent` (§4.2, §4.2.1) | sin unitarias |
 | **I1b** | una prueba por fila privada de §4.2, con dos usuarios; borrar una cuenta (0064) no falla y no deja `moved_row` que la referencie; `unique_violation` sale como SQLSTATE propio sin detalle (H8); función sin fila de auditoría de su transacción → `P0M20` | — |
 | **S2c** | 0071: tablas compartidas (`album_track`, `mix_candidate_resolution`) | sin unitarias |
-| **S2d** | 0071: audio y grabación (§4.3) | sin unitarias |
+| **S2d-1** | 0071: audio y grabación (§4.3), más `audio_outcome` y `audio_asset_ids` | sin unitarias |
+| **S2d-2** | 0071: cancelación del job de A (§4.5 paso 3), con `job_requester` y `bulk_download_item` | sin unitarias |
 | **I1c** | pruebas de S2c y S2d | los tres casos de audio |
 | **S3a** | 0072: undo, esqueleto + LIFO + filas privadas | sin unitarias |
 | **S3b** | 0072: undo de compartidas y audio | sin unitarias |
