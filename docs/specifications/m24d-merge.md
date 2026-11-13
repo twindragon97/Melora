@@ -568,6 +568,27 @@ BY (asset_id, step)` de ese bloque no estorba.
 El rojo de este defecto es de **I2**: devolver `kind` a 1/2/3 y ver que el undo del caso «B no tenía like»
 pierde el like de A.
 
+**Dos decisiones más, al abrir S3a-2b (2026-11-13):**
+
+- **`track_like` reparte sus tres formas por `action`, no por las claves de `before`.** El `deleted` y el
+  `updated` tienen **el mismo** `before` (`{liked_at}`) y se distinguen solo por el `track_id` del `row_key`
+  (A frente a B). Usar `action` es explícito; las ramas `track` y `match_resolution` siguen repartiendo por
+  claves de `before` porque ahí sí basta.
+- **El `deleted` de `lastfm_love_queue` / `lastfm_love_sent` se repone sin condición** (con
+  `ON CONFLICT DO NOTHING`), al contrario que el de `track_like`. No es una incoherencia: la condición de
+  `track_like` («si la fila de B sigue existiendo») existe porque **la fila de B llevaba el valor de A**, así
+  que hay que preguntarse si el usuario conservó el resultado de la fusión. En estas dos, la fila de B **no se
+  tocó**: el único efecto del merge fue borrar la de A, y el inverso exacto es volver a insertarla. La fila se
+  repone entera con `pg_catalog.jsonb_populate_record` sobre el `before`, que es la fila completa en jsonb;
+  así `state`, `attempts`, `claimed_at`, `version`, `next_attempt_at` y los nombres vuelven juntos y los cuatro
+  CHECK de la tabla se cumplen por construcción —incluido
+  `ck_lastfm_love_queue_claimed_matches_state`, que ata `state = 'sending'` a un `claimed_at` no nulo—. Medido
+  en `melora_ci`: `lastfm_love_queue` tiene 11 columnas y 4 CHECK, así que nombrarlas a mano sería frágil ante
+  una columna nueva.
+- **El `updated` de esas dos mueve la PK de vuelta y no toca nada más**, así que lo que el worker haya hecho
+  mientras (`state`, `attempts`, `claimed_at`) se conserva, que es lo que se quiere para una fila que pudo
+  estar reclamada.
+
 | tabla | caso | `action` | `row_key` | `before` |
 |---|---|---|---|---|
 | `track_like` | fila de A que se va | `deleted` | `{user_id, track_id: A}` | `{liked_at}` de A |

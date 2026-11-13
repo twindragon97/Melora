@@ -165,7 +165,7 @@ BEGIN
 
         -- 7. Diario en orden inverso. CASE sin ELSE: una table_name sin rama levanta case_not_found (H1, sin EXECUTE).
         FOR v_row IN
-            SELECT r.table_name, r.user_id, r.row_key, r.before
+            SELECT r.table_name, r.user_id, r.row_key, r.before, r.action
               FROM public.catalog_merge_moved_row AS r
              WHERE r.merge_id = p_merge_id
              ORDER BY r.seq DESC
@@ -233,6 +233,95 @@ BEGIN
                         RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para match_resolution (claves: %)',
                             (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
                     END IF;
+                WHEN 'track_like' THEN
+                    -- Se reparte por action: deleted y updated comparten la forma de before ({liked_at}). Cada rama
+                    -- lleva su propia condicion y no depende del orden del seq. El valor que el merge dejo en la fila
+                    -- de B es el liked_at de A, que esta en el before de la fila deleted del mismo usuario; si el
+                    -- usuario rehizo el like de B despues, su liked_at ya no coincide y lo creado en B se queda en B (4.1).
+                    CASE v_row.action
+                        WHEN 'deleted' THEN
+                            -- Like de A borrado por el merge: se repone solo si la fila de B sigue existiendo (4.2).
+                            -- Existencia simple, no fechas: que un like rehecho lleve fecha posterior no esta medido.
+                            INSERT INTO public.track_like (user_id, track_id, liked_at)
+                            SELECT v_row.user_id,
+                                   v_merge.absorbed_id,
+                                   (v_row.before ->> 'liked_at')::pg_catalog.timestamptz
+                             WHERE EXISTS (
+                                   SELECT 1 FROM public.track_like AS tl
+                                    WHERE tl.user_id = v_row.user_id AND tl.track_id = v_merge.survivor_id
+                             )
+                            ON CONFLICT (user_id, track_id) DO NOTHING;
+                        WHEN 'inserted' THEN
+                            -- El merge creo el like de B: se borra solo si conserva el liked_at que puso el merge.
+                            DELETE FROM public.track_like
+                             WHERE user_id = v_row.user_id
+                               AND track_id = v_merge.survivor_id
+                               AND liked_at = (
+                                   SELECT (d.before ->> 'liked_at')::pg_catalog.timestamptz
+                                     FROM public.catalog_merge_moved_row AS d
+                                    WHERE d.merge_id = p_merge_id
+                                      AND d.table_name = 'track_like'
+                                      AND d.action = 'deleted'
+                                      AND d.user_id = v_row.user_id
+                               );
+                        WHEN 'updated' THEN
+                            -- El merge cambio el liked_at de B por el de A: se devuelve el anterior con la misma condicion.
+                            UPDATE public.track_like
+                               SET liked_at = (v_row.before ->> 'liked_at')::pg_catalog.timestamptz
+                             WHERE user_id = v_row.user_id
+                               AND track_id = v_merge.survivor_id
+                               AND liked_at = (
+                                   SELECT (d.before ->> 'liked_at')::pg_catalog.timestamptz
+                                     FROM public.catalog_merge_moved_row AS d
+                                    WHERE d.merge_id = p_merge_id
+                                      AND d.table_name = 'track_like'
+                                      AND d.action = 'deleted'
+                                      AND d.user_id = v_row.user_id
+                               );
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_like (%)', v_row.action;
+                    END CASE;
+                WHEN 'lastfm_love_queue' THEN
+                    CASE v_row.action
+                        WHEN 'updated' THEN
+                            -- B no tenia fila: la de A cambio de PK. Se devuelve y no se toca nada mas: state, attempts,
+                            -- claimed_at y version quedan como los dejo el worker (la fila pudo estar reclamada).
+                            UPDATE public.lastfm_love_queue
+                               SET track_id = v_merge.absorbed_id
+                             WHERE user_id = v_row.user_id
+                               AND track_id = v_merge.survivor_id;
+                        WHEN 'deleted' THEN
+                            -- Sin condicion, a proposito y al reves que track_like: alli la fila de B llevaba el valor
+                            -- de A y hay que ver si el usuario lo conservo; aqui la fila de B no se toco, el unico
+                            -- efecto del merge fue borrar la de A y el inverso exacto es reinsertarla. La fila entera
+                            -- vuelve por jsonb_populate_record, asi state y claimed_at vuelven juntos (CHECK) y una
+                            -- columna nueva no rompe nada.
+                            INSERT INTO public.lastfm_love_queue
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_queue, v_row.before) AS r
+                             WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
+                            ON CONFLICT (user_id, track_id) DO NOTHING;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_queue (%)', v_row.action;
+                    END CASE;
+                WHEN 'lastfm_love_sent' THEN
+                    -- Misma logica que lastfm_love_queue (rama aparte para no usar SQL dinamico).
+                    CASE v_row.action
+                        WHEN 'updated' THEN
+                            UPDATE public.lastfm_love_sent
+                               SET track_id = v_merge.absorbed_id
+                             WHERE user_id = v_row.user_id
+                               AND track_id = v_merge.survivor_id;
+                        WHEN 'deleted' THEN
+                            -- Sin condicion: el merge solo borro la fila de A y B no se toco (ver lastfm_love_queue).
+                            INSERT INTO public.lastfm_love_sent
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_sent, v_row.before) AS r
+                             WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
+                            ON CONFLICT (user_id, track_id) DO NOTHING;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_sent (%)', v_row.action;
+                    END CASE;
             END CASE;
         END LOOP;
 
