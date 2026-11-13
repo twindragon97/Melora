@@ -338,6 +338,38 @@ BEGIN
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_sent (%)', v_row.action;
                     END CASE;
+                WHEN 'album_track' THEN
+                    -- Tabla de catalogo: su fila de diario lleva user_id NULL, asi que no hay guardia de propiedad.
+                    CASE v_row.action
+                        WHEN 'updated' THEN
+                            -- La fila de A se movio a B (row_key lleva B). El AND sobre track_id es "sigue como lo dejo el merge".
+                            UPDATE public.album_track
+                               SET track_id = v_merge.absorbed_id
+                             WHERE album_id = (v_row.row_key ->> 'album_id')::pg_catalog.uuid
+                               AND track_id = v_merge.survivor_id;
+                        WHEN 'deleted' THEN
+                            -- Sin condicion, a proposito: B ya estaba en el album, no se toco, y el unico efecto del
+                            -- merge fue borrar la fila de A; el inverso exacto es reinsertarla entera. Asi vuelven
+                            -- disc_no y track_no originales, que es lo que evita chocar con ux_album_track_position.
+                            INSERT INTO public.album_track
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.album_track, v_row.before) AS r
+                            ON CONFLICT (album_id, track_id) DO NOTHING;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para album_track (%)', v_row.action;
+                    END CASE;
+                WHEN 'mix_candidate_resolution' THEN
+                    -- Una sola forma ('updated'). track_id pasa de un uuid no nulo a otro no nulo, asi que el CHECK de
+                    -- outcome no se toca. Tabla de catalogo: sin guardia de propiedad.
+                    IF v_row.action = 'updated' THEN
+                        UPDATE public.mix_candidate_resolution
+                           SET track_id = v_merge.absorbed_id
+                         WHERE artist_key = v_row.row_key ->> 'artist_key'
+                           AND title_key = v_row.row_key ->> 'title_key'
+                           AND track_id = v_merge.survivor_id;
+                    ELSE
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para mix_candidate_resolution (%)', v_row.action;
+                    END IF;
             END CASE;
         END LOOP;
 
