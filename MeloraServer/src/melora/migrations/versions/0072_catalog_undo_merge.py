@@ -327,11 +327,19 @@ BEGIN
                             -- de A y hay que ver si el usuario lo conservo; aqui la fila de B no se toco, el unico
                             -- efecto del merge fue borrar la de A y el inverso exacto es reinsertarla. La fila entera
                             -- vuelve por jsonb_populate_record, asi state y claimed_at vuelven juntos (CHECK) y una
-                            -- columna nueva no rompe nada.
+                            -- columna nueva NOT NULL DEFAULT si rompe: populate_record suministra NULL explicito y el
+                            -- DEFAULT no se aplica (23502, atrapado por el handler).
+                            -- Solo si el usuario sigue vinculado (mismo principio que 4.1 con los likes: lo que el
+                            -- usuario borro no resucita): desvincular y la purga de instancia borran la cola y el
+                            -- vinculo, y el diario sobrevive; un love resucitado podria salir a otra cuenta.
                             INSERT INTO public.lastfm_love_queue
                             SELECT r.*
                               FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_queue, v_row.before) AS r
                              WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
+                               AND EXISTS (
+                                   SELECT 1 FROM public.lastfm_link AS lk
+                                    WHERE lk.user_id = v_row.user_id AND lk.status = 'linked'
+                               )
                             ON CONFLICT (user_id, track_id) DO NOTHING;
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_queue (%)', v_row.action;
@@ -345,11 +353,16 @@ BEGIN
                              WHERE user_id = v_row.user_id
                                AND track_id = v_merge.survivor_id;
                         WHEN 'deleted' THEN
-                            -- Sin condicion: el merge solo borro la fila de A y B no se toco (ver lastfm_love_queue).
+                            -- El merge solo borro la fila de A y B no se toco; solo si el usuario sigue vinculado
+                            -- (ver lastfm_love_queue: lo borrado por desvincular o purgar no resucita).
                             INSERT INTO public.lastfm_love_sent
                             SELECT r.*
                               FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_sent, v_row.before) AS r
                              WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
+                               AND EXISTS (
+                                   SELECT 1 FROM public.lastfm_link AS lk
+                                    WHERE lk.user_id = v_row.user_id AND lk.status = 'linked'
+                               )
                             ON CONFLICT (user_id, track_id) DO NOTHING;
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_love_sent (%)', v_row.action;
@@ -408,11 +421,23 @@ BEGIN
                                 -- Bajada o herencia de is_primary: before trae el valor anterior, asi que una sola
                                 -- sentencia sirve para las dos. El ultimo AND es "sigue como lo dejo el merge": el
                                 -- merge lo dejo en el valor contrario al registrado; si ya es igual, no hay nada que hacer.
+                                -- Reponer a true solo si B no tiene ya otra principal (una publicacion posterior pudo
+                                -- dejar otra): no se bloquea ni se crea la segunda, porque ese estado ya es alcanzable
+                                -- sin merges y el lector desempata de forma determinista.
                                 UPDATE public.track_asset
                                    SET is_primary = (v_row.before ->> 'is_primary')::pg_catalog.bool
                                  WHERE track_id = v_merge.survivor_id
                                    AND asset_id = (v_row.row_key ->> 'asset_id')::pg_catalog.uuid
-                                   AND is_primary = NOT (v_row.before ->> 'is_primary')::pg_catalog.bool;
+                                   AND is_primary = NOT (v_row.before ->> 'is_primary')::pg_catalog.bool
+                                   AND (
+                                       (v_row.before ->> 'is_primary')::pg_catalog.bool = false
+                                       OR NOT EXISTS (
+                                           SELECT 1 FROM public.track_asset AS other
+                                            WHERE other.track_id = v_merge.survivor_id
+                                              AND other.is_primary
+                                              AND other.asset_id <> (v_row.row_key ->> 'asset_id')::pg_catalog.uuid
+                                       )
+                                   );
                             ELSE
                                 RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para track_asset (claves: %)',
                                     (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
@@ -443,9 +468,19 @@ BEGIN
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_recording (%)', v_row.action;
                     END CASE;
-                -- Sin ELSE a proposito, tambien ahora que las ramas estan completas: su valor es cazar (case_not_found)
-                -- una tabla futura que alguien anada a _MOVED_TABLES sin tocar el undo, en vez de perder su fila al
-                -- borrar el diario.
+                WHEN 'acquisition_job' THEN
+                    -- No se repone nada, a proposito: 4.2 decide que el undo no relanza descargas. 0071 escribe
+                    -- diario aqui al cancelar jobs ({state} o {cancel_requested}); devolverlos relanzaria trabajo.
+                    -- Esta escrita explicitamente para que el CASE sin ELSE siga cazando tablas futuras.
+                    NULL;
+                WHEN 'bulk_download_item' THEN
+                    -- Igual que acquisition_job: 4.2, el undo no relanza descargas, asi que el item cancelado
+                    -- ({state, deferred_reason}) no se repone. Explicita para no abrir un ELSE que se lo trague todo.
+                    NULL;
+                -- Sin ELSE a proposito: su valor es cazar (case_not_found) una tabla futura que alguien anada a
+                -- _MOVED_TABLES sin tocar el undo, en vez de perder su fila al borrar el diario. Las ramas cubren
+                -- todas las tablas que 0071 escribe; las dos sin efecto (acquisition_job, bulk_download_item) son
+                -- WHEN vacios, no ausencias.
             END CASE;
         END LOOP;
 
@@ -458,8 +493,10 @@ BEGIN
         -- 9. H7: el diario lo borra el undo, y solo el undo.
         DELETE FROM public.catalog_merge_moved_row WHERE merge_id = p_merge_id;
     EXCEPTION
-        WHEN unique_violation OR foreign_key_violation THEN
-            -- H8: ni DETAIL ni el mensaje original, que podrian revelar datos de otro usuario.
+        WHEN unique_violation OR foreign_key_violation OR check_violation OR not_null_violation THEN
+            -- H8: ni DETAIL ni el mensaje original, que podrian revelar datos de otro usuario. check_violation y
+            -- not_null_violation llevan en el DETAIL la fila entera (user_id, track_id): la funcion corre como duena
+            -- de la tabla y PostgreSQL no lo oculta.
             RAISE EXCEPTION 'catalog_undo_merge: conflicto de integridad (M24d)' USING ERRCODE = 'P0M23';
     END;
 END;

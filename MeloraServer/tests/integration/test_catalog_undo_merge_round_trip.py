@@ -30,6 +30,7 @@ from tests.integration.test_catalog_merge_tracks_skeleton import (  # noqa: F401
     actor,
 )
 from tests.integration.test_catalog_undo_merge_gate import _undo
+from tests.integration.test_catalog_undo_merge_private import _link_lastfm
 from tests.integration.test_catalog_undo_merge_track_rows import _journal_rows, _undone_at
 
 # tabla -> (filtro sobre `t`, orden). `:ids` son las pistas implicadas y `:art` la caratula de A.
@@ -83,6 +84,8 @@ async def _seed_everything(settings: Settings, actor, users):
     await _resolution(settings, a, u1)  # choca con la de B: descartada
     await _resolution(settings, b, u1)
     await _resolution(settings, a, u2)  # se mueve
+    for user in (u1, u2):  # dueños de las filas de las dos colas de Last.fm
+        await _link_lastfm(settings, user)
     await _queue(settings, u1, a, state="sending", attempts=2, version=3, claimed_at=_OLD)  # se mueve
     await _queue(settings, u2, a, state="sending", attempts=1, version=2, claimed_at=_OLDER)  # choca
     await _queue(settings, u2, b)

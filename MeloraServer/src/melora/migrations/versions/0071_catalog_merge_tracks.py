@@ -735,8 +735,9 @@ BEGIN
            SET download_cancelled = v_download_cancelled
          WHERE cm.id = p_merge_id;
     EXCEPTION
-        WHEN unique_violation OR foreign_key_violation THEN
-            -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)`.
+        WHEN unique_violation OR foreign_key_violation OR check_violation OR not_null_violation THEN
+            -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)` o, en check y
+            -- not_null, la fila entera (`Failing row contains (...)`).
             RAISE EXCEPTION 'catalog_merge_tracks: conflicto de integridad (M24d H8)' USING ERRCODE = 'P0M23';
     END;
 

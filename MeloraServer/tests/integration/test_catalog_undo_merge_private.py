@@ -6,6 +6,7 @@ la funcion revienta a proposito y la prueba lo ve.
 
 from __future__ import annotations
 
+import os
 import uuid
 
 from melora.platform.config import Settings
@@ -29,12 +30,29 @@ from tests.integration.test_catalog_merge_tracks_skeleton import (  # noqa: F401
     actor,
 )
 from tests.integration.test_catalog_undo_merge_gate import _undo
+from tests.integration.test_catalog_undo_merge_track_rows import _journal_rows, _undone_at
 
 
 async def _two_tracks(settings: Settings) -> tuple[uuid.UUID, uuid.UUID]:
     a = await _track(settings)
     b = await _track(settings)
     return a, b
+
+
+async def _link_lastfm(settings: Settings, user: uuid.UUID) -> None:
+    """Vinculo `linked` de un usuario: en produccion no hay cola de loves sin vinculo.
+
+    El nombre sale del `user_id` (`uq_lastfm_link_username_key` exige uno distinto por usuario); el secreto es
+    ruido aleatorio. Se va solo con `DELETE FROM app_user` (FK `ON DELETE CASCADE`).
+    """
+    name = f"m24d-{user.hex}"
+    await _owner(
+        settings,
+        "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, session_key_ciphertext,"
+        " session_key_key_version, status, linked_at, status_changed_at)"
+        " VALUES (:u, :name, lower(:name), :ct, 1, 'linked', now(), now())",
+        {"u": user, "name": name, "ct": os.urandom(32)},
+    )
 
 
 async def _item(settings: Settings, item_id: uuid.UUID) -> tuple | None:
@@ -200,6 +218,7 @@ async def test_love_sent_updated_round_trips_with_its_values(test_db_env: Settin
 
 async def test_love_sent_deleted_comes_back_whole(test_db_env: Settings, actor, users) -> None:
     u1 = users[0]
+    await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
     await _sent(test_db_env, u1, a)
     await _sent(test_db_env, u1, b)
@@ -251,6 +270,7 @@ async def test_love_queue_deleted_restores_the_whole_row_satisfying_the_check(
     test_db_env: Settings, actor, users
 ) -> None:
     u1 = users[0]
+    await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
     await _queue(test_db_env, u1, a, state="sending", attempts=2, version=4, claimed_at=_OLD)
     await _queue(test_db_env, u1, b)
@@ -266,3 +286,36 @@ async def test_love_queue_deleted_restores_the_whole_row_satisfying_the_check(
     assert after[a] == before[a]
     assert after[a]["state"] == "sending" and after[a]["claimed_at"] is not None
     assert after[b] == before[b]
+
+
+# ---- lo que el usuario borro al desvincular ----
+
+
+async def test_what_the_user_deleted_on_unlinking_does_not_come_back_on_undo(
+    test_db_env: Settings, actor, users
+) -> None:
+    """Lo que el usuario borró al desvincular no resucita; un `love` resucitado podría salir a otra cuenta de Last.fm.
+
+    Cubre también la purga de instancia (ToS 9.3): deja el mismo estado, colas vacías y sin `lastfm_link`.
+    """
+    u1 = users[0]
+    await _link_lastfm(test_db_env, u1)
+    a, b = await _two_tracks(test_db_env)
+    for seed in (_queue, _sent):
+        await seed(test_db_env, u1, a)
+        await seed(test_db_env, u1, b)
+    tables = ("lastfm_love_queue", "lastfm_love_sent")
+    kept = {table: await _rows_as_dicts(test_db_env, table, u1) for table in tables}
+    merge_id = await _merge(test_db_env, actor, a, b)
+    for table in tables:
+        assert [row[3] for row in await _journal(test_db_env, merge_id, table)] == ["deleted"]
+    await _owner(test_db_env, "DELETE FROM lastfm_link WHERE user_id = :u", {"u": u1})
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _undone_at(test_db_env, merge_id) is not None
+    assert await _journal_rows(test_db_env, merge_id) == 0
+    for table in tables:
+        rows = await _rows_as_dicts(test_db_env, table, u1)
+        assert list(rows) == [b], table
+        assert rows[b] == kept[table][b]
