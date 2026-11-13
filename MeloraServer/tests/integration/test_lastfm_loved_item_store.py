@@ -23,7 +23,6 @@ from melora.personalization.ytm_budget_store import ResolutionClass
 from melora.platform.config import Settings
 from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
-NOW = datetime.now(timezone.utc)
 LOVED_AT = datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)
 
 
@@ -31,6 +30,9 @@ class Harness:
     def __init__(self, owner, store: LovedItemStore) -> None:
         self.owner = owner
         self.store = store
+        # Por prueba (el harness se crea por prueba): un NOW fijado al importar queda en el pasado si la
+        # bateria tarda y los `NOW + timedelta(...)` dejan de ser futuro frente al now() de la base.
+        self.now = datetime.now(timezone.utc)
         self.user_ids: list[uuid.UUID] = []
 
     async def user(self) -> uuid.UUID:
@@ -174,7 +176,7 @@ async def test_seed_es_incremental_tras_la_carga_inicial(h: Harness) -> None:
     user = await h.user()
     await h.loved_signals(user, "one")
     await h.store.seed_user(user)
-    await h.sync_row(user, initial_completed_at=NOW)
+    await h.sync_row(user, initial_completed_at=h.now)
     await h.loved_signals(user, "two")
     assert await h.store.seed_user(user) == 1
     rows = await h.item_rows(user)
@@ -216,11 +218,11 @@ async def test_next_batch_un_item_por_usuario_y_ronda(h: Harness) -> None:
     user_a = await h.user()
     user_b = await h.user()
     for index, title in enumerate(("t1", "t2", "t3")):
-        await h.item(user_a, title, first_seen_at=NOW - timedelta(hours=10 - index))
+        await h.item(user_a, title, first_seen_at=h.now - timedelta(hours=10 - index))
     await h.item(user_b, "b1")
     # A lleva mas tiempo sin resolver que B: va primero en cada ronda.
-    await h.sync_row(user_a, last_resolution_at=NOW - timedelta(days=30))
-    await h.sync_row(user_b, last_resolution_at=NOW - timedelta(days=1))
+    await h.sync_row(user_a, last_resolution_at=h.now - timedelta(days=30))
+    await h.sync_row(user_b, last_resolution_at=h.now - timedelta(days=1))
     batch = await h.store.next_batch(10)
     assert [(i.user_id, i.title_key) for i in batch] == [
         (user_a, "t1"), (user_b, "b1"), (user_a, "t2"), (user_a, "t3"),
@@ -232,8 +234,8 @@ async def test_next_batch_el_usuario_mas_reciente_va_despues_en_la_ronda(h: Harn
     user_b = await h.user()
     await h.item(user_a, "a1")
     await h.item(user_b, "b1")
-    await h.sync_row(user_a, last_resolution_at=NOW)
-    await h.sync_row(user_b, last_resolution_at=NOW - timedelta(days=5))
+    await h.sync_row(user_a, last_resolution_at=h.now)
+    await h.sync_row(user_b, last_resolution_at=h.now - timedelta(days=5))
     assert [i.user_id for i in await h.store.next_batch(10)] == [user_b, user_a]
     # Sin fila de sync (NULL) va el primero.
     user_c = await h.user()
@@ -243,8 +245,8 @@ async def test_next_batch_el_usuario_mas_reciente_va_despues_en_la_ronda(h: Harn
 
 async def test_next_batch_excluye_not_before_futuro_y_no_pendientes(h: Harness) -> None:
     user = await h.user()
-    await h.item(user, "later", not_before=NOW + timedelta(hours=1))
-    await h.item(user, "past", not_before=NOW - timedelta(hours=1))
+    await h.item(user, "later", not_before=h.now + timedelta(hours=1))
+    await h.item(user, "past", not_before=h.now - timedelta(hours=1))
     await h.item(user, "failed", state="failed")
     batch = await h.store.next_batch(10)
     assert [i.title_key for i in batch] == ["past"]
@@ -264,7 +266,7 @@ async def test_has_reservable_por_clase(h: Harness) -> None:
     await h.item(user, "bulk", klass="loved_bulk")
     assert await h.store.has_reservable(ResolutionClass.LOVED_BULK) is True
     assert await h.store.has_reservable(ResolutionClass.LOVED_INCREMENTAL) is False
-    await h.item(user, "inc", klass="loved_incremental", not_before=NOW + timedelta(hours=1))
+    await h.item(user, "inc", klass="loved_incremental", not_before=h.now + timedelta(hours=1))
     assert await h.store.has_reservable(ResolutionClass.LOVED_INCREMENTAL) is False
 
 
@@ -305,10 +307,10 @@ async def test_remove_no_toca_a_otro_usuario(h: Harness) -> None:
 
 async def test_retry_reabre_solo_los_failed_anteriores_a_la_lectura_completa(h: Harness) -> None:
     user = await h.user()
-    await h.item(user, "old", state="failed", updated_at=NOW - timedelta(hours=2), transient_failures=3,
-                 not_before=NOW + timedelta(hours=1))
-    await h.item(user, "new", state="failed", updated_at=NOW + timedelta(hours=1), transient_failures=3)
-    await h.full_read(user, NOW)
+    await h.item(user, "old", state="failed", updated_at=h.now - timedelta(hours=2), transient_failures=3,
+                 not_before=h.now + timedelta(hours=1))
+    await h.item(user, "new", state="failed", updated_at=h.now + timedelta(hours=1), transient_failures=3)
+    await h.full_read(user, h.now)
     assert await h.store.retry_failed_after_full_read(user) == 1
     rows = await h.item_rows(user)
     assert rows["old"]["resolution_state"] == "pending_resolution"
@@ -320,7 +322,7 @@ async def test_retry_reabre_solo_los_failed_anteriores_a_la_lectura_completa(h: 
 
 async def test_retry_sin_lectura_completa_no_hace_nada(h: Harness) -> None:
     user = await h.user()
-    await h.item(user, "old", state="failed", updated_at=NOW - timedelta(hours=2))
+    await h.item(user, "old", state="failed", updated_at=h.now - timedelta(hours=2))
     assert await h.store.retry_failed_after_full_read(user) == 0
     assert (await h.item_rows(user))["old"]["resolution_state"] == "failed"
 
@@ -328,8 +330,8 @@ async def test_retry_sin_lectura_completa_no_hace_nada(h: Harness) -> None:
 async def test_retry_no_usa_la_lectura_de_otro_usuario(h: Harness) -> None:
     user_a = await h.user()
     user_b = await h.user()
-    await h.item(user_a, "old", state="failed", updated_at=NOW - timedelta(hours=2))
-    await h.full_read(user_b, NOW)
+    await h.item(user_a, "old", state="failed", updated_at=h.now - timedelta(hours=2))
+    await h.full_read(user_b, h.now)
     assert await h.store.retry_failed_after_full_read(user_a) == 0
 
 
@@ -337,8 +339,8 @@ async def test_retry_no_usa_la_lectura_de_otro_usuario(h: Harness) -> None:
 async def test_retry_solo_tras_una_lectura_completa_buena(h: Harness, outcome: str, reopened: int) -> None:
     # R11: un barrido `malformed` tambien fija last_success_at, pero esta incompleto y no reabre nada.
     user = await h.user()
-    await h.item(user, "old", state="failed", updated_at=NOW - timedelta(hours=2))
-    await h.full_read(user, NOW, outcome=outcome)
+    await h.item(user, "old", state="failed", updated_at=h.now - timedelta(hours=2))
+    await h.full_read(user, h.now, outcome=outcome)
     assert await h.store.retry_failed_after_full_read(user) == reopened
     expected = "pending_resolution" if reopened else "failed"
     assert (await h.item_rows(user))["old"]["resolution_state"] == expected
@@ -350,7 +352,7 @@ async def test_retry_solo_tras_una_lectura_completa_buena(h: Harness, outcome: s
 async def test_users_to_sync_incluye_a_quien_desmarco_todo(h: Harness) -> None:
     # R10: sin filas de señal pero con fila de sync e items pendientes, el runner debe poder limpiarlos.
     user = await h.user()
-    await h.sync_row(user, initial_completed_at=NOW)
+    await h.sync_row(user, initial_completed_at=h.now)
     await h.item(user, "pend")
     await h.item(user, "fail", state="failed")
     assert user in await h.store.users_to_sync()
