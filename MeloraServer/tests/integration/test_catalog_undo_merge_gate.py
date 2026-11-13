@@ -167,3 +167,46 @@ async def test_null_merge_id_is_invalid_arguments(test_db_env: Settings, actor) 
 
 async def test_unknown_merge_id_is_stale(test_db_env: Settings, actor) -> None:
     await _assert_fails("P0M10", _undo(test_db_env, actor, uuid.uuid4()))
+
+
+async def _undo_with_audit_fields(
+    settings: Settings, actor, merge_id: uuid.UUID, *, actor_kind: str = "user", with_session: bool = True,
+    outcome: str = "succeeded",
+) -> None:
+    """Como `_undo(audit="ok")`, pero con una sola condicion de la auditoria rota: la que se pase."""
+    user_id, session_id = actor
+    engine = create_async_engine(settings.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO audit_event (id, action, outcome, resource_type, resource_id, actor_kind, "
+                    "actor_user_id, actor_session_id, change_summary) VALUES (:id, 'catalog.track.merge_undone', "
+                    ":outcome, 'catalog_merge', :resource_id, :actor_kind, :user_id, :session_id, "
+                    "CAST(:summary AS jsonb))"
+                ),
+                {
+                    "id": uuid.uuid4(),
+                    "outcome": outcome,
+                    "resource_id": str(merge_id),
+                    "actor_kind": actor_kind,
+                    "user_id": user_id,
+                    "session_id": session_id if with_session else None,
+                    "summary": json.dumps({"merge_id": str(merge_id)}),
+                },
+            )
+            await connection.execute(_UNDO_SQL, {"merge_id": str(merge_id)})
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{"actor_kind": "system"}, {"with_session": False}, {"outcome": "failed"}],
+    ids=["actor_kind_not_user", "no_session", "outcome_not_succeeded"],
+)
+async def test_audit_row_with_one_broken_condition_is_rejected(test_db_env: Settings, actor, broken: dict) -> None:
+    a, b, merge_id = await _merged_pair(test_db_env, actor)
+    await _assert_fails("P0M20", _undo_with_audit_fields(test_db_env, actor, merge_id, **broken))
+    assert await _merged_into(test_db_env, a) == b
+    assert await _undone_at(test_db_env, merge_id) is None
