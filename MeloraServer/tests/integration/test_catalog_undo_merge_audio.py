@@ -215,3 +215,26 @@ async def test_a_recording_moved_elsewhere_after_the_merge_is_not_deleted_by_the
     await _undo(test_db_env, actor, merge_id)
 
     assert await _video_of(test_db_env, c) == video_b
+
+
+async def test_two_primaries_of_the_survivor_both_come_back_as_primary(test_db_env: Settings, actor, audio) -> None:
+    """El merge baja TODAS las principales de B, así que el undo tiene que reponerlas todas.
+
+    La guarda de «no crear dos principales» solo debe suprimir una principal creada DESPUÉS por una publicación
+    (que no está en el diario), no la hermana que el propio merge bajó.
+    """
+    a, b = [await _track(test_db_env) for _ in range(2)]
+    first, second = await _asset(test_db_env, "quarantined"), await _asset(test_db_env, "quarantined")
+    mine = await _asset(test_db_env)
+    await _bind(test_db_env, b, first, True)
+    await _bind(test_db_env, b, second, True)
+    await _bind(test_db_env, a, mine, True)
+    before_a, before_b = await _assets_of(test_db_env, a), await _assets_of(test_db_env, b)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    assert (await _outcome(test_db_env, merge_id))[0] == "take_absorbed"
+    assert await _assets_of(test_db_env, b) == {first: False, second: False, mine: True}
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _assets_of(test_db_env, a) == before_a
+    assert await _assets_of(test_db_env, b) == before_b == {first: True, second: True}

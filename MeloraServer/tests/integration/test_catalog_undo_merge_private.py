@@ -319,3 +319,63 @@ async def test_what_the_user_deleted_on_unlinking_does_not_come_back_on_undo(
         rows = await _rows_as_dicts(test_db_env, table, u1)
         assert list(rows) == [b], table
         assert rows[b] == kept[table][b]
+
+
+async def _merged_with_queue_and_sent_on_both(settings: Settings, actor, user: uuid.UUID) -> tuple:
+    """`user` vinculado, con cola y enviado sobre A y B; fusiona A en B. Devuelve (merge_id, a, b, lo sembrado)."""
+    await _link_lastfm(settings, user)
+    a, b = await _two_tracks(settings)
+    for seed in (_queue, _sent):
+        await seed(settings, user, a)
+        await seed(settings, user, b)
+    kept = {table: await _rows_as_dicts(settings, table, user) for table in ("lastfm_love_queue", "lastfm_love_sent")}
+    merge_id = await _merge(settings, actor, a, b)
+    for table in kept:
+        assert [row[3] for row in await _journal(settings, merge_id, table)] == ["deleted"]
+    return merge_id, a, b, kept
+
+
+async def test_unlinking_and_linking_again_does_not_resurrect_what_the_first_link_deleted(
+    test_db_env: Settings, actor, users
+) -> None:
+    """Un vínculo nuevo no autoriza a resucitar lo que se borró con el anterior; un `love` resucitado saldría a la cuenta nueva.
+
+    Desvincular y volver a vincular con OTRA cuenta de Last.fm (nombre distinto): `linked_at` del vínculo nuevo es
+    posterior al merge, así que la condición `linked_at <= merged_at` lo rechaza aunque el estado sea `linked`.
+    """
+    u1 = users[0]
+    merge_id, _a, b, kept = await _merged_with_queue_and_sent_on_both(test_db_env, actor, u1)
+    await _owner(test_db_env, "DELETE FROM lastfm_link WHERE user_id = :u", {"u": u1})
+    await _owner(
+        test_db_env,
+        "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, session_key_ciphertext,"
+        " session_key_key_version, status, linked_at, status_changed_at)"
+        " VALUES (:u, :name, lower(:name), :ct, 1, 'linked', now(), now())",
+        {"u": u1, "name": f"m24d-other-{u1.hex}", "ct": os.urandom(32)},
+    )
+
+    await _undo(test_db_env, actor, merge_id)
+
+    assert await _undone_at(test_db_env, merge_id) is not None
+    for table, before in kept.items():
+        rows = await _rows_as_dicts(test_db_env, table, u1)
+        assert list(rows) == [b], table
+        assert rows[b] == before[b]
+
+
+async def test_a_link_in_auth_error_still_gets_its_queue_and_sent_back(test_db_env: Settings, actor, users) -> None:
+    """`auth_error` lo pone el sistema, no el usuario: su cola está viva y no ha borrado nada, así que se repone.
+
+    `lastfm/love_enqueue.py` cuenta cualquier fila de vínculo; el vínculo es el mismo (`linked_at` intacto).
+    """
+    u1 = users[0]
+    merge_id, a, b, kept = await _merged_with_queue_and_sent_on_both(test_db_env, actor, u1)
+    await _owner(test_db_env, "UPDATE lastfm_link SET status = 'auth_error' WHERE user_id = :u", {"u": u1})
+
+    await _undo(test_db_env, actor, merge_id)
+
+    for table, before in kept.items():
+        rows = await _rows_as_dicts(test_db_env, table, u1)
+        assert sorted(rows) == sorted([a, b]), table
+        assert rows[a] == before[a], table
+        assert rows[b] == before[b], table
