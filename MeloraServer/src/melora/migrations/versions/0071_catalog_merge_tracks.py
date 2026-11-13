@@ -173,8 +173,99 @@ BEGIN
             );
         END IF;
 
-        -- S2b: tablas privadas (track_like, playlist_item, lastfm_love_queue, lastfm_love_sent, lastfm_loved_item,
-        --      match_resolution). Continuan `v_seq`.
+        -- 9. Tablas privadas sin colision (4.2, 4.2.1). Cada paso continua `v_seq`.
+        -- 9a. playlist_item: el dueno sale de `playlist.user_id` (NOT NULL).
+        WITH moved AS (
+            UPDATE public.playlist_item AS pi
+               SET track_id = p_survivor
+             WHERE pi.track_id = p_absorbed
+         RETURNING pi.id, pi.playlist_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.id),
+               'playlist_item',
+               pl.user_id,
+               pg_catalog.jsonb_build_object('id', m.id),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m
+          JOIN public.playlist AS pl ON pl.id = m.playlist_id;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 9b. lastfm_loved_item: PK por claves de texto, mover `track_id` no choca.
+        WITH moved AS (
+            UPDATE public.lastfm_loved_item AS li
+               SET track_id = p_survivor
+             WHERE li.track_id = p_absorbed
+         RETURNING li.user_id, li.artist_key, li.title_key
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.user_id, m.artist_key, m.title_key),
+               'lastfm_loved_item',
+               m.user_id,
+               pg_catalog.jsonb_build_object(
+                   'user_id', m.user_id, 'artist_key', m.artist_key, 'title_key', m.title_key
+               ),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 9c. match_resolution, solo `needs_choice` con dueno (sin dueno violaria el CHECK H3, 23514 no atrapado).
+        -- Primero se descartan las que chocarian con una pendiente del mismo usuario sobre B.
+        WITH dismissed AS (
+            UPDATE public.match_resolution AS mr
+               SET state = 'dismissed'
+             WHERE mr.track_id = p_absorbed
+               AND mr.state = 'needs_choice'
+               AND mr.requested_by_user_id IS NOT NULL
+               AND EXISTS (
+                   SELECT 1
+                     FROM public.match_resolution AS other
+                    WHERE other.track_id = p_survivor
+                      AND other.state = 'needs_choice'
+                      AND other.requested_by_user_id = mr.requested_by_user_id
+               )
+         RETURNING mr.id, mr.requested_by_user_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY d.id),
+               'match_resolution',
+               d.requested_by_user_id,
+               pg_catalog.jsonb_build_object('id', d.id),
+               pg_catalog.jsonb_build_object('state', 'needs_choice'),
+               'updated'
+          FROM dismissed AS d;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- Despues se mueven las que quedan pendientes en A.
+        WITH moved AS (
+            UPDATE public.match_resolution AS mr
+               SET track_id = p_survivor
+             WHERE mr.track_id = p_absorbed
+               AND mr.state = 'needs_choice'
+               AND mr.requested_by_user_id IS NOT NULL
+         RETURNING mr.id, mr.requested_by_user_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.id),
+               'match_resolution',
+               m.requested_by_user_id,
+               pg_catalog.jsonb_build_object('id', m.id),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- S2b-2: tablas privadas con colision de PK (track_like, lastfm_love_queue, lastfm_love_sent).
         -- S2c: tablas compartidas (album_track, mix_candidate_resolution).
         -- S2d: audio (track_recording, track_asset), calculo de `v_audio_outcome` y cancelacion del job de A.
     EXCEPTION
