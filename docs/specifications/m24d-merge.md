@@ -340,9 +340,39 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
   (UUID) y lo pasa como parámetro, para poder escribir la auditoría antes de llamar (H2). **Sin `p_actor` ni
   `p_actor_name`**: el actor sale de la fila de auditoría (H2, abajo).
 - 0072: `catalog_undo_merge(p_merge_id uuid) RETURNS void`. Sin `p_actor`; `undone_by_user_id` también sale de la fila
-  de auditoría.
+  de auditoría. Su fila de auditoría es `action = 'catalog.track.merge_undone'`,
+  `resource_type = 'catalog_merge'`, `resource_id = p_merge_id::text` y `change_summary ->> 'merge_id'` igual al
+  parámetro (§2.8), con el mismo criterio de `xmin` y de actor de sesión que 0071.
 - Errores por `SQLSTATE` propio que la ruta traduce: `P0M10` stale, `P0M01` later_merge, `P0M02` audio_changed,
   `P0M03` already_undone; `lock_not_available` (55P03) → `merge.busy`. Más los de H2 y H8 (tabla de abajo).
+
+  **Decidido antes de S3a (2026-11-13):**
+  - **`later_merge` mira dos ramas, no solo el superviviente.** El índice
+    `ix_catalog_merge_survivor_live (survivor_id, merged_at DESC)` sugiere comprobar solo
+    `survivor_id = m.survivor_id`, y eso **deja un agujero con pérdida irreversible**: tras A→B y luego B→C, el
+    merge A→B pasaría el LIFO, pero la compresión de cadenas ya puso `A.merged_into_id = C` y **todas** las filas
+    están en C, así que el undo pondría A a `NULL`, no restauraría nada (cada fila falla el «sigue en B») y
+    **borraría el diario** (H7). Es exactamente la cadena de `test_chain_is_compressed_to_one_hop`.
+
+    Así que bloquea con `P0M01` si existe otro `catalog_merge` **vivo** (`undone_at IS NULL`, `kind = 'track'`) que
+    cumpla **una** de las dos:
+    1. `survivor_id = m.survivor_id` **y** `(merged_at, id) > (m.merged_at, m.id)` — el LIFO por superviviente;
+    2. `absorbed_id = m.survivor_id` — **sin comparar fechas**, porque un merge que se llevó a B es
+       necesariamente posterior.
+
+    El desempate por `id` es por determinismo: `merged_at` sale de `clock_timestamp()` (0071 L148), así que dos
+    iguales son prácticamente imposibles, pero el orden queda total.
+
+    **Este predicado lo tienen que copiar S7b y S8**, que calculan `blocking_merge_id` y `can_undo` leyendo solo
+    `catalog_merge` (§2.4). Si se copia sin la rama 2, el registro ofrecerá «Undo merge» en un merge cuyo undo da
+    `409`. El rojo de I2 es: quitar la rama 2 y ver fallar el undo de la cadena.
+  - **Red de seguridad de estado bajo el bloqueo**, después de los `FOR UPDATE` y antes de tocar nada:
+    `A.merged_into_id = survivor_id` y `B.merged_into_id IS NULL`; si no, `P0M10`. El predicado de arriba lo deriva
+    del registro, y esto lo comprueba contra la realidad.
+  - **Una `table_name` sin rama tiene que fallar, no saltarse.** La función borra el diario al final, así que una
+    fila que el `CASE` no reconozca se perdería en silencio. El `CASE` del bucle va **sin `ELSE`**, que levanta
+    `case_not_found` solo; nunca `EXECUTE format(...)` (H1). Importa más mientras las piezas van por tandas: la
+    función intermedia reconoce solo las tablas ya implementadas y **debe** romper con las demás.
 - **Plantilla 0064/0050** (H1, revisión `docs/quality/m24d-design-review.md`): propiedad de `melora_owner`,
   **`SET search_path = pg_catalog, pg_temp`** y **todo objeto calificado con `public.`** (tablas y funciones propias;
   `pg_catalog.` en las del sistema), `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE` **solo** a `melora_app` (**ningún
@@ -547,6 +577,14 @@ porque ese asset se **borra** de A en vez de moverse — B ya lo tenía. Pero B 
 justo en ese caso. S3a tiene que mirar también las filas de `moved_row` de `track_asset`, no solo
 `audio_asset_ids`.
 
+**Y eso choca con S8, que hay que resolver antes de S3b (no bloquea S3a):** si `audio_changed` se calcula leyendo
+`moved_row`, **S8 no puede reproducirlo**, porque `melora_app` no tiene ningún privilegio sobre esa tabla (§2.5) y
+§5.1 pide expresamente que `can_undo` se calcule «sin leer `moved_row`». El registro enseñaría `can_undo = true`
+en un merge cuyo undo responde `409`, que es la clase de feedback que `ui-feedback.md` prohíbe. La salida barata
+es que **0071 deje en `catalog_merge` lo que la comprobación necesita** —por ejemplo incluir en `audio_asset_ids`
+el asset heredado del caso coincidente—, y eso hoy es gratis porque 0071 vive solo en `melora_ci`; en cuanto se
+aplique a `melora` costará una migración nueva. Se decide al abrir S3b.
+
 **Anterior a M24d, no causado por el merge (leído el código, 2026-11-13):** una pista puede tener **dos** filas
 `is_primary`. `publication.py::_INSERT_TRACK_ASSET_SQL` inserta con `is_primary` por defecto `True` y
 `ON CONFLICT (track_id, asset_id) DO NOTHING`, sin bajar la principal que hubiera; y la tabla no lo impide. Si A
@@ -727,8 +765,10 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **S2d-1** | 0071: audio y grabación (§4.3), más `audio_outcome` y `audio_asset_ids` | sin unitarias |
 | **S2d-2** | 0071: cancelación del job de A (§4.5 paso 3), con `job_requester` y `bulk_download_item` | sin unitarias |
 | **I1c** | pruebas de S2c y S2d | los tres casos de audio |
-| **S3a** | 0072: undo, esqueleto + LIFO + filas privadas | sin unitarias |
-| **S3b** | 0072: undo de compartidas y audio | sin unitarias |
+| **S3a-1** | 0072: esqueleto del undo (auditoría, bloqueos, `P0M03`/`P0M01`/`P0M10`, `undone_at`, rama `track`, bucle en `seq` inverso, borrado del diario, H8) | sin unitarias |
+| **S3a-2** | 0072: ramas de las tablas privadas (§4.2.1) | sin unitarias |
+| **S3b-1** | 0072: ramas de las compartidas (`album_track`, `mix_candidate_resolution`) | sin unitarias |
+| **S3b-2** | 0072: audio (`track_asset`, `track_recording`) y `audio_changed` (`P0M02`) | sin unitarias |
 | **I2** | merge + undo deja las tablas idénticas (instantánea antes/después); like quitado tras el merge no resucita; like creado por el merge se borra; `later_merge`; `audio_changed`; el undo borra las `moved_row` de su merge (H7) y solo entonces; el undo no toca una fila cuyo `user_id` cambió | — |
 | **S4a** | redirección de §2.6 en las rutas (C0 hecha: `docs/quality/m24d-design-review.md`) | id viejo en cada ruta da `200` con B y `redirected_from`; `contains?ids=A` responde con la clave A (R1); `/media/tickets` no cambia `asset_id` (R2); ningún objeto gana `track`/`video_id`/`browse_id` |
 | **S4b** | lectores de `listen` y los `IS NULL` de datos de usuario (§4.7) + prueba de arquitectura | historial con escuchas de A las muestra como B, una sola vez |
