@@ -516,6 +516,19 @@ copiarlos a mano, que es lo que se quiere para una fila que el worker puede tene
 
 **Resuelto en S2d (medido en `melora_ci`, 2026-11-13).** Si B tiene filas `track_asset` en estado no disponible
 (`quarantined`, `missing`) al recibir las de A, **se quedan con `is_primary = false` y se guardan en `moved_row`**.
+
+**Corregido en S2d-1 (caso borde medido, 2026-11-13):** si B ya tiene **el mismo `asset_id`** que se mueve pero
+con `is_primary = false`, la regla «la fila de A se borra» a secas **le quita el audio a B**: se borra la única
+fila principal que había y B se queda con cero. La fila de B tiene que **heredar el `is_primary` de la de A**
+(diario `updated`, `before = {is_primary: false}`). Es alcanzable justo en el caso que importa: si esa fila de B
+fuera principal, B «tendría audio» y el merge sería `keep_survivor`, así que el caso sólo existe con `false`.
+
+**Anterior a M24d, no causado por el merge (leído el código, 2026-11-13):** una pista puede tener **dos** filas
+`is_primary`. `publication.py::_INSERT_TRACK_ASSET_SQL` inserta con `is_primary` por defecto `True` y
+`ON CONFLICT (track_id, asset_id) DO NOTHING`, sin bajar la principal que hubiera; y la tabla no lo impide. Si A
+las tuviera, B recibiría dos. No es bloqueante para M24d: el lector (`availability.py`) ordena por
+`is_primary DESC, bound_at DESC`, así que desempata de forma determinista. Queda anotado como condición
+preexistente, no como defecto de la fusión.
 Y no es una preferencia: `track_asset` **no tiene ninguna restricción que impida dos filas `is_primary` sobre la
 misma pista** (su única es la PK `(track_id, asset_id)`). Sin bajar la de B, la base aceptaría dejar a B con dos
 principales y el lector elegiría una al azar. La PK sí obliga a lo otro: si B ya tuviera el **mismo** `asset_id`

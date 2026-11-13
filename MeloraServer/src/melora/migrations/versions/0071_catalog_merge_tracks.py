@@ -67,6 +67,12 @@ DECLARE
     v_step_rows integer;
     v_row record;
     v_audio_outcome text := 'none';
+    v_survivor_has_audio boolean;
+    v_absorbed_has_audio boolean;
+    v_moved_asset_ids uuid[] := '{}';
+    v_survivor_recording public.track_recording%ROWTYPE;
+    v_absorbed_recording public.track_recording%ROWTYPE;
+    v_survivor_recording_found boolean := false;
 BEGIN
     -- 1. Argumentos.
     IF p_merge_id IS NULL OR p_absorbed IS NULL OR p_survivor IS NULL OR p_download_cancelled IS NULL
@@ -467,7 +473,175 @@ BEGIN
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
         v_seq := v_seq + v_step_rows;
 
-        -- S2d: audio (track_recording, track_asset), calculo de `v_audio_outcome` y cancelacion del job de A.
+        -- 11. Audio y grabacion (4.3). Ni track_asset ni track_recording son privadas: `user_id` del diario NULL.
+        -- 11a. Caso. «Tiene audio» = un track_asset principal cuyo audio_asset esta `available`.
+        SELECT EXISTS (
+                   SELECT 1
+                     FROM public.track_asset AS ta
+                     JOIN public.audio_asset AS aa ON aa.id = ta.asset_id
+                    WHERE ta.track_id = p_survivor AND ta.is_primary AND aa.state = 'available'
+               ),
+               EXISTS (
+                   SELECT 1
+                     FROM public.track_asset AS ta
+                     JOIN public.audio_asset AS aa ON aa.id = ta.asset_id
+                    WHERE ta.track_id = p_absorbed AND ta.is_primary AND aa.state = 'available'
+               )
+          INTO v_survivor_has_audio, v_absorbed_has_audio;
+
+        IF v_survivor_has_audio THEN
+            v_audio_outcome := 'keep_survivor';
+        ELSIF v_absorbed_has_audio THEN
+            v_audio_outcome := 'take_absorbed';
+        END IF;
+
+        IF v_audio_outcome = 'take_absorbed' THEN
+            -- 11b. Las principales que B ya tenia (con asset no disponible) bajan a `is_primary = false`: la base
+            -- no impide dos principales sobre la misma pista y B quedaria con dos.
+            WITH demoted AS (
+                UPDATE public.track_asset AS ta
+                   SET is_primary = false
+                 WHERE ta.track_id = p_survivor AND ta.is_primary
+             RETURNING ta.asset_id
+            )
+            INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+            SELECT p_merge_id,
+                   v_seq + pg_catalog.row_number() OVER (ORDER BY d.asset_id),
+                   'track_asset',
+                   NULL,
+                   pg_catalog.jsonb_build_object('track_id', p_survivor, 'asset_id', d.asset_id),
+                   pg_catalog.jsonb_build_object('is_primary', true),
+                   'updated'
+              FROM demoted AS d;
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_seq := v_seq + v_step_rows;
+
+            -- 11c. track_asset: si B ya tiene ese asset_id (PK), la fila de A se borra con la fila entera y la de
+            -- B hereda su `is_primary`. Esa fila de B solo puede estar en false (si fuera principal y disponible,
+            -- B tendria audio y el caso seria keep_survivor), asi que sin la herencia B se quedaria sin principal.
+            -- Corre despues de 11b, que solo baja filas en true, asi que no deshace la promocion: B termina con
+            -- exactamente una principal.
+            WITH removed AS (
+                DELETE FROM public.track_asset AS a
+                 USING public.track_asset AS kept
+                 WHERE a.track_id = p_absorbed
+                   AND kept.track_id = p_survivor
+                   AND kept.asset_id = a.asset_id
+             RETURNING a.asset_id, a.is_primary, pg_catalog.to_jsonb(a) AS whole_row
+            ),
+            promoted AS (
+                UPDATE public.track_asset AS b
+                   SET is_primary = true
+                  FROM removed AS r
+                 WHERE b.track_id = p_survivor
+                   AND b.asset_id = r.asset_id
+                   AND r.is_primary
+                   AND NOT b.is_primary
+             RETURNING b.asset_id
+            ),
+            journal AS (
+                SELECT r.asset_id,
+                       1 AS step,
+                       'deleted' AS journal_action,
+                       pg_catalog.jsonb_build_object('track_id', p_absorbed, 'asset_id', r.asset_id) AS journal_key,
+                       r.whole_row AS journal_before
+                  FROM removed AS r
+                UNION ALL
+                SELECT p.asset_id,
+                       2,
+                       'updated',
+                       pg_catalog.jsonb_build_object('track_id', p_survivor, 'asset_id', p.asset_id),
+                       pg_catalog.jsonb_build_object('is_primary', false)
+                  FROM promoted AS p
+            )
+            INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+            SELECT p_merge_id,
+                   v_seq + pg_catalog.row_number() OVER (ORDER BY j.asset_id, j.step),
+                   'track_asset',
+                   NULL,
+                   j.journal_key,
+                   j.journal_before,
+                   j.journal_action
+              FROM journal AS j;
+            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            v_seq := v_seq + v_step_rows;
+
+            WITH moved AS (
+                UPDATE public.track_asset AS a
+                   SET track_id = p_survivor
+                 WHERE a.track_id = p_absorbed
+             RETURNING a.asset_id
+            ),
+            journaled AS (
+                INSERT INTO public.catalog_merge_moved_row
+                    (merge_id, seq, table_name, user_id, row_key, before, action)
+                SELECT p_merge_id,
+                       v_seq + pg_catalog.row_number() OVER (ORDER BY m.asset_id),
+                       'track_asset',
+                       NULL,
+                       pg_catalog.jsonb_build_object('track_id', p_survivor, 'asset_id', m.asset_id),
+                       pg_catalog.jsonb_build_object('track_id', p_absorbed),
+                       'updated'
+                  FROM moved AS m
+             RETURNING 1
+            )
+            SELECT (SELECT pg_catalog.count(*) FROM journaled),
+                   COALESCE((SELECT pg_catalog.array_agg(m.asset_id ORDER BY m.asset_id) FROM moved AS m), '{}')
+              INTO v_step_rows, v_moved_asset_ids;
+            v_seq := v_seq + v_step_rows;
+
+            -- 11d. track_recording, el cruce en tres pasos por ux_track_recording_one_per_track (track_id):
+            -- borrar la de B, mover la de A a B, reinsertar la de B en A. ux_track_recording_video no estorba
+            -- porque `video_id` no cambia en ninguno de los tres pasos. Si A no tiene grabacion no hay cruce, y
+            -- si B no tiene, se reduce a mover la de A.
+            SELECT r.* INTO v_absorbed_recording FROM public.track_recording AS r WHERE r.track_id = p_absorbed;
+            IF FOUND THEN
+                DELETE FROM public.track_recording AS r
+                 WHERE r.track_id = p_survivor
+             RETURNING r.* INTO v_survivor_recording;
+                v_survivor_recording_found := FOUND;
+
+                IF v_survivor_recording_found THEN
+                    v_seq := v_seq + 1;
+                    INSERT INTO public.catalog_merge_moved_row
+                        (merge_id, seq, table_name, user_id, row_key, before, action)
+                    VALUES (p_merge_id, v_seq, 'track_recording', NULL,
+                            pg_catalog.jsonb_build_object('id', v_survivor_recording.id),
+                            pg_catalog.to_jsonb(v_survivor_recording), 'deleted');
+                END IF;
+
+                UPDATE public.track_recording AS r
+                   SET track_id = p_survivor
+                 WHERE r.id = v_absorbed_recording.id;
+                v_seq := v_seq + 1;
+                INSERT INTO public.catalog_merge_moved_row
+                    (merge_id, seq, table_name, user_id, row_key, before, action)
+                VALUES (p_merge_id, v_seq, 'track_recording', NULL,
+                        pg_catalog.jsonb_build_object('id', v_absorbed_recording.id),
+                        pg_catalog.jsonb_build_object('track_id', p_absorbed), 'updated');
+
+                IF v_survivor_recording_found THEN
+                    INSERT INTO public.track_recording
+                        (id, track_id, video_id, confidence, resolution_id, first_seen_at, last_verified_at)
+                    VALUES (v_survivor_recording.id, p_absorbed, v_survivor_recording.video_id,
+                            v_survivor_recording.confidence, v_survivor_recording.resolution_id,
+                            v_survivor_recording.first_seen_at, v_survivor_recording.last_verified_at);
+                    v_seq := v_seq + 1;
+                    INSERT INTO public.catalog_merge_moved_row
+                        (merge_id, seq, table_name, user_id, row_key, before, action)
+                    VALUES (p_merge_id, v_seq, 'track_recording', NULL,
+                            pg_catalog.jsonb_build_object('id', v_survivor_recording.id),
+                            NULL, 'inserted');
+                END IF;
+            END IF;
+        END IF;
+
+        UPDATE public.catalog_merge AS cm
+           SET audio_outcome = v_audio_outcome,
+               audio_asset_ids = v_moved_asset_ids
+         WHERE cm.id = p_merge_id;
+
+        -- S2d-2: cancelacion del job activo de A.
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation THEN
             -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)`.
