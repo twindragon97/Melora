@@ -55,3 +55,48 @@ Cada encargo debe hacer tres cosas:
 - tras una mutación con `CREATE OR REPLACE`, restaurar y volver a comparar.
 
 Una mutación olvidada vive en la base y `git diff` no la ve.
+
+#### Hechos para S1 (orquestador, medidos en `melora_ci` el 2026-11-13)
+
+**M3 · Claves foráneas hacia `track` y `artist`.** Leídas de `pg_constraint`, coinciden con el inventario §4.
+
+- Hacia `track`:
+  - CASCADE: `acquisition_job`, `album_track`, `bulk_download_item`, `lastfm_love_queue`, `lastfm_love_sent`,
+    `lastfm_loved_item`, `mix_candidate_resolution`, `mix_item`, `recommendation_item`, `track_artist`, `track_asset`,
+    `track_recording`;
+  - RESTRICT: `listen`, `match_resolution`, `playlist_item`, `track_like`;
+  - `track.merged_into_id`: NO ACTION.
+- Hacia `artist`:
+  - RESTRICT: `album`, `followed_artist`, `track`, `track_artist`;
+  - SET NULL: `listen.context_artist_id`;
+  - CASCADE: `artist_provider_ref`.
+
+**M4 · Tablas creadas con SQL crudo.** Solo las de 0035 (`acquisition_scheduler` y `user_scheduler_state`). Ninguna
+referencia `track` ni `artist`.
+
+**M5 · Privilegios actuales de `melora_app`** (`role_table_grants`):
+
+| Tabla | Privilegios |
+|---|---|
+| `track` | INSERT, SELECT, más `UPDATE (artwork_id)` de columna |
+| `artist` | INSERT, SELECT |
+| `track_like` | DELETE, INSERT, SELECT (sin UPDATE) |
+| `playlist_item` | DELETE, INSERT, SELECT, UPDATE |
+| `listen` | DELETE, INSERT, SELECT |
+| `lastfm_love_queue` | DELETE, INSERT, SELECT, UPDATE |
+| `lastfm_love_sent` | DELETE, INSERT, SELECT |
+| `lastfm_loved_item` | DELETE, INSERT, SELECT, UPDATE |
+| `mix_item` | SELECT |
+| `recommendation_item` | DELETE, SELECT |
+| `bulk_download_item` | DELETE, INSERT, SELECT, UPDATE |
+| `match_resolution` | INSERT, SELECT |
+| `acquisition_job` | SELECT |
+| `track_recording` | INSERT, SELECT, UPDATE |
+| `track_asset` | SELECT |
+| `album_track` | INSERT, SELECT |
+| `track_artist` | INSERT, SELECT |
+| `followed_artist` | DELETE, INSERT, SELECT |
+| `artist_provider_ref` | INSERT, SELECT |
+
+Roles existentes: `melora_owner`, `melora_app` y `melora_worker`. Antes de S10b hay que medir los privilegios de
+`melora_worker` sobre columnas de `artist` (H6).
