@@ -30,8 +30,8 @@ _INSERT_AUDIT_SQL = text(
     ":user_id, :session_id, CAST(:summary AS jsonb))"
 )
 _CALL_SQL = text(
-    "SELECT merge_id, audio_outcome FROM public.catalog_merge_tracks("
-    "CAST(:merge_id AS uuid), CAST(:absorbed AS uuid), CAST(:survivor AS uuid), :reason, false)"
+    "SELECT merge_id, audio_outcome, download_cancelled FROM public.catalog_merge_tracks("
+    "CAST(:merge_id AS uuid), CAST(:absorbed AS uuid), CAST(:survivor AS uuid), :reason)"
 )
 
 

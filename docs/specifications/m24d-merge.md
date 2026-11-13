@@ -318,8 +318,25 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
 
 ### 3.2 0071 / 0072 · funciones `SECURITY DEFINER` (S2*, S3*)
 
-- 0071: `catalog_merge_tracks(p_merge_id uuid, p_absorbed uuid, p_survivor uuid, p_reason text,
-  p_download_cancelled bool) RETURNS TABLE (merge_id uuid, audio_outcome text)`. **El `merge_id` lo genera la ruta**
+- 0071: `catalog_merge_tracks(p_merge_id uuid, p_absorbed uuid, p_survivor uuid, p_reason text)
+  RETURNS TABLE (merge_id uuid, audio_outcome text, download_cancelled boolean)`.
+
+  **Corregido en S2d-2b (2026-11-13): `download_cancelled` se calcula, no se recibe.** §2.3 lo define como campo
+  de la **respuesta** (`200 {"merge_id", "survivor_id", "audio_outcome", "download_cancelled"}`), o sea como lo
+  que la fusión **hizo**, y el cuerpo de la petición no lo manda. Recibirlo como parámetro hacía que la API
+  informara de lo que la ruta supuso, no de lo que pasó — y desde D-367 la función decide sola: un job en
+  `validating` se deja intacto, y puede no haber ningún job. Un `true` ahí sería un «descarga cancelada» falso en
+  la pantalla del admin, justo lo que prohíbe `ui-feedback.md`. Vale `true` si algún job quedó `cancelled` **o**
+  si se levantó `cancel_requested`.
+
+  **Trampa descubierta al hacer este cambio:** cambiar la firma de una función **editando la migración en su
+  sitio** rompe el `downgrade` en cualquier base que ya tenga la versión anterior aplicada, porque el `DROP` de la
+  migración editada nombra una firma que allí no existe. En `melora_ci` se arregló borrando la función vieja a
+  mano y `alembic stamp`. Mientras 0071 no esté aprobada y solo viva en `melora_ci` esto es gratis; **en cuanto se
+  aplique a `melora` deja de serlo**, y un cambio de firma necesitará una migración nueva. Comprobado el
+  2026-11-13: `melora` está en `0069_instance_read_grants` y no tiene la función.
+
+  **El `merge_id` lo genera la ruta**
   (UUID) y lo pasa como parámetro, para poder escribir la auditoría antes de llamar (H2). **Sin `p_actor` ni
   `p_actor_name`**: el actor sale de la fila de auditoría (H2, abajo).
 - 0072: `catalog_undo_merge(p_merge_id uuid) RETURNS void`. Sin `p_actor`; `undone_by_user_id` también sale de la fila

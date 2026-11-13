@@ -39,17 +39,16 @@ SQLSTATE_INVALID_ARGUMENTS = "P0M21"
 SQLSTATE_STALE = "P0M10"
 SQLSTATE_INTEGRITY = "P0M23"
 
-_FUNCTION_SIGNATURE = "public.catalog_merge_tracks(uuid, uuid, uuid, text, boolean)"
+_FUNCTION_SIGNATURE = "public.catalog_merge_tracks(uuid, uuid, uuid, text)"
 
 _FUNCTION_SQL = """
 CREATE FUNCTION public.catalog_merge_tracks(
     p_merge_id uuid,
     p_absorbed uuid,
     p_survivor uuid,
-    p_reason text,
-    p_download_cancelled boolean
+    p_reason text
 )
-RETURNS TABLE (merge_id uuid, audio_outcome text)
+RETURNS TABLE (merge_id uuid, audio_outcome text, download_cancelled boolean)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
@@ -68,6 +67,7 @@ DECLARE
     v_row record;
     v_job record;
     v_audio_outcome text := 'none';
+    v_download_cancelled boolean := false;
     v_survivor_has_audio boolean;
     v_absorbed_has_audio boolean;
     v_moved_asset_ids uuid[] := '{}';
@@ -76,7 +76,7 @@ DECLARE
     v_survivor_recording_found boolean := false;
 BEGIN
     -- 1. Argumentos.
-    IF p_merge_id IS NULL OR p_absorbed IS NULL OR p_survivor IS NULL OR p_download_cancelled IS NULL
+    IF p_merge_id IS NULL OR p_absorbed IS NULL OR p_survivor IS NULL
        OR p_absorbed = p_survivor
        OR (p_reason IS NOT NULL AND pg_catalog.char_length(p_reason) > 500) THEN
         RAISE EXCEPTION 'catalog_merge_tracks: argumentos invalidos (M24d)' USING ERRCODE = 'P0M21';
@@ -143,7 +143,7 @@ BEGIN
             (id, kind, absorbed_id, survivor_id, actor_user_id, reason, audio_outcome, download_cancelled, merged_at)
         VALUES
             (p_merge_id, 'track', p_absorbed, p_survivor, v_actor_user_id, p_reason, v_audio_outcome,
-             p_download_cancelled, pg_catalog.clock_timestamp());
+             v_download_cancelled, pg_catalog.clock_timestamp());
 
         -- 6. Compresion de cadenas (4.1.2): lo que ya apuntaba a A pasa a B y queda registrado para el undo.
         WITH compressed AS (
@@ -681,6 +681,7 @@ BEGIN
             ELSE
                 CONTINUE;
             END IF;
+            v_download_cancelled := true;
 
             -- `job_requester` no esta en `_MOVED_TABLES` de 0070 (CHECK del diario), asi que esta liquidacion no
             -- deja fila en `catalog_merge_moved_row`; la traza del job es `job_event`.
@@ -715,13 +716,18 @@ BEGIN
             GET DIAGNOSTICS v_step_rows = ROW_COUNT;
             v_seq := v_seq + v_step_rows;
         END LOOP;
+
+        -- El INSERT del paso 5 ocurre antes de saber si se toco algun job: aqui se fija lo que de verdad paso.
+        UPDATE public.catalog_merge AS cm
+           SET download_cancelled = v_download_cancelled
+         WHERE cm.id = p_merge_id;
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation THEN
             -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)`.
             RAISE EXCEPTION 'catalog_merge_tracks: conflicto de integridad (M24d H8)' USING ERRCODE = 'P0M23';
     END;
 
-    RETURN QUERY SELECT p_merge_id, v_audio_outcome;
+    RETURN QUERY SELECT p_merge_id, v_audio_outcome, v_download_cancelled;
 END;
 $body$
 """
