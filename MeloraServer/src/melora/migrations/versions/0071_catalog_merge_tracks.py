@@ -265,7 +265,145 @@ BEGIN
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
         v_seq := v_seq + v_step_rows;
 
-        -- S2b-2: tablas privadas con colision de PK (track_like, lastfm_love_queue, lastfm_love_sent).
+        -- 9d. track_like: B se queda con el `liked_at` mas antiguo (ADR-0024 5). Las CTE de una sentencia ven la
+        -- misma instantanea, asi que el `liked_at` previo de B se lee de `public.track_like` y no del RETURNING
+        -- del upsert (que daria el nuevo). Si `LEAST` no cambia nada no se escribe fila de diario (4.2.1).
+        WITH removed AS (
+            DELETE FROM public.track_like AS tl
+             WHERE tl.track_id = p_absorbed
+         RETURNING tl.user_id, tl.liked_at
+        ),
+        upserted AS (
+            INSERT INTO public.track_like (user_id, track_id, liked_at)
+            SELECT r.user_id, p_survivor, r.liked_at
+              FROM removed AS r
+            ON CONFLICT (user_id, track_id)
+            DO UPDATE SET liked_at = LEAST(public.track_like.liked_at, EXCLUDED.liked_at)
+            RETURNING user_id
+        ),
+        journal AS (
+            SELECT r.user_id,
+                   1 AS kind,
+                   'deleted' AS journal_action,
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed) AS journal_key,
+                   pg_catalog.jsonb_build_object('liked_at', r.liked_at) AS journal_before
+              FROM removed AS r
+            UNION ALL
+            SELECT r.user_id,
+                   2,
+                   'inserted',
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_survivor),
+                   NULL::pg_catalog.jsonb
+              FROM removed AS r
+             WHERE NOT EXISTS (
+                   SELECT 1
+                     FROM public.track_like AS existing
+                    WHERE existing.user_id = r.user_id
+                      AND existing.track_id = p_survivor
+             )
+            UNION ALL
+            SELECT r.user_id,
+                   3,
+                   'updated',
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_survivor),
+                   pg_catalog.jsonb_build_object('liked_at', existing.liked_at)
+              FROM removed AS r
+              JOIN public.track_like AS existing
+                ON existing.user_id = r.user_id
+               AND existing.track_id = p_survivor
+             WHERE r.liked_at < existing.liked_at
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY j.kind, j.user_id),
+               'track_like',
+               j.user_id,
+               j.journal_key,
+               j.journal_before,
+               j.journal_action
+          FROM journal AS j;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 9e. lastfm_love_sent: no funde nada. Primero se borran las de A que chocan con una de B del mismo
+        -- usuario (con la fila entera en el diario), despues se mueve la PK de las que quedan.
+        WITH removed AS (
+            DELETE FROM public.lastfm_love_sent AS s
+             USING public.lastfm_love_sent AS kept
+             WHERE s.track_id = p_absorbed
+               AND kept.track_id = p_survivor
+               AND kept.user_id = s.user_id
+         RETURNING s.user_id, pg_catalog.to_jsonb(s) AS whole_row
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY r.user_id),
+               'lastfm_love_sent',
+               r.user_id,
+               pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed),
+               r.whole_row,
+               'deleted'
+          FROM removed AS r;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        WITH moved AS (
+            UPDATE public.lastfm_love_sent AS s
+               SET track_id = p_survivor
+             WHERE s.track_id = p_absorbed
+         RETURNING s.user_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.user_id),
+               'lastfm_love_sent',
+               m.user_id,
+               pg_catalog.jsonb_build_object('user_id', m.user_id, 'track_id', p_survivor),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 9f. lastfm_love_queue: misma regla. Mover la PK conserva state, attempts, claimed_at y version.
+        WITH removed AS (
+            DELETE FROM public.lastfm_love_queue AS q
+             USING public.lastfm_love_queue AS kept
+             WHERE q.track_id = p_absorbed
+               AND kept.track_id = p_survivor
+               AND kept.user_id = q.user_id
+         RETURNING q.user_id, pg_catalog.to_jsonb(q) AS whole_row
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY r.user_id),
+               'lastfm_love_queue',
+               r.user_id,
+               pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed),
+               r.whole_row,
+               'deleted'
+          FROM removed AS r;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        WITH moved AS (
+            UPDATE public.lastfm_love_queue AS q
+               SET track_id = p_survivor
+             WHERE q.track_id = p_absorbed
+         RETURNING q.user_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.user_id),
+               'lastfm_love_queue',
+               m.user_id,
+               pg_catalog.jsonb_build_object('user_id', m.user_id, 'track_id', p_survivor),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
         -- S2c: tablas compartidas (album_track, mix_candidate_resolution).
         -- S2d: audio (track_recording, track_asset), calculo de `v_audio_outcome` y cancelacion del job de A.
     EXCEPTION
