@@ -23,7 +23,6 @@ from melora.personalization.ytm_budget_store import ResolutionClass
 from melora.platform.config import Settings
 from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
-NOW = datetime.now(timezone.utc)
 JITTER = 0.5
 
 
@@ -32,6 +31,9 @@ class Harness:
         self.owner = owner
         self.items = items
         self.cases = cases
+        # Por prueba (el harness se crea por prueba): un NOW fijado al importar queda en el pasado si la
+        # bateria tarda y los desplazamientos al futuro dejan de serlo.
+        self.now = datetime.now(timezone.utc)
         self.user_ids: list[uuid.UUID] = []
         self.artist_ids: list[uuid.UUID] = []
 
@@ -241,14 +243,14 @@ async def test_find_open_case_lo_encuentra_y_no_ve_el_de_otro_usuario(h: Harness
 async def test_wait_con_duracion_fija_la_marca_una_sola_vez(h: Harness) -> None:
     user = await h.user()
     item = await h.item(user)
-    until = NOW + timedelta(hours=1)
+    until = h.now + timedelta(hours=1)
     wait = LovedOutcome(LovedOutcomeKind.WAIT, until=until, awaiting_duration=True)
-    assert await h.items.settle(item, wait, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, wait, now=h.now, jitter=JITTER) is True
     first = await h.row(item)
     assert first["awaiting_duration_since"] is not None
     assert first["not_before"] == until
     assert first["resolution_state"] == "pending_resolution"
-    assert await h.items.settle(item, wait, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, wait, now=h.now, jitter=JITTER) is True
     assert (await h.row(item))["awaiting_duration_since"] == first["awaiting_duration_since"]
 
 
@@ -256,15 +258,15 @@ async def test_needs_pick_con_caso_real_limpia_la_espera_y_estampa_el_intento(h:
     user = await h.user()
     item = await h.item(
         user,
-        awaiting_duration_since=NOW - timedelta(hours=2),
-        not_before=NOW + timedelta(hours=1),
+        awaiting_duration_since=h.now - timedelta(hours=2),
+        not_before=h.now + timedelta(hours=1),
         transient_failures=3,
     )
     opened = await h.cases.open_case(item)
     assert opened is not None
     assert await h.last_resolution_at(user) is None
     outcome = LovedOutcome(LovedOutcomeKind.NEEDS_PICK, resolution_id=opened.case_id)
-    assert await h.items.settle(item, outcome, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, outcome, now=h.now, jitter=JITTER) is True
     row = await h.row(item)
     assert row["resolution_state"] == "needs_pick"
     assert row["resolution_id"] == opened.case_id
@@ -279,28 +281,28 @@ async def test_transient_cinco_veces_acaba_en_failed(h: Harness) -> None:
     item = await h.item(user)
     transient = LovedOutcome(LovedOutcomeKind.TRANSIENT)
     for expected in (1, 2, 3, 4):
-        assert await h.items.settle(item, transient, now=NOW, jitter=JITTER) is True
+        assert await h.items.settle(item, transient, now=h.now, jitter=JITTER) is True
         row = await h.row(item)
         assert row["resolution_state"] == "pending_resolution"
         assert row["transient_failures"] == expected
         assert row["not_before"] is not None
-    assert await h.items.settle(item, transient, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, transient, now=h.now, jitter=JITTER) is True
     row = await h.row(item)
     assert row["resolution_state"] == "failed"
     assert row["not_before"] is None
     assert row["transient_failures"] == 0
     # Ya no esta pendiente: otro settle no pisa nada.
-    assert await h.items.settle(item, transient, now=NOW, jitter=JITTER) is False
+    assert await h.items.settle(item, transient, now=h.now, jitter=JITTER) is False
 
 
 async def test_resolved_con_pista_real(h: Harness) -> None:
     user = await h.user()
     track_id = await h.track()
-    item = await h.item(user, awaiting_duration_since=NOW - timedelta(hours=1))
+    item = await h.item(user, awaiting_duration_since=h.now - timedelta(hours=1))
     opened = await h.cases.open_case(item)
     assert opened is not None
     outcome = LovedOutcome(LovedOutcomeKind.RESOLVED, track_id=track_id, resolution_id=opened.case_id, own_case=True)
-    assert await h.items.settle(item, outcome, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, outcome, now=h.now, jitter=JITTER) is True
     row = await h.row(item)
     assert row["resolution_state"] == "resolved"
     assert row["track_id"] == track_id
@@ -314,7 +316,7 @@ async def test_resolved_sin_caso_propio_deja_resolution_id_nulo(h: Harness) -> N
     track_id = await h.track()
     item = await h.item(user)
     outcome = LovedOutcome(LovedOutcomeKind.RESOLVED, track_id=track_id, resolution_id=uuid.uuid4(), own_case=False)
-    assert await h.items.settle(item, outcome, now=NOW, jitter=JITTER) is True
+    assert await h.items.settle(item, outcome, now=h.now, jitter=JITTER) is True
     row = await h.row(item)
     assert row["resolution_state"] == "resolved"
     assert row["track_id"] == track_id
@@ -325,7 +327,7 @@ async def test_no_budget_no_cambia_nada(h: Harness) -> None:
     user = await h.user()
     item = await h.item(user, transient_failures=2)
     before = await h.row(item)
-    assert await h.items.settle(item, LovedOutcome(LovedOutcomeKind.NO_BUDGET), now=NOW, jitter=JITTER) is False
+    assert await h.items.settle(item, LovedOutcome(LovedOutcomeKind.NO_BUDGET), now=h.now, jitter=JITTER) is False
     assert await h.row(item) == before
     assert await h.last_resolution_at(user) is None
 
