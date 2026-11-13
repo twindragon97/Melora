@@ -858,8 +858,11 @@ Revisión y auditoría del diff de 0072, las dos **antes** de cualquier paquete 
   La trampa funcionó: cazó una tabla que faltaba. Lo que falló fue mi afirmación de que no faltaba ninguna.
 - **B1b · la prueba que debía cazarlo no podía.** El round-trip de I2d dice en su propia cabecera que caza
   «una tabla sin rama», y **no siembra ningún job** ni mete esas dos tablas en la foto. Una prueba que declara
-  una garantía que no cubre es peor que no tenerla. **Arreglo:** sembrar un job vivo, meter las dos tablas en
-  la foto, y afirmar que **siguen canceladas** después del undo (que es justo lo que §4.2 quiere).
+  una garantía que no cubre es peor que no tenerla. **Arreglo:** sembrar un job vivo y afirmar que **siguen
+  canceladas** después del undo (que es justo lo que §4.2 quiere). **Corrección (re-revisión):** las dos tablas
+  quedan **fuera** de la igualdad de la foto, no dentro — la fusión las cancela, así que no pueden ser idénticas
+  antes y después—; se comprueban aparte, en la misma prueba. La versión anterior de esta línea decía «meter las
+  dos tablas en la foto» y era incorrecta.
 - **F1 · privacidad, confirmado leyendo el código.** Los dos reinsertos `deleted` de `lastfm_love_queue` y
   `lastfm_love_sent` eran **incondicionales**. Medido: `lastfm/link_store.py` **borra** las dos tablas y la
   propia fila de `lastfm_link` al desvincular, y `lastfm/instance_purge.py` las borra **en toda la instancia**
@@ -908,6 +911,56 @@ Revisión y auditoría del diff de 0072, las dos **antes** de cualquier paquete 
   que el texto no contiene `Key (`. Y faltan tres negativos de H2: `actor_kind <> 'user'`,
   `actor_session_id IS NULL` y `outcome <> 'succeeded'` —el bloque ya se ha copiado una vez y la próxima copia
   puede perder una condición sin que nada se ponga rojo—.
+
+#### 4.7.1 La re-revisión de los arreglos (2026-11-13), que encontró un bloqueante nuevo
+
+`milestone-gates.md` exige que el código escrito **después** de una revisión vuelva a revisarse. Se hizo, y
+encontró que **mi arreglo de F1 estaba mal por los dos lados**:
+
+- **B2 · `status = 'linked'` es «vinculado ahora», no «el mismo vínculo que al fusionar».** Si el usuario
+  desvincula —lo que borra las colas y la fila del vínculo— y **vuelve a vincular**, el `EXISTS` es cierto otra
+  vez y el undo **resucita** justo lo que el usuario borró, con la salida a la red que F1 quería cerrar, y
+  posiblemente **a otra cuenta** de Last.fm. La prueba que escribí cubría desvincular **sin** revincular, que
+  es el caso benigno.
+- **M3 · y además bloqueaba una reposición legítima.** `lastfm/love_enqueue.py` dice literal que **cualquier**
+  fila de vínculo cuenta, **también `auth_error`**; y un `auth_error` lo pone el **sistema**
+  (`scrobble_outbox_store.py`), no el usuario. O sea que un usuario en `auth_error` tiene cola viva y no ha
+  borrado nada, y mi condición se saltaba sus filas **en silencio** — y el undo borra el diario después, así
+  que la pérdida era **permanente**.
+
+**La condición correcta es por el vínculo, no por su estado: `lk.linked_at <= catalog_merge.merged_at`, sin
+filtrar `status`.** Medido en el código, y es lo que la hace válida: el **único** `INSERT` de `lastfm_link`
+**no** escribe `linked_at` (toma el DEFAULT), y el **único** `UPDATE` toca `status` y `status_changed_at` y
+**nunca** `linked_at`. O sea que `linked_at` es **inmutable por vínculo**, así que la condición significa
+exactamente «el vínculo que existía cuando se fusionó». Cubre los cuatro casos: desvincular (no hay fila),
+purga de instancia (no hay fila), desvincular y revincular (fila nueva, `linked_at` posterior) y `auth_error`
+sobre el vínculo original (se repone, que es lo correcto).
+
+Y tres más de la misma re-revisión:
+
+- **M5 · la guarda de M1 bloqueaba una reposición legítima.** El merge baja **todas** las principales de B, sin
+  límite, y §4.7 reconoce que dos principales es un estado alcanzable. Con dos, el undo repone la primera y al
+  llegar a la segunda su `NOT EXISTS` ya ve una principal y **se la salta en silencio**, rompiendo la igualdad
+  que promete la foto. **Arreglo:** excluir de esa comprobación los assets que **este mismo merge** registró en
+  el diario, de modo que siga suprimida solo la principal que creó una publicación **posterior**.
+- **m7 · el mismo error de B1, un nivel más abajo.** La cobertura tabla→rama está **completa y confirmada** (13
+  tablas que 0071 escribe ↔ 13 `WHEN`), pero la guarda de `action` **no** es uniforme: cuatro ramas
+  (`track`, `playlist_item`, `lastfm_loved_item`, `match_resolution`) **ignoran `action`**. Si 0071 empezara a
+  escribir un `deleted` para una de ellas, el undo ejecutaría el `UPDATE` del `updated`, no encontraría fila y
+  **perdería la fila en silencio**, sin `case_not_found`. **Arreglo:** la misma guarda explícita que ya tienen
+  `album_track` y `mix_candidate_resolution`.
+- **m6 · «ruidoso» no basta si el ruido no distingue.** Ampliar el handler hace que un `not_null_violation` por
+  **deriva de esquema** —que §4.7 llama el caso normal— salga como un `P0M23` indistinguible de un choque de
+  datos: el operador buscará una colisión que no existe. **Arreglo:** `GET STACKED DIAGNOSTICS` del
+  **nombre** de la restricción y un `RAISE LOG` antes del `RAISE EXCEPTION`. Un nombre de restricción no es un
+  valor y no filtra nada, y es lo único que falta para distinguir defecto de conflicto. Esto sostiene la
+  decisión de aceptar m4/m5 como aceptables **por ser visibles**, que sin esto era más débil de lo que decía.
+
+**Huecos de prueba que dejó la re-revisión:** los dos brazos nuevos del handler (`check_violation`,
+`not_null_violation`) **no están ejercitados** —los dos `P0M23` llegan por `unique_violation`, que ya estaba—;
+los tres negativos de H2 no tienen **control positivo**, así que si su copia del `INSERT` deriva seguirán
+verdes por el motivo equivocado; y la comprobación de que no se filtra `DETAIL` no mira `item.diag` ni tiene
+control positivo que demuestre que, si se filtrara, el texto **contendría** `Key (`.
 
 **Lo que las dos dieron por limpio**, para no repetirlo: H1 (todo calificado, sin SQL dinámico, `search_path`
 y `EXECUTE` correctos), el guardia de propiedad (en las cinco privadas, en ninguna de catálogo), el cruce entre
