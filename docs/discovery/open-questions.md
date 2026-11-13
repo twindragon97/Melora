@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-365 · M24d: preguntas de la especificación (2026-11-13, decidida)
+
+El owner elige las cinco opciones recomendadas de `docs/specifications/m24d-merge.md` §7:
+
+1. **Q1 · Undo respeta lo último.** Solo vuelve lo que sigue como lo dejó el merge. Un like que el usuario quitó después
+   no reaparece.
+2. **Q2 · «Not a duplicate» reversible.** Hay «Undo» en el aviso de 5 s y una sección «Dismissed» con «Restore».
+3. **Q3 · Sin contraseña antes de unir.** El merge se deshace exacto y hay pantalla de confirmación.
+4. **Q4 · Preseleccionada, la más completa.**
+   - Pistas: la que tiene audio. Si empatan, la más antigua.
+   - Artistas: la que tiene enlaces (MBID, YouTube Music) y más pistas. Si empatan, la más antigua.
+   - El caso de artistas lo añadió el orquestador al plantear la pregunta, porque la especificación solo cubría pistas.
+     En los 4 duplicados de `melora` acierta.
+5. **Q5 · Solo pares propuestos en M24d.** No hay buscador «Find duplicate».
+
 ### D-364 · Merge de duplicados, bloque 2: pantalla y audio; el milestone se llama M24d (2026-11-13, decidida)
 
 El owner elige las dos opciones recomendadas:

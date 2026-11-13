@@ -560,6 +560,9 @@ LIMIT :limit
 
 ## 7. Preguntas para el owner (solo producto)
 
+> **Respondidas el 2026-11-13 (D-365): las cinco con la opción (a).** Q4 se amplía a artistas: se preselecciona la
+> que tiene enlaces (MBID, YouTube Music) y más pistas, y si empatan, la más antigua.
+
 **Q1 · Undo cuando el oyente cambió algo después del merge.** Por ejemplo: tras unir A en B, un usuario quita el like de
 B, y luego el admin deshace.
 - a) **Solo vuelve lo que sigue como lo dejó el merge**: su like no reaparece en ningún lado. *(recomendada: respeta lo
