@@ -9,6 +9,9 @@ Revises: 0069_instance_read_grants
   indice parcial (patron de la 0039 con `artwork.merged_into_id`). Hoy no hay ninguna pista fusionada.
 - `catalog_merge` es solo catalogo y la app la lee. `catalog_merge_moved_row` guarda dato privado en reposo y
   `melora_app` no tiene ningun privilegio sobre ella: solo la tocan las funciones `SECURITY DEFINER` (0071).
+  Por eso **no** entra en `USER_SCOPED_TABLES` (el borrado de usuario haria `DELETE ... WHERE user_id` como
+  `melora_app` y exigiria darle DELETE y SELECT sobre el diario): su FK `user_id` -> `app_user` es
+  `ON DELETE CASCADE` y las filas se van con la cuenta (`CASCADE_DELETED_USER_TABLES`).
 - `_MOVED_TABLES` son las tablas que referencian `track` o `artist` (medido en `melora_ci`); `_PRIVATE_MOVED_TABLES`
   las que tienen dueno. En las privadas `user_id` no puede ser NULL (H3). Si la 0071 necesita mover filas de otra
   tabla, la lista se amplia en una migracion nueva (hoy son tuplas literales a proposito).

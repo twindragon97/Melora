@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
+from melora.identity.user_deletion import delete_user
 from melora.platform.config import Settings
+from tests.integration.test_user_deletion import _insert_user, _new_keyring
 
 _NOW = datetime.now(timezone.utc)
 
@@ -117,5 +119,46 @@ async def test_app_role_has_no_privilege_on_moved_rows_and_only_select_on_merge(
             assert await has("catalog_merge", "SELECT")
             for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                 assert not await has("catalog_merge", privilege), privilege
+    finally:
+        await engine.dispose()
+
+
+async def test_deleting_the_account_removes_its_moved_rows_through_the_cascade(
+    test_db_env: Settings,
+) -> None:
+    # H3: `catalog_merge_moved_row` no esta en `USER_SCOPED_TABLES` (melora_app no tiene privilegios
+    # sobre ella); el borrado de la cuenta tiene que llevarsela igualmente por la FK en cascada.
+    user_id, username = await _insert_user(test_db_env)
+    merge_id = await _insert_merge(test_db_env)
+    await _owner_run(
+        test_db_env,
+        "INSERT INTO catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action) "
+        "VALUES (:merge_id, 1, 'track_like', :user_id, '{}'::jsonb, NULL, 'updated')",
+        {"merge_id": merge_id, "user_id": user_id},
+    )
+    assert await _count_moved_rows(test_db_env, user_id) == 1
+
+    try:
+        await delete_user(test_db_env, _new_keyring(), username)
+
+        assert await _count_moved_rows(test_db_env, user_id) == 0
+    finally:
+        await _owner_run(
+            test_db_env, "TRUNCATE audit_event, user_tombstone, security_journal_entry", {}
+        )
+        await _owner_run(test_db_env, "DELETE FROM keyring_check", {})
+        await _owner_run(test_db_env, "DELETE FROM app_user WHERE id = :id", {"id": user_id})
+
+
+async def _count_moved_rows(settings: Settings, user_id: uuid.UUID) -> int:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return int(
+                await connection.scalar(
+                    text("SELECT count(*) FROM catalog_merge_moved_row WHERE user_id = :id"),
+                    {"id": user_id},
+                )
+            )
     finally:
         await engine.dispose()

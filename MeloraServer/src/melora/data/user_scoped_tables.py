@@ -20,6 +20,11 @@ llega por la cascada `app_user -> session -> refresh_token`
 (`ON DELETE CASCADE` en las dos relaciones). El registro de este módulo
 declara columnas `user_id` (directas o por cadena de propiedad); una tabla
 sin ninguna no tiene nada que declarar aquí.
+
+`CASCADE_DELETED_USER_TABLES` (más abajo) recoge el caso intermedio: tablas que sí tienen
+columna `user_id` pero que no se registran aquí porque registrarlas exigiría privilegios a
+`melora_app` que ADR-0043 le niega. Los dos conjuntos son disjuntos y su unión es el conjunto
+de todas las columnas `user_id` del esquema.
 """
 
 from __future__ import annotations
@@ -104,4 +109,20 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # M24a-4 S1a (ADR-0039 §3): los resets emitidos sobre un usuario son suyos; los que emitió
     # se van por la cascada de `created_by_user_id`.
     "credential_reset": "user_id",
+}
+
+# Tablas con columna `user_id` que **no** entran en `USER_SCOPED_TABLES` porque su borrado llega
+# por la cascada de la FK hacia `app_user` (`ON DELETE CASCADE`) y no por `_delete_private_state`.
+#
+# `catalog_merge_moved_row` (M24d, 0070, ADR-0043) es el diario de deshacer un merge: guarda
+# filas privadas de **varias** cuentas y `melora_app` tiene cero privilegios sobre ella (sólo la
+# tocan funciones `SECURITY DEFINER`). Registrarla en `USER_SCOPED_TABLES` obligaría a darle a
+# `melora_app` DELETE y `SELECT (user_id)` (PostgreSQL exige SELECT sobre la columna que lee el
+# WHERE), y con eso podría contar filas por cuenta: rompe ADR-0043 y D-363.
+#
+# Los dos conjuntos son disjuntos y juntos cubren todas las columnas `user_id` del esquema;
+# `tests/integration/test_user_scoped_tables_registry.py` lo comprueba, y comprueba además que
+# cada tabla exenta tiene de verdad la FK en cascada desde esa columna hacia `app_user`.
+CASCADE_DELETED_USER_TABLES: dict[str, str] = {
+    "catalog_merge_moved_row": "user_id",
 }
