@@ -210,3 +210,15 @@ async def test_audit_row_with_one_broken_condition_is_rejected(test_db_env: Sett
     await _assert_fails("P0M20", _undo_with_audit_fields(test_db_env, actor, merge_id, **broken))
     assert await _merged_into(test_db_env, a) == b
     assert await _undone_at(test_db_env, merge_id) is None
+
+
+async def test_audit_row_of_the_helper_with_nothing_broken_is_accepted(test_db_env: Settings, actor) -> None:
+    """Control positivo de la prueba de arriba: sin nada roto, la copia del INSERT autoriza el undo. Si esa copia
+    derivara (otro `action`, otro `resource_type`), los tres negativos seguirian verdes por el motivo equivocado y
+    esta caeria."""
+    a, b, merge_id = await _merged_pair(test_db_env, actor)
+
+    await _undo_with_audit_fields(test_db_env, actor, merge_id)
+
+    assert await _merged_into(test_db_env, a) is None
+    assert await _undone_at(test_db_env, merge_id) is not None

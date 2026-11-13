@@ -25,8 +25,12 @@ from tests.integration.test_catalog_merge_tracks_skeleton import (  # noqa: F401
     _track,
     actor,
 )
+from tests.integration.test_catalog_merge_tracks_likes import _OLD, _queue, users  # noqa: F401  (users es fixture)
+from tests.integration.test_catalog_merge_tracks_private import _journal, _playlist_item
 from tests.integration.test_catalog_undo_merge_gate import _undo
 from tests.integration.test_catalog_undo_merge_audio import _undone_and_journal
+from tests.integration.test_catalog_undo_merge_private import _link_lastfm, _two_tracks
+from tests.integration.test_catalog_undo_merge_track_rows import _undone_at
 
 
 def _whole_error_text(error: BaseException) -> str:
@@ -47,6 +51,13 @@ def _whole_error_text(error: BaseException) -> str:
             value = getattr(item, attribute, None)
             if value:
                 parts.append(str(value))
+        # Algunos controladores (psycopg) guardan el DETAIL en `diag`, no en un atributo del error.
+        diag = getattr(item, "diag", None)
+        if diag is not None:
+            for attribute in ("message_detail", "message_primary", "message_hint", "constraint_name"):
+                value = getattr(diag, attribute, None)
+                if value:
+                    parts.append(str(value))
     return "\n".join(parts)
 
 
@@ -98,4 +109,109 @@ async def test_recording_given_to_the_survivor_after_the_merge_is_integrity_erro
     await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [actor[0], a, b, c])
 
     assert await _undone_and_journal(test_db_env, merge_id) == state_before
+    assert await _merged_into(test_db_env, a) == b
+
+
+async def test_control_the_same_clash_without_the_function_does_show_the_detail(
+    test_db_env: Settings, actor, shared
+) -> None:
+    """Control positivo: si el DETAIL se filtrara, `_whole_error_text` lo veria (`Key (`). Sin esto, las otras
+    aserciones podrian estar mirando un texto que nunca lo lleva."""
+    a, c = [await _track(test_db_env) for _ in range(2)]
+    album = await _album(test_db_env)
+    await _album_track(test_db_env, album, a, 1, 3)
+
+    with pytest.raises(DBAPIError) as caught:
+        await _album_track(test_db_env, album, c, 1, 3)
+
+    assert "Key (" in _whole_error_text(caught.value), _whole_error_text(caught.value)
+
+
+async def _love_queue_on_both(settings: Settings, actor, user: uuid.UUID) -> tuple:
+    """Fusiona con `user` con cola sobre A (reclamada) y sobre B: el diario lleva la fila de A como `deleted`."""
+    await _link_lastfm(settings, user)
+    a, b = await _two_tracks(settings)
+    await _queue(settings, user, a, state="sending", attempts=2, version=4, claimed_at=_OLD)
+    await _queue(settings, user, b)
+    merge_id = await _merge(settings, actor, a, b)
+    rows = await _journal(settings, merge_id, "lastfm_love_queue")
+    assert [row[3] for row in rows] == ["deleted"]
+    return a, b, merge_id
+
+
+async def _journal_snapshot(settings: Settings, merge_id: uuid.UUID) -> list:
+    rows = await _owner_rows(
+        settings,
+        "SELECT seq, table_name, row_key, before, action FROM catalog_merge_moved_row WHERE merge_id = :m ORDER BY seq",
+        {"m": merge_id},
+    )
+    return [tuple(row) for row in rows]
+
+
+async def test_check_violation_on_a_deteriorated_journal_row_is_integrity_error_without_detail(
+    test_db_env: Settings, actor, users
+) -> None:
+    u1 = users[0]
+    a, b, merge_id = await _love_queue_on_both(test_db_env, actor, u1)
+    # state = 'sending' con claimed_at null viola ck_lastfm_love_queue_claimed_matches_state.
+    await _owner(
+        test_db_env,
+        "UPDATE catalog_merge_moved_row SET before = jsonb_set(before, '{claimed_at}', 'null'::jsonb) "
+        "WHERE merge_id = :m AND table_name = 'lastfm_love_queue'",
+        {"m": merge_id},
+    )
+    journal_before = await _journal_snapshot(test_db_env, merge_id)
+
+    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [u1, a, b])
+
+    assert await _journal_snapshot(test_db_env, merge_id) == journal_before
+    assert await _undone_at(test_db_env, merge_id) is None
+    assert await _merged_into(test_db_env, a) == b
+
+
+async def test_not_null_violation_on_a_deteriorated_journal_row_is_integrity_error_without_detail(
+    test_db_env: Settings, actor, users
+) -> None:
+    u1 = users[0]
+    a, b, merge_id = await _love_queue_on_both(test_db_env, actor, u1)
+    # Sin la clave, jsonb_populate_record suministra NULL explicito y next_attempt_at es NOT NULL.
+    await _owner(
+        test_db_env,
+        "UPDATE catalog_merge_moved_row SET before = before - 'next_attempt_at' "
+        "WHERE merge_id = :m AND table_name = 'lastfm_love_queue'",
+        {"m": merge_id},
+    )
+    journal_before = await _journal_snapshot(test_db_env, merge_id)
+
+    await _assert_integrity_error_without_detail(_undo(test_db_env, actor, merge_id), [u1, a, b])
+
+    assert await _journal_snapshot(test_db_env, merge_id) == journal_before
+    assert await _undone_at(test_db_env, merge_id) is None
+    assert await _merged_into(test_db_env, a) == b
+
+
+async def test_unknown_action_in_the_journal_of_a_playlist_item_fails_and_touches_nothing(
+    test_db_env: Settings, actor, users
+) -> None:
+    a, b = await _two_tracks(test_db_env)
+    item_id = await _playlist_item(test_db_env, users[0], a)
+    merge_id = await _merge(test_db_env, actor, a, b)
+    await _owner(
+        test_db_env,
+        "UPDATE catalog_merge_moved_row SET action = 'deleted' WHERE merge_id = :m AND table_name = 'playlist_item'",
+        {"m": merge_id},
+    )
+    journal_before = await _journal_snapshot(test_db_env, merge_id)
+    assert journal_before
+
+    with pytest.raises(DBAPIError) as caught:
+        await _undo(test_db_env, actor, merge_id)
+
+    # Un defecto, no un error de negocio: P0001 (RAISE EXCEPTION sin ERRCODE), nunca un P0M*.
+    assert _sqlstate(caught.value) == "P0001", str(caught.value)
+    assert "action desconocida" in _whole_error_text(caught.value)
+    moved = await _owner_rows(test_db_env, "SELECT track_id FROM playlist_item WHERE id = :id", {"id": item_id})
+    assert [row[0] for row in moved] == [b]
+    assert await _journal_snapshot(test_db_env, merge_id) == journal_before
+    assert await _undone_at(test_db_env, merge_id) is None
     assert await _merged_into(test_db_env, a) == b
