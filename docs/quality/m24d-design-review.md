@@ -121,3 +121,20 @@ de un merge es una pista o un artista, así que las funciones de M24d la localiz
 - `xmin` de la fila en curso en esta transacción, con el mismo criterio de 0064 L168-191.
 
 El `merge_id` que genera la ruta va en `change_summary`, y la función comprueba que coincide con su parámetro.
+
+**M7 · Grants de 0061, 0065, 0067 y 0068** (leídos del código, 2026-11-13). Ninguno toca las tablas del merge salvo
+donde se dice:
+
+| Migración | Qué concede |
+|---|---|
+| 0061 | `INSERT` por columna en `user_permission_grant`. Nada del catálogo |
+| 0065 | `DELETE` a `melora_app` en `job_requester`, `user_scheduler_state`, `listen`, `playlist`, `personalization_settings` y `recommendation_item` (borrado de cuenta) |
+| 0067 | `UPDATE` por columna en `acquisition_scheduler`: `admin_paused_at`, `admin_paused_by`, `max_parallel_jobs` |
+| 0068 | `UPDATE (admin_priority)` en `acquisition_job`. Sin `INSERT` |
+
+Consecuencias para M24d:
+- `melora_app` **no** tiene `UPDATE` sobre `acquisition_job` salvo `admin_priority`, así que la cancelación del job
+  dentro del merge (H5) **tiene que ir en la función definer**, no en el store con la conexión de la ruta. Corrige lo
+  escrito en §4.5 y es condición previa de S7a.
+- El `DELETE` sobre `listen` y `recommendation_item` de 0065 ya existe; el merge no lo necesita, porque esas dos se
+  resuelven al leer.
