@@ -346,6 +346,21 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
   - si no existe: `RAISE` con `P0M20` (tabla de abajo).
 
   `catalog_merge.actor_user_id` y `undone_by_user_id` se toman **de esa fila**, nunca de un parámetro.
+
+  **Decidido en S2a (0071):**
+  - **La auditoría (`P0M20`) se comprueba antes que el *stale* (`P0M10`)**, al revés que 0064, que mira primero si el
+    usuario existe. Es una guarda de identidad del llamante y va antes que la lógica de negocio: así no se revela si
+    unas pistas existen a quien no dejó su fila. En la práctica no cambia nada porque la ruta valida antes, pero el
+    orden está elegido, no heredado.
+  - **El `merge_id` viaja en `change_summary` con esa clave literal**, y la función compara
+    `change_summary ->> 'merge_id'`. Es un acoplamiento silencioso: **S7a debe construir su `ChangeSummary` con la
+    clave llamada exactamente `merge_id`**, o la función responderá `P0M20` y la ruta lo verá como defecto `500`.
+    La prueba positiva de este camino es de **I1a**.
+  - **La fila A no genera `moved_row`** y es correcto: el undo la devuelve a `NULL` desde `catalog_merge.absorbed_id`
+    (§4.2, fila `track`). Las que sí lo generan son las **comprimidas** (su valor anterior era A, no `NULL`) y la
+    carátula de B. **Aviso para S3a:** las dos llevan `table_name = 'track'` pero `before` de forma distinta
+    (`{merged_into_id}` frente a `{artwork_id}`), así que la rama `track` del `CASE` se decide por las claves de
+    `before`, no por el nombre de la tabla.
 - **Validaciones internas** (no confía en la ruta): argumentos no nulos; `p_absorbed <> p_survivor`; las dos filas
   existen y siguen sin `merged_into_id`, **comprobado de nuevo bajo el `FOR UPDATE`**; `reason` ≤ 500. Normalmente no
   se alcanzan porque la ruta valida antes.
