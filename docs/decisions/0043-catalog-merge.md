@@ -66,6 +66,13 @@
    - `catalog_merge_moved_row` es dato privado: solo lo tocan las funciones; toda fila privada lleva `user_id`
      (`CHECK`), derivado del dueño si la tabla no lo tiene (H3); se borra en cascada con la cuenta, y la función la borra
      al deshacer el merge.
+   - **No entra en `USER_SCOPED_TABLES`**, y es la única tabla con columna `user_id` que no entra (S1a-bis). Ese
+     registro lo recorre `_delete_private_state` con `DELETE ... WHERE user_id = :id` **como `melora_app`**, y
+     PostgreSQL exige `SELECT` sobre la columna que lee el `WHERE`: registrarla daría a la app DELETE y
+     `SELECT (user_id)` sobre el diario, con lo que podría **contar filas por cuenta** — justo lo que prohíben el
+     punto de grants de este ADR y D-363. Queda declarada en `CASCADE_DELETED_USER_TABLES`, y dos pruebas sostienen
+     la exención: la FK de una sola columna hacia `app_user` con `confdeltype = 'c'`, y que al borrar una cuenta sus
+     filas del diario quedan en cero.
    - El undo es exacto y **LIFO por superviviente**. Solo restaura lo que sigue como lo dejó el merge, comparando el
      `user_id` actual antes de tocar la fila (D-365 Q1), y no relanza las descargas canceladas.
    - *Descartado:* undo aproximado o sin registro (D-363.3 pide exacto); instantánea del nombre del actor (no se

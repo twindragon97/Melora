@@ -270,6 +270,17 @@ El dilema es real y no tiene solución gratuita: un backup de secretos cifrados 
 - Prohibido el patrón de Downtify (`ALTER TABLE` envuelto en try/except, `monitor.py`).
 - Toda tabla de datos por usuario, sea cual sea su categoría de §2.1, lleva `user_id` (directo o por cadena de propiedad) y su índice, para que el aislamiento de D-03 y el borrado de D-24 sean verificables con pruebas.
 - **Registro de tablas por usuario (D-86).** Las tablas con `user_id` se declaran en un registro único del esquema, que usan tres consumidores: la prueba de aislamiento de D-03, la prueba de borrado de D-24 y el **paso de verificación de la reconciliación de restauración** (§8.4, paso 7). Una tabla por usuario que no esté en el registro hace fallar la build. `audit_event` se verifica aparte, por seudonimización (sus columnas `actor_user_id` y `target_user_id` quedan a `null`, ADR-0006 §13.3); `user_tombstone` no tiene `user_id` y no necesita excepción.
+
+  **Enmienda 2026-11-13 (M24d S1a-bis).** El registro tiene ahora **dos listas**, y la build sigue fallando si una
+  columna `user_id` del esquema no está en ninguna: `USER_SCOPED_TABLES`, que la rutina de borrado recorre
+  explícitamente **como `melora_app`**, y `CASCADE_DELETED_USER_TABLES`, cuyas filas mueren por la cascada de su FK
+  hacia `app_user`. La exención existe porque el recorrido explícito necesita `DELETE` **y `SELECT` sobre la columna
+  del `WHERE`**, y hay tablas a las que la app no puede tener lectura sin romper el aislamiento: hoy,
+  `catalog_merge_moved_row` (ADR-0043), donde conviven filas privadas de varias cuentas. Una exención no se declara
+  sola: exige una prueba de que la FK es de una sola columna, desde la columna declarada, con
+  `confdeltype = 'c'`, y otra de que al borrar una cuenta sus filas quedan en cero. **Los dos consumidores de
+  lectura —la prueba de aislamiento de D-03 y la verificación de §8.4 paso 7— recorren la unión de las dos listas**,
+  no solo la primera; el consumidor de borrado recorre solo la primera, porque la segunda ya se borró.
 - Convención de claves: UUID opacos para entidades expuestas por la API; nada de ids secuenciales que revelen el tamaño del catálogo o el ritmo de descargas (D-23, D-47). Los UUID de usuario **nunca se reutilizan**: es lo que permite que un `subject_digest` identifique sin ambigüedad a quien no debe volver (§8.2).
 
 #### 7.1 Roles de base de datos (cierra la parte de roles del residuo 11 de ADR-0006)
@@ -373,7 +384,7 @@ La ejecuta **solo la fase de preparación de `api`**, **después de las migracio
 4. **Fase A, contención por digest** (una transacción): calcular `HMAC-SHA256(k_tombstone[v], user_id)` para cada `user_id` de la tabla de usuarios restaurada y cada versión `v` presente en los tombstones vigentes, y compararlo con los `subject_digest`. **La búsqueda es por digest, nunca por `user_id`** (ADR-0006 §13.4). Las coincidencias son las **identidades resucitadas**: se marcan no autenticables y se **revocan sus sesiones y refresh tokens**. Los `user_id` resueltos solo viven en memoria. Si una ejecución falla después de este paso, la instancia queda en el lado seguro.
 5. **Fase B, purga** (una transacción por identidad resucitada): ejecutar la **misma rutina de borrado de D-24**, idempotente, sobre el alcance completo de §8.5, con el orden de ADR-0006 §13.3: `pseudonymize_audit(tombstone)` **antes** de borrar la fila del usuario (las referencias de auditoría usan `ON DELETE RESTRICT`, así que otro orden falla). En modo reconciliación no se escribe una entrada `users.delete` por identidad: la reconciliación se audita una sola vez en el paso 8. Los jobs que se quedan sin solicitantes se tratan según ADR-0005 §7.3 con cambios solo de base de datos; el worker los verá al abrir la compuerta.
 6. **Retención de la auditoría restaurada:** se aplica ADR-0006 §13.5 a las filas del volcado ya caducadas (ADR-0006 §13.4, requisito 4).
-7. **Verificación, en fallo cerrado:** repitiendo el cálculo de digests, ninguna fila de usuarios, ninguna tabla del registro de §7 y ninguna columna `actor_user_id` o `target_user_id` de `audit_event` conserva un `user_id` cuyo digest coincida con un tombstone vigente. Cualquier residuo ⇒ `failed`.
+7. **Verificación, en fallo cerrado:** repitiendo el cálculo de digests, ninguna fila de usuarios, ninguna tabla del registro de §7 (**la unión de sus dos listas**) y ninguna columna `actor_user_id` o `target_user_id` de `audit_event` conserva un `user_id` cuyo digest coincida con un tombstone vigente. Cualquier residuo ⇒ `failed`.
 8. **Cierre:** `deletion_generation := max(H_db, J_max)`; `state = idle` con `last_reconciled_at`; borrar el marcador S1; auditar la reconciliación con actor `system` y **solo recuentos**. Solo entonces la compuerta queda abierta.
 
 **Si falla a mitad:** `state = failed` con el paso y un código de error sin datos personales; la compuerta sigue cerrada; la fase de preparación termina con código distinto de cero; el siguiente arranque vuelve a empezar desde el paso 0. **Nunca** se abre la compuerta por tiempo agotado ni por reintentos fallidos.

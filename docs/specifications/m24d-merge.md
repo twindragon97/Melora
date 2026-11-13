@@ -275,7 +275,10 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
   **Sin instantánea del nombre del actor** (H4: 0064 no la seudonimizaría). El nombre se resuelve **al leer** por
   `actor_user_id` y es «deleted user» si es NULL. `reason` queda como el de la auditoría de admin, con el aviso «Please
   don't write personal data» de la maqueta.
-- **`catalog_merge_moved_row`:** lo movido, incluido **dato privado en reposo**.
+- **`catalog_merge_moved_row`:** lo movido, incluido **dato privado en reposo**. **No entra en
+  `USER_SCOPED_TABLES`** sino en `CASCADE_DELETED_USER_TABLES` (S1a-bis): registrarla metería la tabla en el bucle de
+  `_delete_private_state`, que corre como `melora_app`, y eso exigiría darle `SELECT (user_id)` sobre el diario —
+  recuento por cuenta, prohibido por D-363. El borrado llega por la cascada de la FK hacia `app_user`, medido.
 
 | columna | tipo |
 |---|---|
