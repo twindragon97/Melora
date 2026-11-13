@@ -71,6 +71,7 @@ DECLARE
     v_survivor_has_audio boolean;
     v_absorbed_has_audio boolean;
     v_moved_asset_ids uuid[] := '{}';
+    v_promoted_asset_ids uuid[] := '{}';
     v_survivor_recording public.track_recording%ROWTYPE;
     v_absorbed_recording public.track_recording%ROWTYPE;
     v_survivor_recording_found boolean := false;
@@ -290,7 +291,8 @@ BEGIN
         ),
         journal AS (
             SELECT r.user_id,
-                   1 AS kind,
+                   3 AS kind,  -- `kind` es el orden del undo (seq descendente): `deleted` va el ultimo A PROPOSITO
+                               -- para quedar el primero al deshacer; no reordenar. Ver catalog_undo_merge (0072).
                    'deleted' AS journal_action,
                    pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_absorbed) AS journal_key,
                    pg_catalog.jsonb_build_object('liked_at', r.liked_at) AS journal_before
@@ -310,7 +312,7 @@ BEGIN
              )
             UNION ALL
             SELECT r.user_id,
-                   3,
+                   1,
                    'updated',
                    pg_catalog.jsonb_build_object('user_id', r.user_id, 'track_id', p_survivor),
                    pg_catalog.jsonb_build_object('liked_at', existing.liked_at)
@@ -554,17 +556,25 @@ BEGIN
                        pg_catalog.jsonb_build_object('track_id', p_survivor, 'asset_id', p.asset_id),
                        pg_catalog.jsonb_build_object('is_primary', false)
                   FROM promoted AS p
+            ),
+            journaled AS (
+                INSERT INTO public.catalog_merge_moved_row
+                    (merge_id, seq, table_name, user_id, row_key, before, action)
+                SELECT p_merge_id,
+                       v_seq + pg_catalog.row_number() OVER (ORDER BY j.asset_id, j.step),
+                       'track_asset',
+                       NULL,
+                       j.journal_key,
+                       j.journal_before,
+                       j.journal_action
+                  FROM journal AS j
+             RETURNING 1
             )
-            INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
-            SELECT p_merge_id,
-                   v_seq + pg_catalog.row_number() OVER (ORDER BY j.asset_id, j.step),
-                   'track_asset',
-                   NULL,
-                   j.journal_key,
-                   j.journal_before,
-                   j.journal_action
-              FROM journal AS j;
-            GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+            -- Los promovidos tambien cuentan como audio cambiado de B (audio_changed, 4.3): ese asset no se mueve,
+            -- pero B hereda su `is_primary`.
+            SELECT (SELECT pg_catalog.count(*) FROM journaled),
+                   COALESCE((SELECT pg_catalog.array_agg(p.asset_id) FROM promoted AS p), '{}')
+              INTO v_step_rows, v_promoted_asset_ids;
             v_seq := v_seq + v_step_rows;
 
             WITH moved AS (
@@ -639,7 +649,10 @@ BEGIN
 
         UPDATE public.catalog_merge AS cm
            SET audio_outcome = v_audio_outcome,
-               audio_asset_ids = v_moved_asset_ids
+               audio_asset_ids = COALESCE(
+                   (SELECT pg_catalog.array_agg(DISTINCT x.asset_id ORDER BY x.asset_id)
+                      FROM pg_catalog.unnest(v_moved_asset_ids || v_promoted_asset_ids) AS x(asset_id)),
+                   '{}')
          WHERE cm.id = p_merge_id;
 
         -- 11. Cancelacion de los jobs vivos de A (4.5). A desaparece del catalogo, asi que se cierran todos sus

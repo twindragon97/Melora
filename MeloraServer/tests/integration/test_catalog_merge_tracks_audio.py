@@ -101,7 +101,8 @@ async def test_survivor_with_the_same_non_primary_asset_ends_with_exactly_one_pr
     assert final == {asset: True}
     assert sum(final.values()) == 1
     assert await _assets_of(test_db_env, a) == {}
-    assert await _outcome(test_db_env, merge_id) == ("take_absorbed", [])
+    # El asset compartido no se mueve pero B hereda el `is_primary`: entra en audio_asset_ids como promovido.
+    assert await _outcome(test_db_env, merge_id) == ("take_absorbed", [asset])
     journal = await _journal(test_db_env, merge_id, "track_asset")
     assert [(row[1], row[3]) for row in journal] == [
         ({"track_id": str(a), "asset_id": str(asset)}, "deleted"),

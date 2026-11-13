@@ -105,6 +105,30 @@ async def _queue(
     )
 
 
+async def test_like_deleted_rows_have_the_highest_seq_so_the_undo_runs_them_first(
+    test_db_env: Settings, actor, users
+) -> None:
+    # El undo recorre seq descendente: `deleted` debe ir antes que `inserted`/`updated`, porque estos borran o
+    # cambian la fila de B de la que depende reponer la de A.
+    u1, u2, _ = users
+    a, b = [await _track(test_db_env) for _ in range(2)]
+    await _like(test_db_env, u1, a, _OLD)  # B no tenia like: inserted
+    await _like(test_db_env, u2, a, _OLDER)  # A mas antiguo: updated
+    await _like(test_db_env, u2, b, _OLD)
+
+    merge_id = await _merge(test_db_env, actor, a, b)
+
+    rows = await _owner_rows(
+        test_db_env,
+        "SELECT action, seq FROM catalog_merge_moved_row WHERE merge_id = :m AND table_name = 'track_like'",
+        {"m": merge_id},
+    )
+    deleted = [seq for action, seq in rows if action == "deleted"]
+    others = [seq for action, seq in rows if action != "deleted"]
+    assert len(deleted) == 2 and len(others) == 2
+    assert min(deleted) > max(others)
+
+
 async def test_like_least_three_outcomes_in_one_merge(test_db_env: Settings, actor, users) -> None:
     u1, u2, u3 = users
     a, b = [await _track(test_db_env) for _ in range(2)]
