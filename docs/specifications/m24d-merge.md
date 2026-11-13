@@ -103,8 +103,7 @@ Dos columnas iguales, solo catálogo:
 | catálogo | fecha de alta | nº de pistas y álbumes **del catálogo** |
 | avisos | Δ de duración > 3 s; `variant_key` distinto («Different version tags») | — |
 
-- Selector **«Keep this one»** en cada columna. Preselección según Q4 (recomendada: la que tiene audio; si empatan, la
-  más antigua).
+- Selector **«Keep this one»** en cada columna. Preselección según Q4 [D-365], regla en §5.3.
 - Bloqueado (artistas con dos MBID distintos): banner «These artists have different MusicBrainz IDs, so they are
   different artists» y sin botón Merge.
 
@@ -161,8 +160,12 @@ Todas exigen `catalog.correct`; todas `no-store`. `{kind}` ∈ `tracks` | `artis
 ### 2.2 `GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (nuevo)
 
 `200 {"absorbed": Detail, "survivor": Detail, "audio_outcome": "keep_survivor"|"take_absorbed"|"none",
-"cancels_download": bool, "warnings": ["variant_differs"|"duration_over_3s"], "blocked": null|"mbid_conflict"}`.
-`Detail` = los campos de 03. Errores: `404` si alguno no existe o ya está fusionado; `422` si `id == into`.
+"cancels_download": bool, "warnings": ["variant_differs"|"duration_over_3s"], "blocked": null|"mbid_conflict",
+"suggested_survivor_id": uuid}`. `Detail` = los campos de 03. Errores: `404` si alguno no existe o ya está fusionado;
+`422` si `id == into`.
+
+`suggested_survivor_id` es el id de la fila preseleccionada (regla en §5.3, Q4). El cliente la marca como «Keeps» y el
+admin puede cambiarla; el servidor **no** la impone: el merge usa el par `{absorbed, survivor}` que mande el cliente.
 
 ### 2.3 `POST /api/v1/admin/catalog/{kind}/{id}/merge` (nuevo)
 
@@ -176,12 +179,18 @@ Cuerpo `{"into_id": uuid, "reason": str|null}` (`reason` ≤ 500). `200 {"merge_
 | `409 merge.stale` | alguna ya tiene `merged_into_id` (incluye repetir la petición: no hace falta `Idempotency-Key`) |
 | `409 merge.busy` | `lock_timeout` al bloquear las filas (§4.6) |
 | `409 merge.mbid_conflict` | artistas con MBID distinto |
+| `400 merge.invalid_request` | la función rechaza los argumentos (`P0M21`; normalmente la ruta valida antes y da el `422`) |
+| `409 merge.conflict` | la función capturó un error de integridad (`P0M23`); «Couldn't merge. Nothing was changed.» |
+| `500` | falta la fila de auditoría de la transacción (`P0M20`): defecto, cuerpo genérico |
+
+Tabla completa de SQLSTATE → HTTP en §3.2. Ninguna respuesta lleva detalle de PostgreSQL (H8).
 
 ### 2.4 `GET /api/v1/admin/catalog/merges?kind=&cursor=&limit=` (nuevo)
 
 `200 {"items":[{"merge_id","kind","absorbed":Summary,"survivor":Summary,"actor_display_name","merged_at","reason",
 "undone_at":null|ts,"can_undo":bool,"undo_blocked_by":null|"later_merge"|"audio_changed"|"already_undone"}],
-"next_cursor"}`. Todo sale de `catalog_merge` y de las filas de catálogo, **nunca** de `catalog_merge_moved_row` (§3.1):
+"next_cursor"}`. `actor_display_name` se resuelve **al leer** desde `actor_user_id` (H4); «deleted user» si es NULL.
+Todo sale de `catalog_merge` y de las filas de catálogo, **nunca** de `catalog_merge_moved_row` (§3.1):
 `later_merge` = existe un merge posterior vivo con `survivor_id = B` o B tiene `merged_into_id`; `audio_changed` = los
 `track_asset` actuales de B no son `catalog_merge.audio_asset_ids`.
 
@@ -199,8 +208,18 @@ superviviente y responde como si se hubiera pedido B [PROPIO, Anexo A decisión 
 - campo nuevo `redirected_from: "<A>"` **solo** cuando hubo redirección (clave que ningún parser conoce);
 - `200`, no `301`: el cliente instalado no sigue redirecciones de API.
 
-**Condición previa: C0** (§5.1) comprueba que el cliente instalado tolera un `id` distinto del pedido. Si no lo tolera,
-la alternativa es responder con `id` = A y los datos de B, y el orquestador lo decide antes de S4a.
+**C0 hecha** (`docs/quality/m24d-design-review.md`): el cliente instalado tolera `id` = B con `redirected_from`. Con
+estas condiciones del servidor:
+
+- **Nombre fijo:** el campo se llama exactamente `redirected_from`. La redirección **nunca añade** `track`, `video_id`
+  ni `browse_id` a un objeto que antes no los traía (los discriminadores por clave del cliente,
+  `search_responses.dart:216-217` y `:423`).
+- **R1 · `GET /me/library/tracks/contains?ids=…`:** responde con **las claves pedidas** (A) y el valor de la
+  superviviente; nunca cambia la clave a B (`library_saves_controller.dart:280-285` descarta claves no pedidas).
+- **R2 · `POST /media/tickets`:** **no redirige `asset_id`**. El asset de A se sigue sirviendo con su id, o el ticket
+  se devuelve con el `asset_id` pedido (`media_tickets_responses.dart:81-88` empareja por id exacto).
+- Riesgos aceptados: R3 (filas A en pantalla sin progreso hasta releer; pieza de cliente opcional), R4 (un like sobre
+  una fila A vieja cae en B).
 
 Afecta a [A VERIFICAR la lista completa con Grep de `track_id` en `interfaces/http/routes`]: `GET /tracks/{id}`,
 stream/descarga de audio, `PUT/DELETE` de like, añadir a playlist, radio por pista, pedir descarga. **Enmienda ADR-0024
@@ -209,19 +228,24 @@ L116** («fusionada ⇒ 404» pasa a «fusionada ⇒ superviviente»).
 ### 2.7 `POST /api/v1/admin/catalog/merges/{merge_id}/undo` (nuevo)
 
 `200 {"merge_id", "undone_at"}`. Errores: `404`; `409 merge.undo_blocked` con `{"reason": "later_merge"|
-"audio_changed"|"already_undone", "blocking_merge_id": uuid|null}`; `409 merge.busy`.
+"audio_changed"|"already_undone", "blocking_merge_id": uuid|null}`; `409 merge.busy`; `409 merge.conflict` (`P0M23`) y
+`500` (`P0M20`) como en §2.3 (tabla en §3.2).
 
 ### 2.8 Auditoría
 
 Acciones nuevas en `AuditAction` (`audit/entry.py:66`): `catalog.track.merged`, `catalog.track.merge_undone`,
 `catalog.artist.merged`, `catalog.artist.merge_undone`, `catalog.duplicate.dismissed`,
-`catalog.duplicate.undismissed`. Detalle: ids de A y B, `merge_id`, `audio_outcome`, `download_cancelled`, `reason`.
-**Nunca** recuentos ni ids de usuario [D-363.4]. [A VERIFICAR la forma de `target_*` de `audit_event` (0007:400).]
+`catalog.duplicate.undismissed`. Detalle de `catalog.track.merged` / `catalog.artist.merged`: `merge_id`, `kind`,
+`absorbed_id`, `survivor_id`. Nada más: **nunca** recuentos ni ids de usuario [D-363.4]. `audio_outcome` **no** va en la
+auditoría: lo decide la función y queda en `catalog_merge`. La fila de `merged` / `merge_undone` se escribe **antes** de
+la función, con el `merge_id` que genera la ruta (§4.5), y la función la exige y comprueba que su `merge_id` coincide con
+el parámetro (§3.2, H2). La forma exacta de `target_type` / `target_id` de `audit_event` (0007:400) es condición previa
+de S2a: se lee de 0064 y de la tabla, no se inventa.
 
 ### 2.9 Tiempo real
 
 Sin evento nuevo en v1 [PROPIO]: los oyentes ven el cambio al recargar sus listas. Si el job cancelado tenía
-solicitantes, reciben lo que ya emite la cancelación existente (§4.5).
+solicitantes, reciben lo que ya emite la cancelación existente, **después del commit** (§4.5).
 
 ---
 
@@ -240,7 +264,6 @@ solicitantes, reciben lo que ya emite la cancelación existente (§4.5).
 | `kind` | text, CHECK `IN _MERGE_KINDS = ('track','artist')` |
 | `absorbed_id`, `survivor_id` | uuid NOT NULL, CHECK distintos (sin FK: sirven para dos tablas) |
 | `actor_user_id` | uuid FK `app_user` `ON DELETE SET NULL` |
-| `actor_display_name` | text (instantánea, como la auditoría) |
 | `reason` | text NULL, ≤ 500 |
 | `audio_outcome` | text CHECK `IN _AUDIO_OUTCOMES = ('keep_survivor','take_absorbed','none')` |
 | `audio_asset_ids` | uuid[] NOT NULL DEFAULT `{}` (asset que pasaron a B; para `audio_changed`) |
@@ -249,6 +272,9 @@ solicitantes, reciben lo que ya emite la cancelación existente (§4.5).
 | `undone_by_user_id` | uuid FK `app_user` `ON DELETE SET NULL` |
 
   Índices: `(survivor_id, merged_at DESC) WHERE undone_at IS NULL` (regla LIFO) y `(merged_at DESC)` (registro).
+  **Sin instantánea del nombre del actor** (H4: 0064 no la seudonimizaría). El nombre se resuelve **al leer** por
+  `actor_user_id` y es «deleted user» si es NULL. `reason` queda como el de la auditoría de admin, con el aviso «Please
+  don't write personal data» de la maqueta.
 - **`catalog_merge_moved_row`:** lo movido, incluido **dato privado en reposo**.
 
 | columna | tipo |
@@ -256,38 +282,93 @@ solicitantes, reciben lo que ya emite la cancelación existente (§4.5).
 | `merge_id` | uuid FK `catalog_merge` `ON DELETE CASCADE` |
 | `seq` | int (orden de reposición) |
 | `table_name` | text, CHECK tupla literal `_MOVED_TABLES` |
-| `user_id` | uuid NULL FK `app_user` **`ON DELETE CASCADE`** (borrar la cuenta borra su rastro) |
+| `user_id` | uuid FK `app_user` **`ON DELETE CASCADE`** (borrar la cuenta borra su rastro). `CHECK (table_name NOT IN _PRIVATE_MOVED_TABLES OR user_id IS NOT NULL)` (H3), con `_PRIVATE_MOVED_TABLES` tupla literal; el CHECK se plantea así porque `moved_row` también guarda filas de catálogo con `user_id` NULL. La función **deriva el dueño** en las tablas sin `user_id` propio (columnas medidas en `melora_ci`, 2026-11-13): `playlist_item` → dueño de su `playlist`, `match_resolution` → `requested_by_user_id`, `lastfm_loved_item` → su propia `user_id` (está en su clave primaria). NULL solo en filas de catálogo (`album_track`, `track_asset`, `track_recording`, compresión de cadenas…) |
 | `row_key` | jsonb (clave de la fila tal como quedó tras el merge) |
 | `before` | jsonb (fila o columnas antes del merge; `null` si el merge la creó) |
 | `action` | text CHECK `IN ('updated','deleted','inserted')` |
 
   PK `(merge_id, seq)`. **`melora_app` no tiene ningún privilegio** sobre esta tabla: solo la tocan las funciones del
   §3.2, así que ninguna ruta puede derivar de ella ni un recuento.
+  **Vida limitada (H7):** las `moved_row` de un merge las borra **la propia función** (sin job aparte) **solo al
+  deshacer ese merge** (`undone_at` deja de ser NULL), en `catalog_undo_merge`. **No** se borran cuando entra un merge
+  posterior sobre B: `later_merge` es un bloqueo **temporal** (deshacer el merge posterior vuelve a habilitar el
+  anterior), y con las filas borradas quedaría `can_undo = true` sin nada que restaurar. La privacidad en reposo la cubre
+  la cascada al borrar la cuenta (H3); la retención mientras el merge vive es un riesgo aceptado (Anexo A), atable a la
+  retención de auditoría (M24b) si algún día molesta.
 - **`catalog_duplicate_dismissal`:** PK `(kind, low_id, high_id)`, CHECK `low_id < high_id`, `dismissed_by_user_id` FK
   `ON DELETE SET NULL`, `dismissed_at`.
 - **Grants a `melora_app`:** `SELECT` en `catalog_merge`; `SELECT, INSERT, DELETE` en `catalog_duplicate_dismissal`.
   Ningún `UPDATE` ni `DELETE` nuevo sobre tablas existentes (Anexo A decisión 2).
 - `test_owner_bootstrap.py`: las tres tablas al `TRUNCATE`.
-- [A VERIFICAR] que `delete_user_account` (0064) no falla con las FK nuevas.
-- [A VERIFICAR] que `melora_app` puede hacer `SELECT … FOR UPDATE` sobre `track` (necesita `UPDATE` en alguna columna;
-  tiene `UPDATE (artwork_id)` de 0039:156). Si no, el bloqueo del §4.5 se hace en una función pequeña.
-- [A VERIFICAR] grants de 0061, 0065, 0067 y 0068, que no se revisaron al escribir esta spec.
+- **Medido (M1):** `melora_app` puede `SELECT … FOR UPDATE` y `FOR KEY SHARE` sobre `track` gracias a
+  `GRANT UPDATE (artwork_id)` de 0039 (L51-54, L156). Es una **dependencia** del diseño (§4.6, Anexo A decisión 8) con
+  prueba de arquitectura en S1b.
+- **Antes de S1, los resuelve el orquestador con Grep** (no la pieza): grants de 0061, 0065, 0067 y 0068; tablas
+  creadas con SQL crudo (§4.8).
+- Lo comprueba una prueba de integración (I1b): `delete_user_account` (0064) no falla con las FK nuevas y no deja
+  `moved_row` que referencie la cuenta borrada.
 
 ### 3.2 0071 / 0072 · funciones `SECURITY DEFINER` (S2*, S3*)
 
-- 0071: `catalog_merge_tracks(p_absorbed uuid, p_survivor uuid, p_actor uuid, p_actor_name text, p_reason text,
-  p_download_cancelled bool) RETURNS TABLE (merge_id uuid, audio_outcome text)`.
-- 0072: `catalog_undo_merge(p_merge_id uuid, p_actor uuid) RETURNS void`.
+- 0071: `catalog_merge_tracks(p_merge_id uuid, p_absorbed uuid, p_survivor uuid, p_reason text,
+  p_download_cancelled bool) RETURNS TABLE (merge_id uuid, audio_outcome text)`. **El `merge_id` lo genera la ruta**
+  (UUID) y lo pasa como parámetro, para poder escribir la auditoría antes de llamar (H2). **Sin `p_actor` ni
+  `p_actor_name`**: el actor sale de la fila de auditoría (H2, abajo).
+- 0072: `catalog_undo_merge(p_merge_id uuid) RETURNS void`. Sin `p_actor`; `undone_by_user_id` también sale de la fila
+  de auditoría.
 - Errores por `SQLSTATE` propio que la ruta traduce: `P0M10` stale, `P0M01` later_merge, `P0M02` audio_changed,
-  `P0M03` already_undone; `lock_not_available` (55P03) → `merge.busy`.
-- Plantilla 0064/0050: propiedad de `melora_owner`, `SET search_path = pg_catalog, public`, `REVOKE ALL FROM PUBLIC`,
-  `GRANT EXECUTE` solo a `melora_app`, sin SQL dinámico.
-- **No comprueban permisos**: lo hace la ruta (`catalog.correct`), igual que 0064.
+  `P0M03` already_undone; `lock_not_available` (55P03) → `merge.busy`. Más los de H2 y H8 (tabla de abajo).
+- **Plantilla 0064/0050** (H1, revisión `docs/quality/m24d-design-review.md`): propiedad de `melora_owner`,
+  **`SET search_path = pg_catalog, pg_temp`** y **todo objeto calificado con `public.`** (tablas y funciones propias;
+  `pg_catalog.` en las del sistema), `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE` **solo** a `melora_app` (**ningún
+  `EXECUTE` al rol del worker**), sin SQL dinámico. Prueba de arquitectura (S1b, §5.1): lee `pg_proc.proconfig` de toda
+  función `SECURITY DEFINER` y exige `search_path` con `pg_temp` al final.
+- **El llamante se valida dentro (H2, opción (a), como 0064).** La ruta comprueba `catalog.correct` **y además** escribe
+  la fila de auditoría (`catalog.track.merged` / `catalog.track.merge_undone`; en M24d-2 las de artista) **antes** de
+  llamar. La función exige esa fila con el criterio A2/N1 de `0064_delete_user_account.py` L168-191:
+  - existe en `public.audit_event` una fila con esa `action`, `outcome = 'succeeded'` y objetivo = A (en el undo, el
+    merge que se deshace), y su `merge_id` coincide con el parámetro (§2.8). La forma exacta de `target_type` /
+    `target_id` de `audit_event` es **condición previa de S2a**: se lee de 0064 y de la tabla, no se inventa;
+  - es **de la transacción en curso**: se lee `pg_catalog.pg_current_xact_id()` después del primer `FOR UPDATE` (que
+    asigna el xid principal), se calcula el desfase módulo 2^32 entre el `xmin` de la fila y ese xid, y se exige
+    `pg_catalog.pg_xact_status(xid + desfase) = 'in progress'`. Admite la fila escrita en un savepoint de la misma
+    transacción y rechaza cualquiera ya confirmada;
+  - el actor es de sesión: `actor_kind = 'user'`, `actor_user_id IS NOT NULL`, `actor_session_id IS NOT NULL`. La rama
+    `actor_kind = 'system'` de 0064 (L187) **no se copia**;
+  - si no existe: `RAISE` con `P0M20` (tabla de abajo).
+
+  `catalog_merge.actor_user_id` y `undone_by_user_id` se toman **de esa fila**, nunca de un parámetro.
+- **Validaciones internas** (no confía en la ruta): argumentos no nulos; `p_absorbed <> p_survivor`; las dos filas
+  existen y siguen sin `merged_into_id`, **comprobado de nuevo bajo el `FOR UPDATE`**; `reason` ≤ 500. Normalmente no
+  se alcanzan porque la ruta valida antes.
+- **Errores de integridad sin detalle (H8).** La función captura `unique_violation` y `foreign_key_violation` y relanza
+  `P0M23` **sin** `DETAIL` ni el mensaje original, que llevaría `Key (user_id, track_id)=(…)`. La ruta **nunca**
+  registra ni devuelve `message_detail` de una excepción de estas funciones.
+- **SQLSTATE propios de H2 y H8 y su traducción HTTP:**
+
+  | SQLSTATE | Cuándo | HTTP | Cuerpo |
+  |---|---|---|---|
+  | `P0M20` | falta la fila de auditoría de esta transacción | `500` | error genérico; se registra como defecto, no se enseña el motivo |
+  | `P0M21` | argumentos inválidos (nulos, iguales, `reason` > 500) | `400` | `merge.invalid_request` |
+  | `P0M10` | una de las filas no existe o ya está fusionada (es el código que ya tenía *stale*; **no** se añade un `P0M22`, que se solapaba con él) | `409` | `merge.stale` (el mismo de §2.3) |
+  | `P0M23` | integridad (`unique_violation`, `foreign_key_violation` capturadas sin detalle) | `409` | `merge.conflict`, con «Couldn't merge. Nothing was changed.» |
+
+  Ninguna de estas respuestas lleva detalle de PostgreSQL, ni se registra `message_detail` (H8).
+- **Undo sin SQL dinámico:** reponer cada `moved_row` es un **`CASE` estático por `table_name`** (una rama por tabla de
+  `_MOVED_TABLES`), nunca `EXECUTE format(...)`. Antes de tocar una fila privada, el undo compara su `user_id` actual
+  con el registrado en `moved_row`; si no coincide, no la toca.
+- **Permisos:** la ruta comprueba `catalog.correct`; la función no conoce permisos, pero **sí** valida que el llamante
+  dejó su auditoría (arriba). Corrige la versión anterior, que decía que 0064 no valida al llamante: sí lo hace.
 - Mientras la entrega no esté aprobada, cada pieza S2*/S3* rehace la función con `CREATE OR REPLACE` **dentro de su
   misma migración** (0071 o 0072). Una vez aprobadas son inmutables y un arreglo va en una migración nueva.
 - **Cómo se ve el rojo** (piezas I): la prueba aplica una copia mutada del cuerpo con `CREATE OR REPLACE` sobre
   `melora_ci`, ve el fallo, y restaura con la versión de la migración; se comprueba que el cuerpo vuelve a ser el de la
   migración comparando `pg_get_functiondef`.
+- **Regla M2 para toda pieza de PL/pgSQL** (S2*, S3*, S11* y las I que mutan): `apply_migrations()` es `upgrade head`,
+  así que una migración editada tras aplicarse **no llega** a `melora_ci`. Cada encargo: (1) `downgrade` y `upgrade`
+  explícitos con `MELORA_DB_NAME=melora_ci`; (2) antes de informar, comprueba que `pg_get_functiondef` coincide con el
+  fichero; (3) tras una mutación con `CREATE OR REPLACE`, restaura y vuelve a comparar. Una mutación olvidada vive en
+  la base y `git diff` no la ve.
 
 ### 3.3 0073 / 0074 · artistas (M24d-2)
 
@@ -365,24 +446,42 @@ Tras unir artistas, las pistas iguales de A y B quedan bajo B y aparecen como ca
 
 ### 4.5 Orden dentro de la transacción del merge
 
-1. La ruta bloquea `SELECT … FROM track WHERE id IN (A, B) ORDER BY id FOR UPDATE` con `SET LOCAL lock_timeout`
-   (fallo → `merge.busy`) y comprueba que las dos siguen vivas (`merge.stale`).
-2. Con el bloqueo puesto, cancela el job activo de A por el camino de cancelación de admin de M24c [A VERIFICAR el
-   servicio y que liquida `job_requester` y `bulk_download_item`]. Una admisión concurrente sobre A espera al bloqueo
-   (§4.6) y después ve A fusionada.
-3. Llama a la función, que vuelve a tomar el bloqueo (ya lo tiene la transacción) y hace el resto.
-4. Escribe la auditoría y confirma.
+Todo en **una transacción y una conexión**, con el **orden global de bloqueos**: `track` primero (las dos filas en orden
+de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
 
-El worker que estuviera descargando el job de A no debe publicar sobre A. [A VERIFICAR en S7c, que es una pieza Python]
-que la publicación comprueba el estado del job bajo bloqueo; si no lo hace, S7c añade la comprobación.
+1. La ruta genera el `merge_id` (UUID), bloquea `SELECT … FROM public.track WHERE id IN (A, B) ORDER BY id FOR UPDATE`
+   con `SET LOCAL lock_timeout` (fallo → `merge.busy`) y comprueba que las dos siguen vivas (`merge.stale`).
+2. **Cancela el job activo de A a nivel de store (H5)**, con la conexión del merge y **sin confirmar dentro**: no se
+   reutiliza `withdraw_request`, que confirma por su cuenta. Estados: `queued` (y equivalentes no empezados) →
+   cancelado; `downloading` y `validating` → `cancel_requested`. Liquida `job_requester` y `bulk_download_item` como la
+   cancelación de admin de M24c [A VERIFICAR el método del store en S7a]. Una admisión concurrente sobre A espera al
+   bloqueo de `track` (§4.6) y después ve A fusionada.
+3. Escribe la fila de auditoría (`catalog.track.merged`, con ese `merge_id`), que la función exige (§3.2, H2).
+4. Llama a la función pasándole el `merge_id`; vuelve a tomar el bloqueo (ya lo tiene la transacción), revalida y hace
+   el resto.
+5. Confirma.
+6. **Solo después del commit:** avisos a los solicitantes, eventos de tiempo real y señal al worker. Si el commit falla,
+   no sale ninguno.
+
+**Prueba obligatoria (S7a):** si el merge falla después de cancelar (por ejemplo, la función lanza `stale`), el job
+**no** queda cancelado y no sale ningún aviso: el «Nothing was changed» de 06 es cierto.
+
+**S7c es obligatoria:** el worker que estuviera descargando el job de A comprueba el estado del job **bajo bloqueo**
+antes de publicar el asset, y si es `cancel_requested` o cancelado no publica sobre A.
 
 ### 4.6 Concurrencia
 
+- **Dependencia (H6, M1):** `FOR UPDATE` y `FOR KEY SHARE` sobre `track` por `melora_app` solo funcionan porque tiene
+  `GRANT UPDATE (artwork_id)` de 0039 (L51-54, L156); PostgreSQL exige `UPDATE` en alguna columna para bloquear filas.
+  Queda en el ADR y una **prueba de arquitectura** (S1b) falla si ese grant desaparece. Un `INSERT` que solo confía en
+  la FK **no** sirve: espera al merge y después inserta sobre A.
 - **Escritores de referencias privadas en la API** (like, añadir a playlist, cola de love, admisión de descarga, la
   resolución de un `playlist_item` pendiente): resuelven la pista viva **dentro de su transacción** con
   `SELECT COALESCE(merged_into_id, id) FROM track WHERE id = :id FOR KEY SHARE`. `FOR KEY SHARE` espera al `FOR
-  UPDATE` del merge, y en READ COMMITTED relee la fila ya fusionada, así que el like cae en B. [A VERIFICAR la lista
-  con Grep de `INSERT INTO (track_like|playlist_item|lastfm_love_queue)` y de `UPDATE playlist_item SET track_id`.]
+  UPDATE` del merge, y en READ COMMITTED relee la fila ya fusionada, así que el like cae en B. **La lista debe ser
+  completa:** la fija el orquestador con Grep de `INSERT INTO (track_like|playlist_item|lastfm_love_queue)` y de
+  `UPDATE playlist_item SET track_id` antes de S5, y una **prueba de arquitectura de escritores** (S5) falla si aparece
+  un escritor de esas tablas fuera de la lista.
 - **Escritores del worker:**
 
 | escritor | tratamiento |
@@ -390,7 +489,7 @@ que la publicación comprueba el estado del job bajo bloqueo; si no lo hace, S7c
 | publicación del asset de un job | §4.5 |
 | `lastfm_love_sent` | lo que caiga en A tras el merge se acepta («un corazón de más», ADR-0034 L168); las lecturas resuelven un salto |
 | candidatos de mixes (`INSERT track/track_recording … ON CONFLICT (video_id)`, 0047:360-362) | devuelve A por `video_id`; `mix_candidate_resolution` se resuelve al leer con un salto |
-| refs de MusicBrainz y creación de pistas con `primary_artist_id` (M24d-2) | una ref nueva sobre A fusionado se lee con un salto. [A VERIFICAR en S10b] que quien crea pistas o refs resuelve el artista vivo bajo `FOR KEY SHARE` |
+| refs de MusicBrainz y creación de pistas con `primary_artist_id` (M24d-2) | una ref nueva sobre A fusionado se lee con un salto. **Antes de S10b**, una pieza de M24d-2 mide si el rol del worker puede bloquear filas de `artist` (`FOR KEY SHARE`; mismo requisito de `UPDATE` en alguna columna que M1). S10b hace que quien crea pistas o refs resuelva el artista vivo bajo ese bloqueo |
 
 ### 4.7 Lecturas que cambian
 
@@ -433,29 +532,29 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 
 | pieza | qué | pruebas obligatorias (mutación vista en rojo y revertida) |
 |---|---|---|
-| **S1** | 0070 (§3.1) y los [A VERIFICAR] de §3.1 y §4.8 | CHECK rechaza `merged_into_id = id`; `melora_app` sin privilegio sobre `catalog_merge_moved_row` (prueba de grants); bootstrap con TRUNCATE; batería completa |
+| **S1a** | 0070 (§3.1). Los [A VERIFICAR] de §3.1 y §4.8 que se resuelven con Grep los resuelve el orquestador antes | CHECK rechaza `merged_into_id = id`; CHECK de `moved_row` rechaza fila privada con `user_id` NULL; prueba de grants: `melora_app` sin privilegio sobre `catalog_merge_moved_row`, solo `SELECT` en `catalog_merge`; bootstrap con TRUNCATE; batería completa |
+| **S1b** | pruebas de arquitectura de base | `proconfig` de toda función `SECURITY DEFINER` con `pg_temp` al final; existe `GRANT UPDATE (artwork_id)` de 0039 sobre `track` (y `artist`) para `melora_app`; ningún `EXECUTE` de las funciones de merge al rol del worker |
 | **S2a** | 0071: esqueleto de la función (bloqueo, stale, `track`, compresión de cadenas, `catalog_merge`, carátula) | sin unitarias (§0.1); la migración aplica |
 | **I1a** | pruebas de S2a | cadena A→B, B→C deja A→C; stale; sin ciclo |
 | **S2b** | 0071: tablas privadas de §4.2 (likes, playlist, love, loved, match pendientes) | sin unitarias |
-| **I1b** | una prueba por fila privada de §4.2, con dos usuarios | — |
+| **I1b** | una prueba por fila privada de §4.2, con dos usuarios; borrar una cuenta (0064) no falla y no deja `moved_row` que la referencie; `unique_violation` sale como SQLSTATE propio sin detalle (H8); función sin fila de auditoría de su transacción → `P0M20` | — |
 | **S2c** | 0071: tablas compartidas (`album_track`, `mix_candidate_resolution`) | sin unitarias |
 | **S2d** | 0071: audio y grabación (§4.3) | sin unitarias |
 | **I1c** | pruebas de S2c y S2d | los tres casos de audio |
 | **S3a** | 0072: undo, esqueleto + LIFO + filas privadas | sin unitarias |
 | **S3b** | 0072: undo de compartidas y audio | sin unitarias |
-| **I2** | merge + undo deja las tablas idénticas (instantánea antes/después); like quitado tras el merge no resucita; like creado por el merge se borra; `later_merge`; `audio_changed` | — |
-| **C0** | investigar si el cliente instalado tolera `id` distinto del pedido y `redirected_from` (cola, Liked, caché offline, parsers que eligen tipo por clave). **Va antes de S4a** | informe; prueba con `fromJson` sobre la forma real |
-| **S4a** | redirección de §2.6 en las rutas | id viejo en cada ruta da `200` con B y `redirected_from` |
+| **I2** | merge + undo deja las tablas idénticas (instantánea antes/después); like quitado tras el merge no resucita; like creado por el merge se borra; `later_merge`; `audio_changed`; el undo borra las `moved_row` de su merge (H7) y solo entonces; el undo no toca una fila cuyo `user_id` cambió | — |
+| **S4a** | redirección de §2.6 en las rutas (C0 hecha: `docs/quality/m24d-design-review.md`) | id viejo en cada ruta da `200` con B y `redirected_from`; `contains?ids=A` responde con la clave A (R1); `/media/tickets` no cambia `asset_id` (R2); ningún objeto gana `track`/`video_id`/`browse_id` |
 | **S4b** | lectores de `listen` y los `IS NULL` de datos de usuario (§4.7) + prueba de arquitectura | historial con escuchas de A las muestra como B, una sola vez |
 | **S4c** | lectores de `mix_item`, `recommendation_item`, `entry_ref`, `seed_key` | B no sale dos veces en un mix |
-| **S5** | escritores con `FOR KEY SHARE` (§4.6) | resolución viva sobre A devuelve B |
+| **S5** | escritores con `FOR KEY SHARE` (§4.6), lista fijada antes por el orquestador | resolución viva sobre A devuelve B; prueba de arquitectura de escritores (§4.6) |
 | **I3** | concurrencia: like y merge simultáneos (el like cae en B); merges cruzados A→B y B→A (uno da `stale` o `busy`, nunca ciclo) | — |
 | **S6a** | candidatos de pista (§2.1, §5.3) | Δ 16 s no sale; `version_type` distinto no sale; forma cerrada |
 | **S6b** | dismiss / undismiss (§2.5) | par descartado no vuelve; undismiss lo devuelve |
 | **S6c** | preview (§2.2) | `audio_outcome` en los tres casos; sin claves fuera del contrato |
-| **S7a** | ruta merge (§2.3) + orden del §4.5 + auditoría | `403` sin `catalog.correct`; `409 stale` al repetir; la auditoría no lleva ids de usuario ni recuentos |
-| **S7b** | ruta undo (§2.7) + auditoría | traducción de cada `SQLSTATE` |
-| **S7c** | publicación del worker con el job cancelado (§4.5) | el job cancelado no publica |
+| **S7a** | ruta merge (§2.3) + orden del §4.5 (`merge_id` generado por la ruta, cancelación en store, auditoría antes, efectos tras commit) | `403` sin `catalog.correct`; `409 stale` al repetir; la auditoría solo lleva `merge_id`, `kind`, `absorbed_id`, `survivor_id` (sin ids de usuario ni recuentos); **«Nothing was changed»: si el merge falla tras cancelar, el job no queda cancelado ni sale aviso**; `downloading`/`validating` quedan en `cancel_requested`; ninguna respuesta ni log lleva `message_detail` |
+| **S7b** | ruta undo (§2.7) + auditoría | traducción de cada `SQLSTATE` según la tabla de §3.2 |
+| **S7c** | **obligatoria:** publicación del worker comprueba el estado del job bajo bloqueo (§4.5) | el job cancelado o en `cancel_requested` no publica |
 | **S8** | registro (§2.4) | `can_undo` y `undo_blocked_by` en los tres casos, sin leer `moved_row` |
 | **I4** | rutas de S6-S8 de extremo a extremo; job descargando durante el merge | — |
 | **I5** | batería completa tras M24d-1 | — |
@@ -465,6 +564,9 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **C4** | D01 + D02 escritorio | como C1 |
 | **C5** | D03 + D04 + D06 escritorio | como C2 |
 | **C6** | D05 escritorio | como C3 |
+| **C9** (opcional, R3) | remapear A→B en las filas en pantalla al llegar `redirected_from` | la fila A recibe el progreso de B sin releer |
+
+Las piezas S2*, S3*, S11* y las I que mutan cumplen la regla M2 del §3.2.
 
 **M24d-2 · artistas**
 
@@ -472,6 +574,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 |---|---|---|
 | **S9** | 0073 (columna, CHECK, índice) | batería completa |
 | **S10a** | lecturas de artista: los listados filtran `IS NULL` y las rutas con id viejo redirigen [A VERIFICAR inventario con Grep `FROM artist\|JOIN artist`] | id viejo → B; la búsqueda no muestra A |
+| **S10m** | medir si el rol del worker puede bloquear filas de `artist` (H6); lo hace el orquestador o una pieza de verificación antes de S10b | resultado medido en `melora_ci` |
 | **S10b** | escritores de `primary_artist_id`, `track_artist`, refs y follow resuelven el artista vivo (§4.6) | — |
 | **S11a** | 0074: merge de artistas (§4.4) | sin unitarias |
 | **S11b** | 0074: undo de artistas | sin unitarias |
@@ -481,6 +584,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **I7** | integración de S12-S13 + batería completa | — |
 | **C7** | pestaña Artists en 02/03/04 móvil | — |
 | **C8** | ídem escritorio | — |
+| **C10** | R5: el guardia de `catalog_artist_screen.dart:91` acepta `redirected_from == artistId` para que `/artist/A` abra la página en vivo | `/artist/A` muestra B |
 
 ### 5.2 Criterios del banco (emulador contra el banco 8001; **nunca** en `melora`)
 
@@ -488,7 +592,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
    audio) y otra pareja sin audio, como los casos de `melora` (inventario §7).
 2. **Lista:** las dos parejas salen con «Same title · same artist · Δ 0:00». Un oyente no ve la fila y `curl` con su
    token a `/admin/catalog/duplicates` da `403`.
-3. **Comparar:** la que tiene audio lo dice y viene preseleccionada (si Q4 = a); ningún dato de cuentas en pantalla.
+3. **Comparar:** la que tiene audio lo dice y viene preseleccionada (Q4, §5.3); ningún dato de cuentas en pantalla.
 4. **Merge con datos de dos usuarios:** antes, el usuario 1 da like a A y a B; el 2 añade A dos veces a una playlist.
    Después, en base: un like en B con el `liked_at` más antiguo; los dos ítems en B con sus posiciones; A con
    `merged_into_id = B`. En pantalla del usuario 1: Liked con una sola entrada.
@@ -542,17 +646,22 @@ LIMIT :limit
 - [A VERIFICAR] que el «conflicto contado» de ADR-0025 L90 no existe con otro nombre; si existe, es una fuente más.
 - El nombre solo **propone** [D-363.2, D-206].
 
+**Preselección (Q4, D-365).** Es el valor de `suggested_survivor_id` (§2.2).
+- Pistas: la que tiene audio; si empatan, la más antigua.
+- Artistas: la que tiene enlaces (MBID, YouTube Music) y más pistas; si empatan, la más antigua.
+
 ---
 
 ## 6. Riesgos
 
 - **Dato privado en reposo** en `catalog_merge_moved_row`: aislado por grants (la app no lo ve) y borrado con la cuenta.
   Revisarlo en la auditoría de seguridad de M24d-1.
-- **Función `SECURITY DEFINER` grande:** superficie privilegiada. Se mitiga con `search_path` fijo, sin SQL dinámico,
-  `EXECUTE` solo a `melora_app` y una revisión de seguridad específica.
+- **Función `SECURITY DEFINER` grande:** superficie privilegiada. Se mitiga con `search_path = pg_catalog, pg_temp` y
+  todo calificado, validación del llamante por su auditoría, sin SQL dinámico, `EXECUTE` solo a `melora_app` y una
+  revisión de seguridad específica.
 - **Lectores olvidados:** un lector de historial que siga filtrando `IS NULL` hace desaparecer escuchas de A. Lo cubren
   S4b y su prueba de arquitectura.
-- **Cliente instalado** con un `id` distinto del pedido: C0, antes de S4a.
+- **Cliente instalado** con un `id` distinto del pedido: C0 hecha (tolera con R1-R5, §2.6).
 - **Merge equivocado:** el undo LIFO lo cubre, salvo el job cancelado y lo que el usuario cambió después (Q1).
 - **Presupuesto de turnos:** S2* y S3* son PL/pgSQL largo. Si una pieza no cabe, se parte otra vez por tablas.
 
@@ -601,14 +710,17 @@ privacidad, pantalla y audio.
 1. **Ids viejos: redirección por `merged_into_id`, sin `TrackAlias`.**
    - `merged_into_id` ya es el alias, como en MusicBrainz y en `artwork`.
    - Cadenas **comprimidas a un salto**, con `CHECK` contra sí misma e índice parcial.
-   - Las rutas responden con la superviviente, `id` = B y `redirected_from` aditivo, si C0 confirma que el cliente lo
-     tolera.
+   - Las rutas responden con la superviviente, `id` = B y `redirected_from` aditivo (C0: el cliente instalado lo
+     tolera). `contains` conserva las claves pedidas y `/media/tickets` no redirige `asset_id`.
    - *Descartadas:* tabla `TrackAlias` (duplica `merged_into_id` sin un caso que la necesite); `404` para ids viejos
      (rompe colas, cachés y Liked del cliente instalado); cadenas de N saltos (hoy hay dos criterios en el código y
      coste en cada lectura).
 2. **Escritura privilegiada por funciones `SECURITY DEFINER`** (`catalog_merge_tracks`, `catalog_merge_artists`,
-   `catalog_undo_merge`). Son propiedad de `melora_owner`, con `EXECUTE` solo para `melora_app`, y el permiso se
-   comprueba en la ruta. Plantilla: 0064 y 0050.
+   `catalog_undo_merge`). Son propiedad de `melora_owner`, con `search_path = pg_catalog, pg_temp` y todo calificado,
+   `EXECUTE` solo para `melora_app` (nunca el worker), sin SQL dinámico. El permiso se comprueba en la ruta, que además
+   genera el `merge_id` y escribe la auditoría antes de llamar; la función exige esa fila de su propia transacción, con
+   actor de sesión, y toma de ella el actor (criterio A2/N1 de 0064). Valida dentro argumentos, existencia y estado bajo
+   bloqueo; los errores de integridad salen con un SQLSTATE propio sin detalle. Plantilla: 0064 y 0050.
    - *Descartada (a): `UPDATE`/`DELETE` por columnas a `melora_app`* (patrón 0040:111). Harían falta en unas diez
      tablas, entre ellas `track.merged_into_id`, `track_asset`, `track_recording` (su `DELETE` se retiró a propósito,
      0011:254), `track_artist` y `artist_provider_ref` (nadie tiene `UPDATE`, 0030). Además ampliaría para siempre lo
@@ -620,7 +732,10 @@ privacidad, pantalla y audio.
      es una migración nueva.
 3. **Registro del merge.**
    - `catalog_merge` es catálogo, legible por la app, y basta para calcular `can_undo`.
-   - `catalog_merge_moved_row` es dato privado: solo lo tocan las funciones, y se borra en cascada con la cuenta.
+   - `catalog_merge` no guarda el nombre del actor: se resuelve al leer.
+   - `catalog_merge_moved_row` es dato privado: solo lo tocan las funciones, toda fila privada lleva `user_id` (derivado
+     si la tabla no lo tiene), se borra en cascada con la cuenta, y la función la borra solo al deshacer el merge.
+     Mientras el merge vive se conserva (riesgo aceptado, abajo).
    - El undo es exacto y **LIFO por superviviente**. Solo restaura las filas que siguen como las dejó el merge y no
      relanza las descargas canceladas.
 4. **Reescribir o resolver al leer**, tabla por tabla (spec §4.2 y §4.4).
@@ -635,8 +750,12 @@ privacidad, pantalla y audio.
    - Pista: mismo artista principal, título normalizado y `version_type`, con Δ de duración ≤ `tolerated_s`.
    - Artista: mismo nombre normalizado, o mismo MBID vía `musicbrainz_lookup`.
    - Los descartes son persistentes por par. Nunca hay merge automático (ADR-0020 §2, D-206).
-8. **Concurrencia.** `FOR UPDATE` de las dos filas en orden de id, con `lock_timeout`, antes de cancelar el job. Los
-   escritores de referencias privadas resuelven la entidad viva con `FOR KEY SHARE`.
+8. **Concurrencia.** `FOR UPDATE` de las dos filas en orden de id, con `lock_timeout`, antes de cancelar el job. Orden
+   global: `track`, después cuota y job. La cancelación se hace en el store con la conexión del merge y sus efectos salen
+   tras el commit. Los escritores de referencias privadas (lista completa, con prueba de arquitectura) resuelven la
+   entidad viva con `FOR KEY SHARE`.
+   - **Dependencia:** bloquear filas exige `UPDATE` en alguna columna; `melora_app` lo tiene por `GRANT UPDATE
+     (artwork_id)` de 0039. Una prueba de arquitectura falla si desaparece. El rol del worker se mide antes de S10b.
 9. **Privacidad.** Ninguna ruta, auditoría ni UI expone usuarios ni recuentos [D-363.4].
 
 **Enmiendas a insertar:**
@@ -651,6 +770,11 @@ privacidad, pantalla y audio.
   undo real.
 - Negativas: lógica en PL/pgSQL; los ficheros de audio de A quedan sin uso hasta que exista la limpieza de
   `media.delete`; un job cancelado no vuelve con el undo.
+- Aceptadas: el canal lateral débil de `merge.busy` (revela que alguien escribe sobre A o B en ese instante) y
+  `is_downloading` en los candidatos, que el admin ya ve por M24c.
+- Aceptada: la retención de `catalog_merge_moved_row` (dato privado en reposo) mientras el merge siga vivo, porque
+  `later_merge` es un bloqueo temporal y borrarlas antes dejaría `can_undo = true` sin nada que restaurar (H7). Se puede
+  atar a la retención de auditoría (M24b) si algún día molesta.
 
 **Revisar si:** aparecen álbumes duplicados; el catálogo crece tanto que la consulta de candidatos necesita índice; se
 añade la unión manual de pares no propuestos (Q5).
