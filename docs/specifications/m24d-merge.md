@@ -451,20 +451,24 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
 
 1. La ruta genera el `merge_id` (UUID), bloquea `SELECT … FROM public.track WHERE id IN (A, B) ORDER BY id FOR UPDATE`
    con `SET LOCAL lock_timeout` (fallo → `merge.busy`) y comprueba que las dos siguen vivas (`merge.stale`).
-2. **Cancela el job activo de A a nivel de store (H5)**, con la conexión del merge y **sin confirmar dentro**: no se
-   reutiliza `withdraw_request`, que confirma por su cuenta. Estados: `queued` (y equivalentes no empezados) →
-   cancelado; `downloading` y `validating` → `cancel_requested`. Liquida `job_requester` y `bulk_download_item` como la
-   cancelación de admin de M24c [A VERIFICAR el método del store en S7a]. Una admisión concurrente sobre A espera al
-   bloqueo de `track` (§4.6) y después ve A fusionada.
-3. Escribe la fila de auditoría (`catalog.track.merged`, con ese `merge_id`), que la función exige (§3.2, H2).
-4. Llama a la función pasándole el `merge_id`; vuelve a tomar el bloqueo (ya lo tiene la transacción), revalida y hace
-   el resto.
-5. Confirma.
-6. **Solo después del commit:** avisos a los solicitantes, eventos de tiempo real y señal al worker. Si el commit falla,
+2. Escribe la fila de auditoría (`catalog.track.merged`, con ese `merge_id`), que la función exige (§3.2, H2).
+3. Llama a la función pasándole el `merge_id`; vuelve a tomar el bloqueo (ya lo tiene la transacción), revalida y hace
+   el resto, **incluida la cancelación del job activo de A**.
+
+   **La cancelación va dentro de la función, no en el store (M7, corrige H5).** Medido el 2026-11-13: `melora_app`
+   solo tiene `SELECT` sobre `acquisition_job` y `UPDATE (admin_priority)` por 0068, así que la ruta **no puede**
+   cancelar aunque use la conexión del merge. Siendo parte de la función, además, la cancelación es atómica con el
+   resto por construcción. Estados: `queued` (y equivalentes no empezados) → cancelado; `downloading` y `validating`
+   → `cancel_requested`. Liquida `job_requester` y `bulk_download_item` con las mismas reglas que la cancelación de
+   admin de M24c [A VERIFICAR en S2d el camino exacto de M24c, para no duplicar reglas]. Una admisión concurrente
+   sobre A espera al bloqueo de `track` (§4.6) y después ve A fusionada.
+4. Confirma.
+5. **Solo después del commit:** avisos a los solicitantes, eventos de tiempo real y señal al worker. Si el commit falla,
    no sale ninguno.
 
-**Prueba obligatoria (S7a):** si el merge falla después de cancelar (por ejemplo, la función lanza `stale`), el job
-**no** queda cancelado y no sale ningún aviso: el «Nothing was changed» de 06 es cierto.
+**Prueba obligatoria (S7a):** si el merge falla después de haber cancelado el job (por ejemplo, la función lanza
+`stale` al revalidar), el job **no** queda cancelado y no sale ningún aviso: el «Nothing was changed» de 06 es cierto.
+Con la cancelación dentro de la función esto sale solo, y la prueba lo fija para que siga siendo cierto.
 
 **S7c es obligatoria:** el worker que estuviera descargando el job de A comprueba el estado del job **bajo bloqueo**
 antes de publicar el asset, y si es `cancel_requested` o cancelado no publica sobre A.
