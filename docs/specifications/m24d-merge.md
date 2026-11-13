@@ -356,6 +356,13 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
     `change_summary ->> 'merge_id'`. Es un acoplamiento silencioso: **S7a debe construir su `ChangeSummary` con la
     clave llamada exactamente `merge_id`**, o la función responderá `P0M20` y la ruta lo verá como defecto `500`.
     La prueba positiva de este camino es de **I1a**.
+  - **El criterio del `xmin` tiene dos barreras, y I1a solo prueba su efecto conjunto** (medido al mutar: debilitar
+    `d.delta >= 0` deja la batería verde, y debilitar `= 'in progress'` también; solo cae al quitar las dos). No es
+    un defecto, pero **la segunda barrera guarda un caso real y hoy sin prueba**: en `READ COMMITTED`, una fila de
+    auditoría escrita por **otra** transacción que confirme **después** de nuestro `FOR UPDATE` se vuelve visible y
+    tiene `delta > 0`; lo único que la rechaza es que su estado sea `committed` y no `in progress`. Una fila
+    confirmada **antes** tiene `delta < 0` y la rechaza la primera barrera, que es lo que prueba I1a. Aislar la
+    segunda exige dos transacciones solapadas, así que **va a I3**.
   - **La fila A no genera `moved_row`** y es correcto: el undo la devuelve a `NULL` desde `catalog_merge.absorbed_id`
     (§4.2, fila `track`). Las que sí lo generan son las **comprimidas** (su valor anterior era A, no `NULL`) y la
     carátula de B. **Aviso para S3a:** las dos llevan `table_name = 'track'` pero `before` de forma distinta
@@ -575,7 +582,7 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **S4b** | lectores de `listen` y los `IS NULL` de datos de usuario (§4.7) + prueba de arquitectura | historial con escuchas de A las muestra como B, una sola vez |
 | **S4c** | lectores de `mix_item`, `recommendation_item`, `entry_ref`, `seed_key` | B no sale dos veces en un mix |
 | **S5** | escritores con `FOR KEY SHARE` (§4.6), lista fijada antes por el orquestador | resolución viva sobre A devuelve B; prueba de arquitectura de escritores (§4.6) |
-| **I3** | concurrencia: like y merge simultáneos (el like cae en B); merges cruzados A→B y B→A (uno da `stale` o `busy`, nunca ciclo) | — |
+| **I3** | concurrencia: like y merge simultáneos (el like cae en B); merges cruzados A→B y B→A (uno da `stale` o `busy`, nunca ciclo). **Añadido en I1a:** aislar la barrera `= 'in progress'` del criterio de `xmin` (abajo) | — |
 | **S6a** | candidatos de pista (§2.1, §5.3) | Δ 16 s no sale; `version_type` distinto no sale; forma cerrada |
 | **S6b** | dismiss / undismiss (§2.5) | par descartado no vuelve; undismiss lo devuelve |
 | **S6c** | preview (§2.2) | `audio_outcome` en los tres casos; sin claves fuera del contrato |
