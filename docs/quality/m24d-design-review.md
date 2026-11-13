@@ -100,3 +100,24 @@ referencia `track` ni `artist`.
 
 Roles existentes: `melora_owner`, `melora_app` y `melora_worker`. Antes de S10b hay que medir los privilegios de
 `melora_worker` sobre columnas de `artist` (H6).
+
+**M6 · Forma real de `audit_event`** (medida en `melora_ci`, 2026-11-13). Corrige un supuesto de la especificación: no
+existen `target_type` ni `target_id`.
+
+- Recurso: `resource_type text` y `resource_id text`, ambos anulables.
+- Usuario objetivo: `target_user_id uuid`, `target_display_name`, `target_role_at_time`, `target_pseudonym`.
+- Actor: `actor_kind text NOT NULL`, `actor_user_id`, `actor_display_name`, `actor_session_id`, `actor_role_at_time`,
+  `actor_pseudonym`.
+- Resto: `id`, `occurred_at`, `action`, `outcome`, `change_summary jsonb NOT NULL`, `reason`, `reason_redacted`,
+  `retention_days_at_insert`.
+- `melora_app` tiene INSERT, SELECT y DELETE. No tiene UPDATE.
+
+**Consecuencia para H2.** 0064 localiza su fila de auditoría por `target_user_id`, porque borra una cuenta. El objetivo
+de un merge es una pista o un artista, así que las funciones de M24d la localizan por:
+- `action` = `catalog.track.merged` / `catalog.artist.merged` / `catalog.merge.undone`;
+- `resource_type` = `track` / `artist` / `catalog_merge`;
+- `resource_id` = el id absorbido (o el `merge_id` al deshacer);
+- `actor_session_id` no nulo;
+- `xmin` de la fila en curso en esta transacción, con el mismo criterio de 0064 L168-191.
+
+El `merge_id` que genera la ruta va en `change_summary`, y la función comprueba que coincide con su parámetro.
