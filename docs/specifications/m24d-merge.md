@@ -529,6 +529,36 @@ Consecuencias decididas aquí:
 `before` es nullable, así que `inserted` lo deja en `NULL`. `row_key` identifica la fila **como estaba**, y para
 las PK compuestas lleva todas sus columnas.
 
+**`seq` es el orden de reposición, y en `track_like` 0071 lo numeraba al revés (defecto encontrado al abrir
+S3a-2, 2026-11-13).** El undo recorre el diario por `seq` **descendente**, así que el `seq` que el merge asigna
+decide el orden del undo. Las tres formas de `track_like` **no** son independientes: la de A solo se repone
+«si la fila de B sigue existiendo» (§4.2), y las de B la borran o la cambian. Con el orden original
+(`deleted` = 1, `inserted` = 2, `updated` = 3) el undo iba `updated` → `inserted` → `deleted`, de modo que en el
+caso «B no tenía like» el paso `inserted` **borraba la fila de B** y entonces `deleted` ya no encontraba a B y
+**no reponía el like de A: se perdía del todo**. Así que el `deleted` tiene que ser el `kind` **más alto** para
+quedar **primero** en el undo. Comprobado caso a caso con ese orden:
+
+| caso del merge | diario | undo con `deleted` primero |
+|---|---|---|
+| B no tenía like | `deleted` + `inserted` | repone A (B existe con el `liked_at` de A), luego borra el de B |
+| B tenía y `LEAST` cambió | `deleted` + `updated` | repone A, luego devuelve a B su `liked_at` anterior |
+| B tenía y `LEAST` no cambió | solo `deleted` | repone A |
+| el usuario quitó el like de B y lo volvió a poner | igual que arriba | no repone A y no toca B: el `liked_at` de B ya no es el de A |
+
+Las ramas de B (`inserted`, `updated`) comparan el `liked_at` actual de B con el de A, que leen del `deleted`
+del **mismo usuario y el mismo merge**; es lo que mantiene vivo un «me gusta» rehecho sobre B. La rama de A usa
+la **existencia** de la fila de B, tal cual dice §4.2, y no una comparación de fechas: eso supondría que un
+«me gusta» rehecho siempre lleva fecha posterior, que no está medido.
+
+**Las demás tablas privadas no tienen esta dependencia**: §4.2.1 les da una sola forma por usuario. **Y el audio
+tampoco** (comprobado al encontrar esto, 2026-11-13): sus tres bloques —bajar las principales de B, el choque de
+`asset_id`, y el movimiento del resto— se numeran en bloques consecutivos, y dentro del bloque del choque las dos
+formas tocan **filas distintas** (la de A y la de B), así que el `seq` inverso sí es el orden correcto. El `ORDER
+BY (asset_id, step)` de ese bloque no estorba.
+
+El rojo de este defecto es de **I2**: devolver `kind` a 1/2/3 y ver que el undo del caso «B no tenía like»
+pierde el like de A.
+
 | tabla | caso | `action` | `row_key` | `before` |
 |---|---|---|---|---|
 | `track_like` | fila de A que se va | `deleted` | `{user_id, track_id: A}` | `{liked_at}` de A |
@@ -577,13 +607,26 @@ porque ese asset se **borra** de A en vez de moverse — B ya lo tenía. Pero B 
 justo en ese caso. S3a tiene que mirar también las filas de `moved_row` de `track_asset`, no solo
 `audio_asset_ids`.
 
-**Y eso choca con S8, que hay que resolver antes de S3b (no bloquea S3a):** si `audio_changed` se calcula leyendo
-`moved_row`, **S8 no puede reproducirlo**, porque `melora_app` no tiene ningún privilegio sobre esa tabla (§2.5) y
-§5.1 pide expresamente que `can_undo` se calcule «sin leer `moved_row`». El registro enseñaría `can_undo = true`
-en un merge cuyo undo responde `409`, que es la clase de feedback que `ui-feedback.md` prohíbe. La salida barata
-es que **0071 deje en `catalog_merge` lo que la comprobación necesita** —por ejemplo incluir en `audio_asset_ids`
-el asset heredado del caso coincidente—, y eso hoy es gratis porque 0071 vive solo en `melora_ci`; en cuanto se
-aplique a `melora` costará una migración nueva. Se decide al abrir S3b.
+**Eso chocaba con S8, y queda resuelto aquí (2026-11-13).** Si `audio_changed` se calculara leyendo `moved_row`,
+**S8 no podría reproducirlo**, porque `melora_app` no tiene ningún privilegio sobre esa tabla (§2.5) y §5.1 pide
+expresamente que `can_undo` se calcule «sin leer `moved_row`». El registro enseñaría `can_undo = true` en un merge
+cuyo undo responde `409`, que es la clase de feedback que `ui-feedback.md` prohíbe.
+
+**Decisión: `audio_changed` se define una sola vez, sobre `catalog_merge` y `track_asset`, y nada más.**
+
+- **`audio_asset_ids` pasa a contener todo lo que el merge dejó o cambió en el lado de B**: los `asset_id`
+  **movidos** de A (lo que ya guardaba) **más** el `asset_id` **heredado** del caso del choque, que es el que hoy
+  falta y el que dejaba la comprobación vacua. No incluye las principales de B que el merge **bajó**: que una de
+  ésas vuelva a estar en `true` lo comprueba el undo fila a fila con su «sigue como lo dejó el merge», no este
+  bloqueo.
+- **`audio_changed` ⇔ algún `asset_id` de `catalog_merge.audio_asset_ids` ya no tiene fila `track_asset` con
+  `track_id = survivor_id`.** La calculan **igual** la función (`P0M02`) y S8, las dos leyendo solo esas dos
+  tablas. Con `audio_outcome` distinto de `take_absorbed` el array está vacío y no hay bloqueo, que es correcto:
+  el merge no tocó el audio.
+
+Cambiar `audio_asset_ids` reabre 0071, y hoy es gratis porque vive solo en `melora_ci`; en cuanto se aplique a
+`melora` costará una migración nueva. Se hace a la vez que el arreglo del `seq` de `track_like` (§4.2.1) para
+reabrirla **una sola vez**.
 
 **Anterior a M24d, no causado por el merge (leído el código, 2026-11-13):** una pista puede tener **dos** filas
 `is_primary`. `publication.py::_INSERT_TRACK_ASSET_SQL` inserta con `is_primary` por defecto `True` y
