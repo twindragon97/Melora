@@ -4699,6 +4699,20 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-362 · Siguiente: el merge de duplicados; antes, §49.18 (2026-11-13, decidida)
+
+El owner elige, con las opciones recomendadas:
+
+1. **Siguiente milestone: el merge de duplicados** («M24» sin letra; ADR-0020 y ADR-0025). Empieza por el
+   descubrimiento:
+   - los duplicados que hay hoy en el catálogo;
+   - lo que fijan los ADR;
+   - cómo lo resuelve Spotify.
+
+   Las preguntas se le plantean al owner antes de especificar. M25 y M26 quedan después.
+2. **Excepción a «mejoras al final»:** §49.18 se arregla antes. Son las dos pruebas de M22b con `NOW` fijado al
+   importar, que dan 2 rojas falsas en cada batería completa.
+
 ### D-361 · M24b APROBADO (2026-11-12, decidida)
 
 El owner da el **APROBADO** a M24b: administrar la instancia y los proveedores desde la app. Árbol aprobado: `8600d65f`.
