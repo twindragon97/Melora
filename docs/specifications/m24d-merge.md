@@ -489,13 +489,20 @@ las PK compuestas lleva todas sus columnas.
 | `track_like` | B ya tenía y `LEAST` **cambió** su `liked_at` | `updated` | `{user_id, track_id: B}` | `{liked_at}` **anterior** de B, leído antes del upsert |
 | `track_like` | B ya tenía y `LEAST` no cambió nada | — | — | no se escribe fila |
 | `playlist_item` | ítem movido | `updated` | `{id}` | `{track_id: A}` |
-| `lastfm_love_queue` / `lastfm_love_sent` | igual que `track_like`, columna a columna de la fila entera de A | `deleted` / `inserted` / `updated` | `{user_id, track_id}` | fila completa de A (o la anterior de B) |
+| `lastfm_love_queue` / `lastfm_love_sent` | B **no** tenía fila: la de A se mueve cambiando su PK | `updated` | la clave **nueva**: `{user_id, track_id: B}` | `{track_id: A}` |
+| `lastfm_love_queue` / `lastfm_love_sent` | B **sí** tenía fila: la de A se borra y la de B no se toca | `deleted` | `{user_id, track_id: A}` | la fila entera de A, columna a columna |
 | `lastfm_loved_item` | `track_id` movido | `updated` | `{user_id, artist_key, title_key}` | `{track_id: A}` |
 | `match_resolution` | pendiente movida | `updated` | `{id}` | `{track_id: A}` |
 | `match_resolution` | pendiente descartada por choque | `updated` | `{id}` | `{state: 'needs_choice'}` |
 
 El valor anterior de B **se lee antes** de la escritura: `RETURNING` de un `ON CONFLICT DO UPDATE` devuelve el
 valor nuevo, no el viejo.
+
+**Por qué `track_like` no usa el movimiento de PK y las dos de Last.fm sí.** `track_like` tiene que **fundir** un
+valor (`liked_at` se queda con el `LEAST` de los dos), así que su escritura es un upsert sobre B seguido del
+borrado de A, y el diario necesita las tres formas. `lastfm_love_queue` y `lastfm_love_sent` no funden nada: o la
+fila de A pasa a B tal cual, o sobra. Mover la PK conserva `state`, `attempts`, `claimed_at` y `version` sin
+copiarlos a mano, que es lo que se quiere para una fila que el worker puede tener reclamada.
 
 ### 4.3 Audio y grabación [D-364.2]
 
