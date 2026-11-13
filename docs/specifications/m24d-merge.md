@@ -559,9 +559,33 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
    solo tiene `SELECT` sobre `acquisition_job` y `UPDATE (admin_priority)` por 0068, así que la ruta **no puede**
    cancelar aunque use la conexión del merge. Siendo parte de la función, además, la cancelación es atómica con el
    resto por construcción. Estados: `queued` (y equivalentes no empezados) → cancelado; `downloading` y `validating`
-   → `cancel_requested`. Liquida `job_requester` y `bulk_download_item` con las mismas reglas que la cancelación de
-   admin de M24c [A VERIFICAR en S2d el camino exacto de M24c, para no duplicar reglas]. Una admisión concurrente
+   → `cancel_requested`. Liquida `job_requester` y `bulk_download_item`. Una admisión concurrente
    sobre A espera al bloqueo de `track` (§4.6) y después ve A fusionada.
+
+   **Resuelto en S2d-2 (leído el código, 2026-11-13), y corrige dos cosas del párrafo de arriba.** El camino
+   existente es `service.py::close_job_if_no_requesters`, con `store.cancel_unclaimed_job`,
+   `store.request_job_cancellation`, `store.mark_requester_cancelled` y `bulk_store.cancel_live_items_for_job`.
+   De leerlo salen cuatro diferencias:
+
+   - **«No empezado» tiene una lista exacta:** `_UNCLAIMED_JOB_STATES = {requested, resolving, queued,
+     awaiting_pick, paused}` → `state = 'cancelled'`, `terminal_at = now()`.
+   - **`validating` NO se toca.** Solo `downloading` levanta `cancel_requested = true`; el código deja
+     `validating` fuera **a propósito**, con un comentario que lo dice. El párrafo de arriba lo incluía por error.
+     La bandera es cooperativa: el worker es quien tiene los temporales que borrar, así que escribir `cancelled`
+     desde fuera dejaría un intento a medias sin nadie que limpie.
+   - **La cancelación del merge NO es la retirada de un solicitante.** El camino existente cancela el job solo
+     **si no queda ningún solicitante vivo**, y marca `cancelled` únicamente al que se retira. Aquí A desaparece
+     del catálogo, así que se cancelan **todos** los `job_requester` vivos (`state IN ('active','paused')`) y el
+     job se cierra sin consultar si queda alguien. Es comportamiento **nuevo**: no existe una «cancelación de
+     admin de M24c» que copiar — M24c trajo pausa, concurrencia, reintento y prioridad, no una cancelación.
+   - **Hay que escribir `job_event`**, append-only, donde el camino existente deja constancia de cada transición
+     (`withdrawn_unclaimed`, `withdrawn_cancel_requested`). `kind` no tiene CHECK (medido), así que el merge usa
+     `merge_cancelled` / `merge_cancel_requested`. Sin esto, el historial del job tendría un salto de estado sin
+     causa.
+
+   `bulk_download_item` sí se reutiliza tal cual: además de los `active`/`needs_pick` con ese `job_id`, cierra los
+   `deferred` de la **misma pista y variante**, porque un diferido no guarda `job_id` y el drenador volvería a
+   pedirlo. Aquí sin el filtro por `user_id` del lote, porque no es la retirada de una persona.
 4. Confirma.
 5. **Solo después del commit:** avisos a los solicitantes, eventos de tiempo real y señal al worker. Si el commit falla,
    no sale ninguno.
