@@ -936,6 +936,43 @@ exactamente «el vínculo que existía cuando se fusionó». Cubre los cuatro ca
 purga de instancia (no hay fila), desvincular y revincular (fila nueva, `linked_at` posterior) y `auth_error`
 sobre el vínculo original (se repone, que es lo correcto).
 
+#### D-368 · Las colas de Last.fm borradas por choque **no se reponen** (decisión del owner, 2026-11-13)
+
+**El arreglo de B2 también estaba mal, y lo encontró la tercera pasada.** `linked_at` es inmutable **por
+fila**, pero **no por vínculo**: leído en `lastfm/link_store.py`, `PendingTurn.complete()` hace, en una
+transacción, (1) `_discard_data_of_previous_account`, que **devuelve sin borrar nada si la cuenta es la
+misma**, (2) `DELETE` de la fila del vínculo en `auth_error`, y (3) `INSERT` de una fila nueva sin `linked_at`,
+que toma el DEFAULT. O sea que **re-autorizar la misma cuenta tras una sesión caducada** —el flujo de
+recuperación diseñado— deja un `linked_at` posterior al merge **sin haber borrado ni un love**. Con mi
+condición, el undo se saltaba esas filas en silencio y borraba el diario: **pérdida permanente**.
+
+Y no hay arreglo posible sobre `lastfm_link` sola: *desvincular y revincular la misma cuenta* (que **sí** borró
+las colas) y *re-autorizar la misma cuenta tras `auth_error`* (que **no** borró nada) dejan filas
+**indistinguibles**. Comprobado leyendo las dos rutas.
+
+**Decisión del owner: esas filas no se reponen.** Las ramas `deleted` de `lastfm_love_queue` y
+`lastfm_love_sent` pasan a ser **`WHEN` vacíos explícitos**, como `acquisition_job` y `bulk_download_item`, y
+**la condición del vínculo desaparece del todo**.
+
+Razones, en orden:
+
+1. **No pierde nada real.** La forma `deleted` solo aparece cuando **las dos** pistas tenían fila para el mismo
+   usuario: el merge borra **el duplicado** y deja intacta la de B. Un *love* de Last.fm es por artista y
+   título, y las dos pistas se fusionaron **porque son la misma canción**, así que la fila que sobrevive ya
+   cubre ese tema. Reponer la de A encolaría un segundo *love* del mismo artista y título.
+2. **Elimina la clase entera de fallos**, no un caso: ni resucita lo borrado (B2, F1) ni lo pierde en silencio
+   (M3, M-1). Las dos direcciones desaparecen porque ya no hay nada que decidir.
+3. **La forma `updated` sigue reponiéndose y es segura por construcción**: solo mueve la PK de una fila que
+   **existe**. Si el usuario desvinculó, no hay fila y el `UPDATE` no toca nada; si re-autorizó, la fila sigue
+   ahí y devolverla es lo correcto. No necesita ninguna condición.
+4. Los «me gusta» de Melora (`track_like`) **sí** se reponen, así que el estado que el usuario ve no cambia.
+
+**Consecuencias en las pruebas, medidas antes de encargarlo:** las dos tablas salen de la igualdad de la
+instantánea de I2d —como ya salieron las de descarga— y se comprueban aparte; y las dos pruebas de integridad
+(`check_violation` y `not_null_violation`) usaban precisamente la rama `deleted` de `lastfm_love_queue` para
+provocar la violación, así que tienen que pasar a otra de las que reponen fila entera (`album_track`,
+`track_asset` o `track_recording`).
+
 Y tres más de la misma re-revisión:
 
 - **M5 · la guarda de M1 bloqueaba una reposición legítima.** El merge baja **todas** las principales de B, sin
