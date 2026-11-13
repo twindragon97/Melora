@@ -56,6 +56,7 @@ AS $body$
 #variable_conflict use_column
 DECLARE
     v_current_xid bigint;
+    v_constraint text;
     v_found_rows integer := 0;
     v_absorbed_merged uuid;
     v_survivor_merged uuid;
@@ -738,6 +739,11 @@ BEGIN
         WHEN unique_violation OR foreign_key_violation OR check_violation OR not_null_violation THEN
             -- H8: sin DETAIL ni el mensaje original, que llevaria `Key (user_id, track_id)=(...)` o, en check y
             -- not_null, la fila entera (`Failing row contains (...)`).
+            -- El nombre de la restriccion no es un valor y no filtra nada: va solo al log del servidor para que el
+            -- operador distinga una deriva de esquema (p. ej. columna nueva NOT NULL) de un choque de datos. El
+            -- mensaje que ve el usuario no cambia.
+            GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+            RAISE LOG 'catalog_merge_tracks: integridad, constraint=%', v_constraint;
             RAISE EXCEPTION 'catalog_merge_tracks: conflicto de integridad (M24d H8)' USING ERRCODE = 'P0M23';
     END;
 

@@ -53,6 +53,7 @@ SET search_path = pg_catalog, pg_temp
 AS $body$
 DECLARE
     v_current_xid bigint;
+    v_constraint text;
     v_actor_user_id uuid;
     v_absorbed_id uuid;
     v_survivor_id uuid;
@@ -188,6 +189,10 @@ BEGIN
         LOOP
             CASE v_row.table_name
                 WHEN 'track' THEN
+                    -- 0071 solo escribe 'updated' para track; otra action seria un defecto, no una fila a perder.
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track (%)', v_row.action;
+                    END IF;
                     IF v_row.before ? 'merged_into_id' THEN
                         -- Fila comprimida: volvia a apuntar a A; ahora apuntaba a B si sigue como la dejo el merge.
                         UPDATE public.track
@@ -209,6 +214,9 @@ BEGIN
                             (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
                     END IF;
                 WHEN 'playlist_item' THEN
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para playlist_item (%)', v_row.action;
+                    END IF;
                     -- Guardia de propiedad (3.2): la tabla no tiene user_id, el dueno es el de su lista. El AND sobre
                     -- track_id es "sigue como lo dejo el merge"; un item borrado despues no resucita (sin fila).
                     UPDATE public.playlist_item
@@ -220,6 +228,9 @@ BEGIN
                             WHERE p.id = playlist_item.playlist_id AND p.user_id = v_row.user_id
                        );
                 WHEN 'lastfm_loved_item' THEN
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para lastfm_loved_item (%)', v_row.action;
+                    END IF;
                     -- El guardia es trivial (el dueno esta en la clave) pero hace la regla uniforme.
                     UPDATE public.lastfm_loved_item
                        SET track_id = v_merge.absorbed_id
@@ -229,6 +240,9 @@ BEGIN
                        AND track_id = v_merge.survivor_id
                        AND user_id = v_row.user_id;
                 WHEN 'match_resolution' THEN
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para match_resolution (%)', v_row.action;
+                    END IF;
                     IF v_row.before ? 'track_id' THEN
                         -- Pendiente movida: solo se repone si sigue pendiente (4.2).
                         UPDATE public.match_resolution
@@ -329,16 +343,20 @@ BEGIN
                             -- vuelve por jsonb_populate_record, asi state y claimed_at vuelven juntos (CHECK) y una
                             -- columna nueva NOT NULL DEFAULT si rompe: populate_record suministra NULL explicito y el
                             -- DEFAULT no se aplica (23502, atrapado por el handler).
-                            -- Solo si el usuario sigue vinculado (mismo principio que 4.1 con los likes: lo que el
-                            -- usuario borro no resucita): desvincular y la purga de instancia borran la cola y el
-                            -- vinculo, y el diario sobrevive; un love resucitado podria salir a otra cuenta.
+                            -- Solo si el vinculo es el MISMO que existia al fusionar (mismo principio que 4.1 con los
+                            -- likes: lo que el usuario borro no resucita). Desvincular y la purga de instancia borran
+                            -- la cola y el vinculo, y el diario sobrevive; si el usuario revincula, un love repuesto
+                            -- podria salir a otra cuenta. No se filtra por status: un auth_error lo pone el sistema, la
+                            -- cola sigue viva y el usuario no borro nada (love_enqueue.py: cualquier fila cuenta).
+                            -- linked_at sirve para identificar el vinculo porque el unico INSERT no lo escribe (toma
+                            -- el DEFAULT) y el unico UPDATE nunca lo toca: es inmutable por vinculo.
                             INSERT INTO public.lastfm_love_queue
                             SELECT r.*
                               FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_queue, v_row.before) AS r
                              WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
                                AND EXISTS (
                                    SELECT 1 FROM public.lastfm_link AS lk
-                                    WHERE lk.user_id = v_row.user_id AND lk.status = 'linked'
+                                    WHERE lk.user_id = v_row.user_id AND lk.linked_at <= v_merge.merged_at
                                )
                             ON CONFLICT (user_id, track_id) DO NOTHING;
                         ELSE
@@ -353,15 +371,16 @@ BEGIN
                              WHERE user_id = v_row.user_id
                                AND track_id = v_merge.survivor_id;
                         WHEN 'deleted' THEN
-                            -- El merge solo borro la fila de A y B no se toco; solo si el usuario sigue vinculado
-                            -- (ver lastfm_love_queue: lo borrado por desvincular o purgar no resucita).
+                            -- El merge solo borro la fila de A y B no se toco; solo si el vinculo es el mismo que
+                            -- existia al fusionar, sin mirar status (ver lastfm_love_queue: lo borrado por desvincular
+                            -- o purgar no resucita, y un auth_error del sistema no bloquea la reposicion).
                             INSERT INTO public.lastfm_love_sent
                             SELECT r.*
                               FROM pg_catalog.jsonb_populate_record(NULL::public.lastfm_love_sent, v_row.before) AS r
                              WHERE v_row.user_id = (v_row.before ->> 'user_id')::pg_catalog.uuid
                                AND EXISTS (
                                    SELECT 1 FROM public.lastfm_link AS lk
-                                    WHERE lk.user_id = v_row.user_id AND lk.status = 'linked'
+                                    WHERE lk.user_id = v_row.user_id AND lk.linked_at <= v_merge.merged_at
                                )
                             ON CONFLICT (user_id, track_id) DO NOTHING;
                         ELSE
@@ -423,7 +442,10 @@ BEGIN
                                 -- merge lo dejo en el valor contrario al registrado; si ya es igual, no hay nada que hacer.
                                 -- Reponer a true solo si B no tiene ya otra principal (una publicacion posterior pudo
                                 -- dejar otra): no se bloquea ni se crea la segunda, porque ese estado ya es alcanzable
-                                -- sin merges y el lector desempata de forma determinista.
+                                -- sin merges y el lector desempata de forma determinista. La comprobacion ignora los
+                                -- assets que este mismo merge registro en el diario: 0071 (11b) baja TODAS las
+                                -- principales de B, y si habia dos, la primera repuesta haria saltarse la segunda.
+                                -- Las que no estan en el diario (una publicacion posterior) siguen suprimiendo.
                                 UPDATE public.track_asset
                                    SET is_primary = (v_row.before ->> 'is_primary')::pg_catalog.bool
                                  WHERE track_id = v_merge.survivor_id
@@ -436,6 +458,12 @@ BEGIN
                                             WHERE other.track_id = v_merge.survivor_id
                                               AND other.is_primary
                                               AND other.asset_id <> (v_row.row_key ->> 'asset_id')::pg_catalog.uuid
+                                              AND NOT EXISTS (
+                                                  SELECT 1 FROM public.catalog_merge_moved_row AS j
+                                                   WHERE j.merge_id = p_merge_id
+                                                     AND j.table_name = 'track_asset'
+                                                     AND (j.row_key ->> 'asset_id')::pg_catalog.uuid = other.asset_id
+                                              )
                                        )
                                    );
                             ELSE
@@ -497,6 +525,11 @@ BEGIN
             -- H8: ni DETAIL ni el mensaje original, que podrian revelar datos de otro usuario. check_violation y
             -- not_null_violation llevan en el DETAIL la fila entera (user_id, track_id): la funcion corre como duena
             -- de la tabla y PostgreSQL no lo oculta.
+            -- El nombre de la restriccion no es un valor y no filtra nada: va solo al log del servidor para que el
+            -- operador distinga una deriva de esquema (columna nueva NOT NULL, el caso normal de 4.7) de un choque
+            -- de datos. El mensaje que ve el usuario no cambia.
+            GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+            RAISE LOG 'catalog_undo_merge: integridad, constraint=%', v_constraint;
             RAISE EXCEPTION 'catalog_undo_merge: conflicto de integridad (M24d)' USING ERRCODE = 'P0M23';
     END;
 END;
