@@ -35,6 +35,7 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 SQLSTATE_BLOCKED_BY_LATER_MERGE = "P0M01"
+SQLSTATE_AUDIO_CHANGED = "P0M02"
 SQLSTATE_ALREADY_UNDONE = "P0M03"
 SQLSTATE_STALE = "P0M10"
 SQLSTATE_AUDIT_ENTRY_MISSING = "P0M20"
@@ -151,6 +152,21 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'catalog_undo_merge: hay un merge posterior que depende de este (M24d)'
             USING ERRCODE = 'P0M01';
+    END IF;
+
+    -- audio_changed (4.3): se deshace solo si todo asset que el merge dejo en la superviviente sigue ahi. Con
+    -- audio_outcome distinto de take_absorbed el array esta vacio y nunca bloquea. La aplicacion calcula lo mismo
+    -- sin leer el diario.
+    IF EXISTS (
+        SELECT 1
+          FROM pg_catalog.unnest(v_merge.audio_asset_ids) AS a(asset_id)
+         WHERE NOT EXISTS (
+               SELECT 1 FROM public.track_asset AS ta
+                WHERE ta.track_id = v_merge.survivor_id AND ta.asset_id = a.asset_id
+         )
+    ) THEN
+        RAISE EXCEPTION 'catalog_undo_merge: el audio de la superviviente cambio desde el merge (M24d)'
+            USING ERRCODE = 'P0M02';
     END IF;
 
     -- Red de seguridad: el registro dice una cosa, la realidad bajo el bloqueo tiene que decir lo mismo.
@@ -370,6 +386,66 @@ BEGIN
                     ELSE
                         RAISE EXCEPTION 'catalog_undo_merge: action desconocida para mix_candidate_resolution (%)', v_row.action;
                     END IF;
+                WHEN 'track_asset' THEN
+                    -- Catalogo: user_id NULL, sin guardia de propiedad. 0071 escribe por seq: (1) bajadas de
+                    -- is_primary de B, (2) choque de asset_id (se borra la de A y la de B hereda is_primary),
+                    -- (3) filas de A movidas a B. Al reves es el orden correcto y los tres bloques tocan filas distintas.
+                    CASE v_row.action
+                        WHEN 'deleted' THEN
+                            -- Sin condicion: la fila de B no se toco; el inverso exacto de borrar la de A es reinsertarla.
+                            INSERT INTO public.track_asset
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.track_asset, v_row.before) AS r
+                            ON CONFLICT (track_id, asset_id) DO NOTHING;
+                        WHEN 'updated' THEN
+                            IF v_row.before ? 'track_id' THEN
+                                -- Fila movida de A a B; el AND sobre track_id es "sigue como lo dejo el merge".
+                                UPDATE public.track_asset
+                                   SET track_id = v_merge.absorbed_id
+                                 WHERE track_id = v_merge.survivor_id
+                                   AND asset_id = (v_row.row_key ->> 'asset_id')::pg_catalog.uuid;
+                            ELSIF v_row.before ? 'is_primary' THEN
+                                -- Bajada o herencia de is_primary: before trae el valor anterior, asi que una sola
+                                -- sentencia sirve para las dos. El ultimo AND es "sigue como lo dejo el merge": el
+                                -- merge lo dejo en el valor contrario al registrado; si ya es igual, no hay nada que hacer.
+                                UPDATE public.track_asset
+                                   SET is_primary = (v_row.before ->> 'is_primary')::pg_catalog.bool
+                                 WHERE track_id = v_merge.survivor_id
+                                   AND asset_id = (v_row.row_key ->> 'asset_id')::pg_catalog.uuid
+                                   AND is_primary = NOT (v_row.before ->> 'is_primary')::pg_catalog.bool;
+                            ELSE
+                                RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para track_asset (claves: %)',
+                                    (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
+                            END IF;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_asset (%)', v_row.action;
+                    END CASE;
+                WHEN 'track_recording' THEN
+                    -- Catalogo: sin guardia de propiedad. El merge cruza las grabaciones por
+                    -- ux_track_recording_one_per_track: (1) borra la de B, (2) mueve la de A a B, (3) reinserta la de B
+                    -- en A con el mismo id. Recorridas al reves (3, 2, 1) el cruce se deshace y cada paso libera la
+                    -- restriccion que necesita el siguiente; la condicion de cada rama respeta ese orden.
+                    CASE v_row.action
+                        WHEN 'inserted' THEN
+                            DELETE FROM public.track_recording
+                             WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                               AND track_id = v_merge.absorbed_id;
+                        WHEN 'updated' THEN
+                            UPDATE public.track_recording
+                               SET track_id = v_merge.absorbed_id
+                             WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                               AND track_id = v_merge.survivor_id;
+                        WHEN 'deleted' THEN
+                            INSERT INTO public.track_recording
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.track_recording, v_row.before) AS r
+                            ON CONFLICT (id) DO NOTHING;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_recording (%)', v_row.action;
+                    END CASE;
+                -- Sin ELSE a proposito, tambien ahora que las ramas estan completas: su valor es cazar (case_not_found)
+                -- una tabla futura que alguien anada a _MOVED_TABLES sin tocar el undo, en vez de perder su fila al
+                -- borrar el diario.
             END CASE;
         END LOOP;
 
