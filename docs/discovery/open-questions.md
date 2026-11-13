@@ -4699,6 +4699,59 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-364 · Merge de duplicados, bloque 2: pantalla y audio; el milestone se llama M24d (2026-11-13, decidida)
+
+El owner elige las dos opciones recomendadas:
+
+1. **Pantalla en móvil y escritorio.**
+   - Hay una entrada «Duplicates» en Server administration (móvil) y en el hub «Server» (escritorio).
+   - El flujo es: lista de candidatos → comparar lado a lado → elegir cuál se queda → confirmar.
+   - «Undo merge» está en el registro.
+   - No hay prototipo, así que se hacen **maquetas HTML antes de código** y se aprueban, como M24b-0.
+2. **Audio: el mejor disponible.**
+   - La que se queda conserva su audio si lo tiene. Si solo lo tiene la absorbida, ese audio pasa a la que se queda en
+     lugar de perderse.
+   - La comparación dice cuál tiene audio.
+   - Una descarga en curso de la absorbida se cancela y se avisa.
+
+**Nombre (decisión del orquestador):** el milestone se llama **M24d**. El plan lo llamaba «M24» sin letra, y ADR-0011 y
+ADR-0014 ya lo citaban como M24/M24a.
+
+**Lo decide el orquestador en el ADR de M24d**, por ser interno:
+- ids antiguos: redirección por `merged_into_id` o `TrackAlias`;
+- rol y grants de base;
+- cadenas de fusión comprimidas, con CHECK e índice;
+- mixes y recomendaciones;
+- love de Last.fm;
+- metadatos de la superviviente (por defecto, los suyos).
+
+Lo que hace Spotify con los seguidos tras unir artistas no se encontró, así que esa regla es propia de Melora.
+
+### D-363 · Merge de duplicados, bloque 1: alcance, detección, deshacer y privacidad (2026-11-13, decidida)
+
+El owner elige las cuatro opciones recomendadas. Base: `docs/discovery/merge-inventory.md` (con los duplicados medidos
+en `melora`, §7) y `docs/research/merge-duplicates-research.md`.
+
+1. **Alcance: pistas y artistas**, en dos entregas.
+   - Primero pistas, con la regla ya fijada en ADR-0001 §9 y sus enmiendas de ADR-0023 §3 y ADR-0024 §5.
+   - Después artistas: sus pistas y los seguidos pasan al que se queda.
+   - Los álbumes quedan fuera hasta que aparezca un duplicado; hoy no hay ninguno.
+2. **Detección: el sistema propone y el admin une.**
+   - Hay una lista de posibles duplicados.
+     - Pistas: mismo título normalizado, mismo artista y duración parecida.
+     - Artistas: mismo nombre o mismo MBID.
+   - El nombre sirve solo para **proponer**. Unir es siempre decisión del admin tras comparar. No contradice D-206, que
+     prohíbe unir por el nombre, no señalarlo.
+   - Nunca hay merge automático (ADR-0020 §2).
+3. **Deshacer exacto.** Se guarda qué se movió, y «Undo merge» lo devuelve tal como estaba. Es el «reversible» de
+   ADR-0001 §9 llevado al máximo.
+4. **Privacidad: nada de otras cuentas.** La comparación muestra solo datos del catálogo. El merge mueve los datos
+   privados sin enseñarlos, ni siquiera como recuentos.
+
+Medido antes de preguntar: los 2 artistas y las 2 pistas duplicados de `melora` son la consecuencia aceptada de ADR-0020
+§2 (dos `video_id` dan dos pistas) y de D-206 (sin confirmar, artista nuevo). Las filas vacías vienen de la resolución de
+candidatos de los mixes. No es un fallo de entrada que haya que tapar antes.
+
 ### D-362 · Siguiente: el merge de duplicados; antes, §49.18 (2026-11-13, decidida)
 
 El owner elige, con las opciones recomendadas:

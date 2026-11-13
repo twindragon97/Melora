@@ -2532,7 +2532,7 @@ Revisión y auditoría del estado de proveedores y del Test (S3-S5):
 
 Fuera de M24b, vista en la batería final:
 
-18. **`NOW` de `test_lastfm_loved_item_store.py` se fija al importar.** Es la línea 26,
+18. **HECHO (D-362, `2c40c64d` y `2b494b9c`).** **`NOW` de `test_lastfm_loved_item_store.py` se fija al importar.** Es la línea 26,
     `NOW = datetime.now(timezone.utc)`. Si el fichero se ejecuta más de una hora después de recoger las pruebas,
     `NOW + 1 h` ya ha pasado. Entonces fallan `test_next_batch_excluye_not_before_futuro_y_no_pendientes` y
     `test_has_reservable_por_clase`.
