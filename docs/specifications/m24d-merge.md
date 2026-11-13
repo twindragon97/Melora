@@ -239,8 +239,13 @@ Acciones nuevas en `AuditAction` (`audit/entry.py:66`): `catalog.track.merged`, 
 `absorbed_id`, `survivor_id`. Nada más: **nunca** recuentos ni ids de usuario [D-363.4]. `audio_outcome` **no** va en la
 auditoría: lo decide la función y queda en `catalog_merge`. La fila de `merged` / `merge_undone` se escribe **antes** de
 la función, con el `merge_id` que genera la ruta (§4.5), y la función la exige y comprueba que su `merge_id` coincide con
-el parámetro (§3.2, H2). La forma exacta de `target_type` / `target_id` de `audit_event` (0007:400) es condición previa
-de S2a: se lee de 0064 y de la tabla, no se inventa.
+el parámetro (§3.2, H2). **Resuelto (M6 de la revisión de diseño, medido en `melora_ci`):** `audit_event` **no tiene**
+`target_type` ni `target_id`. Tiene `resource_type text` y `resource_id text` (anulables) y `target_user_id uuid`.
+0064 localiza su fila por `target_user_id` porque borra una cuenta; el objetivo de un merge es una pista o un
+artista, así que las funciones de M24d la localizan por `action` + `resource_type` + `resource_id` +
+`actor_session_id` no nulo + el criterio de `xmin` de 0064 L168-191. `resource_type` = `track` / `artist` /
+`catalog_merge`; `resource_id` = el id absorbido, o el `merge_id` al deshacer. El `merge_id` va en
+`change_summary` y la función comprueba que coincide con su parámetro.
 
 ### 2.9 Tiempo real
 
@@ -330,8 +335,8 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
   la fila de auditoría (`catalog.track.merged` / `catalog.track.merge_undone`; en M24d-2 las de artista) **antes** de
   llamar. La función exige esa fila con el criterio A2/N1 de `0064_delete_user_account.py` L168-191:
   - existe en `public.audit_event` una fila con esa `action`, `outcome = 'succeeded'` y objetivo = A (en el undo, el
-    merge que se deshace), y su `merge_id` coincide con el parámetro (§2.8). La forma exacta de `target_type` /
-    `target_id` de `audit_event` es **condición previa de S2a**: se lee de 0064 y de la tabla, no se inventa;
+    merge que se deshace), y su `merge_id` coincide con el parámetro (§2.8). Las columnas son `resource_type` y
+    `resource_id`, **no** `target_type` / `target_id`, que no existen (§2.8, M6 de la revisión);
   - es **de la transacción en curso**: se lee `pg_catalog.pg_current_xact_id()` después del primer `FOR UPDATE` (que
     asigna el xid principal), se calcula el desfase módulo 2^32 entre el `xmin` de la fila y ese xid, y se exige
     `pg_catalog.pg_xact_status(xid + desfase) = 'in progress'`. Admite la fila escrita en un savepoint de la misma
@@ -540,8 +545,8 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | pieza | qué | pruebas obligatorias (mutación vista en rojo y revertida) |
 |---|---|---|
 | **S1a** | 0070 (§3.1). Los [A VERIFICAR] de §3.1 y §4.8 que se resolvían con Grep ya están resueltos (M3-M6 de la revisión) | CHECK rechaza `merged_into_id = id`; CHECK de `moved_row` rechaza fila privada con `user_id` NULL; prueba de grants: `melora_app` sin privilegio sobre `catalog_merge_moved_row`, solo `SELECT` en `catalog_merge`; bootstrap con TRUNCATE; batería completa |
-| **S1b** | pruebas de arquitectura de base | `proconfig` de toda función `SECURITY DEFINER` con `pg_temp` al final; existe `GRANT UPDATE (artwork_id)` de 0039 sobre `track` (y `artist`) para `melora_app`; ningún `EXECUTE` de las funciones de merge al rol del worker |
-| **S2a** | 0071: esqueleto de la función (bloqueo, stale, `track`, compresión de cadenas, `catalog_merge`, carátula) | sin unitarias (§0.1); la migración aplica |
+| **S1b** | pruebas de arquitectura de base. **Hecho** (`d07cef53`, `tests/integration/test_privileged_write_invariants.py`): recorre **todas** las `prosecdef`, no una lista, así que las funciones de 0071 nacen cubiertas. Verificado creando a mano una función con `search_path = public, pg_temp` en `melora_ci`: la guarda la caza y tras borrarla vuelve a verde | `proconfig` de toda función `SECURITY DEFINER` con `pg_temp` al final y sin `public`, propietario `melora_owner`; `melora_app` bloquea de verdad una fila de `track` (`FOR UPDATE`) y el conjunto exacto de 9 `UPDATE` de columna sobre track/artist/album queda fijado con el porqué; `melora_worker` sin `UPDATE` en `artist`. **Desviación:** «ningún `EXECUTE` de las funciones de merge al worker» no cabía aquí porque las funciones no existen todavía; pasa a **S2a** |
+| **S2a** | 0071: esqueleto de la función (bloqueo, stale, `track`, compresión de cadenas, `catalog_merge`, carátula) | sin unitarias (§0.1); la migración aplica; **`EXECUTE` solo para `melora_app`: ni `melora_worker` ni `PUBLIC`** (heredado de S1b) |
 | **I1a** | pruebas de S2a | cadena A→B, B→C deja A→C; stale; sin ciclo |
 | **S2b** | 0071: tablas privadas de §4.2 (likes, playlist, love, loved, match pendientes) | sin unitarias |
 | **I1b** | una prueba por fila privada de §4.2, con dos usuarios; borrar una cuenta (0064) no falla y no deja `moved_row` que la referencie; `unique_violation` sale como SQLSTATE propio sin detalle (H8); función sin fila de auditoría de su transacción → `P0M20` | — |
