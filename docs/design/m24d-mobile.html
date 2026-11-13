@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Melora M24d - Mobile mockups (merge duplicates)</title>
+<style>
+/* Tokens and component classes copied from docs/design/m24b-mobile.html (which copies m24c-mobile.html and Melora App.dc.html: body L15, sub page L522-L617, cards L585, rows L587-L608, sheet L829). */
+/* Own to M24d (not in the prototype): .seg tabs, .pr pair row, .th thumbnails, .sig signal chip, .cmp comparison grid, .toast snackbar, .menu row menu, .hrow history row. */
+body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#F3F4FA}
+.stage{display:flex;flex-wrap:wrap;gap:34px;justify-content:center;padding:36px 28px 60px;background:radial-gradient(1100px 620px at 20% -10%,rgba(46,123,255,.16),transparent 60%),radial-gradient(900px 600px at 88% 8%,rgba(255,45,135,.11),transparent 62%),#07080F;min-height:100vh}
+.col{display:flex;flex-direction:column;gap:14px;align-items:center;width:393px}
+.cap{font:700 12px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE;text-align:center;max-width:360px}
+.cap b{color:#F3F4FA}
+.phone{position:relative;width:393px;height:830px;border-radius:46px;padding:9px;box-sizing:border-box;background:linear-gradient(160deg,#2b2f45,#0c0e18 40%,#23263a);box-shadow:0 50px 90px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.05)}
+.scr{position:relative;width:100%;height:100%;border-radius:38px;overflow:hidden;background:#0A0B14}
+.sb{position:absolute;top:0;left:0;right:0;height:34px;z-index:40;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font:700 12.5px sans-serif;color:rgba(255,255,255,.9)}
+.home{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:112px;height:4px;border-radius:3px;background:rgba(255,255,255,.28);z-index:80}
+.page{position:absolute;inset:0;overflow-y:auto;padding:46px 20px 40px;display:flex;flex-direction:column;gap:20px;box-sizing:border-box}
+.hd{display:flex;align-items:center;gap:12px}
+.back{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.06);color:#F3F4FA;font:700 16px sans-serif}
+h1{margin:0;font:800 21px/1.2 'Plus Jakarta Sans',sans-serif;letter-spacing:-.7px;flex:1}
+.badge{align-self:flex-start;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B}
+.badge i{width:5px;height:5px;border-radius:50%;background:#FFC46B}
+.lead{margin:0;font:500 13.5px/1.55 sans-serif;color:#8E93AE}
+.grp{display:flex;flex-direction:column;gap:9px}
+.lbl{font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.card{border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;min-height:58px;padding:11px 15px;border-bottom:1px solid rgba(255,255,255,.05);box-sizing:border-box}
+.row:last-child{border-bottom:0}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.row .t b{font:600 14px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t s{text-decoration:none;font:500 12px/1.45 sans-serif;color:#8E93AE}
+.row .why{color:#FFC46B}
+.row.live{background:rgba(46,123,255,.1);box-shadow:inset 3px 0 0 #2E7BFF}
+.val{flex:none;font:600 12.5px sans-serif;color:#7FB0FF}
+.tag{flex:none;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif}
+.act{color:#7FB0FF;background:rgba(46,123,255,.16)}.qd{color:#FFC46B;background:rgba(255,178,56,.16)}
+.chev{flex:none;color:#6F748F;font:700 16px sans-serif}
+.btn{min-height:50px;border-radius:15px;border:0;font:700 14px sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);display:flex;align-items:center;justify-content:center;gap:9px;width:100%}
+.btn.sec{background:rgba(255,255,255,.07);color:#B7BBD0}
+.btn.wait{opacity:.75}
+.btn.dis{opacity:.4}
+.pill{flex:none;min-height:32px;padding:0 12px;border:0;border-radius:99px;background:rgba(255,255,255,.07);font:700 11.5px sans-serif;color:#B7BBD0;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.pill.dis{opacity:.45}
+.pill.blue{background:rgba(46,123,255,.16);color:#7FB0FF}
+.hint{font:500 12px/1.45 sans-serif;color:#8E93AE}
+.note{padding:13px 15px;border-radius:14px;background:rgba(255,178,56,.1);border:1px solid rgba(255,178,56,.25);font:500 12.5px/1.5 sans-serif;color:#FFC46B}
+.note.info{background:rgba(46,123,255,.1);border-color:rgba(46,123,255,.3);color:#9CC2FF}
+.note.err{background:rgba(255,77,94,.1);border-color:rgba(255,77,94,.3);color:#FF8FA0}
+.note b{font-weight:700}
+.dim{position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.68);display:flex;align-items:flex-end}
+.sheet{width:100%;border-radius:26px 26px 0 0;background:#131524;border-top:1px solid rgba(255,255,255,.08);padding:14px 20px 28px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}
+.grab{width:42px;height:4px;border-radius:3px;background:rgba(255,255,255,.18);margin:0 auto 6px}
+.sheet h3{margin:0;font:800 19px sans-serif;letter-spacing:-.5px}
+.pf{display:flex;align-items:center;gap:15px}
+.pfav{flex:none;width:68px;height:68px;border-radius:50%;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87);display:flex;align-items:center;justify-content:center;font:800 25px sans-serif;color:#fff}
+.pfn{display:flex;flex-direction:column;gap:5px}
+.pfn b{font:800 22px sans-serif;letter-spacing:-.7px}
+.pfn span{font:500 13px sans-serif;color:#8E93AE}
+.srv{padding:16px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:14px}
+.srvh{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.srvh .nm{display:flex;flex-direction:column;gap:3px}
+.srvh .nm b{font:700 14px sans-serif}
+.srvh .nm span{font:500 11.5px sans-serif;color:#8E93AE}
+.onl{display:flex;align-items:center;gap:7px;padding:6px 11px;border-radius:99px;background:rgba(53,214,164,.12);font:700 11.5px sans-serif;color:#35D6A4}
+.onl i{width:6px;height:6px;border-radius:50%;background:#35D6A4}
+.nums{display:flex;gap:22px}
+.num{display:flex;flex-direction:column;gap:3px}
+.num b{font:800 17px sans-serif}
+.num span{font:500 11.5px sans-serif;color:#8E93AE}
+.sk{display:block;border-radius:6px;background:rgba(255,255,255,.08)}
+.adm{display:flex;flex-direction:column;gap:11px;padding:16px;border-radius:18px;background:linear-gradient(150deg,rgba(255,178,56,.1),rgba(139,61,255,.08));border:1px solid rgba(255,178,56,.22)}
+.admh{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.admh b{font:800 15px sans-serif;letter-spacing:-.3px}
+.adm .sub{font:500 12.5px/1.55 sans-serif;color:#B7BBD0}
+.ar{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 4px}
+.ar .ic{flex:none;width:32px;height:32px;border-radius:10px;background:rgba(255,178,56,.14);display:flex;align-items:center;justify-content:center;font:700 12px sans-serif;color:#FFC46B}
+.ar .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ar .t b{font:600 14px sans-serif}
+.ar .t s{text-decoration:none;font:500 11.5px sans-serif;color:#8E93AE}
+.ar .t s.warn{color:#FFC46B}
+.chip2{flex:none;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.ok{color:#35D6A4;background:rgba(53,214,164,.14)}
+.bad{color:#FF8FA0;background:rgba(255,77,94,.14)}
+.neu{color:#B7BBD0;background:rgba(255,255,255,.07)}
+.spin{flex:none;width:11px;height:11px;border-radius:50%;border:2px solid rgba(127,176,255,.3);border-top-color:#7FB0FF}
+.field{min-height:52px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);display:flex;align-items:center;justify-content:space-between;padding:0 15px;font:600 14px sans-serif;box-sizing:border-box;color:#8E93AE}
+.field.focus{border-color:rgba(46,123,255,.7);box-shadow:0 0 0 3px rgba(46,123,255,.18)}
+.ferr{font:600 12.5px/1.45 sans-serif;color:#FF8FA0}
+/* ---- M24d additions, built from the same tokens ---- */
+.seg{display:flex;gap:4px;padding:4px;border-radius:14px;background:rgba(255,255,255,.06)}
+.seg span{flex:1;min-height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:7px;font:700 13px sans-serif;color:#8E93AE}
+.seg span.on{background:rgba(46,123,255,.2);color:#9CC2FF}
+.seg span.off{opacity:.45}
+.seg small{font:600 10px sans-serif;color:#8E93AE}
+.pr{padding:13px 15px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid rgba(255,255,255,.05)}
+.pr:last-child{border-bottom:0}
+.pr.gone{opacity:.35;transform:translateX(24px)}
+.prh{display:flex;align-items:center;gap:12px}
+.ths{flex:none;display:flex}
+.th{flex:none;width:44px;height:44px;border-radius:10px;border:2px solid #131524;box-sizing:border-box}
+.th+.th{margin-left:-14px}
+.th.av{border-radius:50%}
+.g1{background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.g2{background:linear-gradient(140deg,#00C2FF,#2E7BFF)}.g3{background:linear-gradient(140deg,#FFB238,#FF4D5E)}.g4{background:linear-gradient(140deg,#35D6A4,#2E7BFF)}
+.prt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.prt b{font:700 14px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.sig{align-self:flex-start;padding:5px 10px;border-radius:99px;background:rgba(46,123,255,.12);color:#9CC2FF;font:700 10.5px sans-serif}
+.pra{display:flex;align-items:center;gap:8px}
+.pra .pill.blue{flex:1;justify-content:center}
+.pra .more{flex:none;width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;color:#B7BBD0;font:800 15px sans-serif}
+.menu{position:absolute;right:20px;z-index:50;width:210px;border-radius:14px;background:#1B1E33;border:1px solid rgba(255,255,255,.1);box-shadow:0 20px 40px -10px rgba(0,0,0,.8);padding:6px}
+.menu span{display:block;padding:11px 12px;border-radius:9px;font:600 13.5px sans-serif}
+.toast{position:absolute;left:14px;right:14px;bottom:26px;z-index:70;min-height:50px;border-radius:14px;background:#262A44;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 36px -10px rgba(0,0,0,.8);display:flex;align-items:center;gap:12px;padding:0 8px 0 16px;box-sizing:border-box;font:600 13px sans-serif}
+.toast span{flex:1}
+.toast u{text-decoration:none;flex:none;padding:10px 12px;border-radius:10px;font:800 13px sans-serif;color:#7FB0FF}
+.toast .cd{position:absolute;left:0;bottom:0;height:3px;border-radius:0 0 14px 14px;background:#7FB0FF}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cc{border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);padding:12px;display:flex;flex-direction:column;gap:11px;min-width:0}
+.cc.keep{border-color:rgba(53,214,164,.55);box-shadow:0 0 0 2px rgba(53,214,164,.14)}
+.cc .art{width:100%;aspect-ratio:1;border-radius:12px}
+.cc .art.av{width:84px;height:84px;border-radius:50%;align-self:center}
+.cc h4{margin:0;font:800 14px/1.25 sans-serif;letter-spacing:-.2px}
+.cc .by{font:500 12px sans-serif;color:#8E93AE;margin-top:-6px}
+.kv{display:flex;flex-direction:column;gap:2px}
+.kv i{font:700 9.5px sans-serif;letter-spacing:1px;text-transform:uppercase;color:#6F748F;font-style:normal}
+.kv b{font:600 12.5px/1.35 sans-serif;overflow-wrap:anywhere}
+.kv b.g{color:#35D6A4}.kv b.m{color:#8E93AE;font-weight:500}.kv b.mono{font-family:ui-monospace,Consolas,monospace;font-size:11px;font-weight:500;color:#B7BBD0}
+.pick{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 4px;font:700 12px sans-serif;color:#B7BBD0}
+.pick i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.25);box-sizing:border-box}
+.pick.on{color:#35D6A4}
+.pick.on i{border-color:#35D6A4;background:radial-gradient(circle,#35D6A4 45%,transparent 50%)}
+.cc.bar2{height:4px}
+.hrow{padding:13px 15px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid rgba(255,255,255,.05)}
+.hrow:last-child{border-bottom:0}
+.hrow.done{background:rgba(53,214,164,.08);box-shadow:inset 3px 0 0 #35D6A4}
+.hrow .top{display:flex;align-items:center;gap:10px}
+.hrow .top b{flex:1;font:700 13.5px/1.3 sans-serif}
+.hrow .meta{font:500 12px sans-serif;color:#8E93AE}
+.hrow .why{font:600 12px/1.45 sans-serif;color:#FFC46B}
+.hrow .why.bad{color:#FF8FA0}
+.hrow .mini{align-self:flex-start}
+.chk{display:flex;gap:10px;align-items:flex-start;font:500 13px/1.5 sans-serif;color:#B7BBD0}
+.chk i{flex:none;font-style:normal;width:20px;height:20px;border-radius:50%;background:rgba(46,123,255,.16);color:#7FB0FF;display:flex;align-items:center;justify-content:center;font:800 11px sans-serif;margin-top:1px}
+.chk i.w{background:rgba(255,178,56,.16);color:#FFC46B}
+/* approval header (not part of the app) */
+.intro{width:100%;max-width:1240px;box-sizing:border-box;padding:20px 24px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:10px;font:500 13px/1.55 sans-serif;color:#B7BBD0}
+.intro h2{margin:0;font:800 17px sans-serif;color:#F3F4FA}
+.intro h4{margin:6px 0 0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase}
+.intro ul{margin:0;padding-left:18px}
+.intro .from{color:#4ADE80}.intro .own{color:#FFC46B}.intro .rev{color:#FF8FA0}
+</style></head><body>
+<div class="stage">
+
+<div class="intro">
+ <h2>M24d-0 · Merge duplicates · mobile (for approval)</h2>
+ <span>Decisions applied: D-363, D-364, D-365 (open-questions.md) and docs/specifications/m24d-merge.md §0 and §1 (frames 01-06). Data in the frames is illustrative; the tracks and artists are real examples. Everything shown is catalog data only: no likes, playlists, plays or user counts, anywhere (D-363.4).</span>
+ <h4 class="from">From the prototype / earlier approved mockups, reproduced as is</h4>
+ <ul>
+  <li>Profile header, server card and the «Server administration» card with its icon rows (Melora App.dc.html L460-L503, as in m24b-mobile.html). «Duplicates» is a new row inside that card.</li>
+  <li>Sub-page anatomy (back, title, Admin badge, lead, labelled cards), bottom sheet anatomy, buttons, notes and chips: same tokens as m24b/m24c.</li>
+ </ul>
+ <h4 class="own">Own proposals (not in the prototype) - this is what you approve</h4>
+ <ul>
+  <li>Entry row (01): icon ⧉, subtitle «{n} possible duplicates» / «No duplicates found» / «—».</li>
+  <li>List (02): segmented «Tracks / Artists» (Artists «Coming soon» until M24d-2, also drawn enabled), «Merge history» pill, one card row per pair with two overlapped covers, signal chip with text, «Compare» and a ⋯ menu with «Not a duplicate». Collapsible «Dismissed (n)» with «Restore». «Not a duplicate» leaves a 5 s toast with «Undo» (draining bar).</li>
+  <li>Compare (03): two equal columns, catalog data only, «Keeps» / «Will be merged» tags, radio «Keep this one», actions «Merge» and «Not a duplicate». Warnings for length difference and different version tags; blocking banner for two MusicBrainz IDs.</li>
+  <li>Confirm (04): bottom sheet with a plain-language list of effects, optional «Reason» field, «Cancel» / «Merge» («Merging…» in the button).</li>
+  <li>Result and history (05): toast «Merged into {B}» + «Undo»; «Merge history» page with per-entry «Undo merge», «Undone», and the reason in text when it can't be undone.</li>
+  <li>Errors (06): texts from the spec, plus «Couldn't merge. Nothing was changed.» for network / 5xx.</li>
+  <li>Preselection (D-365): track = the one with audio, tie = the oldest; artist = the one with MusicBrainz / YouTube Music links and more tracks, tie = the oldest. Only pairs proposed by Melora (no manual picking). No password before merging, but there is a confirmation step.</li>
+  <li><b class="rev">Revisable: all English texts marked [PROPIO] in the spec; the 5 s «Undo» bar; where «Merge history» lives (a pill in the list header).</b></li>
+ </ul>
+</div>
+
+<!-- ============ 01 ENTRY ============ -->
+<div class="col"><div class="cap"><b>01a</b> Entry row - normal (tracks + artists)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:22px">
+ <div class="pf"><span class="pfav">J</span><span class="pfn"><b>joel</b><span>Owner</span></span></div>
+ <div class="srv">
+  <div class="srvh"><span class="nm"><b>music.melora.io</b><span>v0.24.0</span></span><span class="onl"><i></i>Online</span></div>
+  <div class="nums"><span class="num"><b>12,480</b><span>tracks</span></span><span class="num"><b>186</b><span>albums</span></span><span class="num"><b>1.2 TB</b><span>used of 2 TB</span></span></div>
+ </div>
+ <div class="adm">
+  <div class="admh"><b>Server administration</b><span class="badge"><i></i>Admin</span></div>
+  <span class="sub">You manage music.melora.io. These controls affect every account on the server.</span>
+  <div>
+   <div class="ar"><span class="ic">☺</span><span class="t"><b>Users and access</b><s>4 accounts</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⤓</span><span class="t"><b>Server download queue</b><s>All users · 3 jobs</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">▤</span><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⇄</span><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⧉</span><span class="t"><b>Duplicates</b><s>4 possible duplicates</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⚙</span><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+  </div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>01b</b> Entry row - zero</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:22px">
+ <div class="pf"><span class="pfav">J</span><span class="pfn"><b>joel</b><span>Owner</span></span></div>
+ <div class="srv">
+  <div class="srvh"><span class="nm"><b>music.melora.io</b><span>v0.24.0</span></span><span class="onl"><i></i>Online</span></div>
+  <div class="nums"><span class="num"><b>12,480</b><span>tracks</span></span><span class="num"><b>186</b><span>albums</span></span><span class="num"><b>1.2 TB</b><span>used of 2 TB</span></span></div>
+ </div>
+ <div class="adm">
+  <div class="admh"><b>Server administration</b><span class="badge"><i></i>Admin</span></div>
+  <span class="sub">You manage music.melora.io. These controls affect every account on the server.</span>
+  <div>
+   <div class="ar"><span class="ic">▤</span><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⇄</span><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⧉</span><span class="t"><b>Duplicates</b><s>No duplicates found</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⚙</span><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+  </div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>01c</b> Entry row - subtitle failed to load («—»), row stays tappable</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:22px">
+ <div class="pf"><span class="pfav">J</span><span class="pfn"><b>joel</b><span>Owner</span></span></div>
+ <div class="srv">
+  <div class="srvh"><span class="nm"><b>music.melora.io</b><span>v0.24.0</span></span><span class="onl"><i></i>Online</span></div>
+  <div class="nums"><span class="num"><b>12,480</b><span>tracks</span></span><span class="num"><b>186</b><span>albums</span></span><span class="num"><b>1.2 TB</b><span>used of 2 TB</span></span></div>
+ </div>
+ <div class="adm">
+  <div class="admh"><b>Server administration</b><span class="badge"><i></i>Admin</span></div>
+  <span class="sub">You manage music.melora.io. These controls affect every account on the server.</span>
+  <div>
+   <div class="ar"><span class="ic">▤</span><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⇄</span><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⧉</span><span class="t"><b>Duplicates</b><s>—</s></span><span class="chev">›</span></div>
+   <div class="ar"><span class="ic">⚙</span><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+  </div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<!-- ============ 02 LIST ============ -->
+<div class="col"><div class="cap"><b>02a</b> Candidates - loading (3 skeleton rows, no «0»)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="badge"><i></i>Admin</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th sk"></span><span class="th sk"></span></span><span class="prt"><span class="sk" style="width:150px;height:14px"></span><span class="sk" style="width:90px;height:11px"></span></span></div><span class="sk" style="width:190px;height:22px;border-radius:99px"></span></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th sk"></span><span class="th sk"></span></span><span class="prt"><span class="sk" style="width:130px;height:14px"></span><span class="sk" style="width:100px;height:11px"></span></span></div><span class="sk" style="width:170px;height:22px;border-radius:99px"></span></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th sk"></span><span class="th sk"></span></span><span class="prt"><span class="sk" style="width:160px;height:14px"></span><span class="sk" style="width:80px;height:11px"></span></span></div><span class="sk" style="width:200px;height:22px;border-radius:99px"></span></div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02b</b> Candidates - Tracks, with data (paginated on scroll)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <p class="lead">Melora proposes pairs that look like the same track or artist. Nothing is merged unless you confirm it.</p>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="grp"><span class="lbl">3 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div><span class="sig">Same title · same artist · Δ 0:01</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+ <div class="card"><div class="row"><span class="t"><b style="color:#B7BBD0">Dismissed (1)</b></span><span class="chev">›</span></div></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02c</b> Candidates - empty</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="card" style="padding:34px 22px;align-items:center;gap:10px;text-align:center">
+  <b style="font:800 16px sans-serif">No possible duplicates</b>
+  <span class="hint">Melora proposes pairs with the same title, artist and a similar length.</span>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02d</b> Candidates - load error with retry</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="note err"><b>Couldn't load the list.</b> Check your connection and try again. Nothing was changed.</div>
+ <button class="btn sec">Try again</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02e</b> «Not a duplicate» - row menu open (reached from ⋯)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="grp"><span class="lbl">3 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div><span class="sig">Same title · same artist · Δ 0:01</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="menu" style="top:292px"><span>Compare</span><span>Not a duplicate</span></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02f</b> Pair dismissed - row leaves animated, toast with «Undo» for 5 s</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="grp"><span class="lbl">2 possible duplicates</span>
+ <div class="card">
+  <div class="pr gone"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+ <p class="hint">Dismissed (2) now holds this pair.</p>
+ <div class="toast"><span>Marked as not a duplicate</span><u>Undo</u><i class="cd" style="width:60%"></i></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02g</b> «Dismissed» section expanded - «Restore» per row</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="grp"><span class="lbl">2 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+ <div class="grp"><span class="lbl">Dismissed (1)</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span><span class="pill">Restore</span></div><span class="hint">Marked as not a duplicate. Restore to propose it again.</span></div>
+ </div></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02h</b> Pair changed by another admin - shown when opening it</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="note"><b>This pair changed.</b> Refresh the list.</div>
+ <div class="grp"><span class="lbl">3 possible duplicates</span>
+ <div class="card">
+  <div class="pr" style="opacity:.5"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div><span class="sig">Same title · same artist · Δ 0:01</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+ <button class="btn sec">Refresh</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02i</b> Candidates - Artists tab (enabled from M24d-2)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span>Tracks</span><span class="on">Artists</span></div>
+ <div class="grp"><span class="lbl">1 possible duplicate</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th av g3"></span><span class="th av g2"></span></span><span class="prt"><b>Guns N' Roses</b><s>2 artists</s></span></div><span class="sig">Same name</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>02j</b> Candidates - Artists tab before M24d-2 («Coming soon», disabled)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span class="off">Artists <small>Coming soon</small></span></div>
+ <div class="grp"><span class="lbl">3 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g1"></span><span class="th g1"></span></span><span class="prt"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div><span class="sig">Same title · same artist · Δ 0:01</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+</div><div class="home"></div></div></div></div>
+
+<!-- ============ 03 COMPARE ============ -->
+<div class="col"><div class="cap"><b>03a</b> Compare tracks - preselected: the one with audio</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <p class="lead" style="margin-top:-6px">Catalog data only. Pick the one to keep; the other is merged into it.</p>
+ <div class="cmp">
+  <div class="cc keep"><span class="chip2 ok" style="align-self:flex-start">Keeps</span>
+   <span class="art g1"></span><h4>Lay All Your Love On Me</h4><span class="by">Avantasia</span>
+   <div class="kv"><i>Length</i><b>4:24</b></div>
+   <div class="kv"><i>Version</i><b>Original</b></div>
+   <div class="kv"><i>Album</i><b>A Paradox Of Choice</b></div>
+   <div class="kv"><i>Recording</i><b class="mono">YouTube · dQ4xK7a9Lm2</b></div>
+   <div class="kv"><i>Audio</i><b class="g">Audio available</b></div>
+   <div class="kv"><i>Added</i><b>12 Mar 2026</b></div>
+   <div class="pick on"><i></i>Keep this one</div></div>
+  <div class="cc"><span class="chip2 neu" style="align-self:flex-start">Will be merged</span>
+   <span class="art g1" style="filter:saturate(.6)"></span><h4>Lay All Your Love On Me</h4><span class="by">Avantasia</span>
+   <div class="kv"><i>Length</i><b>4:25</b></div>
+   <div class="kv"><i>Version</i><b>Original</b></div>
+   <div class="kv"><i>Album</i><b class="m">No album</b></div>
+   <div class="kv"><i>Recording</i><b class="m">No recording</b></div>
+   <div class="kv"><i>Audio</i><b class="m">No audio</b></div>
+   <div class="kv"><i>Added</i><b>2 Nov 2026</b></div>
+   <div class="pick"><i></i>Keep this one</div></div>
+ </div>
+ <button class="btn">Merge</button>
+ <button class="btn sec">Not a duplicate</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>03b</b> Compare tracks - warnings (length &gt; 3 s apart, different version tags), audio downloading</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="note"><b>Length differs by 0:09.</b> These may be different versions. <b>Different version tags.</b></div>
+ <div class="cmp">
+  <div class="cc"><span class="chip2 neu" style="align-self:flex-start">Will be merged</span>
+   <span class="art g1"></span><h4>Lay All Your Love On Me</h4><span class="by">Avantasia</span>
+   <div class="kv"><i>Length</i><b>4:24</b></div>
+   <div class="kv"><i>Version</i><b>Original</b></div>
+   <div class="kv"><i>Recording</i><b class="mono">YouTube · dQ4xK7a9Lm2</b></div>
+   <div class="kv"><i>Audio</i><b style="color:#7FB0FF">Downloading…</b></div>
+   <div class="pick"><i></i>Keep this one</div></div>
+  <div class="cc keep"><span class="chip2 ok" style="align-self:flex-start">Keeps</span>
+   <span class="art g1"></span><h4>Lay All Your Love On Me</h4><span class="by">Avantasia</span>
+   <div class="kv"><i>Length</i><b>4:33</b></div>
+   <div class="kv"><i>Version</i><b>Live · «Wacken 2019»</b></div>
+   <div class="kv"><i>Recording</i><b class="mono">YouTube · Xr82PqLw0Tn</b></div>
+   <div class="kv"><i>Audio</i><b class="g">Audio available</b></div>
+   <div class="pick on"><i></i>Keep this one</div></div>
+ </div>
+ <button class="btn">Merge</button>
+ <button class="btn sec">Not a duplicate</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>03c</b> Compare artists - preselected: the one with links and more tracks</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <p class="lead" style="margin-top:-6px">Catalog data only. Pick the one to keep; the other is merged into it.</p>
+ <div class="cmp">
+  <div class="cc keep"><span class="chip2 ok" style="align-self:flex-start">Keeps</span>
+   <span class="art av g3"></span><h4 style="text-align:center">Guns N' Roses</h4>
+   <div class="kv"><i>YouTube Music</i><b class="mono">UCl6dX0Pz-Gnr1</b></div>
+   <div class="kv"><i>MusicBrainz</i><b class="mono">eeb1195b-f213-4ce1-b28c-8565211f8e43</b></div>
+   <div class="kv"><i>In the catalog</i><b>3 tracks · 1 album</b></div>
+   <div class="kv"><i>Added</i><b>12 Mar 2026</b></div>
+   <div class="pick on"><i></i>Keep this one</div></div>
+  <div class="cc"><span class="chip2 neu" style="align-self:flex-start">Will be merged</span>
+   <span class="art av g2"></span><h4 style="text-align:center">Guns N' Roses</h4>
+   <div class="kv"><i>YouTube Music</i><b class="m">No YouTube Music link</b></div>
+   <div class="kv"><i>MusicBrainz</i><b class="m">No MusicBrainz ID</b></div>
+   <div class="kv"><i>In the catalog</i><b>1 track · 0 albums</b></div>
+   <div class="kv"><i>Added</i><b>2 Nov 2026</b></div>
+   <div class="pick"><i></i>Keep this one</div></div>
+ </div>
+ <button class="btn">Merge</button>
+ <button class="btn sec">Not a duplicate</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>03d</b> Compare artists - blocked: two different MusicBrainz IDs (no Merge button)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="note err"><b>These artists have different MusicBrainz IDs, so they are different artists.</b></div>
+ <div class="cmp">
+  <div class="cc"><span class="art av g3"></span><h4 style="text-align:center">Nirvana</h4>
+   <div class="kv"><i>YouTube Music</i><b class="mono">UCzP0b7Zk-Nv11</b></div>
+   <div class="kv"><i>MusicBrainz</i><b class="mono">5b11f4ce-a62d-471e-81fc-a69a8278c7da</b></div>
+   <div class="kv"><i>In the catalog</i><b>6 tracks · 1 album</b></div></div>
+  <div class="cc"><span class="art av g2"></span><h4 style="text-align:center">Nirvana</h4>
+   <div class="kv"><i>YouTube Music</i><b class="m">No YouTube Music link</b></div>
+   <div class="kv"><i>MusicBrainz</i><b class="mono">9282c8b4-ca0b-4c6b-b7e3-4f7762dfc4d6</b></div>
+   <div class="kv"><i>In the catalog</i><b>2 tracks · 0 albums</b></div></div>
+ </div>
+ <button class="btn dis">Merge</button>
+ <button class="btn sec">Not a duplicate</button>
+</div><div class="home"></div></div></div></div>
+
+<!-- ============ 04 CONFIRM ============ -->
+<div class="col"><div class="cap"><b>04a</b> Confirm - tracks, the kept one already has audio</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc keep" style="height:240px"></div><div class="cc" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these tracks?</h3>
+ <div class="chk"><i>1</i><span><b>Lay All Your Love On Me</b> (no audio) will be merged into <b>Lay All Your Love On Me</b> (with audio). Likes, playlists and other listener data move to the one that stays. Nobody's data is shown to you.</span></div>
+ <div class="chk"><i>2</i><span>The kept track keeps its audio.</span></div>
+ <div class="chk"><i>3</i><span>You can undo this from Merge history. Changes listeners make after the merge are kept.</span></div>
+ <span class="lbl">Reason (optional)</span>
+ <div class="field"><span style="font-weight:500">Why are you merging these?</span><span style="font-size:11px">0 / 500</span></div>
+ <span class="hint">Please don't write personal data.</span>
+ <button class="btn">Merge</button><button class="btn sec">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>04b</b> Confirm - the absorbed track has a download in progress</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc" style="height:240px"></div><div class="cc keep" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these tracks?</h3>
+ <div class="chk"><i>1</i><span><b>Lay All Your Love On Me</b> (no audio) will be merged into <b>Lay All Your Love On Me</b> (with audio). Likes, playlists and other listener data move to the one that stays. Nobody's data is shown to you.</span></div>
+ <div class="chk"><i class="w">!</i><span>The download of <b>Lay All Your Love On Me</b> will be cancelled.</span></div>
+ <div class="chk"><i>3</i><span>You can undo this from Merge history. A cancelled download is not restarted, and changes listeners make after the merge are kept.</span></div>
+ <div class="field"><span style="font-weight:500">Reason (optional)</span><span style="font-size:11px">0 / 500</span></div>
+ <button class="btn">Merge</button><button class="btn sec">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>04c</b> Confirm - neither track has audio; artists wording</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc keep" style="height:240px"></div><div class="cc" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these artists?</h3>
+ <div class="chk"><i>1</i><span><b>Guns N' Roses</b> (no links, 1 track) will be merged into <b>Guns N' Roses</b> (MusicBrainz and YouTube Music links, 3 tracks). Likes, follows and other listener data move to the one that stays. Nobody's data is shown to you.</span></div>
+ <div class="chk"><i>2</i><span>You can undo this from Merge history. Changes listeners make after the merge are kept.</span></div>
+ <div class="field"><span style="font-weight:500">Reason (optional)</span><span style="font-size:11px">0 / 500</span></div>
+ <button class="btn">Merge</button><button class="btn sec">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>04d</b> Confirm - Merge pressed: «Merging…» within 100 ms, the rest disabled</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc keep" style="height:240px"></div><div class="cc" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these tracks?</h3>
+ <div class="chk"><i>1</i><span><b>Lay All Your Love On Me</b> (no audio) will be merged into <b>Lay All Your Love On Me</b> (with audio). Likes, playlists and other listener data move to the one that stays. Nobody's data is shown to you.</span></div>
+ <div class="chk"><i>2</i><span>The kept track keeps its audio.</span></div>
+ <div class="field" style="opacity:.5"><span style="font-weight:500">Reason (optional)</span><span style="font-size:11px">0 / 500</span></div>
+ <button class="btn wait"><span class="spin"></span>Merging…</button><button class="btn sec dis">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<!-- ============ 05 RESULT AND HISTORY ============ -->
+<div class="col"><div class="cap"><b>05a</b> Result - merged: toast with «Undo»; the pair left the list</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="grp"><span class="lbl">2 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+ <div class="toast"><span>Merged into «Lay All Your Love On Me»</span><u>Undo</u></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05b</b> Merge history - normal: merged (can undo), blocked (reason), undone</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card">
+  <div class="hrow"><div class="top"><b>Lay All Your Love On Me → Lay All Your Love On Me</b><span class="chip2 ok">Merged</span></div><span class="meta">13 Nov 2026, 10:42 · joel</span><button class="pill mini blue">Undo merge</button></div>
+  <div class="hrow"><div class="top"><b>Thunderstruck → Thunderstruck</b><span class="chip2 ok">Merged</span></div><span class="meta">12 Nov 2026, 18:05 · joel</span><span class="why">Undo the later merge into «Thunderstruck» first</span></div>
+  <div class="hrow"><div class="top"><b>Immigrant Song → Immigrant Song</b><span class="chip2 ok">Merged</span></div><span class="meta">11 Nov 2026, 09:12 · maria</span><span class="why">«Immigrant Song» has new audio since the merge</span></div>
+  <div class="hrow"><div class="top"><b>Guns N' Roses → Guns N' Roses</b><span class="chip2 neu">Undone 12 Nov</span></div><span class="meta">10 Nov 2026, 20:30 · joel</span></div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05c</b> Merge history - loading</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card">
+  <div class="hrow"><span class="sk" style="width:240px;height:14px"></span><span class="sk" style="width:130px;height:11px"></span><span class="sk" style="width:90px;height:28px;border-radius:99px"></span></div>
+  <div class="hrow"><span class="sk" style="width:210px;height:14px"></span><span class="sk" style="width:120px;height:11px"></span><span class="sk" style="width:90px;height:28px;border-radius:99px"></span></div>
+  <div class="hrow"><span class="sk" style="width:250px;height:14px"></span><span class="sk" style="width:140px;height:11px"></span></div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05d</b> Merge history - empty</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card" style="padding:34px 22px;align-items:center;gap:10px;text-align:center">
+  <b style="font:800 16px sans-serif">No merges yet</b>
+  <span class="hint">Merges you confirm will be listed here so you can undo them.</span>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05e</b> Merge history - load error with retry</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="note err"><b>Couldn't load the merge history.</b> Nothing was changed.</div>
+ <button class="btn sec">Try again</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05f</b> Undo in progress - «Undoing…» in the row</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card">
+  <div class="hrow"><div class="top"><b>Lay All Your Love On Me → Lay All Your Love On Me</b><span class="chip2 ok">Merged</span></div><span class="meta">13 Nov 2026, 10:42 · joel</span><button class="pill mini blue wait"><span class="spin"></span>Undoing…</button></div>
+  <div class="hrow"><div class="top"><b>Thunderstruck → Thunderstruck</b><span class="chip2 ok">Merged</span></div><span class="meta">12 Nov 2026, 18:05 · joel</span><button class="pill mini dis">Undo merge</button></div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05g</b> Undo done - row turns «Undone», highlighted; the pair returns to the list</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card">
+  <div class="hrow done"><div class="top"><b>Lay All Your Love On Me → Lay All Your Love On Me</b><span class="chip2 neu">Undone today</span></div><span class="meta">13 Nov 2026, 10:42 · joel</span><span class="hint">The pair is back in Duplicates.</span></div>
+  <div class="hrow"><div class="top"><b>Thunderstruck → Thunderstruck</b><span class="chip2 ok">Merged</span></div><span class="meta">12 Nov 2026, 18:05 · joel</span><button class="pill mini blue">Undo merge</button></div>
+ </div>
+ <div class="toast"><span>Merge undone</span></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>05h</b> Undo blocked (<code>409</code>) - the server's reason stays under the row</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Merge history</h1></div>
+ <div class="card">
+  <div class="hrow"><div class="top"><b>Thunderstruck → Thunderstruck</b><span class="chip2 ok">Merged</span></div><span class="meta">12 Nov 2026, 18:05 · joel</span><button class="pill mini blue">Undo merge</button><span class="why bad">Couldn't undo: «Thunderstruck» has new audio since the merge.</span></div>
+  <div class="hrow"><div class="top"><b>Guns N' Roses → Guns N' Roses</b><span class="chip2 neu">Undone 12 Nov</span></div><span class="meta">10 Nov 2026, 20:30 · joel</span></div>
+ </div>
+</div><div class="home"></div></div></div></div>
+
+<!-- ============ 06 ERRORS ============ -->
+<div class="col"><div class="cap"><b>06a</b> Error <code>409 merge.stale</code> - pair changed; back to a refreshed list</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1><span class="pill blue">Merge history</span></div>
+ <div class="seg"><span class="on">Tracks</span><span>Artists</span></div>
+ <div class="note"><b>This pair changed while you were looking.</b> Refresh.</div>
+ <div class="grp"><span class="lbl">2 possible duplicates</span>
+ <div class="card">
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g2"></span><span class="th g3"></span></span><span class="prt"><b>Thunderstruck</b><s>AC/DC</s></span></div><span class="sig">Same title · same artist · Δ 0:00</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+  <div class="pr"><div class="prh"><span class="ths"><span class="th g4"></span><span class="th g4"></span></span><span class="prt"><b>Immigrant Song</b><s>Led Zeppelin</s></span></div><span class="sig">Same title · same artist · Δ 0:02</span><div class="pra"><span class="pill blue">Compare</span><span class="more">⋯</span></div></div>
+ </div></div>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>06b</b> Error <code>409 merge.busy</code> - Merge active again</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc keep" style="height:240px"></div><div class="cc" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these tracks?</h3>
+ <div class="note"><b>Melora is busy with these tracks.</b> Try again in a moment.</div>
+ <div class="chk"><i>1</i><span><b>Lay All Your Love On Me</b> (no audio) will be merged into <b>Lay All Your Love On Me</b> (with audio).</span></div>
+ <button class="btn">Merge</button><button class="btn sec">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>06c</b> Error <code>409 merge.mbid_conflict</code> - same banner as 03d, no Merge</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="note err"><b>These artists have different MusicBrainz IDs, so they are different artists.</b></div>
+ <div class="cmp">
+  <div class="cc"><span class="art av g3"></span><h4 style="text-align:center">Nirvana</h4><div class="kv"><i>MusicBrainz</i><b class="mono">5b11f4ce-a62d-471e-81fc-a69a8278c7da</b></div></div>
+  <div class="cc"><span class="art av g2"></span><h4 style="text-align:center">Nirvana</h4><div class="kv"><i>MusicBrainz</i><b class="mono">9282c8b4-ca0b-4c6b-b7e3-4f7762dfc4d6</b></div></div>
+ </div>
+ <button class="btn dis">Merge</button>
+ <button class="btn sec">Not a duplicate</button>
+</div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>06d</b> Network error / 5xx - nothing changed, button back to «Merge»</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page" style="gap:14px;opacity:.5">
+ <div class="hd"><button class="back">‹</button><h1>Compare</h1></div>
+ <div class="cmp"><div class="cc keep" style="height:240px"></div><div class="cc" style="height:240px"></div></div>
+</div>
+<div class="dim"><div class="sheet">
+ <div class="grab"></div><h3>Merge these tracks?</h3>
+ <div class="note err"><b>Couldn't merge.</b> Nothing was changed.</div>
+ <div class="chk"><i>1</i><span><b>Lay All Your Love On Me</b> (no audio) will be merged into <b>Lay All Your Love On Me</b> (with audio).</span></div>
+ <button class="btn">Merge</button><button class="btn sec">Cancel</button>
+</div></div><div class="home"></div></div></div></div>
+
+<div class="col"><div class="cap"><b>06e</b> Error <code>403</code> - no <code>catalog.correct</code> permission (entry hidden; deep link shows this)</div>
+<div class="phone"><div class="scr"><div class="sb"><span>9:41</span><span>5G ▮▮▮</span></div>
+<div class="page">
+ <div class="hd"><button class="back">‹</button><h1>Duplicates</h1></div>
+ <div class="note err"><b>You don't have permission to correct the catalog.</b> Ask the Owner to give you access.</div>
+</div><div class="home"></div></div></div></div>
+
+</div></body></html>

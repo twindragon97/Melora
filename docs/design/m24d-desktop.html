@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Melora M24d - Desktop mockups (merge of duplicate tracks and artists)</title>
+<style>
+/* Tokens, window shell, sidebar, cards, rows, chips, modal, forms and breadcrumb copied verbatim from docs/design/m24b-desktop.html (which copies m24c/m24a-desktop.html and Melora App Desktop.dc.html). New classes for M24d are marked below. Texts and layouts that are NOT in the spec are listed in the approval header as own proposals. */
+*{box-sizing:border-box}
+body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#F3F4FA}
+.stage{display:flex;flex-wrap:wrap;gap:30px 26px;justify-content:center;padding:34px 24px 60px;background:radial-gradient(1200px 700px at 12% -8%,rgba(46,123,255,.14),transparent 62%),radial-gradient(900px 600px at 92% 6%,rgba(255,45,135,.1),transparent 64%),#07080F}
+h0{display:block;width:100%;text-align:center;font:800 15px sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#8E93AE;margin-top:14px}
+.cell{display:flex;flex-direction:column;gap:10px;align-items:center}
+.cap{font:700 12px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE;text-align:center}
+.cap b{color:#F3F4FA}
+.box{width:864px;height:540px;overflow:hidden}
+.win{position:relative;width:1440px;height:900px;transform:scale(.6);transform-origin:top left;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#0A0B14;box-shadow:0 40px 90px -40px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06)}
+.top{flex:none;display:flex;align-items:center;gap:16px;padding:11px 16px;background:#0C0E1A;border-bottom:1px solid rgba(255,255,255,.05)}
+.dots{display:flex;gap:7px}.dots b{width:11px;height:11px;border-radius:50%}
+.nb{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.05);color:#B7BBD0;font:700 14px sans-serif;display:flex;align-items:center;justify-content:center}
+.srch{flex:1;max-width:520px;display:flex;align-items:center;gap:10px;height:36px;padding:0 14px;border-radius:10px;background:#131524;border:1px solid rgba(255,255,255,.08);font:500 13.5px sans-serif;color:#6F748F}
+.ring{width:13px;height:13px;border-radius:50%;border:2px solid #7FB0FF}
+kbd{padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.06);font:700 10.5px sans-serif;color:#6F748F}
+.body{flex:1;min-height:0;display:flex}
+aside{flex:none;width:250px;display:flex;flex-direction:column;gap:3px;padding:18px 14px;background:#0C0E1A;border-right:1px solid rgba(255,255,255,.05)}
+.logo{display:flex;align-items:center;gap:10px;padding:0 6px 16px;font:800 19px sans-serif;letter-spacing:-.6px}
+.lg{width:30px;height:30px;border-radius:9px;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}
+.ni{display:flex;align-items:center;gap:11px;min-height:40px;padding:0 12px;border-radius:10px;font:600 13.5px sans-serif;color:#8E93AE}
+.ni i{width:16px;height:16px;border-radius:50%;border:2px solid currentColor}.ni i.sq{border-radius:5px}
+.ni.on{background:rgba(255,255,255,.07);color:#F3F4FA}.ni.on i{background:linear-gradient(135deg,#00C2FF,#FF2D87);border-color:transparent}
+.sep{height:1px;background:rgba(255,255,255,.06);margin:12px 0 10px}
+.sl{padding:0 12px 6px;font:700 10.5px sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#6F748F}
+main{flex:1;min-width:0;overflow:hidden;display:flex;position:relative}
+.pg{flex:1;min-width:0;padding:26px 30px 30px;display:flex;flex-direction:column;gap:22px}
+.np{flex:none;height:76px;display:flex;align-items:center;gap:14px;padding:0 20px;background:#0C0E1A;border-top:1px solid rgba(255,255,255,.05)}
+.npb{width:46px;height:46px;border-radius:9px;background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.npt{display:flex;flex-direction:column;gap:3px;width:220px}.npt b{font:700 13.5px sans-serif}.npt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.npbar{flex:1;max-width:560px;margin:0 auto;height:4px;border-radius:3px;background:rgba(255,255,255,.1)}.npbar i{display:block;width:35%;height:100%;border-radius:3px;background:linear-gradient(90deg,#2E7BFF,#8B3DFF)}
+h1{margin:0;font:800 28px sans-serif;letter-spacing:-1px}
+.hdr{display:flex;align-items:center;gap:14px}.hdr h1{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B}.badge i{width:5px;height:5px;border-radius:50%;background:#FFC46B}
+.lead{margin:0;font:500 13.5px/1.55 sans-serif;color:#8E93AE}
+.lbl,h2{margin:0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.grp{display:flex;flex-direction:column;gap:10px}
+.card{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:14px;min-height:60px;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.row:last-child{border-bottom:0}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.row .t b{font:600 14px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .t s{text-decoration:none;font:500 12px/1.45 sans-serif;color:#8E93AE}
+.row.dis{opacity:.5}
+.row.live{background:rgba(46,123,255,.1);box-shadow:inset 3px 0 0 #2E7BFF}
+.val{font:600 12.5px sans-serif;color:#7FB0FF}
+.art{flex:none;width:42px;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:800 13px sans-serif;color:rgba(255,255,255,.92)}
+.av{flex:none;width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:800 12px sans-serif;color:#fff}.av.sm{width:32px;height:32px;border-radius:50%;font-size:12.5px}
+.g1{background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}.g2{background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.g3{background:linear-gradient(140deg,#2E7BFF,#00C2FF)}
+.a1{background:linear-gradient(140deg,#FF2D87,#FFB238)}.a2{background:linear-gradient(140deg,#2E7BFF,#8B3DFF)}.a3{background:linear-gradient(140deg,#35D6A4,#2E7BFF)}.a4{background:linear-gradient(140deg,#8B3DFF,#00C2FF)}
+.tag{display:inline-block;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.act{color:#7FB0FF;background:rgba(46,123,255,.16)}.qd{color:#FFC46B;background:rgba(255,178,56,.16)}
+.chev{color:#6F748F;font:700 16px sans-serif}
+.btn{height:44px;padding:0 22px;border-radius:12px;border:0;font:700 13.5px sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
+.btn.sec{background:transparent;border:1px solid rgba(255,255,255,.12);color:#B7BBD0}
+.pill{flex:none;padding:0 13px;height:32px;border-radius:99px;background:rgba(255,255,255,.07);font:700 11.5px sans-serif;color:#B7BBD0;display:inline-flex;align-items:center;white-space:nowrap}
+.hint{font:500 12px/1.45 sans-serif;color:#8E93AE}
+.note{padding:13px 15px;border-radius:12px;background:rgba(255,178,56,.1);border:1px solid rgba(255,178,56,.25);font:500 12.5px/1.5 sans-serif;color:#FFC46B}.note.info{background:rgba(46,123,255,.1);border-color:rgba(46,123,255,.3);color:#9CC2FF}.note b{font-weight:700}
+.dimw{position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.7);display:flex;align-items:center;justify-content:center;padding:30px}
+.modal{width:100%;max-width:520px;border-radius:20px;background:#131524;border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 80px -30px rgba(0,0,0,.95);padding:24px;display:flex;flex-direction:column;gap:16px}
+.modal h3{margin:0;font:800 20px sans-serif;letter-spacing:-.6px}
+.mbtn{display:flex;justify-content:flex-end;gap:10px}
+.btn.busy{opacity:.75}.btn.dis{opacity:.45}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.field{display:flex;flex-direction:column;gap:7px}.field label{font:700 12px sans-serif;color:#B7BBD0}
+.inp{min-height:44px;border-radius:12px;background:#0A0B14;border:1px solid rgba(255,255,255,.1);padding:0 14px;display:flex;align-items:center;font:500 14px sans-serif}.inp.err{border-color:#FF5A72}
+.hint.err{color:#FF8FA0}
+.persist{padding:12px 14px;border-radius:12px;background:rgba(255,80,110,.12);border:1px solid rgba(255,80,110,.35);font:600 12.5px/1.45 sans-serif;color:#FF8FA0}
+.sk{display:block;border-radius:6px;background:rgba(255,255,255,.08)}
+.st{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.st.ok{color:#4ADE80;background:rgba(74,222,128,.13)}.st.wr{color:#FFC46B;background:rgba(255,178,56,.16)}.st.er{color:#FF8FA0;background:rgba(255,80,110,.14)}.st.nu{color:#B7BBD0;background:rgba(255,255,255,.07)}
+.pill.dis{opacity:.45}
+.res{font:600 12px/1.45 sans-serif}.res.ok{color:#4ADE80}.res.er{color:#FF8FA0}.res.nu{color:#B7BBD0}
+.crumb{font:700 12px sans-serif;color:#6F748F;margin-bottom:-14px}
+.blk{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);padding:18px;display:flex;flex-direction:column;gap:12px}
+.kv{display:flex;align-items:center;gap:10px;font:500 13px sans-serif;color:#B7BBD0}.kv b{flex:1;font:600 13.5px sans-serif;color:#F3F4FA}
+.dot{display:inline-flex;align-items:center;gap:6px;font:700 11.5px sans-serif;color:#FFC46B}
+/* M24d additions (new): segments, pair table, compare columns, toast, history table */
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:#131524;border:1px solid rgba(255,255,255,.07);gap:2px}
+.seg span{padding:0 18px;height:34px;display:inline-flex;align-items:center;gap:8px;border-radius:9px;font:700 12.5px sans-serif;color:#8E93AE}
+.seg span.on{background:rgba(255,255,255,.09);color:#F3F4FA}.seg span.off{opacity:.5}
+.seg em{font-style:normal;font:600 10.5px sans-serif;color:#6F748F}
+.pr{display:grid;grid-template-columns:1fr 1fr 190px 150px;gap:16px;align-items:center;min-height:68px;padding:10px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.pr:last-child{border-bottom:0}
+.pr.h{min-height:40px;font:700 10.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.pr.sel{background:rgba(46,123,255,.1);box-shadow:inset 3px 0 0 #2E7BFF}
+.pr.gone{opacity:.35}
+.cl{display:flex;align-items:center;gap:11px;min-width:0}.cl .tx{display:flex;flex-direction:column;gap:3px;min-width:0}.cl b{font:600 13.5px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cl s{text-decoration:none;font:500 11.5px sans-serif;color:#8E93AE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.split{flex:1;min-height:0;display:grid;grid-template-columns:400px 1fr;gap:22px;align-items:start}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.col{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);padding:16px;display:flex;flex-direction:column;gap:11px}
+.col.keep{border-color:#2E7BFF;box-shadow:0 0 0 1px #2E7BFF}
+.col .hd{display:flex;align-items:center;gap:12px}.col .hd .tx{display:flex;flex-direction:column;gap:3px;min-width:0}.col .hd b{font:800 16px sans-serif;letter-spacing:-.3px}.col .hd s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.fld{display:flex;flex-direction:column;gap:2px;padding-top:9px;border-top:1px solid rgba(255,255,255,.05)}.fld span{font:700 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#6F748F}.fld b{font:600 13px sans-serif;color:#F3F4FA}.fld b.mu{color:#8E93AE;font-weight:500}
+.radio{display:flex;align-items:center;gap:9px;font:700 12.5px sans-serif;color:#B7BBD0}.radio i{width:16px;height:16px;border-radius:50%;border:2px solid #6F748F}.col.keep .radio{color:#F3F4FA}.col.keep .radio i{border-color:#2E7BFF;background:radial-gradient(circle,#2E7BFF 0 4px,transparent 5px)}
+.toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:18px;padding:13px 16px 13px 18px;border-radius:14px;background:#1B1E33;border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 50px -20px rgba(0,0,0,.95);font:600 13px sans-serif;color:#F3F4FA;white-space:nowrap}
+.toast a{color:#7FB0FF;font:800 12.5px sans-serif;letter-spacing:.4px;text-transform:uppercase}
+.toast .tm{height:3px;position:absolute;left:0;bottom:0;border-radius:0 0 14px 14px;background:#7FB0FF;width:60%}
+.hr{display:grid;grid-template-columns:1.6fr 150px 150px 1.1fr 200px;gap:16px;align-items:center;min-height:66px;padding:10px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.hr:last-child{border-bottom:0}
+.hr.h{min-height:40px;font:700 10.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.hr b{font:600 13.5px sans-serif}.hr s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.hr.flash{background:rgba(74,222,128,.08);box-shadow:inset 3px 0 0 #4ADE80}
+.hr.undone{opacity:.65}
+.cb{width:18px;height:18px;border-radius:5px;border:2px solid #6F748F;display:inline-block}
+/* approval header (not part of the app) */
+.intro{width:100%;max-width:1760px;padding:20px 24px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:10px;font:500 13px/1.55 sans-serif;color:#B7BBD0}
+.intro h2{margin:0;font:800 17px sans-serif;color:#F3F4FA;letter-spacing:0;text-transform:none}
+.intro h4{margin:6px 0 0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase}
+.intro ul{margin:0;padding-left:18px}
+.intro .from{color:#4ADE80}.intro .own{color:#FFC46B}.intro .rev{color:#FF8FA0}
+</style></head><body><div class="stage">
+
+<div class="intro">
+ <h2>M24d-0 · Merge of duplicate tracks and artists · desktop (for approval)</h2>
+ <span>Source: docs/specifications/m24d-merge.md §0, §1 and §7 (D-363, D-364, D-365). Data in the frames is illustrative (album names, video ids, dates and counts are invented). The compare panel shows catalogue data only: no likes, playlists, listens, or user counts anywhere. Status chips always carry a symbol and a word, never colour alone.</span>
+ <h4 class="from">From the spec and the owner's decisions, reproduced as is</h4>
+ <ul>
+  <li>Entry: a «Duplicates» row in the «Server» hub after «Server settings», only with catalog.correct; subtitle «{n} possible duplicates» / «No duplicates found» / «—» (spec 01/D01). Every page carries the «Server › Duplicates» breadcrumb.</li>
+  <li>List: Tracks / Artists segments (Artists disabled with «Coming soon» until M24d-2), «Merge history» secondary action, rows = pairs with the signal chip as text («Same title · same artist · Δ 0:01», «Same name», «Same MusicBrainz ID»), «Compare» and «Not a duplicate» per row, table A | B with the compare panel on the right, states a-f of spec 02, and the collapsed «Dismissed ({n})» section with «Restore» (Q2 = a, D-365). Empty text, error «Try again», «This pair changed. Refresh the list.» and the 5 s «Undo» notice are the spec's.</li>
+  <li>Compare: two equal columns, catalogue data only; «Keep this one» selector; preselection: track = has audio, tie = oldest; artist = has MBID / YouTube Music links and more tracks, tie = oldest (D-365). Warnings «Different version tags» and duration delta &gt; 3 s; the banner «These artists have different MusicBrainz IDs, so they are different artists» with no Merge button.</li>
+  <li>Confirm dialog (no password, D-365): sentences of spec 04 including the audio line, the cancelled-download line, the Undo sentence, optional «Reason» (≤ 500), «Cancel» / «Merge», «Merging…» busy state.</li>
+  <li>Result and history: «Merged into {B}» with «Undo»; history most recent first with «{A} → {B}», date, actor, «Merged» / «Undone {date}», «Undo merge», reasons «Undo the later merge into {B} first» and «{B} has new audio since the merge»; states a-g of spec 05 («No merges yet», «Undoing…»).</li>
+  <li>Errors (spec 06): merge.stale, merge.busy, merge.mbid_conflict, network / 5xx texts.</li>
+ </ul>
+ <h4 class="own">Own proposals - this is what you approve</h4>
+ <ul>
+  <li><b>Layout:</b> the compare panel opens in the right column of the list page (list narrows to a single-column compact list of pairs); the full A | B table is shown when no pair is open (D02). The «Keeps» / «Will be merged» chips on each column header, the blue outline on the kept column and the «Keep this one» radio are the visual form of the selector.</li>
+  <li><b>Texts not in the spec:</b> hub lead «Possible duplicate tracks and artists proposed by Melora»; «Not a duplicate» confirmation notice «Marked as not a duplicate» with «Undo»; «Dismissed» row helper «Dismissed pairs are never proposed again. Restore one to see it in the list.»; «Pick a pair to compare» (empty panel); «Keeps» / «Will be merged»; «Added {date}» label for the catalogue date; «Video: {id}» / «No recording»; «YouTube Music: {name}» / «No YouTube Music link»; «{n} tracks» in the artist column; dialog title «Merge these tracks?» / «Merge these artists?» (duplicates share a name, so naming both sides repeats it); busy «Merging…»; history column names «Merge», «When», «By», «Status», table «Undone {date}»; «Couldn't undo» prefix before the server reason; «Pair no longer available» for the stale frame header; error line on the list «Couldn't load duplicates».</li>
+  <li><b>Undo on the result notice:</b> the notice «Merged into {B}» keeps «Undo» for the same 5 s as the dismiss notice (spec 05 only says the notice has the action; the 5 s is mine).</li>
+  <li><b>Not drawn on purpose:</b> a frame for an account without catalog.correct (the row is not shown at all); a «Rejected: not an admin» error (403 is a navigation guard, no frame).</li>
+ </ul>
+</div>
+
+<h0>Desktop - Administration › Server › Duplicates</h0>
+
+<!-- D01a -->
+<div class="cell"><div class="cap"><b>D01a</b> Server hub - «Duplicates» row, normal</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><div class="hdr"><h1>Server</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Disk, music providers and settings of this Melora server.</p>
+<div class="card">
+ <div class="row"><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+ <div class="row live"><span class="t"><b>Duplicates</b><s>5 possible duplicates</s></span><span class="chev">›</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01b -->
+<div class="cell"><div class="cap"><b>D01b</b> Server hub - «Duplicates» row, zero</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><div class="hdr"><h1>Server</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Disk, music providers and settings of this Melora server.</p>
+<div class="card">
+ <div class="row"><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Duplicates</b><s>No duplicates found</s></span><span class="chev">›</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D01c -->
+<div class="cell"><div class="cap"><b>D01c</b> Server hub - «Duplicates» row, load error («—», still navigable)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg" style="max-width:860px"><div class="hdr"><h1>Server</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Disk, music providers and settings of this Melora server.</p>
+<div class="card">
+ <div class="row"><span class="t"><b>Storage</b><s>820 GB free of 2 TB</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Providers</b><s>All working</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Server settings</b><s>Audit log kept 365 days</s></span><span class="chev">›</span></div>
+ <div class="row"><span class="t"><b>Duplicates</b><s>—</s></span><span class="chev">›</span></div></div>
+<p class="hint">Rows stay clickable when a subtitle can't be loaded («—»).</p>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Duplicates list (D02)</h0>
+
+<!-- D02a -->
+<div class="cell"><div class="cap"><b>D02a</b> List - loading (3-row skeleton, never «0»)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks</span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card">
+ <div class="pr h"><span>Track A</span><span>Track B</span><span>Why proposed</span><span></span></div>
+ <div class="pr"><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:160px;height:13px"></i><i class="sk" style="width:100px;height:11px"></i></span></span><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:160px;height:13px"></i><i class="sk" style="width:100px;height:11px"></i></span></span><i class="sk" style="width:150px;height:24px;border-radius:99px"></i><span></span></div>
+ <div class="pr"><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:130px;height:13px"></i><i class="sk" style="width:90px;height:11px"></i></span></span><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:130px;height:13px"></i><i class="sk" style="width:90px;height:11px"></i></span></span><i class="sk" style="width:150px;height:24px;border-radius:99px"></i><span></span></div>
+ <div class="pr"><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:150px;height:13px"></i><i class="sk" style="width:110px;height:11px"></i></span></span><span class="cl"><i class="sk" style="width:42px;height:42px"></i><span class="tx"><i class="sk" style="width:150px;height:13px"></i><i class="sk" style="width:110px;height:11px"></i></span></span><i class="sk" style="width:150px;height:24px;border-radius:99px"></i><span></span></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02b -->
+<div class="cell"><div class="cap"><b>D02b</b> List - normal, Tracks (3 pairs, no pair open)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card">
+ <div class="pr h"><span>Track A</span><span>Track B</span><span>Why proposed</span><span></span></div>
+ <div class="pr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · Audio available</s></span></span><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · No audio</s></span></span><span class="st nu">= Same title · same artist · Δ 0:00</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:28 · Audio available</s></span></span><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:29 · Audio available</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:46 · No audio</s></span></span><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:47 · No audio</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+</div>
+<div class="card"><div class="row"><span class="t"><b>Dismissed (2)</b></span><span class="chev">›</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02c -->
+<div class="cell"><div class="cap"><b>D02c</b> List - empty</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks</span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card" style="padding:56px 24px;align-items:center;gap:10px"><b style="font:800 18px sans-serif">No possible duplicates</b><span class="hint" style="text-align:center;max-width:460px">Melora proposes pairs with the same title, artist and a similar length.</span></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02d -->
+<div class="cell"><div class="cap"><b>D02d</b> List - load error with «Try again»</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks</span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="persist" style="display:flex;align-items:center;gap:14px"><span style="flex:1">⚠ Couldn't load duplicates</span><span class="pill">Try again</span></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02e -->
+<div class="cell"><div class="cap"><b>D02e</b> List - «Not a duplicate» pressed: row leaving, 5 s «Undo» notice</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>2</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card">
+ <div class="pr h"><span>Track A</span><span>Track B</span><span>Why proposed</span><span></span></div>
+ <div class="pr gone" style="min-height:40px;background:rgba(255,255,255,.04)"><span class="hint" style="grid-column:1/5">Lay All Your Love On Me · Avantasia — leaving the list…</span></div>
+ <div class="pr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:28 · Audio available</s></span></span><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:29 · Audio available</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:46 · No audio</s></span></span><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:47 · No audio</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+</div>
+<div class="toast">Marked as not a duplicate <a>Undo</a><span class="toast tm" style="position:absolute;transform:none;left:0;bottom:0;padding:0;border:0;box-shadow:none;width:60%;height:3px;border-radius:0 0 14px 14px;background:#7FB0FF"></span></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02f -->
+<div class="cell"><div class="cap"><b>D02f</b> List - pair changed by another admin (opened it)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="split">
+ <div class="card">
+  <div class="pr h" style="grid-template-columns:1fr"><span>Pairs</span></div>
+  <div class="pr sel" style="grid-template-columns:1fr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · Same title · same artist</s></span></span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · Δ 0:01</s></span></span></div>
+ </div>
+ <div class="blk" style="gap:14px"><b style="font:800 16px sans-serif">Pair no longer available</b>
+  <div class="note">This pair changed. Refresh the list.</div>
+  <span class="acts" style="justify-content:flex-start"><span class="btn sec" style="height:38px">Refresh the list</span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02g -->
+<div class="cell"><div class="cap"><b>D02g</b> List - «Dismissed (2)» section open, with «Restore»</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card">
+ <div class="pr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · Audio available</s></span></span><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · No audio</s></span></span><span class="st nu">= Same title · same artist · Δ 0:00</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:28 · Audio available</s></span></span><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:29 · Audio available</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+</div>
+<div class="grp"><h2>Dismissed (2)</h2><span class="hint">Dismissed pairs are never proposed again. Restore one to see it in the list.</span>
+<div class="card">
+ <div class="pr" style="grid-template-columns:1fr 1fr 190px 150px"><span class="cl"><span class="art a4">SC</span><span class="tx"><b>Wind of Change</b><s>Scorpions · 5:12</s></span></span><span class="cl"><span class="art a4">SC</span><span class="tx"><b>Wind of Change (Live)</b><s>Scorpions · 5:48</s></span></span><span class="st nu">= Same title · same artist · Δ 0:06</span><span class="acts"><span class="pill">Restore</span></span></div>
+ <div class="pr" style="grid-template-columns:1fr 1fr 190px 150px"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>November Rain</b><s>Guns N' Roses · 8:57</s></span></span><span class="cl"><span class="art a3">GN</span><span class="tx"><b>November Rain</b><s>Guns N' Roses · 8:56</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Restore</span></span></div>
+</div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02h -->
+<div class="cell"><div class="cap"><b>D02h</b> List - Artists segment (M24d-2), two signals</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span>Tracks <em>3</em></span><span class="on">Artists <em>2</em></span></div>
+<div class="card">
+ <div class="pr h"><span>Artist A</span><span>Artist B</span><span>Why proposed</span><span></span></div>
+ <div class="pr"><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>3 tracks</s></span></span><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>1 track</s></span></span><span class="st nu">= Same name</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="av sm a4">SC</span><span class="tx"><b>Scorpions</b><s>12 tracks</s></span></span><span class="cl"><span class="av sm a4">SK</span><span class="tx"><b>The Scorpions</b><s>2 tracks</s></span></span><span class="st nu">= Same MusicBrainz ID</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Compare side by side (D03)</h0>
+
+<!-- D03a -->
+<div class="cell"><div class="cap"><b>D03a</b> Compare - tracks, default preselection (the one with audio keeps)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="split" style="grid-template-columns:330px 1fr">
+ <div class="card">
+  <div class="pr h" style="grid-template-columns:1fr"><span>Pairs</span></div>
+  <div class="pr sel" style="grid-template-columns:1fr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · Δ 0:00</s></span></span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · Δ 0:01</s></span></span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · Δ 0:01</s></span></span></div>
+ </div>
+ <div class="grp" style="gap:14px">
+  <div class="cmp">
+   <div class="col keep"><span class="st ok" style="align-self:flex-start">✓ Keeps</span><div class="hd"><span class="art a2" style="width:56px;height:56px">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div>
+    <div class="fld"><span>Duration</span><b>4:24</b></div><div class="fld"><span>Version</span><b>Original</b></div><div class="fld"><span>Album</span><b>Lost in Space Part II</b></div><div class="fld"><span>Audio</span><b>Audio available</b></div><div class="fld"><span>Video</span><b>Video: kX3v9aLq2Ms</b></div><div class="fld"><span>Added</span><b>Added 2 Mar 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+   <div class="col"><span class="st nu" style="align-self:flex-start">Will be merged</span><div class="hd"><span class="art a2" style="width:56px;height:56px">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia</s></span></div>
+    <div class="fld"><span>Duration</span><b>4:24</b></div><div class="fld"><span>Version</span><b>Original</b></div><div class="fld"><span>Album</span><b class="mu">—</b></div><div class="fld"><span>Audio</span><b class="mu">No audio</b></div><div class="fld"><span>Video</span><b>Video: Zt81hRw0pQc</b></div><div class="fld"><span>Added</span><b>Added 14 Sep 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+  </div>
+  <div class="acts" style="justify-content:flex-start"><span class="btn">Merge</span><span class="btn sec">Not a duplicate</span></div>
+ </div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03b -->
+<div class="cell"><div class="cap"><b>D03b</b> Compare - tracks, owner switched «Keep this one» to the right column + warnings</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="split" style="grid-template-columns:330px 1fr">
+ <div class="card">
+  <div class="pr h" style="grid-template-columns:1fr"><span>Pairs</span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · Δ 0:00</s></span></span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · Δ 0:01</s></span></span></div>
+  <div class="pr sel" style="grid-template-columns:1fr"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · Δ 0:09</s></span></span></div>
+ </div>
+ <div class="grp" style="gap:14px">
+  <div class="note"><b>⚠ Duration differs by 0:09.</b> · <b>⚠ Different version tags</b> — check it is the same recording before merging.</div>
+  <div class="cmp">
+   <div class="col"><span class="st nu" style="align-self:flex-start">Will be merged</span><div class="hd"><span class="art a3" style="width:56px;height:56px">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses</s></span></div>
+    <div class="fld"><span>Duration</span><b>6:46</b></div><div class="fld"><span>Version</span><b>Original</b></div><div class="fld"><span>Album</span><b>Appetite for Destruction</b></div><div class="fld"><span>Audio</span><b class="mu">No audio</b></div><div class="fld"><span>Video</span><b>Video: h5Qm2nTzD1o</b></div><div class="fld"><span>Added</span><b>Added 21 Jan 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+   <div class="col keep"><span class="st ok" style="align-self:flex-start">✓ Keeps</span><div class="hd"><span class="art a3" style="width:56px;height:56px">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses</s></span></div>
+    <div class="fld"><span>Duration</span><b>6:55</b></div><div class="fld"><span>Version</span><b>Original · Remastered</b></div><div class="fld"><span>Album</span><b class="mu">—</b></div><div class="fld"><span>Audio</span><b class="mu">No audio</b></div><div class="fld"><span>Video</span><b class="mu">No recording</b></div><div class="fld"><span>Added</span><b>Added 3 Feb 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+  </div>
+  <div class="acts" style="justify-content:flex-start"><span class="btn">Merge</span><span class="btn sec">Not a duplicate</span></div>
+ </div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03c -->
+<div class="cell"><div class="cap"><b>D03c</b> Compare - artists, default preselection (links and more tracks keep)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span>Tracks <em>3</em></span><span class="on">Artists <em>2</em></span></div>
+<div class="split" style="grid-template-columns:330px 1fr">
+ <div class="card">
+  <div class="pr h" style="grid-template-columns:1fr"><span>Pairs</span></div>
+  <div class="pr sel" style="grid-template-columns:1fr"><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>Same name</s></span></span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="av sm a4">SC</span><span class="tx"><b>Scorpions</b><s>Same MusicBrainz ID</s></span></span></div>
+ </div>
+ <div class="grp" style="gap:14px">
+  <div class="cmp">
+   <div class="col keep"><span class="st ok" style="align-self:flex-start">✓ Keeps</span><div class="hd"><span class="av a3" style="width:56px;height:56px;border-radius:50%;font-size:17px">GN</span><span class="tx"><b>Guns N' Roses</b><s>Artist</s></span></div>
+    <div class="fld"><span>MusicBrainz ID</span><b>eeb1195b-f213-4ce1-b28c-8565211f8e43</b></div><div class="fld"><span>YouTube Music</span><b>YouTube Music: Guns N' Roses</b></div><div class="fld"><span>In the catalogue</span><b>3 tracks · 1 album</b></div><div class="fld"><span>Added</span><b>Added 21 Jan 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+   <div class="col"><span class="st nu" style="align-self:flex-start">Will be merged</span><div class="hd"><span class="av a3" style="width:56px;height:56px;border-radius:50%;font-size:17px">GN</span><span class="tx"><b>Guns N' Roses</b><s>Artist</s></span></div>
+    <div class="fld"><span>MusicBrainz ID</span><b class="mu">No MusicBrainz ID</b></div><div class="fld"><span>YouTube Music</span><b class="mu">No YouTube Music link</b></div><div class="fld"><span>In the catalogue</span><b>1 track · 0 albums</b></div><div class="fld"><span>Added</span><b>Added 3 Feb 2025</b></div>
+    <span class="radio"><i></i>Keep this one</span></div>
+  </div>
+  <div class="acts" style="justify-content:flex-start"><span class="btn">Merge</span><span class="btn sec">Not a duplicate</span></div>
+ </div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03d -->
+<div class="cell"><div class="cap"><b>D03d</b> Compare - artists blocked (two different MusicBrainz IDs, no Merge button)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span>Tracks <em>3</em></span><span class="on">Artists <em>2</em></span></div>
+<div class="split" style="grid-template-columns:330px 1fr">
+ <div class="card">
+  <div class="pr h" style="grid-template-columns:1fr"><span>Pairs</span></div>
+  <div class="pr" style="grid-template-columns:1fr"><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>Same name</s></span></span></div>
+  <div class="pr sel" style="grid-template-columns:1fr"><span class="cl"><span class="av sm a1">QN</span><span class="tx"><b>Queen</b><s>Same name</s></span></span></div>
+ </div>
+ <div class="grp" style="gap:14px">
+  <div class="persist">⚠ These artists have different MusicBrainz IDs, so they are different artists</div>
+  <div class="cmp">
+   <div class="col"><div class="hd"><span class="av a1" style="width:56px;height:56px;border-radius:50%;font-size:17px">QN</span><span class="tx"><b>Queen</b><s>Artist</s></span></div>
+    <div class="fld"><span>MusicBrainz ID</span><b>0383dadf-2a4e-4d10-a46a-e9e041da8eb3</b></div><div class="fld"><span>YouTube Music</span><b>YouTube Music: Queen</b></div><div class="fld"><span>In the catalogue</span><b>14 tracks · 2 albums</b></div></div>
+   <div class="col"><div class="hd"><span class="av a1" style="width:56px;height:56px;border-radius:50%;font-size:17px">QN</span><span class="tx"><b>Queen</b><s>Artist</s></span></div>
+    <div class="fld"><span>MusicBrainz ID</span><b>5f3c0a1e-7b94-4d6a-9c11-2e8aa0f4b6d2</b></div><div class="fld"><span>YouTube Music</span><b class="mu">No YouTube Music link</b></div><div class="fld"><span>In the catalogue</span><b>1 track · 0 albums</b></div></div>
+  </div>
+  <div class="acts" style="justify-content:flex-start"><span class="btn dis">Merge</span><span class="btn sec">Not a duplicate</span></div>
+ </div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Confirm (D04)</h0>
+
+<!-- D04a -->
+<div class="cell"><div class="cap"><b>D04a</b> Confirm - tracks (kept has audio; absorbed has an active download)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card"><div class="pr"><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · Audio available</s></span></span><span class="cl"><span class="art a2">AV</span><span class="tx"><b>Lay All Your Love On Me</b><s>Avantasia · 4:24 · Downloading…</s></span></span><span class="st nu">= Same title · same artist · Δ 0:00</span><span class="acts"></span></div></div>
+<div class="dimw"><div class="modal" style="max-width:560px"><h3>Merge these tracks?</h3>
+ <span class="lead" style="color:#B7BBD0">«Lay All Your Love On Me» (added 14 Sep 2025, Downloading…) will be merged into «Lay All Your Love On Me» (added 2 Mar 2025, Audio available). Likes, playlists and other listener data move to the one that stays. Nobody's data is shown to you.</span>
+ <div class="note info">The kept track keeps its audio.</div>
+ <div class="note">⚠ The download of the track that is merged will be cancelled.</div>
+ <span class="hint">You can undo this from Merge history. A cancelled download is not restarted, and changes listeners make after the merge are kept.</span>
+ <div class="field"><label>Reason (optional)</label><div class="inp" style="color:#6F748F">Why are you merging these two?</div><span class="hint">Up to 500 characters. Don't write personal data.</span></div>
+ <div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Merge</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D04b -->
+<div class="cell"><div class="cap"><b>D04b</b> Confirm - artists, «Merging…» pressed (≤ 100 ms, rest disabled)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span>Tracks <em>3</em></span><span class="on">Artists <em>2</em></span></div>
+<div class="card"><div class="pr"><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>3 tracks</s></span></span><span class="cl"><span class="av sm a3">GN</span><span class="tx"><b>Guns N' Roses</b><s>1 track</s></span></span><span class="st nu">= Same name</span><span class="acts"></span></div></div>
+<div class="dimw"><div class="modal" style="max-width:560px"><h3>Merge these artists?</h3>
+ <span class="lead" style="color:#B7BBD0">«Guns N' Roses» (1 track, no links) will be merged into «Guns N' Roses» (3 tracks, MusicBrainz and YouTube Music links). Likes, follows and other listener data move to the one that stays. Nobody's data is shown to you.</span>
+ <span class="hint">You can undo this from Merge history. Changes listeners make after the merge are kept.</span>
+ <div class="field"><label>Reason (optional)</label><div class="inp">Same band, created twice by import</div></div>
+ <div class="mbtn"><span class="btn sec dis">Cancel</span><span class="btn busy"><span class="spin"></span>Merging…</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Result and Merge history (D05)</h0>
+
+<!-- D05a -->
+<div class="cell"><div class="cap"><b>D05a</b> Result - «Merged into» notice with «Undo» (5 s); pair left the list</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>2</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="card">
+ <div class="pr h"><span>Track A</span><span>Track B</span><span>Why proposed</span><span></span></div>
+ <div class="pr"><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:28 · Audio available</s></span></span><span class="cl"><span class="art a1">LZ</span><span class="tx"><b>Kashmir</b><s>Led Zeppelin · 8:29 · Audio available</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+ <div class="pr"><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:46 · No audio</s></span></span><span class="cl"><span class="art a3">GN</span><span class="tx"><b>Paradise City</b><s>Guns N' Roses · 6:47 · No audio</s></span></span><span class="st nu">= Same title · same artist · Δ 0:01</span><span class="acts"><span class="pill">Compare</span><span class="pill">⋯</span></span></div>
+</div>
+<div class="toast">Merged into «Lay All Your Love On Me» <a>Undo</a><span style="position:absolute;left:0;bottom:0;height:3px;width:60%;border-radius:0 0 14px 14px;background:#7FB0FF"></span></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05b -->
+<div class="cell"><div class="cap"><b>D05b</b> Merge history - normal (one merged, one undone, one not undoable)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="hr h"><span>Merge</span><span>When</span><span>By</span><span>Status</span><span></span></div>
+ <div class="hr flash"><span><b>Lay All Your Love On Me → Lay All Your Love On Me</b><br><s>Track · Avantasia</s></span><span class="hint">13 Nov 2026, 11:42</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="pill">Undo merge</span></span></div>
+ <div class="hr"><span><b>Guns N' Roses → Guns N' Roses</b><br><s>Artist</s></span><span class="hint">12 Nov 2026, 18:05</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="hint" style="text-align:right">Undo the later merge into «Guns N' Roses» first</span></span></div>
+ <div class="hr"><span><b>Kashmir → Kashmir</b><br><s>Track · Led Zeppelin</s></span><span class="hint">10 Nov 2026, 09:12</span><span class="hint">maria</span><span class="st nu">↶ Undone 11 Nov 2026</span><span class="acts"></span></div>
+ <div class="hr"><span><b>Paradise City → Paradise City</b><br><s>Track · Guns N' Roses</s></span><span class="hint">9 Nov 2026, 20:31</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="hint" style="text-align:right">«Paradise City» has new audio since the merge</span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05c -->
+<div class="cell"><div class="cap"><b>D05c</b> Merge history - loading</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="hr h"><span>Merge</span><span>When</span><span>By</span><span>Status</span><span></span></div>
+ <div class="hr"><span><i class="sk" style="width:260px;height:13px"></i></span><i class="sk" style="width:110px;height:12px"></i><i class="sk" style="width:60px;height:12px"></i><i class="sk" style="width:90px;height:22px;border-radius:99px"></i><span></span></div>
+ <div class="hr"><span><i class="sk" style="width:220px;height:13px"></i></span><i class="sk" style="width:110px;height:12px"></i><i class="sk" style="width:60px;height:12px"></i><i class="sk" style="width:90px;height:22px;border-radius:99px"></i><span></span></div>
+ <div class="hr"><span><i class="sk" style="width:240px;height:13px"></i></span><i class="sk" style="width:110px;height:12px"></i><i class="sk" style="width:60px;height:12px"></i><i class="sk" style="width:90px;height:22px;border-radius:99px"></i><span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05d -->
+<div class="cell"><div class="cap"><b>D05d</b> Merge history - empty</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card" style="padding:56px 24px;align-items:center"><b style="font:800 18px sans-serif">No merges yet</b></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05e -->
+<div class="cell"><div class="cap"><b>D05e</b> Merge history - load error with «Try again»</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="persist" style="display:flex;align-items:center;gap:14px"><span style="flex:1">⚠ Couldn't load the merge history</span><span class="pill">Try again</span></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05f -->
+<div class="cell"><div class="cap"><b>D05f</b> Merge history - undo in progress («Undoing…»)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="hr h"><span>Merge</span><span>When</span><span>By</span><span>Status</span><span></span></div>
+ <div class="hr live"><span><b>Lay All Your Love On Me → Lay All Your Love On Me</b><br><s>Track · Avantasia</s></span><span class="hint">13 Nov 2026, 11:42</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="pill dis"><span class="spin" style="width:12px;height:12px;margin-right:8px"></span>Undoing…</span></span></div>
+ <div class="hr"><span><b>Guns N' Roses → Guns N' Roses</b><br><s>Artist</s></span><span class="hint">12 Nov 2026, 18:05</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="pill dis">Undo merge</span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05g -->
+<div class="cell"><div class="cap"><b>D05g</b> Merge history - undone (row highlighted; pair returns to the list)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="hr h"><span>Merge</span><span>When</span><span>By</span><span>Status</span><span></span></div>
+ <div class="hr flash undone"><span><b>Lay All Your Love On Me → Lay All Your Love On Me</b><br><s>Track · Avantasia</s></span><span class="hint">13 Nov 2026, 11:42</span><span class="hint">joel</span><span class="st nu">↶ Undone 13 Nov 2026</span><span class="acts"><span class="hint" style="text-align:right">The pair is back in the list</span></span></div>
+ <div class="hr"><span><b>Guns N' Roses → Guns N' Roses</b><br><s>Artist</s></span><span class="hint">12 Nov 2026, 18:05</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="pill">Undo merge</span></span></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05h -->
+<div class="cell"><div class="cap"><b>D05h</b> Merge history - undo blocked (409): server reason under the row, persistent</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates › Merge history</span><div class="hdr"><h1>Merge history</h1><span class="badge"><i></i>Admin</span></div>
+<div class="card">
+ <div class="hr h"><span>Merge</span><span>When</span><span>By</span><span>Status</span><span></span></div>
+ <div class="hr" style="border-bottom:0"><span><b>Paradise City → Paradise City</b><br><s>Track · Guns N' Roses</s></span><span class="hint">9 Nov 2026, 20:31</span><span class="hint">joel</span><span class="st ok">✓ Merged</span><span class="acts"><span class="pill">Undo merge</span></span></div>
+ <div style="padding:0 18px 14px"><div class="persist">⚠ Couldn't undo: «Paradise City» has new audio since the merge</div></div>
+</div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - Merge errors (D06)</h0>
+
+<!-- D06a -->
+<div class="cell"><div class="cap"><b>D06a</b> Error - merge.stale (pair changed while looking)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="dimw" style="position:relative;background:none;padding:0;justify-content:flex-start"><div class="modal" style="max-width:560px"><h3>Couldn't merge</h3>
+ <div class="persist">⚠ This pair changed while you were looking. Refresh.</div>
+ <div class="mbtn"><span class="btn">Refresh the list</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06b -->
+<div class="cell"><div class="cap"><b>D06b</b> Error - merge.busy (Merge active again)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="dimw" style="position:relative;background:none;padding:0;justify-content:flex-start"><div class="modal" style="max-width:560px"><h3>Merge these tracks?</h3>
+ <div class="persist">⚠ Melora is busy with these tracks. Try again in a moment.</div>
+ <div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Merge</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06c -->
+<div class="cell"><div class="cap"><b>D06c</b> Error - merge.mbid_conflict (same banner as D03d; Merge disappears)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span>Tracks <em>3</em></span><span class="on">Artists <em>2</em></span></div>
+<div class="grp" style="gap:14px"><div class="persist">⚠ These artists have different MusicBrainz IDs, so they are different artists</div>
+ <div class="acts" style="justify-content:flex-start"><span class="btn dis">Merge</span><span class="btn sec">Not a duplicate</span></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06d -->
+<div class="cell"><div class="cap"><b>D06d</b> Error - network or 5xx (nothing changed, button back to «Merge»)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div><div class="ni on"><i class="sq"></i><span>Server</span></div></aside>
+<main><div class="pg"><span class="crumb">Server › Duplicates</span><div class="hdr"><h1>Duplicates</h1><span class="pill">Merge history</span><span class="badge"><i></i>Admin</span></div>
+<div class="seg"><span class="on">Tracks <em>3</em></span><span class="off">Artists <em>Coming soon</em></span></div>
+<div class="dimw" style="position:relative;background:none;padding:0;justify-content:flex-start"><div class="modal" style="max-width:560px"><h3>Merge these tracks?</h3>
+ <div class="field"><label>Reason (optional)</label><div class="inp">Same recording, imported twice</div></div>
+ <div class="persist">⚠ Couldn't merge. Nothing was changed.</div>
+ <div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Merge</span></div></div></div>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+</div></body></html>
