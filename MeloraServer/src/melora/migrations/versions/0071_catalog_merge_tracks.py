@@ -404,7 +404,69 @@ BEGIN
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
         v_seq := v_seq + v_step_rows;
 
-        -- S2c: tablas compartidas (album_track, mix_candidate_resolution).
+        -- 10. Tablas compartidas: no son privadas, asi que `user_id` del diario va NULL (el CHECK H3 solo
+        -- exige dueno para las privadas), igual que los pasos 6 y 8 con `track`.
+        -- 10a. album_track: si B ya esta en ese album, la fila de A se borra (con la fila entera en el diario);
+        -- despues se mueve el resto. La otra unica, ux_album_track_position (album_id, disc_no, track_no), no
+        -- estorba: la fila movida conserva su disc_no y track_no, que ya eran suyos.
+        WITH removed AS (
+            DELETE FROM public.album_track AS a
+             USING public.album_track AS kept
+             WHERE a.track_id = p_absorbed
+               AND kept.track_id = p_survivor
+               AND kept.album_id = a.album_id
+         RETURNING a.album_id, pg_catalog.to_jsonb(a) AS whole_row
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY r.album_id),
+               'album_track',
+               NULL,
+               pg_catalog.jsonb_build_object('album_id', r.album_id, 'track_id', p_absorbed),
+               r.whole_row,
+               'deleted'
+          FROM removed AS r;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        WITH moved AS (
+            UPDATE public.album_track AS a
+               SET track_id = p_survivor
+             WHERE a.track_id = p_absorbed
+         RETURNING a.album_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.album_id),
+               'album_track',
+               NULL,
+               pg_catalog.jsonb_build_object('album_id', m.album_id, 'track_id', p_survivor),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 10b. mix_candidate_resolution: no choca (PK por claves de texto, indice sobre track_id no unico).
+        -- Cambiar un track_id no nulo por otro no nulo respeta el CHECK de outcome, que no se toca.
+        WITH moved AS (
+            UPDATE public.mix_candidate_resolution AS c
+               SET track_id = p_survivor
+             WHERE c.track_id = p_absorbed
+         RETURNING c.artist_key, c.title_key
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.artist_key, m.title_key),
+               'mix_candidate_resolution',
+               NULL,
+               pg_catalog.jsonb_build_object('artist_key', m.artist_key, 'title_key', m.title_key),
+               pg_catalog.jsonb_build_object('track_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
         -- S2d: audio (track_recording, track_asset), calculo de `v_audio_outcome` y cancelacion del job de A.
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation THEN
