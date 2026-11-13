@@ -540,6 +540,13 @@ fila principal que había y B se queda con cero. La fila de B tiene que **hereda
 (diario `updated`, `before = {is_primary: false}`). Es alcanzable justo en el caso que importa: si esa fila de B
 fuera principal, B «tendría audio» y el merge sería `keep_survivor`, así que el caso sólo existe con `false`.
 
+**Aviso para S3a, medido en I1c-2:** en el caso del `asset_id` coincidente, `audio_asset_ids` sale **vacío**,
+porque ese asset se **borra** de A en vez de moverse — B ya lo tenía. Pero B **sí** cambió: heredó el
+`is_primary`. O sea que `audio_asset_ids` vacío **no** significa «el audio no se tocó», y la comprobación
+`audio_changed` del undo, definida como «los `track_asset` de B ya no son exactamente los movidos», sería vacua
+justo en ese caso. S3a tiene que mirar también las filas de `moved_row` de `track_asset`, no solo
+`audio_asset_ids`.
+
 **Anterior a M24d, no causado por el merge (leído el código, 2026-11-13):** una pista puede tener **dos** filas
 `is_primary`. `publication.py::_INSERT_TRACK_ASSET_SQL` inserta con `is_primary` por defecto `True` y
 `ON CONFLICT (track_id, asset_id) DO NOTHING`, sin bajar la principal que hubiera; y la tabla no lo impide. Si A
