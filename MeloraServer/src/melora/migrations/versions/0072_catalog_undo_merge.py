@@ -1,0 +1,224 @@
+"""M24d S3a-1: esqueleto de `catalog_undo_merge` (deshacer la fusion de pistas).
+
+Revision ID: 0072_catalog_undo_merge
+Revises: 0071_catalog_merge_tracks
+
+`docs/specifications/m24d-merge.md` 3.2 (bloque "Decidido antes de S3a"). Plantilla de 0071: propiedad de quien
+migra (`melora_owner`), `SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, todo calificado, sin SQL dinamico,
+`REVOKE ALL FROM PUBLIC` y `EXECUTE` solo a `melora_app`.
+
+Esta pieza (S3a-1) cubre: argumentos, auditoria H2 (`catalog.track.merge_undone`), lectura y bloqueo ordenado de
+las dos pistas, `P0M03` (ya deshecho), `P0M01` (`later_merge`, las dos ramas), red de seguridad de estado (`P0M10`),
+la rama `track` del diario (cadenas comprimidas y caratula de B), cierre de `catalog_merge` y borrado del diario (H7).
+Faltan, y se anaden **en esta misma migracion** mientras la entrega no este aprobada (rehaciendo la funcion con
+`CREATE OR REPLACE`), S3a-2 (tablas privadas), S3b-1 (tablas compartidas) y S3b-2 (audio). Mientras tanto la funcion
+**rompe a proposito** con `case_not_found` ante cualquier `table_name` sin rama: el `CASE` va sin `ELSE` porque el
+diario se borra al final y una fila saltada se perderia en silencio.
+
+Errores: P0M20 falta auditoria, P0M21 argumentos, P0M10 inexistente o estado incoherente, P0M03 ya deshecho,
+P0M01 hay un merge posterior que depende de este, P0M23 integridad (sin DETAIL, H8). El bloqueo ocupado (55P03) lo
+pone `lock_timeout` de la ruta y se propaga tal cual.
+"""
+
+from __future__ import annotations
+
+from typing import Sequence, Union
+
+from alembic import op
+
+from melora.data.migrate import validate_role_name
+from melora.platform.config import load_settings
+
+revision: str = "0072_catalog_undo_merge"
+down_revision: Union[str, None] = "0071_catalog_merge_tracks"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+SQLSTATE_BLOCKED_BY_LATER_MERGE = "P0M01"
+SQLSTATE_ALREADY_UNDONE = "P0M03"
+SQLSTATE_STALE = "P0M10"
+SQLSTATE_AUDIT_ENTRY_MISSING = "P0M20"
+SQLSTATE_INVALID_ARGUMENTS = "P0M21"
+SQLSTATE_INTEGRITY = "P0M23"
+
+_FUNCTION_SIGNATURE = "public.catalog_undo_merge(uuid)"
+
+_FUNCTION_SQL = """
+CREATE FUNCTION public.catalog_undo_merge(p_merge_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $body$
+DECLARE
+    v_current_xid bigint;
+    v_actor_user_id uuid;
+    v_absorbed_id uuid;
+    v_survivor_id uuid;
+    v_found_rows integer := 0;
+    v_absorbed_merged uuid;
+    v_survivor_merged uuid;
+    v_merge public.catalog_merge%ROWTYPE;
+    v_row record;
+BEGIN
+    -- 1. Argumentos.
+    IF p_merge_id IS NULL THEN
+        RAISE EXCEPTION 'catalog_undo_merge: argumentos invalidos (M24d)' USING ERRCODE = 'P0M21';
+    END IF;
+
+    -- 2. xid y auditoria H2. `pg_current_xact_id()` asigna el xid si aun no hay, asi que no hace falta bloquear antes.
+    v_current_xid := pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8;
+
+    SELECT e.actor_user_id
+      INTO v_actor_user_id
+      FROM public.audit_event AS e
+     CROSS JOIN LATERAL (
+           SELECT ((e.xmin::pg_catalog.text::pg_catalog.int8 - (v_current_xid & 4294967295) + 2147483648)
+                       % 4294967296 + 4294967296) % 4294967296 - 2147483648 AS delta
+     ) AS d
+     WHERE e.action = 'catalog.track.merge_undone'
+       AND e.outcome = 'succeeded'
+       AND e.resource_type = 'catalog_merge'
+       AND e.resource_id = p_merge_id::pg_catalog.text
+       AND e.change_summary ->> 'merge_id' = p_merge_id::pg_catalog.text
+       AND e.actor_kind = 'user'
+       AND e.actor_user_id IS NOT NULL
+       AND e.actor_session_id IS NOT NULL
+       AND CASE
+               WHEN d.delta >= 0
+                   THEN pg_catalog.pg_xact_status(
+                       (v_current_xid + d.delta)::pg_catalog.text::pg_catalog.xid8
+                   )
+           END = 'in progress'
+     LIMIT 1;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'catalog_undo_merge: falta la auditoria catalog.track.merge_undone de esta transaccion (M24d H2)'
+            USING ERRCODE = 'P0M20';
+    END IF;
+
+    -- 3. Lectura sin bloqueo, solo para conocer las dos pistas.
+    SELECT m.absorbed_id, m.survivor_id
+      INTO v_absorbed_id, v_survivor_id
+      FROM public.catalog_merge AS m
+     WHERE m.id = p_merge_id AND m.kind = 'track';
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'catalog_undo_merge: el merge no existe (M24d)' USING ERRCODE = 'P0M10';
+    END IF;
+
+    -- 4. Bloqueo de las dos pistas en orden de id (mismo orden global que catalog_merge_tracks, sin NOWAIT).
+    FOR v_row IN
+        SELECT t.id, t.merged_into_id
+          FROM public.track AS t
+         WHERE t.id IN (v_absorbed_id, v_survivor_id)
+         ORDER BY t.id
+           FOR UPDATE
+    LOOP
+        v_found_rows := v_found_rows + 1;
+        IF v_row.id = v_absorbed_id THEN
+            v_absorbed_merged := v_row.merged_into_id;
+        ELSE
+            v_survivor_merged := v_row.merged_into_id;
+        END IF;
+    END LOOP;
+
+    -- 5. Relectura con bloqueo y comprobaciones, en este orden.
+    SELECT m.*
+      INTO v_merge
+      FROM public.catalog_merge AS m
+     WHERE m.id = p_merge_id
+       FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'catalog_undo_merge: el merge no existe (M24d)' USING ERRCODE = 'P0M10';
+    END IF;
+
+    IF v_merge.undone_at IS NOT NULL THEN
+        RAISE EXCEPTION 'catalog_undo_merge: el merge ya esta deshecho (M24d)' USING ERRCODE = 'P0M03';
+    END IF;
+
+    -- later_merge (3.2): dos ramas. La 2 (B absorbida despues) no compara fechas: sin ella, tras A->B y B->C la
+    -- compresion de cadenas ya dejo A en C y el undo pondria A a NULL sin restaurar nada y borraria el diario.
+    IF EXISTS (
+        SELECT 1
+          FROM public.catalog_merge AS later_merge
+         WHERE later_merge.undone_at IS NULL
+           AND later_merge.kind = 'track'
+           AND later_merge.id <> p_merge_id
+           AND (
+               (later_merge.survivor_id = v_merge.survivor_id
+                AND (later_merge.merged_at, later_merge.id) > (v_merge.merged_at, v_merge.id))
+               OR later_merge.absorbed_id = v_merge.survivor_id
+           )
+    ) THEN
+        RAISE EXCEPTION 'catalog_undo_merge: hay un merge posterior que depende de este (M24d)'
+            USING ERRCODE = 'P0M01';
+    END IF;
+
+    -- Red de seguridad: el registro dice una cosa, la realidad bajo el bloqueo tiene que decir lo mismo.
+    IF v_found_rows <> 2 OR v_absorbed_merged IS DISTINCT FROM v_merge.survivor_id OR v_survivor_merged IS NOT NULL THEN
+        RAISE EXCEPTION 'catalog_undo_merge: el estado de las pistas no coincide con el registro (M24d)'
+            USING ERRCODE = 'P0M10';
+    END IF;
+
+    BEGIN
+        -- 6. A sale del registro, no del diario.
+        UPDATE public.track SET merged_into_id = NULL WHERE id = v_merge.absorbed_id;
+
+        -- 7. Diario en orden inverso. CASE sin ELSE: una table_name sin rama levanta case_not_found (H1, sin EXECUTE).
+        FOR v_row IN
+            SELECT r.table_name, r.row_key, r.before
+              FROM public.catalog_merge_moved_row AS r
+             WHERE r.merge_id = p_merge_id
+             ORDER BY r.seq DESC
+        LOOP
+            CASE v_row.table_name
+                WHEN 'track' THEN
+                    IF v_row.before ? 'merged_into_id' THEN
+                        -- Fila comprimida: volvia a apuntar a A; ahora apuntaba a B si sigue como la dejo el merge.
+                        UPDATE public.track
+                           SET merged_into_id = (v_row.before ->> 'merged_into_id')::pg_catalog.uuid
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND merged_into_id = v_merge.survivor_id;
+                    ELSIF v_row.before ? 'artwork_id' THEN
+                        -- Caratula de B. El merge no registra el valor nuevo, pero es la caratula de A, asi que
+                        -- este AND es la comprobacion de "sigue como la dejo el merge".
+                        UPDATE public.track
+                           SET artwork_id = (v_row.before ->> 'artwork_id')::pg_catalog.uuid
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND artwork_id = (
+                               SELECT a.artwork_id FROM public.track AS a WHERE a.id = v_merge.absorbed_id
+                           );
+                    ELSE
+                        -- Sin silencio: el diario se borra al final. Es un defecto, no un error de negocio (P0001).
+                        RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para track (claves: %)',
+                            (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
+                    END IF;
+            END CASE;
+        END LOOP;
+
+        -- 8. Cierre del registro; el actor sale de la auditoria, nunca de un parametro.
+        UPDATE public.catalog_merge
+           SET undone_at = pg_catalog.clock_timestamp(),
+               undone_by_user_id = v_actor_user_id
+         WHERE id = p_merge_id;
+
+        -- 9. H7: el diario lo borra el undo, y solo el undo.
+        DELETE FROM public.catalog_merge_moved_row WHERE merge_id = p_merge_id;
+    EXCEPTION
+        WHEN unique_violation OR foreign_key_violation THEN
+            -- H8: ni DETAIL ni el mensaje original, que podrian revelar datos de otro usuario.
+            RAISE EXCEPTION 'catalog_undo_merge: conflicto de integridad (M24d)' USING ERRCODE = 'P0M23';
+    END;
+END;
+$body$
+"""
+
+
+def upgrade() -> None:
+    app_role = validate_role_name(load_settings().db_app.user)
+    op.execute(_FUNCTION_SQL)
+    op.execute(f"REVOKE ALL ON FUNCTION {_FUNCTION_SIGNATURE} FROM PUBLIC")
+    op.execute(f'GRANT EXECUTE ON FUNCTION {_FUNCTION_SIGNATURE} TO "{app_role}"')
+
+
+def downgrade() -> None:
+    op.execute(f"DROP FUNCTION {_FUNCTION_SIGNATURE}")
