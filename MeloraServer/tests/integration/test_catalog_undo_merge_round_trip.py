@@ -1,7 +1,12 @@
 """M24d I2d: instantanea antes/despues. Fusionar con todas las tablas sembradas y deshacer deja la base igual.
 
-Las piezas anteriores prueban cada tabla por separado; esta caza lo que se haya olvidado (una tabla sin rama, una
-columna que no vuelve, una fila que sobra). La instantanea usa `to_jsonb(t)`: una columna futura entra sola.
+Las piezas anteriores prueban cada tabla por separado; esta caza lo que se haya olvidado en las doce tablas de
+`_SNAPSHOT_TABLES` (una columna que no vuelve, una fila que sobra). La instantanea usa `to_jsonb(t)`: una columna
+futura de ellas entra sola. NO cubre una tabla nueva que nadie anada a esa lista.
+
+Las descargas (`acquisition_job`, `job_requester`, `bulk_download_item`) quedan FUERA de la foto: la fusion las cancela
+y el undo no las relanza (§4.2), asi que antes y despues no pueden ser iguales. Se comprueban aparte, en la misma
+prueba: siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
 """
 
 from __future__ import annotations
@@ -10,6 +15,13 @@ import uuid
 
 from melora.platform.config import Settings
 from tests.integration.test_catalog_merge_tracks_audio import _asset, _bind, _recording, audio  # noqa: F401
+from tests.integration.test_catalog_merge_tracks_cancel import (  # noqa: F401
+    _bulk,
+    _item,
+    _job,
+    _requester,
+    cancel,
+)
 from tests.integration.test_catalog_merge_tracks_likes import (  # noqa: F401
     _NOW,
     _OLD,
@@ -104,13 +116,17 @@ async def _seed_everything(settings: Settings, actor, users):
     await _bind(settings, b, shared_asset, False)  # choca por asset_id
     await _recording(settings, a)
     await _recording(settings, b)
-    return a, b, c, artwork
+    # Descarga viva de A: la fusion la cancela y el undo no la relanza (§4.2), asi que va fuera de la foto.
+    job = await _job(settings, a, "queued")
+    requester = await _requester(settings, job, u1, "active")
+    item = await _item(settings, await _bulk(settings, u1), 1, a, "active", job_id=job)
+    return a, b, c, artwork, (job, requester, item)
 
 
 async def test_merge_then_undo_leaves_every_table_exactly_as_it_was(
-    test_db_env: Settings, actor, users, shared, audio
+    test_db_env: Settings, actor, users, shared, audio, cancel
 ) -> None:
-    a, b, c, artwork = await _seed_everything(test_db_env, actor, users)
+    a, b, c, artwork, (job, requester, item) = await _seed_everything(test_db_env, actor, users)
     tracks = [a, b, c]
     before = await _snapshot(test_db_env, tracks, artwork)
     assert all(before[table] for table in _SNAPSHOT_TABLES), {t: len(r) for t, r in before.items()}
@@ -134,6 +150,19 @@ async def test_merge_then_undo_leaves_every_table_exactly_as_it_was(
     assert await _merged_into(test_db_env, c) == a
     assert await _undone_at(test_db_env, merge_id) is not None
     assert await _journal_rows(test_db_env, merge_id) == 0
+
+    # Descargas, aparte de la foto: la fusion las cancelo y el undo NO las relanza. Sin ramas de `acquisition_job` y
+    # `bulk_download_item` en el CASE del undo, aqui salia `case_not_found` y la transaccion entera se iba atras
+    # (lo que la comprobacion de `undone_at` de arriba ya detecta; estas aserciones fijan ademas que no se revive nada).
+    assert await _owner_rows(
+        test_db_env, "SELECT state, terminal_at IS NOT NULL FROM acquisition_job WHERE id = :j", {"j": job}
+    ) == [("cancelled", True)]
+    assert await _owner_rows(
+        test_db_env, "SELECT state FROM bulk_download_item WHERE id = :i", {"i": item}
+    ) == [("cancelled",)]
+    assert await _owner_rows(
+        test_db_env, "SELECT state FROM job_requester WHERE id = :r", {"r": requester}
+    ) == [("cancelled",)]
 
 
 async def test_undo_deletes_only_its_own_journal(test_db_env: Settings, actor, users) -> None:
