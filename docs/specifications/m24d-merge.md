@@ -363,6 +363,15 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
     El desempate por `id` es por determinismo: `merged_at` sale de `clock_timestamp()` (0071 L148), así que dos
     iguales son prácticamente imposibles, pero el orden queda total.
 
+    **Medido en I2a-2, y precisa lo de arriba:** la rama 2 y la red de seguridad de estado (abajo) son **dos
+    defensas independientes**, y **cualquiera de las dos** evita la pérdida. Quitando la rama 2, la cadena no
+    se bloquea con `P0M01` pero la red la atrapa con `P0M10`. O sea que la pérdida irreversible describe el
+    diseño **sin ninguna de las dos**, que es como estaba antes de este bloque; lo que aporta la rama 2 sobre
+    la red es **el motivo correcto** —`later_merge` con su `blocking_merge_id`, en vez de un `merge.stale`
+    genérico— y por tanto el texto que el registro puede enseñar (§2.4). No se puede quitar ninguna creyendo
+    que la otra la cubre: cubren la pérdida, no el mensaje. La prueba de la cadena **distingue el código**, así
+    que se entera.
+
     **Este predicado lo tienen que copiar S7b y S8**, que calculan `blocking_merge_id` y `can_undo` leyendo solo
     `catalog_merge` (§2.4). Si se copia sin la rama 2, el registro ofrecerá «Undo merge» en un merge cuyo undo da
     `409`. El rojo de I2 es: quitar la rama 2 y ver fallar el undo de la cadena.
