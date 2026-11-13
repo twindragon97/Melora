@@ -956,10 +956,51 @@ las colas) y *re-autorizar la misma cuenta tras `auth_error`* (que **no** borró
 
 Razones, en orden:
 
-1. **No pierde nada real.** La forma `deleted` solo aparece cuando **las dos** pistas tenían fila para el mismo
-   usuario: el merge borra **el duplicado** y deja intacta la de B. Un *love* de Last.fm es por artista y
-   título, y las dos pistas se fusionaron **porque son la misma canción**, así que la fila que sobrevive ya
-   cubre ese tema. Reponer la de A encolaría un segundo *love* del mismo artista y título.
+1. **Casi nunca pierde nada, y lo que pierde ya lo perdía el merge.** La forma `deleted` solo aparece cuando
+   **las dos** pistas tenían fila para el mismo usuario: el merge borra **el duplicado** y deja intacta la de
+   B. **Corregido tras la cuarta revisión (2026-11-13):** la mitad **estructural** de esto es cierta y está
+   leída en 0071 —el choque se detecta con `kept.user_id = s.user_id`, y no hay otro sitio que escriba
+   `deleted` para esas dos tablas—, pero la mitad **semántica** que le conté al owner **no la garantiza el
+   código**: el choque se decide solo por `(user_id, track_id)`, **sin** comparar `artist` ni `track` ni
+   `action`. Así que la fila que sobrevive cubre ese tema **solo cuando artista y título coinciden**; si A y B
+   se fusionaron siendo la misma canción con títulos distintos (`Song` frente a `Song (Remastered)`), el
+   *love* enviado con los textos de A no queda cubierto, y sin rastro en `lastfm_love_sent` el *unlove*
+   posterior no se puede encolar (`love_enqueue.py`, D-294.1). En la cola puede darse incluso lo contrario: A
+   con un `love` pendiente y B con un `unlove`.
+   **Lo que calibra la decisión:** esa fila **el merge ya la borra para siempre**, con undo o sin él, así que
+   D-368 **no añade una clase de pérdida nueva** — renuncia a que el undo la repare. **El owner mantuvo D-368
+   con este matiz delante (2026-11-13)**: lo que se pierde ya lo perdía el merge, así que el matiz corrige la
+   razón pero no el resultado.
+
+#### D-369 · La forma `updated` de las colas de Last.fm necesita un discriminador (owner, 2026-11-13)
+
+La auditoría encontró que las `updated` de `lastfm_love_queue` y `lastfm_love_sent` son **las dos únicas
+`updated` de la función sin guarda de «sigue como lo dejó el merge»**: su `row_key` es `(user_id, track_id)`,
+así que una fila **recreada después del merge** es indistinguible de la que el merge movió, y el `before` solo
+guarda `{track_id}`. Las demás `updated` llevan el id propio de la fila.
+
+Tres consecuencias leídas, todas condicionadas a que entre el merge y el undo se usara y recreara esa cola:
+un **reenvío duplicado** a la misma cuenta (inocuo); un **unlove que no llega nunca** a Last.fm, porque
+`love_enqueue` solo lo encola si hay rastro para esa pista y el undo se llevó el rastro (silencioso); y un
+unlove de A que **retira el tema de B**, porque `claim_next` toma `artist`/`track` de la fila.
+
+**Decisión del owner: arreglarlo ahora**, porque 0071 todavía no ha tocado su base y después costaría una
+migración nueva. 0071 guarda en el `before` de esa forma un **discriminador de identidad de fila** y las dos
+ramas `updated` del undo lo exigen. **Antes de implementar hay que medir qué columna sirve**: tiene que ser
+inmutable para la vida de la fila. Candidatas: `created_at` en la cola y `sent_at` en el enviado. **Si alguna
+resulta mutable, no se inventa un sustituto: se para y se pregunta.**
+
+#### D-370 · El diario deja de guardar la fila entera de las colas de Last.fm (owner, 2026-11-13)
+
+`catalog_merge_moved_row.before` guarda, en la forma `deleted` de esas dos tablas, la **fila completa**
+(`user_id`, `artist`, `track`, `sent_at`), y ahí se queda mientras el merge no se deshaga. Ni desvincular ni
+`instance_purge` —que se declara la copia de datos de la ToS 9.3 y borra precisamente esas tablas— la limpian,
+así que **sobrevive una copia de lo que la purga promete borrar**. Contraste con el estándar del propio
+proyecto: al cambiar de cuenta, `scrobble_outbox` **anula** `artist` y `track`.
+
+**Y desde D-368 nadie la lee**: es escritura pura. **Decisión del owner: dejar de guardarla.** 0071 escribe en
+esa forma solo la **clave** (`row_key`, que ya lleva `user_id` para el CHECK de H3) y `before` a `NULL`. Es la
+opción que menos superficie deja, y no pierde nada porque ya no se repone.
 2. **Elimina la clase entera de fallos**, no un caso: ni resucita lo borrado (B2, F1) ni lo pierde en silencio
    (M3, M-1). Las dos direcciones desaparecen porque ya no hay nada que decidir.
 3. **La forma `updated` sigue reponiéndose y es segura por construcción**: solo mueve la PK de una fila que
