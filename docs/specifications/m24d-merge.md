@@ -573,6 +573,13 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
      `validating` fuera **a propósito**, con un comentario que lo dice. El párrafo de arriba lo incluía por error.
      La bandera es cooperativa: el worker es quien tiene los temporales que borrar, así que escribir `cancelled`
      desde fuera dejaría un intento a medias sin nadie que limpie.
+
+     **Decisión del owner (2026-11-13): un job en `validating` se deja terminar.** El fichero se publica sobre A,
+     y no se tira trabajo: cuando B no tenía audio, el merge ya le pasó el de A, y el `video_id` de la grabación
+     sigue llevando a B a través de A por R0 (ADR-0020 L300). Se descartaron cancelarlo igual (tira trabajo hecho
+     y deja sin dueño la limpieza de los temporales) y republicarlo sobre B (pieza nueva en el worker).
+     **Consecuencia para S7c:** el worker solo se niega a publicar sobre A si el job está `cancel_requested` o
+     cancelado; un `validating` que termina **sí** publica sobre A, y eso es lo querido, no un descuido.
    - **La cancelación del merge NO es la retirada de un solicitante.** El camino existente cancela el job solo
      **si no queda ningún solicitante vivo**, y marca `cancelled` únicamente al que se retira. Aquí A desaparece
      del catálogo, así que se cancelan **todos** los `job_requester` vivos (`state IN ('active','paused')`) y el
