@@ -436,13 +436,66 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
 | `lastfm_loved_item` **P** | `UPDATE track_id = B` (PK por claves de texto, no choca) | — | sí, si sigue en B |
 | `mix_item`, `recommendation_item` **P** | **no**: se leen con un salto, quitando la segunda aparición de B en la misma lista; la regeneración las sustituye [cierra ADR-0014 L509] | — | no |
 | `bulk_download_item` **P** | **no**; los no terminales del job cancelado siguen la cancelación existente (§4.5) | — | no |
-| `match_resolution` **P** | pendientes de A: `UPDATE track_id = B` si el usuario no tiene otra pendiente sobre B (`uq_match_resolution_pending_per_track`); si la tiene, la de A se cierra con el estado de descarte existente [A VERIFICAR nombre]. Cerradas: se quedan | se guarda el estado | sí, si siguen pendientes |
+| `match_resolution` **P** | pendientes de A: `UPDATE track_id = B` si el usuario no tiene otra pendiente sobre B (`uq_match_resolution_pending_per_track`); si la tiene, la de A se cierra con `state = 'dismissed'`. Cerradas: se quedan | se guarda el estado | sí, si siguen pendientes |
 | `playlist_item` con `resolution_id` (0042:139-155) | sin `track_id` todavía; nada que mover. El escritor que resuelva después debe usar la pista viva (§4.6) | — | — |
 | `acquisition_job` + `job_requester` | job activo de A **cancelado** (§4.5) [D-364.2]; terminales se quedan en A | — | **no**: el undo no relanza descargas |
 | `track_recording`, `track_asset` | §4.3 | — | sí, salvo `audio_changed` |
 | `album_track` | `UPDATE track_id = B`; si B ya está en ese álbum, se borra la de A | se guarda la fila | sí |
 | `track_artist` | **no**: B conserva sus créditos [D-364: metadatos de la superviviente] | — | no |
 | `mix_candidate_resolution` | `UPDATE track_id = B` (si no, la generación vuelve a apuntar a A) | — | sí |
+
+**Medido en `melora_ci` para S2b (2026-11-13).** Columnas y claves de las tablas privadas, para que la pieza no
+las re-derive:
+
+La columna «choca» sale de `pg_index.indisunique`, no del nombre del índice.
+
+| tabla | clave | dueño para `moved_row.user_id` | choca al mover a B |
+|---|---|---|---|
+| `track_like` | PK `(user_id, track_id)` | `user_id` | **sí** (PK) |
+| `playlist_item` | PK `id`; único `(playlist_id, position)`; `ix_playlist_item_track` **no** es único | `playlist.user_id` por `playlist_id` (NOT NULL) | no |
+| `lastfm_love_queue` | PK `(user_id, track_id)`; además `state`, `attempts`, `version`, `claimed_at` | `user_id` | **sí** (PK) |
+| `lastfm_love_sent` | PK `(user_id, track_id)` | `user_id` | **sí** (PK) |
+| `lastfm_loved_item` | PK `(user_id, artist_key, title_key)`; `ix_lastfm_loved_item_user_track` **no** es único (medido) | `user_id` | no |
+| `match_resolution` | PK `id`; **único parcial** `uq_match_resolution_pending_per_track (track_id, requested_by_user_id) WHERE state = 'needs_choice' AND track_id IS NOT NULL` | `requested_by_user_id`, **nullable** | **sí**, solo entre `needs_choice` |
+
+Consecuencias decididas aquí:
+
+- **«Pendiente» en `match_resolution` es exactamente `state = 'needs_choice'`**, que es lo que cubre el índice
+  parcial. Las `queued` y `transient_failure` con `track_id = A` **no se mueven**: no las ve el usuario como una
+  elección pendiente, y el escritor que las resuelva está obligado por §4.6 a usar la pista viva. **S5 debe incluir
+  el resolutor de `match_resolution` en su inventario de escritores por nombre**, porque esta decisión descansa
+  entera en esa obligación. El estado de descarte es `dismissed` (CHECK `ck_match_resolution_state`).
+- **Una pendiente sin dueño no se toca.** `match_resolution.requested_by_user_id` es nullable y su FK hacia
+  `app_user` es `ON DELETE SET NULL` (medido), así que una `needs_choice` huérfana es alcanzable. Escribir su
+  `moved_row` violaría el CHECK H3 de 0070 (`user_id` NOT NULL para tablas privadas), y `check_violation` **no**
+  lo atrapa el manejador H8: abortaría con un 23514 crudo y su DETAIL. Por eso el `UPDATE` lleva
+  `requested_by_user_id IS NOT NULL` y esas filas se quedan en A.
+- **`melora_app` no tiene `UPDATE` sobre `track_like` ni sobre `match_resolution`** (solo INSERT/SELECT, más DELETE
+  en `track_like`). No es un problema porque la función es `SECURITY DEFINER` de `melora_owner`, pero sí confirma
+  que estas reescrituras **no pueden vivir fuera** de la función.
+- `lastfm_love_queue` puede tener una fila de A **reclamada por el worker** (`state = 'sending'`). Moverla o
+  borrarla deja al worker sin fila que actualizar. Se asume aceptable por la tolerancia de ADR-0034 L168, pero
+  **[A VERIFICAR] qué hace el worker cuando su `UPDATE` afecta a 0 filas** antes de cerrar M24d-1.
+
+#### 4.2.1 Contrato del diario para las tablas privadas
+
+`before` es nullable, así que `inserted` lo deja en `NULL`. `row_key` identifica la fila **como estaba**, y para
+las PK compuestas lleva todas sus columnas.
+
+| tabla | caso | `action` | `row_key` | `before` |
+|---|---|---|---|---|
+| `track_like` | fila de A que se va | `deleted` | `{user_id, track_id: A}` | `{liked_at}` de A |
+| `track_like` | B no tenía like: lo crea el merge | `inserted` | `{user_id, track_id: B}` | `NULL` |
+| `track_like` | B ya tenía y `LEAST` **cambió** su `liked_at` | `updated` | `{user_id, track_id: B}` | `{liked_at}` **anterior** de B, leído antes del upsert |
+| `track_like` | B ya tenía y `LEAST` no cambió nada | — | — | no se escribe fila |
+| `playlist_item` | ítem movido | `updated` | `{id}` | `{track_id: A}` |
+| `lastfm_love_queue` / `lastfm_love_sent` | igual que `track_like`, columna a columna de la fila entera de A | `deleted` / `inserted` / `updated` | `{user_id, track_id}` | fila completa de A (o la anterior de B) |
+| `lastfm_loved_item` | `track_id` movido | `updated` | `{user_id, artist_key, title_key}` | `{track_id: A}` |
+| `match_resolution` | pendiente movida | `updated` | `{id}` | `{track_id: A}` |
+| `match_resolution` | pendiente descartada por choque | `updated` | `{id}` | `{state: 'needs_choice'}` |
+
+El valor anterior de B **se lee antes** de la escritura: `RETURNING` de un `ON CONFLICT DO UPDATE` devuelve el
+valor nuevo, no el viejo.
 
 ### 4.3 Audio y grabación [D-364.2]
 
@@ -570,7 +623,8 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | **S1b** | pruebas de arquitectura de base. **Hecho** (`d07cef53`, `tests/integration/test_privileged_write_invariants.py`): recorre **todas** las `prosecdef`, no una lista, así que las funciones de 0071 nacen cubiertas. Verificado creando a mano una función con `search_path = public, pg_temp` en `melora_ci`: la guarda la caza y tras borrarla vuelve a verde | `proconfig` de toda función `SECURITY DEFINER` con `pg_temp` al final y sin `public`, propietario `melora_owner`; `melora_app` bloquea de verdad una fila de `track` (`FOR UPDATE`) y el conjunto exacto de 9 `UPDATE` de columna sobre track/artist/album queda fijado con el porqué; `melora_worker` sin `UPDATE` en `artist`. **Desviación:** «ningún `EXECUTE` de las funciones de merge al worker» no cabía aquí porque las funciones no existen todavía; pasa a **S2a** |
 | **S2a** | 0071: esqueleto de la función (bloqueo, stale, `track`, compresión de cadenas, `catalog_merge`, carátula) | sin unitarias (§0.1); la migración aplica; **`EXECUTE` solo para `melora_app`: ni `melora_worker` ni `PUBLIC`** (heredado de S1b) |
 | **I1a** | pruebas de S2a | cadena A→B, B→C deja A→C; stale; sin ciclo |
-| **S2b** | 0071: tablas privadas de §4.2 (likes, playlist, love, loved, match pendientes) | sin unitarias |
+| **S2b-1** | 0071: privadas **sin colisión** — `playlist_item`, `lastfm_loved_item`, `match_resolution` (§4.2, §4.2.1) | sin unitarias |
+| **S2b-2** | 0071: privadas **con colisión de PK** — `track_like`, `lastfm_love_queue`, `lastfm_love_sent` (§4.2, §4.2.1) | sin unitarias |
 | **I1b** | una prueba por fila privada de §4.2, con dos usuarios; borrar una cuenta (0064) no falla y no deja `moved_row` que la referencie; `unique_violation` sale como SQLSTATE propio sin detalle (H8); función sin fila de auditoría de su transacción → `P0M20` | — |
 | **S2c** | 0071: tablas compartidas (`album_track`, `mix_candidate_resolution`) | sin unitarias |
 | **S2d** | 0071: audio y grabación (§4.3) | sin unitarias |
