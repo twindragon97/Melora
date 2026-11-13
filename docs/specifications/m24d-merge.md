@@ -842,6 +842,79 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | `recent_search` (0019) | solo texto de la consulta | no aplica |
 | tablas creadas con SQL crudo | **Resuelto (M4, 2026-11-13).** Las únicas son `acquisition_scheduler` y `user_scheduler_state`, de 0035. Ninguna referencia `track` ni `artist` | nada que hacer |
 
+### 4.7 Hallazgos de la revisión y la auditoría del undo (2026-11-13)
+
+Revisión y auditoría del diff de 0072, las dos **antes** de cualquier paquete de prueba
+(`milestone-gates.md`). Las dos devolvieron **BLOCK**. Lo decidido:
+
+- **B1 · bloqueante, confirmado midiendo.** 0071 **sí** escribe diario para `acquisition_job` (dos formas,
+  `{state}` y `{cancel_requested}`) y para `bulk_download_item` (`{state, deferred_reason}`, con `user_id`),
+  en el paso de la cancelación. El `CASE` del undo **no tenía rama para ninguna de las dos**, así que
+  **cualquier merge que cancelara una descarga quedaba indeshacible para siempre**: `case_not_found`
+  (SQLSTATE `20000`), que el handler no atrapa y que no es ningún `P0M*`, o sea un `500` en vez de un `409`
+  con razón. **Y la causa fue mía**: declaré el juego de ramas completo sin comprobarlo contra 0071.
+  **Arreglo:** dos `WHEN` **explícitos y vacíos** (`NULL;`) con el comentario de por qué no se repone —§4.2 ya
+  decide que el undo **no relanza descargas**—, de modo que el `CASE` sin `ELSE` siga cazando tablas futuras.
+  La trampa funcionó: cazó una tabla que faltaba. Lo que falló fue mi afirmación de que no faltaba ninguna.
+- **B1b · la prueba que debía cazarlo no podía.** El round-trip de I2d dice en su propia cabecera que caza
+  «una tabla sin rama», y **no siembra ningún job** ni mete esas dos tablas en la foto. Una prueba que declara
+  una garantía que no cubre es peor que no tenerla. **Arreglo:** sembrar un job vivo, meter las dos tablas en
+  la foto, y afirmar que **siguen canceladas** después del undo (que es justo lo que §4.2 quiere).
+- **F1 · privacidad, confirmado leyendo el código.** Los dos reinsertos `deleted` de `lastfm_love_queue` y
+  `lastfm_love_sent` eran **incondicionales**. Medido: `lastfm/link_store.py` **borra** las dos tablas y la
+  propia fila de `lastfm_link` al desvincular, y `lastfm/instance_purge.py` las borra **en toda la instancia**
+  (es la copia de datos de la ToS 9.3 de Last.fm). El diario **sobrevive** a las dos, porque sus cascadas son
+  solo `app_user` y `catalog_merge`. Así que deshacer un merge viejo **resucitaba datos que el usuario o la
+  instancia habían borrado** —con `artist`, `track` y `sent_at`—, y para la cola hay además efecto **hacia
+  fuera**: el único filtro del worker es `lastfm_link.status = 'linked'`, así que tras revincular —quizá **otra
+  cuenta** de Last.fm— un *love* resucitado podía salir a la red. Es el mismo principio de §4.1 que ya rige los
+  likes: *lo que el usuario borró no resucita*. **Arreglo:** los dos `deleted` se condicionan a que el usuario
+  **siga vinculado** (`EXISTS` sobre `lastfm_link` con `status = 'linked'`), que cubre el desvinculado **y** la
+  purga, porque las dos borran la fila del vínculo.
+- **F2 / m3 · el handler era más estrecho que H8.** Capturaba solo `unique_violation` y
+  `foreign_key_violation`, así que **`check_violation` (23514) y `not_null_violation` (23502) escapaban con su
+  `DETAIL`**, que es `Failing row contains (...)`: **la fila entera**, con `user_id` y `track_id`. Y hay camino
+  real: los reinsertos usan `jsonb_populate_record` + `SELECT r.*`, que **suministra NULL explícito** para una
+  columna que no existía cuando se escribió el diario, de modo que **el DEFAULT no se aplica**; una migración
+  futura con una columna `NOT NULL DEFAULT` convierte todo undo pendiente en un 23502 con dato privado en el
+  detalle. El diario vive mientras el merge viva, así que la deriva de esquema es el caso normal, no el raro.
+  **Arreglo:** añadir `check_violation` y `not_null_violation` al handler de **las dos** funciones, y corregir
+  el comentario que decía que una columna nueva no rompe nada.
+- **M1 · dos principales, confirmado con una medición que yo ya tenía.** La guarda `audio_changed` detecta que
+  un asset **desaparezca** de B, no que le **añadan** un principal nuevo. Y `publication.py` inserta
+  `track_asset` con `is_primary` por defecto `true` y `ON CONFLICT DO NOTHING`, **sin bajar la principal que
+  hubiera** (§4.3, medido antes). Así que: B con principal obsoleto → el merge lo baja → una publicación nueva
+  deja otro principal en B → el undo repone el obsoleto a `true` y **B queda con dos**.
+  **Decisión: no bloquear, no crear el segundo.** La rama que repone `is_primary = true` lo hace **solo si B no
+  tiene ya otra principal**. Motivo: el estado de dos principales **ya es alcanzable sin merges** (es anterior
+  a M24d) y el lector desempata de forma determinista, así que bloquear el undo entero por algo que el sistema
+  ya tolera sería desproporcionado; lo que no vale es que el undo lo **cause**.
+- **F3 · la función prueba identidad, no autorización.** H2 exige una fila de auditoría de sesión de la
+  transacción en curso, y `melora_app` puede escribirla; o sea que **quien pueda provocar ese `audit_event`
+  puede deshacer cualquier merge**. Es igual que en 0071 y coherente con el diseño, pero queda como
+  **requisito explícito de S7b**: el permiso `catalog.correct` lo comprueba **la ruta**, y es el único sitio
+  donde se comprueba.
+- **m4 y m5 · aceptados y documentados, no arreglados.** Si la fila padre de un reinserto desapareció (el
+  álbum, el `audio_asset`, la `resolution_id`), sale `foreign_key_violation` → `P0M23`, y el merge queda
+  indeshacible **con error visible**: es ruidoso, no silencioso, y se acepta. Igual si alguien insertó una
+  grabación nueva en B después del merge: `ux_track_recording_one_per_track` → `P0M23`. Y el caso de una
+  grabación **movida a una tercera pista** deja a B sin grabación en silencio, pero **medido: ningún código de
+  producción mueve `track_recording.track_id`** —`search_result_materialization.py` y `matching/store.py` solo
+  insertan—, así que solo es alcanzable manipulando la base a mano. Si algún día aparece ese camino, hay que
+  volver aquí.
+- **M2 y F4 · huecos de prueba.** `P0M23` **no aparece en ninguna** de las pruebas del undo, así que el único
+  sitio que garantiza que no se filtra `DETAIL` no está ejercitado; hay dos caminos baratos
+  (`ux_album_track_position` y `ux_track_recording_one_per_track`), y la prueba debe afirmar el SQLSTATE **y**
+  que el texto no contiene `Key (`. Y faltan tres negativos de H2: `actor_kind <> 'user'`,
+  `actor_session_id IS NULL` y `outcome <> 'succeeded'` —el bloque ya se ha copiado una vez y la próxima copia
+  puede perder una condición sin que nada se ponga rojo—.
+
+**Lo que las dos dieron por limpio**, para no repetirlo: H1 (todo calificado, sin SQL dinámico, `search_path`
+y `EXECUTE` correctos), el guardia de propiedad (en las cinco privadas, en ninguna de catálogo), el cruce entre
+usuarios (ninguno: toda rama privada se restringe al `user_id` del diario), H3 y H7, los mensajes de los `RAISE`
+nuevos (interpolan solo **nombres** de clave y `action`, nunca valores), y el orden del `seq` del resto de
+tablas. Ninguna decisión de diseño de §4.2.1 ni de §4.3 salió mal.
+
 ---
 
 ## 5. Piezas y banco del emulador
