@@ -1378,6 +1378,19 @@ Las piezas S2*, S3*, S11* y las I que mutan cumplen la regla M2 del §3.2.
 
 ### 5.3 Consultas de candidatos [PROPIO]
 
+**Dos hechos medidos al implementar S6a (2026-11-14) que corrigen cosas que yo venía repitiendo en los
+encargos, y que conviene no volver a equivocar:**
+
+- **`insertar_pista` (`seed_playback.py:44`) crea un artista NUEVO en cada llamada.** Sus pistas comparten
+  `title_normalized` y el **nombre** del artista, pero **no** el `primary_artist_id`, así que dos de ellas
+  **no** forman un par de §5.3. Para sembrar candidatos hace falta un artista compartido explícito. Lo había
+  dicho al revés en tres encargos.
+- **No había lector reutilizable de `has_audio` tal como lo define §4.3.** `load_track_availability` cuenta
+  cualquier asset disponible **sin exigir `is_primary`**, y `ON_YOUR_SERVER_CONDITION_SQL` tampoco; ninguno es
+  §4.3. S6a escribe el predicado de §4.3 (el mismo de 0071), así que **hay dos definiciones de «tiene audio»
+  en el sistema** y conviene saberlo antes de reutilizar la que no toca. Para `is_downloading` sí se reutiliza
+  la constante de la cola de administración de M24c.
+
 **Pistas.** Se reutilizan los umbrales de `matching/settings.py:46-48`: `exact_s = 3` para el aviso y `tolerated_s = 15`
 para el corte.
 

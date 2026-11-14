@@ -1,0 +1,206 @@
+"""Candidatos a duplicado y su descarte (M24d S6a/S6b, spec m24d-merge §2.1 y §2.5).
+
+`GET /api/v1/admin/catalog/duplicates`, `POST .../duplicates/dismiss` y `.../undismiss`. Exigen
+`catalog.correct`; van `no-store` por el prefijo `/api/v1/admin/catalog/`.
+
+`kind=artist` es de M24d-2 y responde `404 catalog.duplicates_kind_unavailable`, como §2 dice de
+`{kind}=artists` antes de M24d-2. Una lista vacía se pintaría como «no hay duplicados», que sería
+falso. Lo mismo vale para descartar un par de artistas.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+
+from melora.catalog.duplicate_candidates import (
+    MAX_PAGE_SIZE,
+    DuplicateCandidatesReader,
+    InvalidCursorError,
+    TrackSummary,
+)
+from melora.catalog.duplicate_dismissal import (
+    DuplicateDismissal,
+    DuplicateDismissalDeniedError,
+    SameTrackError,
+    TrackNotFoundError,
+)
+from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, touch_task_of
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.authorization import PermissionDeniedError
+from melora.interfaces.http.capability import requires_permission
+from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.routes.admin_downloads_queue import _database_unavailable_response
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_PAGE_SIZE = 25
+_SIGNAL_KIND = "same_title_artist"
+_DUPLICATES_PATH = "/api/v1/admin/catalog/duplicates"
+
+
+class _DismissBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["track", "artist"]
+    a_id: uuid.UUID
+    b_id: uuid.UUID
+
+
+def _kind_unavailable(request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=404,
+        title="No encontrado",
+        code="catalog.duplicates_kind_unavailable",
+        detail="Los duplicados de artistas aún no están disponibles.",
+        request_id=request_id,
+    )
+
+
+def build_admin_catalog_duplicates_router(
+    reader: DuplicateCandidatesReader,
+    dismissal: DuplicateDismissal,
+    artwork: ArtworkServing | None = None,
+) -> APIRouter:
+    router = APIRouter()
+
+    @router.get(_DUPLICATES_PATH, include_in_schema=False, **requires_permission(Permission.CATALOG_CORRECT))
+    async def list_duplicates(
+        request: Request,
+        kind: Literal["track", "artist"] = Query(...),
+        cursor: str | None = Query(default=None),
+        limit: int = Query(default=_DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+        dismissed: bool = Query(default=False),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        if kind != "track":
+            return _kind_unavailable(request_id)
+        try:
+            page = await reader.list_tracks(limit=limit, cursor=cursor, dismissed=dismissed)
+            track_ids = list(
+                dict.fromkeys(
+                    track_id for pair in page.pairs for track_id in (pair.low.id, pair.high.id)
+                )
+            )
+            request_artwork = (
+                await artwork.load(session, track_ids=track_ids, wait_for_thumbnails=False)
+                if artwork is not None and track_ids
+                else None
+            )
+        except InvalidCursorError:
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="El cursor no es válido.",
+                request_id=request_id,
+                extra={"errors": [{"field": "cursor", "code": "invalid"}]},
+            )
+        except DatabaseUnavailableError:
+            logger.error("admin.catalog.duplicates: base de datos no disponible (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
+        def summary(track: TrackSummary) -> dict[str, object]:
+            return {
+                "id": str(track.id),
+                "title": track.title,
+                "artist_name": track.artist_name,
+                "duration_ms": track.duration_ms,
+                "version_type": track.version_type,
+                "artwork": None if request_artwork is None else request_artwork.track_artwork(track.id),
+                "has_audio": track.has_audio,
+                "is_downloading": track.is_downloading,
+            }
+
+        body = {
+            "items": [
+                {
+                    "pair_key": pair.pair_key,
+                    "a": summary(pair.low),
+                    "b": summary(pair.high),
+                    "signals": [{"kind": _SIGNAL_KIND, "duration_delta_ms": pair.duration_delta_ms}],
+                }
+                for pair in page.pairs
+            ],
+            "next_cursor": page.next_cursor,
+            "total": page.total,
+        }
+        return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+
+    async def change(
+        request: Request, body: _DismissBody, session: AuthenticatedSession, *, dismiss: bool
+    ) -> Response:
+        request_id = getattr(request.state, "request_id", None)
+        if body.kind != "track":
+            return _kind_unavailable(request_id)
+        action = dismissal.dismiss if dismiss else dismissal.undismiss
+        try:
+            await action(
+                actor_user_id=session.user_id,
+                actor_session_id=session.session_id,
+                a_id=body.a_id,
+                b_id=body.b_id,
+            )
+        except SameTrackError:
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="Las dos pistas son la misma.",
+                request_id=request_id,
+                extra={"errors": [{"field": "b_id", "code": "same_as_a_id"}]},
+            )
+        except TrackNotFoundError:
+            return problem_response(
+                status_code=404,
+                title="No encontrado",
+                code="not_found",
+                detail="Alguna de las pistas no existe.",
+                request_id=request_id,
+            )
+        except DuplicateDismissalDeniedError as exc:
+            raise PermissionDeniedError(Permission.CATALOG_CORRECT) from exc
+        except DatabaseUnavailableError as exc:
+            cause = exc.__cause__
+            logger.error(
+                "admin.catalog.duplicates: no se pudo cambiar ni auditar el descarte "
+                "(request_id=%s, cause=%s, sqlstate=%s)",
+                request_id,
+                type(cause).__name__,
+                getattr(getattr(cause, "orig", None), "sqlstate", None),
+            )
+            return _database_unavailable_response(request_id)
+        return Response(status_code=204)
+
+    @router.post(
+        _DUPLICATES_PATH + "/dismiss",
+        include_in_schema=False,
+        status_code=204,
+        **requires_permission(Permission.CATALOG_CORRECT),
+    )
+    async def dismiss_pair(
+        request: Request, body: _DismissBody, session: AuthenticatedSession = Depends(require_session)
+    ) -> Response:
+        return await change(request, body, session, dismiss=True)
+
+    @router.post(
+        _DUPLICATES_PATH + "/undismiss",
+        include_in_schema=False,
+        status_code=204,
+        **requires_permission(Permission.CATALOG_CORRECT),
+    )
+    async def undismiss_pair(
+        request: Request, body: _DismissBody, session: AuthenticatedSession = Depends(require_session)
+    ) -> Response:
+        return await change(request, body, session, dismiss=False)
+
+    return router

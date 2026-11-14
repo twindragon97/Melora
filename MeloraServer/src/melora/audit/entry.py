@@ -135,6 +135,10 @@ class AuditAction(StrEnum):
     #: (D-343 P10). El job se identifica por el recurso `acquisition_job`.
     DOWNLOADS_JOB_PRIORITISED = "downloads.job.prioritised"
     DOWNLOADS_JOB_PRIORITY_REMOVED = "downloads.job.priority_removed"
+    #: Un admin descarta o restaura un par de candidatos a duplicado (M24d S6b). Solo las transiciones reales. Sin
+    #: resumen: nunca ids de usuario ni recuentos (D-363.4). El recurso es la pista `low_id:high_id`.
+    CATALOG_DUPLICATE_DISMISSED = "catalog.duplicate.dismissed"
+    CATALOG_DUPLICATE_UNDISMISSED = "catalog.duplicate.undismissed"
 
 
 class AuditOutcome(StrEnum):

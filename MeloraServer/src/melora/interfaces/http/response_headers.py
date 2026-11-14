@@ -75,6 +75,7 @@ _MAX_ACCEPTABLE_LENGTH = 200
 _NO_STORE_PREFIXES = (
     "/api/v1/admin/providers",
     "/api/v1/admin/downloads/",
+    "/api/v1/admin/catalog/",
     "/api/v1/admin/status/",
     "/api/v1/server/stats",
 )

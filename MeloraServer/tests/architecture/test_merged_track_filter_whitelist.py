@@ -33,6 +33,11 @@ _CONSTANT_NAME = "NOT_MERGED_CONDITION_SQL"
 
 # ruta relativa a `src/melora` -> (apariciones esperadas, motivo por el que ocultar la absorbida es correcto)
 _ALLOWED: dict[str, tuple[int, str]] = {
+    "catalog/duplicate_candidates.py": (
+        2,
+        "Listado de catalogo de administracion: los candidatos a duplicado son pares de pistas VIVAS (a y b); "
+        "una absorbida ya no es candidata a fusionarse. Sin datos del usuario (spec m24d-merge §5.3).",
+    ),
     "acquisition/visible_tracks.py": (
         1,
         "Listado de catalogo: de los `video_id` que se pintan como `en tu servidor`. Un listado no muestra A.",

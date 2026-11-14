@@ -83,6 +83,9 @@ from melora.interfaces.http.routes.admin_downloads_job_priority import build_adm
 from melora.interfaces.http.routes.admin_downloads_settings import build_admin_downloads_settings_router
 from melora.acquisition.failed_jobs_retry import FailedJobsRetry
 from melora.acquisition.job_priority import JobPriority
+from melora.catalog.duplicate_candidates import DuplicateCandidatesReader
+from melora.catalog.duplicate_dismissal import DuplicateDismissal
+from melora.interfaces.http.routes.admin_catalog_duplicates import build_admin_catalog_duplicates_router
 from melora.acquisition.max_parallel_jobs import MaxParallelJobs
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.acquisition.admin_queue import AdminQueueReader
@@ -1195,6 +1198,13 @@ def create_app(
             on_changed=None
             if app.state.realtime.hubs is None
             else app.state.realtime.hubs.mark_admin_account_dirty,
+        )
+    )
+    app.include_router(
+        build_admin_catalog_duplicates_router(
+            DuplicateCandidatesReader(app_engine),
+            DuplicateDismissal(app_engine, permission_store),
+            artwork=artwork_serving,
         )
     )
     app.include_router(
