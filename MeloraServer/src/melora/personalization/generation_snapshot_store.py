@@ -48,9 +48,13 @@ from melora.personalization.turn_queue import MixProgress
 
 #: Ventana de «escuchas recientes» de la radio sugerida (m23c §4.1 paso 2).
 RADIO_RECENT_WINDOW = timedelta(days=7)
+# Un solo salto a propósito: ver la nota sobre `_SELECT_LOCAL_LISTENS` en `readiness_store` (las escuchas de la
+# absorbida cuentan bajo el artista de la superviviente; 0071 comprime las cadenas, revisar si hubiera largas).
 _SELECT_LISTENS_SINCE = text(
     "SELECT artist.name_normalized AS artist_key, count(*) AS listens FROM listen "
-    "JOIN track ON track.id = listen.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "JOIN track ON track.id = listen.track_id "
+    "JOIN track live ON live.id = COALESCE(track.merged_into_id, track.id) "
+    "JOIN artist ON artist.id = live.primary_artist_id "
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
 _SELECT_SIMILAR = text(
@@ -111,12 +115,22 @@ _SELECT_ENTRY_TRACK = text(
 )
 # Pistas de un álbum por posición (disco, pista); el worker sólo tiene estas cuatro columnas de `album_track`.
 _SELECT_ALBUM_TRACKS = text(
-    "SELECT track_id FROM album_track WHERE album_id = :album_id ORDER BY disc_no, track_no"
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id FROM album_track "
+    "JOIN track t ON t.id = album_track.track_id "
+    "WHERE album_track.album_id = :album_id ORDER BY album_track.disc_no, album_track.track_no"
 )
 # Escuchas del usuario de esas pistas (el mismo `listen` que lee la semilla de la radio sugerida).
+# Un solo salto a propósito (también en `_SELECT_ALBUM_TRACKS`): 0071 comprime las cadenas
+# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no implementada)
+# hay que revisar estos sitios.
+# Se agrupa por la pista **viva** (`COALESCE(merged_into_id, id)`, un salto, spec m24d §4.2): las escuchas de una
+# absorbida (A) se suman a las de su superviviente (B) aunque el álbum sólo liste B (M24d S4b-2).
 _SELECT_ALBUM_LISTENS = text(
-    "SELECT track_id, count(*) AS listens FROM listen "
-    "WHERE user_id = :user_id AND track_id = ANY(CAST(:track_ids AS uuid[])) GROUP BY track_id"
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, count(*) AS listens "
+    "FROM listen JOIN track t ON t.id = listen.track_id "
+    "WHERE listen.user_id = :user_id "
+    "AND COALESCE(t.merged_into_id, t.id) = ANY(CAST(:track_ids AS uuid[])) "
+    "GROUP BY COALESCE(t.merged_into_id, t.id)"
 )
 # Las dos últimas generaciones de cada mix del usuario, ya como clave de pista (convención de R2).
 _SELECT_MIX_TRACKS = text(
@@ -269,7 +283,10 @@ async def _read_album_entry_track(
     connection: AsyncConnection, user_id: UUID, album_id: UUID, *, use_listening_history: bool
 ) -> UUID | None:
     """La pista de entrada de una radio pedida desde un álbum. Con el historial apagado `listen` no se lee (D-304.2)."""
-    track_ids = [row.track_id for row in await connection.execute(_SELECT_ALBUM_TRACKS, {"album_id": album_id})]
+    # Ya vienen resueltas a la viva; si el álbum lista A y B, B sale una sola vez (primera posición).
+    track_ids = list(
+        dict.fromkeys(row.track_id for row in await connection.execute(_SELECT_ALBUM_TRACKS, {"album_id": album_id}))
+    )
     listens: dict[UUID, int] = {}
     if use_listening_history and track_ids:
         rows = await connection.execute(_SELECT_ALBUM_LISTENS, {"user_id": user_id, "track_ids": track_ids})

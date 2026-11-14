@@ -32,15 +32,18 @@ _SELECT_MEMORY = text(
 )
 
 # R2 (DM-41): igualdad exacta de claves, sin trigramas. El artista principal es `track.primary_artist_id`
-# (no se necesita `track_artist`). Una pista fusionada (`merged_into_id` no nulo) no cuenta: no se sigue
-# a la viva, porque la superviviente casará por su propia clave si le corresponde. Si dos pistas vivas
-# casan, gana la más antigua (orden estable).
+# (no se necesita `track_artist`). Una pista fusionada (A) **cuenta como su superviviente** (B): la clave
+# que casaba con A sigue casando, y devuelve B (M24d S4b-2; son datos del usuario: candidatos de mezclas
+# y loved). Se resuelve un salto en la propia consulta (`COALESCE`), válido porque la fusión mantiene las
+# cadenas comprimidas a un salto (spec m24d §4.2). Un solo salto a propósito: 0071 comprime las cadenas y hay
+# prueba (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no
+# implementada) hay que revisar este sitio. Si dos pistas casan, gana la más antigua (orden estable).
 _SELECT_EXACT = text(
-    "SELECT DISTINCT ON (k.artist_key, k.title_key) k.artist_key, k.title_key, t.id AS track_id "
+    "SELECT DISTINCT ON (k.artist_key, k.title_key) k.artist_key, k.title_key, "
+    "COALESCE(t.merged_into_id, t.id) AS track_id "
     f"FROM {_KEYS} "
     "JOIN artist a ON a.name_normalized = k.artist_key "
     "JOIN track t ON t.primary_artist_id = a.id AND t.title_normalized = k.title_key "
-    "WHERE t.merged_into_id IS NULL "
     "ORDER BY k.artist_key, k.title_key, t.created_at, t.id"
 )
 

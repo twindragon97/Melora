@@ -35,10 +35,14 @@ _SELECT_RECENT_TRACKS = text(
     "SELECT artist_key, title_key, count(*) AS plays FROM personalization_signal "
     "WHERE user_id = :user_id AND kind = 'recent_track' GROUP BY artist_key, title_key"
 )
+# Un solo salto a propósito, no un descuido: ver la nota sobre `_SELECT_LOCAL_LISTENS` en `readiness_store`
+# (0071 comprime las cadenas; si hubiera cadenas largas, hay que revisar este sitio).
 _SELECT_LISTEN_TRACKS = text(
-    "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key, count(*) AS listens "
-    "FROM listen JOIN track ON track.id = listen.track_id JOIN artist ON artist.id = track.primary_artist_id "
-    "WHERE listen.user_id = :user_id GROUP BY artist.name_normalized, track.title_normalized"
+    "SELECT artist.name_normalized AS artist_key, live.title_normalized AS title_key, count(*) AS listens "
+    "FROM listen JOIN track ON track.id = listen.track_id "
+    "JOIN track live ON live.id = COALESCE(track.merged_into_id, track.id) "
+    "JOIN artist ON artist.id = live.primary_artist_id "
+    "WHERE listen.user_id = :user_id GROUP BY artist.name_normalized, live.title_normalized"
 )
 # El worker sólo lee `id` y `name_normalized` de `artist`, así que el nombre de visualización sale de la
 # señal de Last.fm; el resto de semillas usa su clave (`build_profile`).

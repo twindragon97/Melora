@@ -916,6 +916,39 @@ escuchas de A, porque sus `track_ids` vienen de `album_track`) y `profile_store.
 claves normalizadas difieren): van a S4b-2 con los dos filtros `IS NULL` de datos de usuario
 (`candidate_memory_store.py:43`, `loved_free_stages.py:30`) y la prueba de arquitectura.
 
+**Aclaración de alcance (2026-11-14), porque D-372 se aplicó donde no tocaba.** D-372 decide el alcance de las
+lecturas de **`mix_item` y `recommendation_item`** —listas y recuentos de mezclas—. **No** cubre los
+**agregados sobre `listen`**, aunque vivan en `personalization/`: ésos son el historial del usuario alimentando
+la personalización, y son **S4b**. El error fue mío al escribirlo, y un agente aplicó D-372 correctamente a
+dos sitios que no le correspondían (`generation_snapshot_store.py:50`, `recommendation_store.py:55`).
+**Dejarlos fuera recreaba la incoherencia que la pieza acababa de quitar:** cinco lecturas de `listen`
+agregando por artista, tres resolviendo el salto y dos no. **Invariante que queda, y que hay que poder
+afirmar cerrada:** *todos* los agregados de `listen` resuelven el salto; los que no lo hacen son booleanos,
+escalares, conjuntos de ids o exclusiones deliberadas, y están enumerados.
+
+**Lista cerrada de los 11 lectores de `listen` en `src` (medida al terminar S4b, 2026-11-14).** Siete
+resuelven; cuatro no, **y cada uno por una razón de clase**, no por olvido:
+
+| # | sitio | resuelve | por qué |
+|---|---|---|---|
+| 1 | `lastfm/readiness_store.py` `_SELECT_LOCAL_LISTENS` | sí | agregado por artista |
+| 2 | `personalization/profile_store.py` `_SELECT_LISTEN_TRACKS` | sí | agregado por (artista, título) |
+| 3 | `personalization/generation_snapshot_store.py` `_SELECT_LISTENS_SINCE` | sí | agregado por artista |
+| 4 | `personalization/recommendation_store.py` `_LISTENS_SINCE` | sí | agregado por artista |
+| 5 | `personalization/generation_snapshot_store.py` `_SELECT_ALBUM_LISTENS` | sí | agregado por pista; **suma** A con B |
+| 6 | `lastfm/recent_accepted.py` | sí | ya lo hacía, con CTE recursiva (sigue cadenas largas) |
+| 7 | `playback/history_store.py` | sí | en el **store**, en lote, para que la deduplicación de las rutas quede después |
+| 8 | `readiness_store.py` `_SELECT_LOCAL_30D` | no | **escalar** `count(*)` sin JOIN a `track` |
+| 9 | `interfaces/http/listen_visibility.py:51` | no | **booleano**, y el id ya llega resuelto del borde (§2.6.1) |
+| 10 | `media/artwork_janitor.py:61` | no | **conjunto de ids** de referencias; la absorbida **debe** seguir protegida |
+| 11 | `catalog/demo_seed.py:501` | no | **guarda de borrado** del lote demo, por id literal |
+
+Los **seis** que usan `COALESCE(t.merged_into_id, t.id)` (del 1 al 5, más los de S4b-2) resuelven **un solo
+salto a propósito**, porque 0071 comprime las cadenas y hay prueba
+(`test_chain_is_compressed_to_one_hop`); cada sitio lleva la nota, y si algún día existieran cadenas largas
+—p. ej. si se implementara `TrackAlias`, que ADR-0001 menciona y hoy no existe— **hay que revisar esos seis**.
+El único que sigue cadenas largas es el 6, con su CTE.
+
 **D-372 · S4c arregla solo lo que el usuario ve, más lo que crea el duplicado (owner, 2026-11-14).** De las
 ~14 lecturas de mezclas y recomendaciones, **16 consultas en total están marcadas «duplica»**, y casi todas son
 **recuentos internos** («¿está llena esta mezcla?»). Decisión del owner:

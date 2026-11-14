@@ -51,9 +51,12 @@ _INSERT_ALBUM_ITEMS = text(
     "SELECT :user_id, :surface, u.n - 1, u.album_id "
     "FROM unnest(CAST(:album_ids AS uuid[])) WITH ORDINALITY AS u(album_id, n)"
 )
+# Un solo salto a propósito: ver la nota sobre `_SELECT_LOCAL_LISTENS` en `readiness_store` (las escuchas de la
+# absorbida cuentan bajo el artista de la superviviente; 0071 comprime las cadenas, revisar si hubiera largas).
 _LISTENS_SINCE = text(
     "SELECT artist.name_normalized, count(*) FROM listen JOIN track ON track.id = listen.track_id "
-    "JOIN artist ON artist.id = track.primary_artist_id "
+    "JOIN track live ON live.id = COALESCE(track.merged_into_id, track.id) "
+    "JOIN artist ON artist.id = live.primary_artist_id "
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
 # El worker lee de `album` sólo `id`, `primary_artist_id` y `release_type` (0047, ADR-0036 punto 15).

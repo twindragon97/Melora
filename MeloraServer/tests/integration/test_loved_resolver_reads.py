@@ -239,10 +239,14 @@ async def test_r0_gana_a_r2(seed: Seed) -> None:
     assert r0_track != r2_track
 
 
-async def test_r0_hacia_pista_fusionada_no_acierta_por_r0(seed: Seed) -> None:
+async def test_r0_hacia_pista_fusionada_acierta_por_r0_con_la_superviviente(seed: Seed) -> None:
+    """M24d S4b-2: antes devolvia `None` (el filtro `IS NULL` la descartaba). Ahora A cuenta como B."""
     key = seed.new_key()
     survivor = await seed.track()
     merged = await seed.track(merged_into=survivor)
     await seed.memory(key, merged)
 
-    assert await stages(seed).find(seed.item(key)) is None
+    hit = await stages(seed).find(seed.item(key))
+
+    assert hit is not None
+    assert (hit.track_id, hit.via) == (survivor, "r0")

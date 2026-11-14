@@ -74,9 +74,16 @@ _SELECT_FOLLOWED = text(
     "JOIN artist ON artist.id = followed_artist.artist_id WHERE followed_artist.user_id = :user_id"
 )
 _SELECT_FOLLOWED_EXTERNAL = text("SELECT name FROM followed_external_artist WHERE user_id = :user_id")
+# Un solo salto A -> B **a propósito** (M24d S4b-2): `listen` no se reescribe al fusionar, así que las escuchas de
+# la absorbida (A) se cuentan bajo el artista de la superviviente (B), igual que `profile_store`. Vale porque 0071
+# comprime las cadenas a un salto en cada merge (y el undo restaura un estado ya comprimido;
+# `test_chain_is_compressed_to_one_hop`). Si algún día hubiera cadenas largas (p. ej. si apareciera `TrackAlias`,
+# ADR-0001, hoy no implementada), hay que revisar estos sitios: `COALESCE(merged_into_id, id)` no sigue cadenas.
 _SELECT_LOCAL_LISTENS = text(
     "SELECT artist.name_normalized AS artist_key, count(*) AS listens FROM listen "
-    "JOIN track ON track.id = listen.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "JOIN track ON track.id = listen.track_id "
+    "JOIN track live ON live.id = COALESCE(track.merged_into_id, track.id) "
+    "JOIN artist ON artist.id = live.primary_artist_id "
     "WHERE listen.user_id = :user_id GROUP BY artist.name_normalized"
 )
 _SELECT_LOCAL_30D = text(

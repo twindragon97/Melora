@@ -25,9 +25,13 @@ from melora.personalization.candidate_memory_store import PostgresCandidateMemor
 FreeStage = Literal["r0", "r2", "mapping"]
 
 # Un `resolved` no caduca (`remember_resolved_on` guarda TTL nulo), así que no hace falta `expires_at`.
+# Si la pista recordada fue fusionada (A), el loved se resuelve directo a su superviviente (B), un salto
+# (M24d S4b-2); antes el filtro `IS NULL` la descartaba y el loved caía a etapas más caras.
+# Un solo salto a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`); con cadenas
+# largas (p. ej. `TrackAlias`, ADR-0001, no implementada) hay que revisar este sitio.
 _SELECT_RESOLVED_MEMORY = text(
-    "SELECT m.track_id FROM mix_candidate_resolution m "
-    "JOIN track t ON t.id = m.track_id AND t.merged_into_id IS NULL "
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id FROM mix_candidate_resolution m "
+    "JOIN track t ON t.id = m.track_id "
     "WHERE m.artist_key = :artist_key AND m.title_key = :title_key "
     "AND m.outcome = 'resolved' AND m.normalizer_version = :version AND m.track_id IS NOT NULL"
 )

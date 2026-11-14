@@ -155,4 +155,5 @@ def test_r0_sql_reads_no_expires_at_and_filters_resolved_current_live() -> None:
     assert "outcome = 'resolved'" in sql
     assert "normalizer_version = :version" in sql
     assert "track_id IS NOT NULL" in sql
-    assert "merged_into_id IS NULL" in sql
+    assert "COALESCE(t.merged_into_id, t.id)" in sql
+    assert "IS NULL" not in sql.replace("track_id IS NOT NULL", "")
