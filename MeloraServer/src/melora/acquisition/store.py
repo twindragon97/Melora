@@ -213,6 +213,56 @@ async def resolve_live_track_id(
     )
 
 
+_SELECT_MERGED_INTO_MANY_SQL = text(
+    "SELECT id, merged_into_id FROM track WHERE id = ANY(:ids)"
+)
+
+
+async def resolve_live_track_ids(
+    connection: AsyncConnection, track_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """`resolve_live_track_id` para un lote: pedido -> vigente, con consultas independientes de su tamaño.
+
+    Existe la singular, pero `GET /me/library/tracks/contains` acepta hasta 50
+    ids y la llama el cliente en cada pantalla: resolverlos uno a uno sería un
+    N+1 (hasta 51 consultas) para un caso, el normal, en que ninguno está
+    fusionado. Aquí se hace una consulta por **nivel de salto**, no por id: una
+    sin fusiones, dos con ellas (0071 comprime las cadenas a un salto).
+
+    Misma semántica que la singular: un id sin fusionar -- o inexistente -- se
+    devuelve tal cual, y un ciclo o una cadena de más de
+    `_MAX_MERGE_CHAIN_DEPTH` saltos lanza `DatabaseUnavailableError`.
+    """
+    current = {track_id: track_id for track_id in track_ids}
+    seen = {track_id: {track_id} for track_id in track_ids}
+    pending = set(current)
+    for _ in range(_MAX_MERGE_CHAIN_DEPTH):
+        if not pending:
+            return current
+        result = await connection.execute(
+            _SELECT_MERGED_INTO_MANY_SQL, {"ids": list({current[origin] for origin in pending})}
+        )
+        merged_into = {row.id: row.merged_into_id for row in result}
+        still_pending: set[uuid.UUID] = set()
+        for origin in pending:
+            next_id = merged_into.get(current[origin])
+            if next_id is None:
+                continue
+            if next_id in seen[origin]:
+                raise DatabaseUnavailableError(
+                    f"Ciclo en merged_into_id siguiendo la pista {origin}: "
+                    f"{next_id} ya estaba en la cadena."
+                )
+            seen[origin].add(next_id)
+            current[origin] = next_id
+            still_pending.add(origin)
+        pending = still_pending
+    raise DatabaseUnavailableError(
+        f"Hay cadenas de merged_into_id que no terminan dentro de "
+        f"{_MAX_MERGE_CHAIN_DEPTH} saltos; posible dato corrupto."
+    )
+
+
 _FIND_LIVE_JOB_SQL = text(
     "SELECT id, state FROM acquisition_job "
     "WHERE track_id = :track_id AND variant_key = :variant_key "

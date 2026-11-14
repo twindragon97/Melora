@@ -86,6 +86,12 @@ def likes(monkeypatch: pytest.MonkeyPatch) -> _Likes:
     monkeypatch.setattr(module, "delete_like", fake.delete)
     monkeypatch.setattr(module, "enqueue_love", fake.enqueue_love)
     monkeypatch.setattr(module, "enqueue_unlove", fake.enqueue_unlove)
+
+    async def no_merge(connection, track_id):  # type: ignore[no-untyped-def]
+        return track_id
+
+    # La resolución del salto va contra la base: la cubre `test_merged_track_library_routes.py`.
+    monkeypatch.setattr(module, "resolve_live_track_id", no_merge)
     return fake
 
 

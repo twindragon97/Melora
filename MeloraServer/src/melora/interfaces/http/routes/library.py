@@ -64,6 +64,7 @@ from melora.interfaces.http.follow_identity import (
     count_external_follow_identities,
     unfollow_catalog_identity,
 )
+from melora.acquisition.store import resolve_live_track_id, resolve_live_track_ids
 from melora.interfaces.http.listen_visibility import is_track_addable_by_user
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
@@ -463,13 +464,16 @@ def build_library_router(
         try:
             async with engine.connect() as connection:
                 # Solo `track_like` del solicitante, sin visibilidad (§2.2.3).
-                liked = await liked_among(connection, session.user_id, track_ids)
+                # R1 (m24d-merge §2.6): se pregunta por las vigentes, pero se responde con las
+                # claves pedidas; el cliente instalado descarta las que no pidió.
+                live_ids = await resolve_live_track_ids(connection, track_ids)
+                liked = await liked_among(connection, session.user_id, list(set(live_ids.values())))
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
         return JSONResponse(
             status_code=200,
-            content={"liked": {str(track_id): track_id in liked for track_id in track_ids}},
+            content={"liked": {str(track_id): live_ids[track_id] in liked for track_id in track_ids}},
         )
 
     @router.put(
@@ -487,6 +491,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
+                track_id = await resolve_live_track_id(connection, track_id)
                 # Antes de escribir: la FK lanzaría `IntegrityError` con una pista inexistente.
                 if not await is_track_addable_by_user(
                     connection, session.user_id, track_id
@@ -517,6 +522,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
+                track_id = await resolve_live_track_id(connection, track_id)
                 if await delete_like(connection, session.user_id, track_id):
                     await enqueue_unlove(connection, session.user_id, track_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

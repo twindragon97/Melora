@@ -138,6 +138,16 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     monkeypatch.setattr(module, "load_track_projections", fake.projections)
     monkeypatch.setattr(module, "load_user_states", fake.user_states)
     monkeypatch.setattr(module, "liked_among", fake.among)
+
+    resolve_calls: list[list[uuid.UUID]] = []
+
+    async def no_merge(connection, track_ids):  # type: ignore[no-untyped-def]
+        resolve_calls.append(list(track_ids))
+        return {track_id: track_id for track_id in track_ids}
+
+    # La resolución del salto va contra la base: la cubre `test_merged_track_library_routes.py`.
+    fake.resolve_calls = resolve_calls  # type: ignore[attr-defined]
+    monkeypatch.setattr(module, "resolve_live_track_ids", no_merge)
     monkeypatch.setattr(module, "load_list_bulk_info", fake.bulk_info)
     monkeypatch.setattr(module, "list_all_liked_track_ids", fake.all_ids)
     return fake
@@ -313,6 +323,18 @@ async def test_contains_acepta_de_1_a_50_ids(store: _Store) -> None:
         response = await client.get(_CONTAINS, params={"ids": _ids(50)})
     assert response.status_code == 200
     assert len(response.json()["liked"]) == 50
+
+
+async def test_contains_resuelve_el_salto_en_una_sola_llamada_con_todos_los_ids(
+    store: _Store,
+) -> None:
+    """Sin N+1: una llamada por lote con la lista entera, no una por id."""
+    async with _client(store) as client:
+        response = await client.get(_CONTAINS, params={"ids": _ids(50)})
+    assert response.status_code == 200
+    calls = store.resolve_calls  # type: ignore[attr-defined]
+    assert len(calls) == 1
+    assert len(calls[0]) == 50
 
 
 @pytest.mark.parametrize("make", [lambda: _ids(51), lambda: "", lambda: "no-es-uuid",
