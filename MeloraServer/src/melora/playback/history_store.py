@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.acquisition.store import resolve_live_track_ids
 from melora.platform.pagination import InvalidCursorError, decode_cursor
 
 HISTORY_WINDOW = timedelta(days=30)
@@ -108,14 +109,20 @@ async def list_history(
                 "limit": limit,
             },
         )
+    rows = list(result)
+    # `listen` no se reescribe al fusionar (spec m24d-merge §4.2): las escuchas de la
+    # pista absorbida conservan su id y se resuelven aquí, en la lectura, una vez por
+    # página. Los consumidores deduplican por `track_id`, así que tiene que salir ya
+    # resuelto o la superviviente aparecería dos veces.
+    live_ids = await resolve_live_track_ids(connection, list({row.track_id for row in rows}))
     return [
         HistoryListen(
             listen_id=row.id,
-            track_id=row.track_id,
+            track_id=live_ids[row.track_id],
             started_at=row.started_at,
             context_kind=row.context_kind,
             context_id=_context_id(row),
             external_album_title=row.context_external_album_title,
         )
-        for row in result
+        for row in rows
     ]

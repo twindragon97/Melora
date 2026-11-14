@@ -903,10 +903,15 @@ que, resueltas las dos a B, habría que **fundir en una**. Resolver sin fundir e
 enseña la misma canción dos veces.
 
 **En `listen`, lo visible es el historial, y su trampa no está en la consulta sino después:**
-`playback/history_store.py` devuelve una fila **por escucha**, así que no duplica; pero sus tres consumidores
-—`routes/history.py:102`, `routes/lastfm_recent.py:60`, `routes/recently_played.py:225`— **deduplican por
-`track_id` con `dict.fromkeys`**, así que **la deduplicación tiene que ocurrir después de resolver**. Al revés,
-B sale dos veces. Eso es S4b-1. Duplican de verdad `generation_snapshot_store.py:117` (y además pierde las
+`playback/history_store.py` devuelve una fila **por escucha**, así que no duplica; pero sus consumidores
+**deduplican por `track_id` con `dict.fromkeys`**, así que **la deduplicación tiene que ocurrir después de
+resolver**. Al revés, B sale dos veces. Eso es S4b-1, **hecho**: la resolución va en el **store**, con una
+llamada en lote por página, de modo que ningún consumidor puede olvidarse y la deduplicación ocurre después
+**por construcción**.
+
+**Corregido al medirlo (S4b-1):** los consumidores de `list_history` son **dos**, no tres —`routes/history.py`
+y `routes/recently_played.py`—. `routes/lastfm_recent.py` **no** lee el historial: lee
+`lastfm/recent_accepted.py`, que ya resolvía el salto con su CTE recursiva. Duplican de verdad `generation_snapshot_store.py:117` (y además pierde las
 escuchas de A, porque sus `track_ids` vienen de `album_track`) y `profile_store.py:38` (condicional, si las
 claves normalizadas difieren): van a S4b-2 con los dos filtros `IS NULL` de datos de usuario
 (`candidate_memory_store.py:43`, `loved_free_stages.py:30`) y la prueba de arquitectura.
