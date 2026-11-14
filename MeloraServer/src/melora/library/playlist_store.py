@@ -45,6 +45,7 @@ from melora.library.rules import (
     is_valid_move_target,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_track import lock_live_track_id
 
 logger = logging.getLogger(__name__)
 
@@ -302,6 +303,8 @@ async def _track_exists(connection: AsyncConnection, track_id: uuid.UUID) -> boo
 async def append_item(
     connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
 ) -> uuid.UUID:
+    # M24d §4.6: con bloqueo y en la transacción de la escritura. Cubre también `mix_save` y la pista inicial.
+    track_id = await lock_live_track_id(connection, track_id)
     item_id = uuid.uuid4()
     await connection.execute(
         _INSERT_ITEM,

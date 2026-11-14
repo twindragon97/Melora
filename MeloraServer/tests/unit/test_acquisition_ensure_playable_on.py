@@ -44,7 +44,7 @@ def _patch_pipeline(
     lock = AsyncMock()
     monkeypatch.setattr(store, "lock_active_request_quota", lock)
     monkeypatch.setattr(store, "track_variant_key", AsyncMock(return_value=_VARIANT_KEY))
-    monkeypatch.setattr(store, "resolve_live_track_id", AsyncMock(return_value=track_id))
+    monkeypatch.setattr(service_module, "lock_live_track_id", AsyncMock(return_value=track_id))
     monkeypatch.setattr(
         service_module.matching_store,
         "confirmed_identity_of",

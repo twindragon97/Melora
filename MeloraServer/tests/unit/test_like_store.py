@@ -157,3 +157,13 @@ async def test_liked_among_devuelve_el_conjunto_de_likes() -> None:
     liked = await like_store.liked_among(connection, _USER, [_TRACK, other])  # type: ignore[arg-type]
 
     assert liked == frozenset({_TRACK})
+
+
+@pytest.fixture(autouse=True)
+def _lock_live_track_without_database(monkeypatch):
+    # M24d S5: el `FOR KEY SHARE` se prueba contra la base real en integracion; aqui la conexion es de
+    # mentira y el orden de sus resultados es lo que se mide.
+    async def identity(connection, track_id):
+        return track_id
+
+    monkeypatch.setattr(like_store, "lock_live_track_id", identity)

@@ -893,6 +893,31 @@ bloqueo, y añadirlas en los tres sitios que no tienen ninguna.** Sin eso, los a
 estrecha en la que el dato del usuario se escribe sobre una pista que acaba de desaparecer, y nadie se enteraría
 —no hay error, solo un like que no aparece—.
 
+**S5 hecha (2026-11-14), y mi lista de seis estaba corta por tres sitios.** El helper compartido es
+`platform/live_track.py` (`lock_live_track_id` / `lock_live_track_ids`), en `platform/` porque
+`personalization` no puede importar `acquisition`. Quedan con bloqueo los **ocho** escritores: los seis de la
+tabla **más** los dos que mi `grep` de `INSERT INTO` se dejó fuera —`delete_like` (un `DELETE`) y la
+**admisión de descarga** (`acquisition/service.py`, que §4.6 **sí** nombra)— y los dos `settle_*` de
+`matching/store.py`, que escribían `match_resolution.track_id` sin resolver mientras `playlist_item` recibía
+la viva: **dos filas que debían decir lo mismo y decían cosas distintas**. Que `match_resolution.track_id` sea
+«lo resuelto» y no «lo pedido» —lo pedido vive en `target_*` y `source_reference`— es lo que hace que
+resolverlo no pierda información.
+
+**Conjunto enumerado y diferido, para no redescubrirlo:** siguen resolviendo **sin bloqueo**
+`catalog/album_import.py:345`, `catalog/search_result_materialization.py:473`, `routes/mixes.py:357`,
+`routes/now_playing.py:151` y `matching/service.py:776`; y siguen escribiendo sin resolver
+`matching/store.py::save`, `loved_case_store.py:56`, `playlist_import_store.py:96` y los dos de
+`lastfm_loved_item` (`loved_item_store.py:90` y `:169`). **Fuera de alcance a propósito:** §4.6 fija el
+contrato en los escritores de referencias privadas, y el efecto de estos otros es una fila apuntando a una
+pista muerta que **las lecturas resuelven** (§4.7.1) o que la regeneración sustituye. Si algún día uno de
+ellos pasa a ser dato que el usuario ve directamente, vuelve aquí.
+
+**Guarda:** `tests/architecture/test_private_track_writers_lock.py` falla si aparece un escritor de
+`track_like`, `playlist_item` o `lastfm_love_queue` fuera de la lista blanca (con motivo por entrada), y
+además exige que esos ficheros **nombren** el helper, de modo que quitar el bloqueo también se detecta. Dos
+límites, dichos en su docstring: es **por fichero y no por sentencia**, y no ve SQL armado con la API de
+SQLAlchemy —la convención del proyecto es `text()`—.
+
 - **Escritores del worker:**
 
 | escritor | tratamiento |

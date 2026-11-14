@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.acquisition.store import resolve_live_track_id
+from melora.platform.live_track import lock_live_track_id
 
 
 class LikeWriteResult(enum.Enum):
@@ -74,7 +74,8 @@ class LovedLikeWriter:
                 return LikeWriteResult.NOT_APPLICABLE
             if (await connection.execute(_SIGNAL_EXISTS, key)).first() is None:
                 return LikeWriteResult.ABORTED_SIGNAL_GONE
-            track_id = await resolve_live_track_id(connection, item.track_id)
+            # M24d §4.6: con bloqueo; el `SELECT` normal no esperaba al merge.
+            track_id = await lock_live_track_id(connection, item.track_id)
             inserted = await connection.execute(
                 _INSERT_LIKE, {"user_id": user_id, "track_id": track_id, "loved_at": item.loved_at}
             )

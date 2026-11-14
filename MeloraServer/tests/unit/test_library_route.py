@@ -91,7 +91,7 @@ def likes(monkeypatch: pytest.MonkeyPatch) -> _Likes:
         return track_id
 
     # La resolución del salto va contra la base: la cubre `test_merged_track_library_routes.py`.
-    monkeypatch.setattr(module, "resolve_live_track_id", no_merge)
+    monkeypatch.setattr(module, "lock_live_track_id", no_merge)
     return fake
 
 

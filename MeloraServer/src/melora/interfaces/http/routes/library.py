@@ -64,7 +64,7 @@ from melora.interfaces.http.follow_identity import (
     count_external_follow_identities,
     unfollow_catalog_identity,
 )
-from melora.acquisition.store import resolve_live_track_id, resolve_live_track_ids
+from melora.acquisition.store import resolve_live_track_ids
 from melora.interfaces.http.listen_visibility import is_track_addable_by_user
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
@@ -116,6 +116,7 @@ from melora.library.saved_album_store import (
     put_saved_album,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_track import lock_live_track_id
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
 
@@ -491,7 +492,8 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                track_id = await resolve_live_track_id(connection, track_id)
+                # Con bloqueo (M24d §4.6): sustituye a la resolución del borde, que no esperaba al merge.
+                track_id = await lock_live_track_id(connection, track_id)
                 # Antes de escribir: la FK lanzaría `IntegrityError` con una pista inexistente.
                 if not await is_track_addable_by_user(
                     connection, session.user_id, track_id
@@ -522,7 +524,8 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                track_id = await resolve_live_track_id(connection, track_id)
+                # Con bloqueo (M24d §4.6): sin él, el `DELETE` sobre A no quita nada y el `204` miente.
+                track_id = await lock_live_track_id(connection, track_id)
                 if await delete_like(connection, session.user_id, track_id):
                     await enqueue_unlove(connection, session.user_id, track_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

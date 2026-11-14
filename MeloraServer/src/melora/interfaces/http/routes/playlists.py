@@ -31,7 +31,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.acquisition.store import resolve_live_track_id
 from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
@@ -87,6 +86,7 @@ from melora.library.rules import (
     clean_name,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_track import lock_live_track_id
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.spotify_import import spotify_playlist_url
 
@@ -588,7 +588,7 @@ def build_playlists_router(
             async with engine.begin() as connection:
                 track_id = body.initial_track_id
                 if track_id is not None:
-                    track_id = await resolve_live_track_id(connection, track_id)
+                    track_id = await lock_live_track_id(connection, track_id)
                 # D-150: la misma función que la ingesta de `listen`; antes de escribir nada.
                 if track_id is not None and not await is_track_addable_by_user(
                     connection, session.user_id, track_id
@@ -697,7 +697,8 @@ def build_playlists_router(
 
         try:
             async with engine.begin() as connection:
-                track_id = await resolve_live_track_id(connection, body.track_id)
+                # Con bloqueo (M24d §4.6): sustituye a la resolución del borde, que no esperaba al merge.
+                track_id = await lock_live_track_id(connection, body.track_id)
                 # D-150: inexistente y no visible dan lo mismo.
                 if not await is_track_addable_by_user(connection, session.user_id, track_id):
                     return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)

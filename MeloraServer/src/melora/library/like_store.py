@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.library.models import TrackUserState
+from melora.platform.live_track import lock_live_track_id
 from melora.platform.pagination import decode_cursor
 
 DEFAULT_LIKED_LIMIT = 50
@@ -86,6 +87,8 @@ async def put_like(
     `melora_app` no tiene `UPDATE` sobre `track_like`, así que volver a dar like
     no puede mover la pista en Liked.
     """
+    # M24d §4.6: con bloqueo y en esta transacción; un merge en curso espera a que acabemos o ya nos dio B.
+    track_id = await lock_live_track_id(connection, track_id)
     params = {"user_id": user_id, "track_id": track_id}
     inserted = (await connection.execute(_INSERT_LIKE, params)).scalar_one_or_none()
     if inserted is not None:
@@ -108,6 +111,7 @@ async def delete_like(
     connection: AsyncConnection, user_id: uuid.UUID, track_id: uuid.UUID
 ) -> bool:
     """Quita el like y dice si había algo que quitar; si no, 204 igualmente (§2.2)."""
+    track_id = await lock_live_track_id(connection, track_id)  # M24d §4.6: el merge ya movió el like de A a B
     result = await connection.execute(_DELETE_LIKE, {"user_id": user_id, "track_id": track_id})
     return result.rowcount > 0
 

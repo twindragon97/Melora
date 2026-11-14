@@ -15,6 +15,8 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.platform.live_track import lock_live_track_id
+
 _SELECT_LINK_FOR_SHARE = text("SELECT 1 FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
 # Titulo visible y artista principal, como `scrobble_enqueue._SELECT_NAMES`.
 _SELECT_NAMES = text(
@@ -43,6 +45,8 @@ async def enqueue_love(connection: AsyncConnection, user_id: uuid.UUID, track_id
     """Encola un love con los nombres actuales; `True` si hubo `INSERT`/`UPDATE`."""
     if not await _is_linked(connection, user_id):
         return False
+    # M24d §4.6: la cola se escribe sobre la pista viva, bloqueada en la transacción del like.
+    track_id = await lock_live_track_id(connection, track_id)
     names = (await connection.execute(_SELECT_NAMES, {"track_id": track_id})).first()
     if names is None:
         return False
@@ -56,6 +60,7 @@ async def enqueue_unlove(
     """Encola un unlove solo si hay rastro de un love (en `sent` o en la cola)."""
     if not await _is_linked(connection, user_id):
         return False
+    track_id = await lock_live_track_id(connection, track_id)
     params = {"user_id": user_id, "track_id": track_id}
     if not (await connection.execute(_SELECT_HAS_LOVE_TRACE, params)).scalar_one():
         return False

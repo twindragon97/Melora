@@ -95,7 +95,7 @@ def _patch_pipeline_with_paused_failure(
     monkeypatch: pytest.MonkeyPatch, previous_job_id: uuid.UUID
 ) -> None:
     monkeypatch.setattr(store, "track_variant_key", AsyncMock(return_value=_VARIANT_KEY))
-    monkeypatch.setattr(store, "resolve_live_track_id", AsyncMock(return_value=_TRACK))
+    monkeypatch.setattr(service_module, "lock_live_track_id", AsyncMock(return_value=_TRACK))
     monkeypatch.setattr(
         service_module.matching_store, "confirmed_identity_of", AsyncMock(return_value=MagicMock())
     )

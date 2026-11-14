@@ -69,6 +69,7 @@ from melora.catalog.availability import TrackAvailability, load_track_availabili
 from melora.data.versioned_read import versioned_read
 from melora.matching import store as matching_store
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
+from melora.platform.live_track import lock_live_track_id
 from melora.realtime.progress_cache import ProgressCache
 
 
@@ -476,9 +477,9 @@ class AcquisitionService:
         # "confirmada" sobre esa identidad -- en ese orden, porque
         # preguntar por la confirmación de una pista ya retirada
         # contestaría sobre la identidad equivocada.
-        effective_track_id = await store.resolve_live_track_id(
-            connection, track_id
-        )
+        # M24d §4.6: con bloqueo (`FOR KEY SHARE`) y en la transaccion de la admision; sin el, un merge en curso
+        # deja el job colgado de una pista que ya no existe para el catalogo.
+        effective_track_id = await lock_live_track_id(connection, track_id)
         if effective_track_id == track_id:
             effective_variant_key = existing_variant_key
         else:

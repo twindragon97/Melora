@@ -21,6 +21,7 @@ from melora.library.playlist_import_notify import (
     notify_imports_of_resolutions,
 )
 from melora.library.playlist_store import count_live_playlists, lock_playlist_creation
+from melora.platform.live_track import lock_live_track_ids
 from melora.providers.playlist_import import ImportedTrack, PlaylistImportResult
 
 #: Estados de `match_resolution` que aún pueden cambiar (el índice único parcial de 0042).
@@ -378,9 +379,15 @@ async def create_imported_playlist(
             "revision": result.revision_id,
         },
     )
+    # M24d §4.6: el mapeo puede apuntar a una pista fusionada; se resuelve con bloqueo, en esta transacción.
+    live_ids = await lock_live_track_ids(
+        connection, {track_id for _, track_id in per_source.values() if track_id is not None}
+    )
     item_rows = []
     for position, track in enumerate(result.tracks):
         resolution_id, track_id = per_source[track.source_uri]
+        if track_id is not None:
+            track_id = live_ids[track_id]
         item_rows.append(
             {
                 "id": uuid.uuid4(),

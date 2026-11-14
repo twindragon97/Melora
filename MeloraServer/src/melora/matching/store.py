@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -33,6 +33,7 @@ from melora.matching.models import (
     ScoredCandidate,
 )
 from melora.platform.errors import MeloraError
+from melora.platform.live_track import lock_live_track_id
 
 #: El índice único de `0020`: un `video_id` pertenece a una sola pista.
 _VIDEO_UNIQUE_INDEX = "ux_track_recording_video"
@@ -805,6 +806,23 @@ async def find_resolved_mapping(
     return None if row is None else (row.id, row.track_id)
 
 
+async def _fill_items(
+    connection: AsyncConnection,
+    track_id: uuid.UUID,
+    target_resolution_id: uuid.UUID,
+    resolution_id: uuid.UUID,
+) -> CursorResult:
+    """Rellena las filas de playlist con la pista **viva**, bloqueada en esta transacción (M24d §4.6)."""
+    return await connection.execute(
+        _FILL_ITEMS_SQL,
+        {
+            "track_id": await lock_live_track_id(connection, track_id),
+            "target_resolution_id": target_resolution_id,
+            "resolution_id": resolution_id,
+        },
+    )
+
+
 async def adopt_resolved_mapping(
     connection: AsyncConnection,
     *,
@@ -817,14 +835,7 @@ async def adopt_resolved_mapping(
     Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba abierto (otro camino lo
     resolvió) y el llamante debe deshacer la transacción.
     """
-    filled = await connection.execute(
-        _FILL_ITEMS_SQL,
-        {
-            "track_id": track_id,
-            "target_resolution_id": mapped_resolution_id,
-            "resolution_id": resolution_id,
-        },
-    )
+    filled = await _fill_items(connection, track_id, mapped_resolution_id, resolution_id)
     expired = await connection.execute(_EXPIRE_SUPERSEDED_SQL, {"id": resolution_id})
     if expired.rowcount == 0:
         return -1
@@ -843,20 +854,16 @@ async def settle_chosen_trackless(
     Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba pendiente (otra elección ganó)
     y no se escribió nada. No sube `playlist.revision` (ADR-0032 §2).
     """
+    # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
+    # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
+    track_id = await lock_live_track_id(connection, track_id)
     updated = await connection.execute(
         _SETTLE_CHOSEN_TRACKLESS_SQL,
         {"id": resolution_id, "chosen_video_id": video_id, "track_id": track_id},
     )
     if updated.rowcount == 0:
         return -1
-    filled = await connection.execute(
-        _FILL_ITEMS_SQL,
-        {
-            "track_id": track_id,
-            "target_resolution_id": resolution_id,
-            "resolution_id": resolution_id,
-        },
-    )
+    filled = await _fill_items(connection, track_id, resolution_id, resolution_id)
     return filled.rowcount
 
 
@@ -873,6 +880,9 @@ async def settle_queued(
     lo referencian. Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba
     abierto (otro camino lo resolvió) y no se escribió nada.
     """
+    if track_id is not None:
+        # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
+        track_id = await lock_live_track_id(connection, track_id)
     updated = await connection.execute(
         _SETTLE_QUEUED_SQL,
         {
@@ -895,12 +905,5 @@ async def settle_queued(
     await record_candidates(connection, resolution_id, resolution)
     if track_id is None:
         return 0
-    filled = await connection.execute(
-        _FILL_ITEMS_SQL,
-        {
-            "track_id": track_id,
-            "target_resolution_id": resolution_id,
-            "resolution_id": resolution_id,
-        },
-    )
+    filled = await _fill_items(connection, track_id, resolution_id, resolution_id)
     return filled.rowcount
