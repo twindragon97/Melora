@@ -750,6 +750,7 @@ async def test_un_job_en_validating_no_se_aborta(
     monkeypatch.setattr(worker, "_set_phase", AsyncMock())
     monkeypatch.setattr(worker, "_is_cancel_requested", is_cancel_mock)
     monkeypatch.setattr(store, "record_job_event", AsyncMock())
+    monkeypatch.setattr(worker, "_publication_is_cancelled", AsyncMock(return_value=False))
     monkeypatch.setattr(
         worker,
         "publish_audio",
@@ -782,6 +783,7 @@ async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
     """
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_publication_is_cancelled", AsyncMock(return_value=False))
     monkeypatch.setattr(
         worker,
         "publish_audio",
@@ -850,6 +852,7 @@ async def test_bytes_done_del_camino_de_exito_usa_el_tamano_publicado_no_un_stat
             byte_size=_PUBLISHED_BYTE_SIZE,
         )
 
+    monkeypatch.setattr(worker, "_publication_is_cancelled", AsyncMock(return_value=False))
     monkeypatch.setattr(worker, "publish_audio", _fake_publish_audio)
 
     async def _acquire_writing_file(request: Any, on_progress: Any = None) -> AcquiredAudio:

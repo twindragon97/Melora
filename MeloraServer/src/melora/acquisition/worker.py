@@ -743,6 +743,35 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
         )
 
 
+#: M24d S7c (§4.5): relectura **con la fila bloqueada** justo antes de publicar.
+#: `_is_cancel_requested` lee sin bloqueo y antes de `publish_audio`, que tarda
+#: (ffprobe, hash, rename): un merge que levante `cancel_requested` o cancele el
+#: job en ese intervalo no se veía. `FOR KEY SHARE` es el modo más débil que
+#: choca con el `FOR UPDATE` del merge (así que el merge espera a esta
+#: transacción o nosotros vemos su bandera) y **no** bloquea los `UPDATE` de
+#: lease/progreso del propio worker, que no tocan la clave.
+_LOCK_JOB_FOR_PUBLICATION_SQL = text(
+    "SELECT state, cancel_requested FROM acquisition_job WHERE id = :job_id "
+    "FOR KEY SHARE"
+)
+
+
+async def _publication_is_cancelled(
+    connection: AsyncConnection, *, job_id: uuid.UUID
+) -> bool:
+    """`True` si el job ya no debe publicar: `cancelled` o `cancel_requested`.
+
+    `validating` **no** cuenta, a propósito (D-367): el merge lo deja terminar y
+    el fichero se publica sobre la absorbida, para no tirar trabajo hecho.
+    """
+    row = (
+        await connection.execute(_LOCK_JOB_FOR_PUBLICATION_SQL, {"job_id": job_id})
+    ).one_or_none()
+    if row is None:
+        return True
+    return bool(row.cancel_requested) or row.state == JobState.CANCELLED.value
+
+
 #: H-4 (auditoría de seguridad M13): fencing de lease. Estas tres sentencias
 #: las ejecuta un worker que **cree** seguir siendo dueño del job (su propia
 #: corrutina de `_run_attempt` sigue viva), pero puede llevar ya un lease
@@ -1274,18 +1303,25 @@ class AcquisitionWorker:
             {"media_root": self._media_root} if self._media_root is not None else {}
         )
         async with self._engine.begin() as connection:
-            published = await publish_audio(
-                connection,
-                track_id=claimed.track_id,
-                downloaded_file=acquired.file_path,
-                expected_duration_ms=job_input.expected_duration_ms,
-                source_kind=_SOURCE_KIND,
-                source_ref=job_input.video_id,
-                acquired_by_source_id=None,
-                clock=self._clock,
-                run_ffprobe=self._run_ffprobe,
-                **publish_audio_kwargs,
-            )
+            # M24d S7c: con la fila del job bloqueada, antes de tocar nada.
+            if await _publication_is_cancelled(connection, job_id=job_id):
+                published = None
+            else:
+                published = await publish_audio(
+                    connection,
+                    track_id=claimed.track_id,
+                    downloaded_file=acquired.file_path,
+                    expected_duration_ms=job_input.expected_duration_ms,
+                    source_kind=_SOURCE_KIND,
+                    source_ref=job_input.video_id,
+                    acquired_by_source_id=None,
+                    clock=self._clock,
+                    run_ffprobe=self._run_ffprobe,
+                    **publish_audio_kwargs,
+                )
+        if published is None:
+            await self._finish_cancelled(claimed, attempt_no=attempt_no, downloaded=acquired)
+            return
         scheduler_event: object = None
 
         async def close(connection: AsyncConnection) -> bool:

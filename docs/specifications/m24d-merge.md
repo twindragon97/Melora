@@ -833,6 +833,25 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
      y deja sin dueño la limpieza de los temporales) y republicarlo sobre B (pieza nueva en el worker).
      **Consecuencia para S7c:** el worker solo se niega a publicar sobre A si el job está `cancel_requested` o
      cancelado; un `validating` que termina **sí** publica sobre A, y eso es lo querido, no un descuido.
+
+     **Medido al hacer S7c (2026-11-14): hoy NADA escribe `validating` en `acquisition_job`.** El estado existe
+     en el enum y se **lee** en dos sitios (`admin_queue.py`, `store.py`), pero el worker mantiene el job en
+     `downloading` hasta cerrarlo, así que un job `validating` **solo aparece sembrado a mano**. O sea que
+     D-367 decide bien sobre una rama que **hoy no se alcanza**: vale como invariante del dato si algún día ese
+     estado se usa, y entretanto no cuesta nada. Conviene saberlo antes de razonar sobre ella como si pasara.
+
+     **Y queda un hueco real de carrera, encontrado en S7c y NO arreglado (va a I3).** La guarda del worker
+     toma `FOR KEY SHARE` sobre la fila del job, que sí choca con el `FOR UPDATE` que el merge hace sobre el
+     job. Pero en 0071 el **audio se lee antes** de bloquear el job (pasos 11a-d antes del paso de
+     cancelación). Secuencia: el worker coge el job, el merge bloquea las pistas y lee el audio —A todavía no
+     tiene asset—, decide `none`/`keep_survivor` y **no mueve nada**; el merge se queda esperando el job; el
+     worker publica **sobre A** y confirma; el merge sigue y cancela. Resultado: **el audio queda colgado de A**,
+     que ya está fusionada, así que las lecturas de B no lo ven y el usuario vería «sin audio» con el fichero ya
+     en disco. No es pérdida de dato del usuario, pero es trabajo tirado y un estado confuso, y la limpieza de
+     `media.delete` todavía no existe. **Arreglarlo no cabe en el worker sin tocar 0071** (habría que bloquear
+     el job antes de leer el audio) o bien haciendo que la guarda resuelva la pista viva y publique **sobre la
+     superviviente** —lo que contradiría D-367 en su caso—. **I3 tiene que probar esta carrera y el owner
+     decidir con el dato delante.**
    - **La cancelación del merge NO es la retirada de un solicitante.** El camino existente cancela el job solo
      **si no queda ningún solicitante vivo**, y marca `cancelled` únicamente al que se retira. Aquí A desaparece
      del catálogo, así que se cancelan **todos** los `job_requester` vivos (`state IN ('active','paused')`) y el

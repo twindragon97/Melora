@@ -243,6 +243,7 @@ async def test_el_cierre_avisa_el_cambio_de_fase_y_mete_los_bytes_finales_en_la_
             asset_id=uuid.uuid4(), reused_existing_asset=False, byte_size=777
         )
 
+    monkeypatch.setattr(worker, "_publication_is_cancelled", AsyncMock(return_value=False))
     monkeypatch.setattr(worker, "publish_audio", fake_publish)
 
     async def acquire(request: Any, on_progress: Any) -> AcquiredAudio:

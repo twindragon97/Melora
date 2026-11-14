@@ -257,6 +257,7 @@ async def test_lease_perdida_al_publicar_no_cancela_y_el_asset_se_publica(
         published_files.append("publicado")
         return SimpleNamespace(asset_id=claimed.id, reused_existing_asset=False, byte_size=10)
 
+    monkeypatch.setattr(worker, "_publication_is_cancelled", AsyncMock(return_value=False))
     monkeypatch.setattr(worker, "publish_audio", publish_slowly)
     source = _FakeAudioSource(impl=AsyncMock(return_value=AcquiredAudio(file_path=tmp_path / "x")))
     engine = _RecordingEngine()
