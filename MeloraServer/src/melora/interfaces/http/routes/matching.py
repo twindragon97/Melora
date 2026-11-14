@@ -259,8 +259,9 @@ def build_matching_router(
         if not permitido:
             return _rate_limited_response(request_id, retry_after_s)
         try:
+            live_track_id = await service.read_live_track_id(track_id=track_id)
             outcome = await service.request(
-                track_id=track_id,
+                track_id=live_track_id,
                 user_id=session.user_id,
                 session_id=session.session_id,
             )

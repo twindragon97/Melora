@@ -273,8 +273,24 @@ limpios. Resolviendo primero, el predicado recibe ya a B, lo acepta por su propi
 intacto su significado. Coste: una línea por ruta, y hay que acordarse en cada una — por eso el inventario de
 arriba es el contrato, y por eso las piezas se agrupan **por fichero de rutas**, no por helper.
 
-**Sin determinar leyendo, y hay que medirlo en su pieza:** el comportamiento de la fila 9 (la lógica vive en
-`QueueRotationService`, fuera de `http/`) y si la 11 filtra `merged` en alguna otra lectura.
+**Resuelto midiendo en S4a-3 (2026-11-14), y el resultado corrige la regla general:**
+
+- **Fila 9 · `rotate` ya hace lo correcto, y resolver el salto la ROMPERÍA.** `acquisition/queue_rotation.py`
+  busca por `bulk_download_item.track_id`, y el merge **no reescribe** ese `track_id` (0071 solo **cancela**
+  los ítems en vuelo, §4.2). O sea que los ítems del lote siguen llevando el id viejo, que es justamente el
+  que manda el cliente: resolver a B haría buscar B entre ítems que llevan A, y dejaría de encontrarlos.
+  **Queda quieta, con prueba de no-regresión.**
+  **Lección, y es la razón de ser de la puerta de medición:** «resolver el salto en el borde» **no** es una
+  regla que se aplique a ciegas. Vale cuando la ruta busca **la pista**; no vale cuando busca **filas que
+  guardan el id de la pista sin reescribirlo**. Antes de aplicarla hay que preguntarse contra qué columna se
+  compara el id.
+- **Fila 11 · `radio` no daba `404` pero estaba silenciosamente mal.** La radio se sembraba con el **artista de
+  la absorbida** y `mix.entry_ref` apuntaba a A. Arreglado resolviendo en `post_radio`. Es el tipo de fallo
+  peor de los tres: no devuelve error, así que nadie lo nota hasta que el resultado es raro.
+- **Pendiente, y es de S4c:** `personalization/generation_snapshot_store.py` lee el `entry_ref` de radios **ya
+  existentes** sin filtrar `merged_into_id`, así que una radio creada **antes** de un merge conserva
+  `entry_ref = A` y su primera pista puede ser la absorbida. Encaja exactamente en S4c (`entry_ref` está en su
+  descripción).
 
 ### 2.7 `POST /api/v1/admin/catalog/merges/{merge_id}/undo` (nuevo)
 

@@ -56,6 +56,11 @@ class _FakeService:
         assert self.requested is not None
         return self.requested
 
+    async def read_live_track_id(self, *, track_id: uuid.UUID) -> uuid.UUID:
+        # Identidad: la resolución del salto de fusión se prueba contra PostgreSQL en
+        # tests/integration/test_merged_track_resolution_routes.py.
+        return track_id
+
     async def choose(self, **kwargs: object) -> ChoiceOutcome:
         if isinstance(self.choice, Exception):
             raise self.choice

@@ -73,7 +73,7 @@ from melora.acquisition import bulk_store, import_batch
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role, has_permission
 from melora.acquisition.service import AcquisitionService
-from melora.acquisition.store import lock_active_request_quota
+from melora.acquisition.store import lock_active_request_quota, resolve_live_track_id
 from melora.catalog.materialization import (
     IncompleteVideoDetailsError,
     MaterializationPlan,
@@ -764,6 +764,18 @@ class ResolutionService:
             rate_limited=resolution.failure_kind == RateLimited.__name__,
             track_id=track_id,
         )
+
+    async def read_live_track_id(self, *, track_id: uuid.UUID) -> uuid.UUID:
+        """El id vigente de `track_id` (M24d §2.6.1): una pista fusionada se pide por su superviviente.
+
+        Va aparte de `request` y no dentro porque el filtro `merged_into_id IS NULL` de `target_source`
+        protege a las lecturas; la ruta resuelve en su borde y la consulta recibe ya el id vivo.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                return await resolve_live_track_id(connection, track_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo resolver la pista.") from exc
 
     async def read_download_version(self, *, user_id: uuid.UUID) -> int:
         """La versión de «mis descargas», en una transacción nueva.
