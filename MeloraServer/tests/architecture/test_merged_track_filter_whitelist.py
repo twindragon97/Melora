@@ -38,6 +38,11 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         "Listado de catalogo de administracion: los candidatos a duplicado son pares de pistas VIVAS (a y b); "
         "una absorbida ya no es candidata a fusionarse. Sin datos del usuario (spec m24d-merge §5.3).",
     ),
+    "catalog/merge_preview.py": (
+        1,
+        "Vista previa de administracion (S6c): solo las pistas VIVAS, porque una ya fusionada responde 404. Sin "
+        "datos del usuario (spec m24d-merge §2.2).",
+    ),
     "acquisition/visible_tracks.py": (
         1,
         "Listado de catalogo: de los `video_id` que se pintan como `en tu servidor`. Un listado no muestra A.",

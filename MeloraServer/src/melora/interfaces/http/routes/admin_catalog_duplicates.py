@@ -3,6 +3,9 @@
 `GET /api/v1/admin/catalog/duplicates`, `POST .../duplicates/dismiss` y `.../undismiss`. Exigen
 `catalog.correct`; van `no-store` por el prefijo `/api/v1/admin/catalog/`.
 
+`GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
+comparar; comparte permiso y la respuesta de `kind=artist`.
+
 `kind=artist` es de M24d-2 y responde `404 catalog.duplicates_kind_unavailable`, como §2 dice de
 `{kind}=artists` antes de M24d-2. Una lista vacía se pintaría como «no hay duplicados», que sería
 falso. Lo mismo vale para descartar un par de artistas.
@@ -30,6 +33,7 @@ from melora.catalog.duplicate_dismissal import (
     SameTrackError,
     TrackNotFoundError,
 )
+from melora.catalog.merge_preview import MergePreviewReader, TrackDetail
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, touch_task_of
@@ -68,6 +72,7 @@ def _kind_unavailable(request_id: str | None) -> JSONResponse:
 def build_admin_catalog_duplicates_router(
     reader: DuplicateCandidatesReader,
     dismissal: DuplicateDismissal,
+    previews: MergePreviewReader,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -133,6 +138,79 @@ def build_admin_catalog_duplicates_router(
             ],
             "next_cursor": page.next_cursor,
             "total": page.total,
+        }
+        return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+
+    @router.get(
+        "/api/v1/admin/catalog/{kind}/{track_id}/merge-preview",
+        include_in_schema=False,
+        **requires_permission(Permission.CATALOG_CORRECT),
+    )
+    async def merge_preview(
+        request: Request,
+        track_id: uuid.UUID,
+        kind: Literal["track", "artist"],
+        into: uuid.UUID = Query(...),
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        if kind != "track":
+            return _kind_unavailable(request_id)
+        if track_id == into:
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="Las dos pistas son la misma.",
+                request_id=request_id,
+                extra={"errors": [{"field": "into", "code": "same_as_id"}]},
+            )
+        try:
+            found = await previews.preview_tracks(absorbed_id=track_id, survivor_id=into)
+            if found is None:
+                return problem_response(
+                    status_code=404,
+                    title="No encontrado",
+                    code="not_found",
+                    detail="Alguna de las pistas no existe o ya está fusionada.",
+                    request_id=request_id,
+                )
+            request_artwork = (
+                await artwork.load(
+                    session, track_ids=[found.absorbed.id, found.survivor.id], wait_for_thumbnails=False
+                )
+                if artwork is not None
+                else None
+            )
+        except DatabaseUnavailableError:
+            logger.error("admin.catalog.merge_preview: base de datos no disponible (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
+        def detail(track: TrackDetail) -> dict[str, object]:
+            return {
+                "id": str(track.id),
+                "title": track.title,
+                "artist_name": track.artist_name,
+                "featured": track.featured,
+                "artwork": None if request_artwork is None else request_artwork.track_artwork(track.id),
+                "duration_ms": track.duration_ms,
+                "version_type": track.version_type,
+                "version_label": track.version_label,
+                "explicitness": track.explicitness,
+                "albums": [{"id": str(album.id), "title": album.title} for album in track.albums],
+                "video_id": track.video_id,
+                "audio_state": track.audio_state,
+                "created_at": track.created_at.isoformat(),
+            }
+
+        body = {
+            "absorbed": detail(found.absorbed),
+            "survivor": detail(found.survivor),
+            "audio_outcome": found.audio_outcome,
+            "cancels_download": found.cancels_download,
+            "warnings": found.warnings,
+            "blocked": None,
+            "suggested_survivor_id": str(found.suggested_survivor_id),
         }
         return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
 

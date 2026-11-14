@@ -85,6 +85,7 @@ from melora.acquisition.failed_jobs_retry import FailedJobsRetry
 from melora.acquisition.job_priority import JobPriority
 from melora.catalog.duplicate_candidates import DuplicateCandidatesReader
 from melora.catalog.duplicate_dismissal import DuplicateDismissal
+from melora.catalog.merge_preview import MergePreviewReader
 from melora.interfaces.http.routes.admin_catalog_duplicates import build_admin_catalog_duplicates_router
 from melora.acquisition.max_parallel_jobs import MaxParallelJobs
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
@@ -1204,6 +1205,7 @@ def create_app(
         build_admin_catalog_duplicates_router(
             DuplicateCandidatesReader(app_engine),
             DuplicateDismissal(app_engine, permission_store),
+            MergePreviewReader(app_engine),
             artwork=artwork_serving,
         )
     )

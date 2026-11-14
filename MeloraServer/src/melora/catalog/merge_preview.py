@@ -1,0 +1,172 @@
+"""Vista previa del merge de dos pistas (M24d S6c, spec m24d-merge §2.2, §4.3, §4.5 y §5.3).
+
+Es lo que alimenta la pantalla de comparar. Dato de catálogo: ninguna consulta toca estado de usuario.
+
+Lo que no puede divergir del merge de verdad (`catalog_merge_tracks`, 0071):
+
+- `audio_outcome` usa el mismo predicado de «tiene audio» (`HAS_AUDIO_SQL`) y la misma precedencia: la
+  superviviente, si no la absorbida, si no `none`.
+- `cancels_download` es `download_cancelled` del merge: un job vivo de la absorbida en un estado que el
+  merge cancela (`requested`, `resolving`, `queued`, `awaiting_pick`, `paused`) o en `downloading`, donde
+  solo levanta la bandera pero también marca `download_cancelled`. `validating` se deja terminar (D-367) y
+  **no** cuenta.
+
+El servidor solo propone `suggested_survivor_id`; el merge usa el par que mande el cliente.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.acquisition.admin_queue import _RUNNING_STATES_SQL
+from melora.catalog.duplicate_candidates import HAS_AUDIO_SQL
+from melora.matching.settings import DurationThresholds
+from melora.platform.errors import DatabaseUnavailableError
+
+#: El umbral de aviso de §5.3: el `exact_s` de la banda de duración del matching, en milisegundos.
+WARNING_DELTA_MS = DurationThresholds().exact_s * 1000
+
+#: Los estados de job de la absorbida con los que el merge marca `download_cancelled` (0071, paso 11).
+_CANCELLED_BY_MERGE_SQL = "('requested', 'resolving', 'queued', 'awaiting_pick', 'paused', 'downloading')"
+
+_DETAIL_SQL = text(
+    "SELECT t.id, t.title, ar.name AS artist_name, t.duration_ms_canonical AS duration_ms, "
+    "       t.version_type, t.version_label, t.explicitness, t.variant_key, t.created_at, "
+    f"      {HAS_AUDIO_SQL} AS has_audio, "
+    f"      EXISTS (SELECT 1 FROM acquisition_job j WHERE j.track_id = t.id "
+    f"              AND j.state IN {_RUNNING_STATES_SQL}) AS is_downloading, "
+    f"      EXISTS (SELECT 1 FROM acquisition_job j WHERE j.track_id = t.id "
+    f"              AND j.state IN {_CANCELLED_BY_MERGE_SQL}) AS has_job_merge_cancels, "
+    "       (SELECT r.video_id FROM track_recording r WHERE r.track_id = t.id) AS video_id, "
+    "       coalesce((SELECT array_agg(fa.name ORDER BY tfa.position, fa.id) "
+    "                 FROM track_artist tfa JOIN artist fa ON fa.id = tfa.artist_id "
+    "                 WHERE tfa.track_id = t.id AND tfa.role = 'featured'), '{}') AS featured "
+    "FROM track t JOIN artist ar ON ar.id = t.primary_artist_id "
+    "WHERE t.id = ANY(:ids) AND t.merged_into_id IS NULL"
+)
+_ALBUMS_SQL = text(
+    "SELECT att.track_id, al.id, al.title FROM album_track att JOIN album al ON al.id = att.album_id "
+    "WHERE att.track_id = ANY(:ids) ORDER BY al.title, al.id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumRef:
+    id: UUID
+    title: str
+
+
+@dataclass(frozen=True, slots=True)
+class TrackDetail:
+    id: UUID
+    title: str
+    artist_name: str
+    featured: list[str]
+    duration_ms: int
+    version_type: str
+    version_label: str
+    explicitness: str
+    albums: list[AlbumRef]
+    video_id: str | None
+    has_audio: bool
+    is_downloading: bool
+    created_at: datetime
+    variant_key: str
+    has_job_merge_cancels: bool
+
+    @property
+    def audio_state(self) -> str:
+        if self.has_audio:
+            return "available"
+        return "downloading" if self.is_downloading else "none"
+
+
+@dataclass(frozen=True, slots=True)
+class MergePreview:
+    absorbed: TrackDetail
+    survivor: TrackDetail
+    audio_outcome: str
+    cancels_download: bool
+    warnings: list[str]
+    suggested_survivor_id: UUID
+
+
+def _audio_outcome(absorbed: TrackDetail, survivor: TrackDetail) -> str:
+    if survivor.has_audio:
+        return "keep_survivor"
+    return "take_absorbed" if absorbed.has_audio else "none"
+
+
+def _suggested_survivor(absorbed: TrackDetail, survivor: TrackDetail) -> UUID:
+    """§5.3 (Q4, D-365): la que tiene audio; si empatan, la más antigua."""
+    if absorbed.has_audio != survivor.has_audio:
+        return (absorbed if absorbed.has_audio else survivor).id
+    older = min((absorbed, survivor), key=lambda track: (track.created_at, track.id.bytes))
+    return older.id
+
+
+def _warnings(absorbed: TrackDetail, survivor: TrackDetail) -> list[str]:
+    warnings = []
+    if absorbed.variant_key != survivor.variant_key:
+        warnings.append("variant_differs")
+    if abs(absorbed.duration_ms - survivor.duration_ms) > WARNING_DELTA_MS:
+        warnings.append("duration_over_3s")
+    return warnings
+
+
+class MergePreviewReader:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def preview_tracks(self, *, absorbed_id: UUID, survivor_id: UUID) -> MergePreview | None:
+        """`None` si alguna de las dos no existe o ya está fusionada."""
+        ids = [absorbed_id, survivor_id]
+        try:
+            async with self._engine.connect() as connection:
+                rows = {
+                    row["id"]: row
+                    for row in (await connection.execute(_DETAIL_SQL, {"ids": ids})).mappings()
+                }
+                if absorbed_id not in rows or survivor_id not in rows:
+                    return None
+                albums: dict[UUID, list[AlbumRef]] = {track_id: [] for track_id in ids}
+                for row in (await connection.execute(_ALBUMS_SQL, {"ids": ids})).mappings():
+                    albums[row["track_id"]].append(AlbumRef(row["id"], row["title"]))
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError("No se pudo leer la vista previa del merge.") from exc
+
+        def detail(track_id: UUID) -> TrackDetail:
+            row = rows[track_id]
+            return TrackDetail(
+                id=track_id,
+                title=row["title"],
+                artist_name=row["artist_name"],
+                featured=list(row["featured"]),
+                duration_ms=row["duration_ms"],
+                version_type=row["version_type"],
+                version_label=row["version_label"],
+                explicitness=row["explicitness"],
+                albums=albums[track_id],
+                video_id=row["video_id"],
+                has_audio=row["has_audio"],
+                is_downloading=row["is_downloading"],
+                created_at=row["created_at"],
+                variant_key=row["variant_key"],
+                has_job_merge_cancels=row["has_job_merge_cancels"],
+            )
+
+        absorbed, survivor = detail(absorbed_id), detail(survivor_id)
+        return MergePreview(
+            absorbed=absorbed,
+            survivor=survivor,
+            audio_outcome=_audio_outcome(absorbed, survivor),
+            cancels_download=absorbed.has_job_merge_cancels,
+            warnings=_warnings(absorbed, survivor),
+            suggested_survivor_id=_suggested_survivor(absorbed, survivor),
+        )

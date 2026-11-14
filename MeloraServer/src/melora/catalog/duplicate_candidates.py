@@ -48,11 +48,17 @@ _PAGE_HEAD = (
 )
 _PAGE_TAIL = "ORDER BY a.id, b.id LIMIT :limit"
 
+#: §4.3, el mismo predicado que 0071 (paso 11a). Lo reutiliza la vista previa del merge, que no puede
+#: discrepar del merge. Espera una tabla `track` con alias `t`.
+HAS_AUDIO_SQL = (
+    "EXISTS (SELECT 1 FROM track_asset ta JOIN audio_asset aa ON aa.id = ta.asset_id "
+    "        WHERE ta.track_id = t.id AND ta.is_primary AND aa.state = 'available')"
+)
+
 _SUMMARIES_SQL = text(
     "SELECT t.id, t.title, ar.name AS artist_name, t.duration_ms_canonical AS duration_ms, "
     "       t.version_type, "
-    "       EXISTS (SELECT 1 FROM track_asset ta JOIN audio_asset aa ON aa.id = ta.asset_id "
-    "               WHERE ta.track_id = t.id AND ta.is_primary AND aa.state = 'available') AS has_audio, "
+    f"       {HAS_AUDIO_SQL} AS has_audio, "
     "       EXISTS (SELECT 1 FROM acquisition_job j WHERE j.track_id = t.id "
     f"              AND j.state IN {_RUNNING_STATES_SQL}) AS is_downloading "
     "FROM track t JOIN artist ar ON ar.id = t.primary_artist_id "

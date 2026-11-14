@@ -63,6 +63,7 @@ class _Catalog:
         primary_audio: bool = False,
         secondary_audio: bool = False,
         running_job: bool = False,
+        variant_key: str | None = None,
     ) -> uuid.UUID:
         track_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
@@ -81,7 +82,7 @@ class _Catalog:
                     "artist": artist_id,
                     "duration": duration_ms,
                     "version": version_type,
-                    "vk": uuid.uuid4().hex,
+                    "vk": variant_key or uuid.uuid4().hex,
                     "now": now,
                 },
             )
