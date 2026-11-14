@@ -114,6 +114,22 @@ class _FakeRepo implements AdminDuplicatesRepository {
     changes.add('undismiss $aId $bId');
     return undismissResult;
   }
+
+  // 03/04 (M24d C2) tienen su propia batería: `admin_merge_compare_test.dart`.
+  @override
+  Future<MergePreviewResult> fetchTrackMergePreview({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MergeResult> mergeTracks({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+    String? reason,
+  }) => throw UnimplementedError();
 }
 
 final List<void Function()> _scheduled = <void Function()>[];

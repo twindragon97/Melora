@@ -3025,4 +3025,72 @@ abstract final class AppStrings {
     return 'Same title · same artist · Δ ${seconds ~/ 60}:'
         '${(seconds % 60).toString().padLeft(2, '0')}';
   }
+
+  // M24d 03 · comparar, 04 · confirmar, 06 · errores del merge.
+  static const String mergeCompareTitle = 'Compare';
+  static const String mergeCompareLead =
+      'Catalog data only. Pick the one to keep; the other is merged into it.';
+  static const String mergeKeeps = 'Keeps';
+  static const String mergeWillBeMerged = 'Will be merged';
+  static const String mergeKeepThisOne = 'Keep this one';
+  static const String mergeAction = 'Merge';
+  static const String mergeMerging = 'Merging…';
+  static const String mergeCancel = 'Cancel';
+  static const String mergeLength = 'Length';
+  static const String mergeVersion = 'Version';
+  static const String mergeExplicitness = 'Content';
+  static const String mergeAlbum = 'Album';
+  static const String mergeRecording = 'Recording';
+  static const String mergeAudio = 'Audio';
+  static const String mergeAdded = 'Added';
+  static const String mergeNoAlbum = 'No album';
+  static const String mergeNoRecording = 'No recording';
+  static const String mergeAudioAvailable = 'Audio available';
+  static const String mergeAudioNone = 'No audio';
+  static const String mergeAudioDownloading = 'Downloading…';
+  static const String mergeExplicit = 'Explicit';
+  static const String mergeClean = 'Clean';
+  static const String mergeLoading = 'Loading the comparison';
+  static const String mergeLoadFailedTitle = "Couldn't load the comparison.";
+  static const String mergeLoadFailedBody = ' Nothing was changed.';
+  static String mergeDurationDiffers(String delta) => 'Length differs by $delta.';
+  static const String mergeDurationDiffersTail =
+      ' These may be different versions.';
+  static const String mergeVariantDiffers = 'Different version tags.';
+  static String mergeFeat(String artist, List<String> featured) =>
+      featured.isEmpty ? artist : '$artist feat. ${featured.join(', ')}';
+  static String mergeRecordingValue(String videoId) => 'YouTube · $videoId';
+
+  static const String mergeSheetTitle = 'Merge these tracks?';
+  static const String mergeSheetBodyTail =
+      ' Likes, playlists and other listener data move to the one that stays.'
+      " Nobody's data is shown to you.";
+  static const String mergeWithAudio = 'with audio';
+  static const String mergeWithoutAudio = 'no audio';
+  static const String mergeDownloadingAudio = 'downloading';
+  static const String mergeKeepsAudio = 'The kept track keeps its audio.';
+  static const String mergeTakesAudio =
+      'The kept track takes the audio of the other one.';
+  static const String mergeNeitherAudio = 'Neither track has audio.';
+  static const String mergeDownloadCancelledHead = 'The download of ';
+  static const String mergeDownloadCancelledTail = ' will be cancelled.';
+  static const String mergeUndoNote =
+      'You can undo this from Merge history. Changes listeners make after the '
+      'merge are kept.';
+  static const String mergeUndoNoteCancelled =
+      'You can undo this from Merge history. A cancelled download is not '
+      'restarted, and changes listeners make after the merge are kept.';
+  static const String mergeReasonLabel = 'Reason (optional)';
+  static const String mergeReasonHint = 'Why are you merging these?';
+  static const String mergeReasonPrivacy = "Please don't write personal data.";
+  static const String mergeReasonTooLong =
+      "The reason can't be longer than 500 characters.";
+  static String mergeReasonCount(int length) => '$length / 500';
+  static const String mergeStaleTitle = 'This pair changed while you were looking.';
+  static const String mergeStaleBody = ' Refresh.';
+  static const String mergeBusyTitle = 'Melora is busy with these tracks.';
+  static const String mergeBusyBody = ' Try again in a moment.';
+  static const String mergeFailedTitle = "Couldn't merge.";
+  static const String mergeFailedBody = ' Nothing was changed.';
+  static String mergeDoneToast(String title) => 'Merged into $title';
 }

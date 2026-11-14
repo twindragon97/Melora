@@ -68,6 +68,7 @@ class DuplicatesState {
     this.marks = const <String, DuplicateMark>{},
     this.undoable,
     this.pairChanged = false,
+    this.hasStaleNotice = false,
   });
 
   final DuplicatesLoad load;
@@ -88,6 +89,9 @@ class DuplicatesState {
   /// Aviso «This pair changed. Refresh the list.»
   final bool pairChanged;
 
+  /// Aviso de 06a: un merge dio `409 merge.stale` y la lista ya se recargó.
+  final bool hasStaleNotice;
+
   DuplicatesState copyWith({
     DuplicatesLoad? load,
     List<DuplicatePair>? pairs,
@@ -98,6 +102,7 @@ class DuplicatesState {
     Map<String, DuplicateMark>? marks,
     DuplicatePair? Function()? undoable,
     bool? pairChanged,
+    bool? hasStaleNotice,
   }) => DuplicatesState(
     load: load ?? this.load,
     pairs: pairs ?? this.pairs,
@@ -108,6 +113,7 @@ class DuplicatesState {
     marks: marks ?? this.marks,
     undoable: undoable == null ? this.undoable : undoable(),
     pairChanged: pairChanged ?? this.pairChanged,
+    hasStaleNotice: hasStaleNotice ?? this.hasStaleNotice,
   );
 }
 
@@ -319,6 +325,19 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
 
   /// Hook para la pantalla de comparar (03): el par ya no es el que era.
   void markChanged(String pairKey) => _setMark(pairKey, DuplicateMark.changed);
+
+  /// `409 merge.stale` (06a): vuelve a 02 con la lista recargada y el aviso
+  /// «This pair changed while you were looking». Se pone al terminar la
+  /// lectura porque `refresh` construye un estado nuevo.
+  Future<void> refreshAfterStale() async {
+    await refresh();
+    if (ref.mounted) {
+      state = state.copyWith(hasStaleNotice: true);
+    }
+  }
+
+  /// El merge salió bien: el par ya no es candidato, así que se vuelve a leer.
+  Future<void> refreshAfterMerge() => refresh();
 
   void _setMark(String pairKey, DuplicateMark mark) {
     state = state.copyWith(

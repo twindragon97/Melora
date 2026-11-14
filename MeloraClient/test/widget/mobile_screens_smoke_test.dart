@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/admin_invitations_repository.dart';
 import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
+import 'package:melora_client/data/api/admin_duplicates_repository.dart';
 import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
@@ -68,8 +69,9 @@ class _NoProvidersRepository implements AdminProvidersRepository {
   }) async => const ProviderTestUnreachable();
 
   @override
-  Future<AdminProvidersResult> fetchProviders({required String baseUrl}) async =>
-      const AdminProvidersFailure();
+  Future<AdminProvidersResult> fetchProviders({
+    required String baseUrl,
+  }) async => const AdminProvidersFailure();
 }
 
 class _NoQueueRepository extends AdminDownloadsQueueRepository {
@@ -89,6 +91,29 @@ class _NoInvitationsRepository extends AdminInvitationsRepository {
   Future<PendingInvitationsResult> fetchPending({
     required String baseUrl,
   }) async => const PendingInvitationsLoaded(<PendingInvitation>[]);
+}
+
+/// Sin override, el recuento de «Duplicates» del perfil (un Owner tiene
+/// `catalog.correct`) iba a la red con un `Dio` real y dejaba su temporizador
+/// de conexión vivo al desmontar el árbol.
+int _duplicatesFetches = 0;
+
+class _NoDuplicatesRepository extends AdminDuplicatesRepository {
+  _NoDuplicatesRepository() : super(Dio());
+
+  @override
+  Future<DuplicatesPageResult> fetchTrackPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async {
+    _duplicatesFetches++;
+    return const DuplicatesPageLoaded(
+      pairs: <DuplicatePair>[],
+      nextCursor: null,
+      total: 4,
+    );
+  }
 }
 
 Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
@@ -126,6 +151,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       ),
       // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
       adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
+      adminDuplicatesRepositoryProvider.overrideWithValue(
+        _NoDuplicatesRepository(),
+      ),
       // Y con la cola del servidor (M24c-1a C1a).
       adminDownloadsQueueRepositoryProvider.overrideWithValue(
         _NoQueueRepository(),
@@ -253,6 +281,16 @@ void main() {
     });
   }
 
+  testWidgets('Profile de un Owner pide el recuento de duplicados al abrirse', (
+    WidgetTester tester,
+  ) async {
+    _duplicatesFetches = 0;
+    await _pump(tester, await _signedIn(), const ProfileScreen());
+    await tester.pump();
+    expect(_duplicatesFetches, 1);
+    expect(find.text('4 possible duplicates'), findsOneWidget);
+  });
+
   group('reproductor y cola con una pista sonando', () {
     Future<ProviderContainer> playing() async {
       final ProviderContainer container = await _signedIn();
@@ -306,61 +344,72 @@ void main() {
     });
   });
 
-  group('reproductor y cola: pista real que el catálogo simulado no conoce', () {
-    // Regresión: `player_screen.dart` y `queue_screen.dart` resolvían la
-    // pista "sonando ahora" solo contra `CatalogController` (el catálogo
-    // simulado de M0), que nunca conoce una pista real del servidor. El
-    // resultado era `track == null` y el estado vacío ("Nothing is playing
-    // right now") con una pista de verdad sonando -- confirmado en
-    // dispositivo con `dumpsys media.audio_flinger` mostrando la posición
-    // avanzando mientras la pantalla decía que no sonaba nada. Mismo
-    // criterio que D-122: usar `playback.track` primero, el catálogo
-    // simulado solo como respaldo.
-    const Track serverOnlyTrack = Track(
-      id: 'server-track-not-in-mock-catalog',
-      title: 'Server Only Song',
-      artistId: 'server-artist-1',
-      artistName: 'Server Artist',
-      albumId: 'server-album-1',
-      albumName: 'Server Album',
-      duration: Duration(minutes: 3),
-      artworkId: 'server-track-not-in-mock-catalog',
-      trackNumber: 1,
-      isExplicit: false,
-      variantKey: 'lossless',
-    );
+  group(
+    'reproductor y cola: pista real que el catálogo simulado no conoce',
+    () {
+      // Regresión: `player_screen.dart` y `queue_screen.dart` resolvían la
+      // pista "sonando ahora" solo contra `CatalogController` (el catálogo
+      // simulado de M0), que nunca conoce una pista real del servidor. El
+      // resultado era `track == null` y el estado vacío ("Nothing is playing
+      // right now") con una pista de verdad sonando -- confirmado en
+      // dispositivo con `dumpsys media.audio_flinger` mostrando la posición
+      // avanzando mientras la pantalla decía que no sonaba nada. Mismo
+      // criterio que D-122: usar `playback.track` primero, el catálogo
+      // simulado solo como respaldo.
+      const Track serverOnlyTrack = Track(
+        id: 'server-track-not-in-mock-catalog',
+        title: 'Server Only Song',
+        artistId: 'server-artist-1',
+        artistName: 'Server Artist',
+        albumId: 'server-album-1',
+        albumName: 'Server Album',
+        duration: Duration(minutes: 3),
+        artworkId: 'server-track-not-in-mock-catalog',
+        trackNumber: 1,
+        isExplicit: false,
+        variantKey: 'lossless',
+      );
 
-    Future<ProviderContainer> playingServerOnlyTrack() async {
-      final ProviderContainer container = await _signedIn();
-      container
-          .read(queueControllerProvider.notifier)
-          .setQueue(<String>[serverOnlyTrack.id], fromLabel: 'Server');
-      container
-          .read(playbackControllerProvider.notifier)
-          .playTrack(serverOnlyTrack.id, track: serverOnlyTrack);
-      return container;
-    }
+      Future<ProviderContainer> playingServerOnlyTrack() async {
+        final ProviderContainer container = await _signedIn();
+        container.read(queueControllerProvider.notifier).setQueue(<String>[
+          serverOnlyTrack.id,
+        ], fromLabel: 'Server');
+        container
+            .read(playbackControllerProvider.notifier)
+            .playTrack(serverOnlyTrack.id, track: serverOnlyTrack);
+        return container;
+      }
 
-    testWidgets(
-      'Player dibuja título y artista en vez de "Nothing is playing"',
-      (WidgetTester tester) async {
-        await _pump(tester, await playingServerOnlyTrack(), const PlayerScreen());
+      testWidgets(
+        'Player dibuja título y artista en vez de "Nothing is playing"',
+        (WidgetTester tester) async {
+          await _pump(
+            tester,
+            await playingServerOnlyTrack(),
+            const PlayerScreen(),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text(AppStrings.playerNothingPlaying), findsNothing);
+          expect(find.text(serverOnlyTrack.title), findsOneWidget);
+          expect(find.text(serverOnlyTrack.artistName), findsOneWidget);
+        },
+      );
+
+      testWidgets('Queue dibuja la pista "sonando ahora"', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          await playingServerOnlyTrack(),
+          const QueueScreen(),
+        );
         expect(tester.takeException(), isNull);
-        expect(find.text(AppStrings.playerNothingPlaying), findsNothing);
         expect(find.text(serverOnlyTrack.title), findsOneWidget);
         expect(find.text(serverOnlyTrack.artistName), findsOneWidget);
-      },
-    );
-
-    testWidgets('Queue dibuja la pista "sonando ahora"', (
-      WidgetTester tester,
-    ) async {
-      await _pump(tester, await playingServerOnlyTrack(), const QueueScreen());
-      expect(tester.takeException(), isNull);
-      expect(find.text(serverOnlyTrack.title), findsOneWidget);
-      expect(find.text(serverOnlyTrack.artistName), findsOneWidget);
-    });
-  });
+      });
+    },
+  );
 
   testWidgets('un oyente no ve el bloque de administración del perfil', (
     WidgetTester tester,
@@ -430,10 +479,17 @@ void main() {
     // Y no se puede comprobar contra el servidor, porque en M5 **ninguna
     // ruta exige todavía un permiso**: los endpoints administrativos son
     // M24a en adelante. Lo que hay que verificar hoy es la pantalla.
-    for (final String section in <String>['users', 'queue', 'storage', 'providers']) {
+    for (final String section in <String>[
+      'users',
+      'queue',
+      'storage',
+      'providers',
+    ]) {
       testWidgets('un oyente que llega a /admin/$section ve la pantalla '
           'restringida', (WidgetTester tester) async {
-        final ProviderContainer container = await _signedIn(role: Role.listener);
+        final ProviderContainer container = await _signedIn(
+          role: Role.listener,
+        );
 
         await _pump(tester, container, AdminScreen(section: section));
 

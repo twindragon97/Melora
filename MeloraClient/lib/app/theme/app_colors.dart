@@ -216,6 +216,12 @@ abstract final class AppColors {
   /// (D:L722) y la tarjeta "Playing from" (D:L748): `rgba(255,255,255,.03)`.
   static const Color panelCardFill = Color(0x08FFFFFF);
 
+  /// Menú de fila de «Duplicates» (`.menu` de `docs/design/m24d-mobile.html`).
+  static const Color rowMenuSurface = Color(0xFF1B1E33);
+
+  /// Aviso con «Undo» de «Duplicates» (`.toast` de `m24d-mobile.html`).
+  static const Color undoToastSurface = Color(0xFF262A44);
+
   /// Borde de la tarjeta de cola vacía (D:L722): `rgba(255,255,255,.12)`.
   static const Color panelCardBorder = Color(0x1FFFFFFF);
 

@@ -3,8 +3,9 @@
 /// y «Not a duplicate». Descartar saca la fila animada y deja un aviso con
 /// «Undo» de 5 s (guía de feedback R1, R3, R4, R5, R10, R11).
 ///
-/// «Compare» (03) y «Merge history» (05) son otras piezas: aquí son los
-/// ganchos [onCompare] y [onOpenHistory], que por defecto avisan con un toast.
+/// «Compare» abre 03 (`AdminMergeCompareView`) salvo que se pase [onCompare].
+/// «Merge history» (05) es otra pieza: el gancho [onOpenHistory] avisa por
+/// defecto con un toast.
 /// La sección «Dismissed (n)» con «Restore» (02g) no está en esta pieza.
 library;
 
@@ -21,6 +22,7 @@ import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
+import 'admin_merge_compare_view.dart';
 
 bool _isMotionReduced(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
@@ -32,7 +34,7 @@ const double _loadMoreExtent = 400;
 class AdminDuplicatesView extends ConsumerStatefulWidget {
   const AdminDuplicatesView({this.onCompare, this.onOpenHistory, super.key});
 
-  /// Lleva a 03. `null`: destino provisional (un toast).
+  /// Lleva a 03. `null`: abre `AdminMergeCompareView`.
   final void Function(DuplicatePair pair)? onCompare;
 
   /// Lleva a 05. `null`: destino provisional (un toast).
@@ -63,13 +65,17 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
     super.dispose();
   }
 
-  void _provisional() => ref
-      .read(toastControllerProvider.notifier)
-      .show(AppStrings.duplicatesProvisional);
-
   void _compare(DuplicatePair pair) {
     final void Function(DuplicatePair)? handler = widget.onCompare;
-    handler == null ? _provisional() : handler(pair);
+    if (handler != null) {
+      handler(pair);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext _) => AdminMergeCompareView(pair: pair),
+      ),
+    );
   }
 
   @override
@@ -126,6 +132,13 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
           textColor: AppColors.warningLight,
         ),
       ],
+      if (state.hasStaleNotice && showList)
+        const _Note(
+          title: AppStrings.mergeStaleTitle,
+          body: AppStrings.mergeStaleBody,
+          color: AppColors.warning,
+          textColor: AppColors.warningLight,
+        ),
       if (isLoading) const _Skeleton(),
       if (isFailed) ...<Widget>[
         const _Note(
@@ -245,7 +258,7 @@ class _Tabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: const Color(0x0FFFFFFF),
+        color: AppColors.ghostFill,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -426,7 +439,7 @@ class _SecondaryButton extends StatelessWidget {
           height: 50,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0x12FFFFFF),
+            color: AppColors.ghostFillStrong,
             borderRadius: BorderRadius.circular(15),
           ),
           child: ExcludeSemantics(
@@ -497,7 +510,7 @@ class _Skeleton extends StatelessWidget {
     width: width,
     height: height,
     decoration: BoxDecoration(
-      color: const Color(0x14FFFFFF),
+      color: AppColors.interactiveFillHighlight,
       borderRadius: BorderRadius.circular(radius),
     ),
   );
@@ -626,10 +639,10 @@ class _PairTileState extends State<_PairTile>
     final Offset origin = box.localToGlobal(Offset.zero, ancestor: overlay);
     final _RowMenuAction? picked = await showMenu<_RowMenuAction>(
       context: anchor,
-      color: const Color(0xFF1B1E33),
+      color: AppColors.rowMenuSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0x1AFFFFFF)),
+        side: const BorderSide(color: AppColors.ghostBorder),
       ),
       position: RelativeRect.fromLTRB(
         origin.dx,
@@ -842,7 +855,7 @@ class _PairTileState extends State<_PairTile>
                         width: 32,
                         height: 32,
                         decoration: const BoxDecoration(
-                          color: Color(0x12FFFFFF),
+                          color: AppColors.ghostFillStrong,
                           shape: BoxShape.circle,
                         ),
                         child: const ExcludeSemantics(
@@ -909,9 +922,9 @@ class _UndoToast extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 50),
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: const Color(0xFF262A44),
+          color: AppColors.undoToastSurface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0x1AFFFFFF)),
+          border: Border.all(color: AppColors.ghostBorder),
         ),
         child: Stack(
           children: <Widget>[
