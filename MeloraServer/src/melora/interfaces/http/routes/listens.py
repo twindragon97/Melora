@@ -14,6 +14,7 @@ que corta con 413 antes de que esta ruta lea nada; 50 ítems caben de sobra.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.acquisition.store import resolve_live_track_ids
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
@@ -152,8 +154,13 @@ def build_listens_router(
         try:
             async with engine.begin() as connection:
                 enqueuer = ScrobbleEnqueuer(connection, session.user_id, now, enqueue_window_days)
+                # M24d: el cliente instalado puede mandar una pista fusionada; se cuenta para la
+                # vigente. Una consulta por nivel de salto para todo el lote, no una por ítem.
+                live_ids = await resolve_live_track_ids(
+                    connection, [item.track_id for item in body.items]
+                )
                 for item in body.items:
-                    listen = _incoming(item)
+                    listen = replace(_incoming(item), track_id=live_ids[item.track_id])
                     verdict = validate_listen(listen, now, window)
                     if verdict.status is not None:
                         outcome = ListenOutcome(

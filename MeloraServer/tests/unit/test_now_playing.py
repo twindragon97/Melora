@@ -121,6 +121,11 @@ def _rig(monkeypatch: pytest.MonkeyPatch, *, max_threads: int = 4) -> _Rig:
     async def fake_visible(connection, user_id, track_id):  # type: ignore[no-untyped-def]
         return visible["value"]
 
+    async def no_merge(connection, track_id):  # type: ignore[no-untyped-def]
+        return track_id
+
+    # La resolución del salto va contra la base: la cubre `test_merged_track_playback_routes.py`.
+    monkeypatch.setattr(module, "resolve_live_track_id", no_merge)
     monkeypatch.setattr(module, "is_track_visible_to_user", fake_visible)
     monkeypatch.setattr(module, "decrypt_field", lambda *args: b"sk-secreta")
     service = module.NowPlayingService(

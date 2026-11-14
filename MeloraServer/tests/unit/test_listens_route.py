@@ -67,6 +67,11 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             )
         return ListenOutcome(listen.client_listen_id, ListenStatus.RECORDED)
 
+    async def no_merge(connection, track_ids):  # type: ignore[no-untyped-def]
+        return {track_id: track_id for track_id in track_ids}
+
+    # La resolución del salto va contra la base: la cubre `test_merged_track_playback_routes.py`.
+    monkeypatch.setattr(module, "resolve_live_track_ids", no_merge)
     monkeypatch.setattr(module, "is_track_visible_to_user", fake_visible)
     monkeypatch.setattr(module, "context_visible_to_user", fake_context)
     monkeypatch.setattr(module, "record_listen", fake_record)

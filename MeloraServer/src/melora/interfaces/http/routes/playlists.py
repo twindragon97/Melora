@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.store import resolve_live_track_id
 from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
@@ -586,6 +587,8 @@ def build_playlists_router(
         try:
             async with engine.begin() as connection:
                 track_id = body.initial_track_id
+                if track_id is not None:
+                    track_id = await resolve_live_track_id(connection, track_id)
                 # D-150: la misma función que la ingesta de `listen`; antes de escribir nada.
                 if track_id is not None and not await is_track_addable_by_user(
                     connection, session.user_id, track_id
@@ -694,14 +697,15 @@ def build_playlists_router(
 
         try:
             async with engine.begin() as connection:
+                track_id = await resolve_live_track_id(connection, body.track_id)
                 # D-150: inexistente y no visible dan lo mismo.
-                if not await is_track_addable_by_user(connection, session.user_id, body.track_id):
+                if not await is_track_addable_by_user(connection, session.user_id, track_id):
                     return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
                 outcome = await add_item(
                     connection,
                     session.user_id,
                     playlist_id,
-                    body.track_id,
+                    track_id,
                     allow_duplicate=body.allow_duplicate,
                     expected_revision=expected_revision,
                     max_items=max_items,

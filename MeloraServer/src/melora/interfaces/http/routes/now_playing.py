@@ -27,6 +27,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.store import resolve_live_track_id
 from melora.identity.lastfm_models import LastFmLinkStatus
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -146,6 +147,8 @@ class NowPlayingService:
             link = (await connection.execute(_SELECT_LINK, {"user_id": user_id})).mappings().first()
             if link is None or link["status"] != LastFmLinkStatus.LINKED.value:
                 return None
+            # M24d: el cliente instalado puede mandar una pista fusionada; suena la vigente.
+            track_id = await resolve_live_track_id(connection, track_id)
             if not await is_track_visible_to_user(connection, user_id, track_id):
                 return None
             names = (await connection.execute(_SELECT_NAMES, {"track_id": track_id})).mappings().first()
