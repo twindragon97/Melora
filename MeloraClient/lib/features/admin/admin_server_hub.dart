@@ -20,6 +20,7 @@ import '../../state/session_controller.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../profile/profile_screen.dart' show duplicatesEntrySubtitle;
 import '../profile/sub_page.dart';
 import 'server_admin_entries.dart';
 
@@ -49,6 +50,15 @@ class AdminServerHub extends ConsumerWidget {
                 warning: entry.warning?.call(ref),
                 showChevron: true,
                 onTap: () => context.go(Routes.adminSection(entry.section)),
+              ),
+            // Aparte de `serverAdminEntries`: esa lista también la leen el
+            // perfil móvil y Ajustes, que no llevan esta fila (maqueta D01).
+            if (permissions.contains(Permission.catalogCorrect))
+              SettingsRow.label(
+                label: AppStrings.duplicatesTitle,
+                subtitle: duplicatesEntrySubtitle(ref),
+                showChevron: true,
+                onTap: () => context.go(Routes.adminSection('duplicates')),
               ),
           ],
         ),

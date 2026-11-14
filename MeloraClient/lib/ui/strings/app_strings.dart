@@ -3021,6 +3021,16 @@ abstract final class AppStrings {
       "Couldn't undo. This pair is still marked as not a duplicate.";
   static const String duplicatesPairChangedRow = 'This pair changed.';
   static const String duplicatesProvisional = 'Not available yet';
+  // Escritorio (maqueta m24d-desktop.html, D02a-f).
+  static const String duplicatesPairUnavailable = 'Pair no longer available';
+  static const String duplicatesRefreshTheList = 'Refresh the list';
+  static const String duplicatesColumnTrackA = 'Track A';
+  static const String duplicatesColumnTrackB = 'Track B';
+  static const String duplicatesColumnWhy = 'Why proposed';
+  static const String duplicatesColumnPairs = 'Pairs';
+  static const String duplicatesLoadFailedDesktop =
+      "Couldn't load duplicates";
+  static const String duplicatesLeaving = 'leaving the list…';
   static String duplicatesSignal(int deltaMs) {
     final int seconds = (deltaMs.abs() / 1000).round();
     return 'Same title · same artist · Δ ${seconds ~/ 60}:'

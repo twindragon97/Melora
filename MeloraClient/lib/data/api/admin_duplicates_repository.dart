@@ -20,6 +20,8 @@ class DuplicateTrackSummary {
     required this.artistName,
     required this.durationMs,
     this.artwork,
+    this.hasAudio = false,
+    this.isDownloading = false,
   });
 
   /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
@@ -30,6 +32,8 @@ class DuplicateTrackSummary {
         artistName: json['artist_name'] as String,
         durationMs: json['duration_ms'] as int? ?? 0,
         artwork: ServerArtwork.tryParse(json['artwork']),
+        hasAudio: json['has_audio'] as bool? ?? false,
+        isDownloading: json['is_downloading'] as bool? ?? false,
       );
 
   final String id;
@@ -37,6 +41,8 @@ class DuplicateTrackSummary {
   final String artistName;
   final int durationMs;
   final ServerArtwork? artwork;
+  final bool hasAudio;
+  final bool isDownloading;
 }
 
 /// Lo que propuso el par. Hoy solo existe `same_title_artist` para pistas.

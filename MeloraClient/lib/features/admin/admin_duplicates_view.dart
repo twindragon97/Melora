@@ -21,14 +21,10 @@ import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
+import 'admin_duplicates_shared.dart';
 import 'admin_merge_compare_view.dart';
 import 'admin_merge_history_view.dart';
 
-bool _isMotionReduced(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context) ||
-    View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
-
-const Duration _rowExitDuration = Duration(milliseconds: 260);
 const double _loadMoreExtent = 400;
 
 class AdminDuplicatesView extends ConsumerStatefulWidget {
@@ -92,17 +88,11 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
     final AdminDuplicatesController controller = ref.read(
       adminDuplicatesProvider.notifier,
     );
-    final bool isLoading =
-        state.load == DuplicatesLoad.loading ||
-        (state.load == DuplicatesLoad.loaded &&
-            state.pairs.isEmpty &&
-            state.nextCursor != null);
-    final bool isFailed = state.load == DuplicatesLoad.failed;
-    final bool isEmpty = state.load == DuplicatesLoad.loaded && !isLoading
-        ? state.pairs.isEmpty
-        : false;
-    final bool showList =
-        state.load == DuplicatesLoad.loaded && !isEmpty && !isLoading;
+    final DuplicatesPhase phase = duplicatesPhase(state);
+    final bool isLoading = phase == DuplicatesPhase.loading;
+    final bool isFailed = phase == DuplicatesPhase.failed;
+    final bool isEmpty = phase == DuplicatesPhase.empty;
+    final bool showList = phase == DuplicatesPhase.list;
 
     // El estado de carga lleva la insignia «Admin» y nada más (02a).
     final Widget trailing = isLoading
@@ -561,8 +551,6 @@ class _Skeleton extends StatelessWidget {
   }
 }
 
-enum _RowMenuAction { compare, notDuplicate }
-
 /// Una fila de par. Al empezar a salir se desvanece y se desliza 24 px y luego
 /// pliega su alto (02f); con movimiento reducido sale en seco.
 class _PairTile extends StatefulWidget {
@@ -589,97 +577,18 @@ class _PairTile extends StatefulWidget {
   State<_PairTile> createState() => _PairTileState();
 }
 
-class _PairTileState extends State<_PairTile>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _exit = AnimationController(
-    vsync: this,
-    duration: _rowExitDuration,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.isLeaving) {
-      _startLeaving();
-    }
-  }
-
-  @override
-  void didUpdateWidget(_PairTile old) {
-    super.didUpdateWidget(old);
-    if (!old.isLeaving && widget.isLeaving) {
-      _startLeaving();
-    } else if (old.isLeaving && !widget.isLeaving) {
-      _exit.value = 0;
-    }
-  }
-
-  void _startLeaving() {
-    if (_isMotionReduced(context)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.isLeaving) {
-          widget.onLeft();
-        }
-      });
-      return;
-    }
-    _exit.forward(from: 0).whenComplete(() {
-      if (mounted && widget.isLeaving) {
-        widget.onLeft();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _exit.dispose();
-    super.dispose();
-  }
-
+class _PairTileState extends State<_PairTile> {
   Future<void> _openMenu(BuildContext anchor) async {
-    final RenderBox box = anchor.findRenderObject()! as RenderBox;
-    final RenderBox overlay =
-        Overlay.of(anchor).context.findRenderObject()! as RenderBox;
-    final Offset origin = box.localToGlobal(Offset.zero, ancestor: overlay);
-    final _RowMenuAction? picked = await showMenu<_RowMenuAction>(
-      context: anchor,
-      color: AppColors.rowMenuSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.ghostBorder),
-      ),
-      position: RelativeRect.fromLTRB(
-        origin.dx,
-        origin.dy + box.size.height,
-        overlay.size.width - origin.dx - box.size.width,
-        0,
-      ),
-      items: <PopupMenuEntry<_RowMenuAction>>[
-        PopupMenuItem<_RowMenuAction>(
-          value: _RowMenuAction.compare,
-          child: Text(AppStrings.duplicatesCompare, style: _menuStyle),
-        ),
-        PopupMenuItem<_RowMenuAction>(
-          value: _RowMenuAction.notDuplicate,
-          child: Text(AppStrings.duplicatesNotDuplicate, style: _menuStyle),
-        ),
-      ],
-    );
+    final DuplicateRowAction? picked = await showDuplicateRowMenu(anchor);
     switch (picked) {
-      case _RowMenuAction.compare:
+      case DuplicateRowAction.compare:
         widget.onCompare();
-      case _RowMenuAction.notDuplicate:
+      case DuplicateRowAction.notDuplicate:
         widget.onDismiss();
       case null:
         break;
     }
   }
-
-  static final TextStyle _menuStyle = AppTypography.body.copyWith(
-    fontSize: 13.5,
-    fontWeight: FontWeight.w600,
-    color: AppColors.textPrimary,
-  );
 
   Widget _thumb(DuplicateTrackSummary side, {required bool overlap}) {
     return Padding(
@@ -880,36 +789,15 @@ class _PairTileState extends State<_PairTile>
       ),
     );
 
-    return AnimatedBuilder(
-      animation: _exit,
-      builder: (BuildContext context, Widget? child) {
-        final double t = _exit.value;
-        final double slide = Curves.easeOut.transform((t / 0.55).clamp(0, 1));
-        final double collapse = Curves.easeInOut.transform(
-          ((t - 0.55) / 0.45).clamp(0, 1),
-        );
-        return ClipRect(
-          child: Align(
-            alignment: Alignment.topCenter,
-            heightFactor: 1 - collapse,
-            child: Opacity(
-              opacity: 1 - 0.65 * slide,
-              child: Transform.translate(
-                offset: Offset(24 * slide, 0),
-                child: child,
-              ),
-            ),
-          ),
-        );
-      },
+    return DuplicateRowExit(
+      isLeaving: widget.isLeaving,
+      onLeft: widget.onLeft,
       child: Opacity(opacity: isChanged ? 0.5 : 1, child: content),
     );
   }
 }
 
-/// El aviso de la maqueta (`.toast`, 02f): texto, «Undo» y una barra que se
-/// vacía en 5 s. Con movimiento reducido la barra no se anima; el texto y el
-/// botón dicen lo mismo.
+/// El aviso de 02f, pegado abajo y a todo el ancho.
 class _UndoToast extends StatelessWidget {
   const _UndoToast({required this.onUndo, super.key});
 
@@ -917,89 +805,11 @@ class _UndoToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool reduced = _isMotionReduced(context);
     return Positioned(
       left: 14,
       right: 14,
       bottom: 26,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 50),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: AppColors.undoToastSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.ghostBorder),
-        ),
-        child: Stack(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        AppStrings.duplicatesDismissedToast,
-                        style: AppTypography.body.copyWith(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: AppStrings.duplicatesUndo,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onUndo,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 15,
-                        ),
-                        child: ExcludeSemantics(
-                          child: Text(
-                            AppStrings.duplicatesUndo,
-                            style: AppTypography.body.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.blueLight,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (!reduced)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(begin: 1, end: 0),
-                  duration: duplicateUndoWindow,
-                  builder: (BuildContext context, double value, Widget? _) =>
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: value,
-                          child: Container(
-                            height: 3,
-                            color: AppColors.blueLight,
-                          ),
-                        ),
-                      ),
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: DuplicateUndoNotice(onUndo: onUndo),
     );
   }
 }

@@ -44,6 +44,7 @@ import '../profile/profile_screen.dart' show canAdministerInstance;
 import '../profile/sub_page.dart';
 import 'admin_audit_view.dart';
 import 'admin_downloads_queue_view.dart';
+import 'admin_duplicates_desktop_view.dart';
 import 'admin_duplicates_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
@@ -115,7 +116,10 @@ class AdminScreen extends ConsumerWidget {
       'settings' => const AdminSettingsView(),
       'providers' => const AdminProvidersView(),
       'audit' => const AdminAuditView(),
-      'duplicates' => const AdminDuplicatesView(),
+      'duplicates' =>
+        ref.watch(meloraShellProvider) == MeloraShell.desktop
+            ? const AdminDuplicatesDesktopView()
+            : const AdminDuplicatesView(),
       // Las invitaciones viven dentro de "Users and access", como en el
       // prototipo.
       _ => const _UsersView(),
