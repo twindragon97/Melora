@@ -16,6 +16,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_duplicates_repository.dart';
 import '../../state/admin_duplicates.dart';
+import '../../state/admin_merge_history.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -143,11 +144,27 @@ class _AdminMergeCompareViewState extends ConsumerState<AdminMergeCompareView> {
       return;
     }
     switch (result) {
-      case MergeDone():
+      case MergeDone(:final String mergeId):
+        // El aviso sobrevive a esta pantalla, así que su «Undo» no puede
+        // usar el `ref` de ella.
+        final ProviderContainer container = ProviderScope.containerOf(context);
+        final String survivorTitle = preview.survivor.title;
         ref
             .read(toastControllerProvider.notifier)
-            .show(AppStrings.mergeDoneToast(preview.survivor.title));
-        controller.refreshAfterMerge();
+            .showWithActions(
+              AppStrings.mergeDoneToast(survivorTitle),
+              <ToastAction>[
+                ToastAction(
+                  label: AppStrings.mergeToastUndo,
+                  onPressed: () => undoMergeFromToast(
+                    container,
+                    mergeId: mergeId,
+                    survivorTitle: survivorTitle,
+                  ),
+                ),
+              ],
+            );
+        controller.leaveAfterMerge(widget.pair);
         navigator.pop();
       case MergeFailed(failure: MergeFailure.stale):
         controller.refreshAfterStale();

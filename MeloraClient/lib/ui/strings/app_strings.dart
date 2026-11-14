@@ -1,4 +1,5 @@
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/admin_duplicates_repository.dart' show MergeUndoBlock;
 import '../../data/api/downloads_responses.dart';
 import '../../data/api/mixes_repository.dart' show MixKind;
 import '../../domain/track.dart';
@@ -3093,4 +3094,77 @@ abstract final class AppStrings {
   static const String mergeFailedTitle = "Couldn't merge.";
   static const String mergeFailedBody = ' Nothing was changed.';
   static String mergeDoneToast(String title) => 'Merged into $title';
+  static const String mergeToastUndo = 'Undo';
+  static const String mergeToastUndoing = 'Undoing the merge…';
+  static const String mergeToastUndone = 'Merge undone';
+
+  // M24d 05 · registro de merges.
+  static const String mergeHistoryTitle = 'Merge history';
+  static const String mergeHistoryLoading = 'Loading the merge history';
+  static const String mergeHistoryEmptyTitle = 'No merges yet';
+  static const String mergeHistoryEmptyHint =
+      'Merges you confirm will be listed here so you can undo them.';
+  static const String mergeHistoryLoadFailedTitle =
+      "Couldn't load the merge history.";
+  static const String mergeHistoryLoadFailedBody = ' Nothing was changed.';
+  static const String mergeHistoryMerged = 'Merged';
+  static const String mergeHistoryUndoMerge = 'Undo merge';
+  static const String mergeHistoryUndoing = 'Undoing…';
+  static const String mergeHistoryPairBack = 'The pair is back in Duplicates.';
+  static String mergeHistoryRowTitle(String absorbed, String survivor) =>
+      '$absorbed → $survivor';
+  static String mergeHistoryMeta(DateTime mergedAt, String actor) =>
+      '${_historyDate(mergedAt)} · $actor';
+  static String mergeHistoryUndone(DateTime undoneAt, DateTime now) {
+    final DateTime local = undoneAt.toLocal();
+    final DateTime today = now.toLocal();
+    final bool isToday =
+        local.year == today.year &&
+        local.month == today.month &&
+        local.day == today.day;
+    return isToday ? 'Undone today' : 'Undone ${local.day} ${_month(local)}';
+  }
+
+  static String _month(DateTime date) => const <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ][date.month - 1];
+
+  static String _historyDate(DateTime date) {
+    final DateTime local = date.toLocal();
+    final String hour = local.hour.toString().padLeft(2, '0');
+    final String minute = local.minute.toString().padLeft(2, '0');
+    return '${local.day} ${_month(local)} ${local.year}, $hour:$minute';
+  }
+
+  /// La razón de un registro que ya no se puede deshacer, a partir de lo que
+  /// dice el servidor (`undo_blocked_by` del listado o `reason` del `409`).
+  static String mergeUndoBlockedReason(MergeUndoBlock reason, String title) =>
+      switch (reason) {
+        MergeUndoBlock.laterMerge =>
+          'Undo the later merge into «$title» first',
+        MergeUndoBlock.audioChanged =>
+          '«$title» has new audio since the merge',
+        MergeUndoBlock.alreadyUndone => 'This merge was already undone',
+        MergeUndoBlock.unknown => "This merge can't be undone right now",
+      };
+
+  /// El `409` de «Undo merge»: la razón que acaba de dar el servidor.
+  static String mergeUndoBlockedNow(MergeUndoBlock reason, String title) =>
+      "Couldn't undo: ${mergeUndoBlockedReason(reason, title)}.";
+  static const String mergeUndoBusy =
+      'Melora is busy with these tracks. Try again in a moment.';
+  static const String mergeUndoGone =
+      "Couldn't undo: this merge no longer exists.";
+  static const String mergeUndoFailed = "Couldn't undo. Nothing was changed.";
 }

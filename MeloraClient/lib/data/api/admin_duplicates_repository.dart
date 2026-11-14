@@ -295,6 +295,128 @@ class MergeFailed extends MergeResult {
   final MergeFailure failure;
 }
 
+/// Por qué el servidor dice que un merge no se puede deshacer (spec §2.4 y
+/// §2.7). `unknown` cubre un valor que este cliente no conoce.
+enum MergeUndoBlock {
+  laterMerge,
+  audioChanged,
+  alreadyUndone,
+  unknown;
+
+  static MergeUndoBlock parse(Object? wire) => switch (wire) {
+    'later_merge' => laterMerge,
+    'audio_changed' => audioChanged,
+    'already_undone' => alreadyUndone,
+    _ => unknown,
+  };
+}
+
+/// Una fila del registro (`GET .../merges`). Solo catálogo y el nombre público
+/// del admin que fusionó (D-363.4).
+class MergeHistoryEntry {
+  const MergeHistoryEntry({
+    required this.mergeId,
+    required this.absorbed,
+    required this.survivor,
+    required this.actorDisplayName,
+    required this.mergedAt,
+    required this.undoneAt,
+    required this.canUndo,
+    required this.blockedBy,
+  });
+
+  factory MergeHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final Object? blocked = json['undo_blocked_by'];
+    final Object? undoneAt = json['undone_at'];
+    return MergeHistoryEntry(
+      mergeId: json['merge_id'] as String,
+      absorbed: DuplicateTrackSummary.fromJson(
+        json['absorbed'] as Map<String, dynamic>,
+      ),
+      survivor: DuplicateTrackSummary.fromJson(
+        json['survivor'] as Map<String, dynamic>,
+      ),
+      actorDisplayName: json['actor_display_name'] as String,
+      mergedAt: DateTime.parse(json['merged_at'] as String),
+      undoneAt: undoneAt is String ? DateTime.parse(undoneAt) : null,
+      canUndo: json['can_undo'] as bool,
+      blockedBy: blocked == null ? null : MergeUndoBlock.parse(blocked),
+    );
+  }
+
+  final String mergeId;
+  final DuplicateTrackSummary absorbed;
+  final DuplicateTrackSummary survivor;
+
+  /// Tal como lo manda el servidor, también «deleted user».
+  final String actorDisplayName;
+  final DateTime mergedAt;
+  final DateTime? undoneAt;
+  final bool canUndo;
+  final MergeUndoBlock? blockedBy;
+
+  MergeHistoryEntry copyWith({
+    DateTime? undoneAt,
+    bool? canUndo,
+    MergeUndoBlock? blockedBy,
+  }) => MergeHistoryEntry(
+    mergeId: mergeId,
+    absorbed: absorbed,
+    survivor: survivor,
+    actorDisplayName: actorDisplayName,
+    mergedAt: mergedAt,
+    undoneAt: undoneAt ?? this.undoneAt,
+    canUndo: canUndo ?? this.canUndo,
+    blockedBy: blockedBy ?? this.blockedBy,
+  );
+}
+
+sealed class MergeHistoryPageResult {
+  const MergeHistoryPageResult();
+}
+
+class MergeHistoryLoaded extends MergeHistoryPageResult {
+  const MergeHistoryLoaded({required this.entries, required this.nextCursor});
+  final List<MergeHistoryEntry> entries;
+  final String? nextCursor;
+}
+
+/// Sin respuesta, `403`, `422` (cursor inválido), cuerpo ilegible...
+class MergeHistoryFailure extends MergeHistoryPageResult {
+  const MergeHistoryFailure();
+}
+
+sealed class MergeUndoResult {
+  const MergeUndoResult();
+}
+
+class MergeUndone extends MergeUndoResult {
+  const MergeUndone(this.undoneAt);
+  final DateTime undoneAt;
+}
+
+/// `409 merge.undo_blocked`: [reason] es el que dice el servidor **ahora**,
+/// que puede no ser el que decía el listado.
+class MergeUndoBlocked extends MergeUndoResult {
+  const MergeUndoBlocked(this.reason);
+  final MergeUndoBlock reason;
+}
+
+/// `404`: el merge ya no existe.
+class MergeUndoGone extends MergeUndoResult {
+  const MergeUndoGone();
+}
+
+/// `409 merge.busy`: se puede reintentar.
+class MergeUndoBusy extends MergeUndoResult {
+  const MergeUndoBusy();
+}
+
+/// `409 merge.conflict`, `5xx`, red, cuerpo ilegible: no se cambió nada.
+class MergeUndoFailed extends MergeUndoResult {
+  const MergeUndoFailed();
+}
+
 class AdminDuplicatesRepository {
   const AdminDuplicatesRepository(this._dio);
 
@@ -433,6 +555,71 @@ class AdminDuplicatesRepository {
       });
     } catch (_) {
       return const MergeFailed(MergeFailure.other);
+    }
+  }
+
+  /// Registro de merges de pistas, el más reciente primero (spec §2.4).
+  Future<MergeHistoryPageResult> fetchTrackMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_root(baseUrl)}/api/v1/admin/catalog/merges',
+        queryParameters: <String, Object>{
+          'kind': 'track',
+          'limit': limit,
+          'cursor': ?cursor,
+        },
+      );
+      final Object? body = response.data;
+      final Object? items = body is Map ? body['items'] : null;
+      if (items is! List) {
+        return const MergeHistoryFailure();
+      }
+      final Object? next = (body as Map)['next_cursor'];
+      return MergeHistoryLoaded(
+        entries: <MergeHistoryEntry>[
+          for (final Object? item in items)
+            MergeHistoryEntry.fromJson(item! as Map<String, dynamic>),
+        ],
+        nextCursor: next is String ? next : null,
+      );
+    } catch (_) {
+      return const MergeHistoryFailure();
+    }
+  }
+
+  /// Deshace [mergeId] (spec §2.7). Nunca lanza.
+  Future<MergeUndoResult> undoMerge({
+    required String baseUrl,
+    required String mergeId,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '${_root(baseUrl)}/api/v1/admin/catalog/merges/$mergeId/undo',
+      );
+      final Map<String, dynamic> body = response.data as Map<String, dynamic>;
+      return MergeUndone(DateTime.parse(body['undone_at'] as String));
+    } on DioException catch (exception) {
+      final Response<dynamic>? response = exception.response;
+      if (response?.statusCode == 404) {
+        return const MergeUndoGone();
+      }
+      final Object? body = response?.data;
+      final Object? code = body is Map ? body['code'] : null;
+      if (response?.statusCode == 409 && code == 'merge.undo_blocked') {
+        // `problem_response` pone `reason` al nivel de `code`, sin `details`.
+        return MergeUndoBlocked(
+          MergeUndoBlock.parse((body! as Map<dynamic, dynamic>)['reason']),
+        );
+      }
+      return code == 'merge.busy' && response?.statusCode == 409
+          ? const MergeUndoBusy()
+          : const MergeUndoFailed();
+    } catch (_) {
+      return const MergeUndoFailed();
     }
   }
 }

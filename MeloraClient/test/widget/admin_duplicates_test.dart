@@ -130,6 +130,20 @@ class _FakeRepo implements AdminDuplicatesRepository {
     required String survivorId,
     String? reason,
   }) => throw UnimplementedError();
+
+  // 05 (M24d C3) tiene su propia batería: `admin_merge_history_test.dart`.
+  @override
+  Future<MergeHistoryPageResult> fetchTrackMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MergeUndoResult> undoMerge({
+    required String baseUrl,
+    required String mergeId,
+  }) => throw UnimplementedError();
 }
 
 final List<void Function()> _scheduled = <void Function()>[];

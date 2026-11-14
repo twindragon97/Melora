@@ -175,6 +175,26 @@ class _Repo implements AdminDuplicatesRepository {
     required String aId,
     required String bId,
   }) async => DuplicateChangeResult.done;
+
+  final List<String> undoCalls = <String>[];
+  MergeUndoResult undoResult = MergeUndone(DateTime.utc(2026, 11, 14));
+
+  @override
+  Future<MergeUndoResult> undoMerge({
+    required String baseUrl,
+    required String mergeId,
+  }) async {
+    undoCalls.add(mergeId);
+    return undoResult;
+  }
+
+  // 05 (M24d C3) tiene su propia batería: `admin_merge_history_test.dart`.
+  @override
+  Future<MergeHistoryPageResult> fetchTrackMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) => throw UnimplementedError();
 }
 
 _Repo _repo() => _Repo((int a, int b) => <String, dynamic>{});
@@ -475,6 +495,51 @@ void main() {
       expect(repo.pageFetches, greaterThan(before));
       expect(find.text('Duplicates'), findsOneWidget);
       expect(find.text('Merge these tracks?'), findsNothing);
+    });
+
+    testWidgets('05a · el aviso «Merged into» ofrece «Undo» que deshace', (
+      tester,
+    ) async {
+      final _Repo repo = _repo();
+      await _openConfirm(tester, repo);
+      await tester.tap(find.text('Merge').last);
+      await tester.pumpAndSettle();
+
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(AdminDuplicatesView)),
+      );
+      final ToastState toast = container.read(toastControllerProvider);
+      expect(toast.message, 'Merged into $_title');
+      expect(toast.actions.map((ToastAction a) => a.label), <String>['Undo']);
+
+      final int before = repo.pageFetches;
+      toast.actions.single.onPressed();
+      await tester.pumpAndSettle();
+
+      expect(repo.undoCalls, <String>['m1']);
+      expect(container.read(toastControllerProvider).message, 'Merge undone');
+      expect(repo.pageFetches, greaterThan(before));
+    });
+
+    testWidgets('05a · si el «Undo» del aviso da 409, dice la razón', (
+      tester,
+    ) async {
+      final _Repo repo = _repo()
+        ..undoResult = const MergeUndoBlocked(MergeUndoBlock.audioChanged);
+      await _openConfirm(tester, repo);
+      await tester.tap(find.text('Merge').last);
+      await tester.pumpAndSettle();
+
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(AdminDuplicatesView)),
+      );
+      container.read(toastControllerProvider).actions.single.onPressed();
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(toastControllerProvider).message,
+        "Couldn't undo: «$_title» has new audio since the merge.",
+      );
     });
   });
 

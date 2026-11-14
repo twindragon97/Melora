@@ -1,0 +1,254 @@
+/// Estado de «Merge history» (M24d C3, pantalla 05): el registro de fusiones y
+/// el deshacer de cada una.
+///
+/// El texto de un bloqueo sale de lo que dice el servidor en el momento: el
+/// `undo_blocked_by` del listado, o el `reason` del `409` si el estado cambió
+/// entre la lectura y el pulsar. Nunca se deduce del estado local.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/admin_duplicates_repository.dart';
+import '../ui/strings/app_strings.dart';
+import 'admin_duplicates.dart';
+import 'session_controller.dart';
+import 'toast_controller.dart';
+
+const int _pageSize = 25;
+
+enum MergeHistoryLoad { loading, loaded, failed }
+
+class MergeHistoryState {
+  const MergeHistoryState({
+    this.load = MergeHistoryLoad.loading,
+    this.entries = const <MergeHistoryEntry>[],
+    this.nextCursor,
+    this.isLoadingMore = false,
+    this.undoing = const <String>{},
+    this.justUndone = const <String>{},
+    this.notes = const <String, String>{},
+  });
+
+  final MergeHistoryLoad load;
+  final List<MergeHistoryEntry> entries;
+  final String? nextCursor;
+  final bool isLoadingMore;
+
+  /// `merge_id` con un undo en vuelo: su botón dice «Undoing…» y no se pulsa.
+  final Set<String> undoing;
+
+  /// `merge_id` deshechos desde esta pantalla: la fila sale resaltada.
+  final Set<String> justUndone;
+
+  /// Marca persistente bajo la fila (guía R3): el motivo del último intento
+  /// fallido. Se queda hasta el siguiente intento o hasta recargar.
+  final Map<String, String> notes;
+
+  MergeHistoryState copyWith({
+    MergeHistoryLoad? load,
+    List<MergeHistoryEntry>? entries,
+    String? Function()? nextCursor,
+    bool? isLoadingMore,
+    Set<String>? undoing,
+    Set<String>? justUndone,
+    Map<String, String>? notes,
+  }) => MergeHistoryState(
+    load: load ?? this.load,
+    entries: entries ?? this.entries,
+    nextCursor: nextCursor == null ? this.nextCursor : nextCursor(),
+    isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+    undoing: undoing ?? this.undoing,
+    justUndone: justUndone ?? this.justUndone,
+    notes: notes ?? this.notes,
+  );
+}
+
+/// Tras deshacer un merge el par vuelve a ser candidato: la lista de 02 y su
+/// recuento se vuelven a leer.
+void _refreshDuplicates(Ref ref) {
+  ref.read(adminDuplicatesProvider.notifier).refresh();
+  ref.invalidate(duplicatesCountProvider);
+}
+
+class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
+  @override
+  MergeHistoryState build() {
+    Future<void>.microtask(refresh);
+    return const MergeHistoryState();
+  }
+
+  AdminDuplicatesRepository get _repository =>
+      ref.read(adminDuplicatesRepositoryProvider);
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+
+  int _readGeneration = 0;
+
+  /// Primera página (también «Try again»).
+  Future<void> refresh() async {
+    final String? baseUrl = _baseUrl;
+    final int generation = ++_readGeneration;
+    state = const MergeHistoryState();
+    if (baseUrl == null) {
+      state = state.copyWith(load: MergeHistoryLoad.failed);
+      return;
+    }
+    final MergeHistoryPageResult result = await _repository.fetchTrackMerges(
+      baseUrl: baseUrl,
+      limit: _pageSize,
+    );
+    if (!ref.mounted || generation != _readGeneration) {
+      return;
+    }
+    state = switch (result) {
+      MergeHistoryLoaded() => MergeHistoryState(
+        load: MergeHistoryLoad.loaded,
+        entries: result.entries,
+        nextCursor: result.nextCursor,
+      ),
+      MergeHistoryFailure() => state.copyWith(load: MergeHistoryLoad.failed),
+    };
+  }
+
+  Future<void> loadMore() async {
+    final String? cursor = state.nextCursor;
+    final String? baseUrl = _baseUrl;
+    if (cursor == null ||
+        baseUrl == null ||
+        state.isLoadingMore ||
+        state.load != MergeHistoryLoad.loaded) {
+      return;
+    }
+    final int generation = _readGeneration;
+    state = state.copyWith(isLoadingMore: true);
+    final MergeHistoryPageResult result = await _repository.fetchTrackMerges(
+      baseUrl: baseUrl,
+      cursor: cursor,
+      limit: _pageSize,
+    );
+    if (!ref.mounted || generation != _readGeneration) {
+      return;
+    }
+    if (result is! MergeHistoryLoaded) {
+      // La lista visible sigue siendo válida; el scroll lo volverá a intentar.
+      state = state.copyWith(isLoadingMore: false);
+      return;
+    }
+    final Set<String> known = <String>{
+      for (final MergeHistoryEntry entry in state.entries) entry.mergeId,
+    };
+    state = state.copyWith(
+      isLoadingMore: false,
+      nextCursor: () => result.nextCursor,
+      entries: <MergeHistoryEntry>[
+        ...state.entries,
+        for (final MergeHistoryEntry entry in result.entries)
+          if (!known.contains(entry.mergeId)) entry,
+      ],
+    );
+  }
+
+  /// «Undo merge»: la fila pasa a «Undoing…» en el acto y no admite otro
+  /// pulsar hasta que el servidor conteste.
+  Future<void> undo(MergeHistoryEntry entry) async {
+    final String id = entry.mergeId;
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null || state.undoing.contains(id)) {
+      return;
+    }
+    state = state.copyWith(
+      undoing: <String>{...state.undoing, id},
+      notes: <String, String>{...state.notes}..remove(id),
+    );
+    final MergeUndoResult result = await _repository.undoMerge(
+      baseUrl: baseUrl,
+      mergeId: id,
+    );
+    if (!ref.mounted) {
+      return;
+    }
+    final Set<String> stillUndoing = <String>{...state.undoing}..remove(id);
+    switch (result) {
+      case MergeUndone(:final DateTime undoneAt):
+        state = state.copyWith(
+          undoing: stillUndoing,
+          justUndone: <String>{...state.justUndone, id},
+          entries: <MergeHistoryEntry>[
+            for (final MergeHistoryEntry e in state.entries)
+              if (e.mergeId == id)
+                e.copyWith(
+                  undoneAt: undoneAt,
+                  canUndo: false,
+                  blockedBy: MergeUndoBlock.alreadyUndone,
+                )
+              else
+                e,
+          ],
+        );
+        _refreshDuplicates(ref);
+      case MergeUndoBlocked(:final MergeUndoBlock reason):
+        _setNote(
+          id,
+          AppStrings.mergeUndoBlockedNow(reason, entry.survivor.title),
+          stillUndoing,
+        );
+      case MergeUndoGone():
+        _setNote(id, AppStrings.mergeUndoGone, stillUndoing);
+      case MergeUndoBusy():
+        _setNote(id, AppStrings.mergeUndoBusy, stillUndoing);
+      case MergeUndoFailed():
+        _setNote(id, AppStrings.mergeUndoFailed, stillUndoing);
+    }
+  }
+
+  void _setNote(String id, String text, Set<String> undoing) {
+    state = state.copyWith(
+      undoing: undoing,
+      notes: <String, String>{...state.notes, id: text},
+    );
+  }
+}
+
+final NotifierProvider<AdminMergeHistoryController, MergeHistoryState>
+adminMergeHistoryProvider =
+    NotifierProvider.autoDispose<
+      AdminMergeHistoryController,
+      MergeHistoryState
+    >(AdminMergeHistoryController.new);
+
+/// «Undo» del aviso «Merged into {B}» (05a). Corre sobre el contenedor y no
+/// sobre un `ref` de pantalla, porque la pantalla de comparar ya se cerró.
+/// Un aviso no puede dejar marca persistente bajo una fila, así que un fallo
+/// manda al registro, donde sí la deja.
+Future<void> undoMergeFromToast(
+  ProviderContainer container, {
+  required String mergeId,
+  required String survivorTitle,
+}) async {
+  final ToastController toast = container.read(
+    toastControllerProvider.notifier,
+  );
+  final String? baseUrl = container.read(sessionControllerProvider).server?.url;
+  if (baseUrl == null) {
+    toast.show(AppStrings.mergeUndoFailed);
+    return;
+  }
+  toast.show(AppStrings.mergeToastUndoing);
+  final MergeUndoResult result = await container
+      .read(adminDuplicatesRepositoryProvider)
+      .undoMerge(baseUrl: baseUrl, mergeId: mergeId);
+  switch (result) {
+    case MergeUndone():
+      container.read(adminDuplicatesProvider.notifier).refresh();
+      container.invalidate(duplicatesCountProvider);
+      toast.show(AppStrings.mergeToastUndone);
+    case MergeUndoBlocked(:final MergeUndoBlock reason):
+      toast.show(AppStrings.mergeUndoBlockedNow(reason, survivorTitle));
+    case MergeUndoGone():
+      toast.show(AppStrings.mergeUndoGone);
+    case MergeUndoBusy():
+      toast.show(AppStrings.mergeUndoBusy);
+    case MergeUndoFailed():
+      toast.show(AppStrings.mergeUndoFailed);
+  }
+}

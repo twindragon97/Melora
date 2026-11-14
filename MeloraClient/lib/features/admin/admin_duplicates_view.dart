@@ -4,8 +4,8 @@
 /// «Undo» de 5 s (guía de feedback R1, R3, R4, R5, R10, R11).
 ///
 /// «Compare» abre 03 (`AdminMergeCompareView`) salvo que se pase [onCompare].
-/// «Merge history» (05) es otra pieza: el gancho [onOpenHistory] avisa por
-/// defecto con un toast.
+/// «Merge history» abre 05 (`AdminMergeHistoryView`) salvo que se pase
+/// [onOpenHistory].
 /// La sección «Dismissed (n)» con «Restore» (02g) no está en esta pieza.
 library;
 
@@ -16,13 +16,13 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_duplicates_repository.dart';
 import '../../state/admin_duplicates.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
 import 'admin_merge_compare_view.dart';
+import 'admin_merge_history_view.dart';
 
 bool _isMotionReduced(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
@@ -37,7 +37,7 @@ class AdminDuplicatesView extends ConsumerStatefulWidget {
   /// Lleva a 03. `null`: abre `AdminMergeCompareView`.
   final void Function(DuplicatePair pair)? onCompare;
 
-  /// Lleva a 05. `null`: destino provisional (un toast).
+  /// Lleva a 05. `null`: abre `AdminMergeHistoryView`.
   final VoidCallback? onOpenHistory;
 
   @override
@@ -78,6 +78,14 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
     );
   }
 
+  void _openHistory() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext _) => const AdminMergeHistoryView(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final DuplicatesState state = ref.watch(adminDuplicatesProvider);
@@ -101,11 +109,7 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
         ? const AdminBadge()
         : _Pill(
             label: AppStrings.duplicatesMergeHistory,
-            onTap:
-                widget.onOpenHistory ??
-                () => ref
-                    .read(toastControllerProvider.notifier)
-                    .show(AppStrings.duplicatesProvisional),
+            onTap: widget.onOpenHistory ?? _openHistory,
           );
 
     final List<Widget> blocks = <Widget>[

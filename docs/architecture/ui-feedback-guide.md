@@ -70,7 +70,18 @@ Cosas que la guía pide y el cliente aún no cumple, con el motivo. Revisar si e
   deja al admin sin salida, que es lo que R5 protege. **Si la sección «Dismissed» no se implementa (depende de
   Q2), esta desviación deja de estar justificada** y el aviso tendría que dejar de cerrarse solo.
 - **M24d, esqueleto de carga de 02:** es **estático**, sin movimiento (R6/R7), igual que el resto de esperas
-  del cliente. Misma carencia anterior a M15 que ya recoge la entrada de R7 de abajo.
+  del cliente. Misma carencia anterior a M15 que ya recoge la entrada de R7 de abajo. Lo mismo vale para el
+  anillo de «Undoing…» de la pantalla 05.
+- **M24d, el aviso «Merged into {B}» con «Undo» (pantalla 05a):** se cierra solo a los **8 s**, la duración
+  estándar de un aviso con acción en este cliente, y **R5 dice que un aviso con acción no se cierra solo**.
+  Misma justificación que la entrada de 02 de arriba: **la acción es reversible por otra vía** —el merge se
+  puede deshacer desde el registro, donde además el bloqueo deja **marca persistente**—, así que perder el
+  aviso no deja al admin sin salida. **La marca persistente de un error sí se cumple**, en el registro.
+- **M24d, hueco conocido de 05, apuntado por quien la implementó:** si el admin **sale del registro mientras
+  un undo está en vuelo**, ese undo no relee la lista de candidatos, porque su controlador ya está destruido.
+  El par no reaparece hasta un refresco manual. No es pérdida de dato —el undo sí ocurre— y se acepta por
+  ahora; si molesta, el arreglo es lanzar la relectura desde el contenedor y no desde el controlador de la
+  pantalla, como ya se hace con el «Undo» del aviso.
 - **R7:** «Waiting to start» y las demás esperas de la cola son **sólo texto, sin animación**. La
   carencia afecta a todos los estados de espera y es anterior a M15. Una pieza aparte añadirá
   movimiento a todos si el owner lo quiere.

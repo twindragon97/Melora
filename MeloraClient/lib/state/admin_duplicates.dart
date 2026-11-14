@@ -120,6 +120,9 @@ class DuplicatesState {
 class AdminDuplicatesController extends Notifier<DuplicatesState> {
   /// Pares descartados aquí y no devueltos: una lectura vieja no los resucita.
   final Set<String> _dismissedKeys = <String>{};
+
+  /// Pares que salen porque se fusionaron: al acabar la animación se relee.
+  final Set<String> _mergedKeys = <String>{};
   final Map<String, Future<DuplicateChangeResult>> _inFlight =
       <String, Future<DuplicateChangeResult>>{};
   int _undoGeneration = 0;
@@ -272,7 +275,11 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
           if (pair.pairKey != pairKey) pair,
       ],
     );
-    _topUp();
+    if (_mergedKeys.remove(pairKey)) {
+      refresh();
+    } else {
+      _topUp();
+    }
   }
 
   /// «Undo» del aviso: la fila vuelve al instante y `undismiss` va detrás de
@@ -336,8 +343,20 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
     }
   }
 
-  /// El merge salió bien: el par ya no es candidato, así que se vuelve a leer.
-  Future<void> refreshAfterMerge() => refresh();
+  /// El merge salió bien: el par sale de la lista con la misma animación que
+  /// un descarte y, al terminar, se vuelve a leer porque otros pares pueden
+  /// haber cambiado (los de la pista absorbida).
+  void leaveAfterMerge(DuplicatePair pair) {
+    final String key = pair.pairKey;
+    if (state.leaving.contains(key)) {
+      return;
+    }
+    _mergedKeys.add(key);
+    state = state.copyWith(
+      leaving: <String>{...state.leaving, key},
+      total: state.total > 0 ? state.total - 1 : 0,
+    );
+  }
 
   void _setMark(String pairKey, DuplicateMark mark) {
     state = state.copyWith(
