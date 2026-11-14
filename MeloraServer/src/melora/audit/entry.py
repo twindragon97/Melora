@@ -142,6 +142,9 @@ class AuditAction(StrEnum):
     #: Un admin fusiona dos pistas (M24d S7a). La escribe la ruta con el `merge_id` en el resumen y la exige
     #: `catalog_merge_tracks` (H2). El recurso es la pista absorbida; nunca ids de usuario ni recuentos (D-363.4).
     CATALOG_TRACK_MERGED = "catalog.track.merged"
+    #: Un admin deshace un merge de pistas (M24d S7b). El recurso es el `catalog_merge` (`resource_id` = `merge_id`),
+    #: porque `catalog_undo_merge` localiza la fila por ahi (0072). Mismo resumen que el merge.
+    CATALOG_TRACK_MERGE_UNDONE = "catalog.track.merge_undone"
 
 
 class AuditOutcome(StrEnum):
@@ -171,6 +174,8 @@ class AuditResourceType(StrEnum):
     INVITE = "invite"
     #: El id es el UUID del job de adquisición: un id operativo ya en la base, no un dato personal.
     ACQUISITION_JOB = "acquisition_job"
+    #: El `merge_id` de un merge del catalogo (M24d S7b): el recurso de `catalog.track.merge_undone`.
+    CATALOG_MERGE = "catalog_merge"
 
 
 class PersonalField(StrEnum):

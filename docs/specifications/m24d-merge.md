@@ -194,6 +194,19 @@ Todo sale de `catalog_merge` y de las filas de catálogo, **nunca** de `catalog_
 `later_merge` = existe un merge posterior vivo con `survivor_id = B` o B tiene `merged_into_id`; `audio_changed` = los
 `track_asset` actuales de B no son `catalog_merge.audio_asset_ids`.
 
+**Corregido al implementar S8 (2026-11-14).** Esa descripción de `later_merge` **no** es la que hay que
+implementar: la buena es el predicado de **dos ramas** de §3.2 («Decidido antes de S3a»), que es el que tiene la
+función, y S8 lo **importa** del mismo módulo en vez de reescribirlo —si los dos textos divergen, el registro
+miente—. En concreto, la coletilla «**o B tiene `merged_into_id`**» **no** se añade como rama aparte: la función
+no la tiene, y ese estado —B fusionada sin un merge vivo que la absorba— es incoherente y el undo lo rechaza con
+`P0M10`. Y `audio_changed` se implementa con la definición literal de §4.3 (*algún `asset_id` de
+`audio_asset_ids` ya no tiene fila `track_asset` con `track_id = survivor_id`*): su prueba usa un asset
+**cambiado por otro con el mismo recuento**, que es lo que distingue esa definición de un simple conteo.
+
+**La prueba que garantiza la coincidencia no comprueba el registro aislado:** lee el veredicto del registro,
+**llama al undo**, y exige que coincidan. Si el registro dijera que se puede y la ruta respondiera `409`, el
+admin pulsaría un botón que falla.
+
 ### 2.5 `POST /api/v1/admin/catalog/duplicates/dismiss` y `/undismiss` (nuevos)
 
 Cuerpo `{"kind", "a_id", "b_id"}` (el servidor ordena). `204`. Los dos son idempotentes. Errores: `404` si alguna no

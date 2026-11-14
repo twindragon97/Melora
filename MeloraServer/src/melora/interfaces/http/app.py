@@ -86,8 +86,11 @@ from melora.acquisition.job_priority import JobPriority
 from melora.catalog.duplicate_candidates import DuplicateCandidatesReader
 from melora.catalog.duplicate_dismissal import DuplicateDismissal
 from melora.catalog.merge_preview import MergePreviewReader
+from melora.catalog.merge_registry import MergeRegistryReader
+from melora.catalog.merge_undo import MergeUndo
 from melora.catalog.track_merge import TrackMerge
 from melora.interfaces.http.routes.admin_catalog_duplicates import build_admin_catalog_duplicates_router
+from melora.interfaces.http.routes.admin_catalog_merges import build_admin_catalog_merges_router
 from melora.acquisition.max_parallel_jobs import MaxParallelJobs
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.acquisition.admin_queue import AdminQueueReader
@@ -1208,6 +1211,13 @@ def create_app(
             DuplicateDismissal(app_engine, permission_store),
             MergePreviewReader(app_engine),
             TrackMerge(app_engine, permission_store),
+            artwork=artwork_serving,
+        )
+    )
+    app.include_router(
+        build_admin_catalog_merges_router(
+            MergeRegistryReader(app_engine),
+            MergeUndo(app_engine, permission_store),
             artwork=artwork_serving,
         )
     )

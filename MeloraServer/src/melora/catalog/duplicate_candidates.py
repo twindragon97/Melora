@@ -16,7 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition.admin_queue import _RUNNING_STATES_SQL
 from melora.matching.settings import DurationThresholds
@@ -95,6 +95,26 @@ class DuplicatePage:
     total: int
 
 
+async def load_track_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, TrackSummary]:
+    """Los resumenes de varias pistas en una consulta, con el mismo `has_audio` que el merge. Tambien resuelve las
+    ya fusionadas (el registro de merges las ensena)."""
+    if not ids:
+        return {}
+    rows = (await connection.execute(_SUMMARIES_SQL, {"ids": ids})).mappings()
+    return {
+        row["id"]: TrackSummary(
+            id=row["id"],
+            title=row["title"],
+            artist_name=row["artist_name"],
+            duration_ms=row["duration_ms"],
+            version_type=row["version_type"],
+            has_audio=row["has_audio"],
+            is_downloading=row["is_downloading"],
+        )
+        for row in rows
+    }
+
+
 class InvalidCursorError(ValueError):
     """El cursor no es `<uuid>:<uuid>`."""
 
@@ -140,18 +160,7 @@ class DuplicateCandidatesReader:
                 has_more = len(rows) > limit
                 rows = rows[:limit]
                 ids = list({row[key] for row in rows for key in ("low_id", "high_id")})
-                summaries: dict[UUID, TrackSummary] = {}
-                if ids:
-                    for row in (await connection.execute(_SUMMARIES_SQL, {"ids": ids})).mappings():
-                        summaries[row["id"]] = TrackSummary(
-                            id=row["id"],
-                            title=row["title"],
-                            artist_name=row["artist_name"],
-                            duration_ms=row["duration_ms"],
-                            version_type=row["version_type"],
-                            has_audio=row["has_audio"],
-                            is_downloading=row["is_downloading"],
-                        )
+                summaries = await load_track_summaries(connection, ids)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError("No se pudieron leer los candidatos a duplicado.") from exc
         pairs = [
