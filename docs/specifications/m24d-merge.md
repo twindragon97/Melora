@@ -869,6 +869,30 @@ antes de publicar el asset, y si es `cancel_requested` o cancelado no publica so
   completa:** la fija el orquestador con Grep de `INSERT INTO (track_like|playlist_item|lastfm_love_queue)` y de
   `UPDATE playlist_item SET track_id` antes de S5, y una **prueba de arquitectura de escritores** (S5) falla si aparece
   un escritor de esas tablas fuera de la lista.
+#### 4.6.1 Inventario de escritores fijado (medido el 2026-11-14), y lo que S4a **no** resolvió
+
+**Medido: hoy no existe ni un `FOR KEY SHARE` en todo `src`.** Los seis escritores de referencias privadas son:
+
+| # | escritor | tabla | estado hoy |
+|---|---|---|---|
+| 1 | `library/like_store.py:28` | `track_like` | la ruta resuelve en el borde (S4a-1), **sin bloqueo** |
+| 2 | `lastfm/loved_like_writer.py:46` | `track_like` | ya llamaba a `resolve_live_track_id` (`:77`), **sin bloqueo** |
+| 3 | `library/playlist_store.py:147` | `playlist_item` | la ruta resuelve en el borde (S4a-2), **sin bloqueo** |
+| 4 | `library/playlist_import_store.py:74` | `playlist_item` | importación de Spotify; **no resuelve** |
+| 5 | `matching/store.py:743` | `playlist_item` (`UPDATE … SET track_id`) | es el escritor que resuelve un `playlist_item` pendiente (§4.2); **no resuelve** |
+| 6 | `lastfm/love_enqueue.py:33` | `lastfm_love_queue` | **no resuelve** |
+
+**Y aquí está lo que importa: S4a hizo que las rutas funcionen, pero NO las hizo seguras ante la carrera.**
+La resolución del borde es un `SELECT` normal, así que **no espera** al `FOR UPDATE` del merge: puede devolver A
+justo antes de que el merge confirme, y entonces el like se inserta sobre A **después** de la fusión. Eso es
+exactamente lo que §4.6 pide evitar con `SELECT COALESCE(merged_into_id, id) … FOR KEY SHARE`, que sí espera y
+en READ COMMITTED relee la fila ya fusionada.
+
+**Así que S5 no es «añadir resolución donde falta»: es convertir las resoluciones de S4a en resoluciones con
+bloqueo, y añadirlas en los tres sitios que no tienen ninguna.** Sin eso, los arreglos de S4a dejan una ventana
+estrecha en la que el dato del usuario se escribe sobre una pista que acaba de desaparecer, y nadie se enteraría
+—no hay error, solo un like que no aparece—.
+
 - **Escritores del worker:**
 
 | escritor | tratamiento |

@@ -106,17 +106,34 @@ _SELECT_PLAYLIST_TILES_SQL = text(
 
 # Teselas del mosaico de los mixes (M23b S14): las primeras `scan_limit` posiciones de la
 # generación **vigente** de cada mix de **este** usuario. Misma cadena que las pistas.
+# La carátula sale de la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo de su primera
+# aparición: `mix_item` no se reescribe al fusionar y A y B juntas repetirían la carátula. La deduplicación va
+# **antes** de `scan_limit` y el tope cuenta pistas vivas distintas (`live_rank`), no `position` cruda: así el
+# duplicado no gasta una de las posiciones escaneadas ni deja menos mosaicos de los pedidos. Un solo salto a propósito: 0071 comprime las cadenas
+# (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría que
+# revisar este sitio.
 _SELECT_MIX_TILES_SQL = text(
     f"SELECT mi.mix_id AS group_id, {_LINK_SELECTS} "
-    "FROM mix_item mi "
-    "JOIN mix m ON m.id = mi.mix_id AND m.user_id = :user_id "
-    "AND mi.generation = m.current_generation "
-    "JOIN track t ON t.id = mi.track_id "
+    "FROM ("
+    "SELECT firsts.mix_id, firsts.live_id, firsts.position FROM ("
+    "SELECT ranked.mix_id, ranked.live_id, ranked.position, "
+    "row_number() OVER (PARTITION BY ranked.mix_id ORDER BY ranked.position) AS live_rank FROM ("
+    "SELECT mi0.mix_id, COALESCE(t0.merged_into_id, t0.id) AS live_id, mi0.position, "
+    "row_number() OVER (PARTITION BY mi0.mix_id, COALESCE(t0.merged_into_id, t0.id) "
+    "ORDER BY mi0.position) AS occurrence "
+    "FROM mix_item mi0 "
+    "JOIN mix m ON m.id = mi0.mix_id AND m.user_id = :user_id "
+    "AND mi0.generation = m.current_generation "
+    "JOIN track t0 ON t0.id = mi0.track_id "
+    "WHERE mi0.mix_id IN :mix_ids"
+    ") ranked WHERE ranked.occurrence = 1"
+    ") firsts WHERE firsts.live_rank <= :scan_limit"
+    ") mi "
+    "JOIN track t ON t.id = mi.live_id "
     f"{_OLDEST_ALBUM_LATERAL}"
     "LEFT JOIN artist art ON art.id = t.primary_artist_id "
     "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
     f"{_LINK_JOINS} "
-    "WHERE mi.mix_id IN :mix_ids AND mi.position < :scan_limit "
     "ORDER BY mi.mix_id, mi.position"
 ).bindparams(bindparam("mix_ids", expanding=True))
 

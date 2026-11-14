@@ -18,9 +18,17 @@ from melora.catalog.queries import AlbumSummary
 SURFACE_QUICK_PICKS = "quick_picks"
 SURFACE_BECAUSE = "because_you_played"
 
+# Pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera aparición: `recommendation_item`
+# no se reescribe al fusionar y la lista puede llevar A y B a la vez. Un solo salto a propósito: 0071 comprime las
+# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría
+# que revisar este sitio.
 _QUICK_PICK_TRACKS = text(
-    "SELECT track_id FROM recommendation_item "
-    "WHERE user_id = :user_id AND surface = :surface ORDER BY position"
+    "SELECT track_id FROM ("
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, ri.position, "
+    "row_number() OVER (PARTITION BY COALESCE(t.merged_into_id, t.id) ORDER BY ri.position) AS occurrence "
+    "FROM recommendation_item ri JOIN track t ON t.id = ri.track_id "
+    "WHERE ri.user_id = :user_id AND ri.surface = :surface"
+    ") ranked WHERE occurrence = 1 ORDER BY position"
 )
 _BECAUSE_SEED = text(
     "SELECT seed_artist_name, seed_changed_at FROM recommendation_set "

@@ -58,8 +58,17 @@ class MixSaveOutcome:
 
 
 _GET_MIX = text("SELECT kind, slot, title, current_generation FROM mix WHERE id = :mix_id AND user_id = :user_id")
+# Se copia la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera aparición: `mix_item`
+# no se reescribe al fusionar, así que la lista puede llevar A y B a la vez, y aquí el duplicado se quedaría para
+# siempre en la playlist. Un solo salto a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`);
+# si apareciera `TrackAlias` (ADR-0001, no implementada) habría que revisar este sitio.
 _GENERATION_TRACKS = text(
-    "SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation ORDER BY position"
+    "SELECT track_id FROM ("
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, mi.position, "
+    "row_number() OVER (PARTITION BY COALESCE(t.merged_into_id, t.id) ORDER BY mi.position) AS occurrence "
+    "FROM mix_item mi JOIN track t ON t.id = mi.track_id "
+    "WHERE mi.mix_id = :mix_id AND mi.generation = :generation"
+    ") ranked WHERE occurrence = 1 ORDER BY position"
 )
 _FIND_BY_KEY = text(
     "SELECT id, save_request_mix_id, save_request_generation, deleted_at IS NOT NULL AS is_deleted "

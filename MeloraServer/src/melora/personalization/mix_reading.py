@@ -31,17 +31,32 @@ _LIST_MIXES = text(
     "WHEN 'artist' THEN 3 WHEN 'genre' THEN 4 ELSE 5 END, m.slot, m.display_order, m.id"
 )
 _GET_MIX = text(f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id AND m.id = :mix_id")
+# Las dos consultas leen la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera
+# aparición por mix: `mix_item` no se reescribe al fusionar y la lista puede llevar A y B a la vez. Un solo salto
+# a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias`
+# (ADR-0001, no implementada) habría que revisar estos sitios.
 _CURRENT_TRACKS = text(
-    "SELECT mi.track_id FROM mix_item mi JOIN mix m ON m.id = mi.mix_id "
+    "SELECT track_id FROM ("
+    "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, mi.position, "
+    "row_number() OVER (PARTITION BY COALESCE(t.merged_into_id, t.id) ORDER BY mi.position) AS occurrence "
+    "FROM mix_item mi JOIN mix m ON m.id = mi.mix_id "
     "AND m.user_id = :user_id AND mi.generation = m.current_generation "
-    "WHERE mi.mix_id = :mix_id ORDER BY mi.position"
+    "JOIN track t ON t.id = mi.track_id "
+    "WHERE mi.mix_id = :mix_id"
+    ") ranked WHERE occurrence = 1 ORDER BY position"
 )
+# Los artistas se cuentan por pista viva y una vez: el duplicado no debe pesar doble (se enseñan en la lista).
 _PRIMARY_ARTISTS = text(
-    "SELECT mi.mix_id, a.id AS artist_id, a.name FROM mix_item mi "
-    "JOIN mix m ON m.id = mi.mix_id AND m.user_id = :user_id "
+    "SELECT ranked.mix_id, a.id AS artist_id, a.name FROM ("
+    "SELECT mi.mix_id, COALESCE(t.merged_into_id, t.id) AS live_id, mi.position, "
+    "row_number() OVER (PARTITION BY mi.mix_id, COALESCE(t.merged_into_id, t.id) ORDER BY mi.position) "
+    "AS occurrence "
+    "FROM mix_item mi JOIN mix m ON m.id = mi.mix_id AND m.user_id = :user_id "
     "AND mi.generation = m.current_generation "
-    "JOIN track t ON t.id = mi.track_id JOIN artist a ON a.id = t.primary_artist_id "
-    "WHERE mi.mix_id IN :mix_ids ORDER BY mi.mix_id, mi.position"
+    "JOIN track t ON t.id = mi.track_id "
+    "WHERE mi.mix_id IN :mix_ids"
+    ") ranked JOIN track live ON live.id = ranked.live_id JOIN artist a ON a.id = live.primary_artist_id "
+    "WHERE ranked.occurrence = 1 ORDER BY ranked.mix_id, ranked.position"
 ).bindparams(bindparam("mix_ids", expanding=True))
 
 

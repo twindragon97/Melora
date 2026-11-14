@@ -109,9 +109,15 @@ _SELECT_ON_DEMAND = text(
     "WHERE user_id = :user_id AND origin = 'on_demand' ORDER BY last_requested_at DESC, id"
 )
 # La pista de entrada de la radio: ya está en catálogo, y es la primera de la radio sin gastar resolución.
+# Se resuelve a la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) aquí y no en `_SELECT_ON_DEMAND`:
+# `entry_ref` de una radio antigua conserva A, y este punto recibe el id ya sea el `entry_ref` de una pista o la
+# pista elegida de un álbum (que `_SELECT_ALBUM_TRACKS` ya resolvía). Un solo salto a propósito: 0071 comprime las
+# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría
+# que revisar este sitio.
 _SELECT_ENTRY_TRACK = text(
-    "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track "
-    "JOIN artist ON artist.id = track.primary_artist_id WHERE track.id = :track_id"
+    "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track AS requested "
+    "JOIN track ON track.id = COALESCE(requested.merged_into_id, requested.id) "
+    "JOIN artist ON artist.id = track.primary_artist_id WHERE requested.id = :track_id"
 )
 # Pistas de un álbum por posición (disco, pista); el worker sólo tiene estas cuatro columnas de `album_track`.
 _SELECT_ALBUM_TRACKS = text(
