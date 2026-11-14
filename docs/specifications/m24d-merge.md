@@ -891,6 +891,57 @@ Hoy hay dos criterios incompatibles (inventario §2). Con cadenas de un salto qu
 
 Una prueba de arquitectura (S4b) falla si aparece `merged_into_id IS NULL` fuera de una lista blanca de listados.
 
+#### 4.7.1 Inventario fijado de lectores (medido el 2026-11-14) y **D-372**, el alcance de S4c
+
+El `[A VERIFICAR uno a uno]` queda resuelto: **12 consultas sobre `listen`** en 9 ficheros (una, la de
+`lastfm/recent_accepted.py`, **ya resuelve el salto** con una CTE recursiva: no se toca), y **~20 sobre
+`mix_item` / `recommendation_item`** en 11 ficheros, más un lector de `entry_ref`. **`seed_key` es clave de
+artista y el salto de pista no le afecta.**
+
+**El concepto que organiza el trabajo es «¿duplica?»**: si una consulta puede devolver A y B como **dos filas**
+que, resueltas las dos a B, habría que **fundir en una**. Resolver sin fundir es peor que no resolver, porque
+enseña la misma canción dos veces.
+
+**En `listen`, lo visible es el historial, y su trampa no está en la consulta sino después:**
+`playback/history_store.py` devuelve una fila **por escucha**, así que no duplica; pero sus tres consumidores
+—`routes/history.py:102`, `routes/lastfm_recent.py:60`, `routes/recently_played.py:225`— **deduplican por
+`track_id` con `dict.fromkeys`**, así que **la deduplicación tiene que ocurrir después de resolver**. Al revés,
+B sale dos veces. Eso es S4b-1. Duplican de verdad `generation_snapshot_store.py:117` (y además pierde las
+escuchas de A, porque sus `track_ids` vienen de `album_track`) y `profile_store.py:38` (condicional, si las
+claves normalizadas difieren): van a S4b-2 con los dos filtros `IS NULL` de datos de usuario
+(`candidate_memory_store.py:43`, `loved_free_stages.py:30`) y la prueba de arquitectura.
+
+**D-372 · S4c arregla solo lo que el usuario ve, más lo que crea el duplicado (owner, 2026-11-14).** De las
+~14 lecturas de mezclas y recomendaciones, **16 consultas en total están marcadas «duplica»**, y casi todas son
+**recuentos internos** («¿está llena esta mezcla?»). Decisión del owner:
+
+- **Dentro:** la lista de pistas de la mezcla (`personalization/mix_reading.py:35`), la mezcla **guardada** como
+  playlist (`mix_save.py:61`), el mosaico de carátulas (`media/artwork_refs.py:109`), la lista de Quick picks
+  (`recommendation_reading.py:22`), y —la más importante— **`mix_publisher_store.py:101`**, que es la
+  deduplicación **de escritura**: hoy, si A ya está en la mezcla y llega B, **entran las dos**. Arreglarla deja
+  de **crear** duplicados nuevos, que es más barato que quitarlos en todas partes después.
+- **Fuera, y aceptado por escrito:** los recuentos (`mix_reading.py:25`, `generation_snapshot_store.py:99` y
+  `:130`, `generation_state_store.py:52`, `generation_report.py:63` y `:67`, `radio_request.py:66`,
+  `mix_publisher_store.py:100`, `recommendation_store.py:39`). Quedan algo altos hasta la siguiente
+  regeneración, y su único efecto es decidir cuándo parar de rellenar: como mucho, **una mezcla con una pista
+  menos**. §4.2 ya dice que la regeneración las sustituye.
+- **Descartada:** marcar las mezclas como caducadas al fusionar. Era más limpia de concepto y habría ahorrado
+  trabajo, pero cambia una decisión ya tomada (cierre de ADR-0014 L509) y hasta regenerar dejaría las mezclas
+  vacías o viejas; además habría exigido medir antes cuánto tarda la regeneración.
+
+**Pendiente de S4c también:** `personalization/generation_snapshot_store.py:104` lee el `entry_ref` de radios
+**ya existentes** sin filtrar, así que una radio creada **antes** de un merge conserva `entry_ref = A`.
+
+**Lo que ya resuelve en la entrada y no hay que tocar** (medido): los diez sitios que llaman a
+`resolve_live_track_id(s)` al **escribir** —`routes/listens.py`, `routes/mixes.py`, `routes/library.py`,
+`routes/now_playing.py`, `routes/playlists.py`, `matching/service.py`, `catalog/album_import.py`,
+`catalog/search_result_materialization.py`, `lastfm/loved_like_writer.py`, `acquisition/service.py`—.
+
+**Sin determinar leyendo, para quien siga:** no se revisaron `playback/listen_store.py`,
+`scrobble_outbox_store.py`, `routes/recommendations.py`, ni cómo `recommendation_store.py:90` compara las
+pistas previas con las nuevas. El salto de `artwork` (`COALESCE(merged_into_id, id)` en `media/artwork_*.py`)
+es **otro** alias, de carátula, y no es este salto.
+
 ### 4.8 Columnas de id sin FK
 
 Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de columnas uuid en `migrations/versions`
