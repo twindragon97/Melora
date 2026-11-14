@@ -28,6 +28,13 @@ from melora.platform.errors import DatabaseUnavailableError
 # 0071 comprime las cadenas a un salto; el techo solo protege de un dato corrupto (un ciclo).
 _MAX_MERGE_HOPS = 20
 
+# Sin tope, un merge colgado dejaria **toda** escritura de oyente sobre esas pistas esperando, con su conexion del
+# pool retenida (el motor del `api` no pone `statement_timeout`). Un merge sano retiene el bloqueo milisegundos,
+# asi que 2 s solo vence ante un merge atascado. Vence como `55P03` (un `DBAPIError`, que todos los llamantes ya
+# tratan como fallo transitorio de base: 503 en las rutas). No se traduce a otro tipo porque `matching/service.py`
+# captura solo `SQLAlchemyError`. `SET LOCAL` dura lo que la transaccion del llamante.
+_SET_LOCK_TIMEOUT = text("SET LOCAL lock_timeout = '2s'")
+
 # `ORDER BY id`: orden de bloqueo estable entre lotes solapados.
 _LOCK_TRACKS = text(
     "SELECT id, merged_into_id FROM track WHERE id = ANY(:ids) ORDER BY id FOR KEY SHARE"
@@ -44,6 +51,8 @@ async def lock_live_track_ids(
     """
     current = {track_id: track_id for track_id in track_ids}
     pending = set(current)
+    if pending:
+        await connection.execute(_SET_LOCK_TIMEOUT)
     for _ in range(_MAX_MERGE_HOPS):
         if not pending:
             return current

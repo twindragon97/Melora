@@ -466,3 +466,44 @@ async def test_admision_concurrente_con_un_merge_deja_el_job_en_la_superviviente
             await _owner(test_db_env, sql, both)
         await _drop_user(test_db_env, user)
         await service_engine.dispose()
+
+
+# --- 3. Un merge atascado no deja esperar para siempre -----------------------------------------------------------
+
+
+async def test_un_merge_atascado_hace_fallar_la_escritura_en_el_tiempo_fijado(
+    test_db_env: Settings, actor
+) -> None:
+    """El merge nunca confirma: la escritura de oyente vence por `lock_timeout` (55P03) en vez de esperar."""
+    from sqlalchemy.exc import DBAPIError
+
+    from melora.data.advisory_lock import is_lock_timeout
+
+    user, _ = await _insert_user(test_db_env)
+    absorbed, survivor = [await _track(test_db_env) for _ in range(2)]
+    app = create_app_engine(test_db_env)
+    merge_connection = await app.connect()
+    merge_transaction = await merge_connection.begin()
+    try:
+        await _write_audit(merge_connection, actor, absorbed, (merge_id := uuid.uuid4()))
+        await merge_connection.execute(
+            _CALL_SQL,
+            {"merge_id": str(merge_id), "absorbed": str(absorbed), "survivor": str(survivor), "reason": None},
+        )
+
+        async def like() -> None:
+            async with app.begin() as connection:
+                await put_like(connection, user, absorbed)
+
+        started = asyncio.get_running_loop().time()
+        with pytest.raises(DBAPIError) as raised:
+            # Con el tope quitado la escritura espera al merge y `wait_for` vence antes que ella.
+            await asyncio.wait_for(like(), timeout=8)
+        elapsed = asyncio.get_running_loop().time() - started
+        assert is_lock_timeout(raised.value)
+        assert 1.5 <= elapsed < 6, f"debia vencer a los ~2 s y tardo {elapsed:.1f} s"
+    finally:
+        await merge_transaction.rollback()
+        await merge_connection.close()
+        await app.dispose()
+        await _drop_user(test_db_env, user)

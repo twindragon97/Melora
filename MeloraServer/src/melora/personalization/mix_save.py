@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.library.models import PlaylistSummary
 from melora.library.playlist_store import (
-    append_item,
+    append_locked_item,
     count_live_playlists,
     lock_playlist_creation,
     read_summary,
@@ -35,6 +35,7 @@ from melora.library.rules import (
     clean_name,
 )
 from melora.personalization.mix_publisher_store import default_title
+from melora.platform.live_track import lock_live_track_ids
 
 # Mes en inglés y abreviado, fijo: `strftime` depende del locale del proceso y D-322.6 lo pide en inglés.
 _MONTHS: Final = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -212,8 +213,10 @@ async def save_mix_as_playlist(
         if raced is None:
             raise
         return raced
+    # Una resolución por lote, ordenada por id: el orden de bloqueo no depende de las posiciones del mix.
+    live_ids = await lock_live_track_ids(connection, tracks)
     for position, track_id in enumerate(tracks):
-        await append_item(connection, playlist_id, track_id, position)
+        await append_locked_item(connection, playlist_id, live_ids[track_id], position)
     return MixSaveOutcome(
         MixSaveStatus.CREATED, await read_summary(connection, user_id, playlist_id)
     )

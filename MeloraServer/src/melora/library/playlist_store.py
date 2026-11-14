@@ -304,7 +304,18 @@ async def append_item(
     connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
 ) -> uuid.UUID:
     # M24d §4.6: con bloqueo y en la transacción de la escritura. Cubre también `mix_save` y la pista inicial.
-    track_id = await lock_live_track_id(connection, track_id)
+    return await append_locked_item(
+        connection, playlist_id, await lock_live_track_id(connection, track_id), position
+    )
+
+
+async def append_locked_item(
+    connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
+) -> uuid.UUID:
+    """Inserta con una pista que el llamante **ya** resolvió con `lock_live_track_ids` en esta transacción.
+
+    Para quien añade un lote (`mix_save`): una resolución por lote y no una consulta por ítem.
+    """
     item_id = uuid.uuid4()
     await connection.execute(
         _INSERT_ITEM,

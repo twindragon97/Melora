@@ -855,7 +855,6 @@ async def settle_chosen_trackless(
     y no se escribió nada. No sube `playlist.revision` (ADR-0032 §2).
     """
     # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
-    # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
     track_id = await lock_live_track_id(connection, track_id)
     updated = await connection.execute(
         _SETTLE_CHOSEN_TRACKLESS_SQL,

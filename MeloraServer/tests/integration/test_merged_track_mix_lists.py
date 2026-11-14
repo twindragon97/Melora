@@ -244,3 +244,52 @@ async def test_la_radio_sin_fusion_conserva_su_pista_de_entrada(e: E) -> None:
     snapshot = await load(e, guard)
 
     assert [radio.entry_key for radio in snapshot.on_demand_radios] == [(e.key("Band 0"), "song 0")]
+
+
+# --- 4. mix_reading._MIX_COLUMNS: `item_count` sale al cliente y debe coincidir con el detalle -----------------
+
+
+async def test_item_count_del_mix_coincide_con_las_pistas_del_detalle_tras_fusionar(e: E) -> None:
+    guard = await e.user()
+    p = await _pool(e, 4)
+    mix_id = await _mix_with(e, guard, [p[0], p[1], p[2], p[3]])
+    await _merge(e, p[1], p[3])
+
+    async with e.owner.begin() as connection:
+        summary, tracks = await get_mix(connection, guard.user_id, mix_id)  # type: ignore[misc]
+
+    assert len(tracks) == 3
+    assert summary.item_count == len(tracks)
+
+
+# --- 5. mix_save resuelve el lote una vez, no una consulta por ítem ------------------------------------------
+
+
+async def _lock_statements_when_saving(e: E, size: int) -> int:
+    from sqlalchemy import event
+
+    guard = await e.user()
+    p = await _pool(e, size)
+    mix_id = await _mix_with(e, guard, p)
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):  # type: ignore[no-untyped-def]
+        if "FOR KEY SHARE" in statement:
+            statements.append(statement)
+
+    sync_engine = e.owner.sync_engine
+    event.listen(sync_engine, "before_cursor_execute", count)
+    try:
+        async with e.owner.begin() as connection:
+            outcome = await save_mix_as_playlist(
+                connection, guard.user_id, mix_id, 1, datetime.date.today(), uuid.uuid4()
+            )
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", count)
+    assert outcome.status is MixSaveStatus.CREATED
+    return len(statements)
+
+
+async def test_guardar_un_mix_resuelve_las_pistas_en_una_consulta_sea_cual_sea_su_tamano(e: E) -> None:
+    assert await _lock_statements_when_saving(e, 2) == 1
+    assert await _lock_statements_when_saving(e, 6) == 1

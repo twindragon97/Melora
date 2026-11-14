@@ -179,10 +179,15 @@ class TrackMerge:
         )
 
 
+def is_busy(error: BaseException) -> bool:
+    """`lock_timeout` o interbloqueo: para el admin, lo mismo, está ocupado. Lo comparten las rutas de catálogo."""
+    return sqlstate_of(error) in (_LOCK_NOT_AVAILABLE, _DEADLOCK_DETECTED)
+
+
 def _translate(error: SQLAlchemyError) -> Exception:
     """Sin `from error.orig` ni mensaje: el detalle de PostgreSQL no sale (H8)."""
     state = sqlstate_of(error)
-    if state in (_LOCK_NOT_AVAILABLE, _DEADLOCK_DETECTED):
+    if is_busy(error):
         return MergeBusyError()
     if state == _STALE:
         return MergeStaleError()

@@ -363,3 +363,37 @@ async def test_statement_count_does_not_grow_with_the_number_of_pairs(
     many = await statements_for_one_request()
 
     assert many == few
+
+
+@pytest.mark.parametrize("sqlstate", ["55P03", "40P01"])
+async def test_a_busy_database_gives_409_merge_busy_and_not_503(
+    env: _Env, client: httpx.AsyncClient, catalog: _Catalog, sqlstate: str
+) -> None:
+    """Mismo mapeo que el merge: `lock_timeout` e interbloqueo son «ocupado, reintenta». El error lo inyecta un
+    disparador con ese `SQLSTATE`; no se prueba un bloqueo real."""
+    admin = await _account(env, "owner")
+    first, second = await catalog.pair(0)
+    body = {"kind": "track", "a_id": str(first), "b_id": str(second)}
+    async with env.owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "CREATE FUNCTION m24d_fix_busy_dismissal() RETURNS trigger LANGUAGE plpgsql AS $body$ BEGIN "
+                f"RAISE EXCEPTION 'secret-message' USING ERRCODE = '{sqlstate}'; END $body$"
+            )
+        )
+        await connection.execute(
+            text(
+                "CREATE TRIGGER m24d_fix_busy_dismissal_trg BEFORE INSERT ON catalog_duplicate_dismissal "
+                "FOR EACH ROW EXECUTE FUNCTION m24d_fix_busy_dismissal()"
+            )
+        )
+    try:
+        response = await client.post(_DISMISS, json=body, headers=admin.headers)
+    finally:
+        async with env.owner_engine.begin() as connection:
+            await connection.execute(text("DROP TRIGGER m24d_fix_busy_dismissal_trg ON catalog_duplicate_dismissal"))
+            await connection.execute(text("DROP FUNCTION m24d_fix_busy_dismissal()"))
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "merge.busy"
+    assert "secret" not in response.text

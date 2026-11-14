@@ -22,8 +22,9 @@ ARTIST_NAMES_PER_MIX: Final = 3
 _MIX_COLUMNS = (
     "m.id, m.kind, m.slot, m.generated_at, m.current_generation, m.title, m.seed_kind, m.seed_name, "
     "m.origin, m.is_filling, "
-    "(SELECT count(*) FROM mix_item mi WHERE mi.mix_id = m.id "
-    "AND mi.generation = m.current_generation) AS item_count"
+    # Una vez por pista viva, igual que `_CURRENT_TRACKS`: el recuento debe coincidir con lo que devuelve el detalle.
+    "(SELECT count(DISTINCT COALESCE(t.merged_into_id, t.id)) FROM mix_item mi JOIN track t ON t.id = mi.track_id "
+    "WHERE mi.mix_id = m.id AND mi.generation = m.current_generation) AS item_count"
 )
 _LIST_MIXES = text(
     f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id AND m.origin = 'system' "
