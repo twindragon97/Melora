@@ -840,7 +840,16 @@ de id), después cuota y job. Nadie toma estos bloqueos en otro orden.
      D-367 decide bien sobre una rama que **hoy no se alcanza**: vale como invariante del dato si algún día ese
      estado se usa, y entretanto no cuesta nada. Conviene saberlo antes de razonar sobre ella como si pasara.
 
-     **Y queda un hueco real de carrera, encontrado en S7c y NO arreglado (va a I3).** La guarda del worker
+     **CORREGIDO EN I3 (2026-11-14): el «hueco» de abajo NO existe, y el error de razonamiento fue mío.** El
+     agente de S7c lo planteó como **riesgo no probado** —hizo bien— y yo lo escribí como hecho. Medido: el
+     `INSERT` en `track_asset` hace que la FK tome **`FOR KEY SHARE` sobre la fila de A**, que el merge ya
+     tiene en `FOR UPDATE`. Así que el merge espera el job del worker y el worker espera la pista del merge:
+     **PostgreSQL detecta el interbloqueo y aborta uno de los dos (`40P01`)**. Nunca queda un `track_asset`
+     colgado de una pista fusionada, y la prueba de I3 lo afirma. El coste real es que **un merge puede abortar
+     con `40P01`** y el admin reintenta — y eso ya está mapeado a `merge.busy` desde S7a, o sea que la ruta lo
+     cuenta bien. El párrafo siguiente queda como registro de lo que creí y no era.
+
+     **Lo que creí y no era (queda por honestidad del registro).** La guarda del worker
      toma `FOR KEY SHARE` sobre la fila del job, que sí choca con el `FOR UPDATE` que el merge hace sobre el
      job. Pero en 0071 el **audio se lee antes** de bloquear el job (pasos 11a-d antes del paso de
      cancelación). Secuencia: el worker coge el job, el merge bloquea las pistas y lee el audio —A todavía no

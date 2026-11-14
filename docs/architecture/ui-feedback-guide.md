@@ -63,6 +63,14 @@ Cosas que la guía pide y el cliente aún no cumple, con el motivo. Revisar si e
 
 - **M22, respecto al prototipo:** las cinco desviaciones de `m22-scrobbling.md` §9.8 (línea de estado, ventajas, aviso de
   reintento, «Recently scrobbled» oculta sin datos, y el subtítulo). Se enseñan en el paquete de prueba.
+- **M24d, estado `e` de la pantalla 02 (duplicados), apuntado por el agente que la implementó:** el aviso de
+  «Undo» tras descartar un par **se cierra solo a los 5 s**, y **R5 dice que un aviso con acción no se cierra
+  solo**. Se acepta porque lo pide la maqueta y §1 de `m24d-merge.md`, y porque la acción es **reversible por
+  otra vía**: el par descartado se puede restaurar desde la sección «Dismissed». O sea que perder el aviso no
+  deja al admin sin salida, que es lo que R5 protege. **Si la sección «Dismissed» no se implementa (depende de
+  Q2), esta desviación deja de estar justificada** y el aviso tendría que dejar de cerrarse solo.
+- **M24d, esqueleto de carga de 02:** es **estático**, sin movimiento (R6/R7), igual que el resto de esperas
+  del cliente. Misma carencia anterior a M15 que ya recoge la entrada de R7 de abajo.
 - **R7:** «Waiting to start» y las demás esperas de la cola son **sólo texto, sin animación**. La
   carencia afecta a todos los estados de espera y es anterior a M15. Una pieza aparte añadirá
   movimiento a todos si el owner lo quiere.

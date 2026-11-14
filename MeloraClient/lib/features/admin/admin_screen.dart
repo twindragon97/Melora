@@ -44,6 +44,7 @@ import '../profile/profile_screen.dart' show canAdministerInstance;
 import '../profile/sub_page.dart';
 import 'admin_audit_view.dart';
 import 'admin_downloads_queue_view.dart';
+import 'admin_duplicates_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
 import 'admin_server_hub.dart';
@@ -74,6 +75,7 @@ class AdminScreen extends ConsumerWidget {
     // de los administrativos.
     final bool isAllowed = switch (section) {
       'audit' => session.permissions.contains(Permission.auditRead),
+      'duplicates' => session.permissions.contains(Permission.catalogCorrect),
       _ =>
         serverSectionAllowed(section, session.permissions) ??
             canAdministerInstance(session.permissions),
@@ -113,6 +115,7 @@ class AdminScreen extends ConsumerWidget {
       'settings' => const AdminSettingsView(),
       'providers' => const AdminProvidersView(),
       'audit' => const AdminAuditView(),
+      'duplicates' => const AdminDuplicatesView(),
       // Las invitaciones viven dentro de "Users and access", como en el
       // prototipo.
       _ => const _UsersView(),

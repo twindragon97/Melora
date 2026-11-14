@@ -2982,4 +2982,47 @@ abstract final class AppStrings {
   /// Enlace del panel "Now playing" de escritorio hacia la página del
   /// artista de la pista actual.
   static const String nowPlayingGoToArtist = 'Go to artist';
+
+  // ---- M24d C1: Duplicates (maqueta m24d-mobile.html 01 y 02) ----
+  static const String duplicatesTitle = 'Duplicates';
+  static const String duplicatesEntryNone = 'No duplicates found';
+  static const String duplicatesEntryUnknown = '—';
+  static String duplicatesEntrySub(int count) => count == 1
+      ? '1 possible duplicate'
+      : '$count possible duplicates';
+  static String duplicatesCount(int count) => duplicatesEntrySub(count);
+  static const String duplicatesLead =
+      'Melora proposes pairs that look like the same track or artist. '
+      'Nothing is merged unless you confirm it.';
+  static const String duplicatesTabTracks = 'Tracks';
+  static const String duplicatesTabArtists = 'Artists';
+  static const String duplicatesComingSoon = 'Coming soon';
+  static const String duplicatesMergeHistory = 'Merge history';
+  static const String duplicatesCompare = 'Compare';
+  static const String duplicatesNotDuplicate = 'Not a duplicate';
+  static const String duplicatesMoreActions = 'More actions';
+  static const String duplicatesEmptyTitle = 'No possible duplicates';
+  static const String duplicatesEmptyHint =
+      'Melora proposes pairs with the same title, artist and a similar length.';
+  static const String duplicatesLoadFailedTitle = "Couldn't load the list.";
+  static const String duplicatesLoadFailedBody =
+      ' Check your connection and try again. Nothing was changed.';
+  static const String duplicatesTryAgain = 'Try again';
+  static const String duplicatesLoading = 'Loading possible duplicates';
+  static const String duplicatesDismissedToast = 'Marked as not a duplicate';
+  static const String duplicatesUndo = 'Undo';
+  static const String duplicatesPairChangedTitle = 'This pair changed.';
+  static const String duplicatesPairChangedBody = ' Refresh the list.';
+  static const String duplicatesRefresh = 'Refresh';
+  static const String duplicatesDismissFailed =
+      "Couldn't mark this pair as not a duplicate. Nothing was changed.";
+  static const String duplicatesUndoFailed =
+      "Couldn't undo. This pair is still marked as not a duplicate.";
+  static const String duplicatesPairChangedRow = 'This pair changed.';
+  static const String duplicatesProvisional = 'Not available yet';
+  static String duplicatesSignal(int deltaMs) {
+    final int seconds = (deltaMs.abs() / 1000).round();
+    return 'Same title · same artist · Δ ${seconds ~/ 60}:'
+        '${(seconds % 60).toString().padLeft(2, '0')}';
+  }
 }

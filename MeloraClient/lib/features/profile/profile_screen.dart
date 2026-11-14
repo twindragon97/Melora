@@ -31,6 +31,7 @@ import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
 import '../../state/admin_downloads_queue.dart';
+import '../../state/admin_duplicates.dart';
 import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
@@ -493,12 +494,34 @@ String queueEntrySubtitle(WidgetRef ref) {
       : AppStrings.adminQueueSub(liveJobs);
 }
 
+/// Subtítulo de «Duplicates»: «{n} possible duplicates», «No duplicates found»
+/// o «—» si no se pudo leer (y mientras carga: nunca «No duplicates found»
+/// antes de saberlo). La fila sigue siendo pulsable en todos los casos.
+String duplicatesEntrySubtitle(WidgetRef ref) {
+  final int? count = ref.watch(duplicatesCountProvider).value;
+  if (count == null) {
+    return AppStrings.duplicatesEntryUnknown;
+  }
+  return count == 0
+      ? AppStrings.duplicatesEntryNone
+      : AppStrings.duplicatesEntrySub(count);
+}
+
 /// Bloque ámbar de administración (M:L484-506).
 class _AdminCard extends ConsumerWidget {
   const _AdminCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Set<Permission> permissions = ref
+        .watch(sessionControllerProvider)
+        .permissions;
+    final List<ServerAdminEntry> visibleEntries = visibleServerAdminEntries(
+      permissions,
+    );
+    final bool canCorrectCatalog = permissions.contains(
+      Permission.catalogCorrect,
+    );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -544,15 +567,34 @@ class _AdminCard extends ConsumerWidget {
             subtitle: queueEntrySubtitle(ref),
             onTap: () => context.push(Routes.adminSection('queue')),
           ),
-          for (final ServerAdminEntry entry in visibleServerAdminEntries(
-            ref.watch(sessionControllerProvider).permissions,
-          ))
+          for (final ServerAdminEntry entry in visibleEntries) ...<Widget>[
+            // «Duplicates» va entre Providers y Server settings (maqueta 01a).
+            // Solo móvil: el hub de escritorio lo trae otra pieza (D-364.1).
+            if (entry.section == 'settings' && canCorrectCatalog)
+              _AdminRow(
+                icon: Icons.copy_all_rounded,
+                label: AppStrings.duplicatesTitle,
+                subtitle: duplicatesEntrySubtitle(ref),
+                onTap: () => context.push(Routes.adminSection('duplicates')),
+              ),
             _AdminRow(
               icon: entry.icon,
               label: entry.title,
               subtitle: entry.subtitle(ref),
               warning: entry.warning?.call(ref),
               onTap: () => context.push(Routes.adminSection(entry.section)),
+            ),
+          ],
+          // Sin acceso a Server settings no hay entrada ante la que ponerla.
+          if (canCorrectCatalog &&
+              !visibleEntries.any(
+                (ServerAdminEntry entry) => entry.section == 'settings',
+              ))
+            _AdminRow(
+              icon: Icons.copy_all_rounded,
+              label: AppStrings.duplicatesTitle,
+              subtitle: duplicatesEntrySubtitle(ref),
+              onTap: () => context.push(Routes.adminSection('duplicates')),
             ),
           if (ref
               .watch(sessionControllerProvider)
