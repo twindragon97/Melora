@@ -1368,6 +1368,79 @@ usuarios (ninguno: toda rama privada se restringe al `user_id` del diario), H3 y
 nuevos (interpolan solo **nombres** de clave y `action`, nunca valores), y el orden del `seq` del resto de
 tablas. Ninguna decisión de diseño de §4.2.1 ni de §4.3 salió mal.
 
+
+#### 4.9.2 La re-revisión y la re-auditoría de **todo el milestone** (2026-11-14), y el arreglo que rompió dos cosas
+
+`milestone-gates.md` exige revisar el árbol que se entrega, no el que se revisó una vez. Esta vuelta se hizo sobre
+el diff completo de M24d-1, y encontró cinco cosas en el servidor. Las cinco se arreglaron (`84df8a34`), y **mi
+propio arreglo de la primera rompió dos más** que encontró la vuelta siguiente (`7c5c2452`). Queda escrito porque
+el patrón —el arreglo de un hallazgo de disponibilidad abriendo dos hallazgos de disponibilidad— es el que esta
+regla existe para pillar.
+
+**Lo que encontró la primera vuelta:**
+
+1. **(auditoría, el importante) El bloqueo nuevo de S4a/S5 esperaba sin tope.** Ninguno de los ocho llamantes de
+   `lock_live_track_id(s)` fijaba `lock_timeout`, el motor del `api` no pone `statement_timeout` y el rol
+   `melora_app` tampoco lo tiene (solo el del worker, 30 s). O sea que un merge colgado dejaba **toda** escritura
+   de oyente sobre esas dos pistas esperando indefinidamente, con su conexión del pool retenida. Es **superficie
+   nueva**: antes de M24d esas rutas no tomaban ningún bloqueo. **Arreglo: `SET LOCAL lock_timeout = '2s'` dentro
+   del helper**, elegido frente a `ALTER ROLE` en el script de arranque porque vive en el código, se prueba y no
+   deja fuera las instalaciones ya creadas, que no vuelven a ejecutar ese script. 2 s < los 5 s del merge, así que
+   **el merge gana**, que es lo que se quiere.
+2. **(revisión) `item_count` de un mix no se deduplicaba y la lista sí**, así que un mix con A y B decía 20 y el
+   detalle devolvía 19. Yo lo había dejado fuera de alcance con el motivo «son recuentos internos»; **el motivo era
+   falso**, porque ese campo sale al cliente. Queda una divergencia **anterior y distinta** anotada en
+   improvements §50: la ruta descarta las pistas sin metadatos.
+3. **(revisión) El descarte de un duplicado respondía `503`** donde todo el resto del milestone responde
+   `409 merge.busy`.
+4. **(revisión) Una consulta de resolución por ítem** al guardar un mix como playlist, y además en **orden de
+   posición**, cuando `lock_live_track_ids` ordena por id. Una resolución por lote lo arregla y quita de paso la
+   dependencia del orden.
+5. Un comentario duplicado.
+
+**Lo que ese arreglo rompió, y lo encontró la segunda vuelta:**
+
+- **El `55P03` salía como `DBAPIError` pelado, y hay un llamante que no es una ruta.** `_DATABASE_DOWN` de
+  `lastfm/loved_sync_runner` es `(DatabaseUnavailableError, OperationalError, InterfaceError, OSError)`; un
+  `DBAPIError` pelado no es ninguno, así que **atravesaba `run_phase_a` y el turno entero**: el tope de 2 s de
+  **un** usuario abandonaba a los demás y saltaba la fase B. **Arreglo:** `TracksBusyError`, subtipo de
+  `DatabaseUnavailableError`, traducido en el borde del helper, más una cláusula propia en las dos fases del runner
+  que cuenta el error y **sigue**.
+
+  El motivo que yo había escrito para no traducirlo —«un subtipo se le escaparía a `matching/service.py`, que
+  captura solo `SQLAlchemyError`»— **era falso, y la revisión lo midió**: el helper **ya** lanzaba
+  `DatabaseUnavailableError` por ese mismo camino para la cadena corrupta, y llega bien porque las rutas capturan
+  las tres cosas y responden con `database_unavailable_response`, que además pone **`Retry-After`**. La
+  preocupación de «un 503 sin forma de reintentar» tampoco existía.
+
+- **`SET LOCAL` dura toda la transacción del llamante, no la sentencia.** Así que el tope de 2 s acotaba también lo
+  que el llamante hiciera **después**, y hay un sitio donde eso cambia la conducta: `acquisition/service.py`
+  resuelve la pista viva y luego, en la misma transacción, `store.find_live_job` toma `FOR UPDATE` sobre
+  `acquisition_job` **apoyándose a propósito en que esa consulta espera** (H3, ADR-0005 §7.4). Con una admisión
+  masiva reteniendo esa fila más de 2 s, la admisión del otro usuario pasaba de esperar a fallar. **Arreglo:**
+  reponer el valor previo justo después de tomar el bloqueo —restaurar el GUC **no** suelta los bloqueos ya
+  tomados—, leyendo el anterior con un CTE para no depender del orden de evaluación dentro de una lista de
+  selección.
+
+- Y dos de mantenimiento que la segunda vuelta también vio: el guardián
+  `test_private_track_writers_lock.py` describía la arquitectura **anterior** y dejaba `append_locked_item` como
+  una puerta de inserción sin bloqueo **que nadie vigilaba** (ahora `mix_save` está en la lista de ficheros que
+  deben nombrar el helper); y el `409` nuevo **no dejaba rastro** mientras el `503` anterior registraba clase y
+  `SQLSTATE`, así que un interbloqueo recurrente se volvía invisible (ahora loguea `request_id` y `SQLSTATE`, nunca
+  el mensaje de PostgreSQL: H8).
+
+**Lo que las dos vueltas dieron por limpio en el servidor**, para no repetirlo: solo dos sitios bloquean filas de
+`track` en todo `src/melora` (el `FOR KEY SHARE` del helper y el `FOR UPDATE` del merge) y **los dos** están
+acotados, igual que el deshacer; `is_busy` es seguro con cualquier excepción porque `sqlstate_of` es todo
+`getattr(..., None)`; el `409` se devuelve **después** de comprobar `CATALOG_CORRECT` y no dice nada sobre la
+existencia de una pista; no hay fuga de detalle de PostgreSQL por ninguno de los caminos nuevos (ni en la respuesta
+ni en los registros, y el motor del `api` lleva `hide_parameters=True`); los once llamantes del helper están todos
+en transacción explícita, ninguno en `AUTOCOMMIT`; `item_count` no puede divergir de la lista por el `JOIN`, porque
+las dos consultas pierden las mismas filas; y el orden de bloqueo por id es coherente entre el helper y el merge,
+así que no abre interbloqueo.
+
+Lo que se decidió **no** arreglar está en improvements §50, con el motivo de cada uno.
+
 ---
 
 ## 5. Piezas y banco del emulador
