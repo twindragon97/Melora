@@ -54,8 +54,9 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     ),
     "library/playlist_store.py": (
         6,
-        "Un `INSERT` (`append_item`, que resuelve con `lock_live_track_id`; cubre `add_item`, la pista inicial y "
-        "`mix_save`; escritor 3), cuatro `UPDATE ... SET position`, que solo mueven posiciones y nunca escriben "
+        "Un `INSERT` (`append_locked_item`, que **no** bloquea: la puerta que hay que vigilar; la usan `append_item`, que "
+        "resuelve con `lock_live_track_id` (cubre `add_item` y la pista inicial), y `mix_save`, que resuelve su lote "
+        "con `lock_live_track_ids` y por eso esta en `_LOCKED_APPENDERS_MUST_NAME_THE_HELPER`; escritor 3), cuatro `UPDATE ... SET position`, que solo mueven posiciones y nunca escriben "
         "un `track_id`, y un `DELETE` por `item_id` (no depende de la pista).",
     ),
     "library/playlist_import_store.py": (
@@ -95,6 +96,10 @@ _MUST_NAME_THE_HELPER = (
     "matching/store.py",
     "lastfm/love_enqueue.py",
 )
+
+# `mix_save` no tiene `INSERT` propio (no esta en `_ALLOWED`): entra en `playlist_item` por `append_locked_item`, que
+# no bloquea, asi que tiene que resolver su lote con el helper igualmente.
+_LOCKED_APPENDERS_MUST_NAME_THE_HELPER = ("personalization/mix_save.py",)
 
 # La admision de descarga (spec §4.6) crea el job mediante `acquisition/store.py`, no con SQL propio sobre las tres
 # tablas, asi que no esta en `_ALLOWED`; pero tiene que resolver la pista con bloqueo igualmente.
@@ -187,7 +192,11 @@ def _names_the_helper(source: str) -> bool:
 def test_files_that_write_a_track_id_name_the_lock_helper() -> None:
     missing = [
         name
-        for name in (*_MUST_NAME_THE_HELPER, *_ADMISSION_MUST_NAME_THE_HELPER)
+        for name in (
+            *_MUST_NAME_THE_HELPER,
+            *_ADMISSION_MUST_NAME_THE_HELPER,
+            *_LOCKED_APPENDERS_MUST_NAME_THE_HELPER,
+        )
         if not _names_the_helper((SRC_ROOT / name).read_text(encoding="utf-8"))
     ]
     assert not missing, f"{missing} ya no usan `lock_live_track_id(s)`. " + _WHAT_TO_DO

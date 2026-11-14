@@ -69,7 +69,11 @@ class MergeStaleError(Exception):
 
 
 class MergeBusyError(Exception):
-    """`lock_timeout` al bloquear las filas."""
+    """`lock_timeout` o interbloqueo al bloquear las filas. Lleva solo el `SQLSTATE` (H8: nunca el mensaje)."""
+
+    def __init__(self, sqlstate: str | None = None) -> None:
+        super().__init__()
+        self.sqlstate = sqlstate
 
 
 class MergeInvalidRequestError(Exception):
@@ -188,7 +192,7 @@ def _translate(error: SQLAlchemyError) -> Exception:
     """Sin `from error.orig` ni mensaje: el detalle de PostgreSQL no sale (H8)."""
     state = sqlstate_of(error)
     if is_busy(error):
-        return MergeBusyError()
+        return MergeBusyError(state)
     if state == _STALE:
         return MergeStaleError()
     if state == _INVALID_ARGUMENTS:

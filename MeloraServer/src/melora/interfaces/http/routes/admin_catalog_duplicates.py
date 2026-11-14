@@ -278,7 +278,11 @@ def build_admin_catalog_duplicates_router(
             return _merge_problem(
                 409, "Conflicto", "merge.stale", "Alguna de las pistas ya está fusionada.", request_id
             )
-        except MergeBusyError:
+        except MergeBusyError as busy:
+            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
+            logger.warning(
+                "admin.catalog.duplicates: pistas ocupadas (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate
+            )
             return _merge_problem(
                 409, "Conflicto", "merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id
             )
@@ -353,7 +357,11 @@ def build_admin_catalog_duplicates_router(
             )
         except DuplicateDismissalDeniedError as exc:
             raise PermissionDeniedError(Permission.CATALOG_CORRECT) from exc
-        except MergeBusyError:
+        except MergeBusyError as busy:
+            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
+            logger.warning(
+                "admin.catalog.duplicates: pistas ocupadas (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate
+            )
             return _merge_problem(
                 409, "Conflicto", "merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id
             )

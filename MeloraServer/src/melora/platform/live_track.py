@@ -8,8 +8,8 @@ Aquí se lee con `FOR KEY SHARE`: espera al merge y, en READ COMMITTED, **relee*
 llamante recibe B. El bloqueo dura hasta el final de la transacción del llamante, que es lo que impide que un merge
 empiece entre la resolución y la escritura. Por eso debe llamarse **en la misma transacción** que la escritura.
 
-Vive en `platform/` porque lo usan `library`, `lastfm` y `matching` (y `personalization` solo de forma indirecta, vía
-`append_item`), y `personalization` no puede importar `acquisition`. No importa ningún dominio.
+Vive en `platform/` porque lo usan `library`, `lastfm`, `matching` y `personalization` (`mix_save` lo importa
+directamente), y `personalization` no puede importar `acquisition`. No importa ningún dominio.
 
 Depende del grant `UPDATE (artwork_id)` sobre `track` (0039/0047): PostgreSQL exige `UPDATE` en alguna columna para
 bloquear filas, y lo vigila `tests/integration/test_privileged_write_invariants.py`.
@@ -23,17 +23,32 @@ from collections.abc import Iterable
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from sqlalchemy.exc import DBAPIError
+
+from melora.data.advisory_lock import is_lock_timeout
 from melora.platform.errors import DatabaseUnavailableError
+
+
+class TracksBusyError(DatabaseUnavailableError):
+    """Las pistas siguen bloqueadas por un merge tras el tope de espera (`55P03`)."""
+
 
 # 0071 comprime las cadenas a un salto; el techo solo protege de un dato corrupto (un ciclo).
 _MAX_MERGE_HOPS = 20
 
 # Sin tope, un merge colgado dejaria **toda** escritura de oyente sobre esas pistas esperando, con su conexion del
 # pool retenida (el motor del `api` no pone `statement_timeout`). Un merge sano retiene el bloqueo milisegundos,
-# asi que 2 s solo vence ante un merge atascado. Vence como `55P03` (un `DBAPIError`, que todos los llamantes ya
-# tratan como fallo transitorio de base: 503 en las rutas). No se traduce a otro tipo porque `matching/service.py`
-# captura solo `SQLAlchemyError`. `SET LOCAL` dura lo que la transaccion del llamante.
-_SET_LOCK_TIMEOUT = text("SET LOCAL lock_timeout = '2s'")
+# asi que 2 s solo vence ante un merge atascado. Vence como `55P03` y se traduce a `TracksBusyError`, subtipo de
+# `DatabaseUnavailableError`: las rutas ya lo responden como 503 con `Retry-After`, y `lastfm/loved_sync_runner`
+# lo distingue de «base caida» (su `_DATABASE_DOWN` no incluye un `DBAPIError` pelado, que tiraria el turno de todos
+# los usuarios por el tope de uno).
+_TIMEOUT_QUERY = text(
+    "WITH previous AS (SELECT current_setting('lock_timeout') AS value) "
+    "SELECT previous.value AS previous_value, set_config('lock_timeout', '2s', true) FROM previous"
+)
+# Restaurar el GUC no suelta los bloqueos ya tomados; solo evita que el tope de 2 s acote lo que el llamante haga
+# despues en la misma transaccion (p. ej. el `FOR UPDATE` de `acquisition/store.find_live_job`, que espera a proposito).
+_RESTORE_TIMEOUT = text("SELECT set_config('lock_timeout', :previous, true)")
 
 # `ORDER BY id`: orden de bloqueo estable entre lotes solapados.
 _LOCK_TRACKS = text(
@@ -51,14 +66,21 @@ async def lock_live_track_ids(
     """
     current = {track_id: track_id for track_id in track_ids}
     pending = set(current)
-    if pending:
-        await connection.execute(_SET_LOCK_TIMEOUT)
+    if not pending:
+        return current
+    previous_timeout = (await connection.execute(_TIMEOUT_QUERY)).one().previous_value
     for _ in range(_MAX_MERGE_HOPS):
         if not pending:
+            await connection.execute(_RESTORE_TIMEOUT, {"previous": previous_timeout})
             return current
-        rows = await connection.execute(
-            _LOCK_TRACKS, {"ids": list({current[origin] for origin in pending})}
-        )
+        try:
+            rows = await connection.execute(
+                _LOCK_TRACKS, {"ids": list({current[origin] for origin in pending})}
+            )
+        except DBAPIError as exc:
+            if is_lock_timeout(exc):
+                raise TracksBusyError("Las pistas siguen bloqueadas por un merge.") from exc
+            raise
         merged_into = {row.id: row.merged_into_id for row in rows}
         still_pending: set[uuid.UUID] = set()
         for origin in pending:

@@ -25,7 +25,7 @@ from melora.audit.entry import (
     ChangeSummary,
 )
 from melora.audit.store import record
-from melora.catalog.track_merge import MergeBusyError, is_busy
+from melora.catalog.track_merge import MergeBusyError, is_busy, sqlstate_of
 from melora.identity.permission_store import PermissionStore
 from melora.identity.permissions import Permission
 from melora.platform.errors import DatabaseUnavailableError
@@ -119,7 +119,7 @@ class DuplicateDismissal:
         except (OSError, SQLAlchemyError) as exc:
             if is_busy(exc):
                 # Mismo estado y misma respuesta que el merge (`merge.busy`): ocupado, reintenta; no un 503.
-                raise MergeBusyError() from None
+                raise MergeBusyError(sqlstate_of(exc)) from None
             raise DatabaseUnavailableError(
                 "No se pudo cambiar el descarte: la base de datos no respondió o no se pudo auditar."
             ) from exc

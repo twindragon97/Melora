@@ -2552,3 +2552,46 @@ Fuera de M24b, vista en la batería final:
     - Por análisis no aparece el esqueleto: `_lastApplied` se rellena de forma síncrona antes de invalidar.
     - Arreglo: `_repo.gate = Completer<void>()` antes de abrir, y comprobar la lista con la lectura pendiente.
     - (Re-revisión de R6, baja.)
+
+## 50. Restos de la revisión y auditoría de M24d-1 (2026-11-14)
+
+Lo que la re-revisión y la re-auditoría del diff de arreglos encontraron y se decidió **no** arreglar en M24d-1.
+Lo que sí se arregló no está aquí: está en el propio commit.
+
+- **`item_count` de un mix todavía puede no coincidir con lo que se ve, por otra causa.** M24d-1 arregló la
+  divergencia que provocaba la fusión (`count(*)` crudo contra una lista deduplicada). Queda una **anterior y
+  distinta**: `interfaces/http/routes/mixes.py:98-100` descarta las pistas sin metadatos (`if track is None:
+  continue`), así que `items` puede ser más corto que `item_count` sin que haya ninguna fusión por medio.
+  - Arreglo: decidir cuál de los dos manda — que el recuento cuente solo lo que la ruta va a emitir, o que la ruta
+    deje de descartar en silencio — y no tener dos definiciones de «cuántas pistas tiene este mix».
+  - (Revisión de M24d-1, H6, informativa. Es previo a M24d.)
+
+- **Una `mix_item` huérfana haría que el recuento caiga a 0, y 0 tiene significado.** No hay clave ajena de
+  `mix_item.track_id` a `track` (`0047_mix_generation.py` solo crea el índice `ix_mix_item_track`), así que en
+  teoría caben filas huérfanas; el `JOIN track` del recuento nuevo las pierde igual que las pierde la lista, pero el
+  0 resultante lo interpretan `personalization/mix_save.py:102-109` y `routes/mixes.py:374` como «la generación ya
+  no está». Esquina remota y el resultado es razonable; se anota porque el 0 no es un número cualquiera ahí.
+  - (Revisión de M24d-1, H6, baja.)
+
+- **Carrera estrecha al guardar un mix como playlist, preexistente.** `_GENERATION_TRACKS` deduplica por pista viva
+  **antes** de que se tome el bloqueo; un merge que confirme entre la lectura y el bloqueo deja dos ítems idénticos
+  en la playlist guardada. Existía antes de M24d con la resolución por ítem, y el lote no la empeora.
+  - Arreglo: deduplicar **después** de resolver el lote, que ahora es un sitio único y barato.
+  - (Auditoría de M24d-1, punto 5, baja.)
+
+- **La transacción del merge atascado sigue sin `statement_timeout`.** El `lock_timeout` del lector evita que se
+  acumulen conexiones de oyentes esperando, que era la denegación de servicio; no acorta el merge que las bloquea.
+  Cada intento de oyente sigue reteniendo su conexión los 2 s del tope.
+  - Arreglo: `statement_timeout` al rol `melora_app`, o en el motor del `api` (`data/engine.py` no lo fija hoy; el
+    del worker sí lo tiene, 30 s). Hay que decidir el valor mirando la petición más lenta legítima.
+  - (Auditoría de M24d-1, §1 residual, baja por diseño.)
+
+- **La prueba del tope mide tiempo de reloj.** `tests/integration/test_merged_track_writers_lock.py` exige
+  `1.5 <= elapsed < 6` s: candidata a intermitencia en una máquina cargada. Si parpadea, afirmar el `SQLSTATE` y el
+  hecho de que *no* se cuelga, en vez de la ventana.
+  - (Auditoría de M24d-1, punto 3, baja.)
+
+- **La prueba del 409 deja un disparador si el proceso muere.** `test_admin_catalog_duplicates.py` crea
+  `FUNCTION`/`TRIGGER` con el motor `owner` y los borra en `finally`; si el proceso se mata en medio, el disparador
+  queda en `melora_ci` y rompe inserciones posteriores de `catalog_duplicate_dismissal`. Relacionado con §46.
+  - (Auditoría de M24d-1, punto 4, baja.)

@@ -28,6 +28,7 @@ from melora.lastfm.loved_like_writer import RESULTS_THAT_CHANGE_CARD, LikeWriteR
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
 from melora.lastfm.loved_resolver import LovedResolver
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_track import TracksBusyError
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +175,10 @@ class LovedSyncRunner:
             progress = _UserProgress()
             try:
                 await self._sync_user(user_id, seeded_before, result, progress)
+            except TracksBusyError:
+                # Un merge atascado en las pistas de **este** usuario no es «base caída»: se cuenta y sigue el resto.
+                result.errors += 1
+                logger.warning("Pistas ocupadas por un merge en la fase A de loved; se sigue con el siguiente usuario.")
             except _DATABASE_DOWN:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase A de loved; se salta la fase B.")
@@ -290,6 +295,10 @@ class LovedSyncRunner:
                 return
             try:
                 keep_going = await self._resolve_item(item, result, changed_users, db_now)
+            except TracksBusyError:
+                result.errors += 1
+                logger.warning("Pistas ocupadas por un merge en la fase B de loved; el ítem queda para el turno siguiente.")
+                continue
             except _DATABASE_DOWN:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase B de loved; se corta.")

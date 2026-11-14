@@ -475,9 +475,9 @@ async def test_un_merge_atascado_hace_fallar_la_escritura_en_el_tiempo_fijado(
     test_db_env: Settings, actor
 ) -> None:
     """El merge nunca confirma: la escritura de oyente vence por `lock_timeout` (55P03) en vez de esperar."""
-    from sqlalchemy.exc import DBAPIError
-
     from melora.data.advisory_lock import is_lock_timeout
+    from melora.platform.errors import DatabaseUnavailableError
+    from melora.platform.live_track import TracksBusyError
 
     user, _ = await _insert_user(test_db_env)
     absorbed, survivor = [await _track(test_db_env) for _ in range(2)]
@@ -496,14 +496,35 @@ async def test_un_merge_atascado_hace_fallar_la_escritura_en_el_tiempo_fijado(
                 await put_like(connection, user, absorbed)
 
         started = asyncio.get_running_loop().time()
-        with pytest.raises(DBAPIError) as raised:
+        with pytest.raises(TracksBusyError) as raised:
             # Con el tope quitado la escritura espera al merge y `wait_for` vence antes que ella.
             await asyncio.wait_for(like(), timeout=8)
         elapsed = asyncio.get_running_loop().time() - started
-        assert is_lock_timeout(raised.value)
+        # Subtipo de `DatabaseUnavailableError` (las rutas y el runner de loved ya lo tratan), con el 55P03 de causa.
+        assert isinstance(raised.value, DatabaseUnavailableError)
+        assert is_lock_timeout(raised.value.__cause__)
         assert 1.5 <= elapsed < 6, f"debia vencer a los ~2 s y tardo {elapsed:.1f} s"
     finally:
         await merge_transaction.rollback()
         await merge_connection.close()
         await app.dispose()
         await _drop_user(test_db_env, user)
+
+
+async def test_el_tope_de_espera_no_contagia_al_resto_de_la_transaccion(test_db_env: Settings) -> None:
+    """El `lock_timeout` de 2 s solo acota el bloqueo de pistas: despues vuelve al valor previo del llamante.
+
+    Si no, el `FOR UPDATE` de `acquisition/store.find_live_job`, que espera a proposito (H3), fallaria a los 2 s.
+    """
+    from melora.platform.live_track import lock_live_track_ids
+
+    track = await _track(test_db_env)
+    app = create_app_engine(test_db_env)
+    try:
+        async with app.begin() as connection:
+            await connection.execute(text("SELECT set_config('lock_timeout', '7s', true)"))
+            await lock_live_track_ids(connection, [track])
+            after = (await connection.execute(text("SELECT current_setting('lock_timeout')"))).scalar_one()
+        assert after == "7s"
+    finally:
+        await app.dispose()

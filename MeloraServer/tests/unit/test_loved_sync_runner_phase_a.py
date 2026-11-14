@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from melora.lastfm.loved_like_writer import LikeWriteResult
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_track import TracksBusyError
 
 SEEDED_BEFORE = datetime(2026, 11, 4, tzinfo=UTC)
 SECRET_NAME = "Artista Secreto"
@@ -243,6 +244,20 @@ async def test_a_user_that_raises_after_a_step_changed_the_card_is_still_notifie
     assert proceed is True
     assert result.errors == 1
     assert notified == [broken, healthy]
+    assert ("retry_failed_after_full_read", healthy) in store.calls
+
+
+async def test_tracks_busy_for_one_user_counts_the_error_and_does_not_abandon_the_turn():
+    """El tope de 2 s de `lock_live_track_ids` (55P03) de un usuario no tira el turno de todos."""
+    busy, healthy = uuid.uuid4(), uuid.uuid4()
+    store = FakeStore([busy, healthy], fail={("seed_user", busy): TracksBusyError("busy")})
+    runner, _ = build(store)
+
+    proceed, result = await run(runner)
+
+    assert proceed is True
+    assert result.errors == 1
+    assert result.users == 2
     assert ("retry_failed_after_full_read", healthy) in store.calls
 
 

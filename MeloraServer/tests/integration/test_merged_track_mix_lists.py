@@ -13,7 +13,10 @@ from __future__ import annotations
 import datetime
 import uuid
 
+import pytest
+
 from melora.media.artwork_refs import ArtworkRefs
+from melora.personalization import mix_save
 from melora.personalization.mix_reading import get_mix
 from melora.personalization.mix_save import MixSaveStatus, save_mix_as_playlist
 from melora.personalization.recommendation_reading import read_quick_pick_track_ids
@@ -293,3 +296,39 @@ async def _lock_statements_when_saving(e: E, size: int) -> int:
 async def test_guardar_un_mix_resuelve_las_pistas_en_una_consulta_sea_cual_sea_su_tamano(e: E) -> None:
     assert await _lock_statements_when_saving(e, 2) == 1
     assert await _lock_statements_when_saving(e, 6) == 1
+
+
+async def test_el_lote_del_mix_guardado_contiene_la_superviviente_y_no_la_absorbida(
+    e: E, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cubre el lote de `mix_save`: con A ya fusionada en B, la playlist guarda B y A no aparece.
+
+    `_GENERATION_TRACKS` ya resuelve la fusion al leer, asi que para que `live_ids[track_id]` sea lo que decide se
+    simula la carrera real: la lectura trae los ids **de antes** del merge (que confirma entre la lectura y el
+    bloqueo). Si `mix_save` insertara `track_id` en vez de `live_ids[track_id]`, la cuenta de consultas seguiria
+    en una y solo esta aserccion lo vería.
+    """
+    from sqlalchemy import text
+
+    monkeypatch.setattr(
+        mix_save,
+        "_GENERATION_TRACKS",
+        text(
+            "SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation ORDER BY position"
+        ),
+    )
+    guard = await e.user()
+    p = await _pool(e, 5)
+    mix_id = await _mix_with(e, guard, p)
+    await _merge(e, p[0], p[4])
+    await _merge(e, p[2], p[3])
+
+    async with e.owner.begin() as connection:
+        outcome = await save_mix_as_playlist(
+            connection, guard.user_id, mix_id, 1, datetime.date.today(), uuid.uuid4()
+        )
+
+    assert outcome.status is MixSaveStatus.CREATED and outcome.playlist is not None
+    saved = await _playlist_tracks(e, outcome.playlist.id)
+    assert p[0] not in saved and p[2] not in saved
+    assert set(saved) == {p[1], p[3], p[4]}
