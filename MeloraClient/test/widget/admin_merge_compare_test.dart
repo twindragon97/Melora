@@ -350,6 +350,21 @@ void main() {
       expect(repo.mergeCalls, <String>['${_id(2)}>${_id(1)}']);
     });
 
+    testWidgets('alternar los lados vuelve a pedir la vista previa, no reusa '
+        'una vieja', (tester) async {
+      final _Repo repo = _repo()..suggested = 2;
+      await _openCompare(tester, repo);
+      await tester.tap(find.text('Keep this one').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep this one').last);
+      await tester.pumpAndSettle();
+      expect(repo.previewCalls, <String>[
+        '${_id(1)}>${_id(2)}',
+        '${_id(2)}>${_id(1)}',
+        '${_id(1)}>${_id(2)}',
+      ]);
+    });
+
     testWidgets('si el servidor propone la primera se pide en esa dirección', (
       tester,
     ) async {

@@ -146,6 +146,27 @@ void main() {
     });
   });
 
+  Future<MergeResult> merge(int status, Object? body) =>
+      AdminDuplicatesRepository(
+        Dio()..httpClientAdapter = _Adapter(status, body),
+      ).mergeTracks(
+        baseUrl: 'http://melora.test/',
+        absorbedId: 'a',
+        survivorId: 'b',
+      );
+
+  test(
+    'merge: 404 es notFound y 409 merge.stale es stale, no el mismo',
+    () async {
+      final MergeResult missing = await merge(404, <String, dynamic>{
+        'code': 'not_found',
+      });
+      final MergeResult stale = await merge(409, _problem('merge.stale'));
+      expect((missing as MergeFailed).failure, MergeFailure.notFound);
+      expect((stale as MergeFailed).failure, MergeFailure.stale);
+    },
+  );
+
   test(
     'listado: 422 o cuerpo ilegible es un fallo, no una excepción',
     () async {

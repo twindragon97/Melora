@@ -262,6 +262,17 @@ void main() {
       expect(tester.getTopLeft(find.text('✓ Keeps')).dx, lessThan(centre));
     });
 
+    testWidgets('alternar los lados vuelve a pedir la vista previa, no reusa '
+        'una vieja', (tester) async {
+      final _Repo repo = _Repo();
+      await _openCompare(tester, repo);
+      await tester.tap(find.text('Keep this one').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep this one').last);
+      await tester.pumpAndSettle();
+      expect(repo.previewCalls, <String>['1>2', '2>1', '1>2']);
+    });
+
     testWidgets('los dos avisos salen de `warnings` del servidor', (
       tester,
     ) async {

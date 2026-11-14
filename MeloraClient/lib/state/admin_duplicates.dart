@@ -248,7 +248,11 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
     );
     _inFlight[key] = call;
     call.then((DuplicateChangeResult result) {
-      if (!ref.mounted || result == DuplicateChangeResult.done) {
+      if (!ref.mounted) {
+        return;
+      }
+      if (result == DuplicateChangeResult.done) {
+        ref.invalidate(duplicatesCountProvider);
         return;
       }
       _dismissedKeys.remove(key);
@@ -319,7 +323,11 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
       aId: pair.a.id,
       bId: pair.b.id,
     );
-    if (!ref.mounted || result == DuplicateChangeResult.done) {
+    if (!ref.mounted) {
+      return;
+    }
+    if (result == DuplicateChangeResult.done) {
+      ref.invalidate(duplicatesCountProvider);
       return;
     }
     _setMark(
@@ -352,6 +360,7 @@ class AdminDuplicatesController extends Notifier<DuplicatesState> {
       return;
     }
     _mergedKeys.add(key);
+    ref.invalidate(duplicatesCountProvider);
     state = state.copyWith(
       leaving: <String>{...state.leaving, key},
       total: state.total > 0 ? state.total - 1 : 0,

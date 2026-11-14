@@ -266,8 +266,11 @@ class MergePreviewFailure extends MergePreviewResult {
 
 /// Por qué falló un merge (spec §2.3 y 06).
 enum MergeFailure {
-  /// `409 merge.stale` (y `404`: ya no existe): el par cambió.
+  /// `409 merge.stale`: el par cambió.
   stale,
+
+  /// `404`: una de las pistas no existe (o el tipo no está disponible).
+  notFound,
 
   /// `409 merge.busy`: el merge sigue disponible.
   busy,
@@ -551,7 +554,7 @@ class AdminDuplicatesRepository {
       final Object? body = response?.data;
       final Object? code = body is Map ? body['code'] : null;
       if (response?.statusCode == 404) {
-        return const MergeFailed(MergeFailure.stale);
+        return const MergeFailed(MergeFailure.notFound);
       }
       return MergeFailed(switch (code) {
         'merge.stale' => MergeFailure.stale,

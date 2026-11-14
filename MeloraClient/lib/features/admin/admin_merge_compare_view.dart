@@ -117,12 +117,11 @@ class _AdminMergeCompareViewState extends ConsumerState<AdminMergeCompareView> {
     if (id == _survivorId) {
       return;
     }
+    // La vista previa dice qué audio se conserva y si se cancela una descarga:
+    // no se reutiliza una pedida antes, se vuelve a pedir en cada cambio.
+    _previews.remove(id);
     setState(() => _survivorId = id);
-    if (_previews.containsKey(id)) {
-      setState(() => _load = _Load.loaded);
-    } else {
-      _fetch(id);
-    }
+    _fetch(id);
   }
 
   Future<void> _openConfirm(MergePreview preview) async {

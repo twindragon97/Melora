@@ -953,6 +953,25 @@ contrato en los escritores de referencias privadas, y el efecto de estos otros e
 pista muerta que **las lecturas resuelven** (§4.7.1) o que la regeneración sustituye. Si algún día uno de
 ellos pasa a ser dato que el usuario ve directamente, vuelve aquí.
 
+**Hallazgo de la auditoría de M24d-1 (2026-11-14): el bloqueo nuevo puede esperar sin tope.** Ninguno de los
+ocho llamantes de `lock_live_track_id(s)` fija `lock_timeout`, y medido: el motor del `api`
+(`data/engine.py`) **no** pone `statement_timeout`, y `docker/postgres-init/01-init-roles.sh` lo pone **solo al
+rol del worker**; `melora_app` tampoco tiene `idle_in_transaction_session_timeout`. Así que si una transacción
+de merge se queda colgada —una sesión del `api` que pierde la red a mitad—, **toda escritura de oyente sobre
+esas dos pistas espera indefinidamente** (like, añadir a playlist, cola de love, admisión de descarga),
+reteniendo su conexión del pool. **Es superficie nueva**: antes de M24d esas rutas no tomaban ningún bloqueo.
+
+No lo dispara un oyente —hace falta una transacción de admin atascada— y en operación normal la espera dura lo
+que dura el merge, que no hace E/S externa; de ahí la gravedad media-baja. Y `FOR KEY SHARE` **no** bloquea a
+otros oyentes entre sí: el único `FOR UPDATE` sobre `track` en todo `src` es el del propio merge, con
+`lock_timeout = '5s'`, así que lo peor que un oyente puede provocar es que el merge del admin falle con
+`merge.busy`, que es lo querido.
+
+**Arreglo elegido: `SET LOCAL lock_timeout` en el helper**, traduciendo `55P03` a una respuesta reintentable.
+Se prefiere a poner `statement_timeout` al rol en el script de arranque porque vive en el código, se prueba, y
+**no deja fuera las instalaciones ya creadas**, que no vuelven a ejecutar ese script. Lo segundo queda
+apuntado como endurecimiento aparte.
+
 **Guarda:** `tests/architecture/test_private_track_writers_lock.py` falla si aparece un escritor de
 `track_like`, `playlist_item` o `lastfm_love_queue` fuera de la lista blanca (con motivo por entrada), y
 además exige que esos ficheros **nombren** el helper, de modo que quitar el bloqueo también se detecta. Dos
@@ -1033,11 +1052,12 @@ resuelven; cuatro no, **y cada uno por una razón de clase**, no por olvido:
 | 10 | `media/artwork_janitor.py:61` | no | **conjunto de ids** de referencias; la absorbida **debe** seguir protegida |
 | 11 | `catalog/demo_seed.py:501` | no | **guarda de borrado** del lote demo, por id literal |
 
-Los **seis** que usan `COALESCE(t.merged_into_id, t.id)` (del 1 al 5, más los de S4b-2) resuelven **un solo
+**Todos** los sitios que usan `COALESCE(t.merged_into_id, t.id)` —unos doce tras S4b-2 y S4c, y la lista exacta
+la da `grep`, no este texto— resuelven **un solo
 salto a propósito**, porque 0071 comprime las cadenas y hay prueba
 (`test_chain_is_compressed_to_one_hop`); cada sitio lleva la nota, y si algún día existieran cadenas largas
-—p. ej. si se implementara `TrackAlias`, que ADR-0001 menciona y hoy no existe— **hay que revisar esos seis**.
-El único que sigue cadenas largas es el 6, con su CTE.
+—p. ej. si se implementara `TrackAlias`, que ADR-0001 menciona y hoy no existe— **hay que revisar todos ellos**.
+El único que sigue cadenas largas es `lastfm/recent_accepted.py`, con su CTE recursiva.
 
 **D-372 · S4c arregla solo lo que el usuario ve, más lo que crea el duplicado (owner, 2026-11-14).** De las
 ~14 lecturas de mezclas y recomendaciones, **16 consultas en total están marcadas «duplica»**, y casi todas son
@@ -1053,6 +1073,31 @@ El único que sigue cadenas largas es el 6, con su CTE.
   `mix_publisher_store.py:100`, `recommendation_store.py:39`). Quedan algo altos hasta la siguiente
   regeneración, y su único efecto es decidir cuándo parar de rellenar: como mucho, **una mezcla con una pista
   menos**. §4.2 ya dice que la regeneración las sustituye.
+
+  **Corregido por la revisión de M24d-1 (2026-11-14): dos de esa lista los clasifiqué mal yo, y el motivo
+  escrito es lo que habría impedido que alguien volviera a mirarlos.**
+  - **`mix_reading.py:25` NO es un recuento interno: es un campo de respuesta.** Sale al cliente como
+    `item_count` (`mix_reading.py:107` → `routes/mixes.py:76`), así que «su único efecto es decidir cuándo
+    parar de rellenar» **es falso para esa consulta**. Manifestación: un mix con A y B en su generación vigente
+    dice `item_count: 20` y el detalle devuelve **19** pistas. **Sale de la lista y se arregla**, deduplicando
+    igual que la lista — lo cual **honra** D-372 («arreglar lo que el usuario ve») en vez de contradecirlo,
+    porque la decisión del owner se tomó sobre la premisa de que eran internos.
+  - **`recommendation_store.py:39` no devuelve un recuento, devuelve ids.** Es `_PREVIOUS`, que
+    `previous_quick_picks` usa para comparar lo previo con lo nuevo. No resuelve, así que tras un merge la
+    comparación ve diferencia y **regenera**: es **autocurativo** y no daña al usuario. Queda fuera por eso, no
+    por ser un recuento. Y con esto queda resuelto el «sin determinar leyendo» de más abajo.
+  - **Un tercer tipo que no estaba en ninguna de las dos listas:** `generation_snapshot_store.py:142-149`
+    (`_SELECT_MIX_TRACKS`) lee `mix_item` y produce un **conjunto de claves** `(artist_key, title_key)` del
+    `track_id` crudo, para excluir lo que ya está en una mezcla. Si A se fusiona en B con título normalizado
+    distinto, la exclusión se calcula con las claves de A y **B puede volver a entrar** en otra mezcla de la
+    regeneración siguiente. Queda **enumerado y diferido**: el efecto es una repetición **entre** mezclas que
+    la regeneración corrige, no un duplicado **dentro** de una lista. Lo que no vale es que siguiera sin
+    aparecer en ninguna lista.
+  - **Y una deriva del texto:** más abajo decía «los **seis** que usan `COALESCE`». Tras S4b-2 y S4c son
+    **unos doce**, así que la frase pasa a ser «**todos** los sitios que usan `COALESCE(merged_into_id, id)`»,
+    sin número: quien buscara «seis» encontraría doce y no sabría si sobran seis o faltan. Comprobado por la
+    revisión: **la nota del salto único está en todos ellos**, y **no hay ningún sitio donde un salto no
+    baste**.
 - **Descartada:** marcar las mezclas como caducadas al fusionar. Era más limpia de concepto y habría ahorrado
   trabajo, pero cambia una decisión ya tomada (cierre de ADR-0014 L509) y hasta regenerar dejaría las mezclas
   vacías o viejas; además habría exigido medir antes cuánto tarda la regeneración.
