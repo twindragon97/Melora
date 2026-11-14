@@ -182,9 +182,16 @@ def test_la_entrada_va_la_primera_y_sin_duplicados() -> None:
     assert select_on_demand_radio(profile, OnDemandRadio(RADIO, seed, None), similar, top)[0] != ("queen", "q1")
 
 
+class _Result(SimpleNamespace):
+    """El resultado falso, iterable y vacío: `append` recorre las filas de la resolución de pistas vivas (S4c-1)."""
+
+    def __iter__(self):
+        return iter(())
+
+
 class _Connection:
     async def execute(self, *_args, **_kwargs):
-        return SimpleNamespace(
+        return _Result(
             rowcount=1, scalars=lambda: SimpleNamespace(all=lambda: [uuid.uuid4()]), scalar_one=lambda: 0
         )
 

@@ -98,7 +98,19 @@ _INSERT_MIX_SEEDED = text(
     + "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
 _COUNT_ITEMS = text("SELECT count(*) FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
-_EXISTING_TRACKS = text("SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
+# Devuelve la identidad **vigente** de lo publicado (M24d S4c-1): `mix_item` no se reescribe al fusionar, así que
+# puede llevar A cuando B es la superviviente. Un solo salto a propósito: 0071 comprime las cadenas
+# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no implementada)
+# habría que seguirlas. No se usa `resolve_live_track_ids`: `melora.personalization` no importa `acquisition`.
+_EXISTING_TRACKS = text(
+    "SELECT COALESCE(t.merged_into_id, t.id) FROM mix_item mi JOIN track t ON t.id = mi.track_id "
+    "WHERE mi.mix_id = :mix_id AND mi.generation = :generation"
+)
+# Lo mismo para las candidatas: se planifican en otra transacción, y una fusión entre planificar y publicar las deja
+# viejas. Una sentencia en lote; un id inexistente no sale (no se puede insertar de todos modos: FK).
+_LIVE_OF_CANDIDATES = text(
+    "SELECT t.id, COALESCE(t.merged_into_id, t.id) AS live_id FROM track t WHERE t.id = ANY(CAST(:track_ids AS uuid[]))"
+)
 _INSERT_ITEMS = text(
     "INSERT INTO mix_item (mix_id, generation, position, track_id) "
     "SELECT :mix_id, :generation, CAST(:offset AS integer) + u.n - 1, u.track_id "
@@ -287,22 +299,35 @@ class PostgresMixPublisherStore:
             if existing is None:
                 return _NOT_PUBLISHED
             mix_id, generation = existing
-            present = set(
+            published = list(
                 (await connection.execute(_EXISTING_TRACKS, {"mix_id": mix_id, "generation": generation}))
                 .scalars()
                 .all()
             )
-            candidates = [track for track in _distinct_in_order(track_ids) if track not in present]
+            present = set(published)
+            # Las posiciones y el objetivo cuentan filas, no identidades: A y B publicadas a la vez (de antes de
+            # este arreglo) son dos filas aunque sean una pista vigente.
+            row_count = len(published)
+            # Se compara por identidad vigente en los dos lados: con ids crudos A y B entraban las dos.
+            requested = _distinct_in_order(track_ids)
+            live_of = {
+                row.id: row.live_id
+                for row in await connection.execute(_LIVE_OF_CANDIDATES, {"track_ids": requested})
+            }
+            candidates = [
+                track for track in _distinct_in_order(live_of.get(track, track) for track in requested)
+                if track not in present
+            ]
             artist_of = await self._artists_of(connection, [*present, *candidates])
             # Cada turno replanifica y reenvía la lista entera: sin contar lo ya publicado, las pistas de un
             # artista que entran en turnos distintos se suman por encima de su tope.
             fresh = apply_artist_cap(candidates, present, artist_of, _MAX_TRACKS_PER_ARTIST[ref[0]])
             target = target_items(ref)
-            fresh = fresh[: max(target - len(present), 0)]
+            fresh = fresh[: max(target - row_count, 0)]
             if not fresh:
-                return PublishResult(False, mix_id, len(present))
-            await self._insert_items(connection, mix_id, generation, len(present), fresh)
-            total = len(present) + len(fresh)
+                return PublishResult(False, mix_id, row_count)
+            await self._insert_items(connection, mix_id, generation, row_count, fresh)
+            total = row_count + len(fresh)
             await connection.execute(_SET_FILLING, {"mix_id": mix_id, "is_filling": total < target})
             await self._announce(connection, guard)
             return PublishResult(True, mix_id, total)
