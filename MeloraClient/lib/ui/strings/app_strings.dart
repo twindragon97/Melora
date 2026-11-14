@@ -3020,7 +3020,6 @@ abstract final class AppStrings {
   static const String duplicatesUndoFailed =
       "Couldn't undo. This pair is still marked as not a duplicate.";
   static const String duplicatesPairChangedRow = 'This pair changed.';
-  static const String duplicatesProvisional = 'Not available yet';
   // Escritorio (maqueta m24d-desktop.html, D02a-f).
   static const String duplicatesPairUnavailable = 'Pair no longer available';
   static const String duplicatesRefreshTheList = 'Refresh the list';
@@ -3177,4 +3176,47 @@ abstract final class AppStrings {
   static const String mergeUndoGone =
       "Couldn't undo: this merge no longer exists.";
   static const String mergeUndoFailed = "Couldn't undo. Nothing was changed.";
+
+  // M24d C5/C6 · escritorio (maqueta `m24d-desktop.html` D03-D06): donde la
+  // maqueta de escritorio dice otra cosa que la móvil, manda la de escritorio.
+  static String mergeShortDate(DateTime date) {
+    final DateTime local = date.toLocal();
+    return '${local.day} ${_month(local)} ${local.year}';
+  }
+
+  static String mergeHistoryWhen(DateTime date) => _historyDate(date);
+  static const String mergeDuration = 'Duration';
+  static const String mergeVideo = 'Video';
+  static String mergeVideoValue(String videoId) => 'Video: $videoId';
+  static String mergeAddedOn(String date) => 'Added $date';
+  static const String mergeKeepsChip = '✓ Keeps';
+  static String mergeDesktopDurationDiffers(String delta) =>
+      '⚠ Duration differs by $delta.';
+  static const String mergeDesktopVariantDiffers = '⚠ Different version tags';
+  static const String mergeDesktopCheckRecording =
+      ' — check it is the same recording before merging.';
+  static String mergeDialogSide(String title, String added, String audio) =>
+      '«$title» (added $added, $audio)';
+  static const String mergeDialogWillBeMergedInto = ' will be merged into ';
+  static const String mergeDesktopDownloadCancelled =
+      '⚠ The download of the track that is merged will be cancelled.';
+  static const String mergeDesktopReasonHint = 'Why are you merging these two?';
+  static const String mergeDesktopReasonPrivacy =
+      "Up to 500 characters. Don't write personal data.";
+  static const String mergeCouldntMerge = "Couldn't merge";
+  static const String mergeStaleBanner =
+      'This pair changed while you were looking. Refresh.';
+  static const String mergeHistoryBreadcrumbDuplicates = 'Duplicates ›';
+  static const String mergeHistoryColMerge = 'Merge';
+  static const String mergeHistoryColWhen = 'When';
+  static const String mergeHistoryColBy = 'By';
+  static const String mergeHistoryColStatus = 'Status';
+  static const String mergeHistoryMergedChip = '✓ Merged';
+  static String mergeHistoryUndoneChip(DateTime undoneAt) =>
+      '↶ Undone ${mergeShortDate(undoneAt)}';
+  static String mergeHistoryKindTrack(String artist) => 'Track · $artist';
+  static const String mergeHistoryPairBackDesktop =
+      'The pair is back in the list';
+  static const String mergeHistoryLoadFailedDesktop =
+      "Couldn't load the merge history";
 }

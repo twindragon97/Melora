@@ -4,8 +4,8 @@
 /// (D02f): la lista compacta a la izquierda y el panel de comparar a la derecha,
 /// sin cambiar de pantalla.
 ///
-/// El panel de comparar (D03) llega en C5: se engancha con [compareBuilder].
-/// Sin él, el panel muestra el par y «Not available yet».
+/// El panel de comparar (D03) es `DesktopComparePanel`; [compareBuilder] lo
+/// sustituye (pruebas).
 ///
 /// Las reglas (descarte reversible, «Undo» de 5 s, marcas, paginación) son las
 /// de `AdminDuplicatesController`; esta pieza solo las dispone. La sección
@@ -24,7 +24,8 @@ import '../../ui/hoverable.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import 'admin_duplicates_shared.dart';
-import 'admin_merge_history_view.dart';
+import 'admin_merge_compare_desktop.dart';
+import 'admin_merge_history_desktop_view.dart';
 import 'admin_server_hub.dart' show ServerBreadcrumb;
 
 const double _loadMoreExtent = 400;
@@ -48,11 +49,10 @@ class AdminDuplicatesDesktopView extends ConsumerStatefulWidget {
     super.key,
   });
 
-  /// Gancho de D03 (C5). `null`: panel provisional.
+  /// Sustituye el panel de D03. `null`: `DesktopComparePanel`.
   final DuplicateComparePanelBuilder? compareBuilder;
 
-  /// Lleva a 05. `null`: abre `AdminMergeHistoryView` (disposición móvil hasta
-  /// que escritorio tenga la suya).
+  /// Lleva a 05. `null`: abre `AdminMergeHistoryDesktopView`.
   final VoidCallback? onOpenHistory;
 
   @override
@@ -79,7 +79,7 @@ class _AdminDuplicatesDesktopViewState
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext _) => const AdminMergeHistoryView(),
+        builder: (BuildContext _) => const AdminMergeHistoryDesktopView(),
       ),
     );
   }
@@ -192,7 +192,13 @@ class _AdminDuplicatesDesktopViewState
     if (builder != null) {
       return builder(context, open, _close);
     }
-    return _PlaceholderPanel(pair: open);
+    // Cada par con su propio estado: al elegir otro en la lista compacta no se
+    // reutilizan las vistas previas ni la preselección del anterior.
+    return DesktopComparePanel(
+      key: ValueKey<String>(open.pairKey),
+      pair: open,
+      onClose: _close,
+    );
   }
 }
 
@@ -1157,33 +1163,6 @@ class _PairUnavailablePanel extends StatelessWidget {
         _SecondaryButton(
           label: AppStrings.duplicatesRefreshTheList,
           onTap: onRefresh,
-        ),
-      ],
-    );
-  }
-}
-
-/// El hueco de D03 hasta C5.
-class _PlaceholderPanel extends StatelessWidget {
-  const _PlaceholderPanel({required this.pair});
-
-  final DuplicatePair pair;
-
-  @override
-  Widget build(BuildContext context) {
-    return _PanelBlock(
-      children: <Widget>[
-        Text(
-          '${pair.a.title} · ${pair.a.artistName}',
-          style: AppTypography.sectionTitle.copyWith(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          AppStrings.duplicatesProvisional,
-          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
         ),
       ],
     );

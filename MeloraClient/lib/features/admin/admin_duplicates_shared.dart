@@ -105,11 +105,19 @@ class _DuplicateRowExitState extends State<DuplicateRowExit>
     duration: _rowExitDuration,
   );
 
+  bool _hasCheckedInitialLeaving = false;
+
+  /// Una fila que nace ya saliendo (el par se fusionó con el panel abierto y la
+  /// tabla se construye después) lee `MediaQuery`, que no se puede en
+  /// `initState`.
   @override
-  void initState() {
-    super.initState();
-    if (widget.isLeaving) {
-      _startLeaving();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_hasCheckedInitialLeaving) {
+      _hasCheckedInitialLeaving = true;
+      if (widget.isLeaving) {
+        _startLeaving();
+      }
     }
   }
 
