@@ -221,9 +221,53 @@ estas condiciones del servidor:
 - Riesgos aceptados: R3 (filas A en pantalla sin progreso hasta releer; pieza de cliente opcional), R4 (un like sobre
   una fila A vieja cae en B).
 
-Afecta a [A VERIFICAR la lista completa con Grep de `track_id` en `interfaces/http/routes`]: `GET /tracks/{id}`,
-stream/descarga de audio, `PUT/DELETE` de like, añadir a playlist, radio por pista, pedir descarga. **Enmienda ADR-0024
-L116** («fusionada ⇒ 404» pasa a «fusionada ⇒ superviviente»).
+**Enmienda ADR-0024 L116** («fusionada ⇒ 404» pasa a «fusionada ⇒ superviviente»).
+
+#### 2.6.1 Inventario fijado (medido el 2026-11-14), y tres correcciones que cambian la pieza
+
+El `[A VERIFICAR]` queda resuelto. **Once rutas reciben un `track_id`** del cliente, más dos que reciben
+`asset_id` de audio y **no** redirigen. Y la lista que tenía escrita arriba era **equivocada en tres puntos**:
+
+- **No existe `GET /tracks/{id}`.** Era la ruta que encabezaba la lista y el hogar natural de
+  `redirected_from`. Lo único bajo `/tracks/{...}` es `POST /api/v1/tracks/{track_id}/resolution`.
+- **Solo UNA ruta devuelve un objeto de pista**, `POST /me/downloads`, **y ya resuelve el salto** desde M13 con
+  `resolve_live_track_id` (`acquisition/store.py`). O sea que `redirected_from`, tal como está diseñado —un
+  campo en el cuerpo que describe a B—, **hoy no tiene casi dónde aparecer**. El nombre y la forma del campo se
+  conservan para cuando exista una ruta que devuelva pista, pero **la pieza no es «añadir un campo»: es hacer
+  que la operación funcione sobre la superviviente**.
+- **El trabajo real es heterogéneo**, porque hoy cada ruta falla distinto: `404`, `422`, `200` con rechazo por
+  elemento, y **dos que responden `204` sin hacer nada**.
+
+**Y hay un resolvedor que reutilizar, no que inventar:** `resolve_live_track_id` (`acquisition/store.py`) ya
+sigue la cadena, detecta ciclos y se usa en cinco sitios. La pieza lo aplica en el borde de las rutas.
+
+| # | ruta | id | hoy con una pista fusionada |
+|---|---|---|---|
+| 1 | `GET /me/library/tracks/contains` | query `ids` (1-50) | `200` con `false` |
+| 2 | `PUT /me/library/tracks` | query `id` | **`404`** `library.track_not_found` |
+| 3 | `DELETE /me/library/tracks` | query `id` | **`204` que no quita nada** |
+| 4 | `POST /me/playlists` | body `initial_track_id` | `422` `playlist.unknown_track` |
+| 5 | `POST /me/playlists/{id}/items` | body `track_id` | `422` `playlist.unknown_track` |
+| 6 | `POST /me/listens` | body `items[].track_id` (lote) | `200` con el ítem `rejected/unknown_track` |
+| 7 | `POST /me/now-playing` | body `track_id` | **`204` que no hace nada**, sin llegar a Last.fm |
+| 8 | `POST /me/downloads` | body `track_id` | **ya resuelve el salto** |
+| 9 | `POST /me/bulk-downloads/{id}/rotate` | body `track_id` | sin determinar leyendo |
+| 10 | `POST /tracks/{track_id}/resolution` | path | **`404`** (`matching/target_source.py` filtra `merged_into_id IS NULL`) |
+| 11 | `POST /me/radios` | body `entry_id` con `entry_kind="track"` | `200`, no filtra |
+| B | `POST /media/tickets`, `GET/HEAD /media/audio/{asset_id}` | `asset_id` | **no se redirige** (R2) |
+
+**Lo que de verdad importa de esta tabla son las filas 3 y 7**, los dos `204` silenciosos: quitar un «me
+gusta» con el id viejo responde *hecho* y **no quita nada**, y marcar «suena ahora» no hace nada ni llega a
+Last.fm. Un `404` al menos le dice algo al cliente; un `204` miente. Las dos son **requisito de prueba
+explícito** de su pieza.
+
+**La causa común de 2, 4, 5 y 6** es que las dos condiciones de visibilidad de
+`interfaces/http/listen_visibility.py` llevan `NOT_MERGED_CONDITION_SQL` **a propósito** («una pista fusionada
+no se muestra, así que tampoco se acepta su escucha»). M24d invierte esa decisión: ahora se resuelve el salto.
+Son helpers compartidos, así que tocarlos arregla varias rutas de una vez — y por eso van en su propia pieza.
+
+**Sin determinar leyendo, y hay que medirlo en su pieza:** el comportamiento de la fila 9 (la lógica vive en
+`QueueRotationService`, fuera de `http/`) y si la 11 filtra `merged` en alguna otra lectura.
 
 ### 2.7 `POST /api/v1/admin/catalog/merges/{merge_id}/undo` (nuevo)
 
@@ -1098,7 +1142,10 @@ tablas. Ninguna decisión de diseño de §4.2.1 ni de §4.3 salió mal.
 | **S3b-1** | 0072: ramas de las compartidas (`album_track`, `mix_candidate_resolution`) | sin unitarias |
 | **S3b-2** | 0072: audio (`track_asset`, `track_recording`) y `audio_changed` (`P0M02`) | sin unitarias |
 | **I2** | merge + undo deja las tablas idénticas (instantánea antes/después); like quitado tras el merge no resucita; like creado por el merge se borra; `later_merge`; `audio_changed`; el undo borra las `moved_row` de su merge (H7) y solo entonces; el undo no toca una fila cuyo `user_id` cambió | — |
-| **S4a** | redirección de §2.6 en las rutas (C0 hecha: `docs/quality/m24d-design-review.md`) | id viejo en cada ruta da `200` con B y `redirected_from`; `contains?ids=A` responde con la clave A (R1); `/media/tickets` no cambia `asset_id` (R2); ningún objeto gana `track`/`video_id`/`browse_id` |
+| **S4a-1** | §2.6 en la biblioteca: rutas 1, 2 y 3 del inventario de §2.6.1 (`contains`, `PUT` y `DELETE` de like) | `contains?ids=A` responde con **la clave A** y el valor de B (R1); `PUT` con id viejo deja el like en B y no da `404`; **`DELETE` con id viejo quita de verdad el like de B** (hoy es un `204` que no quita nada) |
+| **S4a-2** | §2.6 en los helpers de visibilidad (`listen_visibility.py`) y sus rutas: 4, 5, 6 y 7 | escucha con id viejo **se acepta** y cuenta para B, una sola vez; añadir a playlist con id viejo añade B y no da `422`; **`now-playing` con id viejo no es un `204` vacío**: llega a Last.fm con B |
+| **S4a-3** | §2.6 en el resto: rutas 9, 10 y 11, **midiendo primero** las dos que §2.6.1 deja sin determinar | `POST /tracks/{A}/resolution` no da `404`; radio por pista con id viejo usa B; lo de `rotate` según lo medido |
+| **S4a-4** (si hace falta) | el campo `redirected_from` donde tenga hogar, y la guarda de que la redirección **no añade** `track`/`video_id`/`browse_id` a un objeto que no los traía | prueba de arquitectura del nombre del campo; `/media/tickets` no cambia `asset_id` (R2) |
 | **S4b** | lectores de `listen` y los `IS NULL` de datos de usuario (§4.7) + prueba de arquitectura | historial con escuchas de A las muestra como B, una sola vez |
 | **S4c** | lectores de `mix_item`, `recommendation_item`, `entry_ref`, `seed_key` | B no sale dos veces en un mix |
 | **S5** | escritores con `FOR KEY SHARE` (§4.6), lista fijada antes por el orquestador | resolución viva sobre A devuelve B; prueba de arquitectura de escritores (§4.6) |
