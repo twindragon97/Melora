@@ -263,8 +263,15 @@ explícito** de su pieza.
 
 **La causa común de 2, 4, 5 y 6** es que las dos condiciones de visibilidad de
 `interfaces/http/listen_visibility.py` llevan `NOT_MERGED_CONDITION_SQL` **a propósito** («una pista fusionada
-no se muestra, así que tampoco se acepta su escucha»). M24d invierte esa decisión: ahora se resuelve el salto.
-Son helpers compartidos, así que tocarlos arregla varias rutas de una vez — y por eso van en su propia pieza.
+no se muestra, así que tampoco se acepta su escucha»).
+
+**Decidido: el salto se resuelve en el borde de la ruta, y los predicados NO se tocan.** La alternativa
+—quitarles el `NOT_MERGED`— arreglaría cuatro rutas de un golpe y es peor: esos predicados los usan también
+las **lecturas** (búsqueda, filas de catálogo), donde «una pista fusionada no se muestra» **sigue siendo
+cierto y deseado**, así que debilitarlos haría reaparecer las pistas absorbidas en sitios que M24d quiere
+limpios. Resolviendo primero, el predicado recibe ya a B, lo acepta por su propio criterio, y conserva
+intacto su significado. Coste: una línea por ruta, y hay que acordarse en cada una — por eso el inventario de
+arriba es el contrato, y por eso las piezas se agrupan **por fichero de rutas**, no por helper.
 
 **Sin determinar leyendo, y hay que medirlo en su pieza:** el comportamiento de la fila 9 (la lógica vive en
 `QueueRotationService`, fuera de `http/`) y si la 11 filtra `merged` en alguna otra lectura.
@@ -1143,7 +1150,7 @@ tablas. Ninguna decisión de diseño de §4.2.1 ni de §4.3 salió mal.
 | **S3b-2** | 0072: audio (`track_asset`, `track_recording`) y `audio_changed` (`P0M02`) | sin unitarias |
 | **I2** | merge + undo deja las tablas idénticas (instantánea antes/después); like quitado tras el merge no resucita; like creado por el merge se borra; `later_merge`; `audio_changed`; el undo borra las `moved_row` de su merge (H7) y solo entonces; el undo no toca una fila cuyo `user_id` cambió | — |
 | **S4a-1** | §2.6 en la biblioteca: rutas 1, 2 y 3 del inventario de §2.6.1 (`contains`, `PUT` y `DELETE` de like) | `contains?ids=A` responde con **la clave A** y el valor de B (R1); `PUT` con id viejo deja el like en B y no da `404`; **`DELETE` con id viejo quita de verdad el like de B** (hoy es un `204` que no quita nada) |
-| **S4a-2** | §2.6 en los helpers de visibilidad (`listen_visibility.py`) y sus rutas: 4, 5, 6 y 7 | escucha con id viejo **se acepta** y cuenta para B, una sola vez; añadir a playlist con id viejo añade B y no da `422`; **`now-playing` con id viejo no es un `204` vacío**: llega a Last.fm con B |
+| **S4a-2** | §2.6 en `playlists.py` (4, 5), `listens.py` (6) y `now_playing.py` (7) | escucha con id viejo **se acepta** y cuenta para B, una sola vez; añadir a playlist con id viejo añade B y no da `422`; **`now-playing` con id viejo no es un `204` vacío**: llega a Last.fm con B |
 | **S4a-3** | §2.6 en el resto: rutas 9, 10 y 11, **midiendo primero** las dos que §2.6.1 deja sin determinar | `POST /tracks/{A}/resolution` no da `404`; radio por pista con id viejo usa B; lo de `rotate` según lo medido |
 | **S4a-4** (si hace falta) | el campo `redirected_from` donde tenga hogar, y la guarda de que la redirección **no añade** `track`/`video_id`/`browse_id` a un objeto que no los traía | prueba de arquitectura del nombre del campo; `/media/tickets` no cambia `asset_id` (R2) |
 | **S4b** | lectores de `listen` y los `IS NULL` de datos de usuario (§4.7) + prueba de arquitectura | historial con escuchas de A las muestra como B, una sola vez |
