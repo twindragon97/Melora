@@ -886,7 +886,7 @@ Hoy hay dos criterios incompatibles (inventario §2). Con cadenas de un salto qu
 |---|---|
 | sigue la cadena: `acquisition/store.py:159-213` (20 saltos), `lastfm/recent_accepted.py:18-46` (CTE recursiva) | un salto; se conserva la detección de ciclo como defensa |
 | filtra `IS NULL` en **listados de catálogo**: `local_track_search.py:81`, `artist_on_server.py:33`, `visible_tracks.py:38`, `target_source.py:82` | se queda: un listado no muestra A |
-| filtra `IS NULL` en **datos del usuario**: `listen_visibility`, `candidate_memory_store.py:43`, `loved_free_stages.py:30` | resuelve un salto (si no, el historial pierde las escuchas de A) |
+| filtra `IS NULL` en **datos del usuario**: `listen_visibility`, `candidate_memory_store.py:43`, `loved_free_stages.py:30` | resuelve un salto (si no, el historial pierde las escuchas de A). **Enmendado el 2026-11-14 para `listen_visibility`:** ese fichero **no se toca**; §2.6.1 decide resolver el salto **en el borde de la ruta**, porque sus dos predicados los usan **escrituras y validaciones** (aceptar una escucha, «suena ahora», añadir a playlist, dar like), ya resueltas en S4a-1 y S4a-2, y debilitarlos afectaría también a lecturas donde «una pista fusionada no se muestra» sigue siendo deseado. Los otros dos ficheros **sí** son trabajo de S4b |
 | lectores de `listen`, `mix_item`, `recommendation_item` (18 ficheros por Grep, entre ellos `playback/history_store.py`, `personalization/mix_reading.py`, `recommendation_reading.py`, `profile_store.py`, `lastfm/readiness_store.py`, `media/artwork_refs.py`) | resuelven un salto y deduplican por B donde sea una lista [A VERIFICAR uno a uno en S4b/S4c] |
 
 Una prueba de arquitectura (S4b) falla si aparece `merged_into_id IS NULL` fuera de una lista blanca de listados.
@@ -909,7 +909,12 @@ Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de colu
 | `recent_search` (0019) | solo texto de la consulta | no aplica |
 | tablas creadas con SQL crudo | **Resuelto (M4, 2026-11-13).** Las únicas son `acquisition_scheduler` y `user_scheduler_state`, de 0035. Ninguna referencia `track` ni `artist` | nada que hacer |
 
-### 4.7 Hallazgos de la revisión y la auditoría del undo (2026-11-13)
+### 4.9 Hallazgos de la revisión y la auditoría del undo (2026-11-13)
+
+**Nota de numeración (corregida el 2026-11-14):** esta sección y su subsección nacieron como «4.7» y
+**chocaban con la §4.7 ya existente** («Lecturas que cambian»), que es la que referencia la pieza S4b. Pasan a
+4.9 y 4.9.1. Si algún commit o documento anterior cita «§4.7» hablando de hallazgos del undo, se refiere a
+esto.
 
 Revisión y auditoría del diff de 0072, las dos **antes** de cualquier paquete de prueba
 (`milestone-gates.md`). Las dos devolvieron **BLOCK**. Lo decidido:
@@ -979,7 +984,7 @@ Revisión y auditoría del diff de 0072, las dos **antes** de cualquier paquete 
   `actor_session_id IS NULL` y `outcome <> 'succeeded'` —el bloque ya se ha copiado una vez y la próxima copia
   puede perder una condición sin que nada se ponga rojo—.
 
-#### 4.7.1 La re-revisión de los arreglos (2026-11-13), que encontró un bloqueante nuevo
+#### 4.9.1 La re-revisión de los arreglos (2026-11-13), que encontró un bloqueante nuevo
 
 `milestone-gates.md` exige que el código escrito **después** de una revisión vuelva a revisarse. Se hizo, y
 encontró que **mi arreglo de F1 estaba mal por los dos lados**:
@@ -1110,7 +1115,7 @@ provocar la violación, así que tienen que pasar a otra de las que reponen fila
 Y tres más de la misma re-revisión:
 
 - **M5 · la guarda de M1 bloqueaba una reposición legítima.** El merge baja **todas** las principales de B, sin
-  límite, y §4.7 reconoce que dos principales es un estado alcanzable. Con dos, el undo repone la primera y al
+  límite, y §4.9 reconoce que dos principales es un estado alcanzable. Con dos, el undo repone la primera y al
   llegar a la segunda su `NOT EXISTS` ya ve una principal y **se la salta en silencio**, rompiendo la igualdad
   que promete la foto. **Arreglo:** excluir de esa comprobación los assets que **este mismo merge** registró en
   el diario, de modo que siga suprimida solo la principal que creó una publicación **posterior**.
@@ -1121,7 +1126,7 @@ Y tres más de la misma re-revisión:
   **perdería la fila en silencio**, sin `case_not_found`. **Arreglo:** la misma guarda explícita que ya tienen
   `album_track` y `mix_candidate_resolution`.
 - **m6 · «ruidoso» no basta si el ruido no distingue.** Ampliar el handler hace que un `not_null_violation` por
-  **deriva de esquema** —que §4.7 llama el caso normal— salga como un `P0M23` indistinguible de un choque de
+  **deriva de esquema** —que §4.9 llama el caso normal— salga como un `P0M23` indistinguible de un choque de
   datos: el operador buscará una colisión que no existe. **Arreglo:** `GET STACKED DIAGNOSTICS` del
   **nombre** de la restricción y un `RAISE LOG` antes del `RAISE EXCEPTION`. Un nombre de restricción no es un
   valor y no filtra nada, y es lo único que falta para distinguir defecto de conflicto. Esto sostiene la
