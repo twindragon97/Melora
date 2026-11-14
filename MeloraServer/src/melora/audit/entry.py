@@ -139,6 +139,9 @@ class AuditAction(StrEnum):
     #: resumen: nunca ids de usuario ni recuentos (D-363.4). El recurso es la pista `low_id:high_id`.
     CATALOG_DUPLICATE_DISMISSED = "catalog.duplicate.dismissed"
     CATALOG_DUPLICATE_UNDISMISSED = "catalog.duplicate.undismissed"
+    #: Un admin fusiona dos pistas (M24d S7a). La escribe la ruta con el `merge_id` en el resumen y la exige
+    #: `catalog_merge_tracks` (H2). El recurso es la pista absorbida; nunca ids de usuario ni recuentos (D-363.4).
+    CATALOG_TRACK_MERGED = "catalog.track.merged"
 
 
 class AuditOutcome(StrEnum):
@@ -227,6 +230,12 @@ class ProvisioningOrigin(StrEnum):
     CONSOLE = "console"
 
 
+class CatalogKind(StrEnum):
+    """Qué se fusionó. Hoy solo `track`; `artist` llega con M24d-2."""
+
+    TRACK = "track"
+
+
 class InvitationRevokeCause(StrEnum):
     """Por qué se revocó una invitación. `MANUAL` (revocación del admin), `ISSUER_LOST_AUTHORITY` (A4)
     y `FAILED_ATTEMPTS` (tope de fallos del código) se usan los tres."""
@@ -297,6 +306,11 @@ class SummaryKey(StrEnum):
     TO = "to"
     JOBS = "jobs"
     REQUESTERS = "requesters"
+    #: `merge_id` se llama así **a propósito**: `catalog_merge_tracks` lee `change_summary ->> 'merge_id'` (H2).
+    MERGE_ID = "merge_id"
+    KIND = "kind"
+    ABSORBED_ID = "absorbed_id"
+    SURVIVOR_ID = "survivor_id"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -353,6 +367,20 @@ class AlbumBrowseId:
             raise ValueError("Un browse_id de álbum de auditoría debe ser MPREb_ más 1-32 [A-Za-z0-9_-].")
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogRowId:
+    """El id de una fila de catálogo (pista, artista) o de un merge: un id operativo, no personal.
+
+    Es un tipo propio, como `VideoId`, para no relajar la guarda que impide colar un UUID cualquiera (por
+    ejemplo el de un usuario) en un resumen: un `UUID` pelado sigue rechazado."""
+
+    value: UUID
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, UUID):
+            raise TypeError("Un id de catálogo de auditoría debe ser un UUID.")
+
+
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
 _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     Role,
@@ -365,9 +393,10 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     ToolchainUpdateResult,
     RefreshSkipReason,
     LastFmPendingOutcome,
+    CatalogKind,
 )
 
-SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion]
+SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId]
 
 
 def _check_summary_fact(key: object, value: object) -> None:
@@ -381,7 +410,7 @@ def _check_summary_fact(key: object, value: object) -> None:
         if value.tzinfo is None:
             raise TypeError("Un instante de auditoría debe llevar zona horaria.")
         return
-    if isinstance(value, (_ALLOWED_ENUMS, VideoId, AlbumBrowseId, YtdlpVersion)):
+    if isinstance(value, (_ALLOWED_ENUMS, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId)):
         return
     # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
     # rechazado puede ser justo lo que no debía estar ahí.
@@ -393,6 +422,8 @@ def _check_summary_fact(key: object, value: object) -> None:
 
 
 def _json_value(value: SummaryValue) -> object:
+    if isinstance(value, CatalogRowId):
+        return str(value.value)
     if isinstance(value, (VideoId, AlbumBrowseId, YtdlpVersion)):
         return value.value
     if isinstance(value, datetime):
@@ -472,6 +503,19 @@ class ChangeSummary:
     def failed_jobs_retried(cls, jobs: int, requesters: int) -> ChangeSummary:
         """`{"jobs": 4, "requesters": 2}`: cuántos jobs se reintentaron y cuántas solicitudes no canceladas se movieron (filas, §6.3.1 Decisión 5); sólo conteos."""
         return cls(facts=((SummaryKey.JOBS, jobs), (SummaryKey.REQUESTERS, requesters)))
+
+    @classmethod
+    def catalog_merged(cls, merge_id: UUID, kind: CatalogKind, absorbed_id: UUID, survivor_id: UUID) -> ChangeSummary:
+        """`{"merge_id", "kind", "absorbed_id", "survivor_id"}`: solo esas cuatro claves (D-363.4). La clave
+        `merge_id` es la que `catalog_merge_tracks` compara: renombrarla la convierte en un `P0M20`."""
+        return cls(
+            facts=(
+                (SummaryKey.MERGE_ID, CatalogRowId(merge_id)),
+                (SummaryKey.KIND, kind),
+                (SummaryKey.ABSORBED_ID, CatalogRowId(absorbed_id)),
+                (SummaryKey.SURVIVOR_ID, CatalogRowId(survivor_id)),
+            )
+        )
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:

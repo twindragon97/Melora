@@ -19,7 +19,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from melora.catalog.duplicate_candidates import (
     MAX_PAGE_SIZE,
@@ -34,6 +34,17 @@ from melora.catalog.duplicate_dismissal import (
     TrackNotFoundError,
 )
 from melora.catalog.merge_preview import MergePreviewReader, TrackDetail
+from melora.catalog.track_merge import (
+    MergeAuditMissingError,
+    MergeBusyError,
+    MergeConflictError,
+    MergeInvalidRequestError,
+    MergeStaleError,
+    MergeTrackNotFoundError,
+    TrackMerge,
+    TrackMergeDeniedError,
+    sqlstate_of,
+)
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, touch_task_of
@@ -59,6 +70,20 @@ class _DismissBody(BaseModel):
     b_id: uuid.UUID
 
 
+_MAX_REASON_LENGTH = 500
+
+
+class _MergeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    into_id: uuid.UUID
+    reason: str | None = Field(default=None, max_length=_MAX_REASON_LENGTH)
+
+
+def _merge_problem(status_code: int, title: str, code: str, detail: str, request_id: str | None) -> JSONResponse:
+    return problem_response(status_code=status_code, title=title, code=code, detail=detail, request_id=request_id)
+
+
 def _kind_unavailable(request_id: str | None) -> JSONResponse:
     return problem_response(
         status_code=404,
@@ -73,6 +98,7 @@ def build_admin_catalog_duplicates_router(
     reader: DuplicateCandidatesReader,
     dismissal: DuplicateDismissal,
     previews: MergePreviewReader,
+    merger: TrackMerge,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -213,6 +239,86 @@ def build_admin_catalog_duplicates_router(
             "suggested_survivor_id": str(found.suggested_survivor_id),
         }
         return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+
+    @router.post(
+        "/api/v1/admin/catalog/{kind}/{track_id}/merge",
+        include_in_schema=False,
+        **requires_permission(Permission.CATALOG_CORRECT),
+    )
+    async def merge_tracks(
+        request: Request,
+        track_id: uuid.UUID,
+        body: _MergeBody,
+        kind: Literal["track", "artist"],
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        if kind != "track":
+            return _kind_unavailable(request_id)
+        if track_id == body.into_id:
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="Las dos pistas son la misma.",
+                request_id=request_id,
+                extra={"errors": [{"field": "into_id", "code": "same_as_id"}]},
+            )
+        try:
+            result = await merger.merge(
+                actor_user_id=session.user_id,
+                actor_session_id=session.session_id,
+                absorbed_id=track_id,
+                survivor_id=body.into_id,
+                reason=body.reason,
+            )
+        except MergeTrackNotFoundError:
+            return _merge_problem(404, "No encontrado", "not_found", "Alguna de las pistas no existe.", request_id)
+        except MergeStaleError:
+            return _merge_problem(
+                409, "Conflicto", "merge.stale", "Alguna de las pistas ya está fusionada.", request_id
+            )
+        except MergeBusyError:
+            return _merge_problem(
+                409, "Conflicto", "merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id
+            )
+        except MergeInvalidRequestError:
+            return _merge_problem(
+                400, "Petición inválida", "merge.invalid_request", "Los argumentos del merge no son válidos.", request_id
+            )
+        except MergeConflictError:
+            return _merge_problem(
+                409, "Conflicto", "merge.conflict", "Couldn't merge. Nothing was changed.", request_id
+            )
+        except TrackMergeDeniedError as exc:
+            raise PermissionDeniedError(Permission.CATALOG_CORRECT) from exc
+        except MergeAuditMissingError:
+            # Defecto de Melora, no del usuario: la ruta no escribio la auditoria que la funcion exige.
+            logger.error("admin.catalog.merge: falta la auditoria del merge sqlstate=P0M20 (request_id=%s)", request_id)
+            return _merge_problem(
+                500,
+                "Error interno",
+                "internal_error",
+                "Ha ocurrido un error inesperado. Consulta los registros del servidor con el request_id indicado.",
+                request_id,
+            )
+        except DatabaseUnavailableError as exc:
+            cause = exc.__cause__
+            logger.error(
+                "admin.catalog.merge: no se pudo fusionar (request_id=%s, cause=%s, sqlstate=%s)",
+                request_id,
+                type(cause).__name__,
+                None if cause is None else sqlstate_of(cause),
+            )
+            return _database_unavailable_response(request_id)
+        return JSONResponse(
+            content={
+                "merge_id": str(result.merge_id),
+                "survivor_id": str(result.survivor_id),
+                "audio_outcome": result.audio_outcome,
+                "download_cancelled": result.download_cancelled,
+            }
+        )
 
     async def change(
         request: Request, body: _DismissBody, session: AuthenticatedSession, *, dismiss: bool

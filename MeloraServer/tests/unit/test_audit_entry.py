@@ -207,6 +207,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "downloads.settings.max_parallel_jobs.changed",
         "catalog.duplicate.dismissed",
         "catalog.duplicate.undismissed",
+        "catalog.track.merged",
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",
         "catalog.album_import.refreshed",
