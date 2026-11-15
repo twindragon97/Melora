@@ -86,3 +86,37 @@ Arreglados en `13c7eda1` y **comprobados otra vez por mí en el emulador**, con 
 **Un aviso para quien repita esto:** la ventana del aviso es de **5 segundos**. En mi primer intento el toque de
 «Undo» llegó tarde y pareció que no funcionaba; encadenando el descarte y el toque en la misma orden sí llega. No
 confundir «el aviso expiró» con «el aviso no funciona».
+
+## Tercera vuelta: el recorrido sobre la **instancia real** del owner (2026-11-15)
+
+Decisión del owner: el paquete de prueba lo recorro yo en el emulador, **contra su servidor real**. Eso implicó
+rehornear `api` y `worker` juntos y aplicar **0069 → 0072** a la base `melora`, que hasta hoy no las tenía.
+Imágenes anteriores guardadas como `melora-api:pre-m24d1` y `melora-worker:pre-m24d1`. Migración limpia, `api`
+sana, worker sin reinicios y el turno de Last.fm girando con normalidad.
+
+**Sus dos duplicados reales**, los mismos que el inventario §7 anticipaba: *Lay All Your Love On Me* (Avantasia) y
+*Pour Some Sugar On Me* (Def Leppard), los dos con Δ 0:00. Antes de tocar nada: ningún like, ninguna playlist y
+ninguna escucha sobre las cuatro pistas, y de Avantasia solo una copia con audio.
+
+### Lo que la ficha enseña con datos reales y no se veía en el banco
+
+La pantalla de comparación muestra **el vídeo de origen de cada copia** —`yRaiODIhr5A` frente a `49zj4fUVIQc`—,
+que es exactamente lo que las duplicó (ADR-0020 §2, D-206). Y **no** aparece el aviso «Different version tags»:
+confirma que ese aviso era un artefacto de los `variant_key` aleatorios del banco y no sale con datos reales.
+
+### Medido en su instancia
+
+| Qué | Resultado |
+|---|---|
+| Lista | «2 possible duplicates», con sus carátulas reales. |
+| Comparar | Preselecciona la copia **con audio**; la otra dice «No audio». |
+| Fusionar la que tiene audio dentro de la que no | `audio_outcome = take_absorbed`; la superviviente pasa de 0 a 1 asset principal y la absorbida a 0. **Un «me gusta» que puse antes en la copia con audio se movió solo** a la superviviente. |
+| Reproducir | La superviviente, que **antes no tenía audio**, reproduce su fichero real: barra de progreso medida avanzando. |
+| Buscar | Sale **una sola** entrada, con el corazón relleno. |
+| Deshacer | Restauración **exacta**: las dos copias vivas, el audio de vuelta en la original, el like donde estaba y el diario vacío. |
+| «Not a duplicate» + «Undo» | El par se va y el aviso lo devuelve, **por encima del mini-player**. |
+| Auditoría | `catalog.track.merged`, `catalog.track.merge_undone`, `catalog.duplicate.dismissed` y `.undismissed`, como `joel`, con hora y tipo de objetivo. |
+
+**Estado final de su instancia:** 0 descartes, 0 fusiones vivas, 0 filas de diario, 0 pistas fusionadas, y el like
+de prueba retirado. Su biblioteca quedó **exactamente** como la encontré; lo único que queda es el rastro de
+auditoría, que es lo que debe quedar.
