@@ -89,6 +89,9 @@ class _Repo implements AdminDuplicatesRepository {
   final List<String?> cursors = <String?>[];
   Completer<void>? historyGate;
 
+  /// Retiene la lectura número N (0 = la primera) hasta completarla.
+  final Map<int, Completer<void>> gatesByCall = <int, Completer<void>>{};
+
   MergeUndoResult undoResult = MergeUndone(DateTime.now());
   Completer<void>? undoGate;
   final List<String> undoCalls = <String>[];
@@ -104,12 +107,22 @@ class _Repo implements AdminDuplicatesRepository {
     int limit = 25,
   }) async {
     cursors.add(cursor);
+    final int call = cursors.length - 1;
+    // La respuesta se elige al llamar, no al soltar la compuerta: así una
+    // lectura retenida contesta con lo que el servidor tenía **entonces**.
+    final MergeHistoryPageResult page = pages.length > 1
+        ? pages.removeAt(0)
+        : pages.first;
     final Completer<void>? held = historyGate;
     if (held != null) {
       historyGate = null;
       await held.future;
     }
-    return pages.length > 1 ? pages.removeAt(0) : pages.first;
+    final Completer<void>? heldByCall = gatesByCall[call];
+    if (heldByCall != null) {
+      await heldByCall.future;
+    }
+    return page;
   }
 
   @override
@@ -372,6 +385,122 @@ void main() {
       expect(find.text('Undo merge'), findsOneWidget);
       expect(find.text('Undone today'), findsOneWidget);
       expect(repo.undoCalls, <String>['merge-2']);
+    });
+
+    testWidgets('f · dos undos seguidos: una relectura vieja que contesta la '
+        'última no vuelve a bloquear la fila ya desbloqueada', (tester) async {
+      // Filas 3 y 2 se deshacen; la 1 estaba bloqueada por ellas.
+      final _Repo repo = _Repo()
+        ..pages.addAll(<MergeHistoryPageResult>[
+          // 0: carga inicial.
+          _page(<Map<String, dynamic>>[
+            _entry(3, 'Song three'),
+            _entry(2, 'Song two'),
+            _entry(1, _lay, canUndo: false, blockedBy: 'later_merge'),
+          ]),
+          // 1: relectura del primer undo (retenida): foto vieja.
+          _page(<Map<String, dynamic>>[
+            _entry(
+              3,
+              'Song three',
+              canUndo: false,
+              blockedBy: 'already_undone',
+              undoneAt: '2026-11-14T10:00:00+00:00',
+            ),
+            _entry(2, 'Song two'),
+            _entry(1, _lay, canUndo: false, blockedBy: 'later_merge'),
+          ]),
+          // 2: relectura del segundo undo: la 1 ya está libre.
+          _page(<Map<String, dynamic>>[
+            _entry(
+              3,
+              'Song three',
+              canUndo: false,
+              blockedBy: 'already_undone',
+              undoneAt: '2026-11-14T10:00:00+00:00',
+            ),
+            _entry(
+              2,
+              'Song two',
+              canUndo: false,
+              blockedBy: 'already_undone',
+              undoneAt: '2026-11-14T10:01:00+00:00',
+            ),
+            _entry(1, _lay),
+          ]),
+        ])
+        ..gatesByCall[1] = Completer<void>();
+      await _pump(tester, repo);
+
+      await tester.tap(find.text('Undo merge').first);
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Undo merge').first);
+      await tester.pump();
+      await tester.pump();
+      expect(repo.undoCalls, <String>['merge-3', 'merge-2']);
+      expect(repo.cursors.length, 3);
+
+      // Contesta la primera relectura, la vieja, **después** de la segunda.
+      repo.gatesByCall[1]!.complete();
+      await tester.pumpAndSettle();
+
+      expect(_text('Undo the later merge'), findsNothing);
+      expect(find.text('Undo merge'), findsOneWidget);
+      expect(find.text('Undone today'), findsNWidgets(2));
+    });
+
+    testWidgets('f · la relectura corta por cobertura: una fusión nueva de '
+        'otro admin no la deja sin cubrir las últimas filas', (tester) async {
+      final _Repo repo = _Repo()
+        ..pages.addAll(<MergeHistoryPageResult>[
+          _page(<Map<String, dynamic>>[
+            _entry(2, 'Thunderstruck'),
+            _entry(1, _lay, canUndo: false, blockedBy: 'later_merge'),
+          ]),
+          // Otro admin fusionó la 9: entra primero y empuja la 1 a la
+          // segunda página. Por recuento (2 filas) la relectura pararía aquí.
+          _page(<Map<String, dynamic>>[
+            _entry(9, 'Brand new'),
+            _entry(
+              2,
+              'Thunderstruck',
+              canUndo: false,
+              blockedBy: 'already_undone',
+              undoneAt: '2026-11-14T10:00:00+00:00',
+            ),
+          ], next: 'c1'),
+          _page(<Map<String, dynamic>>[_entry(1, _lay)]),
+        ]);
+      await _pump(tester, repo);
+
+      await tester.tap(find.text('Undo merge'));
+      await tester.pumpAndSettle();
+
+      expect(repo.cursors, <String?>[null, null, 'c1']);
+      expect(_text('Undo the later merge'), findsNothing);
+      expect(find.text('Undo merge'), findsOneWidget);
+    });
+
+    testWidgets('f · la relectura tiene tope de páginas aunque el cursor no '
+        'se acabe', (tester) async {
+      final _Repo repo = _Repo()
+        ..pages.addAll(<MergeHistoryPageResult>[
+          _page(<Map<String, dynamic>>[
+            _entry(2, 'Thunderstruck'),
+            _entry(1, _lay, canUndo: false, blockedBy: 'later_merge'),
+          ]),
+          // La última se repite: un servidor que nunca cierra el cursor y
+          // nunca trae la fila 1.
+          _page(<Map<String, dynamic>>[_entry(8, 'Other')], next: 'c'),
+        ]);
+      await _pump(tester, repo);
+
+      await tester.tap(find.text('Undo merge'));
+      await tester.pumpAndSettle();
+
+      // La carga inicial más 20 páginas, y ni una más.
+      expect(repo.cursors.length, 21);
     });
 
     testWidgets('g · bloqueado: la razón del servidor se queda bajo la fila', (

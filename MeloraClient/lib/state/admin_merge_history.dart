@@ -16,6 +16,9 @@ import 'toast_controller.dart';
 
 const int _pageSize = 25;
 
+/// Tope de páginas de una relectura de bloqueos (500 filas).
+const int _maxReconcilePages = 20;
+
 enum MergeHistoryLoad { loading, loaded, failed }
 
 class MergeHistoryState {
@@ -83,6 +86,9 @@ class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
 
   int _readGeneration = 0;
+
+  /// Solo avanza en `_reconcileBlocks`; `_readGeneration` no lo hace ahí.
+  int _reconcileGeneration = 0;
 
   /// Primera página (también «Try again»).
   Future<void> refresh() async {
@@ -216,9 +222,17 @@ class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
       return;
     }
     final int generation = _readGeneration;
-    final int wanted = state.entries.length;
+    // Gana la última relectura: dos undos seguidos lanzan dos, y la que
+    // empezó antes puede contestar después con datos más viejos. La anterior
+    // se abandona al ver que ya no es la vigente; la nueva cubre lo mismo
+    // y parte de un estado más reciente.
+    final int reconciliation = ++_reconcileGeneration;
+    final Set<String> wanted = <String>{
+      for (final MergeHistoryEntry entry in state.entries) entry.mergeId,
+    };
     final Map<String, MergeHistoryEntry> fresh = <String, MergeHistoryEntry>{};
     String? cursor;
+    int pages = 0;
     do {
       final MergeHistoryPageResult result = await _repository.fetchTrackMerges(
         baseUrl: baseUrl,
@@ -227,14 +241,25 @@ class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
       );
       if (!ref.mounted ||
           generation != _readGeneration ||
-          result is! MergeHistoryLoaded) {
+          reconciliation != _reconcileGeneration) {
         return;
+      }
+      if (result is! MergeHistoryLoaded) {
+        // Lo ya leído sigue siendo válido: se aplica y la fila que no llegó
+        // se queda como estaba.
+        break;
       }
       for (final MergeHistoryEntry entry in result.entries) {
         fresh[entry.mergeId] = entry;
       }
       cursor = result.nextCursor;
-    } while (cursor != null && fresh.length < wanted);
+      pages++;
+      // Se corta por cobertura (no por recuento: una fusión nueva de otro
+      // admin entraría en la cuenta sin cubrir las últimas filas cargadas) y
+      // con tope propio, para no depender del contrato del cursor.
+    } while (cursor != null &&
+        pages < _maxReconcilePages &&
+        !fresh.keys.toSet().containsAll(wanted));
     state = state.copyWith(
       entries: <MergeHistoryEntry>[
         for (final MergeHistoryEntry entry in state.entries)

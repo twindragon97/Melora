@@ -10,10 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/app_spacing.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/admin_duplicates_repository.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/admin/admin_duplicates_shared.dart'
+    show DuplicateUndoNotice;
 import 'package:melora_client/features/admin/admin_duplicates_view.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart'
@@ -385,9 +388,13 @@ void main() {
       'e · dentro del shell, el aviso queda por encima de la barra de '
       'navegación y su «Undo» se puede tocar',
       (tester) async {
-        // La pantalla vive en una rama del shell: la barra (74 px) se pinta
-        // encima de todo lo que la vista coloque en su parte baja.
+        // La pantalla vive en una rama del shell: la barra (74 px, con el
+        // inset inferior) y el mini-player (~66 px: 42 de carátula, 18 de
+        // relleno, borde y barra de progreso) se pintan encima de todo lo
+        // que la vista coloque en su parte baja. Ambos absorben toques.
         const double navHeight = 74;
+        const double miniPlayerHeight = 66;
+        const double bottomInset = 34;
         final _FakeRepo repo = _threePairs();
         await _pump(
           tester,
@@ -396,21 +403,48 @@ void main() {
             children: <Widget>[
               const Positioned.fill(child: AdminDuplicatesView()),
               Positioned(
+                left: 10,
+                right: 10,
+                bottom: navHeight + bottomInset,
+                height: miniPlayerHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: Container(color: Colors.black),
+                ),
+              ),
+              Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: navHeight,
-                child: Container(color: Colors.black),
+                height: navHeight + bottomInset,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: Container(color: Colors.black),
+                ),
               ),
             ],
           ),
         );
+        // Un inset inferior distinto de 0 (barra de gestos): fija el término
+        // `+ padding.bottom` de la posición del aviso.
+        tester.view.padding = const FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.resetPadding);
+        await tester.pump();
         await _dismissFirst(tester);
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Undo'), findsOneWidget);
+        final Rect notice = tester.getRect(find.byType(DuplicateUndoNotice));
+        // Posición exacta: la constante compartida más el inset.
         expect(
-          tester.getRect(find.text('Undo')).bottom,
-          lessThanOrEqualTo(900 - navHeight),
+          notice.bottom,
+          900 - AppSpacing.mobileToastBottomOffset - bottomInset,
+        );
+        // Y por encima del mini-player, no solo de la barra.
+        expect(
+          notice.bottom,
+          lessThanOrEqualTo(900 - (navHeight + bottomInset + miniPlayerHeight)),
         );
         await tester.tap(find.text('Undo'));
         await tester.pump();

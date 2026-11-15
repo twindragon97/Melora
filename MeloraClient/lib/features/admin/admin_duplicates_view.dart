@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_duplicates_repository.dart';
 import '../../state/admin_duplicates.dart';
@@ -21,7 +22,6 @@ import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
-import '../shell/mobile_toast_host.dart' show mobileToastBottomOffset;
 import 'admin_duplicates_shared.dart';
 import 'admin_merge_compare_view.dart';
 import 'admin_merge_history_view.dart';
@@ -812,7 +812,9 @@ class _UndoToast extends StatelessWidget {
     return Positioned(
       left: 14,
       right: 14,
-      bottom: mobileToastBottomOffset + MediaQuery.paddingOf(context).bottom,
+      bottom:
+          AppSpacing.mobileToastBottomOffset +
+          MediaQuery.paddingOf(context).bottom,
       child: DuplicateUndoNotice(onUndo: onUndo),
     );
   }

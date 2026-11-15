@@ -45,6 +45,11 @@ abstract final class AppSpacing {
   // durante el Owner Test Package.
   static const double miniPlayerHeight = 64;
   static const double bottomNavHeight = 64;
+
+  /// Distancia de los toasts y avisos móviles al borde inferior útil: encima
+  /// de la barra de navegación (74) y del mini-player. La misma dentro y fuera
+  /// del shell, para que no cambien de sitio al navegar.
+  static const double mobileToastBottomOffset = 158;
   static const double sidebarWidth = 250;
   static const double rightPanelWidth = 312;
   static const double playbackBarHeight = 88;

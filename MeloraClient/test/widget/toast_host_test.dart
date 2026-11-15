@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/melora_app.dart';
 import 'package:melora_client/app/routing/routes.dart';
+import 'package:melora_client/app/theme/app_spacing.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
@@ -50,7 +51,6 @@ const String _message = 'toast-de-prueba';
 /// Alto de pantalla del móvil de prueba y distancia del toast a su borde
 /// inferior (`mobile_toast_host.dart`), que es la que tenía dentro del shell.
 const double _mobileHeight = 915;
-const double _toastBottomOffset = 158;
 
 /// Home pide «escuchado hace poco» al montarse; sin este doble saldría a la
 /// red real y dejaría un temporizador pendiente.
@@ -175,7 +175,10 @@ void main() {
       await tester.pump();
 
       expect(find.text(_message), findsOneWidget);
-      expect(_toastBottom(tester), _mobileHeight - _toastBottomOffset);
+      expect(
+        _toastBottom(tester),
+        _mobileHeight - AppSpacing.mobileToastBottomOffset,
+      );
     });
 
     testWidgets(
@@ -193,7 +196,10 @@ void main() {
         await tester.pump();
 
         expect(find.text(_message), findsOneWidget);
-        expect(_toastBottom(tester), _mobileHeight - _toastBottomOffset);
+        expect(
+          _toastBottom(tester),
+          _mobileHeight - AppSpacing.mobileToastBottomOffset,
+        );
       },
     );
 
@@ -241,8 +247,9 @@ class _NoRows implements DownloadRowsRepository {
   }) async => const DownloadSummarySuccess(DownloadRowsSummary());
 
   @override
-  Future<DownloadListResult> listDownloadRows({required String baseUrl}) async =>
-      const DownloadListSuccess(
-        DownloadListResponse(items: <DownloadInfoResponse>[]),
-      );
+  Future<DownloadListResult> listDownloadRows({
+    required String baseUrl,
+  }) async => const DownloadListSuccess(
+    DownloadListResponse(items: <DownloadInfoResponse>[]),
+  );
 }

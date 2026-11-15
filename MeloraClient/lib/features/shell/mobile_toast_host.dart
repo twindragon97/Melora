@@ -13,15 +13,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../state/download_completion_toast.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/toast_actions_row.dart';
-
-/// Distancia al borde inferior útil: encima de la barra de navegación (74) y
-/// del mini-player. Es la misma dentro y fuera del shell; fuera no hay barra,
-/// pero se conserva el margen para que el toast no cambie de sitio al navegar.
-const double mobileToastBottomOffset = 158;
 
 class MobileToastHost extends ConsumerWidget {
   const MobileToastHost({required this.child, super.key});
@@ -48,7 +44,10 @@ class MobileToastHost extends ConsumerWidget {
           Positioned(
             left: 16,
             right: 16,
-            bottom: mobileToastBottomOffset + bottomInset + keyboardInset,
+            bottom:
+                AppSpacing.mobileToastBottomOffset +
+                bottomInset +
+                keyboardInset,
             // Sin un `Material` por encima, el texto heredaría el estilo de
             // error de `WidgetsApp` (subrayado amarillo); dentro del shell
             // se lo daba el `Scaffold`.
