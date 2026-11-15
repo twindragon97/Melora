@@ -21,7 +21,7 @@ import '../../ui/toast_actions_row.dart';
 /// Distancia al borde inferior útil: encima de la barra de navegación (74) y
 /// del mini-player. Es la misma dentro y fuera del shell; fuera no hay barra,
 /// pero se conserva el margen para que el toast no cambie de sitio al navegar.
-const double _toastBottomOffset = 158;
+const double mobileToastBottomOffset = 158;
 
 class MobileToastHost extends ConsumerWidget {
   const MobileToastHost({required this.child, super.key});
@@ -48,7 +48,7 @@ class MobileToastHost extends ConsumerWidget {
           Positioned(
             left: 16,
             right: 16,
-            bottom: _toastBottomOffset + bottomInset + keyboardInset,
+            bottom: mobileToastBottomOffset + bottomInset + keyboardInset,
             // Sin un `Material` por encima, el texto heredaría el estilo de
             // error de `WidgetsApp` (subrayado amarillo); dentro del shell
             // se lo daba el `Scaffold`.
@@ -67,7 +67,10 @@ class MobileToastHost extends ConsumerWidget {
                 container: true,
                 child: Material(
                   type: MaterialType.transparency,
-                  child: _Toast(message: toast.message!, actions: toast.actions),
+                  child: _Toast(
+                    message: toast.message!,
+                    actions: toast.actions,
+                  ),
                 ),
               ),
             ),

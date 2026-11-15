@@ -381,6 +381,44 @@ void main() {
       );
     });
 
+    testWidgets(
+      'e · dentro del shell, el aviso queda por encima de la barra de '
+      'navegación y su «Undo» se puede tocar',
+      (tester) async {
+        // La pantalla vive en una rama del shell: la barra (74 px) se pinta
+        // encima de todo lo que la vista coloque en su parte baja.
+        const double navHeight = 74;
+        final _FakeRepo repo = _threePairs();
+        await _pump(
+          tester,
+          repo,
+          home: Stack(
+            children: <Widget>[
+              const Positioned.fill(child: AdminDuplicatesView()),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: navHeight,
+                child: Container(color: Colors.black),
+              ),
+            ],
+          ),
+        );
+        await _dismissFirst(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Undo'), findsOneWidget);
+        expect(
+          tester.getRect(find.text('Undo')).bottom,
+          lessThanOrEqualTo(900 - navHeight),
+        );
+        await tester.tap(find.text('Undo'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Lay All Your Love On Me'), findsOneWidget);
+      },
+    );
+
     testWidgets('e · «Undo» con el dismiss aún volando va detrás de él', (
       tester,
     ) async {

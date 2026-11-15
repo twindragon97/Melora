@@ -21,6 +21,7 @@ import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
+import '../shell/mobile_toast_host.dart' show mobileToastBottomOffset;
 import 'admin_duplicates_shared.dart';
 import 'admin_merge_compare_view.dart';
 import 'admin_merge_history_view.dart';
@@ -797,7 +798,10 @@ class _PairTileState extends State<_PairTile> {
   }
 }
 
-/// El aviso de 02f, pegado abajo y a todo el ancho.
+/// El aviso de 02f, a todo el ancho. Esta pantalla vive dentro del shell, cuya
+/// barra de navegación y mini-player se pintan encima de la vista: con
+/// `bottom: 26` el aviso quedaba tapado y nunca se veía (medido en emulador).
+/// Se coloca a la misma altura que los toasts del shell.
 class _UndoToast extends StatelessWidget {
   const _UndoToast({required this.onUndo, super.key});
 
@@ -808,7 +812,7 @@ class _UndoToast extends StatelessWidget {
     return Positioned(
       left: 14,
       right: 14,
-      bottom: 26,
+      bottom: mobileToastBottomOffset + MediaQuery.paddingOf(context).bottom,
       child: DuplicateUndoNotice(onUndo: onUndo),
     );
   }

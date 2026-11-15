@@ -339,6 +339,41 @@ void main() {
       expect(find.text('Undo merge'), findsOneWidget);
     });
 
+    testWidgets('f · deshacer la posterior desbloquea la anterior sin salir de '
+        'la pantalla y sin tocar la fila deshecha', (tester) async {
+      // Dos fusiones sobre la misma superviviente: la 2 es la posterior y
+      // bloquea a la 1. Tras deshacer la 2 el servidor ya no bloquea la 1.
+      final _Repo repo = _Repo()
+        ..pages.addAll(<MergeHistoryPageResult>[
+          _page(<Map<String, dynamic>>[
+            _entry(2, 'Thunderstruck'),
+            _entry(1, _lay, canUndo: false, blockedBy: 'later_merge'),
+          ]),
+          _page(<Map<String, dynamic>>[
+            _entry(
+              2,
+              'Thunderstruck',
+              canUndo: false,
+              blockedBy: 'already_undone',
+              undoneAt: '2026-11-14T10:00:00+00:00',
+            ),
+            _entry(1, _lay),
+          ]),
+        ]);
+      await _pump(tester, repo);
+      expect(_text('Undo the later merge'), findsOneWidget);
+      expect(find.text('Undo merge'), findsOneWidget);
+
+      await tester.tap(find.text('Undo merge'));
+      await tester.pumpAndSettle();
+
+      expect(_text('Undo the later merge'), findsNothing);
+      // La anterior tiene su botón; la deshecha conserva su marca verde.
+      expect(find.text('Undo merge'), findsOneWidget);
+      expect(find.text('Undone today'), findsOneWidget);
+      expect(repo.undoCalls, <String>['merge-2']);
+    });
+
     testWidgets('g · bloqueado: la razón del servidor se queda bajo la fila', (
       tester,
     ) async {

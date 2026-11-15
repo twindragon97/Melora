@@ -186,6 +186,7 @@ class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
           ],
         );
         _refreshDuplicates(ref);
+        _reconcileBlocks();
       case MergeUndoBlocked(:final MergeUndoBlock reason):
         _setNote(
           id,
@@ -199,6 +200,51 @@ class AdminMergeHistoryController extends Notifier<MergeHistoryState> {
       case MergeUndoFailed():
         _setNote(id, AppStrings.mergeUndoFailed, stillUndoing);
     }
+  }
+
+  /// Deshacer una fusión puede desbloquear otras (las anteriores sobre la misma
+  /// superviviente estaban bloqueadas por `later_merge`). El bloqueo lo decide
+  /// el servidor, así que se vuelve a leer lo ya cargado y se actualiza cada
+  /// fila **en su sitio**: sin pasar por «loading», y sin tocar las filas con
+  /// un undo en vuelo ni las marcadas como «Undone today».
+  ///
+  /// Si la lectura falla no se avisa: es una puesta al día de fondo y la fila
+  /// sigue como estaba; volver a abrir la pantalla la corrige.
+  Future<void> _reconcileBlocks() async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _readGeneration;
+    final int wanted = state.entries.length;
+    final Map<String, MergeHistoryEntry> fresh = <String, MergeHistoryEntry>{};
+    String? cursor;
+    do {
+      final MergeHistoryPageResult result = await _repository.fetchTrackMerges(
+        baseUrl: baseUrl,
+        cursor: cursor,
+        limit: _pageSize,
+      );
+      if (!ref.mounted ||
+          generation != _readGeneration ||
+          result is! MergeHistoryLoaded) {
+        return;
+      }
+      for (final MergeHistoryEntry entry in result.entries) {
+        fresh[entry.mergeId] = entry;
+      }
+      cursor = result.nextCursor;
+    } while (cursor != null && fresh.length < wanted);
+    state = state.copyWith(
+      entries: <MergeHistoryEntry>[
+        for (final MergeHistoryEntry entry in state.entries)
+          if (state.justUndone.contains(entry.mergeId) ||
+              state.undoing.contains(entry.mergeId))
+            entry
+          else
+            fresh[entry.mergeId] ?? entry,
+      ],
+    );
   }
 
   void _setNote(String id, String text, Set<String> undoing) {
