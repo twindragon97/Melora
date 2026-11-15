@@ -68,3 +68,21 @@ inventado no suena. Copié un fichero real al volumen del banco y apunté los as
   queda dicho como riesgo de redacción, no como defecto medido.
 - La tarjeta de Compare no indica que una de las dos tiene una descarga en curso; el aviso aparece solo al
   confirmar. No lo pide ningún criterio.
+
+## Segunda vuelta: los dos defectos arreglados y vueltos a medir (mismo día)
+
+Arreglados en `13c7eda1` y **comprobados otra vez por mí en el emulador**, con APK nuevo.
+
+- **Causa real del defecto 1, que no era ninguna de mis tres sospechas.** El aviso **sí** se pintaba y el estado
+  era correcto: estaba en `Positioned(bottom: 26)` y el shell dibuja **encima** su barra de navegación (74 px más
+  el inset) y el mini-player, así que quedaba tapado. Pasa a la misma altura que los toasts del shell (158 más el
+  inset). Las pruebas no lo veían porque montaban la vista **sola**, sin barra encima; la nueva la monta con ella.
+  Medido ahora: el aviso «Marked as not a duplicate · Undo» sale sobre la barra, con su barra de 5 s, y al
+  pulsarlo **el par vuelve a la lista y el descarte desaparece de la base** (de 1 a 0).
+- **Defecto 2**: tras deshacer la posterior, la fila anterior pasa de la nota ámbar a «Undo merge» **sin salir de
+  la pantalla**, y la fila recién deshecha conserva su marca verde y su «The pair is back in Duplicates.» sin
+  parpadear.
+
+**Un aviso para quien repita esto:** la ventana del aviso es de **5 segundos**. En mi primer intento el toque de
+«Undo» llegó tarde y pareció que no funcionaba; encadenando el descarte y el toque en la misma orden sí llega. No
+confundir «el aviso expiró» con «el aviso no funciona».

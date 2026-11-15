@@ -2595,3 +2595,27 @@ Lo que sí se arregló no está aquí: está en el propio commit.
   `FUNCTION`/`TRIGGER` con el motor `owner` y los borra en `finally`; si el proceso se mata en medio, el disparador
   queda en `melora_ci` y rompe inserciones posteriores de `catalog_duplicate_dismissal`. Relacionado con §46.
   - (Auditoría de M24d-1, punto 4, baja.)
+
+## 51. Restos del arreglo de los dos defectos del banco de M24d-1 (2026-11-15)
+
+Lo que la auditoría del arreglo (`13c7eda1`) dejó dicho y **no** se arregló. Ninguno bloquea; los tres son de
+experiencia, no de seguridad, y la auditoría cerró con PASS sin vulnerabilidades.
+
+- **El aviso de descarte y el toast global viven a la misma altura (158) y el global se pinta encima.** Si queda
+  visible el toast «Merged into …» —que lleva su propia acción «Undo»— justo cuando se descarta un par, el «Undo»
+  que el usuario ve es el de la **fusión** y no el del descarte: dos acciones distintas en el mismo sitio de la
+  pantalla. Y un toast global **sin** acciones es `IgnorePointer`, así que el toque llegaría al «Undo» de abajo,
+  que el usuario no ve.
+  - Arreglo: o subir el aviso de descarte cuando haya toast global, o suprimirlo mientras lo haya.
+  - (Auditoría de `13c7eda1`, punto 3, baja. Caso estrecho: hacen falta los dos a la vez.)
+
+- **El aviso de descarte no suma `viewInsetsOf(...).bottom`**, que el host de toasts del shell sí suma, así que
+  con el teclado abierto quedaría más bajo que un toast del shell. En esta pantalla no hay campo de texto, por eso
+  no se ve hoy.
+  - (Auditoría de `13c7eda1`, punto 3, baja.)
+
+- **`_reconcileBlocks` no tiene tope de páginas.** Está acotado por el cursor keyset del servidor, que no puede
+  retroceder, así que hoy son `ceil(n/25)+1` peticiones; pero un servidor que devolviera un cursor que no avanza
+  lo convertiría en un bucle de peticiones. El cliente ya confía en su servidor configurado, así que es
+  informativo. Un `if (++pages > 20) break;` lo cierra.
+  - (Auditoría de `13c7eda1`, punto 1, informativa.)
