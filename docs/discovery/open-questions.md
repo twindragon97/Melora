@@ -4699,6 +4699,48 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-373 · M24d-1 APROBADO (2026-11-15, decidida)
+
+El owner aprueba la primera entrega de M24d —fusionar **pistas** duplicadas— tras el recorrido que hice yo en el
+emulador **contra su instancia real**, a petición suya («el paquete de prueba lo haces tú»). Queda registrado en
+`docs/quality/m24d-1-bench.md`.
+
+Lo que se verificó sobre su base, no sobre un banco: la lista propone sus dos duplicados reales con el vídeo de
+origen de cada copia; el audio pasa a la copia que no lo tenía y la superviviente reproduce su fichero; un «me
+gusta» se mueve solo; el deshacer restaura de forma exacta; «Not a duplicate» se puede deshacer; y la auditoría
+registra las acciones sin datos de oyentes. **Su biblioteca quedó como estaba** y los dos duplicados siguen sin
+fusionar: lo hará él cuando quiera.
+
+Con esta entrega, `melora` pasó de **0069 a 0072** (imágenes anteriores guardadas como `pre-m24d1`).
+Residuales aceptados en `docs/improvements.md` §50 y §51. Pendiente de M24d: la segunda entrega, **artistas**.
+
+### D-372 · El filtro de pistas fusionadas alcanza sólo a lo que el oyente ve (2026-11-14, decidida)
+
+El owner elige «sólo lo que se ve»: las lecturas que pintan algo para el oyente resuelven la pista viva, y los
+recuentos y agregados internos no se tocan. Inventario cerrado en `docs/specifications/m24d-merge.md` §4.7.1.
+
+### D-371 · La cola de Last.fm queda como riesgo aceptado (2026-11-13, decidida)
+
+La medición que D-369 exigía paró medio arreglo: `lastfm_love_queue` no tiene ninguna columna que sirva de
+discriminador (`created_at` lo reescribe el upsert y sostiene la caducidad; `version` puede coincidir). El owner
+decide dejarlo así y anotarlo. Detalle y arreglo apuntado en `m24d-merge.md` §D-371.
+
+### D-370 · El diario deja de guardar la fila entera de las colas de Last.fm (2026-11-13, decidida)
+
+### D-369 · La forma `updated` del diario necesita un discriminador (2026-11-13, decidida)
+
+Aplicado a `lastfm_love_sent`, cuyo `sent_at` sí sirve; en la cola no hay columna válida (D-371).
+
+### D-368 · Las colas de Last.fm borradas por choque no se reponen al deshacer (2026-11-13, decidida)
+
+Elimina la clase entera de fallos en vez de un caso: ni resucita lo borrado ni lo pierde en silencio. Los «me
+gusta» de Melora sí se reponen, así que lo que el usuario ve no cambia.
+
+### D-367 · Una descarga en `validating` se deja terminar al fusionar (2026-11-13, decidida)
+
+No se tira trabajo: si la superviviente no tenía audio, el merge ya le pasó el de la absorbida. Que un
+`validating` publique sobre la absorbida es lo querido, no un descuido.
+
 ### D-366 · M24d-0: maquetas APROBADAS (2026-11-13, decidida)
 
 El owner aprueba, con la opción recomendada, las maquetas de `a102c7c1`:
