@@ -76,12 +76,42 @@ async def test_lote_vacio_no_toca_la_base() -> None:
 async def test_el_tope_es_el_mismo_en_singular_y_en_lote() -> None:
     first, last, merged = _chain(20)
     assert await lock_live_artist_id(_Connection(merged), first) == last
-    assert (await lock_live_artist_ids(_Connection(merged), [first]))[first] == last
     first, _, merged = _chain(21)
     with pytest.raises(DatabaseUnavailableError):
         await lock_live_artist_id(_Connection(merged), first)
+
+
+async def test_lote_mixto_20_junto_a_0_resuelve_los_dos() -> None:
+    long_first, long_last, long_merged = _chain(20)
+    free = uuid.uuid4()
+    result = await lock_live_artist_ids(_Connection(long_merged), [long_first, free])
+    assert result == {long_first: long_last, free: free}
+
+
+async def test_lote_mixto_20_junto_a_21_lanza_e_identifica_el_origen() -> None:
+    ok_first, _, ok_merged = _chain(20)
+    bad_first, _, bad_merged = _chain(21)
+    connection = _Connection({**ok_merged, **bad_merged})
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        await lock_live_artist_ids(connection, [ok_first, bad_first])
+    assert str(bad_first) in str(raised.value)
+    assert str(ok_first) not in str(raised.value)
+
+
+async def test_el_techo_de_saltos_repone_el_tope_antes_de_lanzar() -> None:
+    first, _, merged = _chain(21)
+    connection = _Connection(merged)
     with pytest.raises(DatabaseUnavailableError):
-        await lock_live_artist_ids(_Connection(merged), [first])
+        await lock_live_artist_id(connection, first)
+    assert connection.restored == ["0"]
+
+
+async def test_el_vencimiento_no_intenta_reponer_el_tope() -> None:
+    failure = DBAPIError("SELECT", {}, SimpleNamespace(sqlstate="55P03"))
+    connection = _Connection({}, fail_with=failure)
+    with pytest.raises(ArtistsBusyError):
+        await lock_live_artist_id(connection, uuid.uuid4())
+    assert connection.restored == []
 
 
 async def test_un_ciclo_lanza() -> None:

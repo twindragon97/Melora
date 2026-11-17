@@ -111,7 +111,9 @@ class _FakeConnection:
         insert_rowcount: int = 1,
         mbid_owner: object = None,
         merged_into: dict | None = None,
+        owner_after_insert: object = None,
     ) -> None:
+        self.owner_after_insert = owner_after_insert
         self.merged_into = merged_into or {}
         self.lock = lock
         self.due = due
@@ -144,6 +146,9 @@ class _FakeConnection:
         if "FROM artist_provider_ref" in sql and (params or {}).get("ytm"):
             return _Result(self.channel_owner)
         if "FROM artist_provider_ref" in sql:
+            inserted_already = any(s.startswith("INSERT") for s, _ in self.statements)
+            if inserted_already and self.owner_after_insert is not None:
+                return _Result(self.owner_after_insert)
             return _Result(self.mbid_owner)
         raise AssertionError(sql)
 
@@ -224,6 +229,27 @@ async def test_misma_referencia_ya_puesta_no_es_conflicto() -> None:
     connection = _FakeConnection(insert_rowcount=0, mbid_owner=ARTIST)
     turn, _ = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
     assert turn.link is LinkOutcome.ALREADY_LINKED
+
+
+async def test_referencia_insertada_entre_la_lectura_y_el_insert_es_ya_enlazado() -> None:
+    connection = _FakeConnection(insert_rowcount=0, mbid_owner=None, owner_after_insert=ARTIST)
+    turn, _ = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
+    assert turn.link is LinkOutcome.ALREADY_LINKED
+
+
+async def test_referencia_de_carrera_sobre_un_absorbido_se_resuelve_al_vivo() -> None:
+    absorbed = uuid.uuid4()
+    connection = _FakeConnection(
+        insert_rowcount=0, mbid_owner=None, owner_after_insert=absorbed, merged_into={absorbed: ARTIST}
+    )
+    turn, _ = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
+    assert turn.link is LinkOutcome.ALREADY_LINKED
+
+
+async def test_referencia_de_carrera_de_otro_artista_sigue_siendo_conflicto() -> None:
+    connection = _FakeConnection(insert_rowcount=0, mbid_owner=None, owner_after_insert=uuid.uuid4())
+    turn, _ = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
+    assert turn.link is LinkOutcome.CONFLICT
 
 
 async def test_canal_sin_artista_en_el_catalogo_resuelve_pero_no_enlaza() -> None:

@@ -694,7 +694,7 @@ def build_library_router(
                         return _artist_not_found_response(request_id)
                     followed_at = await put_follow(connection, session.user_id, live_artist_id)
         except DatabaseUnavailableError as error:
-            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            # Sólo el mensaje: trae ids de artista (catálogo compartido, registrables), nunca datos del usuario.
             logger.error("library: %s (request_id=%s)", error, request_id)
             return database_unavailable_response(request_id)
         except (OSError, SQLAlchemyError):
@@ -722,7 +722,7 @@ def build_library_router(
                 # El bloqueo lo toma `unfollow_catalog_identity`: uno solo por transacción.
                 await unfollow_catalog_identity(connection, session.user_id, artist_id)
         except DatabaseUnavailableError as error:
-            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            # Sólo el mensaje: trae ids de artista (catálogo compartido, registrables), nunca datos del usuario.
             logger.error("library: %s (request_id=%s)", error, request_id)
             return database_unavailable_response(request_id)
         except (OSError, SQLAlchemyError):

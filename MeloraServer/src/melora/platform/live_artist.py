@@ -12,6 +12,11 @@ en otra, el bloqueo se suelta antes de escribir y no protege nada.
 Vive en `platform/` porque ahí vive ya el de pistas (`live_track.py`) y `platform` no importa ningún dominio, así
 que cualquier escritor puede usarlo sin ciclos. (No hay regla de arquitectura que impida al worker importar `catalog`.)
 
+El `lock_timeout` de 2 s es **por nivel de salto, no total**: el bucle emite hasta 21 sentencias, así que con
+cadenas largas y un merge en vuelo en cada nivel una petición podría retener su conexión unos 42 s (el motor de
+`api` no pone `statement_timeout`). Hoy no es alcanzable (no hay cadenas largas y nada toma un bloqueo conflictivo
+sobre `artist`) y la migración 0074 comprimirá las cadenas a un salto. Se documenta; no hay plazo total.
+
 Solo lee y bloquea: nunca redirige (el rol del worker tiene `SELECT (merged_into_id)` pero no `UPDATE`). Depende del
 grant `UPDATE (artwork_id)` sobre `artist` (0073): PostgreSQL exige `UPDATE` sobre alguna columna para bloquear filas.
 """
@@ -94,9 +99,15 @@ async def lock_live_artist_ids(
         if not pending:
             await connection.execute(_RESTORE_TIMEOUT, {"previous": previous_timeout})
             return current
+    # Aquí la transacción sigue sana (el error lo lanza Python, no la base), así que el tope de 2 s seguiría puesto
+    # para lo que el llamante haga después. Hoy ningún llamador captura este error y sigue con la misma conexión,
+    # luego es un peligro latente y no un fallo vivo. No es un `finally`: en `55P03` la transacción ya está abortada
+    # y el `set_config` fallaría tapando el error original (además su reversión ya deshace el ajuste local).
+    await connection.execute(_RESTORE_TIMEOUT, {"previous": previous_timeout})
+    stuck = sorted(str(origin) for origin in pending)
     raise DatabaseUnavailableError(
-        f"La cadena de merged_into_id de artistas no termina dentro de {_MAX_MERGE_HOPS} saltos; "
-        "posible dato corrupto."
+        f"La cadena de merged_into_id de artistas no termina dentro de {_MAX_MERGE_HOPS} saltos "
+        f"desde: {', '.join(stuck)}; posible dato corrupto."
     )
 
 

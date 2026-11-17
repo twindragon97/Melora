@@ -32,6 +32,7 @@ from enum import StrEnum
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.artist_identity import resolve_live_artist_ids
 from melora.data.advisory_lock import try_acquire_musicbrainz_consumer_lock
 from melora.platform.live_artist import lock_live_artist_ids
 from melora.providers.musicbrainz import (
@@ -300,6 +301,22 @@ async def _link_mbid_to_catalog_artist(
     )
     if inserted.rowcount == 1:
         return LinkOutcome.LINKED
+    if mbid_owner is None:
+        # La lectura de arriba fue antes del INSERT: otra transaccion pudo insertar la referencia entre medias, y
+        # entonces el dueno real no es "nadie". Se relee solo para comparar. Resolverlo con la lectura SIN bloqueo
+        # (`resolve_live_artist_ids`) es deliberado: un segundo bloqueo seria una segunda llamada al lote y daria
+        # orden arbitrario frente al merge (abrazo 40P01); aqui no se escribe nada sobre ese artista.
+        reread = (
+            await connection.execute(
+                text(
+                    "SELECT artist_id FROM artist_provider_ref "
+                    "WHERE provider = :mb AND external_id = :mbid"
+                ),
+                {"mb": _MUSICBRAINZ_PROVIDER, "mbid": mbid},
+            )
+        ).scalar_one_or_none()
+        if reread is not None:
+            mbid_owner = (await resolve_live_artist_ids(connection, [reread]))[reread]
     return LinkOutcome.ALREADY_LINKED if mbid_owner == owner else LinkOutcome.CONFLICT
 
 
