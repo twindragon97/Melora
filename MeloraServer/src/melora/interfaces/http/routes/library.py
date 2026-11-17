@@ -46,7 +46,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.album_copy_read import browse_ids_by_album_id
-from melora.catalog.artist_identity import resolve_live_artist_id
 from melora.catalog.queries import (
     AlbumWithPrimaryArtist,
     ArtistSummary,
@@ -117,6 +116,7 @@ from melora.library.saved_album_store import (
     put_saved_album,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_artist import lock_live_artist_id
 from melora.platform.live_track import lock_live_track_id
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
@@ -676,11 +676,9 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # S10b: esta ruta ESCRIBE y `resolve_live_artist_id` no bloquea, así que
-                # queda una ventana entre resolver y escribir. S10b añadirá el hermano que
-                # bloquea (`FOR KEY SHARE`, como `platform/live_track.py`) y el follow debe
-                # pasar a usarlo.
-                live_artist_id = await resolve_live_artist_id(connection, artist_id)
+                # Esta ruta escribe: sin bloqueo queda una ventana entre resolver y escribir
+                # en la que un merge deja el follow colgado de un artista absorbido.
+                live_artist_id = await lock_live_artist_id(connection, artist_id)
                 # Un PUT sobre una relación que ya existe responde 200 con su fecha sin
                 # volver a mirar la visibilidad (`m10-saves.md` §2.2, ADR-0024 §2): el
                 # artista pudo dejar de verse después de seguirlo.
@@ -721,10 +719,9 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # S10b: esta ruta ESCRIBE y `resolve_live_artist_id` no bloquea. S10b
-                # añadirá el hermano que bloquea (`FOR KEY SHARE`, como
-                # `platform/live_track.py`) y el unfollow debe pasar a usarlo.
-                live_artist_id = await resolve_live_artist_id(connection, artist_id)
+                # Esta ruta escribe: sin bloqueo queda una ventana entre resolver y borrar
+                # en la que un merge mueve el follow al superviviente y el DELETE no lo ve.
+                live_artist_id = await lock_live_artist_id(connection, artist_id)
                 await unfollow_catalog_identity(connection, session.user_id, live_artist_id)
         except DatabaseUnavailableError as error:
             # Sólo el mensaje: dice qué id cerró un ciclo de fusión.

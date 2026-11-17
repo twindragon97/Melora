@@ -21,6 +21,7 @@ from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.interfaces.http.routes import library as module
 from melora.library.followed_artist_store import FollowedArtist
 from melora.library.saved_album_store import SavedAlbum
+from melora.platform.live_artist import ArtistsBusyError
 from melora.platform.pagination import decode_cursor
 
 _USER_ID = uuid.uuid4()
@@ -83,6 +84,8 @@ class _Saves:
         self.all_artists: dict[uuid.UUID, ArtistSummary] = {}
         self.saved: dict[tuple[uuid.UUID, uuid.UUID], datetime] = {}
         self.followed: dict[tuple[uuid.UUID, uuid.UUID], datetime] = {}
+        self.locked_artists: list[uuid.UUID] = []
+        self.merged_into: dict[uuid.UUID, uuid.UUID] = {}
         self.clock = _NOW
         self.list_calls: list[dict] = []
         self.browse_id_of_album: dict[uuid.UUID, str] = {}  # álbumes con copia: album_id -> browse_id
@@ -156,10 +159,12 @@ def saves(monkeypatch: pytest.MonkeyPatch) -> _Saves:
     monkeypatch.setattr(module, "unfollow_catalog_identity", fake.delete_follow)
     monkeypatch.setattr(module, "followed_at_of_artist", fake.followed_at)
 
-    async def identity_resolver(connection: object, artist_id: uuid.UUID) -> uuid.UUID:
-        return artist_id
+    async def lock_resolver(connection: object, artist_id: uuid.UUID) -> uuid.UUID:
+        fake.locked_artists.append(artist_id)
+        return fake.merged_into.get(artist_id, artist_id)
 
-    monkeypatch.setattr(module, "resolve_live_artist_id", identity_resolver)
+    # La ruta escribe: tiene que usar el resolvedor que bloquea (S10b-2b), no el de lectura.
+    monkeypatch.setattr(module, "lock_live_artist_id", lock_resolver)
     monkeypatch.setattr(module, "list_saved_albums", fake.list_albums)
     monkeypatch.setattr(module, "browse_ids_by_album_id", fake.browse_ids)
     monkeypatch.setattr(module, "list_followed_artists", fake.list_artists)
@@ -211,6 +216,42 @@ async def test_put_sigue_al_artista_y_devuelve_la_fecha(saves: _Saves) -> None:
         response = await client.put(_ARTISTS, params={"id": str(_ARTIST_ID)})
     assert response.status_code == 200
     assert response.json() == {"followed_at": _NOW_TEXT}
+    assert saves.followed == {(_USER_ID, _ARTIST_ID): _NOW}
+
+
+async def test_seguir_bloquea_y_escribe_con_el_id_vivo(saves: _Saves) -> None:
+    absorbed = uuid.uuid4()
+    saves.merged_into[absorbed] = _ARTIST_ID
+    async with _client() as client:
+        response = await client.put(_ARTISTS, params={"id": str(absorbed)})
+    assert response.status_code == 200
+    assert saves.locked_artists == [absorbed]
+    assert saves.followed == {(_USER_ID, _ARTIST_ID): _NOW}
+
+
+async def test_dejar_de_seguir_bloquea_y_borra_con_el_id_vivo(saves: _Saves) -> None:
+    absorbed = uuid.uuid4()
+    saves.merged_into[absorbed] = _ARTIST_ID
+    saves.followed[(_USER_ID, _ARTIST_ID)] = _NOW
+    async with _client() as client:
+        response = await client.delete(_ARTISTS, params={"id": str(absorbed)})
+    assert response.status_code == 204
+    assert saves.locked_artists == [absorbed]
+    assert saves.followed == {}
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_el_vencimiento_del_bloqueo_de_artista_es_503(
+    saves: _Saves, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    async def busy(connection: object, artist_id: uuid.UUID) -> uuid.UUID:
+        raise ArtistsBusyError("busy")
+
+    monkeypatch.setattr(module, "lock_live_artist_id", busy)
+    saves.followed[(_USER_ID, _ARTIST_ID)] = _NOW
+    async with _client() as client:
+        response = await client.request(method, _ARTISTS, params={"id": str(_ARTIST_ID)})
+    assert response.status_code == 503
     assert saves.followed == {(_USER_ID, _ARTIST_ID): _NOW}
 
 
