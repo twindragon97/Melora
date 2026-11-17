@@ -2143,3 +2143,32 @@ consecuencia sería pequeña —`CONFLICT` solo alimenta dos contadores y una l�
 (`musicbrainz_resolution.py:350-355`), no aparta ni pone en cuarentena nada—, pero es el mismo patrón que la
 invisibilidad del artista absorbido antes de S10a-5: **una propiedad que se cumple por cómo está montado el
 sistema hoy, no por una invariante escrita**.
+
+#### 5.1.7 El troceado de S10b-2 cambia al medir de dónde sale el id (2026-11-17)
+
+La ficha de §5.1.5 decía «los escritores 2, 3, 4 y el 5, cuatro sitios con la misma forma». Medido antes de
+encargarlo, **no son cuatro sitios y no tienen la misma forma**:
+
+- `catalog/search_result_materialization.py` y `catalog/album_import.py` (los escritores 3 y 4) **no sacan el id
+  de artista por su cuenta**: los dos llaman a `resolve_artist_for_insert` (`catalog/artist_identity.py:70`). O
+  sea que el bloqueo puesto **dentro** de esa función los cubre a los dos sin tocarlos.
+- En cambio el escritor 2 tiene **dos** caminos, no uno: `resolve_artist_for_insert`, y el de
+  `record_youtube_music_ref_if_absent` -> `record_ref_for_artist`, que saca el id de un
+  `SELECT track.primary_artist_id` y recibe el `artist_id` desde fuera.
+
+El troceado real queda así:
+
+| pieza | qué |
+|---|---|
+| **S10b-2a** | `catalog/artist_identity.py`: los dos caminos bajo bloqueo, y sus pruebas unitarias. Cubre de paso a los escritores 3 y 4 |
+| **S10b-2b** | el escritor 5 (`library/followed_artist_store.put_follow`), que ya resuelve en el borde desde S10a-2 pero **sin bloqueo** |
+| **S10b-2c** | las pruebas de integración de los dos anteriores |
+
+**Un matiz de diseño que el encargo deja decidir y no impone:** el camino del artista **nuevo** no corre la
+carrera (una fila recién insertada no puede estar ya fusionada), así que bloquear ahí es simetría, no necesidad.
+
+**Y una comprobación que puede invalidar la pieza entera si sale mal:** el bloqueo solo sirve si el llamante
+escribe en la **misma transacción** en que resuelve. Si `search_result_materialization` o `album_import`
+resolvieran en una transacción y escribieran en otra, el bloqueo dentro de `resolve_artist_for_insert` no
+protegería nada en esos dos caminos. El encargo pide comprobarlo y **informarlo**, no arreglarlo: sería otra
+pieza, y conviene saberlo antes de dar S10b por cerrada.
