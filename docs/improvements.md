@@ -2716,6 +2716,12 @@ Nota de la auditoría para S10a-4 y las siguientes: `resolve_live_artist_ids` co
 propia**. En este commit no lo usa ninguna ruta, así que no hay nada que acotar; en cuanto una ruta le pase una
 lista de ids **que venga del cliente**, el tope de ese lote hay que mirarlo entonces y no antes.
 
+**CERRADO (2026-11-17).** El caso llegó en S10a-3: `POST /me/listens` le pasa los artistas del contexto de todo
+el lote. Medido, y confirmado por las dos puertas: el cuerpo acota a **50 ítems** (`MAX_ITEMS`, más un tope
+global de 64 KiB), los ids se deduplican dentro del resolver, y el coste depende de la **profundidad de las
+cadenas** y no del número de ítems — una consulta de clave primaria en el caso normal, ~20 en el peor, bajo el
+limitador de la ruta. No hubo que inventar ninguna cota ni añadir ninguna.
+
 ### 54.5 El oráculo de existencia, decidido: se deja
 
 Antes, un id de artista fusionado y un id inventado respondían **lo mismo** (404); ahora el fusionado responde
@@ -2726,3 +2732,61 @@ puede sondear un id que ya se tenía — y si se tenía, vino de una respuesta d
 público; y lo que se filtra es que **un administrador fusionó dos entradas**, sin decir quién ni cuándo, que es
 curación del catálogo compartido y no actividad de ningún usuario. Cerrarlo exigiría romper §2.6 a cambio de
 nada medible.
+
+## 55. Restos de la revisión y la auditoría del diff completo de S10a (2026-11-17)
+
+Las dos puertas en **PASS** sobre `bb51df03..c553bb46`, sin bloqueantes. Lo que se arregla va en el commit de
+cierre; esto es lo decidido y **no** tocado.
+
+### 55.1 Un dato corrupto tumba el lote entero de 50 escuchas: se deja
+
+Si una cadena de artistas está corrupta, el resolver lanza, y como la llamada está dentro de la transacción de
+`POST /me/listens`, **se cae el lote de 50 escuchas** en vez de degradar ese ítem a `other`.
+
+Mi primer impulso fue degradar por ítem: una escucha perdida no se puede reenviar. **La revisión me corrigió con
+un argumento mejor:** es **la misma semántica que ya tienen las pistas**, y tener dos comportamientos distintos
+para el mismo fallo es peor que el fallo. La precondición, además, es dato ya corrupto (§52) y no una condición
+alcanzable por un cliente.
+
+Si algún día se cambia, se cambian **las dos clases a la vez**, no sólo los artistas.
+
+### 55.2 El radio de alcance que abrió una instrucción mía
+
+Pedí resolver el salto en `resolve_catalog_artists` como «defensa barata», porque ese id sale al cliente y por
+§52 podría hacerle abrir una página que da 404. El efecto secundario, que señaló la auditoría: esa función la
+usan **cinco caminos de lectura compartidos** (búsqueda, resumen de biblioteca, seguidos externos, página externa
+de artista y el unfollow externo), así que una referencia envenenada daría **503 a cualquiera que pase por ahí**.
+
+**Comprobado por mí**, que era el único hecho que la auditoría dejó sin verificar: los cinco caminos capturan el
+error. El de la página externa lo hace a través de `lookup_or_problem`
+(`routes/external_pages.py:956-973`), que responde **503 con cuerpo de problema**, no un fallo de servidor. O
+sea que el peor caso es una degradación visible y acotada, no una caída.
+
+Se deja. Queda escrito porque la defensa fue mía y su coste también, y porque conviene que quien lea esa función
+sepa cuántas rutas dependen de ella.
+
+### 55.3 La dirección inversa del mapeo canal↔artista no concuerda
+
+Sospecha de la revisión, no confirmada: `resolve_catalog_artists` ya salta (canal → artista vivo), pero su
+inversa, `channels_of_artist` / `browse_ids_of_artists`, filtra por `artist_provider_ref.artist_id` **sin
+salto**. En la forma §52 —una referencia creada sobre un artista ya redirigido— un `followed_external_artist`
+podría **sobrevivir** a un unfollow, y el artista seguiría apareciendo como seguido en la página externa.
+
+Fuera del alcance de S10a **porque 0074 reapunta `artist_provider_ref`** al superviviente (§4.4 de la
+especificación). O sea que esto sólo es alcanzable por el agujero §52, y lo primero que hay que hacer con él es
+lo de siempre: medirlo. Para la pieza de la fusión, no para una de lecturas.
+
+### 55.4 El `PUT` del follow no dice al cliente con qué artista se quedó
+
+La ficha de artista devuelve `redirected_from`; el `PUT` de seguir devuelve sólo la fecha. Un cliente que siguió
+con el id viejo se queda ese id en su estado local, y el siguiente listado de seguidos trae el del superviviente:
+puede quedar una tarjeta fantasma hasta recargar.
+
+Es contrato de cliente, no defecto de servidor. **Va con las piezas de cliente C7/C8/C10**, que son las que
+tienen que decidir si quieren el campo o si les basta recargar.
+
+### 55.5 El historial crudo sigue emitiendo el id del absorbido
+
+`routes/history.py` emite el `context.id` tal cual. Es **coherente** con que las filas de `listen` no se
+reescriben y con que la ficha de artista redirige, y el criterio de S10a-4 hablaba sólo de «escuchado hace
+poco». No se toca; queda dicho para que no parezca un olvido.
