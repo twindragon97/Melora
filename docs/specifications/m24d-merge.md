@@ -2276,3 +2276,35 @@ remedio es la parte que se queda en el árbol. Conviene comprobar que la prueba 
 defecto puesto **antes** de encargarla, que es exactamente la condición de entrega que el proyecto ya exige a los
 agentes: *tu prueba no vale si no la has visto ponerse roja*. Esa condición también se aplica a quien decide qué
 prueba pedir.
+
+#### 5.1.9 S10b cerrada: las puertas, el re-cierre, y las dos puertas del re-cierre
+
+| qué | resultado |
+|---|---|
+| revisión de `bb734f6f..e2091dc3` | **BLOCK** — una sexta ruta escritora sin bloqueo |
+| auditoría del mismo diff | **PASS** sin bloqueantes, con hallazgos |
+| re-revisión de `e2091dc3..af22f320` | **PASS** — el guardián promete más de lo que caza |
+| re-auditoría del mismo diff | **PASS** — el guardián estrecha §52, no lo cierra |
+
+Las cuatro midieron en vez de deducir, y eso es lo que las hizo útiles: el bloqueante salió de leer **llamadores**
+y no literales, y la ceguera del guardián de **ejecutar su propio escáner** contra formas sintéticas.
+
+**Lo que el re-cierre dejó hecho:** el regex de las **dos** reglas admite alias, `AS`, `ONLY`, esquema y tabla
+entrecomillada; un `INSERT` sin lista de columnas cuenta; el escáner recorre `scripts/` y `tools/`; el docstring
+**declara sus límites** y ya no afirma que ningún `INSERT` escriba la columna; y las dos pruebas que esperan
+llevan plazo duro, para que una regresión del tope **falle** en vez de colgar la batería.
+
+**Lo que queda abierto, con decisión escrita:** §52 (el grant por columnas, aplazado), §53 (los cinco
+resolvedores con tres techos), §56.1 (la guarda de nombre), §56.4 (la rama `winner`), §56.5 y §56.6 (dos hechos
+del entorno de pruebas sin documentar).
+
+**Y los tres requisitos que S10b le impone a S11a**, los tres medidos y ninguno obvio:
+
+1. El merge y el undo deben tomar `FOR UPDATE ... ORDER BY id` **explícito**. Un `UPDATE` pelado toma
+   `FOR NO KEY UPDATE`, que **no choca** con `FOR KEY SHARE`, así que la protección de S10b sería nula —y la
+   prueba de concurrencia **seguiría verde**, porque usa un `FOR UPDATE` explícito.
+2. Debe **tolerar `40P01`** con reintento acotado, porque los importadores toman varios bloqueos en llamadas
+   separadas y no pueden evitarlo.
+3. Si 0074 escribe `merged_into_id` desde **funciones SQL de migración** —como hizo la de pistas—, el guardián
+   **no verá nunca al escritor real** y su anotación no existirá. Hay que decidir entonces si la regla debe mirar
+   también las funciones SQL o si basta documentarlo.
