@@ -34,6 +34,9 @@ _EXPECTED_CATALOG_COLUMN_UPDATE_GRANTS = {
     ("album", "title_normalized", "melora_app"),
     ("album", "total_tracks", "melora_app"),
     ("artist", "artwork_id", "melora_app"),
+    # 0073: el worker no escribe caratulas de artista; PostgreSQL exige UPDATE sobre alguna columna para poder
+    # bloquear la fila (FOR KEY SHARE) al resolver el artista vivo bajo bloqueo.
+    ("artist", "artwork_id", "melora_worker"),
     ("track", "artwork_id", "melora_app"),
     ("track", "artwork_id", "melora_worker"),
 }
@@ -148,7 +151,8 @@ async def test_column_update_grants_on_catalog_tables_are_exactly_the_known_set(
     )
 
 
-async def test_worker_role_has_no_update_on_any_artist_column(test_db_env: Settings) -> None:
+async def test_worker_role_can_update_only_artwork_id_on_artist(test_db_env: Settings) -> None:
+    # Solo `artwork_id` (0073, para poder bloquear filas); nunca `merged_into_id`, que redirige artistas.
     rows = await _owner_rows(
         test_db_env,
         "SELECT column_name FROM information_schema.column_privileges "
@@ -156,4 +160,6 @@ async def test_worker_role_has_no_update_on_any_artist_column(test_db_env: Setti
         "AND grantee = 'melora_worker'",
     )
 
-    assert rows == [], f"melora_worker tiene UPDATE sobre columnas de artist: {rows}"
+    assert [row[0] for row in rows] == ["artwork_id"], (
+        f"melora_worker debe tener UPDATE solo sobre artist.artwork_id: {rows}"
+    )
