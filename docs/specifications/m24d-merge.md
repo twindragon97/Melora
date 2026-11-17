@@ -2184,3 +2184,76 @@ escribe en la **misma transacción** en que resuelve. Si `search_result_material
 resolvieran en una transacción y escribieran en otra, el bloqueo dentro de `resolve_artist_for_insert` no
 protegería nada en esos dos caminos. El encargo pide comprobarlo y **informarlo**, no arreglarlo: sería otra
 pieza, y conviene saberlo antes de dar S10b por cerrada.
+
+#### 5.1.8 Las dos puertas de S10b, y la regla general que resultó no ser general (2026-11-17)
+
+Revisión: **BLOCK**. Auditoría: **PASS sin bloqueantes**. Los dos informes midieron en vez de deducir, y entre
+los dos encontraron seis cosas que las piezas no vieron. Lo que sigue es lo decidido.
+
+##### El bloqueante: una sexta ruta escritora, y por qué se escapó
+
+`interfaces/http/follow_identity.unfollow_external_identity` (desde `routes/external_library.py:397`) resolvía con
+`resolve_catalog_artists` —el resolvedor de **lectura**— y borraba de `followed_artist` en la misma transacción.
+Si un merge movía la fila entre resolver y borrar, el «dejar de seguir» de la biblioteca externa **no borraba nada
+y respondía 204**: dato privado, fallo silencioso.
+
+**La causa no fue falta de búsqueda, fue la búsqueda equivocada, y estaba avisada.** `improvements.md` §56.2 dice,
+escrito dos piezas antes, que medir literales de escritura encuentra **escritores** y no **llamadores**. Al
+encargar S10b-2b pedí «busca si hay algún otro sitio que **escriba** en `followed_artist`», que es otra vez la
+pregunta de los literales; el agente respondió correctamente que no hay ninguno, porque todos los literales están
+en `library/followed_artist_store.py`. La pregunta que faltaba era por los **llamadores** de ese store.
+
+Y hay un agravante que conviene no perder: **el guardián de arquitectura documentaba una protección que no
+existía.** Su motivo para `followed_artist_store.py` decía que el id «lo resuelve y bloquea la ruta
+`routes/library.py`», y había dos rutas. La cuenta de escrituras no cambiaba, así que el guardián seguía verde.
+De ahí sale una limitación estructural que ahora está escrita en su propio docstring: **cuenta escrituras por
+fichero, así que un llamador nuevo de un store ya permitido es invisible para él**, y el motivo de la lista hay
+que releerlo, no sólo contar.
+
+##### La regla de «un solo lote» no es general: los importadores no pueden cumplirla
+
+§5.1.6 dejó escrito que «un escritor que necesite dos artistas vivos los pide en una sola llamada al lote». La
+revisión midió que **`catalog/album_import.py` la incumple**, y no por descuido: `_write` resuelve el artista del
+álbum y después, en la misma transacción, `track_for_position` -> `_insert_track` ->
+`resolve_artist_for_insert` toma **otro bloqueo por cada pista**. Lo mismo en `album_refresh_apply.py`. Un
+importador **no conoce su conjunto de artistas de antemano**, así que no puede pedirlos en un lote.
+
+**Decisión:** la regla se queda, pero acotada a lo que de verdad cubre, y se añade la salida para lo demás.
+
+1. **Vale para un escritor que, dentro de una función, necesita dos artistas concretos.** Ése es el caso del
+   MBID, y ahí el lote único es obligatorio.
+2. **No vale para los importadores**, que resuelven artistas a medida que recorren un plan. Para ellos el orden de
+   bloqueo es el del plan, arbitrario respecto al id.
+3. **Por tanto S11a tiene que tolerar `40P01`**, con un reintento acotado, y no suponer que el único vencimiento
+   posible es `55P03`. Esto es un **requisito nuevo de S11a** que sale de aquí, y es del mismo tipo que el que ya
+   tenía (`FOR UPDATE ... ORDER BY id` explícito): sin él, un abrazo con un importador sale como `DBAPIError`
+   pelado, que es la trampa que el subtipo existe para evitar.
+
+Escribo esto ahora y no después porque el proyecto ya se reprocha el patrón contrario —arreglarlo y escribirlo
+luego—, y porque hoy el defecto es **latente**: el merge de artistas no existe, así que no hay con quién
+abrazarse.
+
+##### Dos refuerzos que la auditoría añade al requisito de S11a
+
+- **El tope de espera es por nivel de salto, no total.** El `lock_timeout` de 2 s se aplica a cada adquisición, y
+  el bucle emite hasta 21 sentencias: con cadenas largas y un merge en vuelo en cada nivel, una petición podría
+  retener su conexión unos 42 s (el motor de `api` no pone `statement_timeout`). Hoy no es alcanzable —no hay
+  cadenas largas y ningún `FOR UPDATE` sobre `artist`—, y 0074 comprimirá las cadenas a un salto. Queda dicho en
+  el docstring del ayudante en vez de añadir un plazo total, que sería código para un caso que 0074 elimina.
+- **Y el aviso más valioso de las dos puertas:** la prueba de concurrencia usa un `FOR UPDATE` **explícito**, así
+  que el día que S11a se escriba con un `UPDATE artist SET merged_into_id` pelado, **la prueba seguirá verde y la
+  protección de S10b será nula**, porque `FOR NO KEY UPDATE` no choca con `FOR KEY SHARE`. O sea que la prueba que
+  demuestra que el bloqueo bloquea **no** demostrará que protege contra el merge real. Eso lo tiene que probar I6
+  contra la ruta real del merge.
+
+##### Para I6, dos casos nuevos medidos por las puertas
+
+- **Un follow puede quedar huérfano sobre el absorbido.** El borrado sólo borra la fila del id vivo, así que una
+  fila escrita antes del merge y no reescrita por él no se podría borrar por ninguna ruta, y el `PUT` crearía una
+  segunda fila en el superviviente. Depende de que el merge reescriba `followed_artist.artist_id` (§4.4): I6 debe
+  **afirmarlo contra la salida real de 0074**, no suponerlo.
+- **El ciclo de `merged_into_id` está CONFIRMADO posible, ya no es sospecha.** La auditoría midió que un `INSERT`
+  multifila con X->Y e Y->X **se acepta**: la FK se comprueba al final de la sentencia y
+  `ck_artist_not_merged_into_self` sólo prohíbe el autociclo. Su efecto, también medido, es benigno: el ayudante
+  lanza a los 21 saltos en 0,032 s, sale como 503 genérico y al registro como texto fijo. **No es vector de
+  agotamiento.** Pero conviene que 0074 no lo empeore.

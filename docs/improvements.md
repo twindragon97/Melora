@@ -2647,6 +2647,26 @@ Arreglos posibles, por coste:
 
 Anotado y no arreglado: no bloquea M24d-2. Conviene dárselo a la auditoría de seguridad del milestone.
 
+### 52.1 La auditoría de S10b lo midió y es más ancho de lo que decía este apartado
+
+Dado a la auditoría del milestone, que lo confirmó como **problema de consistencia y no de seguridad** —ningún
+valor controlable por una petición llega a `merged_into_id`; haría falta código nuevo o un rol comprometido— y
+corrigió dos cosas:
+
+- **No es sólo el worker.** Medido: `melora_app`, que es **el rol que procesa entrada de usuario**, tiene
+  privilegio de `INSERT` sobre `artist` **incluyendo la columna `merged_into_id`**. El título de este apartado
+  atribuía el agujero al worker; existe también en el rol de la API. No cambia la severidad —sigue haciendo falta
+  un escritor que nombre la columna— pero sí el alcance.
+- **Lo agravante que no estaba dicho:** el worker puede además insertar `artist_provider_ref`, así que una fila
+  **nacida redirigida** podría encaminar las escrituras de un canal hacia un artista muerto o hacia un ciclo, y
+  el deshacer no podría explicarlo porque **no hubo fusión** en el diario.
+
+Y abarata el arreglo 1: el ladrillo ya existe. `tests/architecture/test_artist_writers_lock.py` (S10b-3) puede
+llevar una segunda regla —ningún `INSERT`/`UPDATE` fuera de las funciones de fusión **nombra `merged_into_id`**—
+que pilla la regresión **en los dos roles** sin tocar migraciones de producción. Hoy ese escáner excluye a
+propósito `INSERT INTO artist` («fila nueva, no tiene `merged_into_id`»), que es justo el caso que este apartado
+demuestra posible.
+
 ## 53. Los resolvedores de cadena de fusión no agotan su propio tope (medido 2026-11-17)
 
 Leyendo el diff de S10a-1 (`bb51df03`) frente al de pistas, los cuatro resolvedores de cadena tienen el tope
@@ -2690,6 +2710,18 @@ sin este párrafo parecerá un descuido en vez de una dirección.
 Corolario para cuando se arreglen los cuatro: el de referencia es `platform/live_artist.py`, y el mensaje del
 `raise` final de los otros cuatro afirma hoy que la cadena no termina **en casos en que sí termina**, que es la
 mitad menos obvia del defecto.
+
+**Precisión medida por la revisión de S10b (2026-11-17), porque este apartado se puede leer mal:** con un banco
+de cadenas de 0 a 24 saltos, `live_artist.lock_live_artist_id(s)` resuelve **20** saltos y lanza en el 21, y
+`live_track.lock_live_track_id(s)` resuelve **18** y lanza en el 19 — igual en su singular y en su lote. O sea
+que el **«19 en la singular»** de arriba es de `acquisition/store.resolve_live_track_id`, **no** de
+`lock_live_track_id`, que queda **dos** por debajo de su constante y no uno. Son cinco funciones con tres techos
+efectivos distintos para la misma constante de 20.
+
+Y una debilidad de la prueba que lo fija: `tests/unit/test_live_artist_lock.py::test_el_tope_es_el_mismo_en_singular_y_en_lote`
+pasa al lote una lista de un solo elemento, que es literalmente lo que hace la singular, así que **no compara dos
+comportamientos**. Lo que falta es un **lote mixto** (una cadena de 20 junto a una de 0, o de 20 junto a 21), que
+es donde «una consulta por nivel de salto» podría comportarse distinto.
 
 ## 54. Restos de la revisión y la auditoría de S10a-1 (2026-11-17)
 
