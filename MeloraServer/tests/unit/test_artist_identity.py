@@ -49,6 +49,47 @@ class _FakeConnection:
         return "\n".join(statement for statement, _ in self.executed)
 
 
+_LIVE = uuid.uuid4()
+
+
+@pytest.fixture(autouse=True)
+def locked(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Sustituye el bloqueo (que necesita base de datos): anota lo pedido y devuelve `live_of[id]` o el mismo id."""
+    state: dict[str, Any] = {"asked": [], "live_of": {}}
+
+    async def fake_lock(connection: Any, artist_id: uuid.UUID) -> uuid.UUID:
+        state["asked"].append(artist_id)
+        return state["live_of"].get(artist_id, artist_id)
+
+    monkeypatch.setattr("melora.catalog.artist_identity.lock_live_artist_id", fake_lock)
+    return state
+
+
+async def test_canal_conocido_bloquea_y_devuelve_el_artista_vivo(locked: dict[str, Any]) -> None:
+    locked["live_of"][_KNOWN] = _LIVE
+    connection = _FakeConnection([_KNOWN])
+
+    assert await _resolve(connection, _CHANNEL) == _LIVE
+    assert locked["asked"] == [_KNOWN]
+
+
+async def test_el_ganador_de_la_carrera_se_bloquea_y_se_devuelve_vivo(
+    locked: dict[str, Any],
+) -> None:
+    locked["live_of"][_WINNER] = _LIVE
+    connection = _FakeConnection([None, None, _WINNER])
+
+    assert await _resolve(connection, _CHANNEL) == _LIVE
+    assert locked["asked"] == [_WINNER]
+
+
+async def test_el_artista_nuevo_no_se_bloquea(locked: dict[str, Any]) -> None:
+    await _resolve(_FakeConnection([]), None)
+    await _resolve(_FakeConnection([None, "inserted"]), _CHANNEL)
+
+    assert locked["asked"] == []
+
+
 async def _resolve(connection: _FakeConnection, youtube_music_id: str | None) -> uuid.UUID:
     return await resolve_artist_for_insert(
         connection,  # type: ignore[arg-type]

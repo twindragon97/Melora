@@ -8,7 +8,11 @@ from typing import Any
 
 import pytest
 
-from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
+from melora.catalog.artist_identity import (
+    RefOutcome,
+    record_ref_for_artist,
+    record_youtube_music_ref_if_absent,
+)
 from melora.matching.models import Band
 from melora.matching.service import channel_to_record
 from melora.providers.catalog import ArtistRef, CandidateTrack
@@ -111,6 +115,56 @@ class _FakeConnection:
 
     def writes(self) -> list[str]:
         return [s for s, _ in self.executed if s.lstrip().startswith("INSERT")]
+
+
+_LIVE = uuid.uuid4()
+
+
+@pytest.fixture(autouse=True)
+def locked(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Sustituye el bloqueo (necesita base de datos): anota lo pedido y devuelve `live_of[id]` o el mismo id."""
+    state: dict[str, Any] = {"asked": [], "live_of": {}}
+
+    async def fake_lock(connection: Any, artist_id: uuid.UUID) -> uuid.UUID:
+        state["asked"].append(artist_id)
+        return state["live_of"].get(artist_id, artist_id)
+
+    monkeypatch.setattr("melora.catalog.artist_identity.lock_live_artist_id", fake_lock)
+    return state
+
+
+async def test_bloquea_el_artista_y_escribe_la_referencia_en_el_vivo(
+    locked: dict[str, Any],
+) -> None:
+    locked["live_of"][_ARTIST] = _LIVE
+    connection = _FakeConnection([None, None, _LIVE])
+
+    assert await _record(connection) is True
+
+    assert locked["asked"] == [_ARTIST]
+    assert connection.executed[3][1]["artist_id"] == _LIVE
+
+
+async def test_record_ref_for_artist_bloquea_al_artista_que_le_llega_de_fuera(
+    locked: dict[str, Any],
+) -> None:
+    locked["live_of"][_ARTIST] = _LIVE
+    connection = _FakeConnection([1])
+
+    outcome = await record_ref_for_artist(
+        connection,  # type: ignore[arg-type]
+        artist_id=_ARTIST,
+        channel_id=_CHANNEL,
+    )
+
+    assert outcome is RefOutcome.ARTIST_ALREADY_HAS_REF
+    assert locked["asked"] == [_ARTIST]
+    assert connection.executed[0][1]["artist_id"] == _LIVE
+
+
+async def test_sin_pista_no_se_bloquea_nada(locked: dict[str, Any]) -> None:
+    assert await _record(_FakeConnection([], primary=None)) is False
+    assert locked["asked"] == []
 
 
 async def _record(connection: _FakeConnection, credited_name: str = "Queen") -> bool:

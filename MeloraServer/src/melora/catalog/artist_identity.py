@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.normalization import normalize_name
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.live_artist import lock_live_artist_id
 
 logger = logging.getLogger(__name__)
 
@@ -80,9 +81,13 @@ async def resolve_artist_for_insert(
             connection, artist_name, artist_name_normalized, normalizer_version
         )
 
+    # Se bloquea solo en las ramas que devuelven un artista que YA existía (este `known` y `winner`):
+    # una fila recién insertada en esta transacción no puede estar fusionada. El bloqueo sigue al
+    # `merged_into_id` y devuelve el artista vivo, y dura hasta el fin de la transacción del llamante,
+    # que es donde escribe (S10b).
     known = await _artist_of_channel(connection, youtube_music_id)
     if known is not None:
-        return known
+        return await lock_live_artist_id(connection, known)
 
     try:
         async with connection.begin_nested():
@@ -107,7 +112,7 @@ async def resolve_artist_for_insert(
             raise DatabaseUnavailableError(
                 "La referencia que ganó la carrera no se encuentra al releerla."
             ) from None
-        return winner
+        return await lock_live_artist_id(connection, winner)
 
     await connection.execute(
         _ENQUEUE_LOOKUP_SQL, {"channel_id": youtube_music_id, "status": _PENDING}
@@ -156,7 +161,13 @@ async def record_ref_for_artist(
     """Escribe `(artist_id, youtube_music, channel_id)` y encola MusicBrainz, o dice por qué no.
 
     Compartida por la coincidencia confirmada (§7.12) y el relleno (S24).
+
+    Bloquea aquí y no en el llamador porque el `artist_id` llega de fuera, de una lectura
+    anterior (el relleno lo lee en otra transacción): así se protegen todos los llamadores
+    y la referencia se cuelga del artista vivo, no del absorbido (S10b). Debe ir en la
+    transacción de la escritura.
     """
+    artist_id = await lock_live_artist_id(connection, artist_id)
     has_reference = await connection.scalar(
         _SELECT_ARTIST_REF_SQL, {"artist_id": artist_id, "provider": YOUTUBE_MUSIC_PROVIDER}
     )

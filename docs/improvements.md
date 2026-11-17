@@ -2806,3 +2806,39 @@ tienen que decidir si quieren el campo o si les basta recargar.
 `routes/history.py` emite el `context.id` tal cual. Es **coherente** con que las filas de `listen` no se
 reescriben y con que la ficha de artista redirige, y el criterio de S10a-4 hablaba sólo de «escuchado hace
 poco». No se toca; queda dicho para que no parezca un olvido.
+
+## 56. Restos de S10b-2a (2026-11-17)
+
+### 56.1 La guarda de nombre compara con el absorbido y escribe en el vivo
+
+`catalog/artist_identity.record_youtube_music_ref_if_absent` compara el crédito del canal con el
+`name_normalized` del artista primario de la pista **antes** de llamar a `record_ref_for_artist`, que ahora
+resuelve al artista vivo. O sea que la guarda juzga un nombre y la escritura va a otra fila, cuyo nombre
+normalizado podría diferir.
+
+**No se arregla aquí** porque es otra pieza, y porque con un merge de duplicados los dos nombres *deberían*
+coincidir — pero eso **no está verificado**, y es justo la clase de suposición que este milestone ya ha
+desmentido dos veces. Quien lo retome tiene dos salidas: mover la guarda detrás de la resolución, o declarar
+explícitamente que la guarda es sobre el artista pedido y no sobre el escrito.
+
+### 56.2 Mi inventario de escritores estaba incompleto: faltaba un llamador
+
+§5.1.5 de `m24d-merge.md` dice que medí cinco escritores vivos. El agente de S10b-2a encontró un **tercer**
+llamador de `resolve_artist_for_insert` que yo no había nombrado: `catalog/album_refresh_apply.py:255`. No tuvo
+consecuencia —el bloqueo dentro de la función lo cubre igual, que es justo la ventaja de haberlo puesto ahí y no
+en los llamadores—, pero el inventario que presenté como «medido» no lo era del todo.
+
+Lo que cambiaría la próxima vez: medí los **literales de escritura** (`INSERT`/`UPDATE` sobre columnas de
+artista) y eso encuentra los escritores, no los **llamadores** de la función que les da el id. Son dos búsquedas
+distintas y hacen falta las dos.
+
+### 56.3 Una sustitución `autouse` del bloqueo, acotada pero contagiosa
+
+`tests/unit/test_artist_backfill.py` sustituye `lock_live_artist_id` por la identidad con una fixture `autouse`,
+porque sus 6 pruebas usan una conexión falsa que no responde a la consulta del bloqueo. Está acotada al fichero y
+documentada, pero deja a esas 6 sin detectar que el relleno escriba sobre un absorbido (la red de eso está en
+`test_confirmed_match_artist_ref.py`).
+
+El riesgo no es el fichero, es la propagación: cualquier prueba unitaria futura que pase por esas funciones con
+conexión falsa necesita lo mismo, y repetir la sustitución es más fácil que hacer que el doble responda. El
+docstring de la fixture dice qué cuesta y pide lo segundo.

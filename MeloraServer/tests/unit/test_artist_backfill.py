@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import pytest
+
 from melora.catalog.artist_backfill import backfill_provider_ids
 from melora.providers.catalog import ArtistRef, SongDetails
 from melora.providers.errors import UpstreamUnavailable
@@ -12,6 +14,23 @@ from melora.providers.errors import UpstreamUnavailable
 _CHANNEL = "UC" + "a" * 22
 _ATV = "MUSIC_VIDEO_TYPE_ATV"
 _OMV = "MUSIC_VIDEO_TYPE_OMV"
+
+
+@pytest.fixture(autouse=True)
+def _identity_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neutraliza el bloqueo de artista (S10b), que necesita una conexión real y aquí es falsa.
+
+    Lo que esto cuesta, y conviene saberlo antes de copiarlo a otro fichero: estas pruebas dejan de
+    detectar que el relleno escriba sobre un artista absorbido. La red de esa regresión está en
+    `test_confirmed_match_artist_ref.py`, que sí comprueba que `record_ref_for_artist` bloquea y usa
+    el id vivo. Si el doble de conexión de un fichero nuevo puede responder a la consulta del
+    bloqueo, es mejor eso que repetir esta sustitución.
+    """
+
+    async def fake_lock(connection: Any, artist_id: uuid.UUID) -> uuid.UUID:
+        return artist_id
+
+    monkeypatch.setattr("melora.catalog.artist_identity.lock_live_artist_id", fake_lock)
 
 
 class _Rows:
