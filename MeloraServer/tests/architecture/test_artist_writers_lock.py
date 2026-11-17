@@ -33,6 +33,10 @@ Exclusiones, con motivo: `migrations/` (historia inmutable, escribe por definici
 Lo que NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `INSERT INTO artist` (fila nueva,
 no tiene `merged_into_id`); y que la fuente que se nombra en el motivo bloquee de verdad: eso lo miden las pruebas de
 integracion de S10b-2a/2b.
+
+Limitacion estructural (la revelo el defecto de `unfollow_external_identity`, que borraba sin bloquear): el guardian
+cuenta escrituras POR FICHERO, asi que un llamador nuevo de un store ya permitido le es invisible. Por eso el motivo de
+la lista hay que releerlo contra los llamadores reales, no solo contar.
 """
 
 from __future__ import annotations
@@ -87,8 +91,10 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     ),
     "library/followed_artist_store.py": (
         2,
-        "`INSERT` (follow) y `DELETE` (unfollow) de `followed_artist`: no bloquea el store; su id lo resuelve y "
-        "bloquea la ruta (`interfaces/http/routes/library.py`).",
+        "`INSERT` (follow) y `DELETE` (unfollow) de `followed_artist`: no bloquea el store. El `INSERT` lo "
+        "alimenta la ruta `PUT` de `routes/library.py`, que resuelve y bloquea el id; el `DELETE` lo alimenta "
+        "`unfollow_catalog_identity` (`interfaces/http/follow_identity.py`), que bloquea para sus dos llamadores "
+        "(`DELETE` de `routes/library.py` y `unfollow_external_identity`).",
     ),
 }
 

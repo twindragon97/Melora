@@ -719,10 +719,8 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # Esta ruta escribe: sin bloqueo queda una ventana entre resolver y borrar
-                # en la que un merge mueve el follow al superviviente y el DELETE no lo ve.
-                live_artist_id = await lock_live_artist_id(connection, artist_id)
-                await unfollow_catalog_identity(connection, session.user_id, live_artist_id)
+                # El bloqueo lo toma `unfollow_catalog_identity`: uno solo por transacción.
+                await unfollow_catalog_identity(connection, session.user_id, artist_id)
         except DatabaseUnavailableError as error:
             # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
             logger.error("library: %s (request_id=%s)", error, request_id)

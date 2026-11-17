@@ -85,6 +85,7 @@ class _Saves:
         self.saved: dict[tuple[uuid.UUID, uuid.UUID], datetime] = {}
         self.followed: dict[tuple[uuid.UUID, uuid.UUID], datetime] = {}
         self.locked_artists: list[uuid.UUID] = []
+        self.unfollow_ids: list[uuid.UUID] = []
         self.merged_into: dict[uuid.UUID, uuid.UUID] = {}
         self.clock = _NOW
         self.list_calls: list[dict] = []
@@ -121,6 +122,7 @@ class _Saves:
         return self.followed.get((user_id, artist_id))
 
     async def delete_follow(self, connection, user_id, artist_id):  # type: ignore[no-untyped-def]
+        self.unfollow_ids.append(artist_id)
         self.followed.pop((user_id, artist_id), None)
 
     async def list_albums(self, connection, user_id, *, cursor, limit):  # type: ignore[no-untyped-def]
@@ -229,28 +231,40 @@ async def test_seguir_bloquea_y_escribe_con_el_id_vivo(saves: _Saves) -> None:
     assert saves.followed == {(_USER_ID, _ARTIST_ID): _NOW}
 
 
-async def test_dejar_de_seguir_bloquea_y_borra_con_el_id_vivo(saves: _Saves) -> None:
+async def test_dejar_de_seguir_pasa_el_id_en_bruto_y_no_bloquea_en_la_ruta(saves: _Saves) -> None:
+    # El bloqueo lo toma `unfollow_catalog_identity`; si la ruta tomara otro, la transaccion
+    # tendria dos bloqueos en llamadas separadas.
     absorbed = uuid.uuid4()
-    saves.merged_into[absorbed] = _ARTIST_ID
-    saves.followed[(_USER_ID, _ARTIST_ID)] = _NOW
     async with _client() as client:
         response = await client.delete(_ARTISTS, params={"id": str(absorbed)})
     assert response.status_code == 204
-    assert saves.locked_artists == [absorbed]
-    assert saves.followed == {}
+    assert saves.unfollow_ids == [absorbed]
+    assert saves.locked_artists == []
 
 
-@pytest.mark.parametrize("method", ["PUT", "DELETE"])
-async def test_el_vencimiento_del_bloqueo_de_artista_es_503(
-    saves: _Saves, monkeypatch: pytest.MonkeyPatch, method: str
+async def test_el_vencimiento_del_bloqueo_de_artista_en_put_es_503(
+    saves: _Saves, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def busy(connection: object, artist_id: uuid.UUID) -> uuid.UUID:
         raise ArtistsBusyError("busy")
 
     monkeypatch.setattr(module, "lock_live_artist_id", busy)
+    async with _client() as client:
+        response = await client.put(_ARTISTS, params={"id": str(_ARTIST_ID)})
+    assert response.status_code == 503
+    assert saves.followed == {}
+
+
+async def test_el_vencimiento_del_bloqueo_de_artista_en_delete_es_503(
+    saves: _Saves, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def busy(connection: object, user_id: uuid.UUID, artist_id: uuid.UUID) -> None:
+        raise ArtistsBusyError("busy")
+
+    monkeypatch.setattr(module, "unfollow_catalog_identity", busy)
     saves.followed[(_USER_ID, _ARTIST_ID)] = _NOW
     async with _client() as client:
-        response = await client.request(method, _ARTISTS, params={"id": str(_ARTIST_ID)})
+        response = await client.delete(_ARTISTS, params={"id": str(_ARTIST_ID)})
     assert response.status_code == 503
     assert saves.followed == {(_USER_ID, _ARTIST_ID): _NOW}
 

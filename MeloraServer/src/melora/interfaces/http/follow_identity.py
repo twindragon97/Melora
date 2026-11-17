@@ -29,6 +29,7 @@ from melora.library.followed_external_artist_store import (
     earliest_followed_at_among,
     list_followed_external_browse_ids,
 )
+from melora.platform.live_artist import lock_live_artist_id
 
 
 async def count_external_follow_identities(connection: AsyncConnection, user_id: uuid.UUID) -> int:
@@ -57,9 +58,13 @@ async def unfollow_catalog_identity(
     *,
     extra_channels: list[str] | None = None,
 ) -> None:
-    channels = await channels_of_artist(connection, artist_id)
+    """Bloquea el artista aquí, no en el llamador: sin bloqueo queda una ventana entre resolver y
+    borrar en la que un merge mueve el follow al superviviente y el DELETE no lo ve. Así cubre a
+    los dos llamadores y la transacción toma un solo bloqueo."""
+    live_artist_id = await lock_live_artist_id(connection, artist_id)
+    channels = await channels_of_artist(connection, live_artist_id)
     await delete_external_follows(connection, user_id, [*channels, *(extra_channels or [])])
-    await delete_follow(connection, user_id, artist_id)
+    await delete_follow(connection, user_id, live_artist_id)
 
 
 async def followed_at_of_identity(

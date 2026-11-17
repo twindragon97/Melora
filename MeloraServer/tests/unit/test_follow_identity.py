@@ -28,6 +28,13 @@ class _World:
         self.external: dict[str, datetime] = {}
         self.catalog: dict[uuid.UUID, datetime] = {}
         self.calls: list[str] = []
+        self.locked: list[uuid.UUID] = []
+        self.merged_into: dict[uuid.UUID, uuid.UUID] = {}
+
+    async def lock(self, connection, artist_id):  # type: ignore[no-untyped-def]
+        self.calls.append("lock")
+        self.locked.append(artist_id)
+        return self.merged_into.get(artist_id, artist_id)
 
     async def resolve(self, connection, browse_ids):  # type: ignore[no-untyped-def]
         return {b: self.identities[b] for b in browse_ids if b in self.identities}
@@ -61,6 +68,7 @@ class _World:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     w = _World()
+    monkeypatch.setattr(module, "lock_live_artist_id", w.lock)
     monkeypatch.setattr(module, "resolve_catalog_artists", w.resolve)
     monkeypatch.setattr(module, "channels_of_artist", w.channels_of)
     monkeypatch.setattr(module, "list_followed_external_browse_ids", w.list_ids)
@@ -114,6 +122,31 @@ async def test_dejar_de_seguir_el_del_catalogo_borra_los_canales_externos(world:
     await module.unfollow_catalog_identity(object(), _USER, _ARTIST)  # type: ignore[arg-type]
     assert world.external == {_SOLO: _LATE}
     assert world.catalog == {}
+
+
+async def test_dejar_de_seguir_el_del_catalogo_bloquea_antes_de_borrar(world: _World) -> None:
+    _identity(world)
+    await module.unfollow_catalog_identity(object(), _USER, _ARTIST)  # type: ignore[arg-type]
+    assert world.locked == [_ARTIST]
+    assert world.calls == ["lock", "external", "catalog"]
+
+
+async def test_dejar_de_seguir_borra_y_busca_canales_con_el_id_vivo(world: _World) -> None:
+    survivor = uuid.uuid4()
+    world.merged_into[_ARTIST] = survivor
+    world.channels = {_ARTIST: ["stale-channel"], survivor: [_YTM]}
+    world.external = {_YTM: _LATE, "stale-channel": _LATE}
+    world.catalog = {survivor: _EARLY}
+    await module.unfollow_catalog_identity(object(), _USER, _ARTIST)  # type: ignore[arg-type]
+    assert world.catalog == {}
+    assert world.external == {"stale-channel": _LATE}
+
+
+async def test_dejar_de_seguir_el_externo_con_identidad_pasa_por_el_bloqueo(world: _World) -> None:
+    _identity(world)
+    await module.unfollow_external_identity(object(), _USER, _YTM)  # type: ignore[arg-type]
+    assert world.locked == [_ARTIST]
+    assert world.calls[0] == "lock"
 
 
 async def test_dejar_de_seguir_un_externo_sin_identidad_no_toca_el_catalogo(
