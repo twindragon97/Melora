@@ -29,7 +29,10 @@ from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 _MIGRATIONS_ROOT = SRC_ROOT / "migrations"
 _FILTER = re.compile(r"merged_into_id\s+is\s+null", re.IGNORECASE)
-_CONSTANT_NAME = "NOT_MERGED_CONDITION_SQL"
+# Nombres que componen el filtro en otro fichero: `NOT_MERGED_CONDITION_SQL` (pistas) y la funcion
+# `artist_visible_sql` (artistas, S10a-5), cuyo resultado lleva `merged_into_id IS NULL`. Cada
+# llamador es, de hecho, un sitio con filtro de fusion y tiene que justificarse como el resto.
+_FILTER_NAMES = frozenset({"NOT_MERGED_CONDITION_SQL", "artist_visible_sql"})
 
 # ruta relativa a `src/melora` -> (apariciones esperadas, motivo por el que ocultar la absorbida es correcto)
 _ALLOWED: dict[str, tuple[int, str]] = {
@@ -54,17 +57,30 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         "fusionado no se lista (invariante de S10a-5, antes accidental: §52). Sin datos del usuario.",
     ),
     "interfaces/http/artist_on_server.py": (
+        3,
+        "Listado de catalogo: las pistas de un artista en el servidor (1) y dos llamadas a `artist_visible_sql` "
+        "(2): un artista fusionado no se lista. Un listado no muestra A. Sin datos del usuario.",
+    ),
+    "catalog/queries.py": (
+        4,
+        "Cuatro llamadas a `artist_visible_sql`: listado de artistas, de albumes por artista, ficha y resumen "
+        "por ids. Son lecturas de CATALOGO: un artista fusionado no se lista y el id viejo se resolvio en el "
+        "borde (S10a-1). Sin datos del usuario.",
+    ),
+    "interfaces/http/local_catalog_search.py": (
         1,
-        "Listado de catalogo: las pistas de un artista en el servidor. Un listado no muestra A.",
+        "Una llamada a `artist_visible_sql`: la busqueda local de artistas no lista al fusionado. Es un "
+        "listado de catalogo, sin datos del usuario.",
     ),
     "interfaces/http/local_track_search.py": (
         2,
         "Listado de catalogo: la busqueda local. Define `NOT_MERGED_CONDITION_SQL` (1) y la usa (1).",
     ),
     "interfaces/http/listen_visibility.py": (
-        2,
-        "Dos predicados que componen `NOT_MERGED_CONDITION_SQL`. Lo usan escrituras y validaciones (aceptar una "
-        "escucha, now-playing, playlist, like) y §2.6.1 decide resolver el salto en el borde de la ruta, no aqui.",
+        3,
+        "Dos predicados que componen `NOT_MERGED_CONDITION_SQL` y una llamada a `artist_visible_sql` "
+        "(`ARTIST_VISIBLE_SQL`). Lo usan escrituras y validaciones (aceptar una escucha, now-playing, playlist, "
+        "like) y §2.6.1 decide resolver el salto en el borde de la ruta, no aqui.",
     ),
     "matching/target_source.py": (
         1,
@@ -117,7 +133,7 @@ def _count_occurrences(source: str) -> int:
         if text is not None:  # un literal o una suma de literales: se cuenta una vez y no se baja
             total += len(_FILTER.findall(text))
             return
-        if isinstance(node, ast.Name) and node.id == _CONSTANT_NAME and isinstance(node.ctx, ast.Load):
+        if isinstance(node, ast.Name) and node.id in _FILTER_NAMES and isinstance(node.ctx, ast.Load):
             total += 1
         for child in ast.iter_child_nodes(node):
             visit(child)

@@ -203,7 +203,12 @@ def build_listens_router(
                         # Misma transacción: si falla, cae también la escucha (M22 S5).
                         await enqueuer.enqueue(listen, outcome)
                     results.append(_result_of(outcome))
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # Sólo el mensaje (dice qué id cerró un ciclo de fusión): el de
+            # `DatabaseUnavailableError` es propio y no lleva parámetros.
+            logger.error("me/listens: %s (request_id=%s)", error, request_id)
+            return database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             # `str(SQLAlchemyError)` incluye los parámetros, o sea las escuchas.
             logger.error("me/listens: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

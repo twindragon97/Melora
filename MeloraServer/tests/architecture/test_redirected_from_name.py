@@ -2,8 +2,9 @@
 
 Las piezas S10a-2..5 y el cliente heredan el nombre; una variante en el servidor
 (`redirectedFrom`, `redirected_from_id`, `redirected-from`, `REDIRECTED_FROM`...)
-partiria el contrato en dos. La comparacion es en minusculas y sin atender a la
-caja, y la unica forma permitida es la clave exacta.
+partiria el contrato en dos. Los candidatos se buscan sin atender a la caja, pero
+la clave exacta se compara CON caja (por eso `REDIRECTED_FROM` cuenta como variante);
+la unica forma permitida es la clave exacta.
 
 Permiso expreso: el identificador `REDIRECTED_FROM_KEY` (y `redirected_from_key`).
 Si las rutas sacan el literal a una constante compartida, que es lo sensato con
@@ -36,6 +37,13 @@ def is_offender(candidate: str) -> bool:
 
 def find_offenders(line: str) -> list[str]:
     return [m.group(0) for m in _CANDIDATE.finditer(line) if is_offender(m.group(0))]
+
+
+def test_la_clave_exacta_existe_en_algun_sitio_de_src() -> None:
+    """Red minima sin base de datos: la prueba de ruta que fija el contrato es de integracion y se omite
+    en una maquina sin PostgreSQL. No exige fichero ni expresion: solo que la clave exista como literal."""
+    literal = f'"{_EXACT}"'
+    assert any(literal in path.read_text(encoding="utf-8") for path in _SRC.rglob("*.py"))
 
 
 def test_ninguna_variante_del_nombre_de_redireccion() -> None:

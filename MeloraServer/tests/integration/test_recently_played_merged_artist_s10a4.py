@@ -113,6 +113,24 @@ async def test_la_tarjeta_fusionada_ocupa_el_lugar_de_la_escucha_mas_reciente(
     assert ahora - ultima < timedelta(minutes=15), items
 
 
+async def test_la_escucha_del_absorbido_mas_reciente_adelanta_a_otro_artista(
+    test_db_env: Settings,
+) -> None:
+    app, headers, user_id, par, otra, otro_artista = await _mundo(test_db_env)
+    # Recencia: absorbido (5) > otro artista (20) > vivo (30). La traduccion tiene que
+    # ocurrir ANTES del dedup: asi la tarjeta unica hereda los 5 min y adelanta a C.
+    await _escuchar(test_db_env, user_id, par.pista, 30, artista=par.superviviente)
+    await _escuchar(test_db_env, user_id, otra, 20, artista=otro_artista)
+    await _escuchar(test_db_env, user_id, par.pista, 5, artista=par.absorbido)
+
+    items = await _recientes(app, headers)
+
+    assert [i["artist"]["id"] for i in items] == [str(par.superviviente), str(otro_artista)], items
+    ahora = datetime.now(timezone.utc)
+    ultima = datetime.fromisoformat(items[0]["last_played_at"].replace("Z", "+00:00"))
+    assert ahora - ultima < timedelta(minutes=15), items
+
+
 async def test_escucha_con_id_viejo_a_solas_sigue_saliendo_como_el_superviviente(
     test_db_env: Settings,
 ) -> None:

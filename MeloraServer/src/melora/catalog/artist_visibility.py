@@ -58,7 +58,10 @@ def track_on_album_page_sql(track_id_column: str) -> str:
 
 
 def artist_visible_sql(artist_alias: str) -> str:
-    """Fragmento SQL `EXISTS(...) OR EXISTS(...)` para filtrar `artist_alias`.
+    """Predicado SQL ya parentizado para filtrar `artist_alias`.
+
+    Devuelve `({alias}.merged_into_id IS NULL AND (EXISTS(...) OR EXISTS(...)))`: el
+    llamador lo pone tal cual en su `WHERE`/`AND`, sin añadir paréntesis propios.
 
     `artist_alias` es un identificador SQL fijo escrito por el llamador,
     nunca un valor de usuario (se interpola en el texto de la consulta).

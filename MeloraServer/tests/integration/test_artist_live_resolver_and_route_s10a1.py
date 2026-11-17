@@ -207,3 +207,23 @@ async def test_cadena_mas_larga_que_el_techo_falla_explicito(test_db_env: Settin
         await _resolver(test_db_env, lambda c: resolve_live_artist_id(c, ids[0]))
     with pytest.raises(DatabaseUnavailableError):
         await _resolver(test_db_env, lambda c: resolve_live_artist_ids(c, [ids[0]]))
+
+
+async def test_ruta_con_ciclo_da_503_y_deja_el_id_en_el_log(
+    test_db_env: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Un ciclo no se confunde con una caida de base: el 503 de siempre, pero con el mensaje en el log."""
+    app, headers, _ = await _mundo(test_db_env)
+    a, b = await _cadena(test_db_env, 2)
+
+    async def cerrar(connection) -> None:
+        await connection.execute(
+            text("UPDATE artist SET merged_into_id = :a WHERE id = :b"), {"a": a, "b": b}
+        )
+
+    await sembrar(test_db_env, cerrar)
+    with caplog.at_level("ERROR"):
+        respuesta = await _get(app, headers, f"/api/v1/artists/{a}")
+
+    assert respuesta.status_code == 503
+    assert str(a) in caplog.text or str(b) in caplog.text, caplog.text

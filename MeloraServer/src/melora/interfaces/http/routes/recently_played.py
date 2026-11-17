@@ -317,7 +317,11 @@ def build_recently_played_router(
                     if any(key[0] == _LIKED_SONGS for key, _ in keys)
                     else 0
                 )
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            logger.error("recently-played: %s (request_id=%s)", error, request_id)
+            return database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             logger.error("recently-played: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 

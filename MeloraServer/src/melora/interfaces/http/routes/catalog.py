@@ -699,14 +699,20 @@ def build_catalog_router(
         try:
             async with engine.connect() as connection:
                 artist_id = await resolve_live_artist_id(connection, requested_artist_id)
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # El mensaje del resolver dice qué id cerró un ciclo: sin él un dato corrupto
+            # se confunde con una caída de la base. Sólo el mensaje, no `exc_info`.
+            logger.error(
+                "catalog.artist.get: no se pudo resolver el artista vivo: %s (request_id=%s)",
+                error,
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.artist.get: base de datos no disponible al resolver el artista "
                 "vivo (request_id=%s)",
                 request_id,
-                # El mensaje del resolver dice qué id cerró un ciclo: sin él un dato
-                # corrupto se confunde con una caída de la base.
-                exc_info=True,
             )
             return _database_unavailable_response(request_id)
         redirected_from = requested_artist_id if artist_id != requested_artist_id else None

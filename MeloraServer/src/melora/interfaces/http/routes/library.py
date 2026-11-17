@@ -695,7 +695,11 @@ def build_library_router(
                     ):
                         return _artist_not_found_response(request_id)
                     followed_at = await put_follow(connection, session.user_id, live_artist_id)
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            logger.error("library: %s (request_id=%s)", error, request_id)
+            return database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
         return JSONResponse(
@@ -722,7 +726,11 @@ def build_library_router(
                 # `platform/live_track.py`) y el unfollow debe pasar a usarlo.
                 live_artist_id = await resolve_live_artist_id(connection, artist_id)
                 await unfollow_catalog_identity(connection, session.user_id, live_artist_id)
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            logger.error("library: %s (request_id=%s)", error, request_id)
+            return database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
         return Response(status_code=204)

@@ -328,7 +328,11 @@ def build_mixes_router(
                     logger.warning(
                         "mixes: teselas no disponibles tras guardar (request_id=%s)", request_id
                     )
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+        except DatabaseUnavailableError as error:
+            # Sólo el mensaje: dice qué id cerró un ciclo de fusión.
+            logger.error("mixes: %s (request_id=%s)", error, request_id)
+            return database_unavailable_response(request_id)
+        except (OSError, SQLAlchemyError):
             logger.error("mixes: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
         tiles = (
