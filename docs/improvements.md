@@ -2842,3 +2842,17 @@ documentada, pero deja a esas 6 sin detectar que el relleno escriba sobre un abs
 El riesgo no es el fichero, es la propagación: cualquier prueba unitaria futura que pase por esas funciones con
 conexión falsa necesita lo mismo, y repetir la sustitución es más fácil que hacer que el doble responda. El
 docstring de la fixture dice qué cuesta y pide lo segundo.
+
+### 56.4 La rama `winner` de `resolve_artist_for_insert` solo tiene red con doble
+
+Las pruebas de integración de S10b-2c cubren el camino `known` (la referencia de canal apunta a un absorbido) y
+`record_ref_for_artist`. La rama **`winner`** —la que se alcanza cuando el `INSERT ... ON CONFLICT DO NOTHING` no
+inserta porque otra transacción metió la referencia **entre** la comprobación de `known` y el `INSERT`— solo está
+cubierta por una prueba unitaria con doble.
+
+**No se forzó a propósito, y la decisión es correcta:** sembrarla sin una carrera real exigiría parchear la
+función, y entonces la prueba demostraría que el parche funciona, no que el código lo hace.
+
+Cuando se escriba la prueba de concurrencia de I6 ya habrá dos conexiones montadas, y con ellas esta rama se
+alcanza de verdad: A inserta la referencia mientras B está entre las dos sentencias. Apuntado aquí porque **no es
+parte de la carrera del MBID** y se perdería si se deja sólo como una línea de I6.
