@@ -73,7 +73,7 @@ async def test_lote_vacio_no_toca_la_base() -> None:
     assert await lock_live_artist_ids(_Connection({}), []) == {}
 
 
-async def test_el_tope_es_el_mismo_en_singular_y_en_lote() -> None:
+async def test_la_singular_resuelve_una_cadena_de_20_y_falla_con_21() -> None:
     first, last, merged = _chain(20)
     assert await lock_live_artist_id(_Connection(merged), first) == last
     first, _, merged = _chain(21)

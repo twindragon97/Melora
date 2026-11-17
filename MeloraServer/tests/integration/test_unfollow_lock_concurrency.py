@@ -5,7 +5,7 @@ Una prueba secuencial no sirve aqui: `resolve_catalog_artists` ya resolvia al vi
 concurrencia distingue «resolver» de «resolver con bloqueo».
 
 La conexion A (propietario) retiene `FOR UPDATE` sobre el artista, que es lo que hara el merge (aun no existe). La
-conexion B (rol del worker) llama al camino de borrado. La espera es en un solo sentido (A no pide nada) para que
+conexion B (`app_engine`, el rol de la API) llama al camino de borrado. La espera es en un solo sentido (A no pide nada) para que
 venza con `55P03` y no con un `40P01` de deadlock.
 
 Sin `lock_live_artist_id` en `unfollow_catalog_identity` los dos tests de espera se ponen rojos.
@@ -13,6 +13,7 @@ Sin `lock_live_artist_id` en `unfollow_catalog_identity` los dos tests de espera
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 
@@ -29,6 +30,11 @@ from melora.platform.live_artist import ArtistsBusyError
 from tests.integration.seed_merged_artist import sembrar, sembrar_forma_post_merge
 from tests.integration.seed_playback import motor_propietario
 from tests.integration.test_musicbrainz_t7 import engine  # noqa: F401  (fixture)
+
+# Plazo duro de las esperas: el tope es `lock_timeout` (2 s). Si una regresion lo perdiera, la conexion esperaria
+# indefinidamente y la prueba se colgaria; con el plazo sale como fallo (`TimeoutError`).
+_PLAZO_ESPERA_S = 10.0
+
 
 @pytest.fixture
 async def app_engine(test_db_env: Settings, engine):
@@ -92,7 +98,7 @@ async def _esperar_con_merge_en_curso(settings: Settings, engine, artista, accio
                 async with engine.connect() as esperadora:
                     async with esperadora.begin():
                         with pytest.raises(ArtistsBusyError):
-                            await accion(esperadora)
+                            await asyncio.wait_for(accion(esperadora), timeout=_PLAZO_ESPERA_S)
                 return time.monotonic() - started
             finally:
                 await transaccion.rollback()

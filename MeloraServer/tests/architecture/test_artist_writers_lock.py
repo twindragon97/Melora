@@ -14,8 +14,8 @@ Todo escritor tiene que obtener el id del artista vivo CON bloqueo (`catalog.art
 `resolve_artist_for_insert`, `record_ref_for_artist`; o `lock_live_artist_ids` en lote) en la misma transaccion.
 
 **Por que lista con cuenta y no «exigir el bloqueo en el fichero».** Cuatro de los seis ficheros escriben estas
-columnas y legitimamente no bloquean ellos: reciben el id de una fuente que bloquea (`resolve_artist_for_insert`, o la
-ruta HTTP en el caso del follow). Exigir el bloqueo por fichero pondria en rojo codigo correcto y la lista de
+columnas y legitimamente no bloquean ellos: reciben el id de una fuente que bloquea (`resolve_artist_for_insert`, o en el
+follow, la ruta HTTP para el `PUT` y `unfollow_catalog_identity` para el `DELETE`). Exigir el bloqueo por fichero pondria en rojo codigo correcto y la lista de
 permitidos se rellenaria sin pensar. Asi que `_ALLOWED` anota por fichero **cuantas** sentencias escriben y **de
 donde sale el id bloqueado**: un escritor nuevo, o un segundo `INSERT` en un fichero ya permitido, cambia la cuenta y
 obliga a decidir de donde sale su id.
@@ -27,20 +27,35 @@ Que se cuenta (por sentencia, en literales de cadena sin docstrings, con `ast`):
 - `UPDATE track|album|artist SET ...` solo si el `SET` nombra `primary_artist_id` o `merged_into_id`
   (`SET artwork_id`, `total_tracks`... no escriben columnas de artista).
 
+Alcance: `src/melora/**/*.py` y los `.py` de `scripts/` y `tools/` del servidor (los `.sql` de `tools/` no se
+escanean). Los nombres de tabla admiten `ONLY`, esquema, entrecomillado y alias (`UPDATE artist AS a SET`).
+
 Exclusiones, con motivo: `migrations/` (historia inmutable, escribe por definicion) y `catalog/demo_seed.py`
 (siembra de demo retirada el 2026-10-17: no corre contra datos reales).
 
-Lo que esta primera regla NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `INSERT INTO
-artist` (no bloquea nada: no tiene id de artista ajeno que resolver); y que la fuente que se nombra en el motivo
-bloquee de verdad: eso lo miden las pruebas de integracion de S10b-2a/2b.
+Lo que esta primera regla NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `COPY`; SQL
+compuesto en varias variables o f-strings (el escaner mira cada literal suelto: «UPDATE artist SET » + otra variable
+con la columna no se ve); `SET (col, ..) = (..)` en forma de tupla; `INSERT INTO artist` (no bloquea nada: no tiene id
+de artista ajeno que resolver); y que la fuente que se nombra en el motivo bloquee de verdad: eso lo miden las
+pruebas de integracion de S10b-2a/2b.
 
-SEGUNDA REGLA (cierra `docs/improvements.md` §52): por columna, no por tabla. Los privilegios de la base permiten
-insertar una fila de `artist` ya redirigida (el `INSERT` es de tabla e incluye `merged_into_id`), tambien a
-`melora_app`, asi que «solo la fusion redirige» lo sostiene el codigo y no los permisos. Por eso ningun `INSERT` ni
-`UPDATE` de `src/melora` puede **nombrar** `merged_into_id` salvo en `_MERGED_INTO_WRITERS`. Un `INSERT INTO artist
-(.., merged_into_id)` es justo el caso que la primera regla deja pasar, y esta lo caza. Un `SELECT` o un `WHERE
-merged_into_id IS NULL` no cuentan: la regla es sobre escribir. Las migraciones quedan excluidas (escriben la columna
+SEGUNDA REGLA (referida por `docs/improvements.md` §52): por columna, no por tabla. Es una **red de convencion, no una
+barrera**: el agujero real es de **privilegios** (la base permite insertar una fila de `artist` ya redirigida, tambien
+a `melora_app`, porque el `INSERT` es de tabla e incluye `merged_into_id`) y su cierre, un grant por columnas, esta
+decidido y APLAZADO en §52.2. Mientras tanto «solo la fusion redirige» lo sostiene el codigo revisado y este
+escaner, no los permisos: un `UPDATE`/`INSERT` que el escaner no vea sigue pudiendo escribir la columna.
+
+Lo que la regla caza: toda sentencia en un literal de cadena que NOMBRA `merged_into_id` al escribir, salvo en
+`_MERGED_INTO_WRITERS`: `INSERT INTO t [AS a] (.., merged_into_id)`; `INSERT INTO artist` sin lista de columnas
+(`VALUES`/`SELECT`/`DEFAULT`, porque no hay forma de saber que no la escribe); `UPDATE [ONLY] t [[AS] a] SET` y
+`DO UPDATE SET` con la columna antes del `WHERE` de nivel 0 (el `WHERE` de una subconsulta entre parentesis no corta
+la busqueda). Un `SELECT` o un `WHERE merged_into_id IS NULL` no cuentan. Migraciones excluidas (escriben la columna
 por definicion; las funciones SQL de fusion de pistas viven ahi).
+
+Lo que la regla NO ve (limites declarados; ninguno esta cubierto): `COPY artist (.., merged_into_id) FROM`; SQL
+compuesto en varias variables sumadas o con f-string cuya interpolacion corte la sentencia; SQL armado con la API de
+SQLAlchemy (`update(Artist).values(..)`); `SET (merged_into_id, ..) = (..)` en forma de tupla; `INSERT INTO t` sin
+lista de columnas que no sea `artist`; y un `)` dentro de un literal SQL, que desajusta la cuenta de parentesis.
 
 Limitacion estructural (la revelo el defecto de `unfollow_external_identity`, que borraba sin bloquear): el guardian
 cuenta escrituras POR FICHERO, asi que un llamador nuevo de un store ya permitido le es invisible. Por eso el motivo de
@@ -52,26 +67,68 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
+from pathlib import Path
 
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 _MIGRATIONS_ROOT = SRC_ROOT / "migrations"
+_SERVER_ROOT = SRC_ROOT.parents[1]
+# Ademas de `src/melora`, se escanean los scripts y herramientas del servidor: un `.py` ahi tambien puede escribir.
+_EXTRA_SCAN_DIRS = ("scripts", "tools")
 _EXCLUDED = {"catalog/demo_seed.py"}
 
-_WRITE = re.compile(
-    r"\b(?:insert\s+into|update|merge\s+into|delete\s+from)\s+(?:public\.)?(?:artist_provider_ref|track_artist|followed_artist)\b"
-    r"|\binsert\s+into\s+(?:public\.)?(?:track|album)\b"
-    r"|\bupdate\s+(?:public\.)?(?:track|album|artist)\s+set\b(?:(?!\bwhere\b).)*?\b(?:primary_artist_id|merged_into_id)\b",
+
+def _table(names: str) -> str:
+    """Nombre de tabla tal como lo escribe el SQL: `ONLY`, esquema, entrecomillado; sin pasarse a `track_artist`."""
+    return rf'(?:only\s+)?(?:"?public"?\.)?"?(?:{names})"?(?![\w"])'
+
+
+# Alias de tabla: `UPDATE artist a SET`, `UPDATE artist AS a SET`; en `INSERT` solo se admite con `AS`.
+_UPDATE_ALIAS = r'(?:\s+(?:as\s+)?"?\w+"?)?'
+_INSERT_ALIAS = r'(?:\s+as\s+"?\w+"?)?'
+# El `SET` termina en el primer `WHERE`/`FROM`/`RETURNING` **de nivel 0**: los de una subconsulta van entre
+# parentesis, que `_blank_parenthesized` vacia antes de aplicar las expresiones de `UPDATE`.
+_SET_CLAUSE = r"(?:(?!\b(?:where|from|returning)\b).)*?"
+
+_WRITE_TABLE = re.compile(
+    rf"\b(?:insert\s+into|update|merge\s+into|delete\s+from)\s+{_table('artist_provider_ref|track_artist|followed_artist')}"
+    rf"|\binsert\s+into\s+{_table('track|album')}",
+    re.IGNORECASE | re.DOTALL,
+)
+_WRITE_UPDATE_SET = re.compile(
+    rf"\bupdate\s+{_table('track|album|artist')}{_UPDATE_ALIAS}\s+set\b{_SET_CLAUSE}\b(?:primary_artist_id|merged_into_id)\b",
     re.IGNORECASE | re.DOTALL,
 )
 
-# Segunda regla: una sentencia que NOMBRA `merged_into_id` como columna escrita. `INSERT INTO t (.. merged_into_id ..)`
-# (la lista de columnas, hasta su `)`) o `UPDATE [t] SET ..` / `DO UPDATE SET ..` con la columna antes del `WHERE`.
-_MERGED_INTO_WRITE = re.compile(
-    r"\binsert\s+into\s+(?:public\.)?\w+\s*\([^)]*?\bmerged_into_id\b"
-    r"|\bupdate\s+(?:(?:public\.)?\w+\s+)?set\b(?:(?!\bwhere\b).)*?\bmerged_into_id\b",
+# Segunda regla: una sentencia que NOMBRA `merged_into_id` como columna escrita. `INSERT INTO t [AS a] (.. merged_into_id
+# ..)` (la lista de columnas, hasta su `)`), `INSERT INTO artist` SIN lista de columnas (no hay forma de saber que no la
+# escribe), o `UPDATE [t [a]] SET ..` / `DO UPDATE SET ..` con la columna antes del `WHERE` de nivel 0.
+_MERGED_INTO_INSERT = re.compile(
+    rf"\binsert\s+into\s+{_table(r'\w+')}{_INSERT_ALIAS}\s*\([^)]*?\bmerged_into_id\b"
+    rf"|\binsert\s+into\s+{_table('artist')}{_INSERT_ALIAS}\s*(?:overriding\s+\w+\s+value\s+)?(?:values|select|default)\b",
     re.IGNORECASE | re.DOTALL,
 )
+_MERGED_INTO_UPDATE = re.compile(
+    rf"\bupdate\s+(?:{_table(r'\w+')}{_UPDATE_ALIAS}\s+)?set\b{_SET_CLAUSE}\bmerged_into_id\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _blank_parenthesized(sql: str) -> str:
+    """Sustituye por espacios lo que va dentro de parentesis (los propios parentesis se conservan).
+
+    Es lo que evita que el `WHERE` de una subconsulta dentro del `SET` corte la busqueda de la columna. Cuenta
+    parentesis, no entiende comillas: un `)` dentro de un literal SQL desajustaria la profundidad (limite declarado).
+    """
+    depth = 0
+    out = []
+    for char in sql:
+        if char == ")":
+            depth = max(depth - 1, 0)
+        out.append(char if depth == 0 or char == "\n" else " ")
+        if char == "(":
+            depth += 1
+    return "".join(out)
 
 _MERGED_INTO_WHAT_TO_DO = (
     "Solo la fusion redirige: `merged_into_id` la escriben las funciones de fusion y deshacer, y nada mas. Una fila "
@@ -114,6 +171,15 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         1,
         "`UPDATE album SET ... primary_artist_id`: no bloquea; el id de artista se lo da `resolve_artist_for_insert`.",
     ),
+    "scripts/seed_real_tracks_for_m12.py": (
+        3,
+        "`INSERT INTO track`, `track_artist` y `album` de un script manual (M12): NO bloquea y su id de artista sale "
+        "de un `SELECT` por nombre normalizado, no de `resolve_artist_for_insert`. Excepcion aceptada por el modo de "
+        "uso, NO por el entorno: su propio docstring lo invoca con `MELORA_DB_NAME=melora`, o sea que **si** corre "
+        "contra la base del owner. Lo que lo hace seguro es que lo lanza una persona a mano y nada mas escribe a la "
+        "vez. Si alguna vez se automatiza, o se ejecuta con un merge de artistas en curso (0074 en adelante), tiene "
+        "que pasar por `resolve_artist_for_insert` como los demas.",
+    ),
     "library/followed_artist_store.py": (
         2,
         "`INSERT` (follow) y `DELETE` (unfollow) de `followed_artist`: no bloquea el store. El `INSERT` lo "
@@ -131,6 +197,10 @@ _MERGED_INTO_WRITERS: dict[str, tuple[int, str]] = {
     "catalog/search_result_materialization.py": (
         1,
         "`INSERT INTO track` nombra `merged_into_id` pero le da `NULL` literal: pista nueva, siempre viva.",
+    ),
+    "scripts/seed_real_tracks_for_m12.py": (
+        1,
+        "`INSERT INTO track` nombra `merged_into_id` con `NULL` literal: pista nueva, siempre viva (script de desarrollo).",
     ),
     "media/artwork_fetch_store.py": (
         2,
@@ -160,22 +230,37 @@ def _string_literals(source: str) -> list[str]:
 
 
 def _count_writes(source: str) -> int:
-    return sum(len(_WRITE.findall(literal)) for literal in _string_literals(source))
+    return sum(
+        len(_WRITE_TABLE.findall(literal)) + len(_WRITE_UPDATE_SET.findall(_blank_parenthesized(literal)))
+        for literal in _string_literals(source)
+    )
 
 
 def _count_merged_into_writes(source: str) -> int:
-    return sum(len(_MERGED_INTO_WRITE.findall(literal)) for literal in _string_literals(source))
+    return sum(
+        len(_MERGED_INTO_INSERT.findall(literal)) + len(_MERGED_INTO_UPDATE.findall(_blank_parenthesized(literal)))
+        for literal in _string_literals(source)
+    )
+
+
+def _scanned_files() -> list[tuple[str, Path]]:
+    """(clave, ruta): `src/melora` con la ruta relativa a ese arbol; scripts y herramientas como `scripts/x.py`."""
+    files = [
+        (path.relative_to(SRC_ROOT).as_posix(), path)
+        for path in iter_python_files(SRC_ROOT)
+        if _MIGRATIONS_ROOT not in path.parents
+    ]
+    for directory in _EXTRA_SCAN_DIRS:
+        files += [(path.relative_to(_SERVER_ROOT).as_posix(), path) for path in iter_python_files(_SERVER_ROOT / directory)]
+    return [(key, path) for key, path in files if key not in _EXCLUDED]
 
 
 def _scan(count_in_source) -> Counter[str]:
     found: Counter[str] = Counter()
-    for path in iter_python_files(SRC_ROOT):
-        relative = path.relative_to(SRC_ROOT).as_posix()
-        if _MIGRATIONS_ROOT in path.parents or relative in _EXCLUDED:
-            continue
+    for key, path in _scanned_files():
         count = count_in_source(path.read_text(encoding="utf-8"))
         if count:
-            found[relative] = count
+            found[key] = count
     return found
 
 
@@ -293,3 +378,58 @@ def test_the_scanner_sees_the_shapes_a_writer_takes() -> None:
     assert _count_writes('X = "UPDATE album SET total_tracks = 1 WHERE id = 1"') == 0
     assert _count_writes('X = "UPDATE track SET artwork_id = 1 WHERE primary_artist_id = 2"') == 0
     assert _count_writes('def f():\n    """INSERT INTO track_artist"""\n') == 0
+
+
+def _merged(sql: str) -> int:
+    return _count_merged_into_writes(f"X = {sql!r}")
+
+
+def _first(sql: str) -> int:
+    return _count_writes(f"X = {sql!r}")
+
+
+def test_the_scanner_sees_aliases_only_quoted_tables_and_subqueries() -> None:
+    # Las dos reglas, mismas formas: alias, `AS`, `ONLY`, tabla entrecomillada, esquema entrecomillado.
+    assert _merged("UPDATE artist a SET merged_into_id = :b WHERE a.id = 1") == 1
+    assert _merged("UPDATE artist AS a SET merged_into_id = :b WHERE a.id = 1") == 1
+    assert _merged("UPDATE ONLY artist SET merged_into_id = :b") == 1
+    assert _merged('UPDATE "public"."artist" SET merged_into_id = :b') == 1
+    assert _merged("INSERT INTO artist AS a (id, merged_into_id) VALUES (1, 2)") == 1
+    assert _merged('INSERT INTO "artist" (id, merged_into_id) VALUES (1, 2)') == 1
+    assert _first("UPDATE artist a SET merged_into_id = :b WHERE a.id = 1") == 1
+    assert _first("UPDATE ONLY track AS t SET primary_artist_id = :a") == 1
+    assert _first('INSERT INTO "track_artist" (a) VALUES (1)') == 1
+    assert _first('DELETE FROM ONLY public."followed_artist" WHERE a = 1') == 1
+    # El `WHERE` de una subconsulta dentro del `SET` ya no corta la busqueda.
+    assert _merged("UPDATE artist SET name = (SELECT n FROM t WHERE t.id = 1), merged_into_id = :b WHERE id = 2") == 1
+    assert _first("UPDATE artist SET name = (SELECT n FROM t WHERE t.id = 1), merged_into_id = :b WHERE id = 2") == 1
+    # `INSERT INTO artist` sin lista de columnas cuenta (no hay forma de saber que no escribe la columna).
+    assert _merged("INSERT INTO artist VALUES (:id, :name, :merged)") == 1
+    assert _merged("INSERT INTO artist SELECT * FROM otra") == 1
+    assert _merged("INSERT INTO artist AS a VALUES (1, 2)") == 1
+
+
+def test_the_scanner_does_not_over_count_after_the_wider_patterns() -> None:
+    assert _merged("INSERT INTO artist (id, name) VALUES (1, 2)") == 0
+    assert _merged("INSERT INTO artist_provider_ref VALUES (1, 2)") == 0
+    assert _merged("INSERT INTO track_artist (a) VALUES (1)") == 0
+    assert _merged("UPDATE artist a SET name = 1 WHERE a.merged_into_id IS NULL") == 0
+    assert _merged("UPDATE artist SET name = (SELECT merged_into_id FROM artist WHERE id = 1) WHERE id = 2") == 0
+    assert _first("UPDATE track t SET artwork_id = 1 WHERE t.primary_artist_id = 2") == 0
+    assert _first("UPDATE track SET artwork_id = (SELECT primary_artist_id FROM x WHERE y = 1) WHERE id = 2") == 0
+    assert _first('INSERT INTO "track_like" (a)') == 0
+
+
+def test_the_documented_limits_still_count_zero() -> None:
+    # Fuera de alcance y declarado en el docstring: si algun dia se cubre, esta prueba se actualiza a proposito.
+    assert _merged("COPY artist (id, merged_into_id) FROM STDIN") == 0
+    assert _merged("UPDATE artist SET (merged_into_id, name) = (:b, :n)") == 0
+    assert _count_merged_into_writes('X = "UPDATE artist SET " + "merged_into_id = :b"') == 0
+    assert _count_merged_into_writes('X = "UPDATE artist SET " + COLUMNA + " = :b"') == 0
+    assert _merged("INSERT INTO track VALUES (:a, :b)") == 0
+
+
+def test_the_file_does_not_claim_a_total_closure() -> None:
+    docstring = " ".join((ast.get_docstring(ast.parse(Path(__file__).read_text(encoding="utf-8"))) or "").split())
+    assert "red de convencion, no una barrera" in docstring
+    assert "ningun `INSERT` ni" not in docstring

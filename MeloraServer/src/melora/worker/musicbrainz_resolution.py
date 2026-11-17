@@ -306,6 +306,8 @@ async def _link_mbid_to_catalog_artist(
         # entonces el dueno real no es "nadie". Se relee solo para comparar. Resolverlo con la lectura SIN bloqueo
         # (`resolve_live_artist_ids`) es deliberado: un segundo bloqueo seria una segunda llamada al lote y daria
         # orden arbitrario frente al merge (abrazo 40P01); aqui no se escribe nada sobre ese artista.
+        # `resolve_live_artist_ids` puede lanzar con una cadena de merge corrupta (bucle o tope): seria un turno
+        # fallido (se aparta la fila) y no una clasificacion de contador. Solo ocurre con datos corruptos.
         reread = (
             await connection.execute(
                 text(

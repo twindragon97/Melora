@@ -9,6 +9,7 @@ Sin `FOR KEY SHARE` en `_LOCK_ARTISTS` la consulta no espera a nadie y `test_esp
 
 from __future__ import annotations
 
+import asyncio
 import time
 
 import pytest
@@ -19,6 +20,11 @@ from melora.platform.live_artist import ArtistsBusyError, lock_live_artist_id
 from tests.integration.seed_merged_artist import sembrar, sembrar_forma_post_merge
 from tests.integration.seed_playback import motor_propietario
 from tests.integration.test_musicbrainz_t7 import engine  # noqa: F401  (fixture)
+
+
+# Plazo duro: el tope es `lock_timeout` (2 s). Si una regresion lo perdiera, la espera seria indefinida y la prueba
+# se colgaria; con el plazo sale como fallo (`TimeoutError`).
+_PLAZO_ESPERA_S = 10.0
 
 
 async def _artista_vivo(settings: Settings):
@@ -45,7 +51,9 @@ async def test_espera_al_merge_y_vence_con_artists_busy(test_db_env: Settings, e
                 async with engine.connect() as esperadora:
                     async with esperadora.begin():
                         with pytest.raises(ArtistsBusyError):
-                            await lock_live_artist_id(esperadora, artista)
+                            await asyncio.wait_for(
+                                lock_live_artist_id(esperadora, artista), timeout=_PLAZO_ESPERA_S
+                            )
                 elapsed = time.monotonic() - started
             finally:
                 await transaccion.rollback()
