@@ -46,6 +46,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.album_copy_read import browse_ids_by_album_id
+from melora.catalog.artist_identity import resolve_live_artist_id
 from melora.catalog.queries import (
     AlbumWithPrimaryArtist,
     ArtistSummary,
@@ -675,18 +676,25 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
+                # S10b: esta ruta ESCRIBE y `resolve_live_artist_id` no bloquea, así que
+                # queda una ventana entre resolver y escribir. S10b añadirá el hermano que
+                # bloquea (`FOR KEY SHARE`, como `platform/live_track.py`) y el follow debe
+                # pasar a usarlo.
+                live_artist_id = await resolve_live_artist_id(connection, artist_id)
                 # Un PUT sobre una relación que ya existe responde 200 con su fecha sin
                 # volver a mirar la visibilidad (`m10-saves.md` §2.2, ADR-0024 §2): el
                 # artista pudo dejar de verse después de seguirlo.
-                followed_at = await followed_at_of_artist(connection, session.user_id, artist_id)
+                followed_at = await followed_at_of_artist(
+                    connection, session.user_id, live_artist_id
+                )
                 if followed_at is None:
                     # Seguir exige lo que tiene página para este usuario (D-193): un artista
                     # oculto responde igual que uno inexistente, como `GET /artists/{id}`.
-                    if artist_id not in await load_visible_artist_summaries(
-                        connection, [artist_id]
+                    if live_artist_id not in await load_visible_artist_summaries(
+                        connection, [live_artist_id]
                     ):
                         return _artist_not_found_response(request_id)
-                    followed_at = await put_follow(connection, session.user_id, artist_id)
+                    followed_at = await put_follow(connection, session.user_id, live_artist_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
@@ -709,7 +717,11 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                await unfollow_catalog_identity(connection, session.user_id, artist_id)
+                # S10b: esta ruta ESCRIBE y `resolve_live_artist_id` no bloquea. S10b
+                # añadirá el hermano que bloquea (`FOR KEY SHARE`, como
+                # `platform/live_track.py`) y el unfollow debe pasar a usarlo.
+                live_artist_id = await resolve_live_artist_id(connection, artist_id)
+                await unfollow_catalog_identity(connection, session.user_id, live_artist_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

@@ -155,6 +155,11 @@ def saves(monkeypatch: pytest.MonkeyPatch) -> _Saves:
     monkeypatch.setattr(module, "put_follow", fake.put_follow)
     monkeypatch.setattr(module, "unfollow_catalog_identity", fake.delete_follow)
     monkeypatch.setattr(module, "followed_at_of_artist", fake.followed_at)
+
+    async def identity_resolver(connection: object, artist_id: uuid.UUID) -> uuid.UUID:
+        return artist_id
+
+    monkeypatch.setattr(module, "resolve_live_artist_id", identity_resolver)
     monkeypatch.setattr(module, "list_saved_albums", fake.list_albums)
     monkeypatch.setattr(module, "browse_ids_by_album_id", fake.browse_ids)
     monkeypatch.setattr(module, "list_followed_artists", fake.list_artists)
