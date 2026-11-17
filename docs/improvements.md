@@ -2646,3 +2646,24 @@ Arreglos posibles, por coste:
    toca migraciones en producción y hay que enumerar columnas que luego crecen.
 
 Anotado y no arreglado: no bloquea M24d-2. Conviene dárselo a la auditoría de seguridad del milestone.
+
+## 53. Los resolvedores de cadena de fusión no agotan su propio tope (medido 2026-11-17)
+
+Leyendo el diff de S10a-1 (`bb51df03`) frente al de pistas, los cuatro resolvedores de cadena tienen el tope
+desplazado en uno, y **no todos en la misma cantidad**:
+
+- El de **lote** (`resolve_live_artist_ids`, y con la misma forma `lock_live_track_ids` en
+  `platform/live_track.py`) comprueba `if not pending: return` **al principio** de cada vuelta. Una cadena de
+  exactamente 20 saltos se resuelve en la vuelta 20, el bucle termina, y entonces **lanza** el error de «cadena
+  que no termina» con el resultado ya calculado en la mano.
+- El **singular** (`resolve_live_artist_id`, y `acquisition/store.resolve_live_track_id`) necesita una consulta
+  más que saltos para ver el `NULL` del final, así que resuelve cadenas de hasta **19**.
+
+**Por qué no se arregla ahora:** el 20 es un número arbitrario cuyo único cometido es que un dato corrupto no
+cuelgue la transacción, y las funciones de fusión comprimen las cadenas a **un** salto, así que el caso sólo se
+alcanza con datos ya corruptos — donde fallar explícito es la respuesta correcta de todos modos. Y el de artistas
+se escribió igual que el de pistas **a propósito**: cambiar sólo uno de los cuatro dejaría dos semánticas en el
+mismo proyecto, que es peor que un desplazamiento de uno.
+
+Si algún día se arregla, se arreglan **los cuatro a la vez** y se documenta el tope como «saltos que se
+resuelven», que es lo que uno cree que significa al leerlo.
