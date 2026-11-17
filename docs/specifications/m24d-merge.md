@@ -1210,9 +1210,29 @@ cuatro columnas de §4.4. Si alguna se cae del alcance, esa clase entera se invi
 
 ##### No verificado
 
-Los artistas como **texto** del proveedor en emparejamiento y en lotes; el lector de
-`worker/musicbrainz_resolution.py` (que es escritor y lo cubre S10b); y cualquier `JOIN artist` que viva dentro
-de una función `SECURITY DEFINER` de 0064/0071/0072, porque el inventario se hizo sobre `src/`.
+Los artistas como **texto** del proveedor en emparejamiento y en lotes; y el lector de
+`worker/musicbrainz_resolution.py` (que es escritor y lo cubre S10b).
+
+**Cerrado el 2026-11-17:** las funciones `SECURITY DEFINER` de 0064/0071/0072 **no hacen ningún `JOIN artist`**.
+Lo único que mencionan es `artist_key`, columna de **texto**, que §4.7.2 ya clasifica como clave de nombre y no se
+toca. Queda fuera del alcance de S10a.
+
+##### Lo que el cliente instalado hace hoy con `id` = B, medido (2026-11-17)
+
+Dos hechos que cambian cómo hay que leer la pieza de cliente **C10**:
+
+- **El parser no discrimina por presencia de clave.** `ArtistDetailResponse.fromJson`
+  (`catalog_responses.dart:157-187`) construye el objeto con las claves que conoce e **ignora las demás**, así que
+  `redirected_from` es aditivo sin riesgo. No es el caso de
+  `aditivo-no-basta-si-el-parser-discrimina`: aquí no hay discriminador.
+- **Y la página no se rompe: muestra a B.** El guardia de `catalog_artist_screen.dart:91` compara
+  `state.artistDetailArtist?.id == widget.artistId`; con `id` = B esa comparación es falsa, así que `browseId`
+  queda nulo y **no se dispara el camino de redirección al navegador de YouTube Music** — pero el `switch` de
+  abajo pinta `_Loaded` con el artista del estado, que es **B**. O sea que con el cliente instalado `/artist/A`
+  ya enseñaría la página del artista vivo, y lo único que queda inhabilitado es ese salto al `browse_id`.
+
+C10 deja de ser «que la página funcione» y pasa a ser **«que vuelva a funcionar el salto por `browse_id`»**,
+aceptando `redirected_from == artistId` en ese guardia. Es un alcance más pequeño del que la fila de C10 sugiere.
 
 ### 4.8 Columnas de id sin FK
 
@@ -1598,12 +1618,18 @@ Las piezas S2*, S3*, S11* y las I que mutan cumplen la regla M2 del §3.2.
 | pieza | qué | pruebas |
 |---|---|---|
 | **S9** | 0073 (columna, CHECK, índice) | batería completa |
-| **S10a** | lecturas de artista: los listados filtran `IS NULL` y las rutas con id viejo redirigen [A VERIFICAR inventario con Grep `FROM artist\|JOIN artist`] | id viejo → B; la búsqueda no muestra A |
-| **S10m** | medir si el rol del worker puede bloquear filas de `artist` (H6); lo hace el orquestador o una pieza de verificación antes de S10b | resultado medido en `melora_ci` |
-| **S10b** | escritores de `primary_artist_id`, `track_artist`, refs y follow resuelven el artista vivo (§4.6) | — |
+| **S10a** | ~~una pieza~~ **troceada en S10a-1..5** (abajo, §5.1.3): el inventario de §4.7.2 la dejó con cinco rutas, un filtro, un dedup y un campo nuevo, y eso no cabe en un encargo | — |
+| **S10a-1** | `resolve_live_artist_id(s)` en `catalog/artist_identity.py`, el sembrador compartido `tests/integration/seed_merged_artist.py` y la **ruta 1** (`GET /artists/{id}`) con sus **seis** reutilizaciones del id y el estreno de `redirected_from` | cadena A→B→C; ruta 1 da 200 con `id`=B y `redirected_from`=A; sin fusión no sale la clave; el cuerpo **no mezcla** A y B |
+| **S10a-2** | rutas 2 y 3: `PUT` y `DELETE /me/library/artists?artist_id=` | `PUT` con id viejo sigue a B y no da 404; **`DELETE` con id viejo quita de verdad el follow de B** (hoy es un 204 que no quita nada) |
+| **S10a-3** | rutas 4 y 5: contexto de artista en `POST /me/listens`, y `POST /me/radios` con `entry_kind="artist"` escribiendo **ya el id vivo** en `mix.entry_ref` | escucha con id viejo conserva el contexto de artista y cuenta para B; radio por artista con id viejo usa B |
+| **S10a-4** | `routes/recently_played.py:183-197`: resolver **en lote y antes** del dedup por clave cruda | A y B no dan dos tarjetas del mismo artista, y la de A no desaparece |
+| **S10a-5** | la línea `AND {alias}.merged_into_id IS NULL` en `artist_visible_sql`, el salto defensivo en `resolve_catalog_artists` y el comentario de `local_catalog_search.py:16` que 0073 dejó mintiendo | la prueba del filtro usa la **forma §52** del sembrador: con la forma post-merge seguiría verde con la línea borrada |
+| **S10m** | medir si el rol del worker puede bloquear filas de `artist` (H6); lo hace el orquestador o una pieza de verificación antes de S10b. **Hecho** (§5.1.1), y decidió §5.1.2 | resultado medido en `melora_ci` |
+| **S10b** | escritores de `primary_artist_id`, `track_artist`, refs y follow resuelven el artista vivo (§4.6), con el resolver **que bloquea**, hermano de `platform/live_track.py` | — |
 | **S11a** | 0074: merge de artistas (§4.4) | sin unitarias |
 | **S11b** | 0074: undo de artistas | sin unitarias |
-| **I6** | una prueba por fila de §4.4; MBID distinto → rechazo; merge + undo idéntico | — |
+| **S11c** | **el conserje de carátulas y el artista absorbido** (§4.7.2, hallazgo 2): tras la fusión A no tiene pistas, ni álbumes, ni seguidores, así que `media/artwork_janitor.py:72-85` deja de proteger su carátula — y entonces el undo devolvería `artist.artwork_id` apuntando a una carátula desalojada. Con pistas no pasaba. **Mide primero qué rol ejecuta el conserje y si puede leer `merged_into_id`** | una carátula de artista absorbido no se desaloja mientras su fusión siga deshacible |
+| **I6** | una prueba por fila de §4.4; MBID distinto → rechazo; merge + undo idéntico; **cadena A→B, B→C deja A→C** (el resolver de S10a-1 sigue cadenas, así que el merge tiene que comprimirlas como hace 0071); y **reproducir la ruta 1 y las de follow contra la salida real de 0074**, porque hasta entonces las pruebas de S10a usan un sembrador que es una **suposición** sobre una función que no existía | — |
 | **S12** | candidatos de artista (§5.3) + preview + rutas `artists` | mismo nombre y mismo MBID salen; dos MBID distintos no salen |
 | **S13** | auditoría y registro con `kind=artist` | — |
 | **I7** | integración de S12-S13 + batería completa | — |
@@ -1700,6 +1726,54 @@ arreglar en el ayudante de pistas.
 carátulas de artista: es que PostgreSQL exige `UPDATE` sobre alguna columna para dejar bloquear filas. Es la
 misma dependencia que M24d-1 tiene del grant de 0039, y conviene que quede dicho para que nadie lo quite por
 parecer sobrante. No se concede `UPDATE (merged_into_id)`: eso dejaría al worker redirigir artistas.
+
+#### 5.1.3 S10a troceada en cinco (2026-11-17), y el sembrador que hace falta porque 0074 no existe
+
+S10a se escribió como una línea de tabla cuando el inventario de artistas no estaba hecho. Hecho el inventario
+(§4.7.2), la pieza son **cinco rutas, un filtro de visibilidad, un dedup y un campo nuevo que el proyecto no
+tiene**. Eso es exactamente la forma de encargo que `.claude/rules/agent-boundaries.md` documenta como la que
+agota el presupuesto sin informe, tres veces en M17 y otras tres en M18. Se trocea antes de encargar, no después.
+
+**El orden de S10a-1..5 es de dependencia, no de importancia:** S10a-1 estrena el resolver, el sembrador y el
+nombre del campo, y las cuatro siguientes los heredan. Si S10a-1 pone un nombre distinto de `redirected_from`, lo
+arrastran las cuatro y además el cliente (C10).
+
+##### El problema de orden que M24d-1 no tenía: aquí el merge llega **después**
+
+En pistas, la función de merge (0071) se escribió **antes** que las piezas de ruta, así que las pruebas de ruta
+podían fusionar de verdad. En artistas el orden es el inverso: 0074 es S11a, posterior a todo S10a. O sea que
+**las pruebas de S10a tienen que sembrar a mano el estado post-fusión**, y esa siembra es una **suposición sobre
+una función que todavía no está escrita**.
+
+Dos consecuencias, y la segunda es la que evita una prueba vacua:
+
+1. **El sembrador es compartido y vive en S10a-1** (`tests/integration/seed_merged_artist.py`), no uno por pieza.
+   Cinco agentes inventando cinco siembras distintas darían cinco suposiciones distintas, y ninguna comprobada.
+2. **Hacen falta dos formas, no una.** La **post-merge** (A redirigido *y* sus cuatro columnas de §4.4 ya
+   reescritas, así que A se queda sin filas de `track_artist`) es la que usan las pruebas de ruta. Pero con esa
+   forma, A **ya es invisible** por el hecho estructural de §4.7.2, así que la prueba del filtro de S10a-5
+   **seguiría verde con la línea del filtro borrada**: no probaría nada. Esa prueba necesita la **forma §52** —
+   redirigido pero conservando una fila de `track_artist` —, que es el único estado en que el filtro es el que
+   decide.
+
+Y la red de seguridad, apuntada en la fila de **I6**: reproducir la ruta 1 y las de follow **contra la salida real
+de 0074** en cuanto exista. Hasta ese momento, lo verde de S10a dice que el código hace lo que yo creo que 0074
+dejará, no que haga lo que 0074 deja.
+
+##### Una duda que el troceado resolvió por el camino: cadena o un salto
+
+El resolver de pistas **sigue cadenas** con tope de 20 saltos y detección de ciclo
+(`acquisition/store.resolve_live_track_id`), aunque 0071 las comprime a uno; el techo está sólo para que un dato
+corrupto no cuelgue la transacción. El de artistas se escribe igual, por simetría y porque es más barato que
+razonar si un ciclo es imposible. Pero eso **añade una obligación a 0074**: comprimir las cadenas como hace 0071,
+y una prueba que lo fije (añadida a I6, que no la listaba).
+
+##### El filtro de visibilidad puede entrar en cualquier orden
+
+Lo dudé y no se sostiene: de los ocho llamadores de `artist_visible_sql`, tres son validaciones de escritura, y un
+A **correctamente** fusionado ya es invisible para ellas sin el filtro. O sea que la línea no cambia nada para
+esas tres y no hay acoplamiento de orden con las rutas. Lo que sí hay que respetar es lo de §4.7.2: el salto se
+resuelve **en el borde de la ruta**, no dentro de `listen_visibility`.
 
 ### 5.2 Criterios del banco (emulador contra el banco 8001; **nunca** en `melora`)
 
