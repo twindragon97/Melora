@@ -49,7 +49,7 @@ from melora.acquisition.service import (
     OwnTrackAcquisitionStates,
     read_own_track_acquisition_states_on,
 )
-from melora.catalog.artist_identity import browse_ids_of_artists
+from melora.catalog.artist_identity import browse_ids_of_artists, resolve_live_artist_id
 from melora.catalog.queries import (
     AlbumDetail,
     AlbumSummary,
@@ -220,8 +220,9 @@ def _artist_detail_body(
     youtube_music_browse_id: str | None,
     on_your_server: dict[str, object],
     artwork: RequestArtwork | None = None,
+    redirected_from: UUID | None = None,
 ) -> dict[str, object]:
-    return {
+    body: dict[str, object] = {
         "id": str(detail.id),
         "name": detail.name,
         "disambiguation": detail.disambiguation,
@@ -243,6 +244,10 @@ def _artist_detail_body(
             ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
         ),
     }
+    # M24d §2.6: la clave sólo aparece si hubo redirección (200, no 301).
+    if redirected_from is not None:
+        body["redirected_from"] = str(redirected_from)
+    return body
 
 
 def _track_object_body(
@@ -687,6 +692,21 @@ def build_catalog_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = _request_id(request)
+        # M24d-2 S10a: se resuelve una sola vez, arriba, y `artist_id` pasa a ser el
+        # vivo para todo lo que sigue; si un sitio usara el pedido, la respuesta
+        # mezclaría datos del artista fusionado y del superviviente.
+        requested_artist_id = artist_id
+        try:
+            async with engine.connect() as connection:
+                artist_id = await resolve_live_artist_id(connection, requested_artist_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error(
+                "catalog.artist.get: base de datos no disponible al resolver el artista "
+                "vivo (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+        redirected_from = requested_artist_id if artist_id != requested_artist_id else None
         try:
             detail = await catalog_store.get_artist_with_albums(artist_id)
         except UnknownArtistError:
@@ -756,6 +776,7 @@ def build_catalog_router(
                     "total_tracks": found.total_tracks,
                 },
                 artwork=request_artwork,
+                redirected_from=redirected_from,
             ),
             background=touch_task_of(artwork, request_artwork),
         )

@@ -106,6 +106,10 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> list[list[UUID]]:
     async def fake_states(connection: object, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
         return {t: TrackUserState(is_liked=False, added_at=None, in_library=False) for t in track_ids}
 
+    async def fake_live_artist(connection: object, artist_id: UUID) -> UUID:
+        return artist_id
+
+    monkeypatch.setattr(catalog_module, "resolve_live_artist_id", fake_live_artist)
     monkeypatch.setattr(catalog_module, "followed_at_of_identity", fake_followed)
     monkeypatch.setattr(catalog_module, "browse_ids_of_artists", fake_browse_ids)
     monkeypatch.setattr(catalog_module, "load_artist_on_server", fake_on_server)

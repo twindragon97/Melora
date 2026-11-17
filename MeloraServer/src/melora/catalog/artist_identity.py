@@ -294,3 +294,83 @@ async def channels_of_artist(connection: AsyncConnection, artist_id: uuid.UUID) 
     """Canales de YTM que son este artista (la dirección inversa de `resolve_catalog_artists`)."""
     result = await connection.execute(_CHANNELS_OF_ARTIST_SQL, {"artist_id": artist_id})
     return [row.browse_id for row in result]
+
+
+#: Techo de saltos al seguir `artist.merged_into_id`; mismo valor y mismo motivo
+#: que `_MAX_MERGE_CHAIN_DEPTH` de las pistas (`acquisition/store.py`).
+_MAX_ARTIST_MERGE_CHAIN_DEPTH = 20
+
+_SELECT_ARTIST_MERGED_INTO_SQL = text("SELECT merged_into_id FROM artist WHERE id = :artist_id")
+_SELECT_ARTIST_MERGED_INTO_MANY_SQL = text(
+    "SELECT id, merged_into_id FROM artist WHERE id = ANY(:ids)"
+)
+
+
+async def resolve_live_artist_id(connection: AsyncConnection, artist_id: uuid.UUID) -> uuid.UUID:
+    """El artista **vivo** que hoy representa a `artist_id`, siguiendo `artist.merged_into_id`.
+
+    Sigue **cadenas** (A en B, B en C devuelve C) aunque el merge de artistas
+    (0074) vaya a comprimirlas a un salto: el techo de saltos y la detección de
+    ciclo protegen de un dato corrupto, y un bucle aquí colgaría la petición.
+    Un id sin fusionar, o que no existe, se devuelve tal cual. No bloquea: es
+    para lecturas (los escritores usarán el resolvedor que bloquea, S10b).
+    Un ciclo o una cadena que no termina lanza `DatabaseUnavailableError`.
+    """
+    current = artist_id
+    seen = {current}
+    for _ in range(_MAX_ARTIST_MERGE_CHAIN_DEPTH):
+        merged_into = await connection.scalar(
+            _SELECT_ARTIST_MERGED_INTO_SQL, {"artist_id": current}
+        )
+        if merged_into is None:
+            return current
+        if merged_into in seen:
+            raise DatabaseUnavailableError(
+                f"Ciclo en merged_into_id siguiendo al artista {artist_id}: "
+                f"{merged_into} ya estaba en la cadena."
+            )
+        seen.add(merged_into)
+        current = merged_into
+    raise DatabaseUnavailableError(
+        f"La cadena de merged_into_id desde el artista {artist_id} no termina dentro de "
+        f"{_MAX_ARTIST_MERGE_CHAIN_DEPTH} saltos; posible dato corrupto."
+    )
+
+
+async def resolve_live_artist_ids(
+    connection: AsyncConnection, artist_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """`resolve_live_artist_id` para un lote: pedido -> vivo, con una consulta por nivel de salto.
+
+    Mismas semánticas que la singular. Las consultas dependen de la profundidad
+    de las cadenas, no del número de ids.
+    """
+    current = {artist_id: artist_id for artist_id in artist_ids}
+    seen = {artist_id: {artist_id} for artist_id in artist_ids}
+    pending = set(current)
+    for _ in range(_MAX_ARTIST_MERGE_CHAIN_DEPTH):
+        if not pending:
+            return current
+        result = await connection.execute(
+            _SELECT_ARTIST_MERGED_INTO_MANY_SQL,
+            {"ids": list({current[origin] for origin in pending})},
+        )
+        merged_into = {row.id: row.merged_into_id for row in result}
+        still_pending: set[uuid.UUID] = set()
+        for origin in pending:
+            next_id = merged_into.get(current[origin])
+            if next_id is None:
+                continue
+            if next_id in seen[origin]:
+                raise DatabaseUnavailableError(
+                    f"Ciclo en merged_into_id siguiendo al artista {origin}: "
+                    f"{next_id} ya estaba en la cadena."
+                )
+            seen[origin].add(next_id)
+            current[origin] = next_id
+            still_pending.add(origin)
+        pending = still_pending
+    raise DatabaseUnavailableError(
+        f"Hay cadenas de artistas con merged_into_id que no terminan dentro de "
+        f"{_MAX_ARTIST_MERGE_CHAIN_DEPTH} saltos; posible dato corrupto."
+    )
