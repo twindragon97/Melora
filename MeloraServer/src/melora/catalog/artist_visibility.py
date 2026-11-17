@@ -1,6 +1,7 @@
 """Predicado único de visibilidad de artistas (ADR-0020 §3.1.2, extensión de D-150).
 
 Un artista es **visible** (sale en Catalogue y en la búsqueda local) solo si
+**no está redirigido** (`merged_into_id IS NULL`, M24d-2 S10a-5) y además
 cumple al menos una de dos condiciones estructurales:
 
 (a) alguna pista suya (`track_artist`) tiene un `track_asset` cuyo
@@ -15,6 +16,16 @@ cumple al menos una de dos condiciones estructurales:
 
 Este es el **único** sitio donde vive la regla; la búsqueda local (S12) debe
 importar `artist_visible_sql` en vez de reescribirla.
+
+La condición de redirección es una **invariante**, no una comodidad: antes de
+S10a-5 un artista absorbido ya quedaba invisible, pero sólo porque las dos
+cláusulas de abajo cuelgan de `track_artist` y la fusión lo vacía. Era un
+accidente que se rompía en el agujero de `docs/improvements.md` §52 (el rol del
+worker puede insertar catálogo ya redirigido): una pista nueva sobre el absorbido
+lo resucitaba como entrada de listado. No quitar la línea por parecer redundante
+con los datos que hoy hay en la base. Los tres llamadores que son validaciones de
+escritura no se ven afectados: su id se resuelve en el borde de la ruta (S10a-1..4,
+`m24d-merge.md` §4.7.2).
 
 Decisión de la página directa (ADR-0020 §3.1.2, "P6 decide y lo deja
 escrito"): `GET /api/v1/artists/{id}` de un artista oculto responde **404**,
@@ -53,7 +64,7 @@ def artist_visible_sql(artist_alias: str) -> str:
     nunca un valor de usuario (se interpola en el texto de la consulta).
     """
     return (
-        "("
+        f"({artist_alias}.merged_into_id IS NULL AND ("
         "EXISTS ("
         "SELECT 1 FROM track_artist vta "
         "JOIN track_asset vtas ON vtas.track_id = vta.track_id "
@@ -63,5 +74,5 @@ def artist_visible_sql(artist_alias: str) -> str:
         "SELECT 1 FROM track_artist vtb "
         f"WHERE vtb.artist_id = {artist_alias}.id AND {track_on_album_page_sql('vtb.track_id')}"
         ")"
-        ")"
+        "))"
     )

@@ -244,7 +244,11 @@ async def resolve_catalog_artists(
     if not browse_ids:
         return {}
     result = await connection.execute(_RESOLVE_CHANNELS_SQL, {"browse_ids": list(browse_ids)})
-    return {row.browse_id: row.artist_id for row in result}
+    artist_of_channel = {row.browse_id: row.artist_id for row in result}
+    # El id sale al cliente: con el agujero de `docs/improvements.md` §52 una
+    # referencia creada sobre un artista ya fusionado haría abrir una página 404.
+    live_of = await resolve_live_artist_ids(connection, list(set(artist_of_channel.values())))
+    return {channel: live_of[artist] for channel, artist in artist_of_channel.items()}
 
 
 _TIER_OWN_REF = 1

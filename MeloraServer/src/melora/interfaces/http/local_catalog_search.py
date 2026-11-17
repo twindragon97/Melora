@@ -13,7 +13,7 @@ oculto igual que en Catalogue.
 
 **Álbumes.** No hay filtro de visibilidad: RS no crea álbumes (ADR-0020 §1.1),
 así que todo álbum existe por siembra o importación y es visible. `album` no
-tiene `merged_into_id` (solo `track` lo tiene), así que tampoco hay nada que
+tiene `merged_into_id` (`track` y `artist` sí), así que tampoco hay nada que
 excluir por fusión.
 """
 

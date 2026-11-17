@@ -47,6 +47,12 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         1,
         "Listado de catalogo: de los `video_id` que se pintan como `en tu servidor`. Un listado no muestra A.",
     ),
+    "catalog/artist_visibility.py": (
+        1,
+        "Tabla `artist`, no `track`: `artist_visible_sql` es un predicado de LISTADO (catalogo, busqueda, pagina "
+        "de artista) y de validacion de escritura cuyo id ya se resolvio en el borde (S10a-1..4). Un artista "
+        "fusionado no se lista (invariante de S10a-5, antes accidental: §52). Sin datos del usuario.",
+    ),
     "interfaces/http/artist_on_server.py": (
         1,
         "Listado de catalogo: las pistas de un artista en el servidor. Un listado no muestra A.",
