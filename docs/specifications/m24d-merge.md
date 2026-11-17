@@ -2046,3 +2046,49 @@ ids son `uuid4` (sólo se sondea lo que ya se tenía, y venía de una respuesta 
 cambio de nada medible.
 
 El resto de los restos, con su motivo, en `docs/improvements.md` §53 y §54.
+
+#### 5.1.5 S10b troceada en tres (2026-11-17), con el inventario de escritores medido
+
+Igual que S10a, la ficha de S10b era una línea escrita antes de tener el inventario. Medido ahora sobre `src/`
+(literales `INSERT`/`UPDATE` sobre las columnas de artista que §4.4 reescribe), los escritores son:
+
+| # | escritor | qué escribe | rol | de dónde saca el id |
+|---|---|---|---|---|
+| 1 | `worker/musicbrainz_resolution.py:269` | `artist_provider_ref` (MBID) | **worker** | lee el dueño del canal y luego inserta |
+| 2 | `catalog/artist_identity.py:51` | `artist_provider_ref` (canal de YTM) | app | identidad recién resuelta |
+| 3 | `catalog/search_result_materialization.py:61,74` | `track.primary_artist_id` y `track_artist` | app | identidad de artista |
+| 4 | `catalog/album_import.py:52` | `album.primary_artist_id` | app | identidad de artista |
+| 5 | `library/followed_artist_store.put_follow` | `followed_artist` | app | **ya resuelto en el borde** por S10a-2, pero **sin bloqueo** |
+| — | `catalog/demo_seed.py:532,539,554` | las mismas columnas | propietario | siembra de demo, retirada en 2026-10-17 |
+
+**El número 1 es el que justificó bloquear** (§5.1.2): su carrera no deja algo raro en pantalla, deja una fusión
+que **ya no se puede deshacer**, porque el undo chocaría con `ux_artist_provider_ref_one_mbid`.
+
+**Una asimetría con pistas que conviene decir antes de escribir el guardián:** en M24d-1 el guardián
+(`tests/architecture/test_private_track_writers_lock.py`) protege tablas **privadas**, y el daño es un dato de
+usuario que se queda sobre la pista muerta. Aquí las tablas son de **catálogo compartido**, y el daño es otro:
+perder la reversibilidad (caso 1) o dejar un follow sobre un artista muerto (caso 5). El guardián se escribe
+igual, pero su motivo escrito no puede copiarse del de pistas.
+
+**El troceado**, en orden de dependencia:
+
+| pieza | qué | por qué va sola |
+|---|---|---|
+| **S10b-1** | el ayudante que bloquea (`lock_live_artist_id(s)`, hermano de `platform/live_track.py`), sus pruebas, y el escritor **1** | el ayudante lo heredan las otras dos, y el caso 1 es el que motiva la pieza entera: conviene cerrarlo primero y no último |
+| **S10b-2** | los escritores **2, 3, 4** y el **5** pasando del resolvedor sin bloqueo al que bloquea | son cuatro sitios del lado de la app, todos con la misma forma |
+| **S10b-3** | el guardián de arquitectura de escritores de artista, con su motivo propio | necesita que los cinco estén ya convertidos, o nace rojo |
+
+**Lo que S10b-1 tiene que respetar del ayudante de pistas, y que M24d-1 aprendió a base de romperlo:**
+
+- `SET LOCAL lock_timeout` **dura toda la transacción**, no la sentencia. El de pistas lee el valor anterior en un
+  CTE y lo repone después de tomar el bloqueo, porque si no, el tope de 2 s contagia a lo que el llamante haga
+  luego — y hay un `FOR UPDATE` que espera **a propósito**. Reponer el GUC **no** suelta los bloqueos.
+- El vencimiento (`55P03`) tiene que salir como un **subtipo propio** de `DatabaseUnavailableError`, no como un
+  `DBAPIError` pelado: un error pelado es invisible para los `except` tipados y en M24d-1 tiró el turno de
+  **todos** los usuarios por el tope de uno.
+- `ORDER BY id` en el bloqueo del lote, para que dos lotes solapados no se abracen.
+- Depende del `GRANT UPDATE (artwork_id)` de 0073 para el worker (PostgreSQL exige `UPDATE` sobre alguna columna
+  para dejar bloquear filas). Ese grant **parece sobrante y no lo es**.
+
+Y lo que **no** cabe en S10b: la prueba de la carrera del MBID con fusión y deshacer. Esa es de **I6**, porque
+necesita 0074, y ya está apuntada ahí.
