@@ -2910,3 +2910,35 @@ un fallo de permisos que parece un defecto del código.
 La pieza añadió su propia fixture con `create_app_engine`, que es el rol con el que corren esas rutas de verdad.
 Conviene que la fixture compartida diga de qué rol es, porque se está importando por comodidad a ficheros cuyo
 camino no corre con ese rol.
+
+### 52.2 CERRADO el 2026-11-17 con el arreglo 1, y la lista real no era la que yo supuse
+
+El guardián de S10b-3 (`tests/architecture/test_artist_writers_lock.py`) lleva una **segunda regla**, por columna
+y no por tabla, con su propio contador, su propio mensaje y sus propias pruebas de escáner: ningún `INSERT` ni
+`UPDATE` de `src/melora` nombra `merged_into_id` salvo los sitios anotados. Detecta la columna en la lista de
+columnas de un `INSERT`, y en un `UPDATE`/`DO UPDATE SET` antes del `WHERE`; un `SELECT`, un
+`WHERE merged_into_id IS NULL` o un `INSERT ... SELECT` no cuentan.
+
+**Y cierra el punto ciego que defendía el agujero:** el docstring del guardián decía que los `INSERT INTO artist`
+quedaban fuera «porque una fila nueva no tiene `merged_into_id`», que es exactamente el caso que §52 demuestra
+posible. Esa afirmación está retirada, y el mensaje de la regla explica la **invariante** y no sólo el nombre de
+la columna: una fila nacida redirigida es invisible en los listados y resuelve a otra **sin que ninguna fusión lo
+explique**, y el deshacer no la puede revertir porque no hubo fusión en el diario.
+
+**La lista de permitidos no es la que yo le pasé, y la diferencia enseña algo.** Supuse que escribían la columna
+`catalog/track_merge.py` y `catalog/merge_undo.py`. Medido: las dos sólo la **leen** — la escritura de la fusión de
+pistas vive en las **funciones SQL de las migraciones** 0071/0072, que ya estaban excluidas. Los tres sitios que
+escriben hoy en `src` no son de `artist`:
+
+| sitio | qué |
+|---|---|
+| `catalog/search_result_materialization.py` | un `INSERT INTO track` que nombra la columna dándole `NULL` literal |
+| `media/artwork_fetch_store.py` | dos `UPDATE artwork SET merged_into_id`: la fusión de **carátulas** |
+| `media/artwork_virtual.py` | un `INSERT INTO artwork` que nombra la columna |
+
+O sea que **`merged_into_id` es un nombre de columna que viven tres tablas** (`track`, `artist`, `artwork`), y la
+regla, al ser por nombre, mete a `artwork` en la lista con su motivo. Es conservador a propósito: preferible a
+distinguir tablas y equivocarse.
+
+Cuando llegue el merge de artistas (0074, S11a) hay que anotar su fichero en `_MERGED_INTO_WRITERS`, y **esa
+anotación es el sitio donde alguien tiene que leer el motivo**, no sólo añadir una línea.

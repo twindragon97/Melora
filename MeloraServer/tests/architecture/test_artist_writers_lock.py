@@ -30,9 +30,17 @@ Que se cuenta (por sentencia, en literales de cadena sin docstrings, con `ast`):
 Exclusiones, con motivo: `migrations/` (historia inmutable, escribe por definicion) y `catalog/demo_seed.py`
 (siembra de demo retirada el 2026-10-17: no corre contra datos reales).
 
-Lo que NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `INSERT INTO artist` (fila nueva,
-no tiene `merged_into_id`); y que la fuente que se nombra en el motivo bloquee de verdad: eso lo miden las pruebas de
-integracion de S10b-2a/2b.
+Lo que esta primera regla NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `INSERT INTO
+artist` (no bloquea nada: no tiene id de artista ajeno que resolver); y que la fuente que se nombra en el motivo
+bloquee de verdad: eso lo miden las pruebas de integracion de S10b-2a/2b.
+
+SEGUNDA REGLA (cierra `docs/improvements.md` §52): por columna, no por tabla. Los privilegios de la base permiten
+insertar una fila de `artist` ya redirigida (el `INSERT` es de tabla e incluye `merged_into_id`), tambien a
+`melora_app`, asi que «solo la fusion redirige» lo sostiene el codigo y no los permisos. Por eso ningun `INSERT` ni
+`UPDATE` de `src/melora` puede **nombrar** `merged_into_id` salvo en `_MERGED_INTO_WRITERS`. Un `INSERT INTO artist
+(.., merged_into_id)` es justo el caso que la primera regla deja pasar, y esta lo caza. Un `SELECT` o un `WHERE
+merged_into_id IS NULL` no cuentan: la regla es sobre escribir. Las migraciones quedan excluidas (escriben la columna
+por definicion; las funciones SQL de fusion de pistas viven ahi).
 
 Limitacion estructural (la revelo el defecto de `unfollow_external_identity`, que borraba sin bloquear): el guardian
 cuenta escrituras POR FICHERO, asi que un llamador nuevo de un store ya permitido le es invisible. Por eso el motivo de
@@ -57,6 +65,23 @@ _WRITE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+# Segunda regla: una sentencia que NOMBRA `merged_into_id` como columna escrita. `INSERT INTO t (.. merged_into_id ..)`
+# (la lista de columnas, hasta su `)`) o `UPDATE [t] SET ..` / `DO UPDATE SET ..` con la columna antes del `WHERE`.
+_MERGED_INTO_WRITE = re.compile(
+    r"\binsert\s+into\s+(?:public\.)?\w+\s*\([^)]*?\bmerged_into_id\b"
+    r"|\bupdate\s+(?:(?:public\.)?\w+\s+)?set\b(?:(?!\bwhere\b).)*?\bmerged_into_id\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_MERGED_INTO_WHAT_TO_DO = (
+    "Solo la fusion redirige: `merged_into_id` la escriben las funciones de fusion y deshacer, y nada mas. Una fila "
+    "nacida ya redirigida (un `INSERT` que nombra la columna) es invisible en los listados y resuelve a otra fila "
+    "SIN que ninguna fusion lo explique, y el deshacer no la puede revertir porque no hay fusion en el diario "
+    "(`docs/improvements.md` §52: los privilegios de la base lo permiten, tambien a `melora_app`, asi que lo "
+    "sostiene este guardian). Si la columna es de otra tabla con otro significado (como `artwork`) o es la funcion "
+    "de fusion legitima, anadela a `_MERGED_INTO_WRITERS` con la cuenta y el motivo."
+)
+
 _WHAT_TO_DO = (
     "Un escritor de las columnas de artista que el merge reescribe tiene que partir de un artista vivo resuelto CON "
     "bloqueo en la misma transaccion: `catalog.artist_identity.resolve_artist_for_insert` / `record_ref_for_artist`, "
@@ -74,7 +99,7 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     "catalog/artist_identity.py": (
         1,
         "`INSERT INTO artist_provider_ref` de `record_ref_for_artist`, que bloquea (`FOR KEY SHARE`) antes. Los "
-        "`INSERT INTO artist` no cuentan: filas nuevas.",
+        "`INSERT INTO artist` no cuentan aqui: los vigila la segunda regla (`merged_into_id`).",
     ),
     "catalog/search_result_materialization.py": (
         2,
@@ -99,7 +124,27 @@ _ALLOWED: dict[str, tuple[int, str]] = {
 }
 
 
-def _count_writes(source: str) -> int:
+# Segunda regla: ruta relativa -> (sentencias que nombran `merged_into_id` al escribir, motivo). Medido: la fusion y el
+# deshacer de PISTAS no estan aqui porque `catalog/track_merge.py` y `catalog/merge_undo.py` solo LEEN la columna; la
+# escritura vive en las funciones SQL de las migraciones. El merge de artistas llegara con 0074 (S11a) y se anotara.
+_MERGED_INTO_WRITERS: dict[str, tuple[int, str]] = {
+    "catalog/search_result_materialization.py": (
+        1,
+        "`INSERT INTO track` nombra `merged_into_id` pero le da `NULL` literal: pista nueva, siempre viva.",
+    ),
+    "media/artwork_fetch_store.py": (
+        2,
+        "`merged_into_id` de `artwork`, no de `artist`: la fusion de caratulas del janitor/fetch, con su propio "
+        "significado y sin relacion con la fusion de artistas.",
+    ),
+    "media/artwork_virtual.py": (
+        1,
+        "`INSERT INTO artwork (.., merged_into_id)`: caratula virtual; es la columna de `artwork`, no la de `artist`.",
+    ),
+}
+
+
+def _string_literals(source: str) -> list[str]:
     tree = ast.parse(source)
     docstrings: set[int] = set()
     for container in ast.walk(tree):
@@ -107,23 +152,53 @@ def _count_writes(source: str) -> int:
             body = container.body
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 docstrings.add(id(body[0].value))
-    return sum(
-        len(_WRITE.findall(node.value))
+    return [
+        node.value
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
-    )
+    ]
 
 
-def _writes_by_file() -> Counter[str]:
+def _count_writes(source: str) -> int:
+    return sum(len(_WRITE.findall(literal)) for literal in _string_literals(source))
+
+
+def _count_merged_into_writes(source: str) -> int:
+    return sum(len(_MERGED_INTO_WRITE.findall(literal)) for literal in _string_literals(source))
+
+
+def _scan(count_in_source) -> Counter[str]:
     found: Counter[str] = Counter()
     for path in iter_python_files(SRC_ROOT):
         relative = path.relative_to(SRC_ROOT).as_posix()
         if _MIGRATIONS_ROOT in path.parents or relative in _EXCLUDED:
             continue
-        count = _count_writes(path.read_text(encoding="utf-8"))
+        count = count_in_source(path.read_text(encoding="utf-8"))
         if count:
             found[relative] = count
     return found
+
+
+def _writes_by_file() -> Counter[str]:
+    return _scan(_count_writes)
+
+
+def _merged_into_writes_by_file() -> Counter[str]:
+    return _scan(_count_merged_into_writes)
+
+
+def _merged_into_problems(found: Counter[str]) -> list[str]:
+    problems = []
+    for name, count in sorted(found.items()):
+        if name not in _MERGED_INTO_WRITERS:
+            problems.append(f"{name}: {count} sentencia(s) que escriben `merged_into_id` fuera de la lista.")
+        elif _MERGED_INTO_WRITERS[name][0] != count:
+            problems.append(f"{name}: {count} sentencia(s) y la lista anota {_MERGED_INTO_WRITERS[name][0]}.")
+    problems += [
+        f"{name}: esta en la lista y ya no escribe `merged_into_id`."
+        for name in sorted(set(_MERGED_INTO_WRITERS) - set(found))
+    ]
+    return problems
 
 
 def _problems(found: Counter[str]) -> list[str]:
@@ -142,8 +217,45 @@ def test_only_the_known_writers_write_artist_columns() -> None:
     assert not problems, "\n".join(problems) + "\n" + _WHAT_TO_DO
 
 
+def test_only_the_known_writers_name_merged_into_id() -> None:
+    problems = _merged_into_problems(_merged_into_writes_by_file())
+    assert not problems, "\n".join(problems) + "\n" + _MERGED_INTO_WHAT_TO_DO
+
+
+def test_a_born_redirected_artist_row_fails_and_explains_the_invariant() -> None:
+    found = _merged_into_writes_by_file()
+    found["library/nuevo_escritor_falso.py"] = 1
+    assert _merged_into_problems(found) == [
+        "library/nuevo_escritor_falso.py: 1 sentencia(s) que escriben `merged_into_id` fuera de la lista."
+    ]
+    assert "Solo la fusion redirige" in _MERGED_INTO_WHAT_TO_DO
+    assert "no hay fusion en el diario" in _MERGED_INTO_WHAT_TO_DO
+
+
+def test_the_merged_into_rule_does_not_feed_the_first_rules_count() -> None:
+    assert _count_writes('X = "INSERT INTO artist (id, name, merged_into_id) VALUES (1, 2, 3)"') == 0
+    assert _count_merged_into_writes('X = "INSERT INTO artist (id, name, merged_into_id) VALUES (1, 2, 3)"') == 1
+
+
+def test_the_merged_into_scanner_sees_writes_and_ignores_reads() -> None:
+    assert _count_merged_into_writes('X = "INSERT INTO artist (id, name, merged_into_id) VALUES (1, 2, 3)"') == 1
+    assert _count_merged_into_writes('X = "INSERT INTO public.track (id, merged_into_id, a) VALUES (1, NULL, 2)"') == 1
+    assert _count_merged_into_writes('X = "UPDATE artist SET merged_into_id = :b WHERE id = 1"') == 1
+    assert _count_merged_into_writes('X = "UPDATE artist SET name = 1, merged_into_id = :b WHERE id = 1"') == 1
+    assert _count_merged_into_writes('X = "INSERT INTO " "artist (id, merged_into_id) VALUES (1, 2)"') == 1
+    assert _count_merged_into_writes('X = "... ON CONFLICT (id) DO UPDATE SET merged_into_id = 1"') == 1
+    # No cuentan: lecturas, filtros, `WHERE` de un `UPDATE` de otra columna, insercion sin la columna, docstrings.
+    assert _count_merged_into_writes('X = "SELECT id, merged_into_id FROM artist WHERE id = 1"') == 0
+    assert _count_merged_into_writes('X = "SELECT id FROM artist WHERE merged_into_id IS NULL"') == 0
+    assert _count_merged_into_writes('X = "UPDATE artist SET name = 1 WHERE merged_into_id IS NULL"') == 0
+    assert _count_merged_into_writes('X = "INSERT INTO artist (id, name) VALUES (1, 2)"') == 0
+    assert _count_merged_into_writes('X = "INSERT INTO t (id) SELECT merged_into_id FROM artist"') == 0
+    assert _count_merged_into_writes('def f():\n    """INSERT INTO artist (merged_into_id)"""\n') == 0
+
+
 def test_every_allowed_entry_states_a_reason() -> None:
     assert all(len(reason) > 20 for _, reason in _ALLOWED.values())
+    assert all(len(reason) > 20 for _, reason in _MERGED_INTO_WRITERS.values())
 
 
 def test_the_exclusions_exist() -> None:
