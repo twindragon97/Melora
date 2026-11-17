@@ -2092,3 +2092,54 @@ igual, pero su motivo escrito no puede copiarse del de pistas.
 
 Y lo que **no** cabe en S10b: la prueba de la carrera del MBID con fusión y deshacer. Esa es de **I6**, porque
 necesita 0074, y ya está apuntada ahí.
+
+#### 5.1.6 S10b-1 deja un requisito a S11a: el ayudante espera a un `FOR UPDATE` que aún no existe
+
+S10b-1 escribió `platform/live_artist.py` (`lock_live_artist_id(s)`, `ArtistsBusyError`), que lee con
+`FOR KEY SHARE`. **El bloqueo solo sirve si el merge y el undo de artistas toman un `FOR UPDATE` explícito sobre
+las dos filas**, como `catalog/track_merge.py:39` (`... WHERE id IN (:a, :b) ORDER BY id FOR UPDATE`).
+
+El motivo es de PostgreSQL y conviene no descubrirlo en S11a: un `UPDATE artist SET merged_into_id = ...` pelado
+toma `FOR NO KEY UPDATE`, que **no conflictúa con `FOR KEY SHARE`**. O sea que sin el `FOR UPDATE` explícito el
+ayudante no espera a nada y la carrera del escritor 1 sigue abierta, con el agravante de que ahora *parece*
+cerrada porque hay un bloqueo escrito.
+
+Dos consecuencias, las dos para S11a/I6 y ninguna para S10b:
+
+1. **S11a debe tomar `FOR UPDATE ... ORDER BY id` sobre los dos artistas**, y lo mismo S11b al deshacer. El
+   `ORDER BY id` no es cosmético: fija el orden de bloqueo frente a los lotes del ayudante.
+2. **I6 tiene que probar que espera de verdad**, con dos transacciones: una reteniendo el `FOR UPDATE` del merge
+   y la otra llamando al ayudante. Hoy ninguna prueba de S10b-1 ejerce el `FOR KEY SHARE`: las tres siembran una
+   fusión **ya terminada**, así que **quitar `FOR KEY SHARE` de la consulta las dejaría verdes** y el ayudante
+   quedaría reducido al resolvedor de lectura que ya existía. Eso no es un defecto de S10b-1 —esa prueba necesita
+   concurrencia real— pero sí es la razón de que no se pueda dar el bloqueo por verificado.
+
+**Y un abrazo que S10b-1 evitó por los pelos**, anotado porque la forma volverá en S10b-2: la primera entrega
+tomaba **dos bloqueos en llamadas separadas** (el dueño del canal, y luego el dueño del MBID para distinguir
+`ALREADY_LINKED` de `CONFLICT`). Dos llamadas secuenciales dan orden arbitrario, y en la rama `CONFLICT` esos dos
+artistas comparten un MBID, o sea que son exactamente la pareja que alguien va a fusionar: el merge retendría uno
+y esperaría el otro mientras el worker hace lo contrario. Y habría salido como **40P01**, no como 55P03, porque el
+`deadlock_timeout` por defecto (1 s) salta antes que el `lock_timeout` de 2 s — un `DBAPIError` pelado, la trampa
+que el subtipo existe para evitar. Arreglado tomando **un solo lote** con los dos ids.
+
+**Regla general que sale de ahí, para S10b-2:** un escritor que necesite dos artistas vivos los pide en **una
+sola llamada al lote**, nunca en dos llamadas seguidas.
+
+**Un matiz honesto sobre `ArtistsBusyError` en el escritor 1:** el bucle del worker captura `except Exception` y
+reintenta con espera (`worker/musicbrainz_resolution.py:333`), así que el subtipo **no le cambia nada a él**. Es
+correcto de todos modos porque lo heredan los cuatro escritores de la app de S10b-2, cuyas rutas ya responden 503
+ante `DatabaseUnavailableError` (la rama que añadió S10a).
+
+**Una condición que el arreglo introduce, medida y acotada:** subir la consulta de `mbid_owner` por encima del
+`INSERT` cambia un caso concurrente. Antes se leía **después** del intento, así que si otro escritor insertaba el
+mismo MBID en medio, se veía su dueño y salía `ALREADY_LINKED`; ahora se lee antes, se vería `None`, y saldría
+`CONFLICT`. **Hoy es inalcanzable**, y por una razón que conviene escribir en vez de confiar en ella: las
+referencias de MBID las escribe **solo** el worker de MusicBrainz, que es consumidor único por el cerrojo
+consultivo (`try_acquire_musicbrainz_consumer_lock`, `musicbrainz_resolution.py:160`). El escritor 2
+(`catalog/artist_identity.py`) escribe referencias de canal de YTM, no de MBID.
+
+Si algún día aparece un segundo escritor de referencias de MBID, esa distinción vuelve a ser una carrera. La
+consecuencia sería pequeña —`CONFLICT` solo alimenta dos contadores y una línea de registro
+(`musicbrainz_resolution.py:350-355`), no aparta ni pone en cuarentena nada—, pero es el mismo patrón que la
+invisibilidad del artista absorbido antes de S10a-5: **una propiedad que se cumple por cómo está montado el
+sistema hoy, no por una invariante escrita**.

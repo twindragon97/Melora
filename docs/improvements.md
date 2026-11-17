@@ -2675,6 +2675,22 @@ mismo proyecto, que es peor que un desplazamiento de uno.
 Si algún día se arregla, se arreglan **los cuatro a la vez** y se documenta el tope como «saltos que se
 resuelven», que es lo que uno cree que significa al leerlo.
 
+**Ahora son cinco, y el quinto no tiene el desplazamiento: lo decidí yo y contradice el párrafo de arriba**
+(2026-11-17). En el encargo de S10b-1 le dije al agente «no heredes el fallo», y `platform/live_artist.py`
+comprueba `if not pending` **al final** de la vuelta con `range(_MAX_MERGE_HOPS + 1)`, así que resuelve los 20
+saltos y su tope efectivo es **el mismo en singular y en lote** (la singular delega en el lote). O sea que creé
+exactamente las dos semánticas que este apartado llamaba «peor que un desplazamiento de uno».
+
+Lo mantengo así, y el motivo es que el argumento de uniformidad se escribió cuando **ninguno** de los cuatro era
+correcto: entonces «cámbialos todos o ninguno» era la postura sensata, porque no había a qué converger. Ahora hay
+un ejemplar correcto y escrito, con su comentario explicando el `+1`, así que el arreglo de los otros cuatro pasa
+de rediseño a copia. Lo que **no** se puede hacer es dejarlo sin decir: quien lea los cinco verá dos formas, y
+sin este párrafo parecerá un descuido en vez de una dirección.
+
+Corolario para cuando se arreglen los cuatro: el de referencia es `platform/live_artist.py`, y el mensaje del
+`raise` final de los otros cuatro afirma hoy que la cadena no termina **en casos en que sí termina**, que es la
+mitad menos obvia del defecto.
+
 ## 54. Restos de la revisión y la auditoría de S10a-1 (2026-11-17)
 
 Las dos pasaron **sin bloqueantes**. Lo que se cerró en el mismo milestone va en el commit de cierre; aquí queda

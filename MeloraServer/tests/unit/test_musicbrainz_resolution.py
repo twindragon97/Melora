@@ -92,6 +92,12 @@ class _Result:
     def first(self) -> object:
         return self._value
 
+    def one(self) -> object:
+        return SimpleNamespace(previous_value="0")
+
+    def __iter__(self):
+        return iter(self._value or [])
+
 
 class _FakeConnection:
     """Responde por fragmento de SQL y guarda cada sentencia para inspeccionarla."""
@@ -104,7 +110,9 @@ class _FakeConnection:
         channel_owner: object = ARTIST,
         insert_rowcount: int = 1,
         mbid_owner: object = None,
+        merged_into: dict | None = None,
     ) -> None:
+        self.merged_into = merged_into or {}
         self.lock = lock
         self.due = due
         self.channel_owner = channel_owner
@@ -117,6 +125,13 @@ class _FakeConnection:
         self.statements.append((sql, params or {}))
         if "set_config('idle_in_transaction_session_timeout'" in sql:
             return _Result()
+        if "set_config('lock_timeout'" in sql:
+            return _Result()
+        if "FROM artist WHERE id = ANY" in sql:
+            ids = (params or {})["ids"]
+            return _Result(
+                [SimpleNamespace(id=i, merged_into_id=self.merged_into.get(i)) for i in ids]
+            )
         if "pg_try_advisory_xact_lock" in sql:
             return _Result(self.lock)
         if "FROM musicbrainz_lookup" in sql:
@@ -476,3 +491,19 @@ async def test_si_la_limpieza_tras_un_turno_fallido_falla_se_avisa_sin_traza(
     records = [r for r in caplog.records if "apartar la fila" in r.message]
     assert len(records) == 1
     assert records[0].levelname == "WARNING" and records[0].exc_info is None
+
+
+async def test_el_mbid_se_inserta_sobre_el_artista_vivo_del_canal() -> None:
+    survivor = uuid.uuid4()
+    connection = _FakeConnection(merged_into={ARTIST: survivor})
+    await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
+    assert connection.sql_starting_with("INSERT")[0][1]["artist_id"] == survivor
+
+
+async def test_mbid_de_un_absorbido_cuyo_vivo_es_el_dueno_es_ya_enlazado() -> None:
+    survivor, absorbed = uuid.uuid4(), uuid.uuid4()
+    connection = _FakeConnection(
+        channel_owner=survivor, insert_rowcount=0, mbid_owner=absorbed, merged_into={absorbed: survivor}
+    )
+    turn, _ = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
+    assert turn.link is LinkOutcome.ALREADY_LINKED

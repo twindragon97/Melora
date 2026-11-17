@@ -33,6 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.advisory_lock import try_acquire_musicbrainz_consumer_lock
+from melora.platform.live_artist import lock_live_artist_ids
 from melora.providers.musicbrainz import (
     TOTAL_DEADLINE_SECONDS,
     MbidResult,
@@ -264,6 +265,27 @@ async def _link_mbid_to_catalog_artist(
     ).scalar_one_or_none()
     if owner is None:
         return LinkOutcome.NO_CATALOG_ARTIST
+    mbid_owner = (
+        await connection.execute(
+            text(
+                "SELECT artist_id FROM artist_provider_ref "
+                "WHERE provider = :mb AND external_id = :mbid"
+            ),
+            {"mb": _MUSICBRAINZ_PROVIDER, "mbid": mbid},
+        )
+    ).scalar_one_or_none()
+    # Bloqueado en esta misma transaccion: un merge que absorba al dueno espera a que acabemos, o ya lo
+    # absorbio y escribimos sobre el superviviente. Sobre el absorbido el MBID haria imposible deshacer la fusion.
+    # Los dos ids van en UNA llamada: el `ORDER BY id` del ayudante da un orden de bloqueo estable frente al del
+    # merge. Dos llamadas seguidas bloquearian en orden owner -> mbid_owner, arbitrario, y esos dos artistas (que
+    # comparten un MBID) son justo la pareja que un administrador fusiona: un abrazo (40P01, no 55P03).
+    raw_ids = [owner] if mbid_owner is None else [owner, mbid_owner]
+    live = await lock_live_artist_ids(connection, raw_ids)
+    owner = live[owner]
+    if mbid_owner is not None:
+        # El dueno del MBID puede ser un absorbido (referencia anterior al merge); sin resolverlo, un enlace ya
+        # existente del mismo artista vivo se reportaria como CONFLICT.
+        mbid_owner = live[mbid_owner]
     inserted = await connection.execute(
         text(
             "INSERT INTO artist_provider_ref (artist_id, provider, external_id, confidence) "
@@ -278,15 +300,6 @@ async def _link_mbid_to_catalog_artist(
     )
     if inserted.rowcount == 1:
         return LinkOutcome.LINKED
-    mbid_owner = (
-        await connection.execute(
-            text(
-                "SELECT artist_id FROM artist_provider_ref "
-                "WHERE provider = :mb AND external_id = :mbid"
-            ),
-            {"mb": _MUSICBRAINZ_PROVIDER, "mbid": mbid},
-        )
-    ).scalar_one_or_none()
     return LinkOutcome.ALREADY_LINKED if mbid_owner == owner else LinkOutcome.CONFLICT
 
 
