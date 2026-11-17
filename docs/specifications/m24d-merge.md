@@ -1512,6 +1512,64 @@ Las piezas S2*, S3*, S11* y las I que mutan cumplen la regla M2 del §3.2.
 | **C8** | ídem escritorio | — |
 | **C10** | R5: el guardia de `catalog_artist_screen.dart:91` acepta `redirected_from == artistId` para que `/artist/A` abra la página en vivo | `/artist/A` muestra B |
 
+#### 5.1.1 S10m medido (2026-11-17): el worker **no** puede bloquear filas de `artist`, y además no podrá leer la columna nueva
+
+El plan de S10b daba por hecho que los dos roles podían bloquear filas de `artist`, igual que M24d-1 hace con
+`track`. **No es así.** Medido en `melora_ci` **intentándolo**, no deduciéndolo del catálogo, y cada intento en su
+propia transacción (un fallo aborta la transacción entera, así que reutilizarla haría que el segundo intento
+fallara por culpa del primero):
+
+| rol | `artist` | `track` |
+|---|---|---|
+| `melora_app` | bloquea (`FOR KEY SHARE` y `FOR UPDATE`) | bloquea |
+| `melora_worker` | **no**, `42501 insufficient_privilege` | bloquea |
+
+**La causa:** PostgreSQL exige `UPDATE` sobre **alguna columna** para bloquear filas, y sobre `artist` el único
+`UPDATE` no-owner es `artwork_id` **para `melora_app`**. El worker sí lo tiene sobre `track` (0047), y de ahí que
+ahí sí pueda. Es la misma dependencia que M24d-1 tiene del grant de 0039.
+
+**Y el worker sí escribe artistas**, así que esto importa de verdad. Inventariado por código, no por `compose`:
+
+- el **generador de mixes** corre en el worker sin interruptor (`worker/main.py` → `generation_loop` →
+  `candidate_resolver` → `search_result_materialization`) e inserta en `artist`, `track_artist`,
+  `artist_provider_ref` y `musicbrainz_lookup`;
+- el **bucle de MusicBrainz** del worker inserta refs y actualiza `musicbrainz_lookup`.
+
+Está declarado a propósito en `0047_mix_generation.py` citando ADR-0036 §15, así que **no es privilegio
+sobrante**. Los demás escritores de artista (emparejamiento, drenador de lotes, importación de Spotify, loved,
+álbumes, carátulas) corren en el `api`, comprobado siguiendo la cadena hasta `interfaces/http/app.py`.
+
+##### Dos cosas que medí mal al principio, corregidas
+
+1. Escribí que el worker tenía «INSERT sin SELECT» sobre `artist` y que «no puede leer lo que inserta». **Es
+   falso.** `0046_lastfm_signals.py` le concede **SELECT por columnas** `(id, name_normalized)`. Lo medí con
+   `information_schema.table_privileges`, que **no muestra los grants de columna**; hay que mirar
+   `column_privileges`. La conclusión sobre el bloqueo no cambia —lo que falta es `UPDATE`—, pero el motivo que
+   escribí sí.
+2. Lo que sí es exacto es `track_artist`: el worker tiene INSERT y no SELECT, y 0047 lo dice en su comentario
+   («mínimo privilegio»). Tampoco es un descuido.
+
+##### La trampa que esto deja montada para S10b
+
+El `SELECT` del worker sobre `artist` es **por columnas**, y `merged_into_id` la crea 0073 **después**. O sea que
+un ayudante con la forma real del de pistas —`SELECT id, merged_into_id ... FOR KEY SHARE`— **seguiría fallando
+con 42501 aunque se conceda el `UPDATE`**, ahora por la columna que no puede leer.
+
+Y mi propia prueba de S10m **no lo habría detectado**: pide `SELECT id`, así que se pondría verde en cuanto
+existiera el `UPDATE`. **Al repetirla tras 0073 hay que pedir las dos columnas**, que es la forma que el código
+va a usar de verdad.
+
+**Conclusión para S10b:** si se elige el mismo patrón de bloqueo que M24d-1, hacen falta **dos** concesiones al
+worker sobre `artist`, no una: `UPDATE` de una columna (para poder bloquear) y `SELECT (merged_into_id)` (para
+poder leer lo que el bloqueo devuelve). Van en 0073, que todavía solo vive en `melora_ci`.
+
+##### §5.3(b) no tiene el agujero que parecía
+
+El inventario señaló que la PK de `artist_provider_ref` es `(provider, external_id)`, así que **dos artistas no
+pueden tener el mismo MBID** y el segundo se queda sin fila. Es cierto —medido— pero **§5.3(b) ya lo sabía y da
+el rodeo**: el candidato sale de que A tenga la ref de MusicBrainz y B tenga un canal cuyo `musicbrainz_lookup`
+resuelve al mismo MBID. No hay que rehacer §5.3; queda dicho aquí para que nadie lo reabra.
+
 ### 5.2 Criterios del banco (emulador contra el banco 8001; **nunca** en `melora`)
 
 1. **Sembrar** en la base del banco: una copia de una pista existente con otro `video_id` (dos `track` iguales, una con
