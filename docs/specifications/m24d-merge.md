@@ -1570,6 +1570,38 @@ pueden tener el mismo MBID** y el segundo se queda sin fila. Es cierto —medido
 el rodeo**: el candidato sale de que A tenga la ref de MusicBrainz y B tenga un canal cuyo `musicbrainz_lookup`
 resuelve al mismo MBID. No hay que rehacer §5.3; queda dicho aquí para que nadie lo reabra.
 
+#### 5.1.2 S10b decidido (2026-11-17): bloqueo como en M24d-1, con dos permisos nuevos para el worker
+
+Con lo de §5.1.1 encima de la mesa había tres salidas: **(a)** conceder al worker lo que le falta y usar el mismo
+patrón de bloqueo que M24d-1, **(b)** un *advisory lock*, o **(c)** aceptar la carrera y resolver con un salto al
+leer, como ya se hace con las refs en §4.7.
+
+**Se elige (a).** Y lo que descarta (c) no es una preferencia de estilo, es un caso concreto:
+
+> El bucle de MusicBrainz del worker lee quién es el dueño de un canal y luego inserta la ref `(musicbrainz, X)`
+> sobre ese artista. Si entre lo uno y lo otro se fusiona A dentro de B, el merge se lleva la ref de A a B y el
+> worker escribe **una ref de MBID nueva sobre A**. Al deshacer, el undo intenta devolverle a A la suya, y A
+> pasaría a tener **dos**: `ux_artist_provider_ref_one_mbid` es único por `artist_id` donde
+> `provider = 'musicbrainz'`. Resultado: el undo revienta y **la fusión se queda sin poder deshacerse**.
+
+Es el mismo tipo de daño que en M24d-1 justificó bloquear: no es que se vea algo raro en pantalla, es que una
+operación que prometemos reversible deja de serlo.
+
+**Esto está razonado sobre el esquema y el código, no medido**, porque la función de merge de artistas (0074) aún
+no existe. **I6 tiene que probarlo**: fusionar, escribir la ref sobre el absorbido simulando la carrera, deshacer
+y exigir que el undo siga funcionando.
+
+**(b)** se descarta por dos motivos: sería un segundo protocolo que la función definer de 0074 también tendría
+que respetar, y nada parecido al guardián `test_private_track_writers_lock` lo vigilaría; además
+`data/advisory_lock.py` fija `lock_timeout` sin reponerlo, que es exactamente el contagio que M24d-1 acaba de
+arreglar en el ayudante de pistas.
+
+**Lo que (a) cuesta**, y va en 0073 porque aún solo vive en `melora_ci`: `GRANT SELECT (merged_into_id)` y
+`GRANT UPDATE (artwork_id)` sobre `artist` al rol del worker. El `UPDATE` **no** es porque el worker escriba
+carátulas de artista: es que PostgreSQL exige `UPDATE` sobre alguna columna para dejar bloquear filas. Es la
+misma dependencia que M24d-1 tiene del grant de 0039, y conviene que quede dicho para que nadie lo quite por
+parecer sobrante. No se concede `UPDATE (merged_into_id)`: eso dejaría al worker redirigir artistas.
+
 ### 5.2 Criterios del banco (emulador contra el banco 8001; **nunca** en `melora`)
 
 1. **Sembrar** en la base del banco: una copia de una pista existente con otro `video_id` (dos `track` iguales, una con
