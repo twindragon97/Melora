@@ -2645,7 +2645,10 @@ Arreglos posibles, por coste:
 2. Cambiar los `INSERT` de tabla por `INSERT` de columnas para el worker en `artist` y `track`. Más fuerte, pero
    toca migraciones en producción y hay que enumerar columnas que luego crecen.
 
-Anotado y no arreglado: no bloquea M24d-2. Conviene dárselo a la auditoría de seguridad del milestone.
+Anotado y no arreglado: no bloquea M24d-2. **Sigue abierto a 2026-11-17**, con el agujero estrechado por el
+guardián de S10b-3 y el cierre real (un grant por columnas) decidido y aplazado: ver **§52.1 y §52.2, al final de
+este fichero** (quedaron allí por escribirse después de §56). **No leer este apartado como cerrado sin llegar a
+§52.2.**
 
 ### 52.1 La auditoría de S10b lo midió y es más ancho de lo que decía este apartado
 
@@ -2718,10 +2721,13 @@ que el **«19 en la singular»** de arriba es de `acquisition/store.resolve_live
 `lock_live_track_id`, que queda **dos** por debajo de su constante y no uno. Son cinco funciones con tres techos
 efectivos distintos para la misma constante de 20.
 
-Y una debilidad de la prueba que lo fija: `tests/unit/test_live_artist_lock.py::test_el_tope_es_el_mismo_en_singular_y_en_lote`
-pasa al lote una lista de un solo elemento, que es literalmente lo que hace la singular, así que **no compara dos
-comportamientos**. Lo que falta es un **lote mixto** (una cadena de 20 junto a una de 0, o de 20 junto a 21), que
-es donde «una consulta por nivel de salto» podría comportarse distinto.
+Y una debilidad de la prueba que lo fijaba, **ya arreglada el mismo día** (`ee7a9046`):
+`test_el_tope_es_el_mismo_en_singular_y_en_lote` pasaba al lote una lista de un solo elemento, que es
+literalmente lo que hace la singular, así que **no comparaba dos comportamientos**. Ahora hay dos **lotes
+mixtos** —20 junto a 0, y 20 junto a 21—, y el segundo comprueba además que el mensaje señala al origen correcto.
+
+Queda un resto de nombre, no de cobertura: esa prueba ya sólo ejercita la singular, así que **su nombre afirma
+una comparación que no hace**. El lote lo cubren los dos mixtos.
 
 ## 54. Restos de la revisión y la auditoría de S10a-1 (2026-11-17)
 
@@ -2911,7 +2917,50 @@ La pieza añadió su propia fixture con `create_app_engine`, que es el rol con e
 Conviene que la fixture compartida diga de qué rol es, porque se está importando por comodidad a ficheros cuyo
 camino no corre con ese rol.
 
-### 52.2 CERRADO el 2026-11-17 con el arreglo 1, y la lista real no era la que yo supuse
+### 52.2 NO cerrado: el guardián **estrecha** el agujero, y el cierre real es un grant por columnas
+
+**Escribí «CERRADO» y lo retiro**, porque las dos puertas del re-cierre lo midieron y no lo es. Dejo el error
+dicho porque es instructivo: el guardián me pareció cierre porque **se pone rojo cuando lo pruebas**, y verlo
+saltar demuestra que caza lo que caza, no que cace todo.
+
+**Formas que escriben `merged_into_id` y la regla NO ve** (medido por la revisión y la auditoría ejecutando el
+propio escáner; cada una cuenta 0):
+
+| forma | por qué se escapa |
+|---|---|
+| `UPDATE artist a SET merged_into_id = …` y `UPDATE artist AS a SET …` | el alias rompe el patrón. **Es la forma realista** |
+| `UPDATE ONLY artist SET merged_into_id = …` | igual |
+| `INSERT INTO artist AS a (id, merged_into_id)` | igual |
+| `INSERT INTO "artist" (id, merged_into_id)` | tabla entrecomillada |
+| `INSERT INTO artist VALUES (:id, :name, :merged)` | **sin lista de columnas**: no hay nombre que buscar |
+| `UPDATE artist SET name = (SELECT … WHERE …), merged_into_id = :b` | el `WHERE` de la subconsulta corta el lookahead |
+| `COPY artist (id, merged_into_id) FROM STDIN` | no es `INSERT` ni `UPDATE` |
+| f-string con interpolación antes de la columna, o SQL en **dos variables** sumadas | el escáner mira literales, no composición |
+
+Cuenta 1 donde no debería —`UPDATE log SET note = merged_into_id`, que sólo lee— y eso es **fallo cerrado**:
+obliga a una entrada en la lista, no deja pasar nada. Tolerable.
+
+Dos cosas más, y la segunda no es del regex:
+
+- **La ceguera a alias la tiene igual la primera regla**, y **predata** esta pieza: el patrón venía así de
+  S10b-3. Arreglar una sin la otra dejaría dos criterios.
+- **El escáner sólo mira `src/melora`.** `scripts/` y `tools/` quedan fuera, y ya hay un caso real:
+  `scripts/seed_real_tracks_for_m12.py` nombra `merged_into_id` (de `track`) y la regla no lo ve.
+
+**Y el punto que de verdad zanja esto:** el agujero de §52 es **de privilegios**, y un escáner estático sobre
+nuestro código no puede cerrar un privilegio. El cierre real es sustituir el `GRANT INSERT ON artist` a nivel de
+tabla por un **`GRANT INSERT (<columnas sin merged_into_id>)`**, para `melora_app` (migración 0022) y para el
+worker (0047). PostgreSQL lo soporta, y entonces el agujero **desaparece** y el guardián pasa a ser la red
+secundaria, que es su sitio.
+
+**Decisión (mía, 2026-11-17):** no se hace ahora. Toca privilegios en migraciones de producción y obliga a
+enumerar columnas que luego crecen —el motivo que §52 ya daba para no elegir esa vía—, y M24d-2 tiene por delante
+la 0074. Pero **no se puede dejar escrito como cerrado**, que es lo que estuvo a punto de pasar: quien lea «ningún
+`INSERT` nombra la columna» confiará en una barrera que se salta poniendo un alias. Lo que sí se hace ahora es
+**acotar el regex a las formas medidas, extenderlo a `scripts/` y `tools/`, y declarar sus límites en el docstring
+de la segunda regla**, que hoy no declara ninguno — justo lo que invita a leerlo como cierre total.
+
+**Lo que la pieza sí consiguió, y era la mitad que importaba**
 
 El guardián de S10b-3 (`tests/architecture/test_artist_writers_lock.py`) lleva una **segunda regla**, por columna
 y no por tabla, con su propio contador, su propio mensaje y sus propias pruebas de escáner: ningún `INSERT` ni
