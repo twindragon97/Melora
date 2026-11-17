@@ -2674,3 +2674,55 @@ mismo proyecto, que es peor que un desplazamiento de uno.
 
 Si algún día se arregla, se arreglan **los cuatro a la vez** y se documenta el tope como «saltos que se
 resuelven», que es lo que uno cree que significa al leerlo.
+
+## 54. Restos de la revisión y la auditoría de S10a-1 (2026-11-17)
+
+Las dos pasaron **sin bloqueantes**. Lo que se cerró en el mismo milestone va en el commit de cierre; aquí queda
+lo que se decidió no tocar, con el motivo.
+
+### 54.1 Una adquisición más del pool por cada ficha de artista
+
+`routes/catalog.py`: la resolución del artista vivo abre su propia conexión antes del bloque que la ruta ya
+abría, así que cada visita a una ficha de artista hace **dos** adquisiciones del pool en vez de una. No se
+fusionan porque el primer uso del id vivo —`get_artist_with_albums`— va por el store del catálogo y ocurre
+**antes** de ese bloque, así que juntarlas obligaría a reordenar el handler.
+
+No es un agujero, es presión de pool, y el margen del pool es un recurso compartido entre usuarios. Se anota
+porque la ficha de artista es de las rutas más visitadas. Si alguna vez se arregla, el cambio es mover la lectura
+del store dentro de la conexión que ya se abre, no añadir una tercera.
+
+### 54.2 El agujero §52 probablemente permite un **ciclo**, no sólo una cadena
+
+Sospecha de la auditoría, **no confirmada contra la base**: un `INSERT` multifila del rol del worker con X→Y e
+Y→X pasaría la clave ajena (se comprueba al final de la sentencia) y el `CHECK` sólo prohíbe el autociclo. O sea
+que el agujero de §52 no se limita a insertar una fila ya redirigida: permitiría construir un ciclo.
+
+Impacto si se confirma: la ficha de ese artista responde **503 permanente**, a dos consultas por intento. Pequeño
+y acotado, y del dominio de §52 y no de la pieza que lo descubrió. **Queda para la auditoría de seguridad del
+milestone**, junto con §52, y lo primero que hay que hacer con él es **medirlo**, porque hoy es una hipótesis.
+
+### 54.3 Los ladrillos del sembrador no comprueban la base
+
+`tests/integration/seed_merged_artist.py`: las dos formas y `sembrar` llaman a `exigir_base_de_pruebas`, pero los
+ladrillos exportados (`insertar_artista`, `insertar_pista_de`, `insertar_referencia`) no. Una pieza posterior que
+los invoque con su propia conexión se salta la guarda.
+
+No se arregla dentro de S10a-1 para no ampliar un encargo en vuelo. Lo barato es mover la comprobación a los
+ladrillos; se hará en la primera pieza que necesite tocar el sembrador por otro motivo.
+
+### 54.4 Para cuando el resolver de **lote** llegue a una ruta
+
+Nota de la auditoría para S10a-4 y las siguientes: `resolve_live_artist_ids` consulta con `ANY(:ids)` **sin cota
+propia**. En este commit no lo usa ninguna ruta, así que no hay nada que acotar; en cuanto una ruta le pase una
+lista de ids **que venga del cliente**, el tope de ese lote hay que mirarlo entonces y no antes.
+
+### 54.5 El oráculo de existencia, decidido: se deja
+
+Antes, un id de artista fusionado y un id inventado respondían **lo mismo** (404); ahora el fusionado responde
+200 con `redirected_from`, así que la ruta distingue «existió y se fusionó» de «nunca existió».
+
+Se deja, con dos motivos medidos por la auditoría: los ids de artista de producción son `uuid4`, así que sólo se
+puede sondear un id que ya se tenía — y si se tenía, vino de una respuesta de catálogo donde el artista ya era
+público; y lo que se filtra es que **un administrador fusionó dos entradas**, sin decir quién ni cuándo, que es
+curación del catálogo compartido y no actividad de ningún usuario. Cerrarlo exigiría romper §2.6 a cambio de
+nada medible.
