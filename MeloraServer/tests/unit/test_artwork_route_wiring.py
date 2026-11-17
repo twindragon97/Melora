@@ -488,6 +488,11 @@ async def test_recently_played_wires_album_and_artist_cards(monkeypatch: pytest.
     async def playlists(connection, user_id, playlist_ids):  # type: ignore[no-untyped-def]
         return []
 
+    async def no_merge(connection, artist_ids):  # type: ignore[no-untyped-def]
+        return {artist_id: artist_id for artist_id in artist_ids}
+
+    # La resolución del salto va contra la base: la cubre `test_recently_played_merged_artist_s10a4.py`.
+    monkeypatch.setattr(recent_module, "resolve_live_artist_ids", no_merge)
     monkeypatch.setattr(recent_module, "list_history", history)
     monkeypatch.setattr(recent_module, "load_local_track_metadata", metadata)
     monkeypatch.setattr(recent_module, "load_albums_with_primary_artist", cards)

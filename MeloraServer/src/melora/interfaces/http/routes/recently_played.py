@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
@@ -38,6 +39,7 @@ from melora.catalog.album_copy_read import (
     browse_ids_by_album_id,
     copy_cards_by_browse_id,
 )
+from melora.catalog.artist_identity import resolve_live_artist_ids
 from melora.catalog.queries import load_albums_with_primary_artist, load_visible_artist_summaries
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
@@ -109,6 +111,33 @@ async def load_artist_bodies(
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+async def _with_live_artist_contexts(
+    connection: AsyncConnection, listens: Sequence[HistoryListen]
+) -> list[HistoryListen]:
+    """Reescribe el `context_id` de los contextos de artista al artista vivo (M24d-2 S10a-4).
+
+    Las escuchas registradas antes de una fusión guardan el id del absorbido. Se traduce aquí,
+    antes de derivar claves, para que `recent_context_keys` deduplique por el artista vivo y
+    quede pura: el resto de la ruta (claves, orden, ids de carátula) sólo ve ids vivos.
+    """
+    artist_ids = list(
+        dict.fromkeys(
+            UUID(listen.context_id)
+            for listen in listens
+            if listen.context_kind == "artist" and listen.context_id is not None
+        )
+    )
+    if not artist_ids:
+        return list(listens)
+    live_of = await resolve_live_artist_ids(connection, artist_ids)
+    return [
+        replace(listen, context_id=str(live_of[UUID(listen.context_id)]))
+        if listen.context_kind == "artist" and listen.context_id is not None
+        else listen
+        for listen in listens
+    ]
 
 
 def _ids_of_kind(keys: Sequence[tuple[ContextKey, datetime]], kind: str) -> list[UUID]:
@@ -215,12 +244,15 @@ def build_recently_played_router(
         request_id = request_id_of(request)
         try:
             async with engine.connect() as connection:
-                listens = await list_history(
+                listens = await _with_live_artist_contexts(
                     connection,
-                    session.user_id,
-                    window_start_at=window_start(clock()),
-                    cursor=None,
-                    limit=SCAN_LIMIT,
+                    await list_history(
+                        connection,
+                        session.user_id,
+                        window_start_at=window_start(clock()),
+                        cursor=None,
+                        limit=SCAN_LIMIT,
+                    ),
                 )
                 fallback_track_ids = list(
                     dict.fromkeys(

@@ -117,6 +117,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def fake_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
         return {a: state.copy_browse_id_of_album[a] for a in album_ids if a in state.copy_browse_id_of_album}
 
+    async def no_merge(connection, artist_ids):  # type: ignore[no-untyped-def]
+        return {artist_id: artist_id for artist_id in artist_ids}
+
+    # La resolución del salto va contra la base: la cubre `test_recently_played_merged_artist_s10a4.py`.
+    monkeypatch.setattr(module, "resolve_live_artist_ids", no_merge)
     monkeypatch.setattr(module, "list_history", fake_list)
     monkeypatch.setattr(module, "browse_ids_by_album_id", fake_browse_ids)
     monkeypatch.setattr(module, "copy_cards_by_browse_id", fake_copies)
@@ -232,6 +237,9 @@ async def test_artista_que_dejo_de_ser_visible_no_sale_en_el_estante(
         return {i: ArtistSummary(id=i, name="Ar", disambiguation=None) for i in ids if i != hidden}
 
     monkeypatch.undo()  # el fixture sustituía `load_artist_bodies`; aquí va el real
+    monkeypatch.setattr(
+        module, "resolve_live_artist_ids", lambda _c, ids: _async({i: i for i in ids})
+    )
     monkeypatch.setattr(module, "list_history", lambda *a, **k: _async(world.listens))
     monkeypatch.setattr(module, "load_local_track_metadata", lambda *a, **k: _async({}))
     monkeypatch.setattr(module, "load_visible_artist_summaries", only_visible)
