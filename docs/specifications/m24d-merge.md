@@ -1990,3 +1990,35 @@ privacidad, pantalla y audio.
 
 **Revisar si:** aparecen álbumes duplicados; el catálogo crece tanto que la consulta de candidatos necesita índice; se
 añade la unión manual de pares no propuestos (Q5).
+
+#### 5.1.4 Las puertas de S10a-1 y S10a-2 (2026-11-17)
+
+`.claude/rules/milestone-gates.md` exige revisión y auditoría **sobre el árbol que se entrega**, y que lo escrito
+después de una revisión vuelva a pasar por ella. Registro para que el cierre del milestone no tenga que
+reconstruirlo:
+
+| diff | revisión | auditoría | cierre |
+|---|---|---|---|
+| `bb51df03` (S10a-1) | **PASS**, 8 hallazgos, ninguno bloqueante | **PASS**, 3 observaciones y 1 sospecha, ninguna bloqueante | `bd5a8124` |
+| `73e63b73` (S10a-2) | pendiente | pendiente | — |
+| `bd5a8124` (el propio cierre) | pendiente | pendiente | — |
+
+Las tres filas pendientes **se revisan juntas** al cerrar S10a, no una por una: son diffs pequeños y contiguos, y
+la regla pide que lo revisado sea el árbol entregado, no que cada commit tenga su informe.
+
+**Lo que las dos puertas confirmaron y conviene no volver a investigar:**
+
+- Los **seis** sitios de la ruta 1 usan el id resuelto, verificado leyendo el manejador completo y no sólo el
+  diff. Todo lo por-usuario sigue colgando de `session.user_id`.
+- **La visibilidad se comprueba sobre el id resuelto y es global, no por usuario**, así que la redirección **no
+  puede sacar a un artista del filtro**: si el superviviente no es visible, el id del absorbido sigue dando 404.
+- **`redirected_from` no filtra nada**: su valor es el id que el propio cliente envió.
+- **Coste acotado**: 19 consultas de clave primaria en el peor caso, y un ciclo se corta en 2.
+
+**La decisión de producto que salió de la auditoría** está en `docs/improvements.md` §54.5: el **oráculo de
+existencia** —antes un id fusionado y uno inventado respondían lo mismo, 404, y ahora no— **se deja**, porque los
+ids son `uuid4` (sólo se sondea lo que ya se tenía, y venía de una respuesta donde el artista era público) y lo
+único que se filtra es que un administrador fusionó dos fichas, sin quién ni cuándo. Cerrarlo rompería §2.6 a
+cambio de nada medible.
+
+El resto de los restos, con su motivo, en `docs/improvements.md` §53 y §54.
