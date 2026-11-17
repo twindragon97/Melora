@@ -2653,11 +2653,18 @@ Leyendo el diff de S10a-1 (`bb51df03`) frente al de pistas, los cuatro resolvedo
 desplazado en uno, y **no todos en la misma cantidad**:
 
 - El de **lote** (`resolve_live_artist_ids`, y con la misma forma `lock_live_track_ids` en
-  `platform/live_track.py`) comprueba `if not pending: return` **al principio** de cada vuelta. Una cadena de
-  exactamente 20 saltos se resuelve en la vuelta 20, el bucle termina, y entonces **lanza** el error de «cadena
-  que no termina» con el resultado ya calculado en la mano.
+  `platform/live_track.py`) comprueba `if not pending: return` **al principio** de cada vuelta, así que una
+  cadena que se termina de resolver en la última vuelta cae al `raise` final **con el resultado ya calculado en
+  la mano**, y además con un mensaje que afirma que la cadena no termina cuando sí terminó.
 - El **singular** (`resolve_live_artist_id`, y `acquisition/store.resolve_live_track_id`) necesita una consulta
-  más que saltos para ver el `NULL` del final, así que resuelve cadenas de hasta **19**.
+  más que saltos, para ver el `NULL` del final.
+
+**Los números, medidos** por la revisión de `bb51df03` con un banco propio y cadenas de 17 a 21 saltos — y
+**corrigen lo que yo había escrito aquí de cabeza**, que daba 20 y 19: el techo efectivo es **19 saltos en la
+singular y 18 en el lote**. Una cadena de 19 la singular la resuelve y el lote lanza. O sea que las dos formas
+**no se comportan igual ante los mismos datos**, al contrario de lo que afirma el docstring del lote.
+
+Es un recordatorio barato de lo de siempre: leer un bucle y contar sus vueltas de cabeza no es medirlo.
 
 **Por qué no se arregla ahora:** el 20 es un número arbitrario cuyo único cometido es que un dato corrupto no
 cuelgue la transacción, y las funciones de fusión comprimen las cadenas a **un** salto, así que el caso sólo se
