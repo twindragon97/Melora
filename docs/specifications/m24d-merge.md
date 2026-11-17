@@ -2308,3 +2308,62 @@ del entorno de pruebas sin documentar).
 3. Si 0074 escribe `merged_into_id` desde **funciones SQL de migración** —como hizo la de pistas—, el guardián
    **no verá nunca al escritor real** y su anotación no existirá. Hay que decidir entonces si la regla debe mirar
    también las funciones SQL o si basta documentarlo.
+
+#### 5.1.10 Lo medido antes de trocear S11a (2026-11-17), y el hueco que encontró en M24d-1
+
+La batería completa con S10b dentro: **3063 pasadas, 1 saltada, exit 0**, 2 h 07 min.
+
+Antes de partir S11a medí el esquema, porque partir sin medir es lo que salió mal en §5.1.7. Las cuatro
+mediciones, todas en el código:
+
+1. **0070 ya admite artistas y S11a no lleva ningún `ALTER`.** `_MERGE_KINDS = ("track", "artist")`;
+   `artist_provider_ref`, `followed_artist`, `track`, `album` y `track_artist` están los cinco en
+   `_MOVED_TABLES`, y `followed_artist` además en `_PRIVATE_MOVED_TABLES` (o sea que su fila de diario **exige**
+   `user_id`, por el CHECK H3). `absorbed_id`/`survivor_id` son `uuid` sin FK a `track`, así que valen tal cual.
+   Dos columnas obligan a un valor en el merge de artistas aunque no signifiquen nada ahí: `audio_outcome` es
+   NOT NULL con CHECK, luego `'none'`, y `download_cancelled` es NOT NULL, luego `false`.
+2. **0072 está cableada a `kind = 'track'`** en dos sitios (el `WHERE m.kind = 'track'` y el del `later_merge`),
+   y exige la auditoría `catalog.track.merge_undone`. No es un descuido: §3.3 ya dice que S11b la **reemplaza**.
+   Consecuencia útil para I6: hasta S11b, deshacer un merge de artista responde `P0M10` «no existe», que es el
+   comportamiento correcto mientras el undo de artistas no exista.
+3. **El guardián excluye `migrations/` con motivo escrito**, así que 0074 **no** pondrá roja la batería de
+   arquitectura. Eso cierra el requisito 3 de arriba por la vía de documentarlo: la ceguera está declarada en el
+   docstring del guardián, no descubierta en S11a.
+4. **El requisito 2 ya está cumplido en el lado del merge, y no estaba en el del escritor.** `track_merge.py`
+   trata `40P01` igual que `55P03` (`is_busy`, con el comentario que dice que el orden `app_user` → `track` de la
+   ruta es el opuesto al de los escritores), y la ruta lo responde como `merge.busy`. S12/S13 reutilizan esa
+   maquinaria para artistas, luego ahí no hay nada que inventar.
+
+**El hueco: `live_track.py` y `live_artist.py` solo traducen `55P03`.** Los dos ayudantes capturan `DBAPIError`
+y preguntan `is_lock_timeout`, que es estrictamente `55P03` (medido en `advisory_lock.py:127-129`). Un `40P01`
+sale **pelado**, y un `DBAPIError` pelado no lo coge ningún `except` tipado: cae en
+`_handle_unexpected_exception` y la ruta responde **500**, no 503. `is_deadlock_detected` ya existe, y
+`bulk_service.py:286` ya tiene el precedente de reintento con jitter — pero **en el dueño de la transacción**,
+que es el único sitio donde puede estar: un `40P01` aborta la transacción, así que el ayudante no puede
+reintentar, solo traducir.
+
+Esto **no es un riesgo futuro de artistas: es alcanzable hoy en pistas**, porque 0071 existe y la ruta del merge
+reconoce por escrito que su orden de bloqueo es el opuesto. Es estrecho (hace falta un ciclo, no basta la
+espera, que sí sale como `55P03`), pero el resultado es un 500 donde el contrato dice 503. Sale como pieza
+aparte y **antes** de 0074, que es lo que lo vuelve frecuente en artistas.
+
+#### 5.1.11 S10c y S11a troceada en tres
+
+| pieza | qué | criterio |
+|---|---|---|
+| **S10c** | traducir `40P01` en los **dos** ayudantes (`live_track.py`, `live_artist.py`) al error ocupado que las rutas ya responden 503, con mensaje propio distinto del vencimiento | unitarias con `sqlstate="40P01"` fabricado, como las de `55P03`; un `XX000` sigue saliendo pelado |
+| **S11a-1** | 0074: el esqueleto de `catalog_merge_artists` — argumentos, **`FOR UPDATE ... ORDER BY id` explícito** sobre los dos artistas, H2 de auditoría, `stale`, **el rechazo por MBID distinto**, la fila de `catalog_merge` (`audio_outcome='none'`, `download_cancelled=false`), la compresión de cadenas, `merged_into_id = B` y la carátula | sin unitarias; su prueba la escribe la pieza siguiente |
+| **S11a-1t** | la prueba que discrimina el requisito 1: `catalog_merge_artists` abierta en una conexión y `lock_live_artist_id` en otra **tiene que** lanzar `ArtistsBusyError`. **Mutación de entrega: quitar el `FOR UPDATE` de 0074 y verla roja** | + batería completa |
+| **S11a-2** | las tablas privadas: `followed_artist` con la regla de likes (`followed_at = LEAST`) y su diario **con `user_id`** | — |
+| **S11a-3** | las compartidas: `track.primary_artist_id`, `album.primary_artist_id`, `track_artist` (colisión `(track, B, role)` → se borra la de A) y `artist_provider_ref` | — |
+| **S11b** | el undo, reemplazando `catalog_undo_merge` para despachar por `kind` | + batería completa |
+
+**Por qué el rechazo por MBID va en S11a-1 y no en S11a-3** (donde lo ponía §4.4 por tabla): es una
+precondición que rechaza **antes de escribir nada**, como `stale`, y fija el `SQLSTATE` que la ruta traducirá.
+Dejarlo con su tabla lo convertiría en una comprobación a mitad de la escritura.
+
+**Un orden de bloqueo que §4.5 no contempla.** El orden global de §4.5 es `track` → cuota → job, y no tiene
+hueco para `artist`. El merge de artistas es la primera transacción que sostiene `artist FOR UPDATE` y **después**
+escribe filas de `track` (el `UPDATE ... primary_artist_id`), que las toma en orden de recorrido y no de id.
+Frente a un merge de pistas concurrente eso es un `40P01` posible; se acepta y se anota, porque las dos rutas lo
+responden como «ocupado, reintenta», y se decide en S11a-3, que es la que escribe ese `UPDATE`.
