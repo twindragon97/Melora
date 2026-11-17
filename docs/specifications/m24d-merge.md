@@ -1181,7 +1181,17 @@ artista vivo cuando le llega un id viejo.
    es temporal, el conserje puede desalojarla, **y entonces el deshacer devolvería `artist.artwork_id` de A
    apuntando a una carátula borrada**. Con pistas esto no pasaba: allí el conserje sigue protegiendo a la
    absorbida porque lee por ids crudos, y la especificación lo daba por deliberado. **Con artistas no se cumple
-   solo**: hay que resolverlo en S10a o en la pieza del deshacer.
+   solo**: tiene ficha propia, **S11c**, porque «S10a o la pieza del deshacer» es como algo se cae entre dos
+   sillas.
+
+   **Medido el 2026-11-17, y abarata la pieza:** el conserje corre **dentro del proceso `api`**
+   (`interfaces/http/app.py:1577-1583`, `ArtworkJanitorStore(app_engine)`), o sea con el rol **`melora_app`**, que
+   tiene `SELECT` de tabla completa sobre `artist` — no aparece en `_API_COLUMNS` de
+   `test_migration_0046.py`, que es la lista de las tablas donde el permiso es por columna. Así que **S11c no
+   necesita migración ni permiso nuevo**: le basta añadir la rama que protege la carátula de un artista
+   redirigido cuya fusión siga deshacible. Lo que no hay que hacer es meterlo en el conserje por el lado de
+   `_RESOLVED_REFERENCES`: ese `COALESCE(x.merged_into_id, x.id)` es de la tabla **`artwork`**, otra cosa que
+   casualmente se llama igual.
 3. **`mix.entry_ref` de una radio de artista** no se reescribe y lo escribe la ruta 5. Mínimo: que la ruta 5
    escriba ya el id vivo; el histórico queda diferido y enumerado, como se hizo con pistas.
 4. **Un comentario que 0073 acaba de dejar mintiendo:** `interfaces/http/local_catalog_search.py:16` dice que
