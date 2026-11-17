@@ -2316,10 +2316,15 @@ La batería completa con S10b dentro: **3063 pasadas, 1 saltada, exit 0**, 2 h 0
 Antes de partir S11a medí el esquema, porque partir sin medir es lo que salió mal en §5.1.7. Las cuatro
 mediciones, todas en el código:
 
-1. **0070 ya admite artistas y S11a no lleva ningún `ALTER`.** `_MERGE_KINDS = ("track", "artist")`;
-   `artist_provider_ref`, `followed_artist`, `track`, `album` y `track_artist` están los cinco en
-   `_MOVED_TABLES`, y `followed_artist` además en `_PRIVATE_MOVED_TABLES` (o sea que su fila de diario **exige**
-   `user_id`, por el CHECK H3). `absorbed_id`/`survivor_id` son `uuid` sin FK a `track`, así que valen tal cual.
+1. **El esquema ya admite artistas y S11a no lleva ningún `ALTER`** — pero el dato hay que leerlo en **0073, no
+   en 0070**, y por poco lo leo mal. 0070 define `_MERGE_KINDS = ("track", "artist")` y mete en `_MOVED_TABLES`
+   las cinco tablas satélite (`artist_provider_ref`, `followed_artist`, `track`, `album`, `track_artist`), pero
+   **no `artist`**, que es la tabla donde el merge escribe los dos pasos propios (comprimir la cadena y la
+   carátula). Leyendo solo 0070 concluí que faltaba un `ALTER`: **0073 ya recreó el CHECK con `artist` dentro**
+   (`_MOVED_TABLES` y `_PREVIOUS_MOVED_TABLES`, líneas 42-65). O sea que `_MOVED_TABLES` **se redefine en cada
+   migración que lo toca**, y la de más abajo cuenta la historia, no el estado. `followed_artist` sí está además
+   en `_PRIVATE_MOVED_TABLES`, luego su fila de diario **exige** `user_id` por el CHECK H3; `artist` no está,
+   luego las suyas van con `user_id` NULL. `absorbed_id`/`survivor_id` son `uuid` sin FK a `track`, así que valen tal cual.
    Dos columnas obligan a un valor en el merge de artistas aunque no signifiquen nada ahí: `audio_outcome` es
    NOT NULL con CHECK, luego `'none'`, y `download_cancelled` es NOT NULL, luego `false`.
 2. **0072 está cableada a `kind = 'track'`** en dos sitios (el `WHERE m.kind = 'track'` y el del `later_merge`),
