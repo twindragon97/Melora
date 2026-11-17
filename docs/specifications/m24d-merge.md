@@ -1115,6 +1115,105 @@ El único que sigue cadenas largas es `lastfm/recent_accepted.py`, con su CTE re
 pistas previas con las nuevas. El salto de `artwork` (`COALESCE(merged_into_id, id)` en `media/artwork_*.py`)
 es **otro** alias, de carátula, y no es este salto.
 
+#### 4.7.2 Inventario de lectores de **artista** (medido el 2026-11-17), y lo que cambia de S10a
+
+Equivalente al §4.7.1 de pistas, con el mismo criterio de D-372: se resuelve **lo que el oyente ve**; los
+recuentos internos, las claves de texto y las validaciones booleanas, no. Lo que sigue está medido leyendo el
+código; lo que no se verificó se dice al final.
+
+##### El hecho estructural que organiza todo, y que no estaba escrito
+
+Las dos ramas de `artist_visible_sql` (`catalog/artist_visibility.py:49-67`) cuelgan de **`track_artist`**. Como
+§4.4 mueve **todas** las filas de `track_artist` de A a B, **A se queda sin ninguna y pasa a ser invisible por
+construcción** en los ocho sitios que usan ese predicado.
+
+De ahí salen dos conclusiones, y la segunda invierte lo que yo esperaba:
+
+1. **El filtrado de los listados ya está hecho, pero por accidente.** Es una propiedad emergente, no una
+   invariante, y se rompe exactamente en el agujero de improvements §52: si nace una pista nueva con
+   `primary_artist_id = A` y su fila de `track_artist`, **A resucita como entrada de listado**. Una línea
+   `AND {alias}.merged_into_id IS NULL` dentro de `artist_visible_sql` cubre los ocho llamadores y convierte el
+   accidente en invariante.
+2. **El problema real no es que A aparezca: es que con un id de A todo falla en silencio.** Precisamente por ser
+   invisible, hoy mismo un id de artista fusionado daría `404` en la página de artista y en el follow, degradaría
+   el contexto de una escucha a `other`, y haría desaparecer la tarjeta de «escuchado hace poco». Son fallos
+   mudos, que es la peor forma de fallar.
+
+##### Pero no metas el filtro en los tres llamadores que no son listados
+
+De esos ocho, **tres son validaciones de escritura**: `listen_visibility.ARTIST_VISIBLE_SQL`, la guarda de
+`PUT /me/library/artists` y, por detrás, `playback/listen_store._ARTIST_EXISTS`. Es el mismo caso que §2.6.1
+decidió para pistas: ahí **no** se tocó `listen_visibility`, se resolvió el salto **en el borde de la ruta**.
+Mismo criterio aquí, o un follow con un id viejo seguirá dando 404 en vez de seguir al artista vivo.
+
+##### Las rutas que reciben un id de artista y tienen que redirigir
+
+| # | ruta | de dónde sale el id | hoy |
+|---|---|---|---|
+| 1 | `GET /api/v1/artists/{artist_id}` | path | `404` |
+| 2 | `PUT /api/v1/me/library/artists?artist_id=` | **query** | `404` |
+| 3 | `DELETE /api/v1/me/library/artists?artist_id=` | **query** | `204` que miente: borra una fila que ya no existe |
+| 4 | `POST /api/v1/me/listens`, contexto de artista | cuerpo | degrada el contexto a `other` en silencio |
+| 5 | `POST /api/v1/me/radios` con `entry_kind="artist"` | cuerpo | **sigue funcionando sobre A**: `routes/mixes.py:356-359` resuelve el salto **solo** cuando el kind es `TRACK`, y el `else` pasa el id crudo |
+
+**Trampa de la 1**, y es la que rompe el cuerpo si se hace a medias: `get_artist` **reutiliza el id del path en
+cinco sitios más** después de consultar el store (seguidores, browse ids, «on your server», carátulas y el
+`browse_id` del cuerpo). Hay que resolver **una vez arriba** y pasar el id vivo a los cinco, o la respuesta
+mezclará datos de A y de B.
+
+##### `redirected_from` no existe todavía en ninguna parte
+
+Medido por mí: **cero apariciones** en `MeloraServer` y **cero** en `MeloraClient`. En M24d-1 la pieza que lo
+introducía quedó como «si hace falta» y nunca hizo falta, porque solo una ruta devuelve un objeto de pista y ya
+resolvía el salto.
+
+O sea que **S10a lo estrena en todo el proyecto**, y con él la guarda de nombre y la prueba de arquitectura que
+aquella pieza dejó sin hacer. La pieza de cliente C10 depende de este campo: sin él no puede abrir la página del
+artista vivo cuando le llega un id viejo.
+
+##### Cuatro cosas que el inventario destapó y no estaban previstas
+
+1. **`routes/recently_played.py:183-197` deduplica por clave cruda antes de resolver nada.** Es la misma trampa
+   que ya apareció con pistas: si el salto se resuelve **después** del dedup, A y B dan **dos tarjetas del mismo
+   artista**; si no se resuelve, la de A **desaparece**. La resolución va **antes**, y en lote.
+2. **El conserje de carátulas deja de proteger la de A.** `media/artwork_janitor.py:72-85` protege la carátula de
+   un artista por sus pistas, sus álbumes o sus seguidores, y tras la fusión A no tiene ninguna de las tres. Si
+   es temporal, el conserje puede desalojarla, **y entonces el deshacer devolvería `artist.artwork_id` de A
+   apuntando a una carátula borrada**. Con pistas esto no pasaba: allí el conserje sigue protegiendo a la
+   absorbida porque lee por ids crudos, y la especificación lo daba por deliberado. **Con artistas no se cumple
+   solo**: hay que resolverlo en S10a o en la pieza del deshacer.
+3. **`mix.entry_ref` de una radio de artista** no se reescribe y lo escribe la ruta 5. Mínimo: que la ruta 5
+   escriba ya el id vivo; el histórico queda diferido y enumerado, como se hizo con pistas.
+4. **Un comentario que 0073 acaba de dejar mintiendo:** `interfaces/http/local_catalog_search.py:16` dice que
+   «`album` no tiene `merged_into_id` (solo `track` lo tiene)». Desde 0073 es falso para `artist`.
+
+##### Lo que **no** se toca, por clase
+
+- **El artista leído dentro de otra cosa** (el nombre de una pista, la cabecera de un álbum, los créditos, las
+  carátulas, los mixes, el scrobbling): unos veinticinco sitios que llegan al artista por
+  `track.primary_artist_id`, `album.primary_artist_id`, `track_artist.artist_id` o `artist_provider_ref.artist_id`,
+  **las cuatro columnas que el merge reescribe**. Es la mitad grande del inventario y no hay que tocar ni una.
+- **Las claves de texto** (`mix.seed_key`, `recommendation_set.seed_artist_key`, `lastfm_loved_item.artist_key`, y
+  la memoria de candidatos, que une por `name_normalized`): son nombres, no ids.
+- **Los recuentos internos** (D-372). Con una salvedad que conviene escribir: `catalog/artist_backfill.py:51`
+  contará a cada absorbido **para siempre** y, a diferencia de los recuentos de mezclas, **no es autocurativo**.
+  No se arregla, pero queda dicho con ese motivo.
+- **Los artistas externos**: `followed_external_artist` se indexa por `browse_id` y no guarda `artist_id`, así que
+  queda fuera. El **traductor** sí entra —`resolve_catalog_artists` emite `catalog_artist_id` al cliente—, y
+  aunque en el caso normal devuelve ya el vivo, conviene resolver el salto ahí como defensa barata contra el
+  agujero de §52: una ref nueva creada sobre A haría que el cliente abriera una página que da 404.
+
+##### Dependencia que hay que recordar
+
+Todo lo clasificado como «nada, porque el merge lo reescribe» **depende de que 0074 reescriba de verdad** las
+cuatro columnas de §4.4. Si alguna se cae del alcance, esa clase entera se invierte y hay que volver aquí.
+
+##### No verificado
+
+Los artistas como **texto** del proveedor en emparejamiento y en lotes; el lector de
+`worker/musicbrainz_resolution.py` (que es escritor y lo cubre S10b); y cualquier `JOIN artist` que viva dentro
+de una función `SECURITY DEFINER` de 0064/0071/0072, porque el inventario se hizo sobre `src/`.
+
 ### 4.8 Columnas de id sin FK
 
 Inventario: Grep de columnas `*track*|*album*|*artist*|*entry*|*seed*` y de columnas uuid en `migrations/versions`
