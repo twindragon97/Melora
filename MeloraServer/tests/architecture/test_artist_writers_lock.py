@@ -1,0 +1,177 @@
+"""AT-M24d-S10b: solo los escritores conocidos de las columnas de artista que el merge reescribe (spec m24d §4.4).
+
+El merge de artistas reescribe `artist_provider_ref.artist_id`, `track.primary_artist_id`, `track_artist.artist_id`,
+`album.primary_artist_id`, `followed_artist.artist_id` y `artist.merged_into_id`. Son tablas de **catalogo
+compartido** (salvo `followed_artist`), no datos privados, y por eso el dano de la carrera es otro que el de las
+pistas:
+
+- un escritor que resuelve el artista con un `SELECT` normal puede dejar, tras el merge, un **MBID colgado del
+  artista absorbido**: deshacer la fusion choca entonces contra `ux_artist_provider_ref_one_mbid` y el merge deja de
+  ser reversible;
+- o un **follow sobre un artista muerto**: el usuario sigue a A, que ya no se lista, y ve que la accion no hizo nada.
+
+Todo escritor tiene que obtener el id del artista vivo CON bloqueo (`catalog.artist_identity`:
+`resolve_artist_for_insert`, `record_ref_for_artist`; o `lock_live_artist_ids` en lote) en la misma transaccion.
+
+**Por que lista con cuenta y no «exigir el bloqueo en el fichero».** Cuatro de los seis ficheros escriben estas
+columnas y legitimamente no bloquean ellos: reciben el id de una fuente que bloquea (`resolve_artist_for_insert`, o la
+ruta HTTP en el caso del follow). Exigir el bloqueo por fichero pondria en rojo codigo correcto y la lista de
+permitidos se rellenaria sin pensar. Asi que `_ALLOWED` anota por fichero **cuantas** sentencias escriben y **de
+donde sale el id bloqueado**: un escritor nuevo, o un segundo `INSERT` en un fichero ya permitido, cambia la cuenta y
+obliga a decidir de donde sale su id.
+
+Que se cuenta (por sentencia, en literales de cadena sin docstrings, con `ast`):
+- `INSERT/UPDATE/MERGE/DELETE` sobre `artist_provider_ref`, `track_artist`, `followed_artist` (todas sus escrituras
+  tocan `artist_id`; el `DELETE` cuenta: tras el merge borrar con el id de A no quita nada);
+- `INSERT INTO track` / `INSERT INTO album` (llevan `primary_artist_id`);
+- `UPDATE track|album|artist SET ...` solo si el `SET` nombra `primary_artist_id` o `merged_into_id`
+  (`SET artwork_id`, `total_tracks`... no escriben columnas de artista).
+
+Exclusiones, con motivo: `migrations/` (historia inmutable, escribe por definicion) y `catalog/demo_seed.py`
+(siembra de demo retirada el 2026-10-17: no corre contra datos reales).
+
+Lo que NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `INSERT INTO artist` (fila nueva,
+no tiene `merged_into_id`); y que la fuente que se nombra en el motivo bloquee de verdad: eso lo miden las pruebas de
+integracion de S10b-2a/2b.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections import Counter
+
+from tests.architecture._source_tree import SRC_ROOT, iter_python_files
+
+_MIGRATIONS_ROOT = SRC_ROOT / "migrations"
+_EXCLUDED = {"catalog/demo_seed.py"}
+
+_WRITE = re.compile(
+    r"\b(?:insert\s+into|update|merge\s+into|delete\s+from)\s+(?:public\.)?(?:artist_provider_ref|track_artist|followed_artist)\b"
+    r"|\binsert\s+into\s+(?:public\.)?(?:track|album)\b"
+    r"|\bupdate\s+(?:public\.)?(?:track|album|artist)\s+set\b(?:(?!\bwhere\b).)*?\b(?:primary_artist_id|merged_into_id)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_WHAT_TO_DO = (
+    "Un escritor de las columnas de artista que el merge reescribe tiene que partir de un artista vivo resuelto CON "
+    "bloqueo en la misma transaccion: `catalog.artist_identity.resolve_artist_for_insert` / `record_ref_for_artist`, "
+    "o `lock_live_artist_ids`. Sin eso, el merge deja un MBID colgado del absorbido (deshacer choca con "
+    "`ux_artist_provider_ref_one_mbid`) o un follow sobre un artista muerto (spec m24d §4.4). Si el id te llega "
+    "ya bloqueado, anadelo a `_ALLOWED` nombrando la fuente en el motivo."
+)
+
+# ruta relativa a `src/melora` -> (escrituras esperadas, motivo)
+_ALLOWED: dict[str, tuple[int, str]] = {
+    "worker/musicbrainz_resolution.py": (
+        1,
+        "`INSERT INTO artist_provider_ref` del MBID: bloquea el mismo con `lock_live_artist_ids` en lote.",
+    ),
+    "catalog/artist_identity.py": (
+        1,
+        "`INSERT INTO artist_provider_ref` de `record_ref_for_artist`, que bloquea (`FOR KEY SHARE`) antes. Los "
+        "`INSERT INTO artist` no cuentan: filas nuevas.",
+    ),
+    "catalog/search_result_materialization.py": (
+        2,
+        "`INSERT INTO track` y `INSERT INTO track_artist`: no bloquea; el id de artista se lo da "
+        "`resolve_artist_for_insert` (ramas `known` y `winner`, con bloqueo).",
+    ),
+    "catalog/album_import.py": (
+        1,
+        "`INSERT INTO album`: no bloquea; el id de artista se lo da `resolve_artist_for_insert`.",
+    ),
+    "catalog/album_refresh_apply.py": (
+        1,
+        "`UPDATE album SET ... primary_artist_id`: no bloquea; el id de artista se lo da `resolve_artist_for_insert`.",
+    ),
+    "library/followed_artist_store.py": (
+        2,
+        "`INSERT` (follow) y `DELETE` (unfollow) de `followed_artist`: no bloquea el store; su id lo resuelve y "
+        "bloquea la ruta (`interfaces/http/routes/library.py`).",
+    ),
+}
+
+
+def _count_writes(source: str) -> int:
+    tree = ast.parse(source)
+    docstrings: set[int] = set()
+    for container in ast.walk(tree):
+        if isinstance(container, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = container.body
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                docstrings.add(id(body[0].value))
+    return sum(
+        len(_WRITE.findall(node.value))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings
+    )
+
+
+def _writes_by_file() -> Counter[str]:
+    found: Counter[str] = Counter()
+    for path in iter_python_files(SRC_ROOT):
+        relative = path.relative_to(SRC_ROOT).as_posix()
+        if _MIGRATIONS_ROOT in path.parents or relative in _EXCLUDED:
+            continue
+        count = _count_writes(path.read_text(encoding="utf-8"))
+        if count:
+            found[relative] = count
+    return found
+
+
+def _problems(found: Counter[str]) -> list[str]:
+    problems = []
+    for name, count in sorted(found.items()):
+        if name not in _ALLOWED:
+            problems.append(f"{name}: {count} escritura(s) fuera de la lista.")
+        elif _ALLOWED[name][0] != count:
+            problems.append(f"{name}: {count} escritura(s) y la lista anota {_ALLOWED[name][0]}.")
+    problems += [f"{name}: esta en la lista y ya no escribe." for name in sorted(set(_ALLOWED) - set(found))]
+    return problems
+
+
+def test_only_the_known_writers_write_artist_columns() -> None:
+    problems = _problems(_writes_by_file())
+    assert not problems, "\n".join(problems) + "\n" + _WHAT_TO_DO
+
+
+def test_every_allowed_entry_states_a_reason() -> None:
+    assert all(len(reason) > 20 for _, reason in _ALLOWED.values())
+
+
+def test_the_exclusions_exist() -> None:
+    assert _MIGRATIONS_ROOT.is_dir()
+    assert all((SRC_ROOT / name).is_file() for name in _EXCLUDED)
+
+
+def test_a_new_writer_outside_the_list_fails_and_says_what_to_do() -> None:
+    found = _writes_by_file()
+    found["library/nuevo_escritor_falso.py"] = 1
+    assert _problems(found) == ["library/nuevo_escritor_falso.py: 1 escritura(s) fuera de la lista."]
+    assert "resolve_artist_for_insert" in _WHAT_TO_DO and "_ALLOWED" in _WHAT_TO_DO
+
+
+def test_a_second_writer_in_an_allowed_file_also_fails() -> None:
+    found = _writes_by_file()
+    found["catalog/album_import.py"] += 1
+    assert any("album_import.py" in problem for problem in _problems(found))
+
+
+def test_the_scanner_sees_the_shapes_a_writer_takes() -> None:
+    assert _count_writes('X = "INSERT INTO track_artist (a) VALUES (1)"') == 1
+    assert _count_writes('X = "insert into  artist_provider_ref (a)"') == 1
+    assert _count_writes('X = "DELETE FROM followed_artist WHERE a = 1"') == 1
+    assert _count_writes('X = "INSERT INTO track (a)"') == 1
+    assert _count_writes('X = "INSERT INTO " "album (a)"') == 1
+    assert _count_writes('X = "UPDATE album SET title = :t, primary_artist_id = :a WHERE id = 1"') == 1
+    assert _count_writes('X = "UPDATE artist SET\\n merged_into_id = :b WHERE id = 1"') == 1
+    assert _count_writes('X = "UPDATE track SET primary_artist_id = :a"') == 1
+    # No cuentan: lecturas, otras tablas, columnas ajenas, filas nuevas de artista y docstrings.
+    assert _count_writes('X = "SELECT * FROM track_artist"') == 0
+    assert _count_writes('X = "INSERT INTO track_artist_extra (a)"') == 0
+    assert _count_writes('X = "INSERT INTO track_like (a)"') == 0
+    assert _count_writes('X = "INSERT INTO artist (id, name)"') == 0
+    assert _count_writes('X = "UPDATE album SET total_tracks = 1 WHERE id = 1"') == 0
+    assert _count_writes('X = "UPDATE track SET artwork_id = 1 WHERE primary_artist_id = 2"') == 0
+    assert _count_writes('def f():\n    """INSERT INTO track_artist"""\n') == 0
