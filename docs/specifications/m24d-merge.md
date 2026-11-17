@@ -2362,6 +2362,24 @@ aparte y **antes** de 0074, que es lo que lo vuelve frecuente en artistas.
 precondición que rechaza **antes de escribir nada**, como `stale`, y fija el `SQLSTATE` que la ruta traducirá.
 Dejarlo con su tabla lo convertiría en una comprobación a mitad de la escritura.
 
+**`SQLSTATE` del rechazo por MBID: `P0M11`, nuevo.** Medido: los códigos vivos son `P0M01`, `P0M02`, `P0M03`,
+`P0M10`, `P0M20`, `P0M21` y `P0M23`, y §3.2 dice por escrito que `P0M22` **no** se añade porque se solapaba con
+*stale*. El agrupamiento existente es `0x` dominio del undo, `1x` estado bajo bloqueo, `2x` protocolo e
+integridad; el conflicto de MBID es una precondición comprobada **bajo bloqueo**, así que le toca la decena del
+`10`. La ruta lo traducirá a `409 merge.mbid_conflict` (§3.2 línea 181) en S12/S13, y hay que **añadir la fila a
+la tabla de §3.2** cuando esa pieza lo mapee.
+
+**Y el rechazo es más simple de lo que §4.4 insinúa, medido en 0030:88.** La PK de `artist_provider_ref` es
+`(provider, external_id)`, así que un MBID pertenece a **un solo** artista por construcción; el índice parcial
+`ux_artist_provider_ref_one_mbid` es sobre `(artist_id) WHERE provider = 'musicbrainz'`. De las dos cosas sale
+que «los dos tienen MBID» implica **siempre** que son distintos: el caso «el mismo MBID en los dos» no existe.
+La condición de rechazo es, entonces, *A tiene fila `musicbrainz` y B también*, sin comparar valores.
+
+**Un privilegio que solo funciona por ser `SECURITY DEFINER`.** `artist_provider_ref` tiene
+`GRANT SELECT, INSERT` y **nadie** tiene `UPDATE` ni `DELETE` (0030:92, con el motivo escrito en su docstring).
+El merge necesita `UPDATE artist_id`, y puede porque la función es `SECURITY DEFINER` como la de pistas. Queda
+dicho para que nadie «arregle» el grant ni mueva ese paso fuera de la función.
+
 **Un orden de bloqueo que §4.5 no contempla.** El orden global de §4.5 es `track` → cuota → job, y no tiene
 hueco para `artist`. El merge de artistas es la primera transacción que sostiene `artist FOR UPDATE` y **después**
 escribe filas de `track` (el `UPDATE ... primary_artist_id`), que las toma en orden de recorrido y no de id.
