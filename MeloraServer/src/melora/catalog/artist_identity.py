@@ -342,8 +342,15 @@ async def resolve_live_artist_ids(
 ) -> dict[uuid.UUID, uuid.UUID]:
     """`resolve_live_artist_id` para un lote: pedido -> vivo, con una consulta por nivel de salto.
 
-    Mismas semánticas que la singular. Las consultas dependen de la profundidad
-    de las cadenas, no del número de ids.
+    Las consultas dependen de la profundidad de las cadenas, no del número de ids.
+
+    NO se comporta igual que la singular en el borde del techo: aquí `if not pending`
+    se comprueba al empezar la vuelta, así que una cadena que termina justo en la
+    última vuelta cae al `raise` con el resultado ya calculado. Techo efectivo:
+    19 saltos en la singular y 18 en el lote. Se deja así a propósito (el tope sólo
+    se alcanza con datos corruptos y el de pistas tiene la misma semántica);
+    ver `docs/improvements.md` §53. El contrato firme es que una cadena
+    claramente más larga que el techo lanza `DatabaseUnavailableError`.
     """
     current = {artist_id: artist_id for artist_id in artist_ids}
     seen = {artist_id: {artist_id} for artist_id in artist_ids}

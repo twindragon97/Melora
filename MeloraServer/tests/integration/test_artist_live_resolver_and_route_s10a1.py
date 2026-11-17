@@ -153,3 +153,57 @@ async def test_ruta_no_mezcla_datos_de_a_y_de_b(test_db_env: Settings) -> None:
     ids = [fila["track_id"] for fila in cuerpo["on_your_server"]["tracks"]]
     assert ids == [str(par.pista)]
     assert cuerpo["on_your_server"]["total_tracks"] == 1
+
+
+async def test_ruta_trae_la_caratula_del_superviviente(test_db_env: Settings) -> None:
+    """El sexto sitio del id: `load_artwork(artist_ids=...)`.
+
+    La siembra de `_mundo` no crea carátulas, y `RequestArtwork.artist_artwork`
+    devuelve el objeto de quien este en el mapa: hace falta una carátula real en B
+    para que usar el id pedido (A, sin carátula) se note.
+    """
+    app, headers, par = await _mundo(test_db_env)
+    caratula = uuid.uuid4()
+
+    async def sembrar_caratula(connection) -> None:
+        await connection.execute(
+            text(
+                "INSERT INTO artwork (id, kind, state, content_hash) "
+                "VALUES (:id, 'cover', 'available', :h)"
+            ),
+            {"id": caratula, "h": uuid.uuid4().hex * 2},
+        )
+        await connection.execute(
+            text("UPDATE artist SET artwork_id = :c WHERE id = :b"),
+            {"c": caratula, "b": par.superviviente},
+        )
+
+    await sembrar(test_db_env, sembrar_caratula)
+
+    cuerpo = (await _get(app, headers, f"/api/v1/artists/{par.absorbido}")).json()
+
+    assert cuerpo["artwork"]["artwork_id"] == str(caratula)
+    assert cuerpo["artwork"]["state"] == "available"
+
+
+async def test_la_redireccion_no_anade_claves_salvo_redirected_from(
+    test_db_env: Settings,
+) -> None:
+    """§2.6: la respuesta redirigida y la directa tienen las mismas claves, salvo la nueva."""
+    app, headers, par = await _mundo(test_db_env)
+
+    redirigida = (await _get(app, headers, f"/api/v1/artists/{par.absorbido}")).json()
+    directa = (await _get(app, headers, f"/api/v1/artists/{par.superviviente}")).json()
+
+    assert set(redirigida) - {"redirected_from"} == set(directa)
+    assert set(redirigida["user_state"]) == set(directa["user_state"])
+    assert set(redirigida["on_your_server"]) == set(directa["on_your_server"])
+
+
+async def test_cadena_mas_larga_que_el_techo_falla_explicito(test_db_env: Settings) -> None:
+    """21 saltos: las dos formas lanzan. No se prueba el borde 18/19 (docs/improvements.md §53)."""
+    ids = await _cadena(test_db_env, 22)
+    with pytest.raises(DatabaseUnavailableError):
+        await _resolver(test_db_env, lambda c: resolve_live_artist_id(c, ids[0]))
+    with pytest.raises(DatabaseUnavailableError):
+        await _resolver(test_db_env, lambda c: resolve_live_artist_ids(c, [ids[0]]))

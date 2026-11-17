@@ -152,15 +152,24 @@ async def sembrar_forma_post_merge(
 
 
 async def sembrar_forma_52(connection: AsyncConnection) -> ArtistasFusionados:
-    """A fusionado en B **pero con una fila `track_artist` que aun apunta a A** (§52).
+    """A fusionado en B **pero con dos columnas de §4.4 sin reescribir** (§52).
 
     Es lo que dejaria el worker insertando catalogo ya redirigido: A es un
-    artista fusionado que sigue apareciendo como artista de una pista.
+    artista fusionado que sigue apareciendo como artista de una pista. Al pasar
+    por `insertar_pista_de`, la pista deja sin reescribir **dos** columnas:
+    `track_artist.artist_id = A` y `track.primary_artist_id = A`.
+
+    B tiene **pista propia** a proposito (medido: sin ella B era invisible bajo
+    `artist_visible_sql`, porque la visibilidad cuelga de `track_artist`). Asi la
+    forma varia una sola cosa, que A este redirigido y conserve una pista, y la
+    prueba del filtro de visibilidad (S10a-5) no pasa ni falla porque B no se vea.
+    No la quites por parecer sobrante. `pista` sigue siendo la de A.
     """
     await exigir_base_de_pruebas(connection)
     absorbido = await insertar_artista(connection, "Artista A")
     superviviente = await insertar_artista(connection, "Artista B")
     pista = await insertar_pista_de(connection, absorbido, "Pista colgada de A")
+    await insertar_pista_de(connection, superviviente, "Pista propia de B")
     await _marcar_fusionado(connection, absorbido, superviviente)
     return ArtistasFusionados(absorbido, superviviente, pista)
 

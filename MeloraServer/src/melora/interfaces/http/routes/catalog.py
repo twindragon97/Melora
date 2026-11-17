@@ -704,6 +704,9 @@ def build_catalog_router(
                 "catalog.artist.get: base de datos no disponible al resolver el artista "
                 "vivo (request_id=%s)",
                 request_id,
+                # El mensaje del resolver dice qué id cerró un ciclo: sin él un dato
+                # corrupto se confunde con una caída de la base.
+                exc_info=True,
             )
             return _database_unavailable_response(request_id)
         redirected_from = requested_artist_id if artist_id != requested_artist_id else None
