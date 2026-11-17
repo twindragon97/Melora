@@ -26,6 +26,7 @@ from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.acquisition.store import resolve_live_track_id
+from melora.catalog.artist_identity import resolve_live_artist_id
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.local_track_metadata import (
@@ -352,12 +353,15 @@ def build_mixes_router(
             return radio_rate_limited_response(request_id, retry_after_s)
         try:
             async with engine.begin() as connection:
-                # M24d §2.6.1: la semilla y `entry_ref` han de ser la pista viva, no la absorbida.
-                entry_id = (
-                    await resolve_live_track_id(connection, body.entry_id)
-                    if body.entry_kind is RadioEntryKind.TRACK
-                    else body.entry_id
-                )
+                # M24d §2.6.1: la semilla y `entry_ref` han de ser la pista o el artista vivos, no
+                # los absorbidos. `ALBUM` es la tercera clase y no se resuelve: `album` no tiene
+                # `merged_into_id`, así que mandar su id por un resolvedor de otra tabla sería
+                # incorrecto por intención aunque hoy devolviera el id intacto.
+                entry_id = body.entry_id
+                if body.entry_kind is RadioEntryKind.TRACK:
+                    entry_id = await resolve_live_track_id(connection, entry_id)
+                elif body.entry_kind is RadioEntryKind.ARTIST:
+                    entry_id = await resolve_live_artist_id(connection, entry_id)
                 outcome = await request_radio(
                     connection,
                     session.user_id,

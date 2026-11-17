@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition.store import resolve_live_track_ids
+from melora.catalog.artist_identity import resolve_live_artist_ids
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
@@ -104,6 +105,19 @@ def _incoming(item: ListenItemBody) -> IncomingListen:
     )
 
 
+def _artist_context_id(item: ListenItemBody) -> UUID | None:
+    """El artista de un contexto `artist` con id bien formado; cualquier otro caso, None.
+
+    Un id mal formado se deja tal cual: `parse_context` lo rechaza como `invalid_context`.
+    """
+    if item.context is None or item.context.kind != "artist" or item.context.id is None:
+        return None
+    try:
+        return UUID(item.context.id)
+    except ValueError:
+        return None
+
+
 def _result_of(outcome: ListenOutcome) -> dict[str, str]:
     result = {"client_listen_id": str(outcome.client_listen_id), "status": outcome.status.value}
     if outcome.status is ListenStatus.REJECTED and outcome.reason is not None:
@@ -159,8 +173,23 @@ def build_listens_router(
                 live_ids = await resolve_live_track_ids(
                     connection, [item.track_id for item in body.items]
                 )
+                # Igual con el artista del contexto: `context_visible_to_user` valida la escritura y
+                # un artista fusionado es invisible, así que el salto se resuelve aquí, en el borde.
+                artist_ids = [
+                    artist_id
+                    for artist_id in map(_artist_context_id, body.items)
+                    if artist_id is not None
+                ]
+                live_artist_ids = (
+                    await resolve_live_artist_ids(connection, artist_ids) if artist_ids else {}
+                )
                 for item in body.items:
                     listen = replace(_incoming(item), track_id=live_ids[item.track_id])
+                    context_artist_id = _artist_context_id(item)
+                    if context_artist_id is not None:
+                        listen = replace(
+                            listen, context_ref=str(live_artist_ids[context_artist_id])
+                        )
                     verdict = validate_listen(listen, now, window)
                     if verdict.status is not None:
                         outcome = ListenOutcome(
