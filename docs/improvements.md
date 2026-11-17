@@ -2619,3 +2619,30 @@ experiencia, no de seguridad, y la auditoría cerró con PASS sin vulnerabilidad
   lo convertiría en un bucle de peticiones. El cliente ya confía en su servidor configurado, así que es
   informativo. Un `if (++pages > 20) break;` lo cierra.
   - (Auditoría de `13c7eda1`, punto 1, informativa.)
+
+## 52. El rol del worker puede insertar filas de catálogo ya redirigidas (medido 2026-11-17)
+
+Medido con una sonda que **lo intenta** y deshace siempre la transacción: `melora_worker` puede insertar una fila
+nueva de `artist` con `merged_into_id` ya puesto. El motivo es que el `INSERT` es **a nivel de tabla** —no por
+columnas— sobre `artist` y sobre `track`, así que alcanza también a las columnas que añadieron 0070 y 0073.
+
+**No es nuevo de M24d-2: viene de M24d-1.** Desde que 0070 creó `track.merged_into_id`, el worker podía insertar
+una pista ya redirigida por el mismo motivo, y nadie lo miró. Lo encontró de pasada el agente de los grants de
+0073, y lo confirmé midiéndolo.
+
+Qué significa y qué no:
+
+- **No lo puede provocar un oyente**: es el rol de uno de nuestros procesos, no entrada de usuario.
+- **Ningún código lo hace hoy**: el worker inserta artistas con un `uuid4()` y sin `merged_into_id`.
+- Lo que falla es **dónde vive la invariante**: «solo la fusión redirige» la sostiene el código, no los
+  privilegios. Una fila nacida redirigida sería invisible en los listados y resolvería a otra, sin que ninguna
+  fusión lo explique ni el deshacer lo pueda revertir.
+
+Arreglos posibles, por coste:
+
+1. Una prueba de arquitectura al estilo de `test_private_track_writers_lock`: ningún `INSERT` fuera de las
+   funciones de fusión nombra `merged_into_id`. Barato y pilla la regresión.
+2. Cambiar los `INSERT` de tabla por `INSERT` de columnas para el worker en `artist` y `track`. Más fuerte, pero
+   toca migraciones en producción y hay que enumerar columnas que luego crecen.
+
+Anotado y no arreglado: no bloquea M24d-2. Conviene dárselo a la auditoría de seguridad del milestone.
