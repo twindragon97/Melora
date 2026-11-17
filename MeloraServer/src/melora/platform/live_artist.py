@@ -30,12 +30,15 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.data.advisory_lock import is_lock_timeout
+from melora.data.advisory_lock import is_deadlock_detected, is_lock_timeout
 from melora.platform.errors import DatabaseUnavailableError
 
 
 class ArtistsBusyError(DatabaseUnavailableError):
-    """Los artistas siguen bloqueados por un merge tras el tope de espera (`55P03`).
+    """La base no pudo bloquear los artistas: vence el tope de espera (`55P03`) o hay un interbloqueo (`40P01`).
+
+    Solo se traduce, nunca se reintenta: un `40P01` aborta la transacción entera, así que el reintento le toca al
+    dueño de la transacción.
 
     Subtipo y no un `DBAPIError` pelado: un error pelado es invisible para los `except` tipados. El bucle del
     worker de MusicBrainz no lo distingue (captura `Exception` y reintenta); el subtipo es para los escritores de
@@ -70,7 +73,8 @@ async def lock_live_artist_ids(
     """Pedido -> vivo, con la fila viva bloqueada `FOR KEY SHARE` hasta el fin de la transacción.
 
     Un id inexistente se devuelve tal cual (la FK del escritor fallaría). Una consulta por nivel de salto.
-    Lanza `ArtistsBusyError` si el bloqueo vence y `DatabaseUnavailableError` si la cadena (o un ciclo) pasa del techo.
+    Lanza `ArtistsBusyError` si el bloqueo vence o hay un interbloqueo, y `DatabaseUnavailableError` si la cadena
+    (o un ciclo) pasa del techo.
     """
     current = {artist_id: artist_id for artist_id in artist_ids}
     pending = set(current)
@@ -86,6 +90,8 @@ async def lock_live_artist_ids(
         except DBAPIError as exc:
             if is_lock_timeout(exc):
                 raise ArtistsBusyError("Los artistas siguen bloqueados por un merge.") from exc
+            if is_deadlock_detected(exc):
+                raise ArtistsBusyError("La base abortó la transacción por un interbloqueo sobre los artistas.") from exc
             raise
         merged_into = {row.id: row.merged_into_id for row in rows}
         still_pending: set[uuid.UUID] = set()

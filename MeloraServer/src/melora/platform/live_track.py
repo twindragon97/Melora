@@ -25,12 +25,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from sqlalchemy.exc import DBAPIError
 
-from melora.data.advisory_lock import is_lock_timeout
+from melora.data.advisory_lock import is_deadlock_detected, is_lock_timeout
 from melora.platform.errors import DatabaseUnavailableError
 
 
 class TracksBusyError(DatabaseUnavailableError):
-    """Las pistas siguen bloqueadas por un merge tras el tope de espera (`55P03`)."""
+    """La base no pudo bloquear las pistas: vence el tope de espera (`55P03`) o hay un interbloqueo (`40P01`).
+
+    Solo se traduce, nunca se reintenta: un `40P01` aborta la transacción entera, así que el reintento le toca al
+    dueño de la transacción.
+    """
 
 
 # 0071 comprime las cadenas a un salto; el techo solo protege de un dato corrupto (un ciclo).
@@ -38,7 +42,8 @@ _MAX_MERGE_HOPS = 20
 
 # Sin tope, un merge colgado dejaria **toda** escritura de oyente sobre esas pistas esperando, con su conexion del
 # pool retenida (el motor del `api` no pone `statement_timeout`). Un merge sano retiene el bloqueo milisegundos,
-# asi que 2 s solo vence ante un merge atascado. Vence como `55P03` y se traduce a `TracksBusyError`, subtipo de
+# asi que 2 s solo vence ante un merge atascado. El vencimiento llega como `55P03` y un interbloqueo como `40P01`;
+# los dos se traducen a `TracksBusyError`, subtipo de
 # `DatabaseUnavailableError`: las rutas ya lo responden como 503 con `Retry-After`, y `lastfm/loved_sync_runner`
 # lo distingue de «base caida» (su `_DATABASE_DOWN` no incluye un `DBAPIError` pelado, que tiraria el turno de todos
 # los usuarios por el tope de uno).
@@ -80,6 +85,8 @@ async def lock_live_track_ids(
         except DBAPIError as exc:
             if is_lock_timeout(exc):
                 raise TracksBusyError("Las pistas siguen bloqueadas por un merge.") from exc
+            if is_deadlock_detected(exc):
+                raise TracksBusyError("La base abortó la transacción por un interbloqueo sobre las pistas.") from exc
             raise
         merged_into = {row.id: row.merged_into_id for row in rows}
         still_pending: set[uuid.UUID] = set()

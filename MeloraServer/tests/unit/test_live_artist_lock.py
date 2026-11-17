@@ -128,6 +128,14 @@ async def test_el_vencimiento_sale_como_artists_busy_error() -> None:
     assert issubclass(ArtistsBusyError, DatabaseUnavailableError)
 
 
+async def test_el_interbloqueo_sale_como_artists_busy_error_con_su_propio_mensaje() -> None:
+    failure = DBAPIError("SELECT", {}, SimpleNamespace(sqlstate="40P01"))
+    with pytest.raises(ArtistsBusyError) as raised:
+        await lock_live_artist_id(_Connection({}, fail_with=failure), uuid.uuid4())
+    assert "interbloqueo" in str(raised.value)
+    assert "siguen bloqueados" not in str(raised.value)
+
+
 async def test_otro_error_de_base_no_se_traduce() -> None:
     failure = DBAPIError("SELECT", {}, SimpleNamespace(sqlstate="XX000"))
     with pytest.raises(DBAPIError):

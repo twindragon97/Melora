@@ -178,7 +178,10 @@ class LovedSyncRunner:
             except TracksBusyError:
                 # Un merge atascado en las pistas de **este** usuario no es «base caída»: se cuenta y sigue el resto.
                 result.errors += 1
-                logger.warning("Pistas ocupadas por un merge en la fase A de loved; se sigue con el siguiente usuario.")
+                logger.warning(
+                    "Pistas ocupadas o en interbloqueo con un merge en la fase A de loved; "
+                    "se sigue con el siguiente usuario."
+                )
             except _DATABASE_DOWN:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase A de loved; se salta la fase B.")
@@ -297,7 +300,10 @@ class LovedSyncRunner:
                 keep_going = await self._resolve_item(item, result, changed_users, db_now)
             except TracksBusyError:
                 result.errors += 1
-                logger.warning("Pistas ocupadas por un merge en la fase B de loved; el ítem queda para el turno siguiente.")
+                logger.warning(
+                    "Pistas ocupadas o en interbloqueo con un merge en la fase B de loved; "
+                    "el ítem queda para el turno siguiente."
+                )
                 continue
             except _DATABASE_DOWN:
                 result.errors += 1
