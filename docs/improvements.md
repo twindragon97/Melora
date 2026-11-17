@@ -2888,3 +2888,25 @@ función, y entonces la prueba demostraría que el parche funciona, no que el c�
 Cuando se escriba la prueba de concurrencia de I6 ya habrá dos conexiones montadas, y con ellas esta rama se
 alcanza de verdad: A inserta la referencia mientras B está entre las dos sentencias. Apuntado aquí porque **no es
 parte de la carrera del MBID** y se perdería si se deja sólo como una línea de I6.
+
+### 56.5 `sembrar` no limpia entre pruebas, y eso no está dicho donde se usa
+
+El sembrador compartido `tests/integration/seed_merged_artist.py` lo usan ya ocho ficheros. La red de
+concurrencia del borrado (2026-11-17) descubrió **midiéndolo** que `sembrar` **no limpia entre pruebas**: con un
+canal fijo, la segunda siembra del mismo fichero choca con `pk_artist_provider_ref`. Lo resolvió derivando el
+canal del uuid del usuario, que es correcto.
+
+**Lo que conviene arreglar** es que ese hecho no está escrito en el sembrador, así que cada fichero nuevo lo
+descubre chocando. Dos salidas: decirlo en su docstring (barato), o que `sembrar` limpie lo que siembra (mejor,
+pero hay que comprobar que ningún fichero existente depende de que no lo haga).
+
+### 56.6 El rol del worker no sirve para probar las rutas de follow
+
+Medido en la misma pieza: la fixture `engine` que varios ficheros de integración importan de
+`test_musicbrainz_t7.py` es **el rol del worker**, y ese rol **no tiene permiso sobre
+`followed_external_artist`**, que `delete_external_follows` necesita. Copiarla para probar una ruta de follow da
+un fallo de permisos que parece un defecto del código.
+
+La pieza añadió su propia fixture con `create_app_engine`, que es el rol con el que corren esas rutas de verdad.
+Conviene que la fixture compartida diga de qué rol es, porque se está importando por comodidad a ficheros cuyo
+camino no corre con ese rol.
