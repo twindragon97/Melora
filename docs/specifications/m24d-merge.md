@@ -2000,11 +2000,35 @@ reconstruirlo:
 | diff | revisión | auditoría | cierre |
 |---|---|---|---|
 | `bb51df03` (S10a-1) | **PASS**, 8 hallazgos, ninguno bloqueante | **PASS**, 3 observaciones y 1 sospecha, ninguna bloqueante | `bd5a8124` |
-| `73e63b73` (S10a-2) | pendiente | pendiente | — |
-| `bd5a8124` (el propio cierre) | pendiente | pendiente | — |
+| `bb51df03..c553bb46` (S10a-2..5 + el cierre) | **PASS**, 6 no bloqueantes y 3 sospechas | **PASS**, 3 observaciones y 2 sospechas | `6cb89c54` |
+| `6cb89c54` (el segundo cierre) | — | — | — |
 
-Las tres filas pendientes **se revisan juntas** al cerrar S10a, no una por una: son diffs pequeños y contiguos, y
-la regla pide que lo revisado sea el árbol entregado, no que cada commit tenga su informe.
+**S10a queda cerrada con las dos puertas sobre el árbol entregado**, que es lo que la regla pide. Se revisaron
+**juntos** los cuatro commits posteriores a `bb51df03`, no uno por uno: son diffs pequeños y contiguos, y lo que
+la regla exige es que lo revisado sea el árbol que se entrega.
+
+El segundo cierre (`6cb89c54`) no lleva fila propia a propósito: son **logs y un docstring**, más dos pruebas
+añadidas; no cambia ninguna respuesta ni ninguna consulta. Lo que sí hice yo sobre él, porque era justo el riesgo
+que introducía, fue comprobar que **ningún** sitio del servidor construye el mensaje de `DatabaseUnavailableError`
+con datos de usuario: los treinta y tantos que lo lanzan interpolan ids de **catálogo** o texto fijo. Si alguien
+añade uno que interpole datos privados, ese registro empieza a filtrar.
+
+**Lo que las dos puertas verificaron y no hay que volver a investigar:**
+
+- Los **ocho** sitios que interpolan `artist_visible_sql`: paréntesis equilibrados, el fragmento envuelto entero
+  (así que ningún `AND`/`OR` del llamador lo reagrupa), alias en ámbito y apuntando a `artist`, sin colisión con
+  los alias internos, y ninguno es un `LEFT JOIN` que la condición convertiría en interno.
+- Que la condición nueva es **estrictamente más restrictiva**: no puede destapar lo que D-150 oculta.
+- Que los **cinco** sitios resuelven el salto **en el borde** y no dentro de las validaciones, y que la guarda y
+  la escritura usan siempre el **mismo** id (así que una fusión concurrente no salta ninguna comprobación).
+- Que no hay `KeyError` posible en los tres usos del resolver de lote: siembra el mapa con todos los ids pedidos.
+- Que la fecha de la tarjeta fusionada la fija el `ORDER BY` del store, no una casualidad.
+- Que el lote de ids del cliente está acotado (50 ítems) y el coste depende de la profundidad, no del número.
+- Que la conversión de texto a uuid del historial no puede recibir un valor mal formado, y por **dos** motivos
+  independientes: el tipo de la columna y el CHECK `ck_listen_context_coherence` de 0031.
+- Que el guardián de la lista blanca **no se afloja**: exige igualdad exacta en los dos sentidos.
+
+Los restos decididos y no tocados están en `docs/improvements.md` §53, §54 y §55.
 
 **Lo que las dos puertas confirmaron y conviene no volver a investigar:**
 
