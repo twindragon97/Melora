@@ -2257,3 +2257,22 @@ abrazarse.
   `ck_artist_not_merged_into_self` sólo prohíbe el autociclo. Su efecto, también medido, es benigno: el ayudante
   lanza a los 21 saltos en 0,032 s, sale como 503 genérico y al registro como texto fijo. **No es vector de
   agotamiento.** Pero conviene que 0074 no lo empeore.
+
+##### La revisión acertó el defecto y falló la red: una prueba secuencial no lo habría cazado
+
+La revisión propuso cubrir el bloqueante con «una prueba de integración sobre los escritores de
+`followed_artist`». **Eso es falso, medido:** `catalog/artist_identity.resolve_catalog_artists` **ya** resolvía al
+artista vivo antes del arreglo (lo añadió S10a-1, y su comentario lo dice: el id sale al cliente). O sea que
+secuencialmente el borrado **siempre tocó la fila correcta**, y una prueba de integración secuencial habría
+estado **verde con el defecto puesto**.
+
+Lo que distingue «resolver» de «resolver con bloqueo» es **sólo la concurrencia**. Así que la red que faltaba es
+una prueba de dos conexiones sobre el camino del borrado, con la mutación de referencia siendo el defecto
+original: quitar el bloqueo de `unfollow_catalog_identity`.
+
+**Y la moraleja, que vale más que el caso:** encargar la red equivocada es peor que no encargar ninguna, porque
+el resultado **parece cobertura**. Un informe de revisión puede acertar el defecto y errar el remedio, y el
+remedio es la parte que se queda en el árbol. Conviene comprobar que la prueba propuesta se pondría roja con el
+defecto puesto **antes** de encargarla, que es exactamente la condición de entrega que el proyecto ya exige a los
+agentes: *tu prueba no vale si no la has visto ponerse roja*. Esa condición también se aplica a quien decide qué
+prueba pedir.
