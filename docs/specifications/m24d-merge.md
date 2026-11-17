@@ -2108,11 +2108,23 @@ Dos consecuencias, las dos para S11a/I6 y ninguna para S10b:
 
 1. **S11a debe tomar `FOR UPDATE ... ORDER BY id` sobre los dos artistas**, y lo mismo S11b al deshacer. El
    `ORDER BY id` no es cosmético: fija el orden de bloqueo frente a los lotes del ayudante.
-2. **I6 tiene que probar que espera de verdad**, con dos transacciones: una reteniendo el `FOR UPDATE` del merge
-   y la otra llamando al ayudante. Hoy ninguna prueba de S10b-1 ejerce el `FOR KEY SHARE`: las tres siembran una
-   fusión **ya terminada**, así que **quitar `FOR KEY SHARE` de la consulta las dejaría verdes** y el ayudante
-   quedaría reducido al resolvedor de lectura que ya existía. Eso no es un defecto de S10b-1 —esa prueba necesita
-   concurrencia real— pero sí es la razón de que no se pueda dar el bloqueo por verificado.
+2. ~~**I6 tiene que probar que espera de verdad**~~ — **CERRADO el 2026-11-17, y no en I6.** Escrito el párrafo
+   anterior quedaba claro que no hacía falta la 0074 para probarlo: basta **simular el merge** con una transacción
+   que retenga `SELECT ... FOR UPDATE` sobre el artista. Está en
+   `tests/integration/test_live_artist_lock_concurrency.py`, con el motor del propietario reteniendo y el del rol
+   del worker esperando, y comprueba tres cosas: que **vence con `ArtistsBusyError`** tras esperar de verdad, que
+   sin nadie reteniendo **no espera**, y que **`lock_timeout` vuelve a su valor anterior** tras bloquear.
+
+   **Medido:** quitar `FOR KEY SHARE` de `_LOCK_ARTISTS` la pone roja con `DID NOT RAISE ArtistsBusyError`. O sea
+   que el bloqueo **sí** es un bloqueo, que es lo que ninguna prueba demostraba hasta ahora: las tres de S10b-1
+   siembran una fusión **ya terminada**, así que habrían seguido verdes con el ayudante reducido al resolvedor de
+   lectura.
+
+   La espera va **en un solo sentido a propósito** (A retiene y no pide nada más), porque el `deadlock_timeout`
+   por defecto es 1 s y vencería antes que el `lock_timeout` de 2 s: una prueba mal montada daría `40P01` y
+   fallaría por un motivo distinto del que pretende medir.
+
+   **Lo que sigue siendo de I6** es la carrera completa MBID + fusión + deshacer, que sí necesita la 0074.
 
 **Y un abrazo que S10b-1 evitó por los pelos**, anotado porque la forma volverá en S10b-2: la primera entrega
 tomaba **dos bloqueos en llamadas separadas** (el dueño del canal, y luego el dueño del MBID para distinguir
