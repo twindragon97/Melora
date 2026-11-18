@@ -35,7 +35,7 @@ from melora.catalog.duplicate_dismissal import (
     SameTrackError,
     TrackNotFoundError,
 )
-from melora.catalog.merge_preview import MergePreviewReader, TrackDetail
+from melora.catalog.merge_preview import ArtistDetail, MergePreviewReader, TrackDetail
 from melora.catalog.track_merge import (
     MergeAuditMissingError,
     MergeBusyError,
@@ -94,6 +94,7 @@ class _MergeNoun(NamedTuple):
     same_entity_detail: str
     dismiss_missing_detail: str
     busy_detail: str
+    preview_missing_detail: str
 
 
 _MERGE_NOUNS = {
@@ -102,12 +103,14 @@ _MERGE_NOUNS = {
         "Las dos pistas son la misma.",
         "Alguna de las pistas no existe.",
         "Las pistas están ocupadas. Inténtalo de nuevo.",
+        "Alguna de las pistas no existe o ya está fusionada.",
     ),
     "artist": _MergeNoun(
         "artistas",
         "Los dos artistas son el mismo.",
         "Alguno de los artistas no existe.",
         "Los artistas están ocupados. Inténtalo de nuevo.",
+        "Alguno de los artistas no existe o ya está fusionado.",
     ),
 }
 
@@ -194,6 +197,54 @@ def build_admin_catalog_duplicates_router(
         }
         return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
 
+    async def _artist_merge_preview(
+        request: Request, session: AuthenticatedSession, absorbed_id: uuid.UUID, survivor_id: uuid.UUID
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        try:
+            found = await previews.preview_artists(absorbed_id=absorbed_id, survivor_id=survivor_id)
+            if found is None:
+                return problem_response(
+                    status_code=404,
+                    title="No encontrado",
+                    code="not_found",
+                    detail=_MERGE_NOUNS["artist"].preview_missing_detail,
+                    request_id=request_id,
+                )
+            request_artwork = (
+                await artwork.load(
+                    session, artist_ids=[found.absorbed.id, found.survivor.id], wait_for_thumbnails=False
+                )
+                if artwork is not None
+                else None
+            )
+        except DatabaseUnavailableError:
+            logger.error("admin.catalog.merge_preview: base de datos no disponible (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
+        def detail(artist: ArtistDetail) -> dict[str, object]:
+            return {
+                "id": str(artist.id),
+                "name": artist.name,
+                "artwork": None if request_artwork is None else request_artwork.artist_artwork(artist.id),
+                "youtube_channel_id": artist.youtube_channel_id,
+                "mbid": artist.mbid,
+                "track_count": artist.track_count,
+                "album_count": artist.album_count,
+                "created_at": artist.created_at.isoformat(),
+            }
+
+        body = {
+            "absorbed": detail(found.absorbed),
+            "survivor": detail(found.survivor),
+            "audio_outcome": "none",
+            "cancels_download": False,
+            "warnings": [],
+            "blocked": found.blocked,
+            "suggested_survivor_id": str(found.suggested_survivor_id),
+        }
+        return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+
     @router.get(_DUPLICATES_PATH, include_in_schema=False, **requires_permission(Permission.CATALOG_CORRECT))
     async def list_duplicates(
         request: Request,
@@ -271,17 +322,18 @@ def build_admin_catalog_duplicates_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        if kind != "track":
-            return _kind_unavailable(request_id)
+        noun = _MERGE_NOUNS[kind]
         if track_id == into:
             return problem_response(
                 status_code=422,
                 title="Datos inválidos",
                 code="validation_error",
-                detail="Las dos pistas son la misma.",
+                detail=noun.same_entity_detail,
                 request_id=request_id,
                 extra={"errors": [{"field": "into", "code": "same_as_id"}]},
             )
+        if kind == "artist":
+            return await _artist_merge_preview(request, session, track_id, into)
         try:
             found = await previews.preview_tracks(absorbed_id=track_id, survivor_id=into)
             if found is None:
@@ -289,7 +341,7 @@ def build_admin_catalog_duplicates_router(
                     status_code=404,
                     title="No encontrado",
                     code="not_found",
-                    detail="Alguna de las pistas no existe o ya está fusionada.",
+                    detail=noun.preview_missing_detail,
                     request_id=request_id,
                 )
             request_artwork = (

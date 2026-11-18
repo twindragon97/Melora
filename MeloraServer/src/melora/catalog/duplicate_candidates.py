@@ -138,8 +138,16 @@ class ArtistDuplicatePage:
 # `youtube_music` cuyo lookup está `resolved`. `external_id` es texto y `mbid` uuid, de ahí la comparación en texto.
 # La señal `same_mbid` exige una referencia de un lado y un canal del otro (la PK de 0030 impide dos referencias al
 # mismo MBID); el conflicto, en cambio, cuenta cualquier pareja de MBID distintos, de donde venga.
-_ARTIST_CANDIDATES_CTE = (
-    "WITH ref_mbid AS ( "
+#
+# Público porque la vista previa del merge de artistas (`merge_preview`) tiene que bloquear exactamente los pares
+# que esta lista excluye por conflicto de MBID: dos definiciones de la misma regla divergirían, y divergir
+# significaría un botón «Merge» para un par que no debería poder fusionarse. Es más ancho que la función del
+# merge (`P0M11`, que solo compara referencias): bloquear de más es el lado seguro, no lo estreches.
+#
+# `ARTIST_MBID_CTES` son tres CTE sin `WITH` (`ref_mbid`, `channel_mbid`, `artist_mbid`) para colgarlas de uno;
+# `ARTIST_MBID_CONFLICT_SQL` es un `EXISTS` con dos huecos `{first}` y `{second}` (expresiones de id de artista).
+ARTIST_MBID_CTES = (
+    "ref_mbid AS ( "
     "  SELECT artist_id, lower(external_id) AS mbid FROM artist_provider_ref WHERE provider = 'musicbrainz' "
     "), channel_mbid AS ( "
     "  SELECT r.artist_id, l.mbid::text AS mbid FROM artist_provider_ref r "
@@ -147,7 +155,14 @@ _ARTIST_CANDIDATES_CTE = (
     "  WHERE r.provider = 'youtube_music' AND l.status = 'resolved' AND l.mbid IS NOT NULL "
     "), artist_mbid AS ( "
     "  SELECT artist_id, mbid FROM ref_mbid UNION SELECT artist_id, mbid FROM channel_mbid "
-    "), edges AS ( "
+    ")"
+)
+ARTIST_MBID_CONFLICT_SQL = (
+    "EXISTS (SELECT 1 FROM artist_mbid m1 JOIN artist_mbid m2 ON m2.mbid <> m1.mbid "
+    "        WHERE m1.artist_id = {first} AND m2.artist_id = {second})"
+)
+_ARTIST_CANDIDATES_CTE = (
+    f"WITH {ARTIST_MBID_CTES}, edges AS ( "
     "  SELECT a.id AS low_id, b.id AS high_id, true AS is_name, false AS is_mbid "
     "  FROM artist a JOIN artist b ON a.id < b.id AND a.name_normalized = b.name_normalized "
     "  UNION ALL "
@@ -164,8 +179,7 @@ _ARTIST_PAIRS_FROM_WHERE = (
     "FROM artist_candidate c "
     "WHERE {dismissal} (SELECT 1 FROM catalog_duplicate_dismissal d "
     "                   WHERE d.kind = 'artist' AND d.low_id = c.low_id AND d.high_id = c.high_id) "
-    "  AND NOT EXISTS (SELECT 1 FROM artist_mbid m1 JOIN artist_mbid m2 ON m2.mbid <> m1.mbid "
-    "                  WHERE m1.artist_id = c.low_id AND m2.artist_id = c.high_id) "
+    "  AND NOT " + ARTIST_MBID_CONFLICT_SQL.format(first="c.low_id", second="c.high_id") + " "
 )
 _ARTIST_CURSOR_CLAUSE = " AND (c.low_id, c.high_id) > (CAST(:cursor_low AS uuid), CAST(:cursor_high AS uuid)) "
 _ARTIST_PAGE_HEAD = "SELECT c.low_id, c.high_id, c.same_name, c.same_mbid "

@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.admin_queue import _RUNNING_STATES_SQL
-from melora.catalog.duplicate_candidates import HAS_AUDIO_SQL
+from melora.catalog.duplicate_candidates import ARTIST_MBID_CONFLICT_SQL, ARTIST_MBID_CTES, HAS_AUDIO_SQL
 from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -120,9 +120,106 @@ def _warnings(absorbed: TrackDetail, survivor: TrackDetail) -> list[str]:
     return warnings
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistDetail:
+    """Lo que la pantalla de comparar enseña de un artista (spec §2.2): identidad y recuentos de **catálogo**
+    (D-363.4), nunca likes, seguidores ni escuchas."""
+
+    id: UUID
+    name: str
+    youtube_channel_id: str | None
+    mbid: str | None
+    track_count: int
+    album_count: int
+    created_at: datetime
+
+    @property
+    def has_links(self) -> bool:
+        return self.youtube_channel_id is not None or self.mbid is not None
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistMergePreview:
+    absorbed: ArtistDetail
+    survivor: ArtistDetail
+    blocked: str | None
+    suggested_survivor_id: UUID
+
+
+def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -> UUID:
+    """§5.3 (D-365), en este orden: (1) la que tiene enlaces (MBID o canal de YouTube Music), (2) la de más
+    pistas, (3) la más antigua. El `id` desempata solo para que el resultado sea determinista."""
+    best = min(
+        (absorbed, survivor),
+        key=lambda artist: (not artist.has_links, -artist.track_count, artist.created_at, artist.id.bytes),
+    )
+    return best.id
+
+
+_ARTIST_DETAIL_SQL = text(
+    "SELECT a.id, a.name, a.created_at, "
+    "       (SELECT r.external_id FROM artist_provider_ref r "
+    "        WHERE r.artist_id = a.id AND r.provider = 'youtube_music' LIMIT 1) AS youtube_channel_id, "
+    "       (SELECT r.external_id FROM artist_provider_ref r "
+    "        WHERE r.artist_id = a.id AND r.provider = 'musicbrainz' LIMIT 1) AS mbid, "
+    "       (SELECT count(*) FROM track t WHERE t.primary_artist_id = a.id AND t.merged_into_id IS NULL) "
+    "         AS track_count, "
+    "       (SELECT count(*) FROM album al WHERE al.primary_artist_id = a.id) AS album_count "
+    "FROM artist a WHERE a.id = ANY(:ids) AND a.merged_into_id IS NULL"
+)
+# El predicado es el de la lista de candidatos, importado y no copiado (ver su comentario en
+# `duplicate_candidates`). Es DELIBERADAMENTE más ancho que la función del merge, que rechaza (`P0M11`)
+# comparando solo referencias: si la vista previa bloquea algo que la función habría aceptado, el administrador
+# pierde un botón (lado seguro). Lo peligroso es lo contrario: enseñar «Merge» para un par que luego falla.
+_ARTIST_MBID_CONFLICT_SQL = text(
+    f"WITH {ARTIST_MBID_CTES} "
+    f"SELECT {ARTIST_MBID_CONFLICT_SQL.format(first=':first_id', second=':second_id')} AS conflict"
+)
+
+
 class MergePreviewReader:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def preview_artists(self, *, absorbed_id: UUID, survivor_id: UUID) -> ArtistMergePreview | None:
+        """`None` si alguno de los dos no existe o ya está fusionado."""
+        try:
+            async with self._engine.connect() as connection:
+                rows = {
+                    row["id"]: row
+                    for row in (
+                        await connection.execute(_ARTIST_DETAIL_SQL, {"ids": [absorbed_id, survivor_id]})
+                    ).mappings()
+                }
+                if absorbed_id not in rows or survivor_id not in rows:
+                    return None
+                conflict = (
+                    await connection.execute(
+                        _ARTIST_MBID_CONFLICT_SQL, {"first_id": absorbed_id, "second_id": survivor_id}
+                    )
+                ).scalar_one()
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError("No se pudo leer la vista previa del merge.") from exc
+
+        def detail(artist_id: UUID) -> ArtistDetail:
+            row = rows[artist_id]
+            return ArtistDetail(
+                id=artist_id,
+                name=row["name"],
+                youtube_channel_id=row["youtube_channel_id"],
+                mbid=row["mbid"],
+                track_count=int(row["track_count"]),
+                album_count=int(row["album_count"]),
+                created_at=row["created_at"],
+            )
+
+        absorbed, survivor = detail(absorbed_id), detail(survivor_id)
+        return ArtistMergePreview(
+            absorbed=absorbed,
+            survivor=survivor,
+            blocked="mbid_conflict" if conflict else None,
+            suggested_survivor_id=_suggested_artist_survivor(absorbed, survivor),
+        )
 
     async def preview_tracks(self, *, absorbed_id: UUID, survivor_id: UUID) -> MergePreview | None:
         """`None` si alguna de las dos no existe o ya está fusionada."""

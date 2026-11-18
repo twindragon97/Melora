@@ -43,9 +43,11 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         "(spec m24d-merge §5.3).",
     ),
     "catalog/merge_preview.py": (
-        1,
-        "Vista previa de administracion (S6c): solo las pistas VIVAS, porque una ya fusionada responde 404. Sin "
-        "datos del usuario (spec m24d-merge §2.2).",
+        3,
+        "Vista previa de administracion (S6c): solo las pistas VIVAS, porque una ya fusionada responde 404 (1). "
+        "Vista previa de artistas (S12-4): solo los artistas VIVOS por el mismo motivo (1), y el recuento de "
+        "pistas del catalogo de un artista no cuenta las absorbidas (1). Sin datos del usuario (spec "
+        "m24d-merge §2.2).",
     ),
     "acquisition/visible_tracks.py": (
         1,

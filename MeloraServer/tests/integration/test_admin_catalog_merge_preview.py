@@ -231,9 +231,13 @@ async def test_errors(env: _Env, client: httpx.AsyncClient, seeded: _Catalog) ->
     assert (await client.get(_url(ghost, first), headers=admin.headers)).status_code == 404
     assert (await client.get(_url(first, first), headers=admin.headers)).status_code == 422
     assert (await client.get(_url(first, second), headers=listener.headers)).status_code == 403
+    # `kind=artist` ya no esta cerrado (S12-4): con ids de PISTA no encuentra artistas, y la ruta lo dice como 404 normal.
     artist = await client.get(_url(first, second, kind="artist"), headers=admin.headers)
     assert artist.status_code == 404
-    assert artist.json()["code"] == "catalog.duplicates_kind_unavailable"
+    assert artist.json()["code"] == "not_found"
+    # `album` no es un tipo fusionable (el esquema no tiene columna de fusion): el `Literal["track", "artist"]` de la
+    # ruta lo rechaza como 422 de validacion, no como 404 (medido), y no es una puerta "pendiente".
+    assert (await client.get(_url(first, second, kind="album"), headers=admin.headers)).status_code == 422
 
     await _real_merge(env, admin, first, second)
     assert (await client.get(_url(first, second), headers=admin.headers)).status_code == 404
