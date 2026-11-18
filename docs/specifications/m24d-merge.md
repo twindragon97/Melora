@@ -2358,7 +2358,7 @@ aparte y **antes** de 0074, que es lo que lo vuelve frecuente en artistas.
 |---|---|---|
 | **S10c** | traducir `40P01` en los **dos** ayudantes (`live_track.py`, `live_artist.py`) al error ocupado que las rutas ya responden 503, con mensaje propio distinto del vencimiento | unitarias con `sqlstate="40P01"` fabricado, como las de `55P03`; un `XX000` sigue saliendo pelado |
 | **S11a-1** | 0074: el esqueleto de `catalog_merge_artists` — argumentos, **`FOR UPDATE ... ORDER BY id` explícito** sobre los dos artistas, H2 de auditoría, `stale`, **el rechazo por MBID distinto**, la fila de `catalog_merge` (`audio_outcome='none'`, `download_cancelled=false`), la compresión de cadenas, `merged_into_id = B` y la carátula | sin unitarias; su prueba la escribe la pieza siguiente |
-| **S11a-1t** | la prueba que discrimina el requisito 1: `catalog_merge_artists` abierta en una conexión y `lock_live_artist_id` en otra **tiene que** lanzar `ArtistsBusyError`. **Mutación de entrega: quitar el `FOR UPDATE` de 0074 y verla roja** | + batería completa |
+| **S11a-1t** | la prueba que discrimina el requisito 1: `catalog_merge_artists` abierta en una conexión y `lock_live_artist_id` en otra **tiene que** lanzar `ArtistsBusyError`. **Mutación de entrega: quitar el `FOR UPDATE` de 0074 y verla roja** | — (la batería completa se mueve al final de S11a-3; ver abajo) |
 | **S11a-2** | las tablas privadas: `followed_artist` con la regla de likes (`followed_at = LEAST`) y su diario **con `user_id`** | — |
 | **S11a-3** | las compartidas: `track.primary_artist_id`, `album.primary_artist_id`, `track_artist` (colisión `(track, B, role)` → se borra la de A) y `artist_provider_ref` | — |
 | **S11b** | el undo, reemplazando `catalog_undo_merge` para despachar por `kind` | + batería completa |
@@ -2378,6 +2378,26 @@ Dos detalles que esa sustitución obliga a cambiar y que no son evidentes:
 - La función es `SECURITY DEFINER` con `GRANT EXECUTE` al rol de la **app**, luego la conexión que retiene es la
   del motor de la app; la que espera sigue siendo la del **worker**, que puede tomar `FOR KEY SHARE` sobre
   `artist` por los grants de 0073.
+
+**S11a-1t medida por mí (2026-11-18), y la mutación demuestra algo más limpio de lo que esperaba.** Mutando
+**solo la función de `melora_ci`** (`CREATE OR REPLACE` sin el `FOR UPDATE`, nunca el fichero, para no poder
+dejar el árbol mutado):
+
+| prueba | con 0074 sano | sin el `FOR UPDATE` |
+|---|---|---|
+| `test_catalog_merge_artists_lock.py` (nueva, llama a la función **real**) | 3 pasadas | **1 roja** |
+| `test_live_artist_lock_concurrency.py` (la vieja, **simula** el merge) | 3 pasadas | **3 pasadas** |
+
+Esa segunda fila es la lección de §5.1.9 **medida en vez de razonada**: con la protección del merge quitada, la
+red que parecía cubrirla sigue entera en verde. Una prueba que simula lo que quiere vigilar no vigila nada, y
+desde fuera es indistinguible de una que sí.
+
+**Cadencia de la batería completa, revisada el 2026-11-18.** La tabla decía «+ batería completa» en S11a-1t;
+la muevo al **final de S11a-3**. Motivo: 0074 solo añade una función que todavía nadie llama, así que la medida
+ancha de ayer (3063 con 0073) sigue siendo la línea base buena, y dos horas aquí bloquean S11a-2 y S11a-3 sin
+comprar información. Es la misma decisión que tomé en 0071 («tras I1a y otra vez tras S2d, no tras cada S2*»).
+Lo que sí corrí: `unit`+`architecture` completas y un subconjunto de integración con el arranque del owner, el
+esqueleto de pistas, las dos de concurrencia y los grants por columna.
 
 **La forma de salida de 0074, decidida (2026-11-18): `RETURNS TABLE (merge_id uuid)`, una sola columna.** 0071
 devuelve tres (`merge_id`, `audio_outcome`, `download_cancelled`) porque ahí las tres se calculan. En artistas las
