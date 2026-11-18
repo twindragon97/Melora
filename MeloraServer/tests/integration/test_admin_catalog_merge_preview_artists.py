@@ -40,6 +40,7 @@ class _Artists:
         self.artist_ids: list[uuid.UUID] = []
         self.track_ids: list[uuid.UUID] = []
         self.album_ids: list[uuid.UUID] = []
+        self.channels: list[str] = []
 
     def name(self, label: str) -> str:
         return f"prevart-{self.tag}-{label}"
@@ -100,6 +101,17 @@ class _Artists:
     async def mbid(self, artist_id: uuid.UUID, mbid: uuid.UUID) -> None:
         await self.ref(artist_id, "musicbrainz", str(mbid), "musicbrainz_url")
 
+    async def resolved_channel(self, artist_id: uuid.UUID, label: str, mbid: uuid.UUID) -> None:
+        """Canal de YouTube Music del artista cuyo lookup resolvio a `mbid` (la fuente por canal del identificador)."""
+        channel = f"UC-prev-{self.tag}-{label}"
+        await self.ref(artist_id, "youtube_music", channel, "provider_declared")
+        async with self.env.owner_engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO musicbrainz_lookup (channel_id, status, mbid) VALUES (:c, 'resolved', :m)"),
+                {"c": channel, "m": mbid},
+            )
+        self.channels.append(channel)
+
     async def merge_into(self, absorbed: uuid.UUID, survivor: uuid.UUID) -> None:
         async with self.env.owner_engine.begin() as connection:
             await connection.execute(
@@ -113,6 +125,9 @@ class _Artists:
             await connection.execute(text("DELETE FROM track WHERE id = ANY(:tracks)"), params)
             await connection.execute(text("DELETE FROM album WHERE id = ANY(:albums)"), params)
             await connection.execute(text("DELETE FROM artist_provider_ref WHERE artist_id = ANY(:artists)"), params)
+            await connection.execute(
+                text("DELETE FROM musicbrainz_lookup WHERE channel_id = ANY(:channels)"), {"channels": self.channels}
+            )
             await connection.execute(text("DELETE FROM artist WHERE id = ANY(:artists)"), params)
 
 
@@ -200,6 +215,38 @@ async def test_mbid_conflict_blocks_the_preview_and_hides_the_pair_from_the_list
     # Una sola aserción con las dos mitades: si la regla se duplica y diverge, el fallo muestra cuál cae.
     assert (blocked["blocked"], _key(first, second) in listed) == ("mbid_conflict", False)
     assert (free["blocked"], _key(free_first, free_second) in listed) == (None, True)
+
+
+async def test_conflict_shows_both_effective_mbids_even_when_one_comes_from_the_channel(
+    env: _Env, client: httpx.AsyncClient, artists: _Artists
+) -> None:
+    """D-376: el `mbid` de B (sin referencia, canal resuelto) no sale en blanco junto al bloqueo que causa."""
+    admin = await _account(env, "owner")
+    with_ref = await artists.artist(artists.name("withref"))
+    via_channel = await artists.artist(artists.name("viachannel"))
+    ref_mbid, channel_mbid = uuid.uuid4(), uuid.uuid4()
+    await artists.mbid(with_ref, ref_mbid)
+    await artists.resolved_channel(via_channel, "b", channel_mbid)
+
+    body = await _get(client, admin, with_ref, via_channel)
+
+    assert body["blocked"] == "mbid_conflict"
+    assert (body["absorbed"]["mbid"], body["survivor"]["mbid"]) == (str(ref_mbid), str(channel_mbid))
+
+
+async def test_reference_mbid_takes_precedence_over_the_channel_one(
+    env: _Env, client: httpx.AsyncClient, artists: _Artists
+) -> None:
+    admin = await _account(env, "owner")
+    both = await artists.artist(artists.name("both"))
+    bare = await artists.artist(artists.name("bare"))
+    ref_mbid, channel_mbid = uuid.uuid4(), uuid.uuid4()
+    await artists.mbid(both, ref_mbid)
+    await artists.resolved_channel(both, "a", channel_mbid)
+
+    body = await _get(client, admin, both, bare)
+
+    assert body["absorbed"]["mbid"] == str(ref_mbid)
 
 
 async def test_suggested_survivor_prefers_the_artist_with_links_over_the_one_with_more_tracks(

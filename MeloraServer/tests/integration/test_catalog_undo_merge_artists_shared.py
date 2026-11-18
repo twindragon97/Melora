@@ -13,6 +13,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from melora.platform.config import Settings
 from tests.integration.seed_merged_artist import insertar_artista, insertar_referencia, sembrar
@@ -187,6 +188,32 @@ async def test_caratula_desalojada_por_el_conserje_no_hace_fallar_el_undo(
     assert await _undone_at(test_db_env, merge_id) is not None
     assert await _valor(test_db_env, "SELECT artwork_id FROM artist WHERE id = :i", {"i": a}) == x
     assert await _valor(test_db_env, "SELECT count(*) FROM artwork WHERE id = :x", {"x": x}) == 1
+
+
+async def test_forma_vieja_de_la_caratula_falla_en_voz_alta(
+    test_db_env: Settings, actor, par_vivo, limpieza
+) -> None:
+    """Revision A: la rama `artist` exige `artwork_id` Y `copied_artwork_id`.
+
+    El paso 9 escribe siempre las dos, asi que la forma anterior a D-375 (solo `artwork_id`) es inalcanzable por
+    el camino normal y la fila se fabrica a mano. Si alguien relaja la condicion, el undo volveria a pasar en
+    silencio: no repondria nada y ademas borraria el diario.
+    """
+    a, b = par_vivo
+    merge_id = await _fusionar(test_db_env, actor, a, b)
+    await _owner(
+        test_db_env,
+        "INSERT INTO catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action) "
+        "SELECT :m, coalesce(max(seq), 0) + 1, 'artist', NULL, "
+        "       jsonb_build_object('id', cast(:b AS text)), jsonb_build_object('artwork_id', NULL), 'updated' "
+        "FROM catalog_merge_moved_row WHERE merge_id = :m",
+        {"m": merge_id, "b": str(b)},
+    )
+
+    with pytest.raises(DBAPIError, match="forma de before desconocida para artist"):
+        await _deshacer(test_db_env, actor, merge_id)
+
+    assert await _undone_at(test_db_env, merge_id) is None
 
 
 # --- #3 track.primary_artist_id ----------------------------------------------------------------------------------
