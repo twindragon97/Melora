@@ -2690,6 +2690,30 @@ pruebas de ruta no podían ver.
 Así que I6 queda en dos piezas: **I6-1** la equivalencia sembrador/función, y **I6-2** la foto del estado completo
 para el `merge + undo idéntico`.
 
+#### I6-1, medida: la equivalencia es total, y la suposición queda validada
+
+`tests/integration/test_merge_real_vs_sembrador_i6.py`, dos pruebas, verdes. Compara `to_jsonb` de **todas** las
+columnas de las cinco tablas entre un mundo sembrado a mano y uno fusionado de verdad, con los ids sustituidos por
+etiquetas. **No difiere ninguna columna**: lo que `sembrar_forma_post_merge` supuso cuando la función no existía es
+exactamente lo que la función hace.
+
+**Y el control no es decorativo.** La segunda prueba compara `sembrar_forma_52` contra el merge real y afirma que
+las diferencias son **exactamente dos** —`track.primary_artist_id` y `track_artist.artist_id`, las dos de la pista
+colgada de A, con valor sembrado `A` y real `B`—. Eso es lo que convierte el verde de la primera en información:
+un comparador que no se ha visto detectar una diferencia no distingue «igual» de «no mira».
+
+Dos límites que hay que decir con precisión, porque «total» sin ellos sería falso:
+
+1. **Quedan fuera las columnas de tiempo** (`*_at`) y `variant_key`, por volátiles. Así que la regla `followed_at =
+   LEAST` de §4.4 **no la mide esta prueba**; la miden
+   `test_catalog_merge_artists_private.py::test_follow_con_colision_deja_una_fila_con_la_fecha_mas_antigua` y las
+   idas y vueltas de `_followed.py`, incluido el empate.
+2. **De los seis ficheros de ruta, cinco quedan validados y el sexto no, a propósito.**
+   `test_artist_visibility_merged_s10a5.py` usa `sembrar_forma_52`, que es un estado que **el merge no produce**:
+   es el que §52 mide que puede dejar el worker insertando catálogo ya redirigido. O sea que su premisa no es una
+   suposición sobre el merge, sino la forma de §52 — y ahora sabemos **en qué dos columnas** se separa. Es la misma
+   familia que §58.1.
+
 #### Lo que queda
 
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
