@@ -145,6 +145,12 @@ class AuditAction(StrEnum):
     #: Un admin deshace un merge de pistas (M24d S7b). El recurso es el `catalog_merge` (`resource_id` = `merge_id`),
     #: porque `catalog_undo_merge` localiza la fila por ahi (0072). Mismo resumen que el merge.
     CATALOG_TRACK_MERGE_UNDONE = "catalog.track.merge_undone"
+    #: Un admin fusiona dos artistas (M24d-2). La exige `catalog_merge_artists` (0074) en la misma transaccion: sin
+    #: esta fila levanta `P0M20`. El recurso es el artista absorbido; nunca ids de usuario ni recuentos (D-363.4).
+    CATALOG_ARTIST_MERGED = "catalog.artist.merged"
+    #: Un admin deshace un merge de artistas. La exige `catalog_undo_merge`, y el recurso es el `catalog_merge`
+    #: (`resource_id` = `merge_id`), porque la funcion localiza la fila por ahi. Mismo resumen que el merge.
+    CATALOG_ARTIST_MERGE_UNDONE = "catalog.artist.merge_undone"
 
 
 class AuditOutcome(StrEnum):

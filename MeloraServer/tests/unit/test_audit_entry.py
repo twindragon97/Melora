@@ -209,6 +209,8 @@ def test_audit_action_identifiers_are_stable() -> None:
         "catalog.duplicate.undismissed",
         "catalog.track.merged",
         "catalog.track.merge_undone",
+        "catalog.artist.merged",
+        "catalog.artist.merge_undone",
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",
         "catalog.album_import.refreshed",
