@@ -2399,6 +2399,21 @@ comprar información. Es la misma decisión que tomé en 0071 («tras I1a y otra
 Lo que sí corrí: `unit`+`architecture` completas y un subconjunto de integración con el arranque del owner, el
 esqueleto de pistas, las dos de concurrencia y los grants por columna.
 
+#### 5.1.12 Dos cosas medidas al revisar S11a-2, las dos para S11b
+
+1. **El undo rompe a propósito ante una `table_name` sin rama, así que S11b tiene trabajo obligatorio que no es
+   «despachar por `kind`».** Medido en `0072_catalog_undo_merge.py:183` y su docstring: el `CASE` del diario va
+   **sin `ELSE`**, y cualquier `table_name` sin rama levanta `case_not_found`. 0074 escribe ya dos nombres que
+   0072 no conoce, `artist` y `followed_artist`, luego S11b **tiene que añadir las dos ramas** o el undo de un
+   artista fallará con un error pelado que ninguna de las traducciones de §3.2 recoge. Y el orden del diario es
+   `ORDER BY r.seq DESC` (línea 188), que es lo que el comentario del paso 10 afirma: comprobado, no supuesto.
+2. **El empate de `followed_at` no está probado, y es el caso interesante del paso 10 precisamente por lo que
+   **no** escribe.** Si A y B tienen la misma fecha, el `LEAST` deja el valor igual y la condición
+   `r.followed_at < existing.followed_at` **omite la fila `updated`** del diario. El comportamiento es correcto
+   —no hay nada que reponer— pero significa que el undo tiene que ser correcto para una forma de diario con
+   `deleted` y **sin** `updated`. Lo apuntó el propio agente como límite de sus datos (fechas a 30 días), y su
+   sitio natural es la pieza del undo, no esta. Anotado en `docs/improvements.md` §57.
+
 **La forma de salida de 0074, decidida (2026-11-18): `RETURNS TABLE (merge_id uuid)`, una sola columna.** 0071
 devuelve tres (`merge_id`, `audio_outcome`, `download_cancelled`) porque ahí las tres se calculan. En artistas las
 otras dos serían **constantes sin significado**, y devolver una constante invita a que la ruta la lea y la enseñe;

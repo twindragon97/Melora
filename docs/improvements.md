@@ -2989,5 +2989,27 @@ O sea que **`merged_into_id` es un nombre de columna que viven tres tablas** (`t
 regla, al ser por nombre, mete a `artwork` en la lista con su motivo. Es conservador a propósito: preferible a
 distinguir tablas y equivocarse.
 
-Cuando llegue el merge de artistas (0074, S11a) hay que anotar su fichero en `_MERGED_INTO_WRITERS`, y **esa
-anotación es el sitio donde alguien tiene que leer el motivo**, no sólo añadir una línea.
+~~Cuando llegue el merge de artistas (0074, S11a) hay que anotar su fichero en `_MERGED_INTO_WRITERS`, y **esa
+anotación es el sitio donde alguien tiene que leer el motivo**, no sólo añadir una línea.~~
+
+**RETIRADO el 2026-11-18, al llegar 0074: esta instrucción era falsa.** El guardián **excluye `migrations/`** con
+motivo escrito en su propio docstring («escriben la columna por definicion; las funciones SQL de fusion de pistas
+viven ahi»), así que 0074 **no se escanea nunca** y no hay nada que anotar. Si hubiera seguido mi propia
+instrucción, habría encargado una anotación sobre un fichero que la regla no lee —y la anotación habría afirmado
+una protección inexistente, que es exactamente el defecto de §56.1.
+
+Lo que queda en pie es el requisito 3 de S10b, que dice lo mismo desde el otro lado: **el escritor real de
+`merged_into_id` de artistas vive en una función SQL de migración y el guardián no lo verá jamás.** Eso está
+**cerrado por la vía de estar declarado**, no por la de arreglarlo.
+
+## 57. Restos de S11a-2 (2026-11-18)
+
+**57.1 · El empate de `followed_at` no está probado, y es el caso interesante por lo que *no* escribe.** El paso
+10 de 0074 mueve el follow de A a B con `followed_at = LEAST(...)` y escribe la fila `updated` del diario sólo
+cuando `r.followed_at < existing.followed_at`. Con fechas **iguales** el `LEAST` deja el valor igual y **no hay
+fila `updated`**: correcto, porque no hay nada que reponer, pero significa que el undo tiene que ser correcto
+ante un diario con `deleted` y **sin** `updated`. Los datos del agente son fechas a 30 días, así que ese camino
+no se ejercita. Lo apuntó él mismo como límite, que es lo que hace útil el informe.
+
+**Decisión: la prueba va en la pieza del undo (S11b), no en S11a-2.** El empate importa por lo que obliga al
+undo, no por lo que hace el merge, y probarlo donde no se nota no demuestra nada.

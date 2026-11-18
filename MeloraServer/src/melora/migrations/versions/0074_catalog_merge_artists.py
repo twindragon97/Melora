@@ -201,6 +201,69 @@ BEGIN
                 'updated'
             );
         END IF;
+
+        -- 10. followed_artist (privada): B se queda con el `followed_at` mas antiguo (misma regla que `track_like`,
+        -- 9d de 0071; §4.4). El `DO UPDATE` solo funciona por ser esta funcion SECURITY DEFINER: la app tiene
+        -- SELECT, INSERT y DELETE sobre `followed_artist`, no UPDATE (0027). El `followed_at` previo de B se lee de
+        -- `public.followed_artist` (las CTE de una sentencia ven la misma instantanea), no del RETURNING. Las filas
+        -- de diario llevan `user_id` NO NULO (CHECK H3: `followed_artist` es tabla privada); `kind` es el orden del
+        -- undo (seq descendente), `deleted` va el ultimo a proposito. Ver catalog_undo_merge (0072).
+        WITH removed AS (
+            DELETE FROM public.followed_artist AS fa
+             WHERE fa.artist_id = p_absorbed
+         RETURNING fa.user_id, fa.followed_at
+        ),
+        upserted AS (
+            INSERT INTO public.followed_artist (user_id, artist_id, followed_at)
+            SELECT r.user_id, p_survivor, r.followed_at
+              FROM removed AS r
+            ON CONFLICT (user_id, artist_id)
+            DO UPDATE SET followed_at = LEAST(public.followed_artist.followed_at, EXCLUDED.followed_at)
+            RETURNING user_id
+        ),
+        journal AS (
+            SELECT r.user_id,
+                   3 AS kind,
+                   'deleted' AS journal_action,
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'artist_id', p_absorbed) AS journal_key,
+                   pg_catalog.jsonb_build_object('followed_at', r.followed_at) AS journal_before
+              FROM removed AS r
+            UNION ALL
+            SELECT r.user_id,
+                   2,
+                   'inserted',
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'artist_id', p_survivor),
+                   NULL::pg_catalog.jsonb
+              FROM removed AS r
+             WHERE NOT EXISTS (
+                   SELECT 1
+                     FROM public.followed_artist AS existing
+                    WHERE existing.user_id = r.user_id
+                      AND existing.artist_id = p_survivor
+             )
+            UNION ALL
+            SELECT r.user_id,
+                   1,
+                   'updated',
+                   pg_catalog.jsonb_build_object('user_id', r.user_id, 'artist_id', p_survivor),
+                   pg_catalog.jsonb_build_object('followed_at', existing.followed_at)
+              FROM removed AS r
+              JOIN public.followed_artist AS existing
+                ON existing.user_id = r.user_id
+               AND existing.artist_id = p_survivor
+             WHERE r.followed_at < existing.followed_at
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY j.kind, j.user_id),
+               'followed_artist',
+               j.user_id,
+               j.journal_key,
+               j.journal_before,
+               j.journal_action
+          FROM journal AS j;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation OR check_violation OR not_null_violation THEN
             -- H8: sin DETAIL ni el mensaje original (llevaria valores de la fila). El nombre de la restriccion no
