@@ -143,6 +143,52 @@ async def test_caratula_ganada_despues_del_merge_no_se_toca(
     assert await _undone_at(test_db_env, merge_id) is not None
 
 
+async def test_caratula_del_absorbido_cambiada_despues_del_merge_B_vuelve_a_null(
+    test_db_env: Settings, actor, par_vivo, limpieza
+) -> None:
+    """D-375: la guarda compara contra la caratula que el paso 9 copio (el diario), no contra la viva de A."""
+    a, b = par_vivo
+    x = await _caratula(test_db_env)
+    y = await _caratula(test_db_env)
+    limpieza.extend([x, y])
+    await _owner(test_db_env, "UPDATE artist SET artwork_id = :w WHERE id = :a", {"w": x, "a": a})
+    merge_id = await _fusionar(test_db_env, actor, a, b)
+    assert await _valor(test_db_env, "SELECT artwork_id FROM artist WHERE id = :i", {"i": b}) == x
+    await _owner(test_db_env, "UPDATE artist SET artwork_id = :w WHERE id = :a", {"w": y, "a": a})
+
+    await _deshacer(test_db_env, actor, merge_id)
+
+    assert await _valor(test_db_env, "SELECT artwork_id FROM artist WHERE id = :i", {"i": b}) is None
+    assert await _valor(test_db_env, "SELECT artwork_id FROM artist WHERE id = :i", {"i": a}) == y
+
+
+async def test_caratula_desalojada_por_el_conserje_no_hace_fallar_el_undo(
+    test_db_env: Settings, actor, par_vivo, limpieza
+) -> None:
+    """D-374: el conserje no borra la fila de `artwork` ni toca `artist`; solo la deja `pending` sin hash.
+
+    El peor caso real es que la caratula se vuelva a descargar sola, no que se pierda.
+    """
+    a, b = par_vivo
+    x = await _caratula(test_db_env)
+    propia = await _caratula(test_db_env)
+    limpieza.extend([x, propia])
+    await _owner(test_db_env, "UPDATE artist SET artwork_id = :w WHERE id = :a", {"w": x, "a": a})
+    await _owner(test_db_env, "UPDATE artist SET artwork_id = :w WHERE id = :b", {"w": propia, "b": b})
+    merge_id = await _fusionar(test_db_env, actor, a, b)
+    await _owner(
+        test_db_env,
+        "UPDATE artwork SET state = 'pending', content_hash = NULL, evicted_at = now() WHERE id = :x",
+        {"x": x},
+    )
+
+    await _deshacer(test_db_env, actor, merge_id)
+
+    assert await _undone_at(test_db_env, merge_id) is not None
+    assert await _valor(test_db_env, "SELECT artwork_id FROM artist WHERE id = :i", {"i": a}) == x
+    assert await _valor(test_db_env, "SELECT count(*) FROM artwork WHERE id = :x", {"x": x}) == 1
+
+
 # --- #3 track.primary_artist_id ----------------------------------------------------------------------------------
 
 
