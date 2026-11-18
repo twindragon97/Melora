@@ -2474,3 +2474,88 @@ hueco para `artist`. El merge de artistas es la primera transacción que sostien
 escribe filas de `track` (el `UPDATE ... primary_artist_id`), que las toma en orden de recorrido y no de id.
 Frente a un merge de pistas concurrente eso es un `40P01` posible; se acepta y se anota, porque las dos rutas lo
 responden como «ocupado, reintenta», y se decide en S11a-3, que es la que escribe ese `UPDATE`.
+
+### §5.1.13 El troceo de S11b, contando formas de `before` (2026-11-18)
+
+La batería completa tras S11a-3 dio **`3074 passed, 1 skipped`** (2 h 15 min, exit 0). El baseline con 0073 era
+3063/1 y las tres piezas añadieron 3 + 5 + 3 = 11 pruebas: **3063 + 11 = 3074 exacto**, o sea que no hay
+regresión *y* no se perdió ninguna prueba. El recuento exacto compra las dos cosas; un «verde» compra una.
+
+#### El inventario de formas, medido en 0074
+
+§5.1.12 decía «cinco ramas nuevas más una forma». Contando **formas de `before`** —que es lo que la regla de
+§5.1.12 pedía y yo todavía no había hecho— salen **diez manejadores**, porque tres tablas llevan varias:
+
+| `table_name` | `action` | `row_key` | `before` | de dónde |
+|---|---|---|---|---|
+| `artist` | `updated` | `{id}` (el de la cadena) | `{merged_into_id: absorbido}` | paso 7 |
+| `artist` | `updated` | `{id: superviviente}` | `{artwork_id: NULL}` | paso 9 |
+| `followed_artist` | `deleted` | privada, `user_id` no nulo | fila entera | paso 10 |
+| `followed_artist` | `inserted` | ídem | — | paso 10 |
+| `followed_artist` | `updated` | ídem | `{followed_at}` | paso 10 |
+| `track` | `updated` | `{id}` | `{primary_artist_id: absorbido}` | 11a — **rama existente, forma nueva** |
+| `album` | `updated` | `{id}` | `{primary_artist_id: absorbido}` | 11b |
+| `track_artist` | `deleted` | `{track_id, artist_id: absorbido, role}` | fila entera | 11c |
+| `track_artist` | `updated` | `{track_id, artist_id: superviviente, role}` | `{artist_id: absorbido}` | 11c |
+| `artist_provider_ref` | `updated` | `{provider, external_id}` | `{artist_id: absorbido}` | 11d |
+
+O sea que **`artist` no es una rama, son dos formas**, y eso tampoco se ve contando tablas. Mismo defecto que
+§5.1.12 describe, una vuelta más abajo: cambiar la unidad de recuento encontró lo que la anterior no veía.
+
+#### El preámbulo no es un cambio de cadena
+
+Medido en `0072_catalog_undo_merge.py:75-185`: el chequeo de auditoría (paso 2, acción
+`catalog.track.merge_undone` literal) **precede** a la lectura del merge (paso 3), así que la función **todavía
+no sabe el `kind`** cuando elige qué acción exigir. Clasificación de los pasos:
+
+| paso de 0072 | ¿depende del `kind`? |
+|---|---|
+| 1 argumentos (`P0M21`) | no |
+| 2 auditoría H2 | **sí**: la acción literal |
+| 3 lectura sin bloqueo | **sí**: `AND m.kind = 'track'` |
+| 4 bloqueo `FOR UPDATE ... ORDER BY id` | **sí**: la tabla (`track` / `artist`) |
+| 5 relectura, `P0M03`, `later_merge` (`P0M01`), red de seguridad (`P0M10`) | **sí** sólo en `later_merge.kind` |
+| `audio_changed` (`P0M02`) | **no**, y se deja tal cual: 0074 no mete nada en `audio_asset_ids`, el array va vacío y el paso nunca bloquea |
+| 6 salida del registro | **sí**: la tabla |
+| 7 diario | **sí**: las diez formas de arriba |
+
+**Decisión sobre el orden (mía, no re-abierta):** se lee el `kind` sin bloqueo **antes** del chequeo de
+auditoría y se exige la acción `'catalog.' || coalesce(v_kind, 'track') || '.merge_undone'`. El `coalesce`
+preserva la precedencia actual exactamente: con un `merge_id` inexistente el `kind` sale NULL, se exige la acción
+de pistas y el primer error sigue siendo `P0M20` y no `P0M10`. Comprobado contra el único test que fija esa
+precedencia (`test_catalog_undo_merge_gate.py:168`, `test_unknown_merge_id_is_stale`), que **escribe auditoría
+válida** para el uuid inventado, así que pasa la puerta y cae en `P0M10` igual que hoy. La alternativa de aceptar
+las dos acciones (`action IN (...)`) se descarta: dejaría que una auditoría de pistas autorizara el deshacer de
+un artista.
+
+**Dos cosas más, medidas:**
+
+- **`audit_event` no tiene CHECK sobre `action`** (14 restricciones, ninguna de acción): `catalog.artist.merge_undone`
+  ya es insertable y **S11b no arrastra trabajo de migración por ahí**. Lo que falta es el enum de Python —
+  `entry.py:147` sólo tiene `CATALOG_TRACK_MERGE_UNDONE`— y eso es de **S12/S13**, que es quien escribe auditoría
+  por esa vía; las pruebas de 0074 la insertan con SQL de dueño y se la saltan.
+- **El `downgrade` de 0074 hoy sólo hace `DROP FUNCTION`** de `catalog_merge_artists`. Precedente de la casa para
+  una función reemplazada: `0009_audit_guard_hardening.py` **no** restaura el cuerpo anterior, lo documenta y se
+  queda en «el lado seguro de un downgrade parcial». Se sigue ese precedente, con una línea que diga la
+  consecuencia: bajar 0074 deja un `catalog_undo_merge` que despacha por `kind` y cuya rama de artista lee
+  `artist.merged_into_id` (de 0073); como el `DROP` impide crear merges de artista, esa rama queda inalcanzable.
+
+#### S11b en seis encargos, y por qué ese corte
+
+| pieza | qué | puerta |
+|---|---|---|
+| **S11b-1** | preámbulo + despacho por `kind` (`CREATE OR REPLACE` en 0074, misma firma). Diario **sin tocar**: un merge de artista con filas de diario cae en `case_not_found`, que es el límite honesto de la pieza | los **7** `test_catalog_undo_merge_*` verdes + el cuerpo de 0072 diffeado contra el de 0074 con toda línea no añadida justificada |
+| **S11b-1t** | el `FOR UPDATE` **del undo** (§4.6.1 / línea 2109) con el undo real abierto, calcando `_merge_en_vuelo`; el undo de un merge de artista **sin filas de diario**; y el `case_not_found` con filas | mutación: quitar el `FOR UPDATE` del undo → rojo pegado |
+| **S11b-2** | la rama `followed_artist`, tres acciones. Plantilla: `track_like`, `0072:266-329` | — |
+| **S11b-2t** | ida y vuelta, el **empate de `followed_at`** (improvements §57) y **un caso de cambio posterior al merge** (el usuario deja de seguir a B) | ese caso, o la mutación que quita la guarda «sigue como lo dejó el merge», vista en rojo |
+| **S11b-3** | los siete manejadores restantes: `artist`×2, la forma `primary_artist_id` **dentro** de la rama `track` que ya existe, `album`, `track_artist`×2, `artist_provider_ref` | — |
+| **S11b-3t** | ida y vuelta por tabla + **un caso de cambio posterior** (B gana carátula propia) | ídem |
+
+**La batería completa va una vez, al final de S11b.** Pero **S11b-1 no es como S11a**: allí aplacé la batería
+porque 0074 añadía una función que nadie llamaba; aquí se **reemplaza** una función que el código de pistas ya
+aprobado sí llama, así que su puerta son los siete ficheros del undo antes de abrir S11b-2.
+
+**Lo que una prueba de ida y vuelta no ve:** «merge + undo = foto idéntica» sigue verde si una rama pierde su
+guarda de «sigue como lo dejó el merge», porque en la ida y vuelta nadie cambió nada en medio. De ahí la columna
+de puerta de -2t y -3t: o un caso con cambio posterior, o la mutación de la guarda vista en rojo. Sin una de las
+dos es otra vez la lección del bloqueo simulado de S11a-1t.
