@@ -3086,3 +3086,22 @@ corrupción.
 copiado**, y entonces la guarda es exacta y no lee nada vivo. Pero eso cambia el **lado del merge**, que ya está
 comitado y probado (S11a-3), así que no se hace de pasada: o entra en S11c junto al conserje, o se decide
 dejarlo. Anotado para que S11c lo valore **antes** de diseñar su protección, porque podría hacerla más pequeña.
+
+## 59. Los enums de auditoría no tienen quien los vigile (2026-11-18)
+
+En S12 aparecieron **tres** huecos del mismo tipo, cada uno descubierto al tropezar con él:
+
+| pieza | lo que faltaba | qué habría pasado |
+|---|---|---|
+| S12-0 | `AuditAction.CATALOG_ARTIST_MERGED` y `…_MERGE_UNDONE` | la ruta no puede ni escribir la fila |
+| S12-2 | `CatalogKind.ARTIST` | el resumen no se puede construir |
+| S12-3 | `AuditResourceType.ARTIST` | la fusión responde `P0M20`: 0074 exige `resource_type = 'artist'` (línea 140) |
+
+**Por qué ninguno saltó:** `audit_event` **no tiene CHECK** sobre `action` ni sobre `resource_type`, así que la
+base acepta cualquier texto; las pruebas de las funciones insertan la auditoría con SQL de dueño, saltándose los
+enums; y la prueba de estabilidad del enum **enumera lo que hay**, con lo que detecta un valor añadido pero nunca
+uno que falta. O sea que el único detector era ejecutar la ruta, y las rutas llegan al final.
+
+**Propuesta, barata y enforcible:** una prueba unitaria que, para cada miembro de `CatalogKind`, exija que existan
+`AuditAction` con los valores `catalog.<kind>.merged` y `catalog.<kind>.merge_undone` y un `AuditResourceType`
+`<kind>`. Habría cazado los tres el primer día. No se hace dentro de M24d-2 para no mezclar; queda propuesta.
