@@ -2379,6 +2379,19 @@ Dos detalles que esa sustitución obliga a cambiar y que no son evidentes:
   del motor de la app; la que espera sigue siendo la del **worker**, que puede tomar `FOR KEY SHARE` sobre
   `artist` por los grants de 0073.
 
+**La forma de salida de 0074, decidida (2026-11-18): `RETURNS TABLE (merge_id uuid)`, una sola columna.** 0071
+devuelve tres (`merge_id`, `audio_outcome`, `download_cancelled`) porque ahí las tres se calculan. En artistas las
+otras dos serían **constantes sin significado**, y devolver una constante invita a que la ruta la lea y la enseñe;
+el registro ya guarda `audio_outcome = 'none'` en `catalog_merge` para quien lo necesite. No hay uniformidad que
+conservar, porque la ruta de artistas es código nuevo de S12/S13 y no comparte el lector de filas con la de
+pistas.
+
+**Y un detalle para las piezas de prueba:** 0074 define sus `SQLSTATE` como constantes de módulo, igual que 0071.
+En 0071 **nunca se usaron** (su SQL lleva los literales), pero 0064 sí las interpola y
+`tests/integration/test_delete_user_account_function.py:29` las **importa** en vez de repetir el código. Las
+pruebas de artistas deben importar `SQLSTATE_MBID_CONFLICT` del módulo de la migración en vez de escribir
+`"P0M11"` a mano, que es lo que convierte esas constantes en algo útil por primera vez.
+
 **Por qué el rechazo por MBID va en S11a-1 y no en S11a-3** (donde lo ponía §4.4 por tabla): es una
 precondición que rechaza **antes de escribir nada**, como `stale`, y fija el `SQLSTATE` que la ruta traducirá.
 Dejarlo con su tabla lo convertiría en una comprobación a mitad de la escritura.
