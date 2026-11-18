@@ -264,6 +264,115 @@ BEGIN
           FROM journal AS j;
         GET DIAGNOSTICS v_step_rows = ROW_COUNT;
         v_seq := v_seq + v_step_rows;
+
+        -- 11. Tablas compartidas: no son privadas, asi que `user_id` del diario va NULL (el CHECK H3 solo exige
+        -- dueno para las privadas), al reves que el paso 10.
+        --
+        -- ORDEN DE BLOQUEO, ANOTADO Y ACEPTADO (no arreglar aqui): esta funcion sostiene `artist FOR UPDATE` y
+        -- aqui escribe filas de `track`; el UPDATE las toma en orden de recorrido, no de id, mientras el merge de
+        -- pistas (0071) las toma en orden de id. Frente a un merge de pistas concurrente es posible un
+        -- interbloqueo (40P01). Se acepta: las dos rutas lo responden como «ocupado, reintenta».
+        -- 11a. track.primary_artist_id: sin colision posible (sin unico que lo incluya).
+        WITH moved AS (
+            UPDATE public.track AS t
+               SET primary_artist_id = p_survivor
+             WHERE t.primary_artist_id = p_absorbed
+         RETURNING t.id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.id),
+               'track',
+               NULL,
+               pg_catalog.jsonb_build_object('id', m.id),
+               pg_catalog.jsonb_build_object('primary_artist_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 11b. album.primary_artist_id: igual (ix_album_primary_artist_release no es unico).
+        WITH moved AS (
+            UPDATE public.album AS al
+               SET primary_artist_id = p_survivor
+             WHERE al.primary_artist_id = p_absorbed
+         RETURNING al.id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.id),
+               'album',
+               NULL,
+               pg_catalog.jsonb_build_object('id', m.id),
+               pg_catalog.jsonb_build_object('primary_artist_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 11c. track_artist, PK (track_id, artist_id, role): si B ya tiene la fila (track, B, role), la de A se
+        -- borra (fila entera al diario para el undo); despues se mueve el resto. Misma forma que 10a de 0071.
+        WITH removed AS (
+            DELETE FROM public.track_artist AS ta
+             USING public.track_artist AS kept
+             WHERE ta.artist_id = p_absorbed
+               AND kept.artist_id = p_survivor
+               AND kept.track_id = ta.track_id
+               AND kept.role = ta.role
+         RETURNING ta.track_id, ta.role, pg_catalog.to_jsonb(ta) AS whole_row
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY r.track_id, r.role),
+               'track_artist',
+               NULL,
+               pg_catalog.jsonb_build_object('track_id', r.track_id, 'artist_id', p_absorbed, 'role', r.role),
+               r.whole_row,
+               'deleted'
+          FROM removed AS r;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        WITH moved AS (
+            UPDATE public.track_artist AS ta
+               SET artist_id = p_survivor
+             WHERE ta.artist_id = p_absorbed
+         RETURNING ta.track_id, ta.role
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.track_id, m.role),
+               'track_artist',
+               NULL,
+               pg_catalog.jsonb_build_object('track_id', m.track_id, 'artist_id', p_survivor, 'role', m.role),
+               pg_catalog.jsonb_build_object('artist_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
+
+        -- 11d. artist_provider_ref (canales y MBID): UPDATE artist_id. Solo funciona por ser esta funcion
+        -- SECURITY DEFINER: nadie tiene UPDATE sobre la tabla (0030). Sin colision: la PK es
+        -- (provider, external_id), asi que cambiar artist_id nunca la toca, e ux_artist_provider_ref_one_mbid no
+        -- puede chocar porque el paso 5 ya rechazo (P0M11) que los dos tengan MBID. LA SEGURIDAD DE ESTE PASO
+        -- DEPENDE DEL PASO 5: quien toque uno debe mirar el otro.
+        WITH moved AS (
+            UPDATE public.artist_provider_ref AS r
+               SET artist_id = p_survivor
+             WHERE r.artist_id = p_absorbed
+         RETURNING r.provider, r.external_id
+        )
+        INSERT INTO public.catalog_merge_moved_row (merge_id, seq, table_name, user_id, row_key, before, action)
+        SELECT p_merge_id,
+               v_seq + pg_catalog.row_number() OVER (ORDER BY m.provider, m.external_id),
+               'artist_provider_ref',
+               NULL,
+               pg_catalog.jsonb_build_object('provider', m.provider, 'external_id', m.external_id),
+               pg_catalog.jsonb_build_object('artist_id', p_absorbed),
+               'updated'
+          FROM moved AS m;
+        GET DIAGNOSTICS v_step_rows = ROW_COUNT;
+        v_seq := v_seq + v_step_rows;
     EXCEPTION
         WHEN unique_violation OR foreign_key_violation OR check_violation OR not_null_violation THEN
             -- H8: sin DETAIL ni el mensaje original (llevaria valores de la fila). El nombre de la restriccion no

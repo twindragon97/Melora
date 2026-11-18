@@ -2403,10 +2403,30 @@ esqueleto de pistas, las dos de concurrencia y los grants por columna.
 
 1. **El undo rompe a propósito ante una `table_name` sin rama, así que S11b tiene trabajo obligatorio que no es
    «despachar por `kind`».** Medido en `0072_catalog_undo_merge.py:183` y su docstring: el `CASE` del diario va
-   **sin `ELSE`**, y cualquier `table_name` sin rama levanta `case_not_found`. 0074 escribe ya dos nombres que
-   0072 no conoce, `artist` y `followed_artist`, luego S11b **tiene que añadir las dos ramas** o el undo de un
-   artista fallará con un error pelado que ninguna de las traducciones de §3.2 recoge. Y el orden del diario es
+   **sin `ELSE`**, y cualquier `table_name` sin rama levanta `case_not_found`. Y el orden del diario es
    `ORDER BY r.seq DESC` (línea 188), que es lo que el comentario del paso 10 afirma: comprobado, no supuesto.
+
+   **Corrección del 2026-11-18, al leer el diff de S11a-3: escribí «las dos ramas» y son muchas más.** Lo dije
+   con 0074 a medias, contando los nombres que había visto. Medidas las ramas que 0072 tiene (`track`,
+   `playlist_item`, `lastfm_loved_item`, `match_resolution`, `track_like`, `lastfm_love_queue`,
+   `lastfm_love_sent`, `album_track`, `mix_candidate_resolution`, `track_asset`, `track_recording`) contra los
+   nombres que 0074 escribe, a S11b le faltan **cinco ramas nuevas** — `artist`, `followed_artist`, `album`,
+   `track_artist`, `artist_provider_ref` — **y una sexta cosa que no se ve contando tablas**: la rama de `track`
+   **sí existe**, pero solo entiende las formas de `before` con `merged_into_id` o `artwork_id`, y 0074 le añade
+   `primary_artist_id`. Esa caería en su `ELSE`, que levanta «forma de before desconocida para track». O sea que
+   buscar las tablas que faltan **no encuentra** ese caso: hay que mirar también las formas dentro de las ramas
+   que ya hay. Es la misma trampa que §56.2 (buscar literales encuentra escritores, no llamadores) con otro
+   disfraz, y es la tercera vez este milestone.
+
+   **Consecuencia de planificación: S11b no es una pieza.** Son cinco ramas, una forma nueva en una rama
+   existente, el despacho por `kind`, la puerta del `later_merge` para `kind = 'artist'` y el nombre de auditoría
+   `catalog.artist.merge_undone`. Hay que trocearla antes de encargarla, y contar **formas de `before`**, no
+   tablas.
+
+   Lo que **sí** salió bien de la convención: 0074 escribe `row_key` con el id del **superviviente** para las
+   filas `updated` cuyo id movido forma parte de la clave, y la fila entera en `before` para las `deleted`. Es
+   exactamente lo que espera la rama de `album_track` del undo (`0072:370-389`, con su
+   `jsonb_populate_record`), así que las formas nuevas son estructuralmente compatibles con el undo que falta.
 2. **El empate de `followed_at` no está probado, y es el caso interesante del paso 10 precisamente por lo que
    **no** escribe.** Si A y B tienen la misma fecha, el `LEAST` deja el valor igual y la condición
    `r.followed_at < existing.followed_at` **omite la fila `updated`** del diario. El comportamiento es correcto
