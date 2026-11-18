@@ -1,8 +1,8 @@
 """Descartar o restaurar un par de candidatos a duplicado, de pistas o de artistas (M24d S6b, S12-5; spec §2.5).
 
 Los dos son idempotentes: sin cambio real no hay escritura ni auditoría. El servidor ordena el par
-(`low_id < high_id`, lo exige el CHECK de 0070). La tabla no tiene FK a `track`, así que la
-existencia de las dos pistas se comprueba aquí. Se audita como recurso la pista `low:high`, sin
+(`low_id < high_id`, lo exige el CHECK de 0070). La tabla no tiene FK a `track` ni a `artist`, así que la
+existencia de los dos elementos se comprueba aquí. Se audita como recurso el par `low:high`, sin
 resumen: nunca ids de usuario ni recuentos (D-363.4).
 """
 

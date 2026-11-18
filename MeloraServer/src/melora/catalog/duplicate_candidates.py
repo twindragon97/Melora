@@ -1,4 +1,4 @@
-"""Candidatos a pista duplicada, para la administración del catálogo (M24d S6a, spec m24d-merge §2.1 y §5.3).
+"""Candidatos a pista o artista duplicado, para la administración del catálogo (M24d S6a, spec m24d-merge §2.1 y §5.3).
 
 Es dato de catálogo: ninguna consulta toca estado de usuario (D-363.4). Una página cuesta tres consultas
 (los pares, el total y los resúmenes de todas sus pistas juntas), no una por pista.
@@ -97,7 +97,7 @@ class DuplicatePage:
 
 @dataclass(frozen=True, slots=True)
 class ArtistSummary:
-    """Tres campos y nada más (§2.1): ni pistas ni seguidores, que serían estado o recuento de usuario."""
+    """Dos campos y nada más (§2.1; la carátula, el tercero, la pone la ruta): ni pistas ni seguidores, que serían estado o recuento de usuario."""
 
     id: UUID
     name: str

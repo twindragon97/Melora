@@ -1,4 +1,4 @@
-"""Vista previa del merge de dos pistas (M24d S6c, spec m24d-merge §2.2, §4.3, §4.5 y §5.3).
+"""Vista previa del merge de dos pistas o de dos artistas (M24d S6c, spec m24d-merge §2.2, §4.3, §4.5 y §5.3).
 
 Es lo que alimenta la pantalla de comparar. Dato de catálogo: ninguna consulta toca estado de usuario.
 
@@ -156,10 +156,13 @@ def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -
     return best.id
 
 
+# El `ORDER BY` del canal es para que la pantalla no cambie sola: no hay indice unico por artista para ese
+# proveedor y el merge (paso 11d) mueve todas las referencias al superviviente, asi que puede haber varias.
 _ARTIST_DETAIL_SQL = text(
     "SELECT a.id, a.name, a.created_at, "
     "       (SELECT r.external_id FROM artist_provider_ref r "
-    "        WHERE r.artist_id = a.id AND r.provider = 'youtube_music' LIMIT 1) AS youtube_channel_id, "
+    "        WHERE r.artist_id = a.id AND r.provider = 'youtube_music' "
+    "        ORDER BY r.external_id LIMIT 1) AS youtube_channel_id, "
     "       (SELECT r.external_id FROM artist_provider_ref r "
     "        WHERE r.artist_id = a.id AND r.provider = 'musicbrainz' LIMIT 1) AS mbid, "
     "       (SELECT count(*) FROM track t WHERE t.primary_artist_id = a.id AND t.merged_into_id IS NULL) "

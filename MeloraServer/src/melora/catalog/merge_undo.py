@@ -1,8 +1,8 @@
-"""Deshacer un merge de pistas (M24d S7b, spec m24d-merge §2.7, §3.2 y §4.5).
+"""Deshacer un merge de pistas o de artistas (M24d S7b, spec m24d-merge §2.7, §3.2 y §4.5).
 
-Misma forma que `track_merge`: una transaccion y una conexion; (1) `lock_timeout` y permiso; (2) se lee el merge
+Misma forma que `track_merge` (y `artist_merge`): una transaccion y una conexion; (1) `lock_timeout` y permiso; (2) se lee el merge
 (si no existe, `404` antes de auditar); (3) se escribe la auditoria `catalog.track.merge_undone` con `resource_id =
-merge_id`, que `catalog_undo_merge` exige (H2); (4) se llama a la funcion, que bloquea las pistas ella misma. Si algo
+merge_id`, que `catalog_undo_merge` exige (H2); (4) se llama a la funcion, que bloquea las filas (pistas o artistas) ella misma. Si algo
 falla se deshace todo.
 
 Aqui viven tambien los dos predicados de bloqueo (`later_merge`, `audio_changed`) como SQL sobre `catalog_merge`
@@ -46,7 +46,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 UndoBlockReason = Literal["later_merge", "audio_changed", "already_undone"]
 
-#: Los merges posteriores que dependen de `m` (0072, paso 5): vivos, de pistas, y (1) mismo superviviente y
+#: Los merges posteriores que dependen de `m` (0072, paso 5): vivos, **del mismo `kind`** (`later.kind = m.kind`), y (1) mismo superviviente y
 #: posteriores en `(merged_at, id)`, o (2) el que se llevo al superviviente de `m`, **sin comparar fechas**.
 #: Sin la rama 2, tras A->B y B->C el registro ofreceria deshacer A->B, cuyo undo responde 409.
 LATER_MERGE_CONDITION_SQL = (
@@ -87,7 +87,7 @@ _BLOCK_REASON_BY_SQLSTATE: dict[str, UndoBlockReason] = {
 
 
 class MergeNotFoundError(Exception):
-    """No hay un merge de pistas con ese id."""
+    """No hay un merge (de pistas o de artistas) con ese id."""
 
 
 class MergeUndoBlockedError(Exception):

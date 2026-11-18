@@ -45,7 +45,7 @@ _MERGE_SQL = text(
 )
 
 # Un artista no tiene audio ni job de descarga que cancelar. El contrato §2.3 mantiene las dos claves para que la
-# respuesta de pistas y la de artistas tengan la misma forma; por eso son constantes y no un dato sin implementar.
+# respuesta de pistas y la de artistas tengan la misma forma; por eso van fijas (una constante y un valor en línea) y no como un dato sin implementar.
 _NO_AUDIO_OUTCOME = "none"
 
 

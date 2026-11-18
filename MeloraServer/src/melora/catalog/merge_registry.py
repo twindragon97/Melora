@@ -1,9 +1,9 @@
-"""El registro de merges de pistas, para «Merge history» (M24d S8, spec m24d-merge §2.4).
+"""El registro de merges de pistas y de artistas, para «Merge history» (M24d S8, spec m24d-merge §2.4).
 
 Todo sale de `catalog_merge` y de las filas de catalogo, **nunca** de `catalog_merge_moved_row` (`melora_app` no
 tiene privilegio sobre ella). `can_undo` y `undo_blocked_by` reusan los predicados SQL de `merge_undo`, los mismos
 que usa la ruta de undo para decir que merge bloquea, y se aplican en el **orden de la funcion** `catalog_undo_merge`
-(0072): ya deshecho, luego merge posterior, luego audio cambiado. El primero que se cumple es el motivo.
+(0072): ya deshecho, luego merge posterior, luego audio cambiado (solo en pistas). El primero que se cumple es el motivo.
 
 `actor_display_name` se resuelve al leer desde `actor_user_id` (la FK es `ON DELETE SET NULL`).
 """
@@ -36,14 +36,14 @@ MergeKind = Literal["track", "artist"]
 _EPOCH =datetime(1970, 1, 1, tzinfo=timezone.utc)
 _ONE_MICROSECOND = timedelta(microseconds=1)
 
-# Tabla de cada `kind`: constantes nuestras, nunca texto del cliente (la ruta ya lo valida con un `Literal`).
-_TABLE_BY_KIND = {"track": "track", "artist": "artist"}
+# Lista blanca de `kind`: lo que se interpola en el SQL sale de aqui (un `KeyError` si no esta), nunca del cliente.
+_ALLOWED_KINDS = {"track": "track", "artist": "artist"}
 
 
 def _page_head(kind: MergeKind) -> str:
     # `LATER_MERGE_SQL` ya compara `later.kind = m.kind`, y `AUDIO_CHANGED_SQL` da falso solo en un merge de artista
     # (`audio_asset_ids` vacio): ninguna de las dos necesita rama por `kind`.
-    table = _TABLE_BY_KIND[kind]
+    table = _ALLOWED_KINDS[kind]  # el valor saneado se usa tambien en el literal de `WHERE`
     return (
         "SELECT m.id, m.kind, m.absorbed_id, m.survivor_id, m.reason, m.merged_at, m.undone_at, "
         "       u.display_name AS actor_display_name, "
@@ -53,7 +53,7 @@ def _page_head(kind: MergeKind) -> str:
         f"JOIN {table} absorbed ON absorbed.id = m.absorbed_id "
         f"JOIN {table} survivor ON survivor.id = m.survivor_id "
         "LEFT JOIN app_user u ON u.id = m.actor_user_id "
-        f"WHERE m.kind = '{kind}' "
+        f"WHERE m.kind = '{table}' "
     )
 
 
