@@ -37,9 +37,10 @@ _FILTER_NAMES = frozenset({"NOT_MERGED_CONDITION_SQL", "artist_visible_sql"})
 # ruta relativa a `src/melora` -> (apariciones esperadas, motivo por el que ocultar la absorbida es correcto)
 _ALLOWED: dict[str, tuple[int, str]] = {
     "catalog/duplicate_candidates.py": (
-        2,
-        "Listado de catalogo de administracion: los candidatos a duplicado son pares de pistas VIVAS (a y b); "
-        "una absorbida ya no es candidata a fusionarse. Sin datos del usuario (spec m24d-merge §5.3).",
+        4,
+        "Listado de catalogo de administracion: los candidatos a duplicado son pares de pistas VIVAS (a y b) y de "
+        "artistas VIVOS (a y b, S12-1); una absorbida ya no es candidata a fusionarse. Sin datos del usuario "
+        "(spec m24d-merge §5.3).",
     ),
     "catalog/merge_preview.py": (
         1,

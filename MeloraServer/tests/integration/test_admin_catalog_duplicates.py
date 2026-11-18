@@ -307,7 +307,12 @@ async def test_artist_kind_is_a_clear_404_and_bad_parameters_are_422(
 ) -> None:
     admin = await _account(env, "owner")
 
-    artist = await client.get(_LIST, params={"kind": "artist"}, headers=admin.headers)
+    # Listar artistas ya existe (S12-1); descartar un par de artistas sigue sin estar hasta su pieza.
+    artist = await client.post(
+        _DISMISS,
+        json={"kind": "artist", "a_id": str(uuid.uuid4()), "b_id": str(uuid.uuid4())},
+        headers=admin.headers,
+    )
     assert artist.status_code == 404
     assert artist.json()["code"] == "catalog.duplicates_kind_unavailable"
     for params in ({"kind": "album"}, {"kind": "track", "limit": 51}, {"kind": "track", "cursor": "nope"}):

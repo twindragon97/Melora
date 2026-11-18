@@ -6,9 +6,9 @@
 `GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
 comparar; comparte permiso y la respuesta de `kind=artist`.
 
-`kind=artist` es de M24d-2 y responde `404 catalog.duplicates_kind_unavailable`, como §2 dice de
-`{kind}=artists` antes de M24d-2. Una lista vacía se pintaría como «no hay duplicados», que sería
-falso. Lo mismo vale para descartar un par de artistas.
+`kind=artist` ya lista candidatos (M24d-2 S12-1). La vista previa, descartar y el merge de artistas siguen
+respondiendo `404 catalog.duplicates_kind_unavailable` hasta sus piezas: una lista vacía se pintaría como
+«no hay duplicados», que sería falso.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from melora.catalog.duplicate_candidates import (
     MAX_PAGE_SIZE,
     DuplicateCandidatesReader,
+    ArtistSummary,
     InvalidCursorError,
     TrackSummary,
 )
@@ -103,6 +104,57 @@ def build_admin_catalog_duplicates_router(
 ) -> APIRouter:
     router = APIRouter()
 
+    async def _list_artist_duplicates(
+        request: Request, session: AuthenticatedSession, cursor: str | None, limit: int, dismissed: bool
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        try:
+            page = await reader.list_artists(limit=limit, cursor=cursor, dismissed=dismissed)
+            artist_ids = list(
+                dict.fromkeys(
+                    artist_id for pair in page.pairs for artist_id in (pair.low.id, pair.high.id)
+                )
+            )
+            request_artwork = (
+                await artwork.load(session, artist_ids=artist_ids, wait_for_thumbnails=False)
+                if artwork is not None and artist_ids
+                else None
+            )
+        except InvalidCursorError:
+            return problem_response(
+                status_code=422,
+                title="Datos inválidos",
+                code="validation_error",
+                detail="El cursor no es válido.",
+                request_id=request_id,
+                extra={"errors": [{"field": "cursor", "code": "invalid"}]},
+            )
+        except DatabaseUnavailableError:
+            logger.error("admin.catalog.duplicates: base de datos no disponible (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
+        def summary(artist: ArtistSummary) -> dict[str, object]:
+            return {
+                "id": str(artist.id),
+                "name": artist.name,
+                "artwork": None if request_artwork is None else request_artwork.artist_artwork(artist.id),
+            }
+
+        body = {
+            "items": [
+                {
+                    "pair_key": pair.pair_key,
+                    "a": summary(pair.low),
+                    "b": summary(pair.high),
+                    "signals": [{"kind": kind} for kind in pair.signal_kinds],
+                }
+                for pair in page.pairs
+            ],
+            "next_cursor": page.next_cursor,
+            "total": page.total,
+        }
+        return JSONResponse(content=body, background=touch_task_of(artwork, request_artwork))
+
     @router.get(_DUPLICATES_PATH, include_in_schema=False, **requires_permission(Permission.CATALOG_CORRECT))
     async def list_duplicates(
         request: Request,
@@ -113,8 +165,8 @@ def build_admin_catalog_duplicates_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        if kind != "track":
-            return _kind_unavailable(request_id)
+        if kind == "artist":
+            return await _list_artist_duplicates(request, session, cursor, limit, dismissed)
         try:
             page = await reader.list_tracks(limit=limit, cursor=cursor, dismissed=dismissed)
             track_ids = list(

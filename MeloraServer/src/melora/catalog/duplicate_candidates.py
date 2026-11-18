@@ -95,6 +95,85 @@ class DuplicatePage:
     total: int
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistSummary:
+    """Tres campos y nada más (§2.1): ni pistas ni seguidores, que serían estado o recuento de usuario."""
+
+    id: UUID
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistPair:
+    low: ArtistSummary
+    high: ArtistSummary
+    same_name: bool
+    same_mbid: bool
+
+    @property
+    def pair_key(self) -> str:
+        return f"{self.low.id}:{self.high.id}"
+
+    @property
+    def signal_kinds(self) -> list[str]:
+        kinds = []
+        if self.same_name:
+            kinds.append("same_name")
+        if self.same_mbid:
+            kinds.append("same_mbid")
+        return kinds
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistDuplicatePage:
+    pairs: list[ArtistPair]
+    next_cursor: str | None
+    total: int
+
+
+# §5.3 para artistas. Las dos fuentes se unen y se agregan por par ANTES de filtrar, ordenar y cortar: así un par
+# que cumple las dos es una sola fila con las dos señales, y el cursor keyset no puede repetirlo ni saltárselo.
+#
+# `artist_mbid` junta los MBID que conocemos de un artista, vengan de la referencia (`musicbrainz`) o de un canal
+# `youtube_music` cuyo lookup está `resolved`. `external_id` es texto y `mbid` uuid, de ahí la comparación en texto.
+# La señal `same_mbid` exige una referencia de un lado y un canal del otro (la PK de 0030 impide dos referencias al
+# mismo MBID); el conflicto, en cambio, cuenta cualquier pareja de MBID distintos, de donde venga.
+_ARTIST_CANDIDATES_CTE = (
+    "WITH ref_mbid AS ( "
+    "  SELECT artist_id, lower(external_id) AS mbid FROM artist_provider_ref WHERE provider = 'musicbrainz' "
+    "), channel_mbid AS ( "
+    "  SELECT r.artist_id, l.mbid::text AS mbid FROM artist_provider_ref r "
+    "  JOIN musicbrainz_lookup l ON l.channel_id = r.external_id "
+    "  WHERE r.provider = 'youtube_music' AND l.status = 'resolved' AND l.mbid IS NOT NULL "
+    "), artist_mbid AS ( "
+    "  SELECT artist_id, mbid FROM ref_mbid UNION SELECT artist_id, mbid FROM channel_mbid "
+    "), edges AS ( "
+    "  SELECT a.id AS low_id, b.id AS high_id, true AS is_name, false AS is_mbid "
+    "  FROM artist a JOIN artist b ON a.id < b.id AND a.name_normalized = b.name_normalized "
+    "  UNION ALL "
+    "  SELECT DISTINCT least(r.artist_id, c.artist_id), greatest(r.artist_id, c.artist_id), false, true "
+    "  FROM ref_mbid r JOIN channel_mbid c ON c.mbid = r.mbid AND c.artist_id <> r.artist_id "
+    "), artist_candidate AS ( "
+    "  SELECT e.low_id, e.high_id, bool_or(e.is_name) AS same_name, bool_or(e.is_mbid) AS same_mbid "
+    "  FROM edges e JOIN artist a ON a.id = e.low_id JOIN artist b ON b.id = e.high_id "
+    "  WHERE a.merged_into_id IS NULL AND b.merged_into_id IS NULL "
+    "  GROUP BY e.low_id, e.high_id "
+    ") "
+)
+_ARTIST_PAIRS_FROM_WHERE = (
+    "FROM artist_candidate c "
+    "WHERE {dismissal} (SELECT 1 FROM catalog_duplicate_dismissal d "
+    "                   WHERE d.kind = 'artist' AND d.low_id = c.low_id AND d.high_id = c.high_id) "
+    "  AND NOT EXISTS (SELECT 1 FROM artist_mbid m1 JOIN artist_mbid m2 ON m2.mbid <> m1.mbid "
+    "                  WHERE m1.artist_id = c.low_id AND m2.artist_id = c.high_id) "
+)
+_ARTIST_CURSOR_CLAUSE = " AND (c.low_id, c.high_id) > (CAST(:cursor_low AS uuid), CAST(:cursor_high AS uuid)) "
+_ARTIST_PAGE_HEAD = "SELECT c.low_id, c.high_id, c.same_name, c.same_mbid "
+_ARTIST_PAGE_TAIL = "ORDER BY c.low_id, c.high_id LIMIT :limit"
+
+_ARTIST_SUMMARIES_SQL = text("SELECT id, name FROM artist WHERE id = ANY(:ids)")
+
+
 async def load_track_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, TrackSummary]:
     """Los resumenes de varias pistas en una consulta, con el mismo `has_audio` que el merge. Tambien resuelve las
     ya fusionadas (el registro de merges las ensena)."""
@@ -169,3 +248,46 @@ class DuplicateCandidatesReader:
         ]
         next_cursor = pairs[-1].pair_key if has_more and pairs else None
         return DuplicatePage(pairs=pairs, next_cursor=next_cursor, total=total)
+
+    async def list_artists(
+        self, *, limit: int, cursor: str | None, dismissed: bool
+    ) -> ArtistDuplicatePage:
+        """Una página de pares de artistas, con la misma forma de paginación que `list_tracks`."""
+        dismissal = "EXISTS" if dismissed else "NOT EXISTS"
+        where = _ARTIST_PAIRS_FROM_WHERE.format(dismissal=dismissal)
+        page_sql = _ARTIST_CANDIDATES_CTE + _ARTIST_PAGE_HEAD + where
+        params: dict[str, object] = {}
+        if cursor is not None:
+            cursor_low, cursor_high = parse_cursor(cursor)
+            page_sql += _ARTIST_CURSOR_CLAUSE
+            params |= {"cursor_low": str(cursor_low), "cursor_high": str(cursor_high)}
+        page_sql += _ARTIST_PAGE_TAIL
+        try:
+            async with self._engine.connect() as connection:
+                rows = (
+                    await connection.execute(text(page_sql), params | {"limit": limit + 1})
+                ).mappings().all()
+                total = (
+                    await connection.execute(text(_ARTIST_CANDIDATES_CTE + "SELECT count(*) " + where))
+                ).scalar_one()
+                has_more = len(rows) > limit
+                rows = rows[:limit]
+                ids = list({row[key] for row in rows for key in ("low_id", "high_id")})
+                summaries = await _load_artist_summaries(connection, ids)
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError("No se pudieron leer los candidatos a duplicado.") from exc
+        pairs = [
+            ArtistPair(
+                summaries[row["low_id"]], summaries[row["high_id"]], row["same_name"], row["same_mbid"]
+            )
+            for row in rows
+        ]
+        next_cursor = pairs[-1].pair_key if has_more and pairs else None
+        return ArtistDuplicatePage(pairs=pairs, next_cursor=next_cursor, total=total)
+
+
+async def _load_artist_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, ArtistSummary]:
+    if not ids:
+        return {}
+    rows = (await connection.execute(_ARTIST_SUMMARIES_SQL, {"ids": ids})).mappings()
+    return {row["id"]: ArtistSummary(id=row["id"], name=row["name"]) for row in rows}

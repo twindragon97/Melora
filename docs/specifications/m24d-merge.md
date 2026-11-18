@@ -2773,6 +2773,23 @@ la referencia como el que resuelve el lookup—, porque dos MBID distintos son M
 distintos, venga de donde venga el dato. La lectura estrecha (sólo referencia contra referencia) propondría pares
 que el paso 5 **no** rechaza pero que la evidencia externa desaconseja.
 
+#### S12-1, hecha: la unión agregada antes de cortar, y una lectura estrecha que resulta segura
+
+La consulta une las dos fuentes como aristas y **agrega por par con `bool_or` antes de filtrar, ordenar y cortar**,
+que es lo que hace que un par de las dos fuentes salga **una sola fila con dos señales** y que el cursor keyset no
+pueda repetirlo ni saltárselo. Página y total comparten el fragmento, como en pistas, para que no discrepen.
+
+Dos decisiones del implementador que reviso y acepto, con su motivo:
+
+1. **La exclusión por MBID distintos se aplica también a los pares de la fuente por nombre**, no sólo a los de la
+   fuente MBID. Es lo coherente con §5.1.17: dos MBID distintos son evidencia externa de que son artistas
+   distintos, y proponerlos por llamarse igual sería proponer lo que la evidencia desaconseja.
+2. **La señal `same_mbid` exige referencia de un lado y canal resuelto del otro**, literal a §5.3 (b): dos
+   artistas con sólo canales que resuelven al mismo MBID no salen. **Medido por qué es seguro:** para que eso
+   ocurra, un **tercer** artista tiene que ser el dueño de la referencia de ese MBID —si no, el worker la habría
+   insertado en el primero que resolvió—, y entonces los dos aparecen igualmente emparejados **con ese tercero**.
+   O sea que el par es alcanzable por otro camino y no se pierde ninguna fusión posible.
+
 **Piezas:** S12-0 el enum · S12-1 la consulta de candidatos · S12-2 el servicio de deshacer consciente del `kind` ·
 S12-3 el servicio de fusionar y su puerta · S12-4 lista y preview · S12-5 descartes · S13 la lista de fusiones con
 `kind=artist` · I7 integración y batería completa.
