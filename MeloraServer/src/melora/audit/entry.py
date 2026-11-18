@@ -242,9 +242,10 @@ class ProvisioningOrigin(StrEnum):
 
 
 class CatalogKind(StrEnum):
-    """Qué se fusionó. Hoy solo `track`; `artist` llega con M24d-2."""
+    """Qué se fusionó."""
 
     TRACK = "track"
+    ARTIST = "artist"
 
 
 class InvitationRevokeCause(StrEnum):

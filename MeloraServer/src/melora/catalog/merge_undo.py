@@ -50,7 +50,7 @@ UndoBlockReason = Literal["later_merge", "audio_changed", "already_undone"]
 #: posteriores en `(merged_at, id)`, o (2) el que se llevo al superviviente de `m`, **sin comparar fechas**.
 #: Sin la rama 2, tras A->B y B->C el registro ofreceria deshacer A->B, cuyo undo responde 409.
 LATER_MERGE_CONDITION_SQL = (
-    "later.undone_at IS NULL AND later.kind = 'track' AND later.id <> m.id "
+    "later.undone_at IS NULL AND later.kind = m.kind AND later.id <> m.id "
     "AND ((later.survivor_id = m.survivor_id AND (later.merged_at, later.id) > (m.merged_at, m.id)) "
     "     OR later.absorbed_id = m.survivor_id)"
 )
@@ -71,6 +71,13 @@ _BLOCKING_MERGE_SQL = text(
     "SELECT later.id FROM catalog_merge m JOIN catalog_merge later ON "
     f"{LATER_MERGE_CONDITION_SQL} WHERE m.id = :merge_id ORDER BY later.merged_at, later.id LIMIT 1"
 )
+
+# `catalog_undo_merge` (0074) exige en la misma transaccion la fila `'catalog.' || kind || '.merge_undone'`: con otra
+# accion responde `P0M20`. Un `kind` fuera de este mapa es un `404`, no un 500.
+_UNDO_ACTION_BY_KIND: dict[str, AuditAction] = {
+    CatalogKind.TRACK: AuditAction.CATALOG_TRACK_MERGE_UNDONE,
+    CatalogKind.ARTIST: AuditAction.CATALOG_ARTIST_MERGE_UNDONE,
+}
 
 _BLOCK_REASON_BY_SQLSTATE: dict[str, UndoBlockReason] = {
     "P0M01": "later_merge",
@@ -116,7 +123,7 @@ class MergeUndo:
                         TrackMergeDeniedError,
                     )
                     merge = (await connection.execute(_READ_MERGE_SQL, {"merge_id": merge_id})).first()
-                    if merge is None or merge.kind != CatalogKind.TRACK:
+                    if merge is None or merge.kind not in _UNDO_ACTION_BY_KIND:
                         raise MergeNotFoundError(str(merge_id))
                     actor = await load_audit_actor(
                         connection, user_id=actor_user_id, session_id=actor_session_id
@@ -124,12 +131,12 @@ class MergeUndo:
                     await record(
                         connection,
                         AuditEntry(
-                            action=AuditAction.CATALOG_TRACK_MERGE_UNDONE,
+                            action=_UNDO_ACTION_BY_KIND[merge.kind],
                             outcome=AuditOutcome.SUCCEEDED,
                             actor=actor,
                             resource=AuditResource(AuditResourceType.CATALOG_MERGE, str(merge_id)),
                             change_summary=ChangeSummary.catalog_merged(
-                                merge_id, CatalogKind.TRACK, merge.absorbed_id, merge.survivor_id
+                                merge_id, CatalogKind(merge.kind), merge.absorbed_id, merge.survivor_id
                             ),
                         ),
                     )
