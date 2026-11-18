@@ -2714,6 +2714,24 @@ Dos límites que hay que decir con precisión, porque «total» sin ellos sería
    suposición sobre el merge, sino la forma de §52 — y ahora sabemos **en qué dos columnas** se separa. Es la misma
    familia que §58.1.
 
+#### I6-2, medida: la foto del estado completo vuelve exacta, fechas incluidas
+
+`tests/integration/test_merge_undo_estado_completo_i6.py`, una prueba, verde. Mundo rico —A con dos pistas y B con
+una, un crédito que **choca** y otro que no, canal, carátula en A y no en B, y tres seguimientos de dos usuarios
+con fechas distintas— y **tres** fotos: antes, fusionado y deshecho. `_diferencias(antes, despues)` sale vacío.
+
+**Lo que esta pieza mide y I6-1 no podía:** compara **las mismas filas** antes y después, así que las columnas
+`*_at` y `variant_key` **sí entran**. Eso cierra el límite 1 de arriba: el seguimiento que el merge movió a la
+fecha más antigua (regla `LEAST`) **recupera su fecha propia exacta** al deshacer, afirmado contra el valor de la
+primera foto. La misma lectura entre dos mundos distintos no lo podía ver.
+
+**La foto intermedia no es adorno, es el control.** Afirma que fusionar sí cambió lo esperado —`merged_into_id`,
+`artwork_id`, el canal, `primary_artist_id`, el seguimiento, y la **desaparición** de la fila del crédito que
+choca— porque sin ella una foto que no mirara nada daría verde en la comparación final.
+
+Fuera de la foto, a propósito y dicho en el docstring: `catalog_merge`, su diario y `audit_event`. **El estado de
+catálogo y de usuario tiene que volver; el rastro de que pasó, no.**
+
 #### Lo que queda
 
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
