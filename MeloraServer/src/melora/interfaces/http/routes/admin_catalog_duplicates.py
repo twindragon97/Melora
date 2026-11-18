@@ -6,8 +6,8 @@
 `GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
 comparar; comparte permiso y la respuesta de `kind=artist`.
 
-`kind=artist` ya lista candidatos (M24d-2 S12-1). El merge de artistas ya funciona (S12-3b). La vista previa y
-descartar siguen respondiendo `404 catalog.duplicates_kind_unavailable` hasta sus piezas: una lista vacía se pintaría como
+`kind=artist` ya lista candidatos (M24d-2 S12-1), fusiona (S12-3b) y descarta (S12-5). La vista previa sigue
+respondiendo `404 catalog.duplicates_kind_unavailable` hasta su pieza: una lista vacía se pintaría como
 «no hay duplicados», que sería falso.
 """
 
@@ -92,11 +92,23 @@ class _MergeNoun(NamedTuple):
 
     plural: str
     same_entity_detail: str
+    dismiss_missing_detail: str
+    busy_detail: str
 
 
 _MERGE_NOUNS = {
-    "track": _MergeNoun("pistas", "Las dos pistas son la misma."),
-    "artist": _MergeNoun("artistas", "Los dos artistas son el mismo."),
+    "track": _MergeNoun(
+        "pistas",
+        "Las dos pistas son la misma.",
+        "Alguna de las pistas no existe.",
+        "Las pistas están ocupadas. Inténtalo de nuevo.",
+    ),
+    "artist": _MergeNoun(
+        "artistas",
+        "Los dos artistas son el mismo.",
+        "Alguno de los artistas no existe.",
+        "Los artistas están ocupados. Inténtalo de nuevo.",
+    ),
 }
 
 
@@ -363,8 +375,10 @@ def build_admin_catalog_duplicates_router(
         except MergeBusyError as busy:
             # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
             logger.warning(
-                "admin.catalog.duplicates: %s ocupados (request_id=%s, sqlstate=%s)",
-                noun.plural,
+                # El `kind` crudo y no la palabra declinada: un log no necesita concordar en genero, y
+                # sustituir el plural dejaba «pistas ocupados».
+                "admin.catalog.duplicates: ocupado (kind=%s, request_id=%s, sqlstate=%s)",
+                kind,
                 request_id,
                 busy.sqlstate,
             )
@@ -413,8 +427,7 @@ def build_admin_catalog_duplicates_router(
         request: Request, body: _DismissBody, session: AuthenticatedSession, *, dismiss: bool
     ) -> Response:
         request_id = getattr(request.state, "request_id", None)
-        if body.kind != "track":
-            return _kind_unavailable(request_id)
+        noun = _MERGE_NOUNS[body.kind]
         action = dismissal.dismiss if dismiss else dismissal.undismiss
         try:
             await action(
@@ -422,13 +435,14 @@ def build_admin_catalog_duplicates_router(
                 actor_session_id=session.session_id,
                 a_id=body.a_id,
                 b_id=body.b_id,
+                kind=body.kind,
             )
         except SameTrackError:
             return problem_response(
                 status_code=422,
                 title="Datos inválidos",
                 code="validation_error",
-                detail="Las dos pistas son la misma.",
+                detail=noun.same_entity_detail,
                 request_id=request_id,
                 extra={"errors": [{"field": "b_id", "code": "same_as_a_id"}]},
             )
@@ -437,7 +451,7 @@ def build_admin_catalog_duplicates_router(
                 status_code=404,
                 title="No encontrado",
                 code="not_found",
-                detail="Alguna de las pistas no existe.",
+                detail=noun.dismiss_missing_detail,
                 request_id=request_id,
             )
         except DuplicateDismissalDeniedError as exc:
@@ -445,11 +459,14 @@ def build_admin_catalog_duplicates_router(
         except MergeBusyError as busy:
             # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
             logger.warning(
-                "admin.catalog.duplicates: pistas ocupadas (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate
+                # El `kind` crudo y no la palabra declinada: un log no necesita concordar en genero, y
+                # sustituir el plural dejaba «pistas ocupados».
+                "admin.catalog.duplicates: ocupado (kind=%s, request_id=%s, sqlstate=%s)",
+                body.kind,
+                request_id,
+                busy.sqlstate,
             )
-            return _merge_problem(
-                409, "Conflicto", "merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id
-            )
+            return _merge_problem(409, "Conflicto", "merge.busy", noun.busy_detail, request_id)
         except DatabaseUnavailableError as exc:
             cause = exc.__cause__
             logger.error(

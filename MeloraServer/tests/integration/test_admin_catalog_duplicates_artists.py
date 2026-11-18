@@ -255,7 +255,8 @@ async def test_dismissed_artist_pair_leaves_the_list_and_shows_with_dismissed_tr
     key = _key(first, second)
     assert key in await _items(client, admin.headers)
 
-    # El POST de descarte de artistas aun responde 404 (`catalog.duplicates_kind_unavailable`): se siembra la fila.
+    # La fila se siembra a mano a proposito: esta prueba mide que la CONSULTA respeta el descarte, sin depender
+    # de la ruta. El camino por la ruta lo cubre `test_admin_catalog_dismissal_artists.py` (S12-5t).
     low, high = sorted((first, second), key=lambda value: value.bytes)
     async with env.owner_engine.begin() as connection:
         await connection.execute(

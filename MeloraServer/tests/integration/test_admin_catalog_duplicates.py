@@ -302,19 +302,11 @@ async def test_missing_track_is_404_and_same_track_is_422(
         assert same.status_code == 422, same.text
 
 
-async def test_artist_kind_is_a_clear_404_and_bad_parameters_are_422(
-    env: _Env, client: httpx.AsyncClient, catalog: _Catalog
-) -> None:
+async def test_bad_list_parameters_are_422(env: _Env, client: httpx.AsyncClient, catalog: _Catalog) -> None:
+    """Listar, fusionar y descartar artistas ya existen. El 404 `catalog.duplicates_kind_unavailable` que quedaba
+    (la vista previa de artistas) está afirmado en `test_admin_catalog_merge.py::test_validation_not_found_and_artist_kind`."""
     admin = await _account(env, "owner")
 
-    # Listar artistas ya existe (S12-1); descartar un par de artistas sigue sin estar hasta su pieza.
-    artist = await client.post(
-        _DISMISS,
-        json={"kind": "artist", "a_id": str(uuid.uuid4()), "b_id": str(uuid.uuid4())},
-        headers=admin.headers,
-    )
-    assert artist.status_code == 404
-    assert artist.json()["code"] == "catalog.duplicates_kind_unavailable"
     for params in ({"kind": "album"}, {"kind": "track", "limit": 51}, {"kind": "track", "cursor": "nope"}):
         assert (await client.get(_LIST, params=params, headers=admin.headers)).status_code == 422
 

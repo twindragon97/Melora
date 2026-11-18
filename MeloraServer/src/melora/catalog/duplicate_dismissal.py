@@ -1,4 +1,4 @@
-"""Descartar o restaurar un par de candidatos a duplicado (M24d S6b, spec m24d-merge §2.5).
+"""Descartar o restaurar un par de candidatos a duplicado, de pistas o de artistas (M24d S6b, S12-5; spec §2.5).
 
 Los dos son idempotentes: sin cambio real no hay escritura ni auditoría. El servidor ordena el par
 (`low_id < high_id`, lo exige el CHECK de 0070). La tabla no tiene FK a `track`, así que la
@@ -31,14 +31,19 @@ from melora.identity.permissions import Permission
 from melora.platform.errors import DatabaseUnavailableError
 
 _SET_LOCK_TIMEOUT = text("SET LOCAL lock_timeout = '5s'")
-_COUNT_TRACKS_SQL = text("SELECT count(*) FROM track WHERE id = ANY(:ids)")
+# El nombre de la tabla no puede ser parámetro: una sentencia por clase, elegida por `kind`.
+_COUNT_SQL_BY_KIND = {
+    "track": text("SELECT count(*) FROM track WHERE id = ANY(:ids)"),
+    "artist": text("SELECT count(*) FROM artist WHERE id = ANY(:ids)"),
+}
+_RESOURCE_TYPE_BY_KIND = {"track": AuditResourceType.TRACK, "artist": AuditResourceType.ARTIST}
 _DISMISS_SQL = text(
     "INSERT INTO catalog_duplicate_dismissal (kind, low_id, high_id, dismissed_by_user_id, dismissed_at) "
-    "VALUES ('track', :low, :high, :actor, now()) ON CONFLICT DO NOTHING RETURNING low_id"
+    "VALUES (:kind, :low, :high, :actor, now()) ON CONFLICT DO NOTHING RETURNING low_id"
 )
 _UNDISMISS_SQL = text(
     "DELETE FROM catalog_duplicate_dismissal "
-    "WHERE kind = 'track' AND low_id = :low AND high_id = :high RETURNING low_id"
+    "WHERE kind = :kind AND low_id = :low AND high_id = :high RETURNING low_id"
 )
 
 
@@ -60,18 +65,39 @@ class DuplicateDismissal:
         self._permission_store = permission_store
 
     async def dismiss(
-        self, *, actor_user_id: UUID, actor_session_id: UUID, a_id: UUID, b_id: UUID
+        self,
+        *,
+        actor_user_id: UUID,
+        actor_session_id: UUID,
+        a_id: UUID,
+        b_id: UUID,
+        kind: str,
     ) -> None:
-        await self._change(actor_user_id, actor_session_id, a_id, b_id, dismiss=True)
+        await self._change(actor_user_id, actor_session_id, a_id, b_id, kind, dismiss=True)
 
     async def undismiss(
-        self, *, actor_user_id: UUID, actor_session_id: UUID, a_id: UUID, b_id: UUID
+        self,
+        *,
+        actor_user_id: UUID,
+        actor_session_id: UUID,
+        a_id: UUID,
+        b_id: UUID,
+        kind: str,
     ) -> None:
-        await self._change(actor_user_id, actor_session_id, a_id, b_id, dismiss=False)
+        await self._change(actor_user_id, actor_session_id, a_id, b_id, kind, dismiss=False)
 
     async def _change(
-        self, actor_user_id: UUID, actor_session_id: UUID, a_id: UUID, b_id: UUID, *, dismiss: bool
+        self,
+        actor_user_id: UUID,
+        actor_session_id: UUID,
+        a_id: UUID,
+        b_id: UUID,
+        kind: str,
+        *,
+        dismiss: bool,
     ) -> None:
+        if kind not in _COUNT_SQL_BY_KIND:
+            raise ValueError(f"kind desconocido: {kind}")
         if a_id == b_id:
             raise SameTrackError(str(a_id))
         low, high = sorted((a_id, b_id), key=lambda track_id: track_id.bytes)
@@ -87,16 +113,18 @@ class DuplicateDismissal:
                         DuplicateDismissalDeniedError,
                     )
                     existing = (
-                        await connection.execute(_COUNT_TRACKS_SQL, {"ids": [low, high]})
+                        await connection.execute(_COUNT_SQL_BY_KIND[kind], {"ids": [low, high]})
                     ).scalar_one()
                     if existing != 2:
                         raise TrackNotFoundError(f"{low}:{high}")
                     if dismiss:
                         changed = await connection.execute(
-                            _DISMISS_SQL, {"low": low, "high": high, "actor": actor_user_id}
+                            _DISMISS_SQL, {"kind": kind, "low": low, "high": high, "actor": actor_user_id}
                         )
                     else:
-                        changed = await connection.execute(_UNDISMISS_SQL, {"low": low, "high": high})
+                        changed = await connection.execute(
+                            _UNDISMISS_SQL, {"kind": kind, "low": low, "high": high}
+                        )
                     if changed.first() is None:
                         return
                     actor = await load_audit_actor(
@@ -112,7 +140,7 @@ class DuplicateDismissal:
                             ),
                             outcome=AuditOutcome.SUCCEEDED,
                             actor=actor,
-                            resource=AuditResource(AuditResourceType.TRACK, f"{low}:{high}"),
+                            resource=AuditResource(_RESOURCE_TYPE_BY_KIND[kind], f"{low}:{high}"),
                             change_summary=ChangeSummary.empty(),
                         ),
                     )
