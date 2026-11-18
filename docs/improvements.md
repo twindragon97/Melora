@@ -3013,3 +3013,52 @@ no se ejercita. Lo apuntó él mismo como límite, que es lo que hace útil el i
 
 **Decisión: la prueba va en la pieza del undo (S11b), no en S11a-2.** El empate importa por lo que obliga al
 undo, no por lo que hace el merge, y probarlo donde no se nota no demuestra nada.
+
+## 58. Restos de S11b-3, el undo de artistas (2026-11-18)
+
+Los dos salen de mi revisión del diff, no del informe del agente. Ninguno bloquea M24d-2.
+
+### 58.1 El `track_artist` movido puede chocar al deshacer, y el motivo por el que se aceptó es el equivocado
+
+El manejador #6 (`track_artist` / `updated`) devuelve `artist_id` al absorbido con
+`AND artist_id = <superviviente>`. Si en el momento de deshacer **ya existe** una fila
+`(track_id, absorbido, role)`, ese `UPDATE` choca con la PK: `unique_violation` → el manejador de 0074 lo traduce
+a `P0M23` y **el merge se queda sin poder deshacerse**, no sólo esa fila.
+
+El agente lo detectó y lo aceptó, y hasta ahí bien; **pero su motivo era «el absorbido ya está fusionado, así que
+nada inserta filas para él», y ese motivo es falso en este repositorio**:
+
+- §52 documenta y **mide** que el rol del worker puede insertar filas de catálogo **ya redirigidas**, porque sus
+  `INSERT` son a nivel de tabla;
+- y el sembrador de pruebas tiene una forma dedicada a ese estado, `sembrar_forma_52` en
+  `tests/integration/seed_merged_artist.py`, descrita allí como «A fusionado en B pero **conservando** una fila de
+  `track_artist`».
+
+O sea que una fila de `track_artist` sobre un artista fusionado es un estado que el proyecto **ya trata como
+alcanzable**, y es justo el que rompe este manejador. Lo que sí es cierto es que **ningún código lo hace hoy**
+(el resolver sigue cadenas hasta el superviviente), que es lo que lo deja en «anotado» y no en «bloqueante» —
+pero por esa razón y no por la otra.
+
+Lo que hay que decidir cuando se toque (y es una decisión, no una limpieza): si la fila ya está, **o** se salta el
+`UPDATE` y el crédito se queda en el superviviente, **o** el undo falla. Hoy falla. Saltarlo en silencio pierde
+una restauración; fallar bloquea el deshacer entero. Va **a la auditoría de seguridad del milestone**, con la
+familia de §52 y §54.2, que es donde vive la causa.
+
+### 58.2 La guarda de la carátula **infiere** el valor copiado, porque el diario no lo registra
+
+El manejador #2 (`artist` / `artwork_id`) devuelve la carátula del superviviente a NULL sólo si sigue teniendo la
+del absorbido. Pero el diario del paso 9 del merge guarda **`{artwork_id: NULL}`** — el valor *anterior* de B— y
+**no guarda cuál copió**, así que la guarda tiene que releer `artist.artwork_id` del absorbido en el momento de
+deshacer. Eso la hace frágil por dos vías, no una:
+
+1. el conserje pudo **desalojar** la carátula del absorbido (§4.7.2 de la especificación, hallazgo 2) — es lo que
+   el comentario del código ya anota y lo que arregla **S11c**;
+2. y el absorbido pudo **cambiar** de carátula después del merge por cualquier otra vía, que S11c no cubre.
+
+En los dos casos la comparación no casa y la carátula copiada **se queda** en el superviviente: un resto, no una
+corrupción.
+
+**El arreglo de raíz es más barato que defenderse de las dos vías: que el paso 9 journalice también el valor
+copiado**, y entonces la guarda es exacta y no lee nada vivo. Pero eso cambia el **lado del merge**, que ya está
+comitado y probado (S11a-3), así que no se hace de pasada: o entra en S11c junto al conserje, o se decide
+dejarlo. Anotado para que S11c lo valore **antes** de diseñar su protección, porque podría hacerla más pequeña.

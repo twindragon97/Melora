@@ -3,8 +3,9 @@
 1. El `FOR UPDATE` del undo sobre `artist` hace esperar al ayudante `lock_live_artist_id` (S10b): sin el, un
    `UPDATE` pelado toma `FOR NO KEY UPDATE`, que no choca con `FOR KEY SHARE`, y la proteccion es nula.
 2. Un merge de artista sin filas de diario se deshace: `merged_into_id` vuelve a NULL y `undone_at` queda puesto.
-3. LIMITE DELIBERADO de hoy: con filas de diario de una tabla **sin rama**, el `CASE` sin `ELSE` levanta
-   `case_not_found` (20000). `followed_artist` ya tiene rama (S11b-2), asi que la prueba usa una compartida.
+3. Con filas de diario, el recorrido devuelve la forma (hoy una referencia de proveedor). Mientras alguna tabla no
+   tenia rama esto media el `case_not_found` del `CASE` sin `ELSE`; desde S11b-3 el `CASE` esta completo para
+   `kind = 'artist'`, asi que mide el recorrido. Las guardas y sus mutaciones son de S11b-3t.
 """
 
 from __future__ import annotations
@@ -134,6 +135,18 @@ async def _artista(settings: Settings, artist_id: uuid.UUID) -> tuple:
         await engine_owner.dispose()
 
 
+async def _duenno_de_la_referencia(settings: Settings, external_id: str):
+    engine_owner = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine_owner.connect() as connection:
+            return await connection.scalar(
+                text("SELECT artist_id FROM artist_provider_ref WHERE provider = 'youtube_music' AND external_id = :e"),
+                {"e": external_id},
+            )
+    finally:
+        await engine_owner.dispose()
+
+
 async def _undone_at(settings: Settings, merge_id: uuid.UUID):
     engine_owner = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
@@ -167,31 +180,31 @@ async def test_undo_de_merge_de_artista_sin_diario(test_db_env: Settings, actor,
     assert await _undone_at(test_db_env, merge_id) is not None
 
 
-async def test_undo_con_tabla_sin_rama_levanta_case_not_found(
+async def test_undo_con_diario_devuelve_la_referencia_al_absorbido(
     test_db_env: Settings, actor, par_vivo
 ) -> None:
-    # LIMITE DELIBERADO: el `CASE` del diario va sin `ELSE`, asi que una tabla sin rama levanta `case_not_found`.
+    # Sucesora de la prueba del limite de S11b-1. Mientras alguna tabla de artista no tenia rama en el `CASE`, esto
+    # media que el undo levantaba `case_not_found`; desde S11b-3 el `CASE` esta completo, asi que lo que queda por
+    # medir es que el diario se recorre de verdad y la forma vuelve. Las guardas y sus mutaciones son de S11b-3t.
     #
-    # Se siembra `artist_provider_ref` **a proposito**, y no `followed_artist`: esa ya tiene rama desde S11b-2, y
-    # las que quedan sin rama son las compartidas, hasta S11b-3. El canal es de `youtube_music` porque un MBID en
-    # los dos artistas lo rechazaria el paso 5 del merge (P0M11) antes de llegar al diario.
-    #
-    # ESTA PRUEBA SE PONDRA ROJA cuando S11b-3 anada la rama de `artist_provider_ref`, y es lo esperado:
-    # sustituirla entonces por la prueba de que el undo restaura la forma.
+    # El canal es de `youtube_music` porque un MBID en los dos artistas lo rechazaria el paso 5 del merge (P0M11)
+    # antes de llegar al diario.
     a, b = par_vivo
+    canal = f"UC-{uuid.uuid4().hex[:16]}"
 
     async def referenciar(connection) -> None:
-        await insertar_referencia(connection, a, f"UC-{uuid.uuid4().hex[:16]}")
+        await insertar_referencia(connection, a, canal)
 
     await sembrar(test_db_env, referenciar)
     try:
         merge_id = await _fusionar(test_db_env, actor, a, b)
-        with pytest.raises(DBAPIError) as caught:
-            await _deshacer(test_db_env, actor, merge_id)
-        assert _sqlstate(caught.value) == _SQLSTATE_CASE_NOT_FOUND, str(caught.value)
-        # La transaccion fallida no dejo nada: el merge sigue vigente.
-        assert (await _artista(test_db_env, a))[0] == b
-        assert await _undone_at(test_db_env, merge_id) is None
+        assert await _duenno_de_la_referencia(test_db_env, canal) == b
+
+        await _deshacer(test_db_env, actor, merge_id)
+
+        assert await _duenno_de_la_referencia(test_db_env, canal) == a
+        assert (await _artista(test_db_env, a))[0] is None
+        assert await _undone_at(test_db_env, merge_id) is not None
     finally:
         await _owner(
             test_db_env, "DELETE FROM artist_provider_ref WHERE artist_id IN (:a, :b)", {"a": a, "b": b}

@@ -38,10 +38,11 @@ Decisiones y trampas:
 `kind` se lee sin bloqueo antes de la auditoria para exigir `catalog.<kind>.merge_undone`; con un merge inexistente
 sale NULL (`COALESCE` a `track`) y el primer error sigue siendo P0M20. Dependen del `kind`: la accion de auditoria,
 la lectura del merge, la tabla bloqueada, `later_merge.kind` y la tabla donde se anula `merged_into_id`.
-**Diario de artistas, por piezas.** S11b-2 anade la rama `followed_artist` (mismas tres formas que `track_like`). El
-`CASE` sigue sin `ELSE`: las demas tablas de artista (`artist`, `track`, `album`, `track_artist`,
-`artist_provider_ref`) aun no tienen rama, asi que deshacer un merge de **artista** con filas de esas tablas levanta
-`case_not_found` hasta S11b-3.
+**Diario de artistas.** S11b-2 anade `followed_artist` (mismas tres formas que `track_like`); S11b-3 anade `artist`
+(dos formas: `merged_into_id` y `artwork_id`), `album`, `track_artist` (`updated` y `deleted`) y
+`artist_provider_ref`, y una forma nueva (`primary_artist_id`) **dentro** de la rama `track` heredada de 0072. Todas
+llevan guarda «la fila sigue como la dejo el merge». El `CASE` sigue sin `ELSE`. Aviso para S11c: el conserje pudo
+desalojar la caratula del absorbido y entonces la guarda de `artwork_id` no casa.
 
 Errores: P0M21 argumentos, P0M20 falta auditoria, P0M10 stale, P0M11 MBID, P0M23 integridad (sin DETAIL, H8). El
 bloqueo ocupado (55P03) lo pone `lock_timeout` de la ruta y se propaga tal cual.
@@ -589,6 +590,14 @@ BEGIN
                            AND artwork_id = (
                                SELECT a.artwork_id FROM public.track AS a WHERE a.id = v_merge.absorbed_id
                            );
+                    ELSIF v_row.before ? 'primary_artist_id' THEN
+                        -- Forma de un merge de ARTISTAS (11a de catalog_merge_artists), no de pistas: la pista paso del
+                        -- artista absorbido al superviviente. El AND protege a una pista cuyo artista principal cambio
+                        -- despues del merge: si ya no apunta al superviviente, no se pisa.
+                        UPDATE public.track
+                           SET primary_artist_id = (v_row.before ->> 'primary_artist_id')::pg_catalog.uuid
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND primary_artist_id = v_merge.survivor_id;
                     ELSE
                         -- Sin silencio: el diario se borra al final. Es un defecto, no un error de negocio (P0001).
                         RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para track (claves: %)',
@@ -775,6 +784,79 @@ BEGIN
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para followed_artist (%)', v_row.action;
                     END CASE;
+                WHEN 'artist' THEN
+                    -- Tablas de catalogo: user_id NULL. Dos formas de before, las dos 'updated' (pasos 7 y 9 del merge).
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para artist (%)', v_row.action;
+                    END IF;
+                    IF v_row.before ? 'merged_into_id' THEN
+                        -- Cadena comprimida: apuntaba al absorbido (el before, no NULL) y el merge la dejo apuntando
+                        -- al superviviente. El AND protege a un artista fusionado en otro despues del merge.
+                        UPDATE public.artist
+                           SET merged_into_id = (v_row.before ->> 'merged_into_id')::pg_catalog.uuid
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND merged_into_id = v_merge.survivor_id;
+                    ELSIF v_row.before ? 'artwork_id' THEN
+                        -- Caratula del superviviente: el merge le dio la del absorbido solo porque no tenia. Vuelve a
+                        -- NULL solo si sigue teniendo la del absorbido; si gano una propia despues, no se toca.
+                        -- AVISO, SIN RESOLVER AQUI (S11c): el conserje pudo desalojar la caratula del absorbido
+                        -- (improvements.md; m24d-merge.md 4.7.2, hallazgo 2); entonces la comparacion no casa y la
+                        -- caratula copiada se queda en el superviviente.
+                        UPDATE public.artist
+                           SET artwork_id = (v_row.before ->> 'artwork_id')::pg_catalog.uuid
+                         WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                           AND artwork_id = (
+                               SELECT a.artwork_id FROM public.artist AS a WHERE a.id = v_merge.absorbed_id
+                           );
+                    ELSE
+                        RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para artist (claves: %)',
+                            (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);
+                    END IF;
+                WHEN 'album' THEN
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para album (%)', v_row.action;
+                    END IF;
+                    -- El AND protege a un album cuyo artista principal cambio despues del merge.
+                    UPDATE public.album
+                       SET primary_artist_id = (v_row.before ->> 'primary_artist_id')::pg_catalog.uuid
+                     WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
+                       AND primary_artist_id = v_merge.survivor_id;
+                WHEN 'track_artist' THEN
+                    -- 0074 (11c) escribe por seq: (1) choques borrados, (2) filas movidas. Al reves se deshace primero
+                    -- lo movido y luego se reponen los choques, que no se pisan entre si.
+                    CASE v_row.action
+                        WHEN 'updated' THEN
+                            -- Fila movida del absorbido al superviviente (row_key lleva al superviviente). El AND sobre
+                            -- artist_id protege a un credito que se quito o cambio despues del merge (sin fila, no hay
+                            -- nada que devolver).
+                            UPDATE public.track_artist
+                               SET artist_id = (v_row.before ->> 'artist_id')::pg_catalog.uuid
+                             WHERE track_id = (v_row.row_key ->> 'track_id')::pg_catalog.uuid
+                               AND artist_id = v_merge.survivor_id
+                               AND role = v_row.row_key ->> 'role';
+                        WHEN 'deleted' THEN
+                            -- Choque: el superviviente ya tenia el credito y el merge borro el del absorbido; el inverso
+                            -- exacto es reinsertarlo entero. DO NOTHING protege a un credito rehecho despues; el EXISTS
+                            -- protege a una pista borrada despues (sin el, el FK abortaria todo el undo).
+                            INSERT INTO public.track_artist
+                            SELECT r.*
+                              FROM pg_catalog.jsonb_populate_record(NULL::public.track_artist, v_row.before) AS r
+                             WHERE EXISTS (SELECT 1 FROM public.track AS t WHERE t.id = r.track_id)
+                            ON CONFLICT (track_id, artist_id, role) DO NOTHING;
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_artist (%)', v_row.action;
+                    END CASE;
+                WHEN 'artist_provider_ref' THEN
+                    IF v_row.action <> 'updated' THEN
+                        RAISE EXCEPTION 'catalog_undo_merge: action desconocida para artist_provider_ref (%)', v_row.action;
+                    END IF;
+                    -- Canal o MBID movido al superviviente. Solo funciona por ser SECURITY DEFINER (nadie tiene UPDATE,
+                    -- 0030). El AND protege a una referencia reasignada a otro artista despues del merge.
+                    UPDATE public.artist_provider_ref
+                       SET artist_id = (v_row.before ->> 'artist_id')::pg_catalog.uuid
+                     WHERE provider = v_row.row_key ->> 'provider'
+                       AND external_id = v_row.row_key ->> 'external_id'
+                       AND artist_id = v_merge.survivor_id;
                 WHEN 'lastfm_love_queue' THEN
                     CASE v_row.action
                         WHEN 'updated' THEN
