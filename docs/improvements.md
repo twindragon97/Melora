@@ -3105,3 +3105,43 @@ uno que falta. O sea que el único detector era ejecutar la ruta, y las rutas ll
 **Propuesta, barata y enforcible:** una prueba unitaria que, para cada miembro de `CatalogKind`, exija que existan
 `AuditAction` con los valores `catalog.<kind>.merged` y `catalog.<kind>.merge_undone` y un `AuditResourceType`
 `<kind>`. Habría cazado los tres el primer día. No se hace dentro de M24d-2 para no mezclar; queda propuesta.
+
+## 60. Restos de la revisión y la auditoría de M24d-2 (2026-11-18)
+
+Las cuatro puertas (revisión A de la migración, B de servicios, C de rutas, y auditoría) dieron **PASS** salvo C,
+que declaró **BLOCK** con razón; los dos bloqueantes están cerrados en `67d4ac77`. Lo que queda **anotado y no
+hecho**:
+
+### 60.1 La exigencia de auditoría es integridad, no seguridad
+
+Lo aporta la auditoría y lo adopto tal cual, porque cambia cómo hay que citarla: la guarda H2 —que la función
+exija su fila de auditoría en la misma transacción— **protege contra defectos de Melora, no contra un rol de
+aplicación comprometido**, porque ese mismo rol puede insertar en `audit_event` el texto de acción que quiera y
+satisfacer el predicado. No cambia el modelo de amenaza (el rol ya puede llamar la función); lo que evita es que
+alguien la cite como barrera de seguridad en un ADR o en una revisión futura.
+
+### 60.2 El worker puede bloquear un deshacer, y §52 no cubre este caso
+
+El worker tiene `INSERT` sobre `artist_provider_ref`. Si tras una fusión inserta una referencia `musicbrainz` para
+el artista **absorbido** —que se quedó sin ninguna—, el deshacer intentará devolver la referencia movida y chocará
+con `ux_artist_provider_ref_one_mbid` → `P0M23` → `409 merge.conflict` genérico. Es **disponibilidad**, no fuga, y
+es de la familia de §52, pero §52 habla de catálogo redirigido y **no** de bloquear el deshacer. Queda dicho aquí
+para que no se busque dos veces.
+
+### 60.3 Un par descartado que luego gana un identificador en conflicto no se puede restaurar
+
+La lista con `?dismissed=true` aplica también la exclusión por identificadores distintos, así que un par
+descartado al que después le aparece un identificador en conflicto **desaparece de la lista de descartados** y ya
+no hay desde dónde restaurarlo. Es simétrico a lo que hace la lista de pistas con sus predicados, así que puede
+ser intencionado; lo anoto porque nadie lo decidió explícitamente.
+
+### 60.4 Dos cosas que **medí** y que no hay que volver a investigar
+
+- **El `lower()` del criterio de identificadores se queda.** La revisión sugería quitarlo por coherencia. Medido:
+  Postgres emite los uuid **siempre en minúscula**, y los dos únicos escritores de referencias toman el valor de
+  `musicbrainz_lookup.mbid`, así que es un **no-op defensivo**. Quitarlo no arregla nada y abriría el caso de una
+  referencia escrita a mano en mayúsculas, que hoy el criterio absorbe.
+- **Bajar 0073 con filas de diario de artista ya falla a propósito.** La revisión lo dejó como riesgo inferido;
+  lo comprobé: el `downgrade` de 0073 recrea el CHECK sin `artist` **y su propio comentario dice que fallar es lo
+  correcto**, «no hay que deshacer a ciegas una fusión de artistas». O sea que el escenario está cubierto por
+  diseño, no por suerte.

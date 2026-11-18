@@ -4699,6 +4699,18 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-376 · La pantalla de comparar ensaña el identificador de MusicBrainz **efectivo** (2026-11-18, decidida)
+
+Lo encontró la revisión de servicios: el bloqueo por «identificadores distintos» usa la referencia **o** el que
+resuelve el canal de YouTube Music, pero el campo que se ensaña junto a cada artista era **sólo la referencia**.
+O sea que un artista cuyo identificador viene del canal aparecía **en blanco**, y el admin leía «no son el mismo
+artista» con un hueco justo donde está el dato que lo causa.
+
+El owner decide **ensañar el efectivo**: la referencia si la hay y, si no, el que resuelve su canal. Así el aviso
+y los datos de la pantalla cuentan la misma historia, y deja de haber **dos nociones de «el identificador del
+artista»** en el mismo fichero. Manda la referencia cuando están las dos, porque es la que mira la función del
+merge.
+
 ### D-375 · El paso 9 del merge registra la carátula que copió (2026-11-18, decidida)
 
 Hoy el diario del paso 9 guarda sólo el valor *anterior* de B (`NULL`) y **no cuál carátula copió**, así que la
