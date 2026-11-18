@@ -2663,6 +2663,33 @@ se defiende** — y aquí bastaron dos lecturas de fichero y un grep.
 El resto no se arregla y queda dicho: la rama `track` / `artwork_id` de 0072 tiene la **misma** guarda inferencial,
 y ahí ya costaría migración nueva porque 0072 sí está aplicada.
 
+### 5.1.16 I6 re-alcanzada: cuatro de sus cinco puntos ya están medidos (2026-11-18)
+
+Antes de encargar I6 inventarié las pruebas de artista que existen: **36** en seis ficheros (merge 11, undo 25).
+Contra los cinco puntos de la ficha de I6:
+
+| punto de I6 | estado medido |
+|---|---|
+| una prueba por fila de §4.4 | **cubierto**, y en buena parte como efecto secundario: cada ida y vuelta del undo afirma primero el estado que dejó el merge. Las siete filas tienen prueba de los dos lados, salvo `listen.context_artist_id`, que §4.4 marca «no se reescribe» y vive en las pruebas de ruta |
+| MBID distinto → rechazo | **cubierto** por `test_el_rechazo_por_mbid_no_deja_bloqueos`, que además afirma que el rechazo no deja bloqueos |
+| cadena A→B, B→C deja A→C | **cubierto** por `test_cadena_vuelve_a_apuntar_al_absorbido`, que afirma la compresión del lado del merge antes de deshacerla |
+| merge + undo idéntico | **parcial**: hay ida y vuelta **por tabla**, pero ninguna foto del estado completo |
+| las rutas contra la salida real de 0074 | **no cubierto**, y es el punto con valor de verdad |
+
+El quinto es el que importa, y conviene nombrar por qué: los cinco ficheros de ruta de S10a
+(`test_artist_*_s10a[1-5].py`) siembran el estado posterior a la fusión **a mano**, con
+`sembrar_forma_post_merge`, escrito cuando la función no existía. O sea que **cinco ficheros descansan sobre una
+suposición** sobre lo que el merge deja. Ahora la función existe y la suposición se puede comprobar.
+
+**Cómo se comprueba, y es más barato que repetir cinco ficheros de ruta:** una prueba de **equivalencia** que
+corre el merge real y compara, columna por columna, el estado resultante con el que deja el sembrador. Si la
+equivalencia es total sobre las tablas que leen las rutas, repetir las rutas contra el merge real no añade
+información, y eso queda dicho como motivo. Si no lo es, la diferencia es exactamente el defecto que las cinco
+pruebas de ruta no podían ver.
+
+Así que I6 queda en dos piezas: **I6-1** la equivalencia sembrador/función, y **I6-2** la foto del estado completo
+para el `merge + undo idéntico`.
+
 #### Lo que queda
 
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
