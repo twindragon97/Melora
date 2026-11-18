@@ -3145,3 +3145,15 @@ ser intencionado; lo anoto porque nadie lo decidió explícitamente.
   lo comprobé: el `downgrade` de 0073 recrea el CHECK sin `artist` **y su propio comentario dice que fallar es lo
   correcto**, «no hay que deshacer a ciegas una fusión de artistas». O sea que el escenario está cubierto por
   diseño, no por suerte.
+
+### 60.5 El mapa de tipos del registro confunde dos conceptos
+
+Lo aporta la re-auditoría. `_ALLOWED_KINDS` de `merge_registry.py` es `{"track": "track", "artist": "artist"}` y su
+**valor** se usa para dos cosas: el nombre de la tabla del `JOIN` **y** el literal de `WHERE m.kind = '…'`. Hoy es
+correcto porque es la identidad, y la inyección está acotada por construcción (lo interpolado es un valor del
+literal del diccionario, no la clave). Pero si una tabla se renombrara —`"artist": "artist_v2"`—, el `WHERE`
+compararía el `kind` contra el nombre de la tabla y la página saldría **vacía en silencio**.
+
+No se arregla ahora porque cada cambio en este punto del milestone vuelve a pasar por revisión y auditoría, y el
+arreglo —validar el `kind` contra un conjunto y mantener el mapa de tablas aparte— cuesta menos que esa puerta.
+Queda para quien añada un tercer tipo, que es cuando la identidad deja de ser gratis.

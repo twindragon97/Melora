@@ -2024,6 +2024,23 @@ reconstruirlo:
 | `bb51df03` (S10a-1) | **PASS**, 8 hallazgos, ninguno bloqueante | **PASS**, 3 observaciones y 1 sospecha, ninguna bloqueante | `bd5a8124` |
 | `bb51df03..c553bb46` (S10a-2..5 + el cierre) | **PASS**, 6 no bloqueantes y 3 sospechas | **PASS**, 3 observaciones y 2 sospechas | `6cb89c54` |
 | `6cb89c54` (el segundo cierre) | — | — | — |
+| `6cb89c54..5ab926bc` (S10b, S11a, S11b, S11c, I6, S12, S13) — **56 commits, ~2000 líneas** | **A migración: PASS**, 1 hallazgo de código y 5 textos · **B servicios: PASS**, 3 observaciones y 1 sospecha · **C rutas: BLOCK**, 2 bloqueantes | **PASS**, 4 observaciones; dejó 3 comprobaciones de privilegios que **medí yo**: las 5 dieron `False` | `67d4ac77`, `faa5d233`, `169cf599` |
+| `5ab926bc..6170d527` (los cinco commits de arreglo) | **PASS**, 1 comentario mintiendo y 4 observaciones | **PASS**, sin hallazgos | este commit |
+
+**La revisión se partió en tres porque a los revisores les aplica «una pieza por encargo»**: un encargo que empieza
+con «lee 2000 líneas» se queda sin turnos antes de pensar, y eso está medido desde M13. Las tres partes y la
+auditoría corrieron **en paralelo**, que es gratis porque son read-only.
+
+**Los dos bloqueantes eran míos, y del mismo tipo:** pedí que los textos de pistas quedaran idénticos y verifiqué
+que **el mecanismo** existía en vez de comparar **el resultado** —quedaron agramaticales, «Alguno de los pistas no
+existe»—; y dejé **una prueba roja en el árbol** después de que el agente de la vista previa me avisara por escrito
+de que no había corrido ese fichero. La regla que sale: *un aviso de un agente sobre lo que no ha medido es una
+tarea para mí, no una nota al pie.*
+
+**Precisión sobre los textos**, que la re-revisión me acotó con razón: los **seis del manejador de fusionar** son
+idénticos byte a byte a los de antes del milestone; los **dos del deshacer** sí cambiaron, a propósito, a
+redacción neutra, porque ese camino sirve ya a los dos tipos. El cliente despacha por código de error y no por
+texto, así que no rompe nada.
 
 **S10a queda cerrada con las dos puertas sobre el árbol entregado**, que es lo que la regla pide. Se revisaron
 **juntos** los cuatro commits posteriores a `bb51df03`, no uno por uno: son diffs pequeños y contiguos, y lo que

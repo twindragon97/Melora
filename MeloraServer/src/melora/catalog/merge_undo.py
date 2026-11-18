@@ -1,7 +1,8 @@
 """Deshacer un merge de pistas o de artistas (M24d S7b, spec m24d-merge §2.7, §3.2 y §4.5).
 
 Misma forma que `track_merge` (y `artist_merge`): una transaccion y una conexion; (1) `lock_timeout` y permiso; (2) se lee el merge
-(si no existe, `404` antes de auditar); (3) se escribe la auditoria `catalog.track.merge_undone` con `resource_id =
+(si no existe, `404` antes de auditar); (3) se escribe la auditoria `catalog.<kind>.merge_undone` —la accion sale
+del `kind` del merge leido, `_UNDO_ACTION_BY_KIND`, porque es la que la funcion exige— con `resource_id =
 merge_id`, que `catalog_undo_merge` exige (H2); (4) se llama a la funcion, que bloquea las filas (pistas o artistas) ella misma. Si algo
 falla se deshace todo.
 
