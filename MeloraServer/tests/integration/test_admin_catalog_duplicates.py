@@ -303,8 +303,8 @@ async def test_missing_track_is_404_and_same_track_is_422(
 
 
 async def test_bad_list_parameters_are_422(env: _Env, client: httpx.AsyncClient, catalog: _Catalog) -> None:
-    """Listar, fusionar y descartar artistas ya existen. El 404 `catalog.duplicates_kind_unavailable` que quedaba
-    (la vista previa de artistas) está afirmado en `test_admin_catalog_merge.py::test_validation_not_found_and_artist_kind`."""
+    """Listar, fusionar y descartar artistas ya existen. Ya no queda ninguna puerta
+    `catalog.duplicates_kind_unavailable` en el proyecto: los parámetros inválidos son 422 para los dos `kind`."""
     admin = await _account(env, "owner")
 
     for params in ({"kind": "album"}, {"kind": "track", "limit": 51}, {"kind": "track", "cursor": "nope"}):

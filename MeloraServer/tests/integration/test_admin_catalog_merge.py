@@ -247,7 +247,8 @@ async def test_validation_not_found_and_artist_kind(env: _Env, client: httpx.Asy
     missing_absorbed = await client.post(
         _path("track", uuid.uuid4()), json={"into_id": str(survivor)}, headers=admin.headers
     )
-    # El merge de artistas ya existe (S12-3b); la vista previa de artistas sigue cerrada y no debe dar lista vacia ni 500.
+    # Desde S12-4 la vista previa de artistas tambien esta abierta, asi que ya no queda ninguna puerta
+    # `catalog.duplicates_kind_unavailable`: con ids de PISTA pedidos como artista, lo correcto es un 404 normal.
     artist = await client.get(
         f"/api/v1/admin/catalog/artist/{absorbed}/merge-preview", params={"into": str(survivor)}, headers=admin.headers
     )
@@ -261,7 +262,7 @@ async def test_validation_not_found_and_artist_kind(env: _Env, client: httpx.Asy
     assert missing.status_code == 404 and missing_absorbed.status_code == 404
     assert missing.json()["code"] == "not_found"
     assert artist.status_code == 404
-    assert artist.json()["code"] == "catalog.duplicates_kind_unavailable"
+    assert artist.json()["code"] == "not_found"
     assert at_limit.status_code == 200, at_limit.text
 
 

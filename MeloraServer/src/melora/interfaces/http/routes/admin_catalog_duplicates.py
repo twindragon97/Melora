@@ -6,9 +6,8 @@
 `GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
 comparar; comparte permiso y la respuesta de `kind=artist`.
 
-`kind=artist` ya lista candidatos (M24d-2 S12-1), fusiona (S12-3b) y descarta (S12-5). La vista previa sigue
-respondiendo `404 catalog.duplicates_kind_unavailable` hasta su pieza: una lista vacía se pintaría como
-«no hay duplicados», que sería falso.
+`kind=artist` lista candidatos (M24d-2 S12-1), compara (S12-4), fusiona (S12-3b) y descarta (S12-5) con el mismo
+flujo que `kind=track`; no queda ninguna puerta cerrada por `kind`.
 """
 
 from __future__ import annotations
@@ -90,25 +89,25 @@ def _merge_problem(status_code: int, title: str, code: str, detail: str, request
 class _MergeNoun(NamedTuple):
     """Las palabras de los errores de merge, que cambian con el `kind` (género y número incluidos)."""
 
-    plural: str
     same_entity_detail: str
     dismiss_missing_detail: str
+    stale_detail: str
     busy_detail: str
     preview_missing_detail: str
 
 
 _MERGE_NOUNS = {
     "track": _MergeNoun(
-        "pistas",
         "Las dos pistas son la misma.",
         "Alguna de las pistas no existe.",
+        "Alguna de las pistas ya está fusionada.",
         "Las pistas están ocupadas. Inténtalo de nuevo.",
         "Alguna de las pistas no existe o ya está fusionada.",
     ),
     "artist": _MergeNoun(
-        "artistas",
         "Los dos artistas son el mismo.",
         "Alguno de los artistas no existe.",
+        "Alguno de los artistas ya está fusionado.",
         "Los artistas están ocupados. Inténtalo de nuevo.",
         "Alguno de los artistas no existe o ya está fusionado.",
     ),
@@ -123,16 +122,6 @@ def _same_entity_problem(noun: _MergeNoun, request_id: str | None) -> JSONRespon
         detail=noun.same_entity_detail,
         request_id=request_id,
         extra={"errors": [{"field": "into_id", "code": "same_as_id"}]},
-    )
-
-
-def _kind_unavailable(request_id: str | None) -> JSONResponse:
-    return problem_response(
-        status_code=404,
-        title="No encontrado",
-        code="catalog.duplicates_kind_unavailable",
-        detail="Los duplicados de artistas aún no están disponibles.",
-        request_id=request_id,
     )
 
 
@@ -409,7 +398,7 @@ def build_admin_catalog_duplicates_router(
                 reason=body.reason,
             )
         except (MergeTrackNotFoundError, MergeArtistNotFoundError):
-            return _merge_problem(404, "No encontrado", "not_found", f"Alguno de los {noun.plural} no existe.", request_id)
+            return _merge_problem(404, "No encontrado", "not_found", noun.dismiss_missing_detail, request_id)
         except MergeSameArtistError:
             return _same_entity_problem(noun, request_id)
         except MergeMbidConflictError:
@@ -421,9 +410,7 @@ def build_admin_catalog_duplicates_router(
                 request_id,
             )
         except MergeStaleError:
-            return _merge_problem(
-                409, "Conflicto", "merge.stale", f"Alguno de los {noun.plural} ya está fusionado.", request_id
-            )
+            return _merge_problem(409, "Conflicto", "merge.stale", noun.stale_detail, request_id)
         except MergeBusyError as busy:
             # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
             logger.warning(
@@ -434,9 +421,7 @@ def build_admin_catalog_duplicates_router(
                 request_id,
                 busy.sqlstate,
             )
-            return _merge_problem(
-                409, "Conflicto", "merge.busy", f"Los {noun.plural} están ocupados. Inténtalo de nuevo.", request_id
-            )
+            return _merge_problem(409, "Conflicto", "merge.busy", noun.busy_detail, request_id)
         except MergeInvalidRequestError:
             return _merge_problem(
                 400, "Petición inválida", "merge.invalid_request", "Los argumentos del merge no son válidos.", request_id

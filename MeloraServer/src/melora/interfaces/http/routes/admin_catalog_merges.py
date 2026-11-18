@@ -156,10 +156,10 @@ def build_admin_catalog_merges_router(
                 },
             )
         except MergeStaleError:
-            return _conflict("merge.stale", "Alguna de las pistas ya no está como el merge la dejó.", request_id)
+            return _conflict("merge.stale", "El catálogo ya no está como el merge lo dejó.", request_id)
         except MergeBusyError as busy:
-            logger.warning("admin.catalog.merges: pistas ocupadas (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate)
-            return _conflict("merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id)
+            logger.warning("admin.catalog.merges: merge ocupado (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate)
+            return _conflict("merge.busy", "El merge está ocupado. Inténtalo de nuevo.", request_id)
         except MergeInvalidRequestError:
             return problem_response(
                 status_code=400,
