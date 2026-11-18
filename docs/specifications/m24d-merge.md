@@ -2868,7 +2868,8 @@ dos acciones de artista**, que hoy no están), **I7**, y el cliente **C7**, **C8
 
 ### 5.1.18 Fin del lado servidor de M24d-2, y el estado exacto al cerrar el 2026-11-18
 
-**Terminado y comitado, árbol limpio en `a3b3b397`:** I6, S12 entera (0, 1, 2, 3, 3b, 4, 4b, 5) y S13. Decisiones
+**Terminado y comitado, árbol limpio:** I6, S12 entera (0, 1, 2, 3, 3b, 4, 4b, 5) y S13. **El lado servidor está
+cerrado excepto I7 y la batería completa**, que son las dos piezas que siguen abiertas en él. Decisiones
 del owner por el camino: **D-374** (S11c pasa de protección a prueba), **D-375** (el paso 9 journaliza
 `copied_artwork_id`), **D-376** (la vista previa enseña el identificador MusicBrainz **efectivo**, venga de la
 referencia o del canal).
@@ -2887,23 +2888,35 @@ en §5.1.4:**
 2. **Un aviso de un agente sobre lo que no ha medido es una tarea, no una nota al pie.** El agente de S12-4
    escribió que no había corrido `test_admin_catalog_merge.py`; comité igualmente y la prueba estaba roja.
 
-**Estado de las bases al cerrar:** `melora_ci` en **0074** con la función viva igual al fichero; **`melora`, la del
-owner, intacta en 0072**. Sin procesos ni conexiones vivas.
+**Estado de las bases al cerrar, medido tras matar la batería:** `melora_ci` en **0074**, **`melora`, la del owner,
+intacta en 0072**, y **cero conexiones con transacción abierta** en las dos. Sin procesos vivos. Lo que esa medición
+**no** cubre es que el cuerpo vivo de la función siga igual al fichero: eso se midió **antes** de lanzar la batería,
+y por eso es una precondición del punto 1 y no un hecho heredado.
 
 #### El orden de mañana
 
 1. **Relanzar la batería completa de integración**, que paré a 1 h 24 min de ~2 h 15 min para no dejar un proceso
-   vivo al cerrar la sesión: `cd MeloraServer && ./.venv/Scripts/python.exe -m pytest tests/integration -q`,
-   **sin `MELORA_DB_NAME`** (la fixture aborta a propósito si está). **Se esperan 3129 pasadas y 1 saltada**: las
-   3097 del cierre de S11b más las 32 pruebas de integración añadidas desde entonces. Si el número no cuadra
-   exacto, la diferencia es información. Puede solaparse con el cliente, que es trabajo más largo.
-2. **Cliente C7, C8 y C10**, que encienden la pestaña Artists: hoy el cliente **fija `kind: 'track'`**
+   vivo al cerrar la sesión. **Precondición, que es la lección de S11b:** comprobar antes que el cuerpo vivo de
+   las funciones de `melora_ci` coincide con el fichero, porque pytest **no** reaplica una función si la base ya
+   está en head, y entonces un `git diff` limpio y un verde no prueban que se midió el código comitado. El
+   comparador es `apply_0074_ambas.py`, que **vive en el scratchpad y un reinicio puede borrarlo**; si ya no está,
+   se reescribe.
+
+   Luego: `cd MeloraServer && ./.venv/Scripts/python.exe -m pytest tests/integration -q`, **sin `MELORA_DB_NAME`**
+   (la fixture aborta a propósito si está). Mejor **volcando a un fichero** en vez de a `| tail`, que es lo que
+   hizo que la ejecución de anoche no dejara ni un resultado parcial al matarla. **Se esperan 3129 pasadas y 1
+   saltada**: las 3097 del cierre de S11b más las 32 pruebas de integración añadidas desde entonces. Si el número
+   no cuadra exacto, la diferencia es información, y **el primer sospechoso son mis datos, no el código**: una
+   pytest matada se salta el *teardown*, así que puede haber filas sobrantes de anoche. Puede solaparse con el
+   cliente, que es trabajo más largo.
+2. **I7**, la pieza final de integración del servidor. **Va antes de las puertas**, no después: escribe código, y
+   `milestone-gates.md` pide que lo revisado sea el árbol que se entrega.
+3. **Cliente C7, C8 y C10**, que encienden la pestaña Artists: hoy el cliente **fija `kind: 'track'`**
    (`admin_duplicates_repository.dart:448,498,580`) y la pestaña está inhabilitada con «Coming soon»
    (`admin_duplicates_view.dart:247`). Tiene que pintar además el campo nuevo `mbid` (D-376).
-3. **Revisión y auditoría del diff de cliente**, antes del paquete de prueba.
-4. **I7**, la pieza final de integración.
+4. **Revisión y auditoría del diff de I7 y del cliente**, antes del paquete de prueba.
 5. **El emulador lo recorro yo** contra el servidor real del owner, y **sólo entonces** el paquete de prueba y la
-   pregunta del APROBADO.
+   decisión del owner.
 
 **Hoy no se podía probar en el emulador, y no es un defecto:** el servidor ya acepta artistas, pero el cliente
 instalado todavía no los pide. De ahí que el orden sea cliente → puertas → emulador → paquete, que es el que el
