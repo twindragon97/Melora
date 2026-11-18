@@ -2614,6 +2614,21 @@ se convirtió en la ida y vuelta de `artist_provider_ref`. Lo que lo hizo barato
 escrito en su propio comentario cuándo se pondría roja y qué hacer entonces**; sin eso, el rojo esperado se
 parchea a ciegas y se pierde la cobertura.
 
+#### La puerta de S11b, medida
+
+La batería completa dio **`3097 passed, 1 skipped`, exit 0** (2 h 14 min), con la función viva de `melora_ci`
+comprobada igual al fichero **antes** de lanzarla. El baseline tras S11a-3 era 3074/1 y las tres piezas de prueba
+añadieron 3 + 8 + 12 = 23: **3074 + 23 = 3097 exacto**. El recuento exacto es lo que compra las dos cosas a la
+vez: que no hay regresión en lo que ya estaba —y aquí importa más que en S11a, porque S11b **reemplaza** una
+función que el undo de pistas ya aprobado llama— y que no se perdió ninguna prueba por el camino, que es lo que
+un «verde» sin número no distingue. La prueba del límite se **convirtió** en vez de añadirse, y el número lo
+refleja: 3 ficheros, 23 pruebas nuevas, no 24.
+
+Un apagón de la máquina interrumpió la primera ejecución. Comprobar el árbol no bastaba: lo que lo cerró fue
+medir las tres cosas que un `git diff` limpio no garantiza —`melora_ci` en 0074, la **función viva igual al
+fichero** y la base del owner intacta en 0072—, y esperar a que Postgres acabara su recuperación en vez de leer
+un fallo de conexión como un fallo de la base.
+
 #### Lo que queda
 
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
