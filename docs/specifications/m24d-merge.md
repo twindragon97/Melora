@@ -1178,11 +1178,25 @@ artista vivo cuando le llega un id viejo.
    artista**; si no se resuelve, la de A **desaparece**. La resolución va **antes**, y en lote.
 2. **El conserje de carátulas deja de proteger la de A.** `media/artwork_janitor.py:72-85` protege la carátula de
    un artista por sus pistas, sus álbumes o sus seguidores, y tras la fusión A no tiene ninguna de las tres. Si
-   es temporal, el conserje puede desalojarla, **y entonces el deshacer devolvería `artist.artwork_id` de A
-   apuntando a una carátula borrada**. Con pistas esto no pasaba: allí el conserje sigue protegiendo a la
-   absorbida porque lee por ids crudos, y la especificación lo daba por deliberado. **Con artistas no se cumple
-   solo**: tiene ficha propia, **S11c**, porque «S10a o la pieza del deshacer» es como algo se cae entre dos
-   sillas.
+   es temporal, el conserje puede desalojarla. Eso es cierto; **lo que este hallazgo decía que pasaba entonces,
+   no.** Medido el 2026-11-18, y rebaja la pieza a una prueba (D-374):
+
+   - **Desalojar no borra nada y no toca `artist.artwork_id`.** Devuelve la fila de `artwork` a `pending` con
+     `content_hash` NULL y `evicted_at` puesto (D-246.2); sólo desaparecen los ficheros, y el conserje **no
+     escribe nunca en `artist`**. No hay puntero colgando: hay una carátula sin bytes que **se vuelve a descargar
+     sola** la primera vez que alguien la mire (condición de reclamable de `artwork_fetch_store.py:63-75`:
+     `last_accessed_at > evicted_at`, y `artwork_refs.py:190` es quien lo sube).
+   - **El caso común se protege a través de B.** Si el paso 9 copió la carátula de A a B, las referencias de A
+     —pistas, álbumes, seguidores— están ahora en B, que apunta a esa misma fila: referenciada, y de hecho
+     **promocionada a `persistent`** por el propio conserje.
+   - **La promoción es de un solo sentido** (las dos únicas escrituras de `persistence` ponen `'persistent'`;
+     `temporary_ttl` sólo es el valor por defecto al crearse, 0039) y desalojar lo exige. Una carátula que tuvo
+     alguna referencia mientras corría el conserje **ya no se puede desalojar nunca**.
+
+   O sea que la ventana que el merge abre de nuevo es «A ganó su primera referencia menos de una pasada (1 h)
+   antes de fusionarse», y su peor caso es una descarga de fondo. No se añade protección; se fija con prueba.
+   La parte que **sí** se arregla es otra, y es de exactitud, no de carátulas desalojadas: la guarda del undo
+   infería qué valor copió el paso 9, y ahora el paso 9 lo registra (D-375).
 
    **Medido el 2026-11-17, y abarata la pieza:** el conserje corre **dentro del proceso `api`**
    (`interfaces/http/app.py:1577-1583`, `ArtworkJanitorStore(app_engine)`), o sea con el rol **`melora_app`**, que
@@ -1638,7 +1652,7 @@ Las piezas S2*, S3*, S11* y las I que mutan cumplen la regla M2 del §3.2.
 | **S10b** | escritores de `primary_artist_id`, `track_artist`, refs y follow resuelven el artista vivo (§4.6), con el resolver **que bloquea**, hermano de `platform/live_track.py` | — |
 | **S11a** | 0074: merge de artistas (§4.4) | sin unitarias |
 | **S11b** | 0074: undo de artistas | sin unitarias |
-| **S11c** | **el conserje de carátulas y el artista absorbido** (§4.7.2, hallazgo 2): tras la fusión A no tiene pistas, ni álbumes, ni seguidores, así que `media/artwork_janitor.py:72-85` deja de proteger su carátula — y entonces el undo devolvería `artist.artwork_id` apuntando a una carátula desalojada. Con pistas no pasaba. **Mide primero qué rol ejecuta el conserje y si puede leer `merged_into_id`** | una carátula de artista absorbido no se desaloja mientras su fusión siga deshacible |
+| **S11c** | **reescrita el 2026-11-18 (D-374), tras medir el conserje.** La protección que pedía esta ficha no se hace: desalojar **no borra la fila ni toca `artist.artwork_id`**, el caso común se protege a través del superviviente, y la promoción a `persistent` es de un solo sentido. En su lugar, (a) el paso 9 registra la carátula copiada y la guarda del undo pasa a ser exacta (D-375), y (b) una prueba fija lo medido. Detalle en §4.7.2 | el undo deja intacto el puntero del absorbido con su carátula desalojada, y la guarda devuelve a B a NULL aunque la del absorbido haya cambiado |
 | **I6** | una prueba por fila de §4.4; MBID distinto → rechazo; merge + undo idéntico; **cadena A→B, B→C deja A→C** (el resolver de S10a-1 sigue cadenas, así que el merge tiene que comprimirlas como hace 0071); y **reproducir la ruta 1 y las de follow contra la salida real de 0074**, porque hasta entonces las pruebas de S10a usan un sembrador que es una **suposición** sobre una función que no existía | — |
 | **S12** | candidatos de artista (§5.3) + preview + rutas `artists` | mismo nombre y mismo MBID salen; dos MBID distintos no salen |
 | **S13** | auditoría y registro con `kind=artist` | — |

@@ -41,8 +41,9 @@ la lectura del merge, la tabla bloqueada, `later_merge.kind` y la tabla donde se
 **Diario de artistas.** S11b-2 anade `followed_artist` (mismas tres formas que `track_like`); S11b-3 anade `artist`
 (dos formas: `merged_into_id` y `artwork_id`), `album`, `track_artist` (`updated` y `deleted`) y
 `artist_provider_ref`, y una forma nueva (`primary_artist_id`) **dentro** de la rama `track` heredada de 0072. Todas
-llevan guarda «la fila sigue como la dejo el merge». El `CASE` sigue sin `ELSE`. Aviso para S11c: el conserje pudo
-desalojar la caratula del absorbido y entonces la guarda de `artwork_id` no casa.
+llevan guarda «la fila sigue como la dejo el merge». El `CASE` sigue sin `ELSE`. La guarda de `artwork_id` es
+exacta: el paso 9 anota `copied_artwork_id` en el diario y el undo compara contra eso, no contra el `artwork_id`
+actual del absorbido (S11c-1, D-375).
 
 Errores: P0M21 argumentos, P0M20 falta auditoria, P0M10 stale, P0M11 MBID, P0M23 integridad (sin DETAIL, H8). El
 bloqueo ocupado (55P03) lo pone `lock_timeout` de la ruta y se propaga tal cual.
@@ -208,7 +209,7 @@ BEGIN
             VALUES (
                 p_merge_id, v_seq, 'artist', NULL,
                 pg_catalog.jsonb_build_object('id', p_survivor),
-                pg_catalog.jsonb_build_object('artwork_id', NULL),
+                pg_catalog.jsonb_build_object('artwork_id', NULL, 'copied_artwork_id', v_absorbed_artwork),
                 'updated'
             );
         END IF;
@@ -798,16 +799,15 @@ BEGIN
                            AND merged_into_id = v_merge.survivor_id;
                     ELSIF v_row.before ? 'artwork_id' THEN
                         -- Caratula del superviviente: el merge le dio la del absorbido solo porque no tenia. Vuelve a
-                        -- NULL solo si sigue teniendo la del absorbido; si gano una propia despues, no se toca.
-                        -- AVISO, SIN RESOLVER AQUI (S11c): el conserje pudo desalojar la caratula del absorbido
-                        -- (improvements.md; m24d-merge.md 4.7.2, hallazgo 2); entonces la comparacion no casa y la
-                        -- caratula copiada se queda en el superviviente.
+                        -- NULL solo si sigue teniendo exactamente la que copio el merge (`copied_artwork_id`, anotada
+                        -- en el diario en el paso 9); si gano otra despues, no se toca. La guarda compara con lo
+                        -- anotado y no con el `artwork_id` actual del absorbido porque este puede cambiar de
+                        -- caratula por cualquier via entre fusionar y deshacer. (Desalojar por el conserje no lo
+                        -- altera: devuelve la fila de `artwork` a pending y no escribe en `artist`.)
                         UPDATE public.artist
                            SET artwork_id = (v_row.before ->> 'artwork_id')::pg_catalog.uuid
                          WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
-                           AND artwork_id = (
-                               SELECT a.artwork_id FROM public.artist AS a WHERE a.id = v_merge.absorbed_id
-                           );
+                           AND artwork_id = (v_row.before ->> 'copied_artwork_id')::pg_catalog.uuid;
                     ELSE
                         RAISE EXCEPTION 'catalog_undo_merge: forma de before desconocida para artist (claves: %)',
                             (SELECT pg_catalog.string_agg(k, ', ') FROM pg_catalog.jsonb_object_keys(v_row.before) AS k);

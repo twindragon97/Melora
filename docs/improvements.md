@@ -3044,7 +3044,24 @@ Lo que hay que decidir cuando se toque (y es una decisión, no una limpieza): si
 una restauración; fallar bloquea el deshacer entero. Va **a la auditoría de seguridad del milestone**, con la
 familia de §52 y §54.2, que es donde vive la causa.
 
-### 58.2 La guarda de la carátula **infiere** el valor copiado, porque el diario no lo registra
+### 58.2 La guarda de la carátula **infiere** el valor copiado — RESUELTO el 2026-11-18 (D-375), y con una vía menos de las dos
+
+**Cerrado:** el paso 9 registra ahora `copied_artwork_id` en el diario y la guarda del undo compara contra eso, así
+que es exacta y no lee nada vivo. Salió gratis porque 0074 aún no estaba aplicada en la base del owner.
+
+**Y la «vía 1» de abajo era falsa**, medido al abrir S11c: desalojar no borra la fila de `artwork` ni toca
+`artist.artwork_id` —el conserje no escribe nunca en `artist`—, así que la guarda vieja no se rompía por ahí. Lo
+que la rompía era sólo la vía 2. Queda como lección: **de dos vías escritas, una era inventada**, y escribirla
+sin medirla casi me hizo diseñar una protección (S11c) contra algo que no pasa.
+
+**Queda la misma forma sin arreglar en el camino de pistas**, y ahí ya no es gratis: la rama `track` /
+`artwork_id` de 0072 (líneas ~584-591 de 0074, heredadas) sigue releyendo `track.artwork_id` del absorbido vivo.
+0072 **ya está aplicada** en la base del owner, así que igualarla costaría una migración nueva. No se hace ahora;
+anotado para que quien toque el undo de pistas lo vea y no lo lea como un olvido.
+
+El detalle original, que es lo que explica por qué se decidió:
+
+
 
 El manejador #2 (`artist` / `artwork_id`) devuelve la carátula del superviviente a NULL sólo si sigue teniendo la
 del absorbido. Pero el diario del paso 9 del merge guarda **`{artwork_id: NULL}`** — el valor *anterior* de B— y

@@ -4699,6 +4699,41 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-375 · El paso 9 del merge registra la carátula que copió (2026-11-18, decidida)
+
+Hoy el diario del paso 9 guarda sólo el valor *anterior* de B (`NULL`) y **no cuál carátula copió**, así que la
+guarda del undo tiene que releer `artist.artwork_id` del absorbido vivo. El owner decide **registrar también el
+valor copiado ahora**, con lo que la guarda pasa a ser exacta y deja de leer nada vivo.
+
+Lo que lo hace barato es la ventana: **0074 todavía no está aplicada en su base** (`melora` sigue en 0072), así
+que cambiar el cuerpo de la función no necesita migración nueva. Si se decidiera más tarde, sí.
+
+El riesgo que cierra es un **resto, no una corrupción**: si el absorbido cambia de carátula entre fusionar y
+deshacer, la comparación vieja no casa y la copiada se queda en el superviviente. La otra vía que §58.2 daba por
+abierta —que el conserje desalojara la carátula— **está medida y es falsa**: ver D-374.
+
+### D-374 · S11c pasa de protección a prueba (2026-11-18, decidida)
+
+La ficha de S11c pedía proteger en el conserje de carátulas la del artista absorbido mientras su fusión siguiera
+deshacible, porque «el undo devolvería `artist.artwork_id` apuntando a una carátula borrada». **Medí el conserje
+y eso es falso por tres vías independientes:**
+
+1. **Desalojar no borra la fila ni toca `artist.artwork_id`** (D-246.2): devuelve la fila de `artwork` a
+   `pending` con `content_hash` NULL y `evicted_at` puesto, y sólo desaparecen los ficheros. El conserje no
+   escribe nunca en `artist`. El puntero sigue válido y el BlurHash se conserva.
+2. **Si el merge copió la carátula de A a B, queda protegida a través de B** —que tiene ya las pistas, álbumes y
+   seguidores de A—, y además la promoción la pasa a `persistent`. El caso común se protege solo.
+3. **La promoción es de un solo sentido** (medido: las dos únicas escrituras de `persistence` ponen
+   `'persistent'`), y desalojar exige `temporary_ttl`. Una carátula que tuvo alguna referencia mientras corría el
+   conserje ya no se puede desalojar nunca.
+
+Así que la ventana nueva que abre el merge es sólo «A ganó su primera referencia menos de una pasada (1 h) antes
+de fusionarse», y su peor caso es que la carátula se vuelva a descargar sola la primera vez que alguien mire al
+artista (medido en la condición de reclamable: `last_accessed_at > evicted_at`).
+
+El owner decide **cambiar la protección por la prueba que fija lo medido**, y corregir los cuatro textos que
+decían «carátula borrada». La prueba es lo que queda vigilando: si alguien cambia el conserje, cae ahí.
+
 ### D-373 · M24d-1 APROBADO (2026-11-15, decidida)
 
 El owner aprueba la primera entrega de M24d —fusionar **pistas** duplicadas— tras el recorrido que hice yo en el
