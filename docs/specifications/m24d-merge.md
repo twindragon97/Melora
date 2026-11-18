@@ -2363,6 +2363,22 @@ aparte y **antes** de 0074, que es lo que lo vuelve frecuente en artistas.
 | **S11a-3** | las compartidas: `track.primary_artist_id`, `album.primary_artist_id`, `track_artist` (colisión `(track, B, role)` → se borra la de A) y `artist_provider_ref` | — |
 | **S11b** | el undo, reemplazando `catalog_undo_merge` para despachar por `kind` | + batería completa |
 
+**La maquinaria para llamar a la función ya existe y S11a-1t no la inventa** (medido el 2026-11-18, para que el
+encargo la reciba y no la busque): `tests/integration/test_catalog_merge_tracks_skeleton.py` tiene el *fixture*
+`actor` (usuario + sesión, y la limpieza), `_write_audit` (la fila que exige H2), `_merge`, `_assert_fails` y
+`_sqlstate`. La red de artistas que ya existe,
+`tests/integration/test_live_artist_lock_concurrency.py`, **simula** el merge con un `FOR UPDATE` escrito a mano,
+y eso es exactamente lo que S11a-1t sustituye por la llamada **real** a `catalog_merge_artists`.
+
+Dos detalles que esa sustitución obliga a cambiar y que no son evidentes:
+
+- `_merge` usa `engine.begin()` como contexto, que **confirma al salir**. La prueba de concurrencia necesita la
+  transacción del merge **abierta** mientras la otra conexión llama al ayudante, así que hay que abrirla a mano
+  (auditoría, llamada, **sin confirmar**) y cerrarla con `rollback` en un `finally`.
+- La función es `SECURITY DEFINER` con `GRANT EXECUTE` al rol de la **app**, luego la conexión que retiene es la
+  del motor de la app; la que espera sigue siendo la del **worker**, que puede tomar `FOR KEY SHARE` sobre
+  `artist` por los grants de 0073.
+
 **Por qué el rechazo por MBID va en S11a-1 y no en S11a-3** (donde lo ponía §4.4 por tabla): es una
 precondición que rechaza **antes de escribir nada**, como `stale`, y fija el `SQLSTATE` que la ruta traducirá.
 Dejarlo con su tabla lo convertiría en una comprobación a mitad de la escritura.
