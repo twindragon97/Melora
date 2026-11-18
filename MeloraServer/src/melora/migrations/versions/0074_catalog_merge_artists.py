@@ -1,4 +1,4 @@
-"""M24d S11a-1: esqueleto de `catalog_merge_artists` (fusion de artistas duplicados).
+"""M24d: `catalog_merge_artists` (fusion de artistas duplicados) y el despacho por `kind` de `catalog_undo_merge`.
 
 Revision ID: 0074_catalog_merge_artists
 Revises: 0073_artist_merged_into
@@ -8,10 +8,10 @@ Revises: 0073_artist_merged_into
 la app. No hace falta ningun `ALTER`: `_MERGE_KINDS` ya incluye `artist` y 0073 recreo
 `ck_catalog_merge_moved_row_table` con `artist` (la tupla de 0070 es la version historica).
 
-Esta pieza cubre: argumentos, bloqueo ordenado de los dos artistas, H2, *stale* bajo bloqueo, rechazo por MBID,
-fila de `catalog_merge`, compresion de cadenas, `artist.merged_into_id` y caratula. Las tablas que referencian
-artistas (`artist_provider_ref`, `track_artist`, `album`, `followed_artist`...) se anaden **en esta misma migracion**
-en S11a-2 y S11a-3 mientras no este aprobada.
+`catalog_merge_artists` cubre: argumentos, bloqueo ordenado de los dos artistas, H2, *stale* bajo bloqueo, rechazo
+por MBID, fila de `catalog_merge`, compresion de cadenas, `artist.merged_into_id`, caratula y las tablas que
+referencian artistas (`artist_provider_ref`, `track_artist`, `album`, `followed_artist`, `track.primary_artist_id`),
+con su diario.
 
 Orden: argumentos (P0M21) -> bloqueo -> xid -> auditoria (P0M20) -> stale (P0M10) -> MBID (P0M11) -> escrituras.
 
@@ -25,7 +25,7 @@ Decisiones y trampas:
   `(artist_id) WHERE provider = 'musicbrainz'`. Por tanto «los dos tienen MBID» implica siempre que son distintos:
   el caso «el mismo MBID en los dos» no existe. La condicion es *A tiene fila `musicbrainz` y B tambien*, **sin
   comparar `external_id`**; no se «mejora» comparando valores.
-- Cuando S11a-2 mueva `artist_provider_ref` con `UPDATE`, solo funcionara por ser `SECURITY DEFINER`: nadie tiene
+- El merge mueve `artist_provider_ref` con `UPDATE`, y solo funciona por ser `SECURITY DEFINER`: nadie tiene
   ese grant (0030).
 - `artist` no es tabla privada: sus filas de diario llevan `user_id = NULL`. `audio_outcome = 'none'` y
   `download_cancelled = false` (NOT NULL que en artistas no significan nada).
@@ -34,16 +34,16 @@ Decisiones y trampas:
 - Salida: `RETURNS TABLE (merge_id uuid)`. En artistas no hay audio ni descargas, asi que `audio_outcome` y
   `download_cancelled` (que 0071 devuelve) no aportan nada.
 
-**`catalog_undo_merge` despacha por `kind` (S11b-1).** Se rehace con `CREATE OR REPLACE` (misma firma que 0072). El
+**`catalog_undo_merge` despacha por `kind`.** Se rehace con `CREATE OR REPLACE` (misma firma que 0072). El
 `kind` se lee sin bloqueo antes de la auditoria para exigir `catalog.<kind>.merge_undone`; con un merge inexistente
 sale NULL (`COALESCE` a `track`) y el primer error sigue siendo P0M20. Dependen del `kind`: la accion de auditoria,
 la lectura del merge, la tabla bloqueada, `later_merge.kind` y la tabla donde se anula `merged_into_id`.
-**Diario de artistas.** S11b-2 anade `followed_artist` (mismas tres formas que `track_like`); S11b-3 anade `artist`
-(dos formas: `merged_into_id` y `artwork_id`), `album`, `track_artist` (`updated` y `deleted`) y
-`artist_provider_ref`, y una forma nueva (`primary_artist_id`) **dentro** de la rama `track` heredada de 0072. Todas
-llevan guarda «la fila sigue como la dejo el merge». El `CASE` sigue sin `ELSE`. La guarda de `artwork_id` es
-exacta: el paso 9 anota `copied_artwork_id` en el diario y el undo compara contra eso, no contra el `artwork_id`
-actual del absorbido (S11c-1, D-375).
+**Diario de artistas.** El undo trata `followed_artist` (mismas tres formas que `track_like`), `artist` (dos
+formas: `merged_into_id` y `artwork_id`), `album`, `track_artist` (`updated` y `deleted`) y `artist_provider_ref`, y
+una forma (`primary_artist_id`) **dentro** de la rama `track` heredada de 0072. Todas llevan guarda «la fila sigue
+como la dejo el merge». El `CASE` sigue sin `ELSE`. La guarda de `artwork_id` es exacta: el paso 9 anota
+`copied_artwork_id` en el diario y el undo compara contra eso, no contra el `artwork_id` actual del absorbido
+(D-375); por eso la rama exige las dos claves.
 
 Errores: P0M21 argumentos, P0M20 falta auditoria, P0M10 stale, P0M11 MBID, P0M23 integridad (sin DETAIL, H8). El
 bloqueo ocupado (55P03) lo pone `lock_timeout` de la ruta y se propaga tal cual.
@@ -124,7 +124,8 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- El FOR UPDATE ha asignado el xid principal.
+    -- `pg_current_xact_id()` asigna el xid si aun no hay, asi que no hace falta que el bloqueo lo haya asignado
+    -- (el bucle puede recorrer cero filas).
     v_current_xid := pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8;
 
     -- 3. H2: la fila de auditoria es de esta transaccion, de sesion, y su merge_id coincide.
@@ -283,7 +284,10 @@ BEGIN
         -- ORDEN DE BLOQUEO, ANOTADO Y ACEPTADO (no arreglar aqui): esta funcion sostiene `artist FOR UPDATE` y
         -- aqui escribe filas de `track`; el UPDATE las toma en orden de recorrido, no de id, mientras el merge de
         -- pistas (0071) las toma en orden de id. Frente a un merge de pistas concurrente es posible un
-        -- interbloqueo (40P01). Se acepta: las dos rutas lo responden como «ocupado, reintenta».
+        -- interbloqueo (40P01). Lo mismo vale para (a) el undo, que con los dos artistas bloqueados escribe
+        -- `track`, `album`, `track_artist` y `artist_provider_ref`, y (b) el paso 7 de este merge, que bloquea
+        -- filas de `artist` fuera del par ordenado (la compresion de cadenas). Se acepta: las rutas lo responden
+        -- como «ocupado, reintenta».
         -- 11a. track.primary_artist_id: sin colision posible (sin unico que lo incluya).
         WITH moved AS (
             UPDATE public.track AS t
@@ -572,7 +576,8 @@ BEGIN
         LOOP
             CASE v_row.table_name
                 WHEN 'track' THEN
-                    -- 0071 solo escribe 'updated' para track; otra action seria un defecto, no una fila a perder.
+                    -- 0071 y 0074 (paso 11a) solo escriben 'updated' para track; otra action seria un defecto, no una
+                    -- fila a perder.
                     IF v_row.action <> 'updated' THEN
                         RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track (%)', v_row.action;
                     END IF;
@@ -797,7 +802,10 @@ BEGIN
                            SET merged_into_id = (v_row.before ->> 'merged_into_id')::pg_catalog.uuid
                          WHERE id = (v_row.row_key ->> 'id')::pg_catalog.uuid
                            AND merged_into_id = v_merge.survivor_id;
-                    ELSIF v_row.before ? 'artwork_id' THEN
+                    ELSIF v_row.before ? 'artwork_id' AND v_row.before ? 'copied_artwork_id' THEN
+                        -- Se exigen las dos claves: la guarda compara con `copied_artwork_id`; una fila con solo
+                        -- `artwork_id` (forma anterior a D-375) compararia contra NULL, no casaria nunca y el diario
+                        -- se borraria sin reponer nada. Asi cae en el ELSE y falla en voz alta.
                         -- Caratula del superviviente: el merge le dio la del absorbido solo porque no tenia. Vuelve a
                         -- NULL solo si sigue teniendo exactamente la que copio el merge (`copied_artwork_id`, anotada
                         -- en el diario en el paso 9); si gano otra despues, no se toca. La guarda compara con lo
@@ -1018,8 +1026,9 @@ BEGIN
                     NULL;
                 -- Sin ELSE a proposito: su valor es cazar (case_not_found) una tabla futura que alguien anada a
                 -- _MOVED_TABLES sin tocar el undo, en vez de perder su fila al borrar el diario. Las ramas cubren
-                -- todas las tablas que 0071 escribe; las dos sin efecto (acquisition_job, bulk_download_item) son
-                -- WHEN vacios, no ausencias.
+                -- todas las tablas que escriben 0071 (pistas) y 0074 (artistas: artist, album, track_artist,
+                -- artist_provider_ref, followed_artist y el track de primary_artist_id); las dos sin efecto
+                -- (acquisition_job, bulk_download_item) son WHEN vacios, no ausencias.
             END CASE;
         END LOOP;
 
@@ -1061,6 +1070,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # No se restaura el cuerpo de 0072 (precedente: 0009). Bajar 0074 deja un catalog_undo_merge que despacha por
-    # `kind` y cuya rama de artista lee artist.merged_into_id; como el DROP impide crear merges de artista, esa
-    # rama queda inalcanzable.
+    # `kind` y cuya rama de artista lee artist.merged_into_id. El DROP impide crear merges de artista nuevos, pero
+    # en una base que ya los hizo sus filas y su diario sobreviven, y el undo retenido sigue entrando en la rama de
+    # artista para deshacerlos: es el comportamiento deseable, y por eso no se restaura el cuerpo anterior.
     op.execute(f"DROP FUNCTION {_FUNCTION_SIGNATURE}")
