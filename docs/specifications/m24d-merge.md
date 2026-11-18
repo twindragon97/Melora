@@ -2790,6 +2790,25 @@ Dos decisiones del implementador que reviso y acepto, con su motivo:
    insertado en el primero que resolvió—, y entonces los dos aparecen igualmente emparejados **con ese tercero**.
    O sea que el par es alcanzable por otro camino y no se pierde ninguna fusión posible.
 
+#### S12-1t: la consulta, vigilada con dos mutaciones
+
+Siete pruebas en `tests/integration/test_admin_catalog_duplicates_artists.py`, y **las dos propiedades que de
+verdad podían romperse se vieron rojas**:
+
+| mutación | qué cayó |
+|---|---|
+| quitar la agregación (`bool_or` + `GROUP BY`) | el par de las dos señales **sale dos veces** (`assert 2 == 1`) y la paginación cuenta 6 donde hay 7 |
+| quitar el `NOT EXISTS` de MBID distintos | el par de nombre igual con MBID distintos **aparece** |
+
+La prueba de la exclusión lleva además **un par de control** con el mismo nombre y sin MBID que **sí** sale, para
+que «no aparece» no pueda deberse a que no aparezca nada.
+
+**Un hecho del contrato que conviene no volver a investigar:** el `artwork` de un artista **sin** carátula no sale
+`null`. No es un fallo de esta pieza: `resolve_for_artists` (`media/artwork_refs.py:468-482`) devuelve una carátula
+**virtual** para el artista que no tiene ninguna, que es el diseño de M27. Efecto secundario que conviene saber:
+esa misma llamada **encola backfill** de carátula para los artistas que no la tienen, así que listar duplicados de
+artista alimenta esa cola, igual que cualquier otro listado de artistas.
+
 **Piezas:** S12-0 el enum · S12-1 la consulta de candidatos · S12-2 el servicio de deshacer consciente del `kind` ·
 S12-3 el servicio de fusionar y su puerta · S12-4 lista y preview · S12-5 descartes · S13 la lista de fusiones con
 `kind=artist` · I7 integración y batería completa.
