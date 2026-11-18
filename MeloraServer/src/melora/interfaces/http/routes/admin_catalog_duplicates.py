@@ -6,8 +6,8 @@
 `GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
 comparar; comparte permiso y la respuesta de `kind=artist`.
 
-`kind=artist` ya lista candidatos (M24d-2 S12-1). La vista previa, descartar y el merge de artistas siguen
-respondiendo `404 catalog.duplicates_kind_unavailable` hasta sus piezas: una lista vacía se pintaría como
+`kind=artist` ya lista candidatos (M24d-2 S12-1). El merge de artistas ya funciona (S12-3b). La vista previa y
+descartar siguen respondiendo `404 catalog.duplicates_kind_unavailable` hasta sus piezas: una lista vacía se pintaría como
 «no hay duplicados», que sería falso.
 """
 
@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from melora.catalog.artist_merge import ArtistMerge, MergeArtistNotFoundError, MergeSameArtistError
 from melora.catalog.duplicate_candidates import (
     MAX_PAGE_SIZE,
     DuplicateCandidatesReader,
@@ -40,6 +41,7 @@ from melora.catalog.track_merge import (
     MergeBusyError,
     MergeConflictError,
     MergeInvalidRequestError,
+    MergeMbidConflictError,
     MergeStaleError,
     MergeTrackNotFoundError,
     TrackMerge,
@@ -85,6 +87,30 @@ def _merge_problem(status_code: int, title: str, code: str, detail: str, request
     return problem_response(status_code=status_code, title=title, code=code, detail=detail, request_id=request_id)
 
 
+class _MergeNoun(NamedTuple):
+    """Las palabras de los errores de merge, que cambian con el `kind` (género y número incluidos)."""
+
+    plural: str
+    same_entity_detail: str
+
+
+_MERGE_NOUNS = {
+    "track": _MergeNoun("pistas", "Las dos pistas son la misma."),
+    "artist": _MergeNoun("artistas", "Los dos artistas son el mismo."),
+}
+
+
+def _same_entity_problem(noun: _MergeNoun, request_id: str | None) -> JSONResponse:
+    return problem_response(
+        status_code=422,
+        title="Datos inválidos",
+        code="validation_error",
+        detail=noun.same_entity_detail,
+        request_id=request_id,
+        extra={"errors": [{"field": "into_id", "code": "same_as_id"}]},
+    )
+
+
 def _kind_unavailable(request_id: str | None) -> JSONResponse:
     return problem_response(
         status_code=404,
@@ -100,6 +126,7 @@ def build_admin_catalog_duplicates_router(
     dismissal: DuplicateDismissal,
     previews: MergePreviewReader,
     merger: TrackMerge,
+    artist_merger: ArtistMerge,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -305,38 +332,44 @@ def build_admin_catalog_duplicates_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        if kind != "track":
-            return _kind_unavailable(request_id)
+        service = merger if kind == "track" else artist_merger
+        noun = _MERGE_NOUNS[kind]
         if track_id == body.into_id:
-            return problem_response(
-                status_code=422,
-                title="Datos inválidos",
-                code="validation_error",
-                detail="Las dos pistas son la misma.",
-                request_id=request_id,
-                extra={"errors": [{"field": "into_id", "code": "same_as_id"}]},
-            )
+            return _same_entity_problem(noun, request_id)
         try:
-            result = await merger.merge(
+            result = await service.merge(
                 actor_user_id=session.user_id,
                 actor_session_id=session.session_id,
                 absorbed_id=track_id,
                 survivor_id=body.into_id,
                 reason=body.reason,
             )
-        except MergeTrackNotFoundError:
-            return _merge_problem(404, "No encontrado", "not_found", "Alguna de las pistas no existe.", request_id)
+        except (MergeTrackNotFoundError, MergeArtistNotFoundError):
+            return _merge_problem(404, "No encontrado", "not_found", f"Alguno de los {noun.plural} no existe.", request_id)
+        except MergeSameArtistError:
+            return _same_entity_problem(noun, request_id)
+        except MergeMbidConflictError:
+            return _merge_problem(
+                409,
+                "Conflicto",
+                "merge.mbid_conflict",
+                "Los dos artistas tienen un MBID de MusicBrainz distinto: no son el mismo artista.",
+                request_id,
+            )
         except MergeStaleError:
             return _merge_problem(
-                409, "Conflicto", "merge.stale", "Alguna de las pistas ya está fusionada.", request_id
+                409, "Conflicto", "merge.stale", f"Alguno de los {noun.plural} ya está fusionado.", request_id
             )
         except MergeBusyError as busy:
             # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
             logger.warning(
-                "admin.catalog.duplicates: pistas ocupadas (request_id=%s, sqlstate=%s)", request_id, busy.sqlstate
+                "admin.catalog.duplicates: %s ocupados (request_id=%s, sqlstate=%s)",
+                noun.plural,
+                request_id,
+                busy.sqlstate,
             )
             return _merge_problem(
-                409, "Conflicto", "merge.busy", "Las pistas están ocupadas. Inténtalo de nuevo.", request_id
+                409, "Conflicto", "merge.busy", f"Los {noun.plural} están ocupados. Inténtalo de nuevo.", request_id
             )
         except MergeInvalidRequestError:
             return _merge_problem(

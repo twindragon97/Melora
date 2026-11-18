@@ -83,6 +83,7 @@ from melora.interfaces.http.routes.admin_downloads_job_priority import build_adm
 from melora.interfaces.http.routes.admin_downloads_settings import build_admin_downloads_settings_router
 from melora.acquisition.failed_jobs_retry import FailedJobsRetry
 from melora.acquisition.job_priority import JobPriority
+from melora.catalog.artist_merge import ArtistMerge
 from melora.catalog.duplicate_candidates import DuplicateCandidatesReader
 from melora.catalog.duplicate_dismissal import DuplicateDismissal
 from melora.catalog.merge_preview import MergePreviewReader
@@ -1211,6 +1212,7 @@ def create_app(
             DuplicateDismissal(app_engine, permission_store),
             MergePreviewReader(app_engine),
             TrackMerge(app_engine, permission_store),
+            ArtistMerge(app_engine, permission_store),
             artwork=artwork_serving,
         )
     )

@@ -247,7 +247,10 @@ async def test_validation_not_found_and_artist_kind(env: _Env, client: httpx.Asy
     missing_absorbed = await client.post(
         _path("track", uuid.uuid4()), json={"into_id": str(survivor)}, headers=admin.headers
     )
-    artist = await client.post(_path("artist", absorbed), json={"into_id": str(survivor)}, headers=admin.headers)
+    # El merge de artistas ya existe (S12-3b); la vista previa de artistas sigue cerrada y no debe dar lista vacia ni 500.
+    artist = await client.get(
+        f"/api/v1/admin/catalog/artist/{absorbed}/merge-preview", params={"into": str(survivor)}, headers=admin.headers
+    )
     at_limit = await client.post(
         _path("track", absorbed), json={"into_id": str(survivor), "reason": "x" * 500}, headers=admin.headers
     )
