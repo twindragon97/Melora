@@ -2857,8 +2857,54 @@ S12-3 el servicio de fusionar y su puerta · S12-4 lista y preview · S12-5 desc
 
 #### Lo que queda
 
+*(Obsoleto desde §5.1.18: S11c, I6, S12 y S13 están cerradas. Se conserva porque describe el orden que se
+planificó, no el que se ejecutó.)*
+
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
 infiere el valor copiado porque el paso 9 del merge no lo journaliza, y registrarlo haría más pequeña la
 protección. Después: **I6**, **S12**/**S13** (que añaden la fila `P0M11` → `409 merge.mbid_conflict` a la tabla
 de §3.2, reutilizan la maquinaria de ocupado de `track_merge.py` y **tienen que añadir al enum de `entry.py` las
 dos acciones de artista**, que hoy no están), **I7**, y el cliente **C7**, **C8** y **C10**.
+
+### 5.1.18 Fin del lado servidor de M24d-2, y el estado exacto al cerrar el 2026-11-18
+
+**Terminado y comitado, árbol limpio en `a3b3b397`:** I6, S12 entera (0, 1, 2, 3, 3b, 4, 4b, 5) y S13. Decisiones
+del owner por el camino: **D-374** (S11c pasa de protección a prueba), **D-375** (el paso 9 journaliza
+`copied_artwork_id`), **D-376** (la vista previa enseña el identificador MusicBrainz **efectivo**, venga de la
+referencia o del canal).
+
+**Seis puertas pasadas:** las cuatro de cierre (revisión en tres partes + auditoría, en paralelo porque son
+read-only) y, tras arreglar los dos bloqueantes, **las dos de re-cierre sobre el diff de arreglos** (`67d4ac77`,
+`faa5d233`, `169cf599`, `efb8e5b9`, `6170d527`), las dos PASS y la auditoría sin un solo hallazgo. Eso cumple
+`milestone-gates.md`: lo que se revisa tiene que ser el árbol que se entrega.
+
+**Los dos bloqueantes eran míos, y las lecciones son de método — la tabla de las seis puertas y el detalle están
+en §5.1.4:**
+
+1. Verificar que el **mecanismo** existe no es verificar la **salida**. Pedí que los textos de pistas no cambiaran,
+   comprobé que `_MERGE_NOUNS` estaba puesto, y la interpolación producía «Alguno de los pistas no existe». Se
+   cierra comparando byte a byte contra el commit anterior, que es lo que hice al arreglarlo.
+2. **Un aviso de un agente sobre lo que no ha medido es una tarea, no una nota al pie.** El agente de S12-4
+   escribió que no había corrido `test_admin_catalog_merge.py`; comité igualmente y la prueba estaba roja.
+
+**Estado de las bases al cerrar:** `melora_ci` en **0074** con la función viva igual al fichero; **`melora`, la del
+owner, intacta en 0072**. Sin procesos ni conexiones vivas.
+
+#### El orden de mañana
+
+1. **Relanzar la batería completa de integración**, que paré a 1 h 24 min de ~2 h 15 min para no dejar un proceso
+   vivo al cerrar la sesión: `cd MeloraServer && ./.venv/Scripts/python.exe -m pytest tests/integration -q`,
+   **sin `MELORA_DB_NAME`** (la fixture aborta a propósito si está). **Se esperan 3129 pasadas y 1 saltada**: las
+   3097 del cierre de S11b más las 32 pruebas de integración añadidas desde entonces. Si el número no cuadra
+   exacto, la diferencia es información. Puede solaparse con el cliente, que es trabajo más largo.
+2. **Cliente C7, C8 y C10**, que encienden la pestaña Artists: hoy el cliente **fija `kind: 'track'`**
+   (`admin_duplicates_repository.dart:448,498,580`) y la pestaña está inhabilitada con «Coming soon»
+   (`admin_duplicates_view.dart:247`). Tiene que pintar además el campo nuevo `mbid` (D-376).
+3. **Revisión y auditoría del diff de cliente**, antes del paquete de prueba.
+4. **I7**, la pieza final de integración.
+5. **El emulador lo recorro yo** contra el servidor real del owner, y **sólo entonces** el paquete de prueba y la
+   pregunta del APROBADO.
+
+**Hoy no se podía probar en el emulador, y no es un defecto:** el servidor ya acepta artistas, pero el cliente
+instalado todavía no los pide. De ahí que el orden sea cliente → puertas → emulador → paquete, que es el que el
+owner eligió cuando se lo medí.
