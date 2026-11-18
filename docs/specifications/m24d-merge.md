@@ -518,6 +518,14 @@ solicitantes, reciben lo que ya emite la cancelación existente, **después del 
   | `P0M21` | argumentos inválidos (nulos, iguales, `reason` > 500) | `400` | `merge.invalid_request` |
   | `P0M10` | una de las filas no existe o ya está fusionada (es el código que ya tenía *stale*; **no** se añade un `P0M22`, que se solapaba con él) | `409` | `merge.stale` (el mismo de §2.3) |
   | `P0M23` | integridad (`unique_violation`, `foreign_key_violation` capturadas sin detalle) | `409` | `merge.conflict`, con «Couldn't merge. Nothing was changed.» |
+  | `P0M11` | **sólo artistas** (0074, paso 5): los dos tienen MBID y es **distinto** | `409` | `merge.mbid_conflict`: «no son el mismo artista». Fila añadida en S12-3b |
+
+  **Por qué `P0M11` no podía quedarse sin fila, medido con su mutación:** sin su rama en `_translate`, cae al
+  error genérico y la ruta responde **`503` «servicio no disponible»**. O sea que el admin vería una caída de la
+  base donde en realidad hay una decisión del catálogo —estos dos no son el mismo artista—, y reintentaría sin
+  motivo. La traducción vive en el `_translate` de `track_merge.py`, **compartido**, porque esta tabla tiene que
+  ser idéntica para los dos caminos; la función de pistas nunca levanta `P0M11`, así que para pistas no cambia
+  nada.
 
   Ninguna de estas respuestas lleva detalle de PostgreSQL, ni se registra `message_detail` (H8).
 - **Undo sin SQL dinámico:** reponer cada `moved_row` es un **`CASE` estático por `table_name`** (una rama por tabla de
