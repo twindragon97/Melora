@@ -38,8 +38,10 @@ Decisiones y trampas:
 `kind` se lee sin bloqueo antes de la auditoria para exigir `catalog.<kind>.merge_undone`; con un merge inexistente
 sale NULL (`COALESCE` a `track`) y el primer error sigue siendo P0M20. Dependen del `kind`: la accion de auditoria,
 la lectura del merge, la tabla bloqueada, `later_merge.kind` y la tabla donde se anula `merged_into_id`.
-**Limite honesto y deliberado de esta pieza:** el diario no se ha tocado; su `CASE` sigue sin `ELSE`, asi que
-deshacer un merge de **artista** con filas de diario levanta `case_not_found`. S11b-2 y S11b-3 anaden las formas.
+**Diario de artistas, por piezas.** S11b-2 anade la rama `followed_artist` (mismas tres formas que `track_like`). El
+`CASE` sigue sin `ELSE`: las demas tablas de artista (`artist`, `track`, `album`, `track_artist`,
+`artist_provider_ref`) aun no tienen rama, asi que deshacer un merge de **artista** con filas de esas tablas levanta
+`case_not_found` hasta S11b-3.
 
 Errores: P0M21 argumentos, P0M20 falta auditoria, P0M10 stale, P0M11 MBID, P0M23 integridad (sin DETAIL, H8). El
 bloqueo ocupado (55P03) lo pone `lock_timeout` de la ruta y se propaga tal cual.
@@ -705,6 +707,73 @@ BEGIN
                                );
                         ELSE
                             RAISE EXCEPTION 'catalog_undo_merge: action desconocida para track_like (%)', v_row.action;
+                    END CASE;
+                WHEN 'followed_artist' THEN
+                    -- Misma regla y mismo problema que track_like (gana el followed_at mas antiguo), con artist_id y
+                    -- followed_at. El orden del seq es parte del contrato (paso 10 del merge): `deleted` va el ultimo
+                    -- y el undo recorre en seq descendente, asi que se procesa primero; reordenarlo pierde el follow
+                    -- de A. El valor que el merge dejo en B es el followed_at de A, que esta en el before de la fila
+                    -- deleted del mismo usuario; si el usuario rehizo el follow de B despues, su followed_at ya no
+                    -- coincide y lo de B se queda en B.
+                    CASE v_row.action
+                        WHEN 'deleted' THEN
+                            -- Follow de A borrado por el merge: se repone solo si la fila de B sigue existiendo.
+                            -- Existencia, mas igualdad de fecha si el merge toco la fila de B; nunca orden.
+                            INSERT INTO public.followed_artist (user_id, artist_id, followed_at)
+                            SELECT v_row.user_id,
+                                   v_merge.absorbed_id,
+                                   (v_row.before ->> 'followed_at')::pg_catalog.timestamptz
+                             WHERE EXISTS (
+                                   SELECT 1 FROM public.followed_artist AS fa
+                                    WHERE fa.user_id = v_row.user_id
+                                      AND fa.artist_id = v_merge.survivor_id
+                                      AND (
+                                          -- El LEAST no cambio nada: el merge no toco la fila de B, su valor original
+                                          -- no esta registrado y la existencia es lo unico comprobable.
+                                          NOT EXISTS (
+                                              SELECT 1 FROM public.catalog_merge_moved_row AS o
+                                               WHERE o.merge_id = p_merge_id
+                                                 AND o.table_name = 'followed_artist'
+                                                 AND o.user_id = v_row.user_id
+                                                 AND o.action IN ('inserted', 'updated')
+                                          )
+                                          -- Si lo toco, B debe seguir con el followed_at de A (igualdad, no orden): si
+                                          -- difiere, el usuario dejo de seguir y volvio a seguir B, y lo de B se queda.
+                                          OR fa.followed_at = (v_row.before ->> 'followed_at')::pg_catalog.timestamptz
+                                      )
+                             )
+                            ON CONFLICT (user_id, artist_id) DO NOTHING;
+                        WHEN 'inserted' THEN
+                            -- El merge creo el follow de B: se borra solo si conserva el followed_at que puso el merge.
+                            -- Protege al usuario que dejo de seguir a B y lo volvio a seguir despues del merge.
+                            DELETE FROM public.followed_artist
+                             WHERE user_id = v_row.user_id
+                               AND artist_id = v_merge.survivor_id
+                               AND followed_at = (
+                                   SELECT (d.before ->> 'followed_at')::pg_catalog.timestamptz
+                                     FROM public.catalog_merge_moved_row AS d
+                                    WHERE d.merge_id = p_merge_id
+                                      AND d.table_name = 'followed_artist'
+                                      AND d.action = 'deleted'
+                                      AND d.user_id = v_row.user_id
+                               );
+                        WHEN 'updated' THEN
+                            -- El merge cambio el followed_at de B por el de A: se devuelve el anterior con la misma
+                            -- condicion. Si el usuario rehizo el follow de B despues, la fecha ya no coincide y no se pisa.
+                            UPDATE public.followed_artist
+                               SET followed_at = (v_row.before ->> 'followed_at')::pg_catalog.timestamptz
+                             WHERE user_id = v_row.user_id
+                               AND artist_id = v_merge.survivor_id
+                               AND followed_at = (
+                                   SELECT (d.before ->> 'followed_at')::pg_catalog.timestamptz
+                                     FROM public.catalog_merge_moved_row AS d
+                                    WHERE d.merge_id = p_merge_id
+                                      AND d.table_name = 'followed_artist'
+                                      AND d.action = 'deleted'
+                                      AND d.user_id = v_row.user_id
+                               );
+                        ELSE
+                            RAISE EXCEPTION 'catalog_undo_merge: action desconocida para followed_artist (%)', v_row.action;
                     END CASE;
                 WHEN 'lastfm_love_queue' THEN
                     CASE v_row.action

@@ -3,7 +3,8 @@
 1. El `FOR UPDATE` del undo sobre `artist` hace esperar al ayudante `lock_live_artist_id` (S10b): sin el, un
    `UPDATE` pelado toma `FOR NO KEY UPDATE`, que no choca con `FOR KEY SHARE`, y la proteccion es nula.
 2. Un merge de artista sin filas de diario se deshace: `merged_into_id` vuelve a NULL y `undone_at` queda puesto.
-3. LIMITE DELIBERADO de hoy: con filas de diario, el `CASE` sin `ELSE` levanta `case_not_found` (20000).
+3. LIMITE DELIBERADO de hoy: con filas de diario de una tabla **sin rama**, el `CASE` sin `ELSE` levanta
+   `case_not_found` (20000). `followed_artist` ya tiene rama (S11b-2), asi que la prueba usa una compartida.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.platform.config import Settings
 from melora.platform.live_artist import ArtistsBusyError, lock_live_artist_id
-from tests.integration.seed_merged_artist import sembrar
+from tests.integration.seed_merged_artist import insertar_referencia, sembrar
 from tests.integration.test_catalog_merge_artists_lock import (  # noqa: F401  (par_vivo es fixture)
     _CALL_SQL,
     _INSERT_AUDIT_SQL,
@@ -166,22 +167,23 @@ async def test_undo_de_merge_de_artista_sin_diario(test_db_env: Settings, actor,
     assert await _undone_at(test_db_env, merge_id) is not None
 
 
-async def test_undo_de_merge_de_artista_con_diario_levanta_case_not_found(
+async def test_undo_con_tabla_sin_rama_levanta_case_not_found(
     test_db_env: Settings, actor, par_vivo
 ) -> None:
-    # LIMITE DELIBERADO de S11b-1: el diario de artistas aun no tiene rama en el `CASE` del undo. Cuando S11b-2/-3
-    # la anadan (followed_artist, track, album...), ESTA PRUEBA SE PONDRA ROJA y es lo esperado: sustituirla por la
-    # prueba de que el undo restaura la forma.
+    # LIMITE DELIBERADO: el `CASE` del diario va sin `ELSE`, asi que una tabla sin rama levanta `case_not_found`.
+    #
+    # Se siembra `artist_provider_ref` **a proposito**, y no `followed_artist`: esa ya tiene rama desde S11b-2, y
+    # las que quedan sin rama son las compartidas, hasta S11b-3. El canal es de `youtube_music` porque un MBID en
+    # los dos artistas lo rechazaria el paso 5 del merge (P0M11) antes de llegar al diario.
+    #
+    # ESTA PRUEBA SE PONDRA ROJA cuando S11b-3 anada la rama de `artist_provider_ref`, y es lo esperado:
+    # sustituirla entonces por la prueba de que el undo restaura la forma.
     a, b = par_vivo
-    follower = actor[0]
 
-    async def seguir(connection) -> None:
-        await connection.execute(
-            text("INSERT INTO followed_artist (user_id, artist_id, followed_at) VALUES (:u, :a, now())"),
-            {"u": follower, "a": a},
-        )
+    async def referenciar(connection) -> None:
+        await insertar_referencia(connection, a, f"UC-{uuid.uuid4().hex[:16]}")
 
-    await sembrar(test_db_env, seguir)
+    await sembrar(test_db_env, referenciar)
     try:
         merge_id = await _fusionar(test_db_env, actor, a, b)
         with pytest.raises(DBAPIError) as caught:
@@ -192,5 +194,5 @@ async def test_undo_de_merge_de_artista_con_diario_levanta_case_not_found(
         assert await _undone_at(test_db_env, merge_id) is None
     finally:
         await _owner(
-            test_db_env, "DELETE FROM followed_artist WHERE artist_id IN (:a, :b)", {"a": a, "b": b}
+            test_db_env, "DELETE FROM artist_provider_ref WHERE artist_id IN (:a, :b)", {"a": a, "b": b}
         )
