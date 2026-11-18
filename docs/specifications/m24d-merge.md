@@ -2559,3 +2559,65 @@ aprobado sí llama, así que su puerta son los siete ficheros del undo antes de 
 guarda de «sigue como lo dejó el merge», porque en la ida y vuelta nadie cambió nada en medio. De ahí la columna
 de puerta de -2t y -3t: o un caso con cambio posterior, o la mutación de la guarda vista en rojo. Sin una de las
 dos es otra vez la lección del bloqueo simulado de S11a-1t.
+
+### §5.1.14 S11b cerrada: las seis piezas y lo que midieron (2026-11-18)
+
+Las seis salieron en un día, ninguna se quedó sin turnos y todas entregaron informe. Commits: `f0fe737b`
+(preámbulo y despacho), `c9b8b8cf` (el bloqueo del undo), `cad0b0eb` (`followed_artist`), `24d655eb` (sus
+pruebas), `21647396` (los siete compartidos), `3bf64c02` (sus pruebas). Con esto el `CASE` del diario está
+completo para `kind = 'artist'`.
+
+#### El troceo por formas se pagó donde dijo
+
+La trampa anunciada en §5.1.13 era real y el agente la encontró exactamente ahí: la forma `primary_artist_id`
+entró como un `ELSIF` **dentro** de la rama `WHEN 'track'` que ya existía, no como rama nueva, y `artist` no era
+una rama sino dos formas. **Un troceo que hubiera contado tablas que faltan no habría listado ninguno de los
+dos casos**, y el primero habría caído en el `ELSE` de «forma de before desconocida», que es un rojo que parece
+un defecto del merge y no una rama que falta.
+
+#### La medición que se repitió en los dos sitios
+
+Con la guarda de «sigue como lo dejó el merge» quitada de la función viva:
+
+| pieza | rojas | **idas y vuelta** |
+|---|---|---|
+| S11b-2t (`followed_artist`, quitando las dos) | 3, las de cambio posterior | **las 5 verdes** |
+| S11b-3t (#2, #3 y #7, una a una) | 1 cada vez, la de cambio posterior | **todas verdes** |
+
+O sea que **una ida y vuelta no vigila la guarda**, porque entre el merge y el deshacer nadie cambia nada. Eso
+era un razonamiento al trocear S11b y ahora está medido dos veces, con mutaciones distintas y en tablas
+distintas. Es la misma forma que el bloqueo simulado de S11a-1t: **dos redes indistinguibles desde fuera, una de
+las cuales no vigila nada**. La consecuencia operativa, ya aplicada: toda rama con guarda se entrega con un caso
+de cambio posterior, o con su mutación en rojo.
+
+#### Tres cosas que corregí yo al revisar, y que los informes no traían
+
+1. **Una mutación que parecía verde y no probaba nada.** Arreglé un mensaje, corrí los siete ficheros del undo y
+   me dieron 64 verdes… contra el **cuerpo anterior**: **correr pytest no reaplica la función cuando la base ya
+   está en head**, porque alembic no ve nada que hacer. Un `git diff` limpio y una batería verde y aun así no se
+   estaba probando lo escrito. Desde ahí el flujo obligatorio, y puesto en todos los encargos siguientes, es
+   **editar → aplicar a mano → comprobar que la función viva coincide con el fichero → pytest**.
+2. **Un riesgo aceptado por el motivo equivocado** (§58.1 de improvements): el agente aceptó que el
+   `track_artist` movido puede chocar al deshacer «porque nada inserta filas para un artista ya fusionado», y eso
+   es **falso aquí** — §52 lo mide y el sembrador tiene `sembrar_forma_52` para ese estado. El riesgo se acepta
+   igual, pero por el motivo correcto: ningún código lo hace **hoy**. Aceptar algo por una razón falsa es peor
+   que aceptarlo, porque la razón es lo que alguien releerá.
+3. **Una guarda sin mutación**, confesada por el propio agente: el `EXISTS` de #5. La muté yo y cae exactamente
+   su prueba, con el síntoma predicho (`P0M23`, el FK abortando el undo entero). O sea que la guarda que el
+   agente añadió **de más** está vigilada.
+
+#### Dos sucesiones de pruebas en vez de parches
+
+La prueba del límite de S11b-1t (`case_not_found` con una tabla sin rama) se habría puesto roja **dos veces**, y
+ninguna fue un parche: primero se movió de `followed_artist` a una tabla compartida, y al completarse el `CASE`
+se convirtió en la ida y vuelta de `artist_provider_ref`. Lo que lo hizo barato fue que la prueba **llevaba
+escrito en su propio comentario cuándo se pondría roja y qué hacer entonces**; sin eso, el rojo esperado se
+parchea a ciegas y se pierde la cobertura.
+
+#### Lo que queda
+
+**S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
+infiere el valor copiado porque el paso 9 del merge no lo journaliza, y registrarlo haría más pequeña la
+protección. Después: **I6**, **S12**/**S13** (que añaden la fila `P0M11` → `409 merge.mbid_conflict` a la tabla
+de §3.2, reutilizan la maquinaria de ocupado de `track_merge.py` y **tienen que añadir al enum de `entry.py` las
+dos acciones de artista**, que hoy no están), **I7**, y el cliente **C7**, **C8** y **C10**.
