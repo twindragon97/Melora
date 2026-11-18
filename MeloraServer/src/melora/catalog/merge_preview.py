@@ -158,13 +158,20 @@ def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -
 
 # El `ORDER BY` del canal es para que la pantalla no cambie sola: no hay indice unico por artista para ese
 # proveedor y el merge (paso 11d) mueve todas las referencias al superviviente, asi que puede haber varias.
+# `mbid` es el identificador EFECTIVO (D-376), el mismo que usa el bloqueo: se lee de `ref_mbid` y
+# `channel_mbid` (`ARTIST_MBID_CTES`) para que no haya dos nociones de «el identificador del artista». Manda la
+# referencia `musicbrainz` sobre el que resuelve el canal, porque es la que mira la funcion del merge; dentro de
+# cada origen, `ORDER BY mbid` hace determinista el caso de varios valores.
 _ARTIST_DETAIL_SQL = text(
+    f"WITH {ARTIST_MBID_CTES} "
     "SELECT a.id, a.name, a.created_at, "
     "       (SELECT r.external_id FROM artist_provider_ref r "
     "        WHERE r.artist_id = a.id AND r.provider = 'youtube_music' "
     "        ORDER BY r.external_id LIMIT 1) AS youtube_channel_id, "
-    "       (SELECT r.external_id FROM artist_provider_ref r "
-    "        WHERE r.artist_id = a.id AND r.provider = 'musicbrainz' LIMIT 1) AS mbid, "
+    "       COALESCE( "
+    "         (SELECT m.mbid FROM ref_mbid m WHERE m.artist_id = a.id ORDER BY m.mbid LIMIT 1), "
+    "         (SELECT m.mbid FROM channel_mbid m WHERE m.artist_id = a.id ORDER BY m.mbid LIMIT 1) "
+    "       ) AS mbid, "
     "       (SELECT count(*) FROM track t WHERE t.primary_artist_id = a.id AND t.merged_into_id IS NULL) "
     "         AS track_count, "
     "       (SELECT count(*) FROM album al WHERE al.primary_artist_id = a.id) AS album_count "
