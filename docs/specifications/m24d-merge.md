@@ -2809,6 +2809,23 @@ que «no aparece» no pueda deberse a que no aparezca nada.
 esa misma llamada **encola backfill** de carátula para los artistas que no la tienen, así que listar duplicados de
 artista alimenta esa cola, igual que cualquier otro listado de artistas.
 
+#### El matiz de la decisión de forma, tras aplicarla dos veces
+
+La decisión general —parametrizar en vez de duplicar— **se cumplió en el deshacer y no en el fusionar**, y la
+diferencia tiene motivo:
+
+- **Deshacer sí se parametriza**, y salió casi gratis: es **una** función SQL para los dos tipos, así que el
+  `kind` sólo elige la acción de auditoría y el resumen, y el merge posterior que bloquea pasó a compararse con
+  `later.kind = m.kind`, que no necesita parámetro ninguno.
+- **Fusionar no**: son **dos funciones SQL distintas, con columnas de retorno distintas**, que bloquean tablas
+  distintas. Parametrizar `TrackMerge` la habría llenado de ramas, así que artistas tiene módulo propio
+  (`catalog/artist_merge.py`), como ya hacía `merge_undo.py`, que importa de `track_merge.py` lo compartido.
+
+**Lo que sí se comparte en los dos casos, y es la parte que importa:** la detección de «ocupado», `sqlstate_of` y
+**la tabla de traducción de errores**, que §3.2 exige **idéntica** para los dos caminos. Por eso `P0M11` →
+`MergeMbidConflictError` se añade al `_translate` que ya existe, no a uno nuevo: la función de pistas nunca lo
+levanta, así que añadirlo no cambia nada para pistas y evita dos tablas que puedan divergir.
+
 **Piezas:** S12-0 el enum · S12-1 la consulta de candidatos · S12-2 el servicio de deshacer consciente del `kind` ·
 S12-3 el servicio de fusionar y su puerta · S12-4 lista y preview · S12-5 descartes · S13 la lista de fusiones con
 `kind=artist` · I7 integración y batería completa.

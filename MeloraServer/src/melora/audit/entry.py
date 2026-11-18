@@ -177,6 +177,8 @@ class AuditResourceType(StrEnum):
     SETTING = "setting"
     TRACK = "track"
     ALBUM = "album"
+    #: El artista absorbido en `catalog.artist.merged`; `catalog_merge_artists` exige `resource_type = 'artist'`.
+    ARTIST = "artist"
     INVITE = "invite"
     #: El id es el UUID del job de adquisición: un id operativo ya en la base, no un dato personal.
     ACQUISITION_JOB = "acquisition_job"

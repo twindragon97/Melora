@@ -50,6 +50,9 @@ _MISSING_AUDIT = "P0M20"
 _INVALID_ARGUMENTS = "P0M21"
 _STALE = "P0M10"
 _INTEGRITY = "P0M23"
+#: Solo `catalog_merge_artists` lo levanta (MBID distinto, paso 5); la de pistas nunca, asi que la tabla sigue
+#: siendo la misma para los dos caminos (§3.2).
+_MBID_CONFLICT = "P0M11"
 
 
 class TrackMergeDeniedError(Exception):
@@ -82,6 +85,10 @@ class MergeInvalidRequestError(Exception):
 
 class MergeConflictError(Exception):
     """Error de integridad capturado por la funcion (`P0M23`); no se cambio nada."""
+
+
+class MergeMbidConflictError(Exception):
+    """Los dos artistas tienen MBID distinto (`P0M11`): no son el mismo artista, no se cambio nada."""
 
 
 class MergeAuditMissingError(Exception):
@@ -197,6 +204,8 @@ def _translate(error: SQLAlchemyError) -> Exception:
         return MergeStaleError()
     if state == _INVALID_ARGUMENTS:
         return MergeInvalidRequestError()
+    if state == _MBID_CONFLICT:
+        return MergeMbidConflictError()
     if state == _INTEGRITY:
         return MergeConflictError()
     if state == _MISSING_AUDIT:
