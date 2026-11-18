@@ -3054,10 +3054,17 @@ que es exacta y no lee nada vivo. Salió gratis porque 0074 aún no estaba aplic
 que la rompía era sólo la vía 2. Queda como lección: **de dos vías escritas, una era inventada**, y escribirla
 sin medirla casi me hizo diseñar una protección (S11c) contra algo que no pasa.
 
-**Queda la misma forma sin arreglar en el camino de pistas**, y ahí ya no es gratis: la rama `track` /
-`artwork_id` de 0072 (líneas ~584-591 de 0074, heredadas) sigue releyendo `track.artwork_id` del absorbido vivo.
-0072 **ya está aplicada** en la base del owner, así que igualarla costaría una migración nueva. No se hace ahora;
-anotado para que quien toque el undo de pistas lo vea y no lo lea como un olvido.
+**Queda la misma forma sin arreglar en el camino de pistas** — y el motivo que escribí primero estaba **mal
+atribuido**, corregido el 2026-11-18 tras medirlo. La rama `track` / `artwork_id` sigue releyendo
+`track.artwork_id` del absorbido vivo, pero esa guarda vive en el `_UNDO_FUNCTION_SQL` de **0074**, que sigue sin
+aplicar: cambiarla sería gratis. **Lo que no es gratis es el otro lado:** el paso de carátula del merge de pistas
+está en **0071** (líneas 173-180), que **sí está aplicada**, y journaliza `{artwork_id: NULL}` igual que hacía el
+de artistas. Así que hacer exacta la guarda de pistas exige tocar 0071 → migración nueva, **y además** las filas
+de diario ya escritas por 0071 no llevarían la clave, con lo que las fusiones de pista anteriores seguirían con
+la guarda inferencial de todos modos.
+
+La diferencia importa para decidir: **la ventana de 0074 se cierra cuando se aplique en la base del owner**, y la
+de 0071 ya está cerrada. Anotado para que quien toque el undo de pistas lo vea y no lo lea como un olvido.
 
 El detalle original, que es lo que explica por qué se decidió:
 

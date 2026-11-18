@@ -2660,8 +2660,10 @@ improvements §58.2, **una era inventada**. No la midió nadie al escribirla, y 
 protección contra algo que no pasa. La regla que sale: **antes de diseñar una defensa, medir el mecanismo del que
 se defiende** — y aquí bastaron dos lecturas de fichero y un grep.
 
-El resto no se arregla y queda dicho: la rama `track` / `artwork_id` de 0072 tiene la **misma** guarda inferencial,
-y ahí ya costaría migración nueva porque 0072 sí está aplicada.
+El resto no se arregla y queda dicho, con el motivo **corregido** después de medirlo: la rama `track` /
+`artwork_id` tiene la misma guarda inferencial, pero esa guarda está en 0074 y cambiarla sería gratis. Lo que lo
+bloquea es el otro lado —el paso de carátula del merge de pistas vive en **0071**, ya aplicada— y que las filas
+de diario ya escritas no llevarían la clave. Ver improvements §58.2.
 
 ### 5.1.16 I6 re-alcanzada: cuatro de sus cinco puntos ya están medidos (2026-11-18)
 
@@ -2731,6 +2733,49 @@ choca— porque sin ella una foto que no mirara nada daría verde en la comparac
 
 Fuera de la foto, a propósito y dicho en el docstring: `catalog_merge`, su diario y `audit_event`. **El estado de
 catálogo y de usuario tiene que volver; el rastro de que pasó, no.**
+
+### 5.1.17 S12/S13 medidas antes de encargar: sin migración, y con dos dependencias que el orden original rompía
+
+**Lo que ya está hecho y abarata la pieza:** las rutas **ya están parametrizadas por `kind`**, con
+`Literal["track", "artist"]` y seis puertas explícitas `if kind != "track": return _kind_unavailable(...)` en
+`admin_catalog_duplicates.py` (lista, preview, merge, dismissal) y `admin_catalog_merges.py` (lista). S12 es
+abrir esas puertas, no diseñar rutas.
+
+**Lo que no hace falta, medido contra la base y no supuesto:**
+
+| se temía | medido |
+|---|---|
+| migración para el CHECK de descartes | `_MERGE_KINDS = ("track", "artist")` en 0070: `ck_catalog_duplicate_dismissal_kind` **ya admite `artist`** |
+| permisos para la fuente (b) | `melora_app` tiene `SELECT` sobre `artist`, `artist_provider_ref` y `musicbrainz_lookup`; ninguna está en `_API_COLUMNS`, o sea sin restricción por columna |
+| que el «conflicto contado» de ADR-0025 L90 fuera una fuente más | **no se persiste**: `LinkOutcome.CONFLICT` es un contador de la pasada del worker (`musicbrainz_resolution.py:370`), y los estados del lookup son `pending/resolved/none/failed`, sin `conflict`. **[A VERIFICAR] resuelto: no hay tercera fuente.** Y explica la forma de la fuente (b): un conflicto deja el lookup `resolved` con su MBID y **sin** insertar la referencia, que es exactamente el par que §5.3 (b) describe |
+
+**Las dos dependencias que el orden «S12 y luego S13» rompía**, las dos verificadas leyendo el código:
+
+1. **El enum de `entry.py` es prerrequisito, no S13.** `track_merge.py:151` escribe la fila de auditoría a través de
+   `AuditAction`, y `catalog_merge_artists` levanta `P0M20` si esa fila no está en la misma transacción. Sin
+   `CATALOG_ARTIST_MERGED` y `CATALOG_ARTIST_MERGE_UNDONE` en el enum, la ruta de fusionar artistas **no puede
+   ponerse verde**. Va primero, en una pieza mínima.
+2. **La ruta de deshacer no tiene puerta de `kind`.** `POST …/{merge_id}/undo` llama directo a `merge_undo.py`, que
+   es de pistas en duro: `later.kind = 'track'` (línea 53), `merge.kind != CatalogKind.TRACK` (119) y
+   `AuditAction.CATALOG_TRACK_MERGE_UNDONE` (127). Si se abriera la puerta de fusionar antes de hacerlo consciente
+   del `kind`, se crearían fusiones de artista **cuyo deshacer responde `P0M20`**. O sea: el servicio de deshacer
+   va **antes** que la puerta de fusionar.
+
+**Decisión de forma, para que no la tome cada agente por su cuenta:** se **parametrizan por `kind` los servicios
+existentes** con un descriptor pequeño por tipo (acción de auditoría, tabla que se bloquea, consulta de «fusión
+posterior», comprobaciones propias), en vez de un módulo de artistas en paralelo. Motivo: los dos flujos difieren
+en cuatro valores y una comprobación, y duplicar forkearía la maquinaria de ocupado y la traducción de errores que
+§3.2 exige **idéntica**; `merge_undo.py` ya importa `_translate` y `sqlstate_of` de `track_merge.py`.
+
+**Interpretación propia, anotada por si el owner la quiere al revés:** §5.3 dice «se excluyen los pares con dos
+MBID distintos» sin decir de dónde sale el MBID. Lo implemento en el sentido **conservador** —cuenta tanto el de
+la referencia como el que resuelve el lookup—, porque dos MBID distintos son MusicBrainz diciendo que son artistas
+distintos, venga de donde venga el dato. La lectura estrecha (sólo referencia contra referencia) propondría pares
+que el paso 5 **no** rechaza pero que la evidencia externa desaconseja.
+
+**Piezas:** S12-0 el enum · S12-1 la consulta de candidatos · S12-2 el servicio de deshacer consciente del `kind` ·
+S12-3 el servicio de fusionar y su puerta · S12-4 lista y preview · S12-5 descartes · S13 la lista de fusiones con
+`kind=artist` · I7 integración y batería completa.
 
 #### Lo que queda
 
