@@ -1,8 +1,8 @@
 """Registro de merges y deshacer un merge (M24d S8 y S7b, spec m24d-merge §2.4 y §2.7).
 
 `GET /api/v1/admin/catalog/merges` y `POST /api/v1/admin/catalog/merges/{merge_id}/undo`. Exigen `catalog.correct`;
-van `no-store` por el prefijo `/api/v1/admin/catalog/`. `kind=artist` es de M24d-2 y responde `404`, como en los
-duplicados.
+van `no-store` por el prefijo `/api/v1/admin/catalog/`. El registro sirve `kind=track` y `kind=artist` con el mismo
+flujo; el resumen de artista son `{id, name, artwork}` (§2.1).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
-from melora.catalog.duplicate_candidates import MAX_PAGE_SIZE, TrackSummary
+from melora.catalog.duplicate_candidates import MAX_PAGE_SIZE, ArtistSummary, TrackSummary
 from melora.catalog.merge_registry import InvalidMergeCursorError, MergeRegistryReader
 from melora.catalog.merge_undo import MergeNotFoundError, MergeUndo, MergeUndoBlockedError
 from melora.catalog.track_merge import (
@@ -33,7 +33,6 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.authorization import PermissionDeniedError
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
-from melora.interfaces.http.routes.admin_catalog_duplicates import _kind_unavailable
 from melora.interfaces.http.routes.admin_downloads_queue import _database_unavailable_response
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -63,18 +62,17 @@ def build_admin_catalog_merges_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = getattr(request.state, "request_id", None)
-        if kind != "track":
-            return _kind_unavailable(request_id)
         try:
-            page = await reader.list_tracks(limit=limit, cursor=cursor)
-            track_ids = list(
+            page = await reader.list_merges(kind=kind, limit=limit, cursor=cursor)
+            entity_ids = list(
                 dict.fromkeys(
-                    track.id for record in page.records for track in (record.absorbed, record.survivor)
+                    entity.id for record in page.records for entity in (record.absorbed, record.survivor)
                 )
             )
+            id_filter = {"track_ids": entity_ids} if kind == "track" else {"artist_ids": entity_ids}
             request_artwork = (
-                await artwork.load(session, track_ids=track_ids, wait_for_thumbnails=False)
-                if artwork is not None and track_ids
+                await artwork.load(session, wait_for_thumbnails=False, **id_filter)
+                if artwork is not None and entity_ids
                 else None
             )
         except InvalidMergeCursorError:
@@ -90,7 +88,14 @@ def build_admin_catalog_merges_router(
             logger.error("admin.catalog.merges: base de datos no disponible (request_id=%s)", request_id)
             return _database_unavailable_response(request_id)
 
-        def summary(track: TrackSummary) -> dict[str, object]:
+        def artist_summary(artist: ArtistSummary) -> dict[str, object]:
+            return {
+                "id": str(artist.id),
+                "name": artist.name,
+                "artwork": None if request_artwork is None else request_artwork.artist_artwork(artist.id),
+            }
+
+        def track_summary(track: TrackSummary) -> dict[str, object]:
             return {
                 "id": str(track.id),
                 "title": track.title,
@@ -102,6 +107,7 @@ def build_admin_catalog_merges_router(
                 "is_downloading": track.is_downloading,
             }
 
+        summary = track_summary if kind == "track" else artist_summary
         body = {
             "items": [
                 {

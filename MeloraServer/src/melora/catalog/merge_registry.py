@@ -12,33 +12,52 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import Row, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.catalog.duplicate_candidates import MAX_PAGE_SIZE, TrackSummary, load_track_summaries
+from melora.catalog.duplicate_candidates import (
+    MAX_PAGE_SIZE,
+    ArtistSummary,
+    TrackSummary,
+    load_artist_summaries,
+    load_track_summaries,
+)
 from melora.catalog.merge_undo import AUDIO_CHANGED_SQL, LATER_MERGE_SQL, UndoBlockReason
 from melora.platform.errors import DatabaseUnavailableError
 
 DELETED_USER_NAME = "deleted user"
 
-_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+MergeKind = Literal["track", "artist"]
+
+_EPOCH =datetime(1970, 1, 1, tzinfo=timezone.utc)
 _ONE_MICROSECOND = timedelta(microseconds=1)
 
-_PAGE_HEAD = (
-    "SELECT m.id, m.kind, m.absorbed_id, m.survivor_id, m.reason, m.merged_at, m.undone_at, "
-    "       u.display_name AS actor_display_name, "
-    f"       {LATER_MERGE_SQL} AS later_merge, "
-    f"       {AUDIO_CHANGED_SQL} AS audio_changed "
-    "FROM catalog_merge m "
-    "JOIN track absorbed ON absorbed.id = m.absorbed_id "
-    "JOIN track survivor ON survivor.id = m.survivor_id "
-    "LEFT JOIN app_user u ON u.id = m.actor_user_id "
-    "WHERE m.kind = 'track' "
-)
+# Tabla de cada `kind`: constantes nuestras, nunca texto del cliente (la ruta ya lo valida con un `Literal`).
+_TABLE_BY_KIND = {"track": "track", "artist": "artist"}
+
+
+def _page_head(kind: MergeKind) -> str:
+    # `LATER_MERGE_SQL` ya compara `later.kind = m.kind`, y `AUDIO_CHANGED_SQL` da falso solo en un merge de artista
+    # (`audio_asset_ids` vacio): ninguna de las dos necesita rama por `kind`.
+    table = _TABLE_BY_KIND[kind]
+    return (
+        "SELECT m.id, m.kind, m.absorbed_id, m.survivor_id, m.reason, m.merged_at, m.undone_at, "
+        "       u.display_name AS actor_display_name, "
+        f"       {LATER_MERGE_SQL} AS later_merge, "
+        f"       {AUDIO_CHANGED_SQL} AS audio_changed "
+        "FROM catalog_merge m "
+        f"JOIN {table} absorbed ON absorbed.id = m.absorbed_id "
+        f"JOIN {table} survivor ON survivor.id = m.survivor_id "
+        "LEFT JOIN app_user u ON u.id = m.actor_user_id "
+        f"WHERE m.kind = '{kind}' "
+    )
+
+
+
 _CURSOR_CLAUSE = "AND (m.merged_at, m.id) < (:cursor_merged_at, CAST(:cursor_id AS uuid)) "
 _PAGE_TAIL = "ORDER BY m.merged_at DESC, m.id DESC LIMIT :limit"
 
@@ -47,8 +66,8 @@ _PAGE_TAIL = "ORDER BY m.merged_at DESC, m.id DESC LIMIT :limit"
 class MergeRecord:
     merge_id: UUID
     kind: str
-    absorbed: TrackSummary
-    survivor: TrackSummary
+    absorbed: TrackSummary | ArtistSummary
+    survivor: TrackSummary | ArtistSummary
     actor_display_name: str
     merged_at: datetime
     reason: str | None
@@ -99,9 +118,9 @@ class MergeRegistryReader:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def list_tracks(self, *, limit: int, cursor: str | None) -> MergeRegistryPage:
+    async def list_merges(self, *, kind: MergeKind, limit: int, cursor: str | None) -> MergeRegistryPage:
         limit = min(limit, MAX_PAGE_SIZE)
-        sql = _PAGE_HEAD
+        sql = _page_head(kind)
         params: dict[str, object] = {"limit": limit + 1}
         if cursor is not None:
             cursor_merged_at, cursor_id = _decode_cursor(cursor)
@@ -113,8 +132,9 @@ class MergeRegistryReader:
                 rows = (await connection.execute(text(sql + _PAGE_TAIL), params)).all()
                 has_more = len(rows) > limit
                 rows = rows[:limit]
-                ids = list({track_id for row in rows for track_id in (row.absorbed_id, row.survivor_id)})
-                summaries = await load_track_summaries(connection, ids)
+                ids = list({entity_id for row in rows for entity_id in (row.absorbed_id, row.survivor_id)})
+                load_summaries = load_track_summaries if kind == "track" else load_artist_summaries
+                summaries = await load_summaries(connection, ids)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError("No se pudo leer el registro de merges.") from exc
         records = [

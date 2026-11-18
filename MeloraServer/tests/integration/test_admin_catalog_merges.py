@@ -381,7 +381,7 @@ async def test_neither_route_reads_the_journal_table(env: _Env, client: httpx.As
     assert not [s for s in statements if "moved_row" in s]
 
 
-async def test_permission_404_and_artist_kind(env: _Env, client: httpx.AsyncClient, catalog: _Catalog) -> None:
+async def test_permission_404_and_invalid_kind_is_422(env: _Env, client: httpx.AsyncClient, catalog: _Catalog) -> None:
     admin = await _account(env, "owner")
     listener = await _account(env, "listener")
     absorbed, survivor = await catalog.pair()
@@ -390,11 +390,11 @@ async def test_permission_404_and_artist_kind(env: _Env, client: httpx.AsyncClie
     listing = await client.get(_MERGES, params={"kind": "track"}, headers=listener.headers)
     undo = await _undo(client, listener, merge_id)
     missing = await _undo(client, admin, str(uuid.uuid4()))
-    artist = await client.get(_MERGES, params={"kind": "artist"}, headers=admin.headers)
+    invalid_kind = await client.get(_MERGES, params={"kind": "album"}, headers=admin.headers)
     no_kind = await client.get(_MERGES, headers=admin.headers)
 
     assert listing.status_code == 403 and undo.status_code == 403
     assert (await _rows(env, "SELECT undone_at FROM catalog_merge WHERE id = :m", m=merge_id))[0][0] is None
     assert missing.status_code == 404 and missing.json()["code"] == "not_found"
-    assert artist.status_code == 404 and artist.json()["code"] == "catalog.duplicates_kind_unavailable"
+    assert invalid_kind.status_code == 422
     assert no_kind.status_code == 422

@@ -23,6 +23,12 @@ from sqlalchemy.pool import NullPool
 
 from tests.integration.seed_merged_artist import insertar_artista, sembrar
 from tests.integration.test_catalog_merge_artists_lock import _CALL_SQL, _INSERT_AUDIT_SQL
+from tests.integration.test_admin_catalog_duplicates import _Catalog
+from tests.integration.test_admin_catalog_merges import (  # noqa: F401  (fixture `catalog`)
+    _merge,
+    _tracks,
+    catalog,
+)
 from tests.integration.test_me_password_end_to_end import (  # noqa: F401  (fixtures: pytest las resuelve por nombre)
     _Account,
     _account,
@@ -130,3 +136,79 @@ async def test_a_later_artist_merge_on_the_same_survivor_blocks_the_undo(
     # El rechazo deshace la transaccion: el primero sigue absorbido y sin `undone_at`.
     assert (await _rows(env, "SELECT merged_into_id FROM artist WHERE id = :i", i=a))[0][0] == b
     assert (await _rows(env, "SELECT undone_at FROM catalog_merge WHERE id = :i", i=first))[0][0] is None
+
+
+async def _artist_registry(client: httpx.AsyncClient, admin: _Account) -> dict[str, dict[str, Any]]:
+    response = await client.get(_MERGES, params={"kind": "artist", "limit": 50}, headers=admin.headers)
+    assert response.status_code == 200, response.text
+    return {item["merge_id"]: item for item in response.json()["items"]}
+
+
+async def test_artist_registry_verdict_matches_what_the_undo_does(
+    env: _Env, client: httpx.AsyncClient, artistas: list[uuid.UUID]
+) -> None:
+    """§2.4: no se prueba el registro aislado. Lo que dice el registro es lo que pasa al pulsar undo; si dijera
+    «se puede» y la ruta respondiera 409, el admin pulsaria un boton que falla."""
+    admin = await _account(env, "owner")
+    a, c, b = artistas
+    first = await _fusionar(env, admin, a, b)
+
+    clean = (await _artist_registry(client, admin))[str(first)]
+    assert (clean["can_undo"], clean["undo_blocked_by"]) == (True, None), clean
+
+    # Segundo merge posterior sobre el mismo superviviente: el registro bloquea el primero.
+    second = await _fusionar(env, admin, c, b)
+    registry = await _artist_registry(client, admin)
+    assert (registry[str(first)]["can_undo"], registry[str(first)]["undo_blocked_by"]) == (False, "later_merge")
+    assert (registry[str(second)]["can_undo"], registry[str(second)]["undo_blocked_by"]) == (True, None)
+
+    blocked = await client.post(f"{_MERGES}/{first}/undo", headers=admin.headers)
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["reason"] == "later_merge"
+
+    # Y el sentido positivo: el que el registro dice que se puede, se puede.
+    done = await client.post(f"{_MERGES}/{second}/undo", headers=admin.headers)
+    assert done.status_code == 200, done.text
+    after = (await _artist_registry(client, admin))[str(first)]
+    assert (after["can_undo"], after["undo_blocked_by"]) == (True, None), after
+    assert (await client.post(f"{_MERGES}/{first}/undo", headers=admin.headers)).status_code == 200
+
+
+async def test_artist_registry_shape_exposes_only_id_name_artwork(
+    env: _Env, client: httpx.AsyncClient, artistas: list[uuid.UUID]
+) -> None:
+    admin = await _account(env, "owner")
+    absorbed, _, survivor = artistas
+    merge_id = await _fusionar(env, admin, absorbed, survivor)
+
+    item = (await _artist_registry(client, admin))[str(merge_id)]
+
+    assert item["kind"] == "artist"
+    # Conjunto exacto: una fuga futura de datos de oyente saldria roja.
+    assert set(item["absorbed"]) == {"id", "name", "artwork"}, item["absorbed"]
+    assert set(item["survivor"]) == {"id", "name", "artwork"}, item["survivor"]
+    assert item["absorbed"]["id"] == str(absorbed) and item["survivor"]["id"] == str(survivor)
+    assert item["absorbed"]["name"].startswith(_NAME_PREFIX)
+    for key in ("actor_display_name", "merged_at", "reason", "undone_at"):
+        assert key in item, key
+    assert item["actor_display_name"] and item["merged_at"]
+    assert item["reason"] is None and item["undone_at"] is None
+
+
+async def test_artist_and_track_merges_never_appear_in_each_others_registry(
+    env: _Env, client: httpx.AsyncClient, artistas: list[uuid.UUID], catalog: _Catalog
+) -> None:
+    admin = await _account(env, "owner")
+    absorbed, _, survivor = artistas
+    artist_merge = str(await _fusionar(env, admin, absorbed, survivor))
+    t_absorbed, t_survivor = await _tracks(catalog, 2)
+    track_merge = await _merge(client, admin, t_absorbed, t_survivor)
+
+    as_artist = await _artist_registry(client, admin)
+    as_track = await client.get(_MERGES, params={"kind": "track", "limit": 50}, headers=admin.headers)
+    assert as_track.status_code == 200, as_track.text
+    track_ids = {item["merge_id"] for item in as_track.json()["items"]}
+
+    assert artist_merge in as_artist and track_merge not in as_artist
+    assert track_merge in track_ids and artist_merge not in track_ids
+    assert {item["kind"] for item in as_artist.values()} == {"artist"}

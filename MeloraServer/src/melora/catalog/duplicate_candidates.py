@@ -287,7 +287,7 @@ class DuplicateCandidatesReader:
                 has_more = len(rows) > limit
                 rows = rows[:limit]
                 ids = list({row[key] for row in rows for key in ("low_id", "high_id")})
-                summaries = await _load_artist_summaries(connection, ids)
+                summaries = await load_artist_summaries(connection, ids)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError("No se pudieron leer los candidatos a duplicado.") from exc
         pairs = [
@@ -300,7 +300,7 @@ class DuplicateCandidatesReader:
         return ArtistDuplicatePage(pairs=pairs, next_cursor=next_cursor, total=total)
 
 
-async def _load_artist_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, ArtistSummary]:
+async def load_artist_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, ArtistSummary]:
     if not ids:
         return {}
     rows = (await connection.execute(_ARTIST_SUMMARIES_SQL, {"ids": ids})).mappings()
