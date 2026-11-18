@@ -2643,6 +2643,26 @@ medir las tres cosas que un `git diff` limpio no garantiza —`melora_ci` en 007
 fichero** y la base del owner intacta en 0072—, y esperar a que Postgres acabara su recuperación en vez de leer
 un fallo de conexión como un fallo de la base.
 
+### 5.1.15 S11c, que dejó de ser una protección al medirla (2026-11-18)
+
+La ficha pedía proteger en el conserje la carátula del artista absorbido. **No se implementó, y el motivo es que
+medir el conserje antes de diseñar tumbó su premisa**: desalojar no borra la fila ni toca `artist.artwork_id`, el
+caso común queda protegido a través del superviviente, y la promoción a `persistent` es de un solo sentido. El
+detalle y las tres medidas están en §4.7.2, hallazgo 2, reescrito; las decisiones, en D-374 y D-375.
+
+Quedó en dos piezas de tres líneas y dos pruebas (`d1ff55aa`, `c8136be8`): el paso 9 anota `copied_artwork_id` y
+la guarda del undo compara contra el diario en vez de releer el absorbido vivo; una prueba discrimina eso —vista
+en rojo con la guarda anterior mutada en la función viva— y otra fija lo medido del conserje. La familia del undo
+de artistas pasa de 23 a 25.
+
+**Lo que esto enseña, y es lo que vale más que la pieza:** de las dos vías de riesgo que yo mismo había escrito en
+improvements §58.2, **una era inventada**. No la midió nadie al escribirla, y estuvo a punto de costar una pieza de
+protección contra algo que no pasa. La regla que sale: **antes de diseñar una defensa, medir el mecanismo del que
+se defiende** — y aquí bastaron dos lecturas de fichero y un grep.
+
+El resto no se arregla y queda dicho: la rama `track` / `artwork_id` de 0072 tiene la **misma** guarda inferencial,
+y ahí ya costaría migración nueva porque 0072 sí está aplicada.
+
 #### Lo que queda
 
 **S11c** (el conserje de carátulas) debe mirar §58.2 **antes** de diseñar su protección: la guarda de la carátula
