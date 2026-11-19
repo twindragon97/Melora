@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-381 · Siguiente milestone: M25, copias de seguridad y restauración (2026-11-19, decidida)
+
+Cerrado M24, del plan quedaban **M25** (copias y recuperación) y **M26** (endurecimiento y release). El owner
+eligió **M25**, que era mi recomendación, con dos motivos:
+
+1. **M26 depende de todo lo demás** (`implementation-plan.md:140`), así que va el último por construcción.
+2. **No existe nada de copias de seguridad en el proyecto**: comprobado, ninguna mención fuera de librerías de
+   terceros. Hoy su servidor guarda estado que no se puede recuperar si se pierde el disco.
+
+**Corrección a mi propio argumento, medida después de darlo:** le dije «214 GB de audio» y eso es **su disco**, no
+Melora. Lo propio de Melora ocupa **~1,26 GB** (`pgdata` 213 MB, `media` 832 MB, `artwork` 139 MB). El riesgo
+sigue en pie —no hay copia de nada— pero el tamaño **no** es el argumento.
+
+El inventario medido está en `docs/specifications/m25-backup-inventory.md`, y lo que más condiciona el alcance es
+que **`keyring/secret.key` son 45 bytes irreemplazables**: sin ellos una copia de la base queda parcialmente
+inservible, y para los tombstones **de forma permanente**. Las preguntas de alcance se le plantean al owner con la
+investigación del sector delante (`.claude/rules/look-at-spotify-first.md`).
+
 ### D-380 · M24d-2 APROBADO, y con él M24 queda cerrado entero (2026-11-19, decidida)
 
 El owner pidió que **recorriera yo el paquete de prueba** en el emulador en su lugar, arreglando lo que encontrara
