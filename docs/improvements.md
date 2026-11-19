@@ -3182,3 +3182,20 @@ los encargos evitaban.
 
 **Lo que no es:** no es un defecto visible hoy. Las dos pantallas están comprobadas contra las maquetas y la
 batería pasa. Es deuda con fecha de caducidad conocida.
+
+## 62. El historial de **pistas** tira el motivo del merge (2026-11-19)
+
+Medido al escribir la fila del historial de artistas: el servidor **sí** manda `reason` en cada fila de
+`GET /api/v1/admin/catalog/merges`, y **`MergeHistoryEntry`, la fila de pistas, no lo modela**. O sea que el motivo
+que un admin escribe al fusionar se guarda, se audita y se devuelve, pero la pantalla de historial de pistas no
+puede enseñarlo porque el dato se descarta al parsear.
+
+La fila de artistas (`ArtistMergeHistoryEntry`, M24d-2) **sí** lo modela, así que a partir de ahora los dos
+caminos son asimétricos: el mismo campo del mismo endpoint se conserva en uno y se tira en el otro.
+
+**No es un defecto de M24d-2** y no se arregla aquí: es anterior, y añadirlo ahora significaría tocar la fila de
+pistas y su pantalla en mitad del milestone. Pero conviene cerrarlo pronto, porque el motivo es justo lo que
+explica *por qué* se fusionó algo cuando alguien revisa el historial meses después — que es para lo que se pide.
+
+**Al cerrarlo, decidir también si se enseña**, no sólo si se parsea: el motivo lo escribe un admin y lo leen otros
+admins, nunca los oyentes.

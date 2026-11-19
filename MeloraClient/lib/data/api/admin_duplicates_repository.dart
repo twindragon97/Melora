@@ -580,6 +580,92 @@ class MergeHistoryFailure extends MergeHistoryPageResult {
   const MergeHistoryFailure();
 }
 
+/// Fila del registro de merges de artistas. Es hermana de [MergeHistoryEntry]
+/// y no la misma con un genérico, para que una fila de pistas y una de artistas
+/// no se confundan en compilación. Con artistas `blockedBy` solo puede ser
+/// `laterMerge` o `alreadyUndone`: no hay audio que cambie.
+class ArtistMergeHistoryEntry {
+  const ArtistMergeHistoryEntry({
+    required this.mergeId,
+    required this.absorbed,
+    required this.survivor,
+    required this.actorDisplayName,
+    required this.mergedAt,
+    required this.undoneAt,
+    required this.canUndo,
+    required this.blockedBy,
+    this.reason,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory ArtistMergeHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final Object? blocked = json['undo_blocked_by'];
+    final Object? undoneAt = json['undone_at'];
+    final Object? reason = json['reason'];
+    return ArtistMergeHistoryEntry(
+      mergeId: json['merge_id'] as String,
+      absorbed: DuplicateArtistSummary.fromJson(
+        json['absorbed'] as Map<String, dynamic>,
+      ),
+      survivor: DuplicateArtistSummary.fromJson(
+        json['survivor'] as Map<String, dynamic>,
+      ),
+      actorDisplayName: json['actor_display_name'] as String,
+      mergedAt: DateTime.parse(json['merged_at'] as String),
+      reason: reason is String ? reason : null,
+      undoneAt: undoneAt is String ? DateTime.parse(undoneAt) : null,
+      canUndo: json['can_undo'] as bool,
+      blockedBy: blocked == null ? null : MergeUndoBlock.parse(blocked),
+    );
+  }
+
+  final String mergeId;
+  final DuplicateArtistSummary absorbed;
+  final DuplicateArtistSummary survivor;
+
+  /// Tal como lo manda el servidor, también «deleted user».
+  final String actorDisplayName;
+  final DateTime mergedAt;
+  final String? reason;
+  final DateTime? undoneAt;
+  final bool canUndo;
+  final MergeUndoBlock? blockedBy;
+
+  ArtistMergeHistoryEntry copyWith({
+    DateTime? undoneAt,
+    bool? canUndo,
+    MergeUndoBlock? blockedBy,
+  }) => ArtistMergeHistoryEntry(
+    mergeId: mergeId,
+    absorbed: absorbed,
+    survivor: survivor,
+    actorDisplayName: actorDisplayName,
+    mergedAt: mergedAt,
+    reason: reason,
+    undoneAt: undoneAt ?? this.undoneAt,
+    canUndo: canUndo ?? this.canUndo,
+    blockedBy: blockedBy ?? this.blockedBy,
+  );
+}
+
+sealed class ArtistMergeHistoryPageResult {
+  const ArtistMergeHistoryPageResult();
+}
+
+class ArtistMergeHistoryLoaded extends ArtistMergeHistoryPageResult {
+  const ArtistMergeHistoryLoaded({
+    required this.entries,
+    required this.nextCursor,
+  });
+  final List<ArtistMergeHistoryEntry> entries;
+  final String? nextCursor;
+}
+
+/// Sin respuesta, `403`, `422` (cursor inválido), cuerpo ilegible...
+class ArtistMergeHistoryFailure extends ArtistMergeHistoryPageResult {
+  const ArtistMergeHistoryFailure();
+}
+
 sealed class MergeUndoResult {
   const MergeUndoResult();
 }
@@ -922,6 +1008,39 @@ class AdminDuplicatesRepository {
       );
     } catch (_) {
       return const MergeHistoryFailure();
+    }
+  }
+
+  /// Registro de merges de artistas, el más reciente primero.
+  Future<ArtistMergeHistoryPageResult> fetchArtistMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_root(baseUrl)}/api/v1/admin/catalog/merges',
+        queryParameters: <String, Object>{
+          'kind': DuplicateKind.artist.wire,
+          'limit': limit,
+          'cursor': ?cursor,
+        },
+      );
+      final Object? body = response.data;
+      final Object? items = body is Map ? body['items'] : null;
+      if (items is! List) {
+        return const ArtistMergeHistoryFailure();
+      }
+      final Object? next = (body as Map)['next_cursor'];
+      return ArtistMergeHistoryLoaded(
+        entries: <ArtistMergeHistoryEntry>[
+          for (final Object? item in items)
+            ArtistMergeHistoryEntry.fromJson(item! as Map<String, dynamic>),
+        ],
+        nextCursor: next is String ? next : null,
+      );
+    } catch (_) {
+      return const ArtistMergeHistoryFailure();
     }
   }
 

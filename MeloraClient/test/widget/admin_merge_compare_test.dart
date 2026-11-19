@@ -197,6 +197,13 @@ class _Repo implements AdminDuplicatesRepository {
   }) => throw UnimplementedError();
 
   @override
+  Future<ArtistMergeHistoryPageResult> fetchArtistMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) => throw UnimplementedError();
+
+  @override
   Future<DuplicateChangeResult> dismissArtists({
     required String baseUrl,
     required String aId,
