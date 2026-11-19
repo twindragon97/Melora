@@ -4699,6 +4699,29 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-378 · El resumen de artista de la lista lleva su número de pistas (2026-11-19, decidida)
+
+**Lo encontré al ir a encargar la lista de escritorio**, comparando la maqueta con lo que emite el servidor: la
+maqueta **D02h** pinta bajo cada artista de la fila su catálogo —«3 tracks», «1 track»— y el resumen que manda
+`GET /api/v1/admin/catalog/duplicates?kind=artist` es **sólo `{id, name, artwork}`**. Ese número **no existe** en
+esa respuesta; sí existe en la vista previa, pero pedirla por fila serían ~25 peticiones para pintar una lista.
+
+Nótese que **el móvil no lo pide**: 02i pone «2 artists» como subtítulo. La asimetría está en el diseño aprobado,
+no en la implementación.
+
+Le ofrecí tres salidas: añadirlo al servidor (fiel a D02h, se calcula una vez por página, pero ese diff **vuelve a
+pasar revisión y auditoría** y hay que esperar a que la batería libere `melora_ci`); escritorio sin recuento
+(cero coste, desviación visible, y se pierde de un vistazo cuál de los dos tiene más catálogo); o dejarlo para
+después del milestone.
+
+**El owner decide añadirlo al servidor.** Consecuencias que asumo con la decisión:
+
+1. **Reordena el día.** La pieza de servidor necesita la base, así que van antes las pantallas de escritorio que
+   **no** dependen del recuento —comparar e historial— y la lista de escritorio va después del recuento.
+2. **El número esperado de la batería deja de ser 3129/1**, porque esa pieza añade pruebas. La expectativa se
+   recalcula cuando esté escrita; lo que no vale es dar por bueno un recuento sin expectativa previa.
+3. El recuento es **dato de catálogo**, no actividad de nadie, así que no roza D-363.4.
+
 ### D-377 · El historial de merges lleva pestañas Tracks/Artists (2026-11-19, decidida)
 
 **Lo encontré al ir a encargar la pantalla**, comparando la maqueta con el contrato del servidor: la maqueta
