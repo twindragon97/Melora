@@ -101,6 +101,15 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
   - *Descartada (b), ejecutarlo en el servicio `postgres`:* ningún contenedor tiene el socket de Docker (hecho 3), así
     que `api` no puede lanzar nada ahí. Sería un procedimiento para el operador en el anfitrión, que es justo lo que
     D-382 retira.
+
+  > **Corrección del orquestador (medido el 2026-11-19, medición 11): el cliente es el 17, no el 16.** La imagen
+  > base `python:3.12-slim` ya es Debian **trixie** (13.7), y ahí el paquete es `postgresql-client` **17+278**;
+  > `postgresql-client-16` **no existe** en sus repositorios. Instalar el 16 exigiría añadir el repositorio PGDG a
+  > la imagen expuesta a la red, lo que contradice que el `api` sea deliberadamente mínimo (ADR-0010 §3.1).
+  > **No hace falta:** la regla de PostgreSQL es que `pg_dump` debe ser **igual o más nuevo** que el servidor, así
+  > que 17 contra 16.15 es la dirección soportada y 16 contra 16.15 sólo lo sería por empate. Se instala el paquete
+  > por defecto y la decisión pasa a ser **«cliente ≥ versión del servidor»**, no un número fijo que caduca cada
+  > año. Se instala **sólo en la etapa `melora-api`**, nunca en `runtime-base`, para que el worker no lo reciba.
   - *Descartada (c), un servicio de copia propio:* añade un contenedor, un rol, una copia de la imagen y un
     disparador entre procesos, y seguiría necesitando `artwork` e `instance`. Contra ADR-0004 §1 (la arquitectura más
     simple que cumple). Se revisita si el volcado compite por CPU o memoria con el tráfico.
@@ -315,6 +324,13 @@ el fichero). La reconciliación cierra así: por cada generación `g` de `H_db+1
 1. `journal_generation := g` (exactamente `+1` respecto del valor anterior: R-1 se cumple literalmente);
 2. `INSERT` de la fila espejo con `generation = g` y `journaled_at = NULL`, con los valores **de la línea del
    diario** (y `ON CONFLICT DO NOTHING` si ya está);
+
+   > **A decidir en P4 antes de implementar (anotado el 2026-11-19 por la revisión de P1).** Ese
+   > `ON CONFLICT DO NOTHING` **parece inalcanzable**: si la fila de la generación `g` ya existe, el contador ya es
+   > ≥ `g`, con lo que el paso 1 (`journal_generation := g`) es un **descenso** y `ME005` lo rechaza antes de
+   > llegar al `INSERT`; y si esa fila ya tenía `journaled_at`, el paso 3 daría `ME016`. **Inferido por lectura, no
+   > ejecutado.** Hay que resolverlo explícitamente —o el reconciliador detecta «ya está» **antes** de tocar el
+   > contador, o el `ON CONFLICT` sobra— en vez de descubrirlo implementando.
 3. **`UPDATE journaled_at` de NULL a valor en la misma transacción**, porque la línea **ya está en el fichero**: así
    el vaciado nunca la ve como pendiente ni la reescribe.
 
@@ -520,6 +536,7 @@ resultado medido, y el detalle está en `m25-backup.md` §4. **Todas se hicieron
 | 7 | Qué hace la restauración con un volcado **más nuevo** que el código de la imagen | el mensaje de la negativa del punto 7.9 | **pendiente** (añadida al medir la 2: lo comprobado es sólo hacia delante) |
 | 8 | Que `pg_dump` 16 acepta `--snapshot` con nuestra invocación y otra sesión manteniendo la transacción exportadora (suposición del punto 4) | el manifiesto coherente con el volcado, pieza P2b | **MEDIDO: aceptado.** `pg_dump -Fc --snapshot=0000000A-0001BCC0-1` escribió 469 033 bytes de `melora_ci` con la instantánea exportada por otra sesión. Y la mitad del privilegio también: un rol **sin** superusuario (`SET ROLE melora_app`, `is_superuser=off`) **puede** ejecutar `pg_export_snapshot()`. O sea que la alternativa de leer los dos valores del propio volcado **no hace falta** |
 | 9 | Que el DDL del rol de copia del punto 1 es válido y da exactamente lo que dice | pieza P2a | **MEDIDO en una transacción deshecha** (los roles son globales al clúster, así que no se creó nada en la instancia del owner; tras el `ROLLBACK`, 0 filas): `GRANT pg_read_all_data` da `SELECT` sobre `app_user` y sobre `security_journal_entry`, **y nada de `INSERT` ni `UPDATE`**; el rol queda `rolsuper=false`, `rolcreaterole=false`, `rolbypassrls=false`. **Y no hay ninguna tabla con RLS** en `melora` (0 de 0), así que `pg_read_all_data` basta: la preocupación de que RLS no se salta no aplica |
+| 11 | Qué versión de cliente de PostgreSQL ofrece de verdad la imagen base | punto 1, pieza P2a | **MEDIDO: el 17, y el 16 no está.** `python:3.12-slim` es ya Debian **trixie** (13.7) y su `postgresql-client` es **17+278**; `postgresql-client-16` no existe en sus repositorios. Como `pg_dump` debe ser **≥** el servidor, 17 contra 16.15 vale y es mejor que forzar el 16 añadiendo PGDG a la imagen expuesta a la red. La decisión pasa a «cliente ≥ servidor» |
 | 10 | Quién puede crear el rol, dado que la migración no puede | pieza P2a | **MEDIDO contra el clúster: `melora_owner` tiene `rolsuper=false` y `rolcreaterole=false`**, así que **ninguna migración puede crear el rol**. El camino es el script de inicialización, que corre como `postgres` (superusuario) y **es idempotente a propósito**: `docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`. P2a es por tanto **un paso de operador**, no una migración, y el owner tendrá que añadir `MELORA_DB_BACKUP_PASSWORD` a su `.env` |
 
 **Se revisa este ADR si:** la pasada de copia dentro de `api` degrada el tráfico de forma medible (entonces, el

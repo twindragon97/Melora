@@ -3429,8 +3429,21 @@ del owner.
 
    **Hasta dónde llega, medido:** ningún camino de producción puede abrir un hueco. `writer.py:216` sube +1 y
    luego inserta con esa misma generación en la **misma** transacción, y la función de borrado de 0064
-   (`:234-242`) hace lo mismo, dos veces en el caso del diario recién nacido. Hace falta una intervención por SQL
-   **fuera de la aplicación** —o un defecto futuro que suba el contador sin insertar— para provocarlo.
+   (`:234-242`) hace lo mismo, dos veces en el caso del diario recién nacido.
+
+   > **Corrección mía, del 2026-11-19, después de la revisión y la auditoría: esto estaba dicho más suave de lo
+   > que es.** Escribí que hace falta «SQL fuera de la aplicación —o un defecto futuro que suba el contador sin
+   > insertar». Lo segundo **no es un defecto futuro: es una capacidad concedida hoy al rol de la aplicación.**
+   > Medido en `0056_security_journal.py:115`: `GRANT UPDATE (journal_generation) ON security_journal_state TO
+   > melora_app`. Un solo `UPDATE ... SET journal_generation = journal_generation + 1` confirmado desde ese rol
+   > cumple R-1 y deja el contador sin fila.
+   >
+   > Y lo que la 0075 cambia **no es la capacidad** —antes también se podía subir sin insertar— sino que **retira
+   > la única reparación**: antes el hueco se rellenaba con un `INSERT`, y ahora R-2 lo prohíbe y ME005 impide
+   > bajar el contador. O sea que el enunciado de P9 no es «qué hace el operador si ocurre» sino **«qué hace el
+   > operador cuando la aplicación lo provoque»**, y es una denegación de servicio permanente del diario con una
+   > sola sentencia. La mitigación que ninguna de las dos revisiones vio evaluada en ningún sitio: exigir la fila
+   > en la misma transacción con una restricción `DEFERRABLE` sobre el estado. **Queda para P9, decidido ahí.**
 
    **Por qué se anota en vez de arreglarse:** la alternativa sería permitir rellenar huecos, y eso es exactamente
    lo que R-2 prohíbe para que no se puedan forjar líneas. La rigidez es el objetivo. Lo que falta es **decir qué
@@ -3457,3 +3470,91 @@ del owner.
 
 4. **Estilo, ajeno a esta pieza:** `writer.py:149` tiene `_BUMP_GENERATION_SQL =text(` sin espacio. Ya estaba
    anotado en §48 punto 7 y sigue ahí.
+
+### Lo que añadieron la revisión y la auditoría de la 0075 (2026-11-19)
+
+Las dos revisiones dieron **PASS con hallazgos** y convergieron, por separado, en los mismos dos límites. Lo que
+sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si está **medido** o **inferido**.
+
+5. **Media de R-3 no se implementó, y es la mitad peligrosa. ARREGLAR EN LA 0075, no anotar.** La re-auditoría de
+   M24a enunció R-3 con **dos** abusos (`docs/quality/m24a-review-audit.md:131`): *«permite marcar como anexadas
+   filas que no se escribieron, **o** devolverlas a NULL»*. La 0075 cierra el segundo y **deja abierto el
+   primero**, porque la transición que el atacante necesita (NULL → valor) es la única legítima.
+
+   **Escenario, con las dos mitades medidas por mí:** desde `melora_app` —que tiene `GRANT UPDATE (journaled_at)`,
+   `0056:114`— un `UPDATE security_journal_entry SET journaled_at = now() WHERE journaled_at IS NULL` ejecutado
+   justo después de un borrado de usuario o un traspaso de Owner hace que el vaciado **ya no vea la fila**
+   (`writer.py:368`, el filtro de pendientes es literalmente `journaled_at IS NULL`), así que **el evento
+   desaparece para siempre del fichero autoritativo**. Y R-3 hace ese marcado **irreversible para todos los
+   roles**, propietario incluido, que ya no puede devolverlo a NULL para reponerlo.
+
+   **Nadie lo detecta hoy, medido:** el arranque sólo rechaza el caso contrario, el fichero **por delante** del
+   espejo (`startup.py:96`), y el vaciado igual. La dirección «fichero por detrás de lo que el espejo dice que ya
+   se volcó» **no se comprueba en ninguna parte**. Atenuante real: si después llega un `stage` legítimo, el
+   vaciado se detiene en el hueco, así que **suprimir una línea puede pasar inadvertido, pero a partir de la
+   siguiente actividad el diario se para** — el ataque degenera en la denegación de servicio del punto 1, que al
+   menos es visible.
+
+   **Por qué esto no es «anotarlo»:** la especificación de P1 dice que el `UPDATE` debe permitir **sólo** el paso
+   NULL → valor. Tal como está construido permite además **cualquier `UPDATE` que no nombre `journaled_at`**,
+   porque el disparador es `BEFORE UPDATE OF journaled_at` (`0075:145`) y PostgreSQL no lo dispara si el `SET` no
+   toca esa columna. Así que `melora_owner` puede reescribir `payload`, `kind`, `at`, `subject_digest` o
+   `generation` de una fila **ya volcada** sin pasar por ningún guarda. **La pieza no cumple su propio requisito
+   escrito**, y el momento más barato de todo el proyecto para arreglarlo es ahora: `melora` sigue en 0074 y
+   **nunca ha visto la 0075**, así que se corrige la propia migración y no hace falta una 0076.
+   La comprobación de arranque simétrica a `startup.py:96` —si el espejo dice que se volcó más de lo que el
+   fichero tiene, fallo cerrado— es **trabajo de P5**, y queda apuntada allí.
+
+6. **La forja hacia delante sigue abierta, y es inherente — pero el docstring afirma que no.** Con el SQL de
+   `melora_app` se puede subir el contador +1 e insertar una línea inventada en esa generación: pasa R-1 y R-2
+   porque es **byte a byte lo que hace `stage`** (`writer.py:216-232`), y el vaciado la anexa con cadena de
+   hashes válida. Los `CHECK` de 0056 limitan el `kind` y la longitud del digest, pero **nada ata el
+   `subject_digest` a un usuario real ni el `at` al reloj**.
+
+   Cerrarlo exigiría firmar cada línea con material que la aplicación no tiene, así que **se acepta como
+   residual** — es exactamente lo que yo mismo decidí en M24a (*«los tres exigen el SQL del rol `melora_app`; con
+   él ese atacante ya puede borrar usuarios… proteger el contador frente a ese rol no es una frontera que tenga
+   sentido»*). Lo que **no** es aceptable es la frase del docstring de la 0075 (líneas 7-9): «quien tuviera el SQL
+   de `melora_app` podía forjar líneas… **tres disparadores lo cierran**». No lo cierran: cierran el **orden**,
+   los **huecos**, la **retroactividad** y la **reescritura**. Se corrige el texto para decir qué cierra y qué no.
+
+7. **El docstring afirma dos cosas más que son falsas.** (a) Línea 21: «Constantes de módulo; la prueba de
+   integración **las importa**». **No las importa**: `test_migration_0075_journal_hardening.py:28` las escribe a
+   mano (`"ME005", "ME014", "ME015", "ME016"`), y `ME006` no se usa en ninguna. Medido por mí. O se importan —que
+   es lo que da valor a tenerlas como constantes— o se corrige la frase. (b) El `downgrade` **retira las tres
+   protecciones** y no lo dice en ninguna parte. Ningún camino automático lo ejecuta (`downgrade_to()` no tiene
+   llamador en `src`), pero debe quedar escrito que no se ejecuta en una instancia en servicio.
+
+8. **La prueba de integración pasa por el estado que le dejan otras, no por construcción.** En
+   `test_migration_0075_journal_hardening.py:68`, el `INSERT` legítimo sólo vale si el contador es **≥ 1** y no
+   existe ya fila en la generación actual; sobre una base recién migrada (contador 0) daría `23514` por el `CHECK`
+   de generación y la aserción fallaría. Igual de frágil el `offset=-1` de la línea 70. **Es el defecto que mi
+   propia memoria me dice buscar primero** («mis datos son el primer sospechoso»): la prueba no es mala por lo que
+   mide, sino porque su punto de partida es ambiente. Se arregla fijando un contador conocido en el *fixture* y
+   afirmando el estado inicial.
+
+9. **Huecos de cobertura que conviene cerrar con la corrección**, porque son justo los límites del endurecimiento:
+   ninguna prueba del `downgrade` (los pares de 0064, 0067 y 0069 **sí** la tienen); ninguna del `UPDATE` que
+   esquiva R-3 por no nombrar la columna; ninguna del `+1` desnudo sin `INSERT`; ninguna que afirme que `ME006`
+   (inmutabilidad de `id`/`instance_id`) sigue en pie tras sustituir el cuerpo de la función; y ninguna que
+   compruebe las ACL, que hoy descansan en que `CREATE OR REPLACE FUNCTION` conserva propietario y permisos
+   —cierto, pero **inferido** por las dos revisiones, no ejecutado.
+
+10. **El diario es *append-only* por concesión, no por disparador.** No hay ningún `BEFORE DELETE` ni
+    `BEFORE TRUNCATE` en 0056, 0057 ni 0075: lo único que impide a `melora_app` borrar filas es no haber recibido
+    nunca `DELETE`/`TRUNCATE`. `audit_event` **sí** tiene guarda de fila (0007/0009), y `0007_audit.py:139-144`
+    dejó escrito por qué: el `GRANT` solo no es la garantía. Una migración futura que conceda `DELETE` por
+    descuido retiraría la protección **sin que ninguna prueba lo notara**. Lo más barato que lo cierra es una
+    prueba que afirme con `has_table_privilege` que `melora_app` no tiene `DELETE` ni `TRUNCATE` sobre las dos
+    tablas. **Pieza aparte, no de M25.**
+
+11. **Para P4, antes de implementar el reconciliador: la receta de ADR-0044 §6.3 parece inconsistente consigo
+    misma.** Su caso `ON CONFLICT DO NOTHING` sólo sería alcanzable si la fila de la generación `g` ya existe —
+    pero entonces el contador ya es ≥ `g`, con lo que el paso 1 (`journal_generation := g`) es un **descenso** y
+    ME005 lo rechaza antes; y si esa fila ya tenía `journaled_at`, el paso 3 daría ME016. **Inferido** por la
+    revisión, no ejecutado, y lo comparto: hay que decidirlo explícitamente en P4 en vez de descubrirlo
+    implementando. Anotado también en el propio ADR.
+
+12. **Para P2/P3: una restauración de sólo datos dispara R-2 en cada fila ya volcada** (`journaled_at` no nulo →
+    ME015). Un `pg_restore` completo crea los disparadores **después** de los datos, así que no hay problema; una
+    carga de datos sobre un esquema ya migrado **sí** lo tiene. Hay que fijarlo por escrito en P2b/P3.

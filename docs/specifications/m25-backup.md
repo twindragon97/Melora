@@ -150,6 +150,18 @@ ejemplo una función con `SECURITY DEFINER` o un rol propio) o si el cierre usa 
 único que detecta el **truncamiento de la cola** del diario, que la cadena de hashes por sí sola no ve (D-90). Si
 la cola no coincide con el checkpoint ⇒ fallo cerrado.
 
+> **Requisito añadido el 2026-11-19, de la auditoría de P1 (mejoras §65 punto 5), y es el que más valor tiene de
+> esta pieza.** Hoy el arranque comprueba **una sola dirección**: rechaza que el **fichero vaya por delante** del
+> espejo (`startup.py:96`, el mensaje de la base restaurada de una copia anterior). La dirección contraria —**el
+> espejo dice que ya se volcó más de lo que el fichero tiene**— no la comprueba nadie, medido. Y esa es
+> exactamente la huella que deja suprimir una línea marcándola como anexada antes de escribirla, que es la mitad
+> de R-3 que la 0075 no puede cerrar con un disparador.
+>
+> P5 añade por tanto la comprobación **simétrica**: si `max(generation)` de las filas del espejo con
+> `journaled_at NOT NULL` es mayor que la última generación de la cola del fichero ⇒ **el diario perdió líneas**
+> ⇒ fallo cerrado, con un mensaje que distinga este caso del de la copia antigua. Sin esto, el endurecimiento de
+> P1 deja una vía de **borrado silencioso de pruebas**, que es justo lo contrario de para qué existe el diario.
+
 ### P6 · Los dos restos de estado de seguridad
 
 - **`credential_state` / `CREDENTIAL_RESET_REQUIRED`** (D-104, D-105): su escritor es la reconciliación, y
