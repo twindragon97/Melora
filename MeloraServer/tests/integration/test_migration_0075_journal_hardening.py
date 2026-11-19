@@ -6,6 +6,10 @@ UPDATE a valor, en una misma transacción) lo admite el disparador. Cada intento
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -25,7 +29,22 @@ _INSERT = (
 )
 _MARK = "UPDATE security_journal_entry SET journaled_at = {value} WHERE generation = (SELECT journal_generation FROM security_journal_state)"
 
-ME_LOWER, ME_NOT_PLUS_ONE, ME_INSERT, ME_TRANSITION = "ME005", "ME014", "ME015", "ME016"
+
+
+def _load_migration() -> ModuleType:
+    path = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
+    spec = importlib.util.spec_from_file_location("migration_0075", path / "0075_security_journal_hardening.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_MIGRATION = _load_migration()
+ME_LOWER = _MIGRATION.SQLSTATE_GENERATION_DECREASED
+ME_NOT_PLUS_ONE = _MIGRATION.SQLSTATE_GENERATION_NOT_PLUS_ONE
+ME_INSERT = _MIGRATION.SQLSTATE_ENTRY_NOT_NEXT_PENDING
+ME_TRANSITION = _MIGRATION.SQLSTATE_JOURNALED_AT_TRANSITION
 
 
 def _insert(offset: int = 0, journaled_at: str = "NULL") -> str:
