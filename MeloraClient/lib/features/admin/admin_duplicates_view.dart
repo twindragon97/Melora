@@ -3,9 +3,15 @@
 /// y «Not a duplicate». Descartar saca la fila animada y deja un aviso con
 /// «Undo» de 5 s (guía de feedback R1, R3, R4, R5, R10, R11).
 ///
-/// «Compare» abre 03 (`AdminMergeCompareView`) salvo que se pase [onCompare].
+/// Cada pestaña lee su propio proveedor y conserva su lista y su posición de
+/// scroll al cambiar de la una a la otra. Artists no se pide hasta que se abre
+/// por primera vez.
+///
+/// «Compare» de pistas abre 03 (`AdminMergeCompareView`) salvo que se pase
+/// [AdminDuplicatesView.onCompare]. La comparación de artistas todavía no
+/// existe: sin [AdminDuplicatesView.onCompareArtists], «Compare» no hace nada.
 /// «Merge history» abre 05 (`AdminMergeHistoryView`) salvo que se pase
-/// [onOpenHistory].
+/// [AdminDuplicatesView.onOpenHistory].
 /// La sección «Dismissed (n)» con «Restore» (02g) no está en esta pieza.
 library;
 
@@ -16,6 +22,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_duplicates_repository.dart';
+import '../../state/admin_duplicate_artists.dart';
 import '../../state/admin_duplicates.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
@@ -28,11 +35,27 @@ import 'admin_merge_history_view.dart';
 
 const double _loadMoreExtent = 400;
 
+/// Los `kind` de señal que manda el servidor para pares de artistas.
+const String _signalSameName = 'same_name';
+const String _signalSameMbid = 'same_mbid';
+
+enum _DuplicatesTab { tracks, artists }
+
 class AdminDuplicatesView extends ConsumerStatefulWidget {
-  const AdminDuplicatesView({this.onCompare, this.onOpenHistory, super.key});
+  const AdminDuplicatesView({
+    this.onCompare,
+    this.onCompareArtists,
+    this.onOpenHistory,
+    super.key,
+  });
 
   /// Lleva a 03. `null`: abre `AdminMergeCompareView`.
   final void Function(DuplicatePair pair)? onCompare;
+
+  /// Lleva a la comparación de artistas. `null`: no hace nada, porque esa
+  /// pantalla es un encargo posterior (C7-4) que sustituirá este valor por
+  /// defecto por la navegación real.
+  final void Function(DuplicateArtistPair pair)? onCompareArtists;
 
   /// Lleva a 05. `null`: abre `AdminMergeHistoryView`.
   final VoidCallback? onOpenHistory;
@@ -43,26 +66,20 @@ class AdminDuplicatesView extends ConsumerStatefulWidget {
 }
 
 class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
-  final ScrollController _scroll = ScrollController();
+  _DuplicatesTab _tab = _DuplicatesTab.tracks;
+  bool _hasOpenedArtists = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      if (_scroll.hasClients &&
-          _scroll.position.extentAfter < _loadMoreExtent) {
-        ref.read(adminDuplicatesProvider.notifier).loadMore();
-      }
+  void _selectTab(_DuplicatesTab tab) {
+    if (tab == _tab) {
+      return;
+    }
+    setState(() {
+      _tab = tab;
+      _hasOpenedArtists = _hasOpenedArtists || tab == _DuplicatesTab.artists;
     });
   }
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _compare(DuplicatePair pair) {
+  void _compareTracks(DuplicatePair pair) {
     final void Function(DuplicatePair)? handler = widget.onCompare;
     if (handler != null) {
       handler(pair);
@@ -75,7 +92,16 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
     );
   }
 
+  void _compareArtists(DuplicateArtistPair pair) {
+    widget.onCompareArtists?.call(pair);
+  }
+
   void _openHistory() {
+    final VoidCallback? handler = widget.onOpenHistory;
+    if (handler != null) {
+      handler();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext _) => const AdminMergeHistoryView(),
@@ -85,22 +111,239 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _tab.index,
+          sizing: StackFit.expand,
+          children: <Widget>[
+            _TracksTab(
+              onSelectTab: _selectTab,
+              onOpenHistory: _openHistory,
+              onCompare: _compareTracks,
+            ),
+            if (_hasOpenedArtists)
+              _ArtistsTab(
+                onSelectTab: _selectTab,
+                onOpenHistory: _openHistory,
+                onCompare: _compareArtists,
+              )
+            else
+              const SizedBox.shrink(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TracksTab extends ConsumerWidget {
+  const _TracksTab({
+    required this.onSelectTab,
+    required this.onOpenHistory,
+    required this.onCompare,
+  });
+
+  final void Function(_DuplicatesTab tab) onSelectTab;
+  final VoidCallback onOpenHistory;
+  final void Function(DuplicatePair pair) onCompare;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final DuplicatesState state = ref.watch(adminDuplicatesProvider);
     final AdminDuplicatesController controller = ref.read(
       adminDuplicatesProvider.notifier,
     );
-    final DuplicatesPhase phase = duplicatesPhase(state);
-    final bool isLoading = phase == DuplicatesPhase.loading;
-    final bool isFailed = phase == DuplicatesPhase.failed;
-    final bool isEmpty = phase == DuplicatesPhase.empty;
-    final bool showList = phase == DuplicatesPhase.list;
+    return _DuplicatesBody(
+      tab: _DuplicatesTab.tracks,
+      onSelectTab: onSelectTab,
+      onOpenHistory: onOpenHistory,
+      phase: duplicatesPhase(state),
+      isForbidden: false,
+      total: state.total,
+      pairChanged: state.pairChanged,
+      hasStaleNotice: state.hasStaleNotice,
+      isLoadingMore: state.isLoadingMore,
+      undoableKey: state.undoable?.pairKey,
+      emptyHint: AppStrings.duplicatesEmptyHint,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      onUndo: controller.undo,
+      rows: <Widget>[
+        for (final DuplicatePair pair in state.pairs)
+          _PairRow(
+            key: ValueKey<String>(pair.pairKey),
+            thumbs: _Thumbs(
+              first: _ThumbSource(pair.a.artwork?.artworkId, pair.a.title),
+              second: _ThumbSource(pair.b.artwork?.artworkId, pair.b.title),
+              isCircle: false,
+            ),
+            title: pair.a.title,
+            subtitle: pair.a.artistName,
+            signal: pair.signals.isEmpty
+                ? ''
+                : pair.signals.first.durationDeltaMs == null
+                ? ''
+                : AppStrings.duplicatesSignal(
+                    pair.signals.first.durationDeltaMs!,
+                  ),
+            isLeaving: state.leaving.contains(pair.pairKey),
+            mark: state.marks[pair.pairKey],
+            onCompare: () => onCompare(pair),
+            onDismiss: () => controller.dismiss(pair),
+            onRetryUndo: () => controller.retryUndo(pair),
+            onLeft: () => controller.finishLeaving(pair.pairKey),
+          ),
+      ],
+    );
+  }
+}
+
+class _ArtistsTab extends ConsumerWidget {
+  const _ArtistsTab({
+    required this.onSelectTab,
+    required this.onOpenHistory,
+    required this.onCompare,
+  });
+
+  final void Function(_DuplicatesTab tab) onSelectTab;
+  final VoidCallback onOpenHistory;
+  final void Function(DuplicateArtistPair pair) onCompare;
+
+  static String _signalText(DuplicateArtistPair pair) =>
+      AppStrings.duplicatesArtistSignal(
+        hasSameName: pair.signals.any(
+          (DuplicateSignal signal) => signal.kind == _signalSameName,
+        ),
+        hasSameMbid: pair.signals.any(
+          (DuplicateSignal signal) => signal.kind == _signalSameMbid,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ArtistDuplicatesState state = ref.watch(
+      adminDuplicateArtistsProvider,
+    );
+    final AdminDuplicateArtistsController controller = ref.read(
+      adminDuplicateArtistsProvider.notifier,
+    );
+    return _DuplicatesBody(
+      tab: _DuplicatesTab.artists,
+      onSelectTab: onSelectTab,
+      onOpenHistory: onOpenHistory,
+      phase: artistDuplicatesPhase(state),
+      isForbidden: state.isForbidden,
+      total: state.total,
+      pairChanged: state.pairChanged,
+      hasStaleNotice: state.hasStaleNotice,
+      isLoadingMore: state.isLoadingMore,
+      undoableKey: state.undoable?.pairKey,
+      emptyHint: AppStrings.duplicatesEmptyHintArtists,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      onUndo: controller.undo,
+      rows: <Widget>[
+        for (final DuplicateArtistPair pair in state.pairs)
+          _PairRow(
+            key: ValueKey<String>(pair.pairKey),
+            thumbs: _Thumbs(
+              first: _ThumbSource(pair.a.artwork?.artworkId, pair.a.name),
+              second: _ThumbSource(pair.b.artwork?.artworkId, pair.b.name),
+              isCircle: true,
+            ),
+            title: pair.a.name,
+            subtitle: AppStrings.duplicatesArtistsSubtitle,
+            signal: _signalText(pair),
+            isLeaving: state.leaving.contains(pair.pairKey),
+            mark: state.marks[pair.pairKey],
+            onCompare: () => onCompare(pair),
+            onDismiss: () => controller.dismiss(pair),
+            onRetryUndo: () => controller.retryUndo(pair),
+            onLeft: () => controller.finishLeaving(pair.pairKey),
+          ),
+      ],
+    );
+  }
+}
+
+/// Una pestaña entera: cabecera, selector, avisos, lista y aviso de «Undo».
+/// Es la misma disposición para pistas y artistas; lo que cambia llega ya
+/// resuelto. Tiene su propio scroll, que `IndexedStack` conserva.
+class _DuplicatesBody extends StatefulWidget {
+  const _DuplicatesBody({
+    required this.tab,
+    required this.onSelectTab,
+    required this.onOpenHistory,
+    required this.phase,
+    required this.isForbidden,
+    required this.total,
+    required this.pairChanged,
+    required this.hasStaleNotice,
+    required this.isLoadingMore,
+    required this.undoableKey,
+    required this.emptyHint,
+    required this.onRefresh,
+    required this.onLoadMore,
+    required this.onUndo,
+    required this.rows,
+  });
+
+  final _DuplicatesTab tab;
+  final void Function(_DuplicatesTab tab) onSelectTab;
+  final VoidCallback onOpenHistory;
+  final DuplicatesPhase phase;
+  final bool isForbidden;
+  final int total;
+  final bool pairChanged;
+  final bool hasStaleNotice;
+  final bool isLoadingMore;
+  final String? undoableKey;
+  final String emptyHint;
+  final VoidCallback onRefresh;
+  final VoidCallback onLoadMore;
+  final VoidCallback onUndo;
+  final List<Widget> rows;
+
+  @override
+  State<_DuplicatesBody> createState() => _DuplicatesBodyState();
+}
+
+class _DuplicatesBodyState extends State<_DuplicatesBody> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      if (_scroll.hasClients &&
+          _scroll.position.extentAfter < _loadMoreExtent) {
+        widget.onLoadMore();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isLoading = widget.phase == DuplicatesPhase.loading;
+    final bool isFailed = widget.phase == DuplicatesPhase.failed;
+    final bool isEmpty = widget.phase == DuplicatesPhase.empty;
+    final bool showList = widget.phase == DuplicatesPhase.list;
 
     // El estado de carga lleva la insignia «Admin» y nada más (02a).
     final Widget trailing = isLoading
         ? const AdminBadge()
         : _Pill(
             label: AppStrings.duplicatesMergeHistory,
-            onTap: widget.onOpenHistory ?? _openHistory,
+            onTap: widget.onOpenHistory,
           );
 
     final List<Widget> blocks = <Widget>[
@@ -118,16 +361,15 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
             color: AppColors.textMuted,
           ),
         ),
-      const _Tabs(),
-      if (state.pairChanged && showList) ...<Widget>[
+      _Tabs(selected: widget.tab, onSelect: widget.onSelectTab),
+      if (widget.pairChanged && showList)
         const _Note(
           title: AppStrings.duplicatesPairChangedTitle,
           body: AppStrings.duplicatesPairChangedBody,
           color: AppColors.warning,
           textColor: AppColors.warningLight,
         ),
-      ],
-      if (state.hasStaleNotice && showList)
+      if (widget.hasStaleNotice && showList)
         const _Note(
           title: AppStrings.mergeStaleTitle,
           body: AppStrings.mergeStaleBody,
@@ -135,7 +377,14 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
           textColor: AppColors.warningLight,
         ),
       if (isLoading) const _Skeleton(),
-      if (isFailed) ...<Widget>[
+      if (isFailed && widget.isForbidden)
+        const _Note(
+          title: AppStrings.duplicatesForbiddenTitle,
+          body: AppStrings.duplicatesForbiddenBody,
+          color: AppColors.error,
+          textColor: AppColors.failedLight,
+        ),
+      if (isFailed && !widget.isForbidden) ...<Widget>[
         const _Note(
           title: AppStrings.duplicatesLoadFailedTitle,
           body: AppStrings.duplicatesLoadFailedBody,
@@ -144,65 +393,45 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
         ),
         _SecondaryButton(
           label: AppStrings.duplicatesTryAgain,
-          onTap: controller.refresh,
+          onTap: widget.onRefresh,
         ),
       ],
-      if (isEmpty) const _EmptyCard(),
+      if (isEmpty) _EmptyCard(hint: widget.emptyHint),
       if (showList) ...<Widget>[
-        _CountLabel(count: state.total),
-        _Card(
-          children: <Widget>[
-            for (final DuplicatePair pair in state.pairs)
-              _PairTile(
-                key: ValueKey<String>(pair.pairKey),
-                pair: pair,
-                isLeaving: state.leaving.contains(pair.pairKey),
-                mark: state.marks[pair.pairKey],
-                onCompare: () => _compare(pair),
-                onDismiss: () => controller.dismiss(pair),
-                onRetryUndo: () => controller.retryUndo(pair),
-                onLeft: () => controller.finishLeaving(pair.pairKey),
-              ),
-          ],
-        ),
-        if (state.isLoadingMore) const _Skeleton(rows: 1),
-        if (state.pairChanged)
+        _CountLabel(count: widget.total),
+        _Card(children: widget.rows),
+        if (widget.isLoadingMore) const _Skeleton(rows: 1),
+        if (widget.pairChanged)
           _SecondaryButton(
             label: AppStrings.duplicatesRefresh,
-            onTap: controller.refresh,
+            onTap: widget.onRefresh,
           ),
       ],
     ];
 
-    return Scaffold(
-      backgroundColor: AppColors.app,
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
+    return Stack(
+      children: <Widget>[
+        ListView(
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(
+            pageSideGap,
+            pageTopGap,
+            pageSideGap,
+            pageBottomGap + 80,
+          ),
           children: <Widget>[
-            ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(
-                pageSideGap,
-                pageTopGap,
-                pageSideGap,
-                pageBottomGap + 80,
-              ),
-              children: <Widget>[
-                for (int i = 0; i < blocks.length; i++) ...<Widget>[
-                  if (i != 0) const SizedBox(height: 20),
-                  blocks[i],
-                ],
-              ],
-            ),
-            if (state.undoable != null)
-              _UndoToast(
-                key: ValueKey<String>(state.undoable!.pairKey),
-                onUndo: controller.undo,
-              ),
+            for (int i = 0; i < blocks.length; i++) ...<Widget>[
+              if (i != 0) const SizedBox(height: 20),
+              blocks[i],
+            ],
           ],
         ),
-      ),
+        if (widget.undoableKey != null)
+          _UndoToast(
+            key: ValueKey<String>(widget.undoableKey!),
+            onUndo: widget.onUndo,
+          ),
+      ],
     );
   }
 }
@@ -244,9 +473,13 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// «Tracks / Artists». Artists queda deshabilitada con «Coming soon» (02j).
+/// «Tracks / Artists» (02b, 02i). Cambiar de pestaña es inmediato: la lista de
+/// cada una ya existe o se pide al abrirla.
 class _Tabs extends StatelessWidget {
-  const _Tabs();
+  const _Tabs({required this.selected, required this.onSelect});
+
+  final _DuplicatesTab selected;
+  final void Function(_DuplicatesTab tab) onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -258,70 +491,60 @@ class _Tabs extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: true,
-              child: Container(
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.tint(AppColors.blue, 0.2),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Text(
-                  AppStrings.duplicatesTabTracks,
-                  style: AppTypography.chip.copyWith(
-                    fontSize: 13,
-                    color: AppColors.blueNote,
-                  ),
-                ),
-              ),
-            ),
+          _TabButton(
+            label: AppStrings.duplicatesTabTracks,
+            isSelected: selected == _DuplicatesTab.tracks,
+            onTap: () => onSelect(_DuplicatesTab.tracks),
           ),
-          Expanded(
-            child: Semantics(
-              button: true,
-              enabled: false,
-              label:
-                  '${AppStrings.duplicatesTabArtists}, '
-                  '${AppStrings.duplicatesComingSoon}',
-              child: ExcludeSemantics(
-                child: Opacity(
-                  opacity: 0.45,
-                  child: Container(
-                    height: 36,
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          AppStrings.duplicatesTabArtists,
-                          style: AppTypography.chip.copyWith(
-                            fontSize: 13,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            AppStrings.duplicatesComingSoon,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.chip.copyWith(
-                              fontSize: 10,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          _TabButton(
+            label: AppStrings.duplicatesTabArtists,
+            isSelected: selected == _DuplicatesTab.artists,
+            onTap: () => onSelect(_DuplicatesTab.artists),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? AppColors.tint(AppColors.blue, 0.2)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Text(
+              label,
+              style: AppTypography.chip.copyWith(
+                fontSize: 13,
+                color: isSelected ? AppColors.blueNote : AppColors.textMuted,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -453,7 +676,9 @@ class _SecondaryButton extends StatelessWidget {
 }
 
 class _EmptyCard extends StatelessWidget {
-  const _EmptyCard();
+  const _EmptyCard({required this.hint});
+
+  final String hint;
 
   @override
   Widget build(BuildContext context) {
@@ -476,7 +701,7 @@ class _EmptyCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            AppStrings.duplicatesEmptyHint,
+            hint,
             textAlign: TextAlign.center,
             style: AppTypography.caption.copyWith(
               height: 1.45,
@@ -552,11 +777,75 @@ class _Skeleton extends StatelessWidget {
   }
 }
 
-/// Una fila de par. Al empezar a salir se desvanece y se desliza 24 px y luego
-/// pliega su alto (02f); con movimiento reducido sale en seco.
-class _PairTile extends StatefulWidget {
-  const _PairTile({
-    required this.pair,
+/// Lo que hace falta para pintar una miniatura: el id de carátula y el texto de
+/// las iniciales de respaldo.
+class _ThumbSource {
+  const _ThumbSource(this.artworkId, this.fallbackText);
+
+  final String? artworkId;
+  final String fallbackText;
+}
+
+/// Las dos miniaturas solapadas de un par. Cuadradas para pistas, redondas
+/// para artistas (la clase `av` de la maqueta 02i).
+class _Thumbs extends StatelessWidget {
+  const _Thumbs({
+    required this.first,
+    required this.second,
+    required this.isCircle,
+  });
+
+  final _ThumbSource first;
+  final _ThumbSource second;
+  final bool isCircle;
+
+  Widget _thumb(_ThumbSource source, {required bool overlap}) {
+    return Padding(
+      padding: EdgeInsets.only(left: overlap ? 30 : 0),
+      child: Container(
+        width: 44,
+        height: 44,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: isCircle ? null : BorderRadius.circular(10),
+        ),
+        child: ArtworkImage.server(
+          artworkId: source.artworkId,
+          fallbackText: source.fallbackText,
+          size: 40,
+          circle: isCircle,
+          radius: isCircle ? null : BorderRadius.circular(8),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 74,
+      height: 44,
+      child: Stack(
+        children: <Widget>[
+          _thumb(first, overlap: false),
+          _thumb(second, overlap: true),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una fila de par, de pistas o de artistas. Al empezar a salir se desvanece y
+/// se desliza 24 px y luego pliega su alto (02f); con movimiento reducido sale
+/// en seco.
+class _PairRow extends StatefulWidget {
+  const _PairRow({
+    required this.thumbs,
+    required this.title,
+    required this.subtitle,
+    required this.signal,
     required this.isLeaving,
     required this.mark,
     required this.onCompare,
@@ -566,7 +855,12 @@ class _PairTile extends StatefulWidget {
     super.key,
   });
 
-  final DuplicatePair pair;
+  final Widget thumbs;
+  final String title;
+  final String subtitle;
+
+  /// Vacío: no se pinta la píldora de señal.
+  final String signal;
   final bool isLeaving;
   final DuplicateMark? mark;
   final VoidCallback onCompare;
@@ -575,10 +869,10 @@ class _PairTile extends StatefulWidget {
   final VoidCallback onLeft;
 
   @override
-  State<_PairTile> createState() => _PairTileState();
+  State<_PairRow> createState() => _PairRowState();
 }
 
-class _PairTileState extends State<_PairTile> {
+class _PairRowState extends State<_PairRow> {
   Future<void> _openMenu(BuildContext anchor) async {
     final DuplicateRowAction? picked = await showDuplicateRowMenu(anchor);
     switch (picked) {
@@ -591,37 +885,9 @@ class _PairTileState extends State<_PairTile> {
     }
   }
 
-  Widget _thumb(DuplicateTrackSummary side, {required bool overlap}) {
-    return Padding(
-      padding: EdgeInsets.only(left: overlap ? 30 : 0),
-      child: Container(
-        width: 44,
-        height: 44,
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: ArtworkImage.server(
-          artworkId: side.artwork?.artworkId,
-          fallbackText: side.title,
-          size: 40,
-          radius: BorderRadius.circular(8),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final DuplicatePair pair = widget.pair;
     final bool isChanged = widget.mark == DuplicateMark.changed;
-    final int? delta = pair.signals.isEmpty
-        ? null
-        : pair.signals.first.durationDeltaMs;
-    final String signal = delta == null
-        ? ''
-        : AppStrings.duplicatesSignal(delta);
     final String? markText = switch (widget.mark) {
       DuplicateMark.dismissFailed => AppStrings.duplicatesDismissFailed,
       DuplicateMark.undoFailed => AppStrings.duplicatesUndoFailed,
@@ -639,23 +905,14 @@ class _PairTileState extends State<_PairTile> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              SizedBox(
-                width: 74,
-                height: 44,
-                child: Stack(
-                  children: <Widget>[
-                    _thumb(pair.a, overlap: false),
-                    _thumb(pair.b, overlap: true),
-                  ],
-                ),
-              ),
+              widget.thumbs,
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      pair.a.title,
+                      widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.body.copyWith(
@@ -666,7 +923,7 @@ class _PairTileState extends State<_PairTile> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      pair.a.artistName,
+                      widget.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.caption.copyWith(
@@ -680,7 +937,7 @@ class _PairTileState extends State<_PairTile> {
             ],
           ),
           if (!widget.isLeaving) ...<Widget>[
-            if (signal.isNotEmpty) ...<Widget>[
+            if (widget.signal.isNotEmpty) ...<Widget>[
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -692,7 +949,7 @@ class _PairTileState extends State<_PairTile> {
                   borderRadius: BorderRadius.circular(99),
                 ),
                 child: Text(
-                  signal,
+                  widget.signal,
                   style: AppTypography.chip.copyWith(
                     fontSize: 10.5,
                     color: AppColors.blueNote,

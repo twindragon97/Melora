@@ -3036,6 +3036,31 @@ abstract final class AppStrings {
         '${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
+  // Pestaña Artists (M24d-2, maqueta 02i).
+  static const String duplicatesArtistsSubtitle = '2 artists';
+  static const String duplicatesEmptyHintArtists =
+      'Melora proposes artists with the same name or the same MusicBrainz ID.';
+  static const String duplicatesForbiddenTitle = "You can't review duplicates.";
+  static const String duplicatesForbiddenBody =
+      " Your account doesn't have permission. Nothing was changed.";
+
+  /// «Same name», «Same MusicBrainz ID» o las dos con « · », como la señal de
+  /// pistas. Sin ninguna señal conocida devuelve vacío y no se pinta la píldora.
+  static String duplicatesArtistSignal({
+    required bool hasSameName,
+    required bool hasSameMbid,
+  }) {
+    final List<String> parts = <String>[
+      if (hasSameName) 'same name',
+      if (hasSameMbid) 'same MusicBrainz ID',
+    ];
+    if (parts.isEmpty) {
+      return '';
+    }
+    final String joined = parts.join(' · ');
+    return '${joined[0].toUpperCase()}${joined.substring(1)}';
+  }
+
   // M24d 03 · comparar, 04 · confirmar, 06 · errores del merge.
   static const String mergeCompareTitle = 'Compare';
   static const String mergeCompareLead =

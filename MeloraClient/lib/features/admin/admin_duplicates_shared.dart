@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
+import '../../state/admin_duplicate_artists.dart';
 import '../../state/admin_duplicates.dart';
 import '../../ui/strings/app_strings.dart';
 
@@ -19,15 +20,33 @@ enum DuplicatesPhase { loading, failed, empty, list }
 
 /// Qué estado de 02 toca pintar. Mientras la primera página no ha llegado, o
 /// los descartes dejaron la lista vacía con más páginas detrás, es carga.
-DuplicatesPhase duplicatesPhase(DuplicatesState state) {
-  if (state.load == DuplicatesLoad.failed) {
+DuplicatesPhase duplicatesPhase(DuplicatesState state) => _phaseOf(
+  load: state.load,
+  hasNoRows: state.pairs.isEmpty,
+  hasMorePages: state.nextCursor != null,
+);
+
+/// Lo mismo para la pestaña Artists. Se mira `pairs` y no `isEmpty` del estado:
+/// `isEmpty` descuenta las filas que están saliendo y pintaría «vacío» antes de
+/// que acabe la animación del último descarte.
+DuplicatesPhase artistDuplicatesPhase(ArtistDuplicatesState state) => _phaseOf(
+  load: state.load,
+  hasNoRows: state.pairs.isEmpty,
+  hasMorePages: state.nextCursor != null,
+);
+
+DuplicatesPhase _phaseOf({
+  required DuplicatesLoad load,
+  required bool hasNoRows,
+  required bool hasMorePages,
+}) {
+  if (load == DuplicatesLoad.failed) {
     return DuplicatesPhase.failed;
   }
-  if (state.load == DuplicatesLoad.loading ||
-      (state.pairs.isEmpty && state.nextCursor != null)) {
+  if (load == DuplicatesLoad.loading || (hasNoRows && hasMorePages)) {
     return DuplicatesPhase.loading;
   }
-  return state.pairs.isEmpty ? DuplicatesPhase.empty : DuplicatesPhase.list;
+  return hasNoRows ? DuplicatesPhase.empty : DuplicatesPhase.list;
 }
 
 /// El texto persistente de una marca sobre una fila (guía R3/R4).

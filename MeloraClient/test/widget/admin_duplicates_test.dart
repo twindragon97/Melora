@@ -324,8 +324,9 @@ void main() {
       expect(find.text('3 POSSIBLE DUPLICATES'), findsOneWidget);
       expect(find.text('Merge history'), findsOneWidget);
       expect(find.text('Tracks'), findsOneWidget);
-      // Artists va deshabilitada con «Coming soon» y no se pide (M24d-2).
-      expect(find.text('Coming soon'), findsOneWidget);
+      // Artists ya está activa (M24d-2); su lista no se pide hasta abrirla.
+      expect(find.text('Artists'), findsOneWidget);
+      expect(find.text('Coming soon'), findsNothing);
     });
 
     testWidgets('b · se pagina al hacer scroll con el cursor del servidor', (
