@@ -3096,6 +3096,21 @@ abstract final class AppStrings {
       featured.isEmpty ? artist : '$artist feat. ${featured.join(', ')}';
   static String mergeRecordingValue(String videoId) => 'YouTube · $videoId';
 
+  // M24d 03c/03d · comparar artistas.
+  static const String mergeArtistYoutube = 'YouTube Music';
+  static const String mergeArtistMusicBrainz = 'MusicBrainz';
+  static const String mergeArtistInCatalog = 'In the catalog';
+  static const String mergeArtistNoYoutube = 'No YouTube Music link';
+  static const String mergeArtistNoMusicBrainz = 'No MusicBrainz ID';
+  static const String mergeArtistBlockedBanner =
+      'These artists have different MusicBrainz IDs, so they are different '
+      'artists.';
+  static String mergeArtistCounts(int tracks, int albums) =>
+      '$tracks ${tracks == 1 ? 'track' : 'tracks'} · '
+      '$albums ${albums == 1 ? 'album' : 'albums'}';
+  static String mergeArtistDate(DateTime at) =>
+      '${at.day} ${_month(at)} ${at.year}';
+
   static const String mergeSheetTitle = 'Merge these tracks?';
   static const String mergeSheetBodyTail =
       ' Likes, playlists and other listener data move to the one that stays.'

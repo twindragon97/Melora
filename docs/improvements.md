@@ -3157,3 +3157,28 @@ compararía el `kind` contra el nombre de la tabla y la página saldría **vací
 No se arregla ahora porque cada cambio en este punto del milestone vuelve a pasar por revisión y auditoría, y el
 arreglo —validar el `kind` contra un conjunto y mantener el mapa de tablas aparte— cuesta menos que esa puerta.
 Queda para quien añada un tercer tipo, que es cuando la identidad deja de ser gratis.
+
+## 61. Lo que el cliente de M24d-2 duplica (2026-11-19)
+
+Las piezas de cliente de M24d-2 dejan tres duplicaciones, todas por el mismo motivo: **lo que había que reutilizar
+era privado del fichero de pistas**, y los encargos tenían prohibido tocarlo para no arriesgar una regresión en la
+pantalla que ya funciona.
+
+1. **Los widgets auxiliares de la comparación.** `admin_merge_compare_artists_view.dart` lleva copias locales de
+   `_Chip`, `_Fact`, `_FullButton` y `_Banner`, privados de `admin_merge_compare_view.dart`. Las dos pantallas
+   **deben verse iguales**, así que esta duplicación es la que más riesgo tiene de divergir a la vista: un retoque
+   de estilo en una no llega a la otra. Y con la pieza de escritorio pasarían a ser **tres** copias.
+2. **El formato de fecha.** `_date` era privado en la pantalla de pistas, así que el artista estrena
+   `AppStrings.mergeArtistDate` sobre el `_month` que ya existía. Ahora hay dos sitios que formatean la misma
+   fecha corta con el mismo formato.
+3. **Las constantes de paginación.** `_pageSize` y `_minVisiblePairs` están repetidas en los dos controladores de
+   estado (`admin_duplicates.dart` y `admin_duplicate_artists.dart`) porque en el de pistas son privadas. Si
+   divergen, las dos pestañas paginan distinto y nadie se entera.
+
+**Cuándo tocarlo:** cuando las pantallas de escritorio existan y el milestone esté cerrado, en un encargo propio
+que suba lo compartido a un sitio común y **sin cambiar comportamiento**, con la batería del cliente entera como
+red. Hacerlo ahora significa editar la pantalla de pistas en medio del milestone, que es exactamente el riesgo que
+los encargos evitaban.
+
+**Lo que no es:** no es un defecto visible hoy. Las dos pantallas están comprobadas contra las maquetas y la
+batería pasa. Es deuda con fecha de caducidad conocida.

@@ -8,8 +8,9 @@
 /// por primera vez.
 ///
 /// «Compare» de pistas abre 03 (`AdminMergeCompareView`) salvo que se pase
-/// [AdminDuplicatesView.onCompare]. La comparación de artistas todavía no
-/// existe: sin [AdminDuplicatesView.onCompareArtists], «Compare» no hace nada.
+/// [AdminDuplicatesView.onCompare]. El de artistas abre 03c/03d
+/// (`AdminMergeCompareArtistsView`) salvo que se pase
+/// [AdminDuplicatesView.onCompareArtists].
 /// «Merge history» abre 05 (`AdminMergeHistoryView`) salvo que se pase
 /// [AdminDuplicatesView.onOpenHistory].
 /// La sección «Dismissed (n)» con «Restore» (02g) no está en esta pieza.
@@ -30,6 +31,7 @@ import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/sub_page.dart' show AdminBadge;
 import 'admin_duplicates_shared.dart';
+import 'admin_merge_compare_artists_view.dart';
 import 'admin_merge_compare_view.dart';
 import 'admin_merge_history_view.dart';
 
@@ -93,7 +95,16 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
   }
 
   void _compareArtists(DuplicateArtistPair pair) {
-    widget.onCompareArtists?.call(pair);
+    final void Function(DuplicateArtistPair)? handler = widget.onCompareArtists;
+    if (handler != null) {
+      handler(pair);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext _) => AdminMergeCompareArtistsView(pair: pair),
+      ),
+    );
   }
 
   void _openHistory() {
