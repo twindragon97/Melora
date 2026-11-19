@@ -241,6 +241,37 @@ void main() {
     expect(repo.artistCursors, hasLength(1));
   });
 
+  testWidgets('con initialKind artistas abre en Artists, sin tocar nada', (
+    tester,
+  ) async {
+    final _Repo repo = _Repo()
+      ..artistPages.add(
+        _page(<Map<String, dynamic>>[_entry(1, 'ACDC', 'AC/DC')]),
+      );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 1400);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+          sessionControllerProvider.overrideWith(_Session.new),
+          adminDuplicatesRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.mobile(),
+          home: const AdminMergeHistoryView(initialKind: DuplicateKind.artist),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(repo.artistCursors, hasLength(1));
+    expect(find.text('ACDC → AC/DC'), findsOneWidget);
+    expect(find.text('Thunderstruck → Thunderstruck'), findsNothing);
+  });
+
   testWidgets('filas: Merged con botón, deshecha con fecha y bloqueada', (
     tester,
   ) async {

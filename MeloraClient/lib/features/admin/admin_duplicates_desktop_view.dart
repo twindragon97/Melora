@@ -93,6 +93,16 @@ class _AdminDuplicatesDesktopViewState
 
   void _selectTab(_DesktopTab tab) => setState(() => _tab = tab);
 
+  /// Al deshacer se vuelve a la pestaña del par, para que se vea volver.
+  void _undo(_DesktopTab tab) {
+    if (tab == _DesktopTab.tracks) {
+      ref.read(adminDuplicatesProvider.notifier).undo();
+    } else {
+      ref.read(adminDuplicateArtistsProvider.notifier).undo();
+    }
+    _selectTab(tab);
+  }
+
   void _open(DuplicatePair pair) => setState(() => _openKey = pair.pairKey);
 
   void _close() => setState(() => _openKey = null);
@@ -116,7 +126,11 @@ class _AdminDuplicatesDesktopViewState
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext _) => const AdminMergeHistoryDesktopView(),
+        builder: (BuildContext _) => AdminMergeHistoryDesktopView(
+          initialKind: _tab == _DesktopTab.artists
+              ? DuplicateKind.artist
+              : DuplicateKind.track,
+        ),
       ),
     );
   }
@@ -141,12 +155,14 @@ class _AdminDuplicatesDesktopViewState
     final DuplicatesPhase trackPhase = duplicatesPhase(trackState);
     final DuplicatesPhase artistPhase = artistDuplicatesPhase(artistState);
     final bool isTracks = _tab == _DesktopTab.tracks;
-    final String? undoKey = isTracks
-        ? trackState.undoable?.pairKey
-        : artistState.undoable?.pairKey;
-    final VoidCallback undo = isTracks
-        ? ref.read(adminDuplicatesProvider.notifier).undo
-        : ref.read(adminDuplicateArtistsProvider.notifier).undo;
+    // El aviso no depende de la pestaña abierta: sigue visible mientras su
+    // ventana está viva. Si hay uno en cada una, manda el de la pestaña abierta.
+    final String? trackUndoKey = trackState.undoable?.pairKey;
+    final String? artistUndoKey = artistState.undoable?.pairKey;
+    final bool undoIsTracks = isTracks
+        ? trackUndoKey != null
+        : artistUndoKey == null;
+    final String? undoKey = undoIsTracks ? trackUndoKey : artistUndoKey;
 
     return Stack(
       children: <Widget>[
@@ -186,7 +202,9 @@ class _AdminDuplicatesDesktopViewState
               child: DuplicateUndoNotice(
                 key: ValueKey<String>(undoKey),
                 compact: true,
-                onUndo: undo,
+                onUndo: () => _undo(
+                  undoIsTracks ? _DesktopTab.tracks : _DesktopTab.artists,
+                ),
               ),
             ),
           ),
@@ -368,9 +386,15 @@ String _signalText(DuplicatePair pair) {
   return delta == null ? '' : '= ${AppStrings.duplicatesSignal(delta)}';
 }
 
-/// «= Same name», «= Same MusicBrainz ID» o las dos. Sin señal conocida, vacío.
+/// Chip de la tabla (D02h): «= Same name». Sin señal conocida, vacío.
 String _artistSignalText(DuplicateArtistPair pair) {
-  final String text = AppStrings.duplicatesArtistSignal(
+  final String text = _artistSignalLabel(pair);
+  return text.isEmpty ? '' : '= $text';
+}
+
+/// Lista compacta (D03c, D03d): «Same name», sin «=», que es del chip.
+String _artistSignalLabel(DuplicateArtistPair pair) {
+  return AppStrings.duplicatesArtistSignal(
     hasSameName: pair.signals.any(
       (DuplicateSignal signal) => signal.kind == _signalSameName,
     ),
@@ -378,7 +402,6 @@ String _artistSignalText(DuplicateArtistPair pair) {
       (DuplicateSignal signal) => signal.kind == _signalSameMbid,
     ),
   );
-  return text.isEmpty ? '' : '= $text';
 }
 
 class _Pill extends StatelessWidget {
@@ -1593,7 +1616,7 @@ class _ArtistCompactRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String signal = _artistSignalText(pair);
+    final String signal = _artistSignalLabel(pair);
     final String detail = mark != null ? duplicateMarkText(mark!) : signal;
     final Widget row = Semantics(
       button: true,

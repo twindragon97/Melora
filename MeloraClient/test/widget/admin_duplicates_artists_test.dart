@@ -14,6 +14,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/admin_duplicates_repository.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_duplicates_view.dart';
+import 'package:melora_client/features/admin/admin_merge_history_view.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
@@ -71,6 +72,21 @@ class _FakeRepo implements AdminDuplicatesRepository {
   DuplicateChangeResult dismissResult = DuplicateChangeResult.done;
   DuplicateChangeResult undismissResult = DuplicateChangeResult.done;
   final List<String> changes = <String>[];
+
+  // El historial real que abre «Merge history» pide su primera página.
+  @override
+  Future<MergeHistoryPageResult> fetchTrackMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async => const MergeHistoryFailure();
+
+  @override
+  Future<ArtistMergeHistoryPageResult> fetchArtistMerges({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async => const ArtistMergeHistoryFailure();
 
   @override
   Future<DuplicatesPageResult> fetchTrackPairs({
@@ -130,6 +146,7 @@ Future<void> _pump(
   WidgetTester tester,
   _FakeRepo repo, {
   void Function(DuplicateArtistPair pair)? onCompareArtists,
+  bool openRealHistory = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(412, 900);
@@ -150,7 +167,7 @@ Future<void> _pump(
         theme: MeloraTheme.mobile(),
         home: AdminDuplicatesView(
           onCompareArtists: onCompareArtists,
-          onOpenHistory: () {},
+          onOpenHistory: openRealHistory ? null : () {},
         ),
       ),
     ),
@@ -278,7 +295,16 @@ void main() {
     final _FakeRepo repo = _FakeRepo()
       ..artistPages.add(const DuplicatesPageForbidden());
     await _pumpArtists(tester, repo);
-    expect(find.textContaining("You can't review duplicates."), findsOneWidget);
+    // Maqueta 06e, literal: negrita + indicación de qué hacer.
+    expect(
+      find.textContaining("You don't have permission to correct the catalog."),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Ask the Owner to give you access.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Check your connection'), findsNothing);
     expect(find.textContaining("Couldn't load the list."), findsNothing);
     expect(find.text('Try again'), findsNothing);
   });
@@ -345,6 +371,55 @@ void main() {
     expect(find.text("Guns N' Roses"), findsOneWidget);
     expect(find.text('3 POSSIBLE DUPLICATES'), findsOneWidget);
     expect(repo.changes.last, 'undismiss ${_id(1)} ${_id(2)}');
+  });
+
+  testWidgets('el aviso «Undo» sigue visible al cambiar a Tracks y deshace en '
+      'la pestaña del par', (tester) async {
+    final _FakeRepo repo = _threePairs();
+    await _pumpArtists(tester, repo);
+    await _dismissFirst(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Tracks'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Marked as not a duplicate'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    await tester.pump();
+    expect(repo.changes.last, 'undismiss ${_id(1)} ${_id(2)}');
+    expect(find.text("Guns N' Roses"), findsOneWidget);
+  });
+
+  testWidgets('«Merge history» desde Artists abre el historial en Artists', (
+    tester,
+  ) async {
+    await _pump(tester, _threePairs(), openRealHistory: true);
+    await _openArtists(tester);
+    await tester.tap(find.text('Merge history'));
+    await tester.pump();
+    await tester.pump();
+
+    final AdminMergeHistoryView history = tester.widget(
+      find.byType(AdminMergeHistoryView),
+    );
+    expect(history.initialKind, DuplicateKind.artist);
+  });
+
+  testWidgets('«Merge history» desde Tracks abre el historial en Tracks', (
+    tester,
+  ) async {
+    await _pump(tester, _threePairs(), openRealHistory: true);
+    await tester.tap(find.text('Merge history'));
+    await tester.pump();
+    await tester.pump();
+
+    final AdminMergeHistoryView history = tester.widget(
+      find.byType(AdminMergeHistoryView),
+    );
+    expect(history.initialKind, DuplicateKind.track);
   });
 
   testWidgets('si dismiss falla la fila vuelve con su marca, nunca en '

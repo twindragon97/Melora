@@ -3216,3 +3216,99 @@ explica *por qué* se fusionó algo cuando alguien revisa el historial meses des
 
 **Al cerrarlo, decidir también si se enseña**, no sólo si se parsea: el motivo lo escribe un admin y lo leen otros
 admins, nunca los oyentes.
+
+## 63. Lo que dejaron las tres revisiones y la auditoría de M24d-2 (2026-11-19)
+
+Las cuatro puertas dieron **PASS**. Esto es lo **no bloqueante** que midieron, con lo que vale cada cosa.
+
+### 63.1 El contador se descuadra si el descarte falla después de deshacerlo (medido)
+
+En los **dos** controladores (`admin_duplicates.dart` y `admin_duplicate_artists.dart`): si el admin pulsa «Undo»
+—que ya hace `total + 1`— y **luego** llega el fallo del `dismiss` que estaba en vuelo, el `.then` suma **otra
+vez**. Resultado: el contador queda **una unidad alto** y una fila que el usuario ya restauró aparece marcada como
+fallida.
+
+**No es regresión de M24d-2:** el código de pistas es idéntico y anterior; la copia de artistas lo hereda. Por eso
+está aquí y no se arregló en el milestone — pero conviene cerrarlo **en los dos sitios a la vez**, que es
+justamente el argumento de §61.
+
+### 63.2 El controlador de duplicados de artistas es una copia casi línea a línea (medido)
+
+`AdminDuplicateArtistsController` (398 líneas) repite `refresh`, `loadMore`, `_fresh`, `_topUp`, `dismiss`,
+`finishLeaving`, `undo`, `retryUndo`, `_undismiss`, `_bringBack`, `_showUndo` y `_cancelUndoFor` del de pistas.
+**§61.3 sólo anotaba sus constantes**, así que esto amplía la factura: es comparable en tamaño a la del historial,
+que §61.4 marca como la primera a unificar. Y **ya hay divergencia**: `isForbidden` e `isEmpty` existen sólo en el
+estado de artistas, así que un `403` en la pestaña de pistas cae en el error genérico y en la de artistas tiene su
+propio estado, con el mismo repositorio devolviendo lo mismo para las dos.
+
+### 63.3 Sospecha con receta: una clave huérfana puede dejar la lista «vacía» con filas dentro
+
+`refresh()` conserva `leaving` mientras la lista nueva ya no trae los pares descartados, así que una clave puede
+quedarse en `leaving` **sin fila**. Entonces `isEmpty` —que compara `pairs.length == leaving.length`— puede dar
+`true` **con un par visible**, y `_topUp` cuenta uno menos y pide página de más.
+
+**Hace falta que un `refresh()` caiga en medio de una animación de salida**, por ejemplo descartar un par mientras
+otro fusionado todavía sale. **La prueba que lo zanja**: `leaveAfterMerge(P)` + `dismiss(Q)`, luego
+`finishLeaving(P)`, y comprobar `isEmpty == false` y que no queden claves de `leaving` fuera de `pairs`.
+**Está sin medir**; se mide antes de arreglarlo.
+
+### 63.4 Un fallo de carga deja pegado el `redirected_from` anterior (medido, patrón heredado)
+
+La rama de fallo de `loadArtist` no limpia `artistDetailArtist`, `artistDetailBrowseId` ni el nuevo
+`artistDetailRedirectedFrom`, así que `browseIdForRoute` podría devolver el canal de la carga anterior **mientras
+el estado está en error**. Sin síntoma si la pantalla comprueba el estado antes de usarlo, que es lo que hace hoy.
+Patrón anterior a M24d-2.
+
+### 63.5 El `403` sólo se dice con su nombre en la lista (medido)
+
+En la lista de candidatos un `403` tiene texto propio; en la **vista previa**, el **historial** y los **descartes**
+se colapsa en el fallo genérico. La decisión la sigue tomando el servidor y la acción no ocurre: lo único que se
+pierde es el mensaje específico.
+
+### 63.6 Dos aserciones duras en las pantallas de comparar (medido por la auditoría)
+
+`byId[survivorId]!` en las dos pantallas de comparar artistas. Si la vista previa devolviera un
+`suggested_survivor_id` que no sea ninguno de los dos del par, el `!` **lanza** y la pantalla rompe en vez de
+degradar. Hoy no puede pasar —I7 afirma que el superviviente es uno de los dos—, así que es **endurecimiento**, no
+defecto. Se señala porque es **la misma clase de suposición** que causó el defecto del `blocked`.
+
+### 63.7 No hay índice para el recuento nuevo, y la premisa vieja ya caducó (medido)
+
+`0006_catalog.py` dice explícitamente que **no** se añade índice sobre `track.primary_artist_id` porque «ninguna
+de las tres consultas de M6 filtra `track` por artista». Esa premisa la invalidó la vista previa y ahora más la
+lista: el subselect del recuento corre **~100 veces por página** (las dos caras de hasta 50 pares), y sin índice
+cada una es un recorrido de `track`.
+
+**Aceptable hoy y con fecha de caducidad:** con las 13 pistas reales es ruido, pero el coste crece con el tamaño
+de `track`, no con el de `artist`. El remedio, ya escrito:
+`CREATE INDEX ix_track_primary_artist_live ON track (primary_artist_id) WHERE merged_into_id IS NULL`, parcial
+porque es la forma exacta de la consulta, **y actualizar la nota de 0006** para que no siga afirmando lo
+contrario. Lo confirma un `EXPLAIN (ANALYZE, BUFFERS)` de la consulta con 100 ids, mirando si el nodo interior
+sale como `Seq Scan on track` con `loops=100`.
+
+### 63.9 El `403` de la pestaña de **pistas** sigue mintiendo (medido, anterior a M24d-2)
+
+Con el texto de 06e puesto en artistas, queda a la vista que **pistas no distingue el `403`**: `DuplicatesState`
+no tiene `isForbidden`, y en `fetchTrackPairs` cualquier resultado que no sea la página cargada pasa a `failed`.
+Así que un `403` en Tracks dice **«Check your connection…»**, que es falso. El repositorio **sí** devuelve el
+resultado de prohibido para los dos tipos.
+
+**No es regresión de M24d-2** —pistas nunca lo distinguió— y cerrarlo toca el estado de pistas, fuera de esta
+entrega. **La receta, ya medida:** añadir `isForbidden` a `DuplicatesState`, rellenarlo igual que hace
+`admin_duplicate_artists.dart`, y sustituir el `isForbidden: false` fijo de `admin_duplicates_view.dart` por el
+del estado, **mirando también el escritorio de pistas**, que no se revisó.
+
+### 63.10 Dos huecos de prueba que los arreglos dejaron dichos
+
+1. **El paso del tipo al historial desde el escritorio no tiene prueba.** En móvil sí se comprueba que abrir el
+   historial desde Artists lo abre en Artists; en escritorio sólo se comprueba que el historial **acepta** el
+   parámetro, no que la vista de duplicados **se lo pase**.
+2. **«Merge history» desde Tracks abre en Tracks» no se vio en rojo**, porque es el valor por defecto y no hay
+   nada que mutar para romperla. Queda como prueba de contrato, no de vigilancia; conviene saberlo antes de
+   confiar en ella.
+
+### 63.8 `load_artist_summaries` no exige artistas vivos (medido, sin consecuencia hoy)
+
+`_ARTIST_SUMMARIES_SQL` no lleva `a.merged_into_id IS NULL` (el de la vista previa sí). Es seguro porque las ids
+vienen del CTE de candidatos, que ya exige artistas vivos; pero **quien reutilice esa función desde otro sitio
+obtendría absorbidos**.

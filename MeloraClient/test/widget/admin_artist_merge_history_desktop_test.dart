@@ -150,7 +150,11 @@ class _Repo implements AdminDuplicatesRepository {
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 
-Future<void> _pump(WidgetTester tester, _Repo repo) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Repo repo, {
+  Widget home = const AdminMergeHistoryDesktopView(),
+}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1440, 900);
   addTearDown(tester.view.reset);
@@ -166,7 +170,7 @@ Future<void> _pump(WidgetTester tester, _Repo repo) async {
       ],
       child: MaterialApp(
         theme: MeloraTheme.desktop(),
-        home: const Scaffold(body: AdminMergeHistoryDesktopView()),
+        home: Scaffold(body: home),
       ),
     ),
   );
@@ -226,6 +230,26 @@ void main() {
     expect(find.text('ACDC → AC/DC'), findsOneWidget);
     expect(repo.trackCursors, hasLength(1));
     expect(repo.artistCursors, hasLength(1));
+  });
+
+  testWidgets('con initialKind artistas abre en Artists, sin tocar nada', (
+    tester,
+  ) async {
+    final _Repo repo = _Repo()
+      ..artistPages.add(
+        _page(<Map<String, dynamic>>[_entry(1, 'ACDC', 'AC/DC')]),
+      );
+    await _pump(
+      tester,
+      repo,
+      home: const AdminMergeHistoryDesktopView(
+        initialKind: DuplicateKind.artist,
+      ),
+    );
+
+    expect(repo.artistCursors, hasLength(1));
+    expect(find.text('ACDC → AC/DC'), findsOneWidget);
+    expect(find.text('Thunderstruck → Thunderstruck'), findsNothing);
   });
 
   testWidgets('filas: Merged con botón, deshecha y bloqueada con su motivo', (

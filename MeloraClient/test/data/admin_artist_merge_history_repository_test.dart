@@ -52,7 +52,7 @@ Map<String, dynamic> _row() => <String, dynamic>{
       'artwork_id': 'art1',
       'state': 'available',
       'blurhash': 'LEHV6nWB2yk8',
-      'url': 'http://melora.test/art/art1/{size}',
+      'url': 'http://melora.test/art/art1/{profile}',
       'expires_at': '2026-11-20T10:00:00+00:00',
     },
   },

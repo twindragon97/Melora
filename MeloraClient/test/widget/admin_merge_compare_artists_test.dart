@@ -388,6 +388,18 @@ void main() {
       expect(find.text('Keeps'), findsOneWidget);
       expect(find.text('ADDED'), findsNWidgets(2));
     });
+
+    testWidgets('el selector «Keep this one» no responde al toque', (
+      tester,
+    ) async {
+      await _open(tester, _Repo()..blocked = true);
+      expect(_keeps(tester, 0), isTrue);
+
+      await tester.tap(find.text('Keep this one').last);
+      await tester.pump();
+
+      expect(_keeps(tester, 0), isTrue);
+    });
   });
 
   group('04 · confirmar y fusionar', () {
@@ -595,6 +607,43 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(repo.pairFetches, greaterThan(fetchesAfterMerge));
+      },
+    );
+
+    testWidgets(
+      'Undo del aviso con merge.busy habla de ARTISTAS, no de pistas',
+      (tester) async {
+        final _Repo repo = _Repo()..undoResult = const MergeUndoBusy();
+        final ProviderContainer container = await _open(tester, repo);
+        await openSheet(tester);
+        await tester.tap(sheetMerge());
+        await tester.pumpAndSettle();
+
+        container.read(toastControllerProvider).actions.single.onPressed();
+        await tester.pumpAndSettle();
+
+        final String? message = container.read(toastControllerProvider).message;
+        expect(message, contains('artists'));
+        expect(message, isNot(contains('tracks')));
+      },
+    );
+
+    testWidgets(
+      'Undo del aviso bloqueado por audio_changed no habla de audio',
+      (tester) async {
+        final _Repo repo = _Repo()
+          ..undoResult = const MergeUndoBlocked(MergeUndoBlock.audioChanged);
+        final ProviderContainer container = await _open(tester, repo);
+        await openSheet(tester);
+        await tester.tap(sheetMerge());
+        await tester.pumpAndSettle();
+
+        container.read(toastControllerProvider).actions.single.onPressed();
+        await tester.pumpAndSettle();
+
+        final String? message = container.read(toastControllerProvider).message;
+        expect(message, "Couldn't undo: This merge can't be undone right now.");
+        expect(message, isNot(contains('audio')));
       },
     );
 

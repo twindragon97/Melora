@@ -54,9 +54,7 @@ class AdminDuplicatesView extends ConsumerStatefulWidget {
   /// Lleva a 03. `null`: abre `AdminMergeCompareView`.
   final void Function(DuplicatePair pair)? onCompare;
 
-  /// Lleva a la comparación de artistas. `null`: no hace nada, porque esa
-  /// pantalla es un encargo posterior (C7-4) que sustituirá este valor por
-  /// defecto por la navegación real.
+  /// Lleva a 03c/03d. `null`: abre `AdminMergeCompareArtistsView`.
   final void Function(DuplicateArtistPair pair)? onCompareArtists;
 
   /// Lleva a 05. `null`: abre `AdminMergeHistoryView`.
@@ -115,39 +113,93 @@ class _AdminDuplicatesViewState extends ConsumerState<AdminDuplicatesView> {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext _) => const AdminMergeHistoryView(),
+        builder: (BuildContext _) => AdminMergeHistoryView(
+          initialKind: _tab == _DuplicatesTab.artists
+              ? DuplicateKind.artist
+              : DuplicateKind.track,
+        ),
       ),
     );
   }
 
+  /// El «Undo» vive aquí y no dentro de cada pestaña: así sigue visible
+  /// mientras su ventana está viva aunque el admin cambie de pestaña. Si hay
+  /// uno en cada una, manda el de la pestaña abierta.
+  _PendingUndo? _pendingUndo() {
+    final String? trackKey = ref
+        .watch(adminDuplicatesProvider)
+        .undoable
+        ?.pairKey;
+    final String? artistKey = _hasOpenedArtists
+        ? ref.watch(adminDuplicateArtistsProvider).undoable?.pairKey
+        : null;
+    final _PendingUndo? tracks = trackKey == null
+        ? null
+        : _PendingUndo(_DuplicatesTab.tracks, trackKey);
+    final _PendingUndo? artists = artistKey == null
+        ? null
+        : _PendingUndo(_DuplicatesTab.artists, artistKey);
+    return _tab == _DuplicatesTab.artists
+        ? artists ?? tracks
+        : tracks ?? artists;
+  }
+
+  /// Al deshacer se vuelve a la pestaña del par, para que se vea volver.
+  void _undo(_DuplicatesTab tab) {
+    if (tab == _DuplicatesTab.tracks) {
+      ref.read(adminDuplicatesProvider.notifier).undo();
+    } else {
+      ref.read(adminDuplicateArtistsProvider.notifier).undo();
+    }
+    _selectTab(tab);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final _PendingUndo? pending = _pendingUndo();
     return Scaffold(
       backgroundColor: AppColors.app,
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(
-          index: _tab.index,
-          sizing: StackFit.expand,
+        child: Stack(
           children: <Widget>[
-            _TracksTab(
-              onSelectTab: _selectTab,
-              onOpenHistory: _openHistory,
-              onCompare: _compareTracks,
+            IndexedStack(
+              index: _tab.index,
+              sizing: StackFit.expand,
+              children: <Widget>[
+                _TracksTab(
+                  onSelectTab: _selectTab,
+                  onOpenHistory: _openHistory,
+                  onCompare: _compareTracks,
+                ),
+                if (_hasOpenedArtists)
+                  _ArtistsTab(
+                    onSelectTab: _selectTab,
+                    onOpenHistory: _openHistory,
+                    onCompare: _compareArtists,
+                  )
+                else
+                  const SizedBox.shrink(),
+              ],
             ),
-            if (_hasOpenedArtists)
-              _ArtistsTab(
-                onSelectTab: _selectTab,
-                onOpenHistory: _openHistory,
-                onCompare: _compareArtists,
-              )
-            else
-              const SizedBox.shrink(),
+            if (pending != null)
+              _UndoToast(
+                key: ValueKey<String>(pending.pairKey),
+                onUndo: () => _undo(pending.tab),
+              ),
           ],
         ),
       ),
     );
   }
+}
+
+/// El descarte que se puede deshacer ahora: de qué pestaña es y qué par.
+class _PendingUndo {
+  const _PendingUndo(this.tab, this.pairKey);
+
+  final _DuplicatesTab tab;
+  final String pairKey;
 }
 
 class _TracksTab extends ConsumerWidget {
@@ -177,11 +229,9 @@ class _TracksTab extends ConsumerWidget {
       pairChanged: state.pairChanged,
       hasStaleNotice: state.hasStaleNotice,
       isLoadingMore: state.isLoadingMore,
-      undoableKey: state.undoable?.pairKey,
       emptyHint: AppStrings.duplicatesEmptyHint,
       onRefresh: controller.refresh,
       onLoadMore: controller.loadMore,
-      onUndo: controller.undo,
       rows: <Widget>[
         for (final DuplicatePair pair in state.pairs)
           _PairRow(
@@ -251,11 +301,9 @@ class _ArtistsTab extends ConsumerWidget {
       pairChanged: state.pairChanged,
       hasStaleNotice: state.hasStaleNotice,
       isLoadingMore: state.isLoadingMore,
-      undoableKey: state.undoable?.pairKey,
       emptyHint: AppStrings.duplicatesEmptyHintArtists,
       onRefresh: controller.refresh,
       onLoadMore: controller.loadMore,
-      onUndo: controller.undo,
       rows: <Widget>[
         for (final DuplicateArtistPair pair in state.pairs)
           _PairRow(
@@ -280,7 +328,8 @@ class _ArtistsTab extends ConsumerWidget {
   }
 }
 
-/// Una pestaña entera: cabecera, selector, avisos, lista y aviso de «Undo».
+/// Una pestaña entera: cabecera, selector, avisos y lista. El aviso de «Undo»
+/// no está aquí sino en la vista, para que sobreviva al cambio de pestaña.
 /// Es la misma disposición para pistas y artistas; lo que cambia llega ya
 /// resuelto. Tiene su propio scroll, que `IndexedStack` conserva.
 class _DuplicatesBody extends StatefulWidget {
@@ -294,11 +343,9 @@ class _DuplicatesBody extends StatefulWidget {
     required this.pairChanged,
     required this.hasStaleNotice,
     required this.isLoadingMore,
-    required this.undoableKey,
     required this.emptyHint,
     required this.onRefresh,
     required this.onLoadMore,
-    required this.onUndo,
     required this.rows,
   });
 
@@ -311,11 +358,9 @@ class _DuplicatesBody extends StatefulWidget {
   final bool pairChanged;
   final bool hasStaleNotice;
   final bool isLoadingMore;
-  final String? undoableKey;
   final String emptyHint;
   final VoidCallback onRefresh;
   final VoidCallback onLoadMore;
-  final VoidCallback onUndo;
   final List<Widget> rows;
 
   @override
@@ -420,28 +465,19 @@ class _DuplicatesBodyState extends State<_DuplicatesBody> {
       ],
     ];
 
-    return Stack(
+    return ListView(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(
+        pageSideGap,
+        pageTopGap,
+        pageSideGap,
+        pageBottomGap + 80,
+      ),
       children: <Widget>[
-        ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(
-            pageSideGap,
-            pageTopGap,
-            pageSideGap,
-            pageBottomGap + 80,
-          ),
-          children: <Widget>[
-            for (int i = 0; i < blocks.length; i++) ...<Widget>[
-              if (i != 0) const SizedBox(height: 20),
-              blocks[i],
-            ],
-          ],
-        ),
-        if (widget.undoableKey != null)
-          _UndoToast(
-            key: ValueKey<String>(widget.undoableKey!),
-            onUndo: widget.onUndo,
-          ),
+        for (int i = 0; i < blocks.length; i++) ...<Widget>[
+          if (i != 0) const SizedBox(height: 20),
+          blocks[i],
+        ],
       ],
     );
   }

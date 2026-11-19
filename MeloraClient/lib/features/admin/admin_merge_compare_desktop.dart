@@ -299,6 +299,7 @@ class _DesktopComparePanelState extends ConsumerState<DesktopComparePanel> {
                 container,
                 mergeId: mergeId,
                 survivorTitle: survivorTitle,
+                kind: DuplicateKind.track,
               ),
             ),
           ],

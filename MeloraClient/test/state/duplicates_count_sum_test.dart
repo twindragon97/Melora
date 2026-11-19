@@ -44,7 +44,7 @@ final DuplicateArtistPair _artistPair = DuplicateArtistPair.fromJson(
       'track_count': 1,
     },
     'signals': <Map<String, dynamic>>[
-      <String, dynamic>{'kind': 'same_name', 'duration_delta_ms': null},
+      <String, dynamic>{'kind': 'same_name'},
     ],
   },
 );

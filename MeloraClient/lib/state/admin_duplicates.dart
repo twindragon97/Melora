@@ -1,7 +1,10 @@
 /// Estado de «Duplicates» (M24d C1): el recuento de la fila de entrada (01) y
 /// la lista de candidatos (02) con su descarte reversible.
 ///
-/// Solo pistas: `kind=artist` responde `404` hasta M24d-2 y no se pide.
+/// **La lista** de este fichero es sólo de pistas (`kind=track`); la de
+/// artistas vive en `admin_duplicate_artists.dart`. **El recuento de la fila de
+/// entrada, en cambio, pide los dos tipos** y devuelve la suma (01a dice
+/// «tracks + artists»), así que este fichero sí llama a `fetchArtistPairs`.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

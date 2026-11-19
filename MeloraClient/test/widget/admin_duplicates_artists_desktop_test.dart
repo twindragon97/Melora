@@ -346,7 +346,16 @@ void main() {
     final _FakeRepo repo = _FakeRepo()
       ..artistPages.add(const DuplicatesPageForbidden());
     await _pumpArtists(tester, repo);
-    expect(find.textContaining("You can't review duplicates."), findsOneWidget);
+    // Maqueta 06e, literal: negrita + indicación de qué hacer.
+    expect(
+      find.textContaining("You don't have permission to correct the catalog."),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Ask the Owner to give you access.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Check your connection'), findsNothing);
     expect(find.text("Couldn't load duplicates"), findsNothing);
     expect(find.text('Try again'), findsNothing);
   });
@@ -371,6 +380,26 @@ void main() {
     expect(find.text("Guns N' Roses"), findsNWidgets(2));
     expect(find.text('Marked as not a duplicate'), findsNothing);
     expect(repo.changes.last, 'undismiss ${_id(1)} ${_id(2)}');
+  });
+
+  testWidgets('el aviso «Undo» sigue visible al cambiar a Tracks y deshace en '
+      'la pestaña del par', (tester) async {
+    final _FakeRepo repo = _threePairs();
+    await _pumpArtists(tester, repo);
+    await _dismissFirst(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Tracks'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Marked as not a duplicate'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pump();
+    await tester.pump();
+    expect(repo.changes.last, 'undismiss ${_id(1)} ${_id(2)}');
+    expect(find.text("Guns N' Roses"), findsNWidgets(2));
   });
 
   testWidgets('si dismiss falla la fila vuelve y queda la marca', (
@@ -410,6 +439,9 @@ void main() {
     expect(received?.a.name, 'Scorpions');
     expect(find.text('panel Scorpions'), findsOneWidget);
     // Dos paneles: la lista compacta sustituye a la tabla.
+    // D03c/D03d: la señal compacta va sin «=», que es solo del chip de D02h.
+    expect(find.textContaining('= '), findsNothing);
+    expect(find.text('Same name'), findsOneWidget);
     expect(find.text('ARTIST A'), findsNothing);
     expect(find.text('PAIRS'), findsOneWidget);
     // Volver a pulsar el par abierto lo cierra.

@@ -89,6 +89,7 @@ Map<String, dynamic> _previewBody(Map<String, dynamic> Function(String) side) =>
       'audio_outcome': 'none',
       'cancels_download': false,
       'warnings': <String>[],
+      'blocked': null,
       'suggested_survivor_id': 'b',
     };
 

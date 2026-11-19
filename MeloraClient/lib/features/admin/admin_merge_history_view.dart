@@ -65,15 +65,23 @@ class _RowData {
 /// petición y mezclarlos pediría dos cursores). Cada pestaña lee su estado y
 /// la de artistas no se pide hasta abrirla.
 class AdminMergeHistoryView extends StatefulWidget {
-  const AdminMergeHistoryView({super.key});
+  const AdminMergeHistoryView({
+    this.initialKind = DuplicateKind.track,
+    super.key,
+  });
+
+  /// La pestaña con la que abre: la del tipo desde el que se llegó.
+  final DuplicateKind initialKind;
 
   @override
   State<AdminMergeHistoryView> createState() => _AdminMergeHistoryViewState();
 }
 
 class _AdminMergeHistoryViewState extends State<AdminMergeHistoryView> {
-  _HistoryTab _tab = _HistoryTab.tracks;
-  bool _hasOpenedArtists = false;
+  late _HistoryTab _tab = widget.initialKind == DuplicateKind.artist
+      ? _HistoryTab.artists
+      : _HistoryTab.tracks;
+  late bool _hasOpenedArtists = _tab == _HistoryTab.artists;
 
   void _selectTab(_HistoryTab tab) {
     if (tab == _tab) {

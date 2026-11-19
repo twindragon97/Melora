@@ -148,21 +148,20 @@ class _AdminMergeCompareViewState extends ConsumerState<AdminMergeCompareView> {
         // usar el `ref` de ella.
         final ProviderContainer container = ProviderScope.containerOf(context);
         final String survivorTitle = preview.survivor.title;
-        ref
-            .read(toastControllerProvider.notifier)
-            .showWithActions(
-              AppStrings.mergeDoneToast(survivorTitle),
-              <ToastAction>[
-                ToastAction(
-                  label: AppStrings.mergeToastUndo,
-                  onPressed: () => undoMergeFromToast(
-                    container,
-                    mergeId: mergeId,
-                    survivorTitle: survivorTitle,
-                  ),
-                ),
-              ],
-            );
+        ref.read(toastControllerProvider.notifier).showWithActions(
+          AppStrings.mergeDoneToast(survivorTitle),
+          <ToastAction>[
+            ToastAction(
+              label: AppStrings.mergeToastUndo,
+              onPressed: () => undoMergeFromToast(
+                container,
+                mergeId: mergeId,
+                survivorTitle: survivorTitle,
+                kind: DuplicateKind.track,
+              ),
+            ),
+          ],
+        );
         controller.leaveAfterMerge(widget.pair);
         navigator.pop();
       case MergeFailed(failure: MergeFailure.stale):

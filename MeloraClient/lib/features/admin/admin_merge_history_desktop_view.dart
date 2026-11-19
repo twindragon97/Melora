@@ -85,7 +85,13 @@ class _RowData {
 /// dibuja una lista mezclada: el servidor sirve un tipo por petición y
 /// mezclarlos pediría dos cursores). La de artistas no se pide hasta abrirla.
 class AdminMergeHistoryDesktopView extends ConsumerStatefulWidget {
-  const AdminMergeHistoryDesktopView({super.key});
+  const AdminMergeHistoryDesktopView({
+    this.initialKind = DuplicateKind.track,
+    super.key,
+  });
+
+  /// La pestaña con la que abre: la del tipo desde el que se llegó.
+  final DuplicateKind initialKind;
 
   @override
   ConsumerState<AdminMergeHistoryDesktopView> createState() =>
@@ -94,11 +100,13 @@ class AdminMergeHistoryDesktopView extends ConsumerStatefulWidget {
 
 class _AdminMergeHistoryDesktopViewState
     extends ConsumerState<AdminMergeHistoryDesktopView> {
-  _HistoryTab _tab = _HistoryTab.tracks;
+  late _HistoryTab _tab = widget.initialKind == DuplicateKind.artist
+      ? _HistoryTab.artists
+      : _HistoryTab.tracks;
 
   /// Una vez abierta, la pestaña de artistas se sigue observando aunque se
   /// vuelva a pistas, para que su estado (autoDispose) no se pierda.
-  bool _hasOpenedArtists = false;
+  late bool _hasOpenedArtists = _tab == _HistoryTab.artists;
 
   void _selectTab(_HistoryTab tab) {
     if (tab == _tab) {

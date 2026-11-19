@@ -189,7 +189,7 @@ class _AdminMergeCompareArtistsViewState
               color: AppColors.textMuted,
             ),
           ),
-        _columns(preview),
+        _columns(preview, isBlocked: isBlocked),
         _FullButton(
           label: AppStrings.mergeAction,
           isPrimary: true,
@@ -239,17 +239,21 @@ class _AdminMergeCompareArtistsViewState
     );
   }
 
-  Widget _columns(ArtistMergePreview preview) {
+  /// Bloqueado, elegir no sirve de nada (Merge está apagado): el selector no
+  /// responde, aunque 03d conserve las insignias y «Added».
+  Widget _columns(ArtistMergePreview preview, {required bool isBlocked}) {
     final Map<String, MergeArtistDetail> byId = _detailsById(preview);
     Widget column(String id) => Expanded(
       child: _ArtistColumn(
         detail: byId[id]!,
         isKept: id == _survivorId,
-        onPick: () {
-          if (id != _survivorId) {
-            setState(() => _survivorId = id);
-          }
-        },
+        onPick: isBlocked
+            ? null
+            : () {
+                if (id != _survivorId) {
+                  setState(() => _survivorId = id);
+                }
+              },
       ),
     );
     return IntrinsicHeight(
@@ -274,7 +278,9 @@ class _ArtistColumn extends StatelessWidget {
 
   final MergeArtistDetail detail;
   final bool isKept;
-  final VoidCallback onPick;
+
+  /// `null`: el selector no responde (caso bloqueado).
+  final VoidCallback? onPick;
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +356,7 @@ class _ArtistColumn extends StatelessWidget {
             button: true,
             inMutuallyExclusiveGroup: true,
             checked: isKept,
+            enabled: onPick != null,
             label: AppStrings.mergeKeepThisOne,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,

@@ -3044,9 +3044,11 @@ abstract final class AppStrings {
       count == 1 ? '1 track' : '$count tracks';
   static const String duplicatesEmptyHintArtists =
       'Melora proposes artists with the same name or the same MusicBrainz ID.';
-  static const String duplicatesForbiddenTitle = "You can't review duplicates.";
+  // Maqueta 06e, literal.
+  static const String duplicatesForbiddenTitle =
+      "You don't have permission to correct the catalog.";
   static const String duplicatesForbiddenBody =
-      " Your account doesn't have permission. Nothing was changed.";
+      ' Ask the Owner to give you access.';
 
   /// «Same name», «Same MusicBrainz ID» o las dos con « · », como la señal de
   /// pistas. Sin ninguna señal conocida devuelve vacío y no se pinta la píldora.

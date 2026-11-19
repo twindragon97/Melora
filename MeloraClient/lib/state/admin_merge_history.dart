@@ -539,8 +539,21 @@ Future<void> undoMergeFromToast(
   ProviderContainer container, {
   required String mergeId,
   required String survivorTitle,
-  DuplicateKind kind = DuplicateKind.track,
+  required DuplicateKind kind,
 }) async {
+  // Una sola elección: los textos de pistas hablan de audio y de «tracks», y en
+  // artistas no existe ni lo uno ni lo otro.
+  final ({String Function(MergeUndoBlock, String) blockedNow, String busy})
+  texts = switch (kind) {
+    DuplicateKind.track => (
+      blockedNow: AppStrings.mergeUndoBlockedNow,
+      busy: AppStrings.mergeUndoBusy,
+    ),
+    DuplicateKind.artist => (
+      blockedNow: AppStrings.artistMergeUndoBlockedNow,
+      busy: AppStrings.artistMergeUndoBusy,
+    ),
+  };
   final ToastController toast = container.read(
     toastControllerProvider.notifier,
   );
@@ -564,11 +577,11 @@ Future<void> undoMergeFromToast(
       container.invalidate(duplicatesCountProvider);
       toast.show(AppStrings.mergeToastUndone);
     case MergeUndoBlocked(:final MergeUndoBlock reason):
-      toast.show(AppStrings.mergeUndoBlockedNow(reason, survivorTitle));
+      toast.show(texts.blockedNow(reason, survivorTitle));
     case MergeUndoGone():
       toast.show(AppStrings.mergeUndoGone);
     case MergeUndoBusy():
-      toast.show(AppStrings.mergeUndoBusy);
+      toast.show(texts.busy);
     case MergeUndoFailed():
       toast.show(AppStrings.mergeUndoFailed);
   }
