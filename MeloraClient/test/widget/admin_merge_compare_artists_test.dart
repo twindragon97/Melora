@@ -56,11 +56,13 @@ DuplicateArtistPair _pair() => DuplicateArtistPair.fromJson(<String, dynamic>{
     'id': _id(1),
     'name': "Guns N' Roses",
     'artwork': null,
+    'track_count': 3,
   },
   'b': <String, dynamic>{
     'id': _id(2),
     'name': "Guns N' Roses",
     'artwork': null,
+    'track_count': 1,
   },
   'signals': <Map<String, dynamic>>[
     <String, dynamic>{'kind': 'same_title_artist', 'duration_delta_ms': 0},
@@ -121,7 +123,9 @@ class _Repo implements AdminDuplicatesRepository {
         'audio_outcome': 'none',
         'cancels_download': false,
         'warnings': <String>[],
-        'blocked': blocked,
+        // El servidor manda la RAZÓN o nada: `"mbid_conflict"` o `null`, nunca
+        // un booleano (`merge_preview.py`: `blocked: str | None`).
+        'blocked': blocked ? 'mbid_conflict' : null,
         'suggested_survivor_id': _id(suggested),
       }),
     );

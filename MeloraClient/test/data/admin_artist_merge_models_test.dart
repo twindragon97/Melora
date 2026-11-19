@@ -16,11 +16,13 @@ Map<String, dynamic> _pairJson() => <String, dynamic>{
     'id': 'aaaa0000-0000-0000-0000-000000000001',
     'name': "Guns N' Roses",
     'artwork': _artwork(),
+    'track_count': 3,
   },
   'b': <String, dynamic>{
     'id': 'bbbb0000-0000-0000-0000-000000000002',
     'name': "Guns N' Roses",
     'artwork': null,
+    'track_count': 1,
   },
   'signals': <Map<String, dynamic>>[
     <String, dynamic>{'kind': 'same_name'},
@@ -48,7 +50,9 @@ Map<String, dynamic> _artistPreviewJson() => <String, dynamic>{
   'audio_outcome': 'none',
   'cancels_download': false,
   'warnings': <String>[],
-  'blocked': true,
+  // El servidor manda la RAZÓN o nada: `"mbid_conflict"` o `null`, nunca un
+  // booleano (`merge_preview.py`: `blocked: str | None`).
+  'blocked': 'mbid_conflict',
   'suggested_survivor_id': 'bbbb0000-0000-0000-0000-000000000002',
 };
 
@@ -88,10 +92,21 @@ void main() {
       expect(pair.a.artwork?.artworkId, 'art-1');
       expect(pair.a.artwork?.state, ServerArtworkState.available);
       expect(pair.b.artwork, isNull);
+      expect(pair.a.trackCount, 3);
+      expect(pair.b.trackCount, 1);
       expect(pair.signals.map((s) => s.kind), <String>[
         'same_name',
         'same_mbid',
       ]);
+    });
+
+    test('lanza si a un lado le falta track_count', () {
+      final json = _pairJson();
+      (json['b'] as Map<String, dynamic>).remove('track_count');
+      expect(
+        () => DuplicateArtistPair.fromJson(json),
+        throwsA(isA<TypeError>()),
+      );
     });
 
     test('lanza si a un lado le falta name', () {
@@ -125,8 +140,8 @@ void main() {
       );
     });
 
-    test('blocked false y blocked ausente dan false', () {
-      final json = _artistPreviewJson()..['blocked'] = false;
+    test('blocked nulo o ausente dan false', () {
+      final json = _artistPreviewJson()..['blocked'] = null;
       expect(ArtistMergePreview.fromJson(json).blocked, isFalse);
       json.remove('blocked');
       expect(ArtistMergePreview.fromJson(json).blocked, isFalse);
@@ -150,14 +165,18 @@ void main() {
   });
 
   group('MergePreview (pistas) y blocked', () {
-    test('null o ausente dan false; true se respeta', () {
+    // En pistas el servidor manda siempre `null` ahí, pero el parseo es el
+    // mismo para los dos caminos, así que se comprueba con la forma real.
+    test('null o ausente dan false; una razón se respeta', () {
       expect(
         MergePreview.fromJson(_trackPreviewJson({'blocked': null})).blocked,
         isFalse,
       );
       expect(MergePreview.fromJson(_trackPreviewJson({})).blocked, isFalse);
       expect(
-        MergePreview.fromJson(_trackPreviewJson({'blocked': true})).blocked,
+        MergePreview.fromJson(
+          _trackPreviewJson({'blocked': 'mbid_conflict'}),
+        ).blocked,
         isTrue,
       );
     });

@@ -31,8 +31,18 @@ String _id(int n) => '00000000-0000-0000-0000-${n.toString().padLeft(12, '0')}';
 final DuplicateArtistPair _artistPair = DuplicateArtistPair.fromJson(
   <String, dynamic>{
     'pair_key': '${_id(1)}:${_id(2)}',
-    'a': <String, dynamic>{'id': _id(1), 'name': 'AC/DC', 'artwork': null},
-    'b': <String, dynamic>{'id': _id(2), 'name': 'ACDC', 'artwork': null},
+    'a': <String, dynamic>{
+      'id': _id(1),
+      'name': 'AC/DC',
+      'artwork': null,
+      'track_count': 3,
+    },
+    'b': <String, dynamic>{
+      'id': _id(2),
+      'name': 'ACDC',
+      'artwork': null,
+      'track_count': 1,
+    },
     'signals': <Map<String, dynamic>>[
       <String, dynamic>{'kind': 'same_name', 'duration_delta_ms': null},
     ],

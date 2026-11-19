@@ -90,20 +90,38 @@ class DuplicateArtistSummary {
   const DuplicateArtistSummary({
     required this.id,
     required this.name,
+    required this.trackCount,
     this.artwork,
   });
 
-  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  /// Un lado de la lista de candidatos. Lanza si falta un campo obligatorio,
+  /// `track_count` incluido (D-378); el repositorio lo traduce a fallo.
   factory DuplicateArtistSummary.fromJson(Map<String, dynamic> json) =>
       DuplicateArtistSummary(
         id: json['id'] as String,
         name: json['name'] as String,
+        trackCount: json['track_count'] as int,
+        artwork: ServerArtwork.tryParse(json['artwork']),
+      );
+
+  /// Un lado de una fila del historial: el servidor no manda `track_count`
+  /// ahí, así que queda sin valor en vez de inventar un 0.
+  factory DuplicateArtistSummary.fromHistoryJson(Map<String, dynamic> json) =>
+      DuplicateArtistSummary(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        trackCount: null,
         artwork: ServerArtwork.tryParse(json['artwork']),
       );
 
   final String id;
   final String name;
   final ServerArtwork? artwork;
+
+  /// Pistas vivas del artista (D-378). Lo calcula el servidor con la misma
+  /// definición que la vista previa: el cliente no lo deriva de nada. `null`
+  /// solo en el historial.
+  final int? trackCount;
 }
 
 /// Par de artistas candidato. Es un tipo propio y no un `DuplicatePair`
@@ -296,7 +314,7 @@ class MergePreview {
   });
 
   factory MergePreview.fromJson(Map<String, dynamic> json) => MergePreview(
-    blocked: json['blocked'] as bool? ?? false,
+    blocked: json['blocked'] != null,
     absorbed: MergeTrackDetail.fromJson(
       json['absorbed'] as Map<String, dynamic>,
     ),
@@ -322,7 +340,11 @@ class MergePreview {
   final Set<MergeWarning> warnings;
   final String suggestedSurvivorId;
 
-  /// Conflicto que impide fusionar. En pistas el servidor manda `null`.
+  /// Conflicto que impide fusionar. **El servidor manda la razón o nada**
+  /// (`"mbid_conflict"` o `null`, nunca un booleano), así que se parsea por
+  /// presencia: castearlo a `bool?` lanzaba y el fallo se traducía a «error de
+  /// carga», justo en el único caso para el que existe esta pantalla. En pistas
+  /// siempre viene `null`.
   final bool blocked;
 }
 
@@ -388,7 +410,7 @@ class ArtistMergePreview {
           for (final Object? warning in json['warnings'] as List<Object?>)
             warning! as String,
         ],
-        blocked: json['blocked'] as bool? ?? false,
+        blocked: json['blocked'] != null,
         suggestedSurvivorId: json['suggested_survivor_id'] as String,
       );
 
@@ -604,10 +626,10 @@ class ArtistMergeHistoryEntry {
     final Object? reason = json['reason'];
     return ArtistMergeHistoryEntry(
       mergeId: json['merge_id'] as String,
-      absorbed: DuplicateArtistSummary.fromJson(
+      absorbed: DuplicateArtistSummary.fromHistoryJson(
         json['absorbed'] as Map<String, dynamic>,
       ),
-      survivor: DuplicateArtistSummary.fromJson(
+      survivor: DuplicateArtistSummary.fromHistoryJson(
         json['survivor'] as Map<String, dynamic>,
       ),
       actorDisplayName: json['actor_display_name'] as String,

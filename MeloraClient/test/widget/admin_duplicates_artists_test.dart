@@ -35,8 +35,18 @@ DuplicateArtistPair _pair(
   List<String> kinds = const <String>['same_name'],
 }) => DuplicateArtistPair.fromJson(<String, dynamic>{
   'pair_key': '${_id(low)}:${_id(low + 1)}',
-  'a': <String, dynamic>{'id': _id(low), 'name': name, 'artwork': null},
-  'b': <String, dynamic>{'id': _id(low + 1), 'name': name, 'artwork': null},
+  'a': <String, dynamic>{
+    'id': _id(low),
+    'name': name,
+    'artwork': null,
+    'track_count': 3,
+  },
+  'b': <String, dynamic>{
+    'id': _id(low + 1),
+    'name': name,
+    'artwork': null,
+    'track_count': 1,
+  },
   'signals': <Map<String, dynamic>>[
     for (final String kind in kinds) <String, dynamic>{'kind': kind},
   ],

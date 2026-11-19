@@ -122,6 +122,19 @@ class _Repo implements AdminDuplicatesRepository {
     );
   }
 
+  // La pestaña Artists del segmento también se lee (D02h); estas pruebas son de
+  // pistas, así que no hay candidatos de artistas.
+  @override
+  Future<DuplicatesPageResult> fetchArtistPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async => const DuplicatesArtistPageLoaded(
+    pairs: <DuplicateArtistPair>[],
+    nextCursor: null,
+    total: 0,
+  );
+
   @override
   Future<MergePreviewResult> fetchTrackMergePreview({
     required String baseUrl,

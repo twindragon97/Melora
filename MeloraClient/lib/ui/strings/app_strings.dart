@@ -2997,7 +2997,6 @@ abstract final class AppStrings {
       'Nothing is merged unless you confirm it.';
   static const String duplicatesTabTracks = 'Tracks';
   static const String duplicatesTabArtists = 'Artists';
-  static const String duplicatesComingSoon = 'Coming soon';
   static const String duplicatesMergeHistory = 'Merge history';
   static const String duplicatesCompare = 'Compare';
   static const String duplicatesNotDuplicate = 'Not a duplicate';
@@ -3038,6 +3037,11 @@ abstract final class AppStrings {
 
   // Pestaña Artists (M24d-2, maqueta 02i).
   static const String duplicatesArtistsSubtitle = '2 artists';
+  // Escritorio (maqueta D02h): columnas y el recuento de cada lado.
+  static const String duplicatesColumnArtistA = 'Artist A';
+  static const String duplicatesColumnArtistB = 'Artist B';
+  static String duplicatesArtistTrackCount(int count) =>
+      count == 1 ? '1 track' : '$count tracks';
   static const String duplicatesEmptyHintArtists =
       'Melora proposes artists with the same name or the same MusicBrainz ID.';
   static const String duplicatesForbiddenTitle = "You can't review duplicates.";

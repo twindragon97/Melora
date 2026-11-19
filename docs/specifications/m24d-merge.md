@@ -3075,3 +3075,31 @@ Los cuatro los encontré **midiendo**, no leyendo informes, y los cuatro eran vi
   ambos.
 - **El aviso de artistas pone el nombre entre comillas** como 05a, y el de pistas no. Quien se desvía de la maqueta
   es el de pistas, que es anterior; no se toca dentro de este milestone.
+
+#### El defecto que metí yo con una forma inventada (2026-11-19)
+
+Lo encontré al medir una discrepancia de una línea en el informe de I7: le pedí comprobar que `blocked` fuera
+**falso** y escribió que comprobaba que era **nulo**. Esa palabra destapó esto:
+
+- **El servidor manda `blocked` como `str | None`**: vale `"mbid_conflict"` o `None`
+  (`merge_preview.py`: `blocked: str | None`, `blocked="mbid_conflict" if conflict else None`).
+- **El cliente lo parseaba como booleano**: `json['blocked'] as bool? ?? false`. En Dart, castear
+  `"mbid_conflict"` a `bool?` **lanza**, y el `catch (_)` del repositorio convierte esa excepción en
+  `ArtistMergePreviewFailure`.
+- **Consecuencia:** justo en el caso bloqueado —el único para el que existe toda esa interfaz— la pantalla
+  enseñaría **un error de carga genérico** en vez del aviso de 03d. **03d, D03d y el camino de `mbid_conflict`
+  eran inalcanzables en la realidad.**
+
+**La culpa es mía y conviene que quede escrito cómo:** el JSON de ejemplo del encargo de C7-1a **lo escribí yo**,
+con `"blocked": true`, **sin medir el serializador**. El agente implementó fiel a mi dato y construyó sus pruebas
+con esa misma forma, así que **pasaban sin ejercitar nada**: el falso emitía un `bool` de Dart que el servidor no
+emite jamás.
+
+Es exactamente la trampa que ya tengo escrita como regla —*las filas de prueba se construyen con la forma que
+emite el servidor*— y la violé en el sitio donde más duele: **en el dato que yo mismo le di al agente como
+«medido»**. Un hecho que el orquestador pasa como medido tiene que estar medido; si se lo inventa, el agente no
+tiene forma de saberlo y la prueba hereda el error.
+
+**Y por eso ninguna puerta lo habría cazado:** las dos baterías estaban verdes, el `blocked` del servidor tiene su
+prueba de integración, y el del cliente tenía la suya. Lo que faltaba era que **alguna** de las dos mirase la misma
+forma, y el único sitio donde las dos se tocan es el viaje de I7.

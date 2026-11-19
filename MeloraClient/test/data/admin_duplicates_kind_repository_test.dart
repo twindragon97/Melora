@@ -51,6 +51,7 @@ Map<String, dynamic> _artistSide(String id) => <String, dynamic>{
   'id': id,
   'name': 'Artist $id',
   'artwork': null,
+  'track_count': 2,
 };
 
 Map<String, dynamic> _artistDetail(String id, {String? mbid}) =>

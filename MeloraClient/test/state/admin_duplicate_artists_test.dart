@@ -26,8 +26,18 @@ DuplicateArtistPair _pair(int n) {
   final int b = n * 2 + 1;
   return DuplicateArtistPair.fromJson(<String, dynamic>{
     'pair_key': '${_id(a)}:${_id(b)}',
-    'a': <String, dynamic>{'id': _id(a), 'name': 'AC/DC', 'artwork': null},
-    'b': <String, dynamic>{'id': _id(b), 'name': 'ACDC', 'artwork': null},
+    'a': <String, dynamic>{
+      'id': _id(a),
+      'name': 'AC/DC',
+      'artwork': null,
+      'track_count': 3,
+    },
+    'b': <String, dynamic>{
+      'id': _id(b),
+      'name': 'ACDC',
+      'artwork': null,
+      'track_count': 1,
+    },
     'signals': <Map<String, dynamic>>[
       <String, dynamic>{'kind': 'same_title_artist', 'duration_delta_ms': 0},
     ],
