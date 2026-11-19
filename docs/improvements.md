@@ -3286,6 +3286,21 @@ porque es la forma exacta de la consulta, **y actualizar la nota de 0006** para 
 contrario. Lo confirma un `EXPLAIN (ANALYZE, BUFFERS)` de la consulta con 100 ids, mirando si el nodo interior
 sale como `Seq Scan on track` con `loops=100`.
 
+### 63.8 El aviso de descarte es genérico, y con uno pendiente en cada pestaña se vuelve ambiguo
+
+Lo trajo la re-auditoría. El texto del aviso **no nombra el par ni el tipo**, y sólo se muestra uno a la vez
+(manda el de la pestaña abierta). Si el visible caduca y el otro ocupa su hueco, los dos avisos son
+**indistinguibles**.
+
+**El efecto está acotado y es reversible**, y esto es lo que lo baja de defecto a mejora: al pulsar «Undo» la vista
+**conmuta a la pestaña del par**, así que el admin ve cuál ha restaurado, y el par restaurado es siempre el
+correcto —no por cuidado, sino **por construcción**: `undo()` no recibe el par, lo toma del estado de su propio
+controlador, así que una acción cruzada entre pestañas es imposible—.
+
+Relacionado y de la misma familia: la clave del aviso es el identificador del par **sin prefijo de tipo**. Si los
+dos espacios de identificadores coincidieran en una cadena, lo único que se perdería es la reanimación del aviso
+al conmutar de pestaña. **No está medido** si esos formatos pueden colisionar entre tipos.
+
 ### 63.9 El `403` de la pestaña de **pistas** sigue mintiendo (medido, anterior a M24d-2)
 
 Con el texto de 06e puesto en artistas, queda a la vista que **pistas no distingue el `403`**: `DuplicatesState`
@@ -3307,8 +3322,46 @@ del estado, **mirando también el escritorio de pistas**, que no se revisó.
    nada que mutar para romperla. Queda como prueba de contrato, no de vigilancia; conviene saberlo antes de
    confiar en ella.
 
-### 63.8 `load_artist_summaries` no exige artistas vivos (medido, sin consecuencia hoy)
+### 63.11 `load_artist_summaries` no exige artistas vivos (medido, sin consecuencia hoy)
 
 `_ARTIST_SUMMARIES_SQL` no lleva `a.merged_into_id IS NULL` (el de la vista previa sí). Es seguro porque las ids
 vienen del CTE de candidatos, que ya exige artistas vivos; pero **quien reutilice esa función desde otro sitio
 obtendría absorbidos**.
+
+### 63.12 Abrir el historial en artistas pide además la página de pistas, que nadie ve (medido)
+
+Lo trajo la **re-revisión**. El `IndexedStack` del historial construye **siempre** la pestaña de pistas, sin la
+puerta que sí tiene la de artistas, así que abrir el historial con `initialKind: artist` dispara también un `GET`
+del historial de **pistas** detrás de una pestaña oculta. La pereza quedó **asimétrica**: existe para artistas y
+no para pistas, que antes era siempre la pestaña de entrada y ahora no.
+
+**Impacto:** una petición de más al abrir desde Artists, sin efecto visible. **Y las pruebas nuevas no lo verían**:
+afirman que el cursor de artistas se pidió una vez, pero **no** que el de pistas quedara sin pedir —la prueba vieja
+de la pestaña por defecto sí lo hace—.
+
+**No se arregla en esta entrega, y el motivo es el gate, no la pereza:** la puerta es una línea, pero cualquier
+línea nueva obliga a **otro ciclo de revisión y auditoría** sobre el árbol entregado
+(`.claude/rules/milestone-gates.md`), y eso cuesta más que una petición invisible en una pantalla de
+administración. **Remedio cuando se toque:** la misma puerta para la pestaña de pistas, y añadir a las pruebas
+nuevas la afirmación de que el otro tipo **no** se pidió.
+
+### 63.13 Con dos descartes pendientes, la barra de cuenta atrás se reinicia al conmutar (medido)
+
+También de la re-revisión, y **no es el caso que anota §63.8**: éste no necesita ninguna colisión de
+identificadores. La barra del aviso es una animación que arranca al crearse su widget, y la clave del aviso es el
+identificador del par **ganador**; así que con un descarte pendiente en **cada** pestaña, cambiar de pestaña cambia
+la clave, nace un widget nuevo y la barra **empieza desde el 100 %** aunque a esa ventana le queden décimas.
+
+**Con un solo descarte pendiente no ocurre** —el widget sobrevive al cambio de pestaña, que es justo lo que
+arregló el commit—. **Impacto:** la barra miente sobre el tiempo que queda. Sin acción cruzada posible, por lo
+dicho en §63.8.
+
+### 63.14 El selector inerte del caso bloqueado se pinta igual que el activo (sospechado)
+
+En móvil, con el caso bloqueado el selector «Keep this one» queda sin acción, pero **el único cambio es
+semántico**: visualmente sigue igual que cuando funciona. Un control que parece vivo y no responde choca con
+`.claude/rules/ui-feedback.md` §1.
+
+**Hay contexto alrededor** —el aviso de arriba explica que son artistas distintos y «Merge» está apagado—, así que
+no es un callejón sin explicación. **La salida barata, si se toca:** atenuar sólo el radio, **sin** tocar las
+insignias ni la fila «Added», que están decididas y en móvil se conservan a propósito. No reproducido en pantalla.

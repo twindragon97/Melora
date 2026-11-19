@@ -2026,6 +2026,21 @@ reconstruirlo:
 | `6cb89c54` (el segundo cierre) | — | — | — |
 | `6cb89c54..5ab926bc` (S10b, S11a, S11b, S11c, I6, S12, S13) — **56 commits, ~2000 líneas** | **A migración: PASS**, 1 hallazgo de código y 5 textos · **B servicios: PASS**, 3 observaciones y 1 sospecha · **C rutas: BLOCK**, 2 bloqueantes | **PASS**, 4 observaciones; dejó 3 comprobaciones de privilegios que **medí yo**: las 5 dieron `False` | `67d4ac77`, `faa5d233`, `169cf599` |
 | `5ab926bc..6170d527` (los cinco commits de arreglo) | **PASS**, 1 comentario mintiendo y 4 observaciones | **PASS**, sin hallazgos | este commit |
+| `6170d527..419059a3` (el cliente entero, S14 e I7) — **13 commits** | **A datos/estado: PASS**, 4 medidos y 2 sospechas · **B móvil: PASS**, 9 hallazgos y 4 sospechas · **C escritorio+servidor: PASS**, 2 nuevos | **PASS**, sin hallazgos de severidad media o alta; 3 notas | `d6e303a4` |
+| `419059a3..d6e303a4` (los arreglos de las puertas) | **PASS**, 3 nuevos menores y 1 corrección a mi encargo | **PASS**, sin vulnerabilidades | este commit |
+
+**Lo que las puertas del cliente encontraron y yo no:** dos textos que mentían (**los dos míos**), dos acciones que
+se perdían al cambiar de pestaña, y la maqueta **06e**, que cubre el caso del `403` y yo había declarado
+inexistente. Ninguna de las dos baterías podía ver nada de eso.
+
+**Y lo que la re-revisión me corrigió:** dije «cinco commits de arreglo» y era **uno** —los había agrupado—. Da
+igual para el resultado, pero un rango mal contado en un encargo es exactamente lo que hace que un revisor busque
+donde no hay nada.
+
+**Tres hallazgos nuevos quedaron anotados y no arreglados, y el motivo es el gate, no la pereza**
+(`improvements.md` §63.12–§63.14): cada línea nueva obliga a otro ciclo completo de revisión y auditoría sobre el
+árbol entregado, y una petición invisible, una barra que se reinicia y un radio que no se atenúa no lo valen.
+Queda dicho para que la próxima vez se arreglen con el milestone abierto, no después.
 
 **La revisión se partió en tres porque a los revisores les aplica «una pieza por encargo»**: un encargo que empieza
 con «lee 2000 líneas» se queda sin turnos antes de pensar, y eso está medido desde M13. Las tres partes y la
