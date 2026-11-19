@@ -39,6 +39,21 @@ _logger = logging.getLogger(__name__)
 OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
 APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
+BACKUP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_BACKUP_PASSWORD"
+
+# A diferencia de los otros tres roles, cuyo nombre siempre ha estado en el
+# `.env` del operador y por eso es obligatorio, el del rol de copia es nuevo y
+# tiene un valor canónico fijado por `01-init-roles.sh`: exigirlo no aporta nada
+# y dejaría sin arrancar a una instancia ya existente. La contraseña sigue
+# siendo opcional: sin ella la copia no funciona, pero el servidor arranca.
+BACKUP_USER_ENV = f"{_ENV_PREFIX}DB_BACKUP_USER"
+_DEFAULT_BACKUP_USER = "melora_backup"
+
+# Directorio de destino de las copias de seguridad (ADR-0044). Es un volumen
+# propio, fuera de `/data`: un artefacto dentro del árbol respaldado se
+# respaldaría a sí mismo.
+BACKUP_DIR_ENV = f"{_ENV_PREFIX}BACKUP_DIR"
+_DEFAULT_BACKUP_DIR = "/backups"
 
 # Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
 # mismo motivo que los de arriba, para que nadie los reescriba a mano.
@@ -401,6 +416,13 @@ class Settings:
     # a mano y no tienen por qué conocer un ajuste que solo lee el worker.
     audit_purge_interval_seconds: int = _DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS
 
+    # Con valor por defecto por el motivo de `BACKUP_USER_ENV`; sin contraseña,
+    # `backup_database_url` lanza `ConfigurationError`.
+    db_backup: DatabaseRoleCredentials = DatabaseRoleCredentials(
+        user=_DEFAULT_BACKUP_USER, password=None
+    )
+    backup_dir: str = _DEFAULT_BACKUP_DIR
+
     @property
     def is_development(self) -> bool:
         """Predicado legible en el punto de uso (M6 §5.1 guarda 1).
@@ -421,8 +443,10 @@ class Settings:
                 f"Este proceso no recibió la contraseña del rol "
                 f"'{credentials.user}' ({password_variable}). ADR-0004 §7.1 "
                 "reparte los roles entre procesos: `api` usa melora_owner "
-                "para migrar y melora_app para servir; `worker` solo usa "
-                "melora_worker. Si un proceso necesita un rol que no tiene, "
+                "para migrar y melora_app para servir, y además "
+                "melora_backup solo para leer al hacer copias de seguridad "
+                "(ADR-0044); `worker` solo usa melora_worker y no recibe "
+                "melora_backup. Si un proceso necesita un rol que no tiene, "
                 "el reparto está mal, y dárselo sería quitar la defensa en "
                 "profundidad que justifica separarlos."
             )
@@ -454,6 +478,11 @@ class Settings:
         """DSN del rol `melora_worker`. Solo lo usa `melora worker`."""
         return self._database_url(self.db_worker, WORKER_PASSWORD_ENV)
 
+    @property
+    def backup_database_url(self) -> str:
+        """DSN del rol `melora_backup` (solo lectura). Solo lo usa `api`."""
+        return self._database_url(self.db_backup, BACKUP_PASSWORD_ENV)
+
 
 def load_settings() -> Settings:
     """Construye `Settings` a partir del entorno del proceso, cargando `.env` antes."""
@@ -478,6 +507,10 @@ def load_settings() -> Settings:
             user=_require(f"{_ENV_PREFIX}DB_WORKER_USER"),
             password=os.environ.get(WORKER_PASSWORD_ENV) or None,
         ),
+        db_backup=DatabaseRoleCredentials(
+            user=_optional(BACKUP_USER_ENV, _DEFAULT_BACKUP_USER),
+            password=os.environ.get(BACKUP_PASSWORD_ENV) or None,
+        ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
         api_port=int(_optional(f"{_ENV_PREFIX}API_PORT", "8000")),
         log_level=_optional(f"{_ENV_PREFIX}LOG_LEVEL", "INFO"),
@@ -488,6 +521,7 @@ def load_settings() -> Settings:
             _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
         ),
         environment=parse_environment(os.environ.get(ENVIRONMENT_ENV)),
+        backup_dir=_optional(BACKUP_DIR_ENV, _DEFAULT_BACKUP_DIR),
         audit_purge_interval_seconds=parse_int_env(
             AUDIT_PURGE_INTERVAL_SECONDS_ENV,
             _optional(

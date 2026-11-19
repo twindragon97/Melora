@@ -27,6 +27,7 @@ x-melora-database-env: &melora-database-env
   MELORA_DB_OWNER_USER: ${MELORA_DB_OWNER_USER}
   MELORA_DB_APP_USER: ${MELORA_DB_APP_USER}
   MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER}
+  MELORA_DB_BACKUP_USER: ${MELORA_DB_BACKUP_USER:-melora_backup}
   MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
   # Entorno declarado de la instancia (M6 §5.1). Se pasa a los **dos**
   # procesos: es una propiedad de la instancia, no de un servicio.
@@ -56,6 +57,7 @@ services:
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
+      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
@@ -77,9 +79,13 @@ services:
     environment:
       <<: *melora-database-env
       # `api` migra como melora_owner y sirve como melora_app. No recibe la
-      # contraseña de melora_worker.
+      # contraseña de melora_worker. Recibe además la de melora_backup (solo
+      # lectura, ADR-0044) para las copias de seguridad.
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
+      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD}
+      # Destino de las copias dentro del contenedor. Vacío = /backups.
+      MELORA_BACKUP_DIR: ${MELORA_BACKUP_DIR:-}
       MELORA_API_HOST: "0.0.0.0"
       MELORA_API_PORT: "8000"
       # Bootstrap del Owner (ADR-0006 §7, M3): solo se leen si no hay ya un
@@ -281,6 +287,13 @@ services:
       # operador debe además guardar una copia aparte; si prefiere un secreto
       # del anfitrión, basta montarlo y apuntar `MELORA_SECRET_KEY_FILE` a él.
       - keyring:/keyring
+      # Destino de las copias de seguridad (ADR-0044), solo en `api` y con
+      # escritura. Va FUERA de `/data`: un artefacto dentro del árbol
+      # respaldado se respaldaría a sí mismo, y un volumen anidado bajo el
+      # montaje de solo lectura de `media` falla en Docker (mismo motivo que
+      # `artwork` y `keyring`). El worker no lo monta. La redirección a un
+      # disco externo va en el override de desarrollo, no aquí.
+      - backups:/backups
     healthcheck:
       # Definido también en el Dockerfile; se repite aquí por claridad y
       # para que start_period quede documentado junto al resto del
@@ -376,4 +389,5 @@ volumes:
   cache:
   instance:
   keyring:
+  backups:
   toolchain:

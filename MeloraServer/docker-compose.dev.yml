@@ -29,3 +29,9 @@ services:
       #
       # Es idempotente, así que repetirlo no rompe nada.
       - ./docker/postgres-init-dev:/dev-init:ro
+
+  # Los artefactos de copia caen en un directorio local (ignorado por git) para
+  # poder inspeccionarlos durante el desarrollo.
+  api:
+    volumes:
+      - ./.backups-dev:/backups

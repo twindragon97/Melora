@@ -22,6 +22,7 @@ def _settings_with_passwords() -> Settings:
         db_owner=DatabaseRoleCredentials(user="melora_owner", password="secreta-owner"),
         db_app=DatabaseRoleCredentials(user="melora_app", password="secreta-app"),
         db_worker=DatabaseRoleCredentials(user="melora_worker", password="secreta-worker"),
+        db_backup=DatabaseRoleCredentials(user="melora_backup", password="secreta-backup"),
         api_host="127.0.0.1",
         api_port=8000,
         log_level="INFO",

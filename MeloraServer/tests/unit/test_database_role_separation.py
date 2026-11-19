@@ -8,6 +8,8 @@ disciplina de código.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from melora.platform.config import DatabaseRoleCredentials, Settings
@@ -63,3 +65,23 @@ def test_el_nombre_del_rol_se_conoce_aunque_no_haya_contraseña() -> None:
 
     assert settings.db_app.user == "melora_app"
     assert settings.db_worker.user == "melora_worker"
+    assert settings.db_backup.user == "melora_backup"
+
+
+def test_backup_database_url_se_construye_por_componentes() -> None:
+    # Una contraseña con `@` o `%` no debe desviar el host ni cambiar el secreto.
+    settings = replace(_settings(owner_password=None, app_password=None, worker_password=None),
+                       db_backup=DatabaseRoleCredentials(user="melora_backup", password="p@ss%40"))
+
+    url = settings.backup_database_url
+
+    assert url == "postgresql+asyncpg://melora_backup:p%40ss%2540@postgres:5432/melora"
+
+
+def test_sin_la_contrasena_de_backup_no_hay_dsn_y_el_error_nombra_el_reparto() -> None:
+    settings = _settings(owner_password="x", app_password="y", worker_password=None)
+
+    with pytest.raises(ConfigurationError, match="melora_backup") as excinfo:
+        _ = settings.backup_database_url
+
+    assert "no recibe melora_backup" in str(excinfo.value)

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Crea los tres roles de PostgreSQL de Melora (ADR-0004 §7.1) y la base de
-# datos de la instancia, si no existen ya.
+# Crea los cuatro roles de PostgreSQL de Melora (los tres de ADR-0004 §7.1 más
+# el de copias de seguridad, ADR-0044) y la base de datos de la instancia, si
+# no existen ya.
 #
 # Docker solo ejecuta los scripts de /docker-entrypoint-initdb.d la primera
 # vez que arranca con el volumen de datos vacío. Los guardas son para que,
@@ -15,6 +16,7 @@ set -euo pipefail
 #   MELORA_DB_OWNER_USER, MELORA_DB_OWNER_PASSWORD
 #   MELORA_DB_APP_USER,   MELORA_DB_APP_PASSWORD
 #   MELORA_DB_WORKER_USER, MELORA_DB_WORKER_PASSWORD
+#   MELORA_DB_BACKUP_USER, MELORA_DB_BACKUP_PASSWORD
 # Las entrega docker-compose.yml al contenedor `postgres`; salen, en última
 # instancia, del `.env` del operador, que nunca se versiona.
 
@@ -25,6 +27,10 @@ set -euo pipefail
 : "${MELORA_DB_APP_PASSWORD:?falta MELORA_DB_APP_PASSWORD}"
 : "${MELORA_DB_WORKER_USER:?falta MELORA_DB_WORKER_USER}"
 : "${MELORA_DB_WORKER_PASSWORD:?falta MELORA_DB_WORKER_PASSWORD}"
+# El nombre tiene valor canónico (el mismo que `platform/config.py`); la
+# contraseña no, porque sin ella no se puede crear el rol.
+MELORA_DB_BACKUP_USER="${MELORA_DB_BACKUP_USER:-melora_backup}"
+: "${MELORA_DB_BACKUP_PASSWORD:?falta MELORA_DB_BACKUP_PASSWORD}"
 
 # Los valores viajan como **variables de psql** y se convierten en sentencias
 # con `format()` + `\gexec`. Nunca se expanden dentro del texto SQL: una
@@ -53,6 +59,10 @@ SQL
 create_role "$MELORA_DB_OWNER_USER" "$MELORA_DB_OWNER_PASSWORD"
 create_role "$MELORA_DB_APP_USER" "$MELORA_DB_APP_PASSWORD"
 create_role "$MELORA_DB_WORKER_USER" "$MELORA_DB_WORKER_PASSWORD"
+# `melora_backup` solo lee (ADR-0044): `pg_read_all_data` le da SELECT sobre todo
+# sin ser superusuario ni poder escribir. No puede ir en una migración
+# (`melora_owner` no tiene CREATEROLE) y no hay tablas con RLS, así que basta.
+create_role "$MELORA_DB_BACKUP_USER" "$MELORA_DB_BACKUP_PASSWORD"
 
 # `CREATE DATABASE` no admite `IF NOT EXISTS`, de ahí el `WHERE NOT EXISTS`.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
@@ -64,10 +74,15 @@ SQL
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     -v db_name="$MELORA_DB_NAME" -v app_user="$MELORA_DB_APP_USER" \
-    -v worker_user="$MELORA_DB_WORKER_USER" <<-'SQL'
+    -v worker_user="$MELORA_DB_WORKER_USER" \
+    -v backup_user="$MELORA_DB_BACKUP_USER" <<-'SQL'
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'app_user');
     \gexec
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'worker_user');
+    \gexec
+    SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'backup_user');
+    \gexec
+    SELECT format('GRANT pg_read_all_data TO %I', :'backup_user');
     \gexec
 SQL
 

@@ -87,6 +87,14 @@ USER melora
 # (ADR-0010 §3.1). Solo sirve HTTP.
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-api
+USER root
+# Cliente de PostgreSQL para `pg_dump` (copias de seguridad, ADR-0044). Solo en
+# `api`; el worker no lo recibe. El paquete por defecto de Debian trixie es el
+# 17, que sirve: `pg_dump` debe ser >= que el servidor (16).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+USER melora
 
 EXPOSE 8000
 

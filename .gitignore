@@ -99,3 +99,6 @@ downtify/
 # compilado dentro el MediaTicket con el que se midió -- una credencial que no
 # debe poder entrar en el historial por un `git add -A` distraido.
 MeloraClient/spike_audio/
+
+# Artefactos de copia de seguridad de desarrollo (docker-compose.dev.yml).
+MeloraServer/.backups-dev/

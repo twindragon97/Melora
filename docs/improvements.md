@@ -3520,6 +3520,19 @@ sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si 
      (`to_jsonb(NEW) - 'journaled_at' IS DISTINCT FROM to_jsonb(OLD) - 'journaled_at'`) y **no** enumerar columnas:
      así una columna que añada una migración futura no queda exenta en silencio.
 
+   **El hueco, EJECUTADO por mí y ya no inferido (2026-11-19, `melora_ci`, transacción deshecha).** Creé una línea
+   legítima (subir +1, insertar pendiente, marcarla volcada) y después, como `melora_owner` y con la 0075 puesta,
+   **pude reescribir el `payload` de esa fila ya volcada**. Matiz honesto, porque importa más que el titular:
+   intentar reescribir `kind` lo frenó una restricción `CHECK` (`23514`), **no** un disparador, y eso abortó la
+   transacción, así que `at` y `generation` **no llegaron a probarse** (`25P02`, «transacción ya fallida»). Con
+   `payload` basta para probar que el requisito escrito no se cumple; de los otros tres no afirmo nada.
+
+   **Y el `downgrade` de la 0075 es fiel, medido dos veces** al bajar `melora_ci` a 0074 para poder enmendar la
+   migración en el sitio: retira los dos disparadores nuevos, repone el cuerpo de la 0057 **sin** la comprobación
+   de `+1`, y deja la versión en 0074. Era la **primera ejecución real** de ese `downgrade`; hasta ahora sólo
+   estaba revisado por lectura. Sigue faltando la **prueba automática** del `downgrade`, que los pares de 0064,
+   0067 y 0069 sí tienen (punto 9).
+
 6. **La forja hacia delante sigue abierta, y es inherente — pero el docstring afirma que no.** Con el SQL de
    `melora_app` se puede subir el contador +1 e insertar una línea inventada en esa generación: pasa R-1 y R-2
    porque es **byte a byte lo que hace `stage`** (`writer.py:216-232`), y el vaciado la anexa con cadena de

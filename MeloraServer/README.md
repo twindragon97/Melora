@@ -144,6 +144,9 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_DB_APP_PASSWORD` | Solo en `api` | Contraseña del rol `melora_app` |
 | `MELORA_DB_WORKER_USER` | Sí | Nombre del rol `melora_worker` |
 | `MELORA_DB_WORKER_PASSWORD` | Solo en `worker` | Contraseña del rol `melora_worker` |
+| `MELORA_DB_BACKUP_USER` | No (por defecto `melora_backup`) | Nombre del rol `melora_backup` (solo lectura, copias de seguridad; ADR-0044) |
+| `MELORA_DB_BACKUP_PASSWORD` | Solo en `api` (y `postgres`, para crear el rol) | Contraseña del rol `melora_backup`; nunca en `worker` |
+| `MELORA_BACKUP_DIR` | No (por defecto `/backups`) | Directorio de destino de las copias dentro de `api` (volumen `backups`) |
 | `MELORA_TEST_DB_NAME` | No | Base de datos separada para la batería de pruebas (no la usa `melora api`/`melora worker`; la usan los tests) |
 | `MELORA_API_HOST` | No (por defecto `127.0.0.1`) | Interfaz donde escucha Uvicorn |
 | `MELORA_API_PORT` | No (por defecto `8000`) | Puerto donde escucha Uvicorn |
