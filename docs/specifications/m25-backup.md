@@ -24,7 +24,7 @@ restauración detectada invalida también las invitaciones pendientes).
 **Lo que esta especificación añade** es el reparto en piezas, las decisiones de implementación que el ADR de M25
 tiene que cerrar, y las mediciones que faltan antes de escribir código.
 
-## 1. Las ocho piezas, en orden
+## 1. Las nueve piezas, en orden
 
 El owner recibe **un solo paquete de prueba al final** (D-384). El orden de abajo es el orden de los encargos, y
 cada fila es **un encargo** (`.claude/rules/agent-boundaries.md`: una pieza por encargo; las pruebas de
@@ -85,6 +85,35 @@ invitaciones revocadas en la fase A (D-89, D-385).
 **Va después de las migraciones y antes del bootstrap del Owner**, que es donde el orden actual deja el hueco:
 hoy la secuencia es migraciones → relleno de digests → arranque del diario → bootstrap.
 
+**Pero §8.4 no es implementable tal cual, y conviene decirlo antes de encargarlo.** §8.4 se escribió cuando el
+diario era **sólo de tombstones**: su secuencia habla de tombstones y nada más. El diario **tal como se
+construyó** en M24a tiene **nueve tipos**, cadena de hashes y una ruta distinta, y uno de ellos
+(`permissions_changed`) no aparece en la lista de ADR-0004. La tabla de abajo es el hueco que P4 tiene que
+rellenar, y sale de los `payload` que fija **ADR-0039 §6**, que ya se diseñaron «con el estado completo y no la
+diferencia, para que reaplicar sea idempotente y gane el más reciente por sujeto y dimensión».
+
+| `kind` | `payload` disponible | cómo se reaplica | si el sujeto no existe en la base restaurada |
+|---|---|---|---|
+| `journal_initialized` | `{}` | nada; marca el origen de la cadena | — |
+| `user_deleted` | el tombstone entero | fase A y fase B de §8.4-§8.5 (contención por digest, purga, re-seudonimización) | se omite y se registra |
+| `user_disabled` / `user_enabled` | `{}` | el tipo **es** el estado: desactivar o reactivar | se omite y se registra |
+| `role_changed` | `{"role": …}` | fijar ese rol | se omite y se registra |
+| `permissions_changed` | `{"revoked": [...]}` — el conjunto completo tras el cambio | fijar ese conjunto | se omite y se registra |
+| `owner_transferred` | `{"to_digest": …}`, sujeto = Owner saliente | **cuidado**: el paso 7 de D-94 exige **exactamente un Owner**, así que esto no se reaplica por entrada aislada sino resolviendo el estado final | se omite y se registra; si queda sin Owner, fallo cerrado |
+| `credential_changed` | `{"via": "self" \| "admin_reset" \| "break_glass"}` | **el `payload` no basta para restaurar la credencial, y no debe bastar** (D-88 prohíbe hashes en el diario). La única reaplicación segura es **exigir un cambio de credencial**, que es exactamente `CREDENTIAL_RESET_REQUIRED` (P6) | se omite y se registra |
+| `tombstones_overridden` | lista de `subject_digest` | supera los `user_deleted` anteriores para esos digests hasta esa generación | — |
+| `external_account_unlinked` | `{"provider": …}` | *fail safe*: se vuelve a eliminar la credencial restaurada y el usuario reenlaza (ADR-0012). **El tipo todavía no existe**: lo añade P6 | se omite y se registra |
+
+ADR-0039 lo había previsto: su lista de revisiones dice «revisar §6 si M25, al implementar la lectura, encuentra
+que algún `payload` no basta para reaplicar». **Encontrado uno:** `credential_changed`. No es un defecto del
+diseño del diario — es la razón de ser de `CREDENTIAL_RESET_REQUIRED`.
+
+**P1 y P4 se diseñan juntos aunque P1 se entregue antes.** R-1 exige que `journal_generation` suba **exactamente
++1**, y el paso 8 de §8.4 lo fija a `max(H_db, J_max)`, que es un salto; el paso 3 además inserta filas del espejo
+con generaciones del diario. Si el disparador de P1 se escribe sin conocer esos dos pasos, la reconciliación no
+podrá cerrar. **Hay que decidir si el disparador admite una excepción acotada para la reconciliación** (por
+ejemplo una función con `SECURITY DEFINER` o un rol propio) o si el cierre usa otro camino.
+
 ### P5 · Validación del checkpoint firmado al arrancar
 
 `checkpoint.py` lo dice de sí mismo: «aquí sólo se ESCRIBE; su validación completa al arrancar es de M25». Es lo
@@ -123,6 +152,26 @@ disk», fila «Last backup — today 03:00» y acción «Back up now». Más el 
 Aplica `.claude/rules/ui-feedback.md`: «Back up now» responde en ≤ 100 ms, una copia en curso **no se puede
 parecer a una pausa ni a un fallo**, y un fallo deja marca persistente.
 
+### P9 · Los caminos de pérdida y la restauración histórica
+
+**Esta pieza estaba en el selector que el owner aprobó** («y los caminos de pérdida») y se me cayó al escribir el
+reparto; queda repuesta aquí. Son las órdenes de §8.6 y §8.7, todas de línea de órdenes y todas auditadas:
+
+- `melora restore historical --ignore-tombstones`: con los servicios parados, bandera explícita, el `instance_id`
+  escrito a mano y **selección de las cuentas concretas** a resucitar (o `all` con segunda confirmación). Anexa
+  primero un `tombstones_overridden` —tipo que **ya existe** en `JOURNAL_KINDS`— y los tombstones **no se borran**.
+  Las cuentas vuelven **desactivadas** (D-93).
+- `melora journal rebuild-from-db`: reconstruye el diario desde el espejo cuando se pierde el volumen `instance`
+  **y la base no se ha restaurado**. Sin pérdida.
+- `--accept-journal-loss`: el reconocimiento explícito y auditado de que hay borrados que **no se pueden conocer**
+  y que esas cuentas resucitarán con su identidad real en la auditoría. Melora no puede saber cuáles; sólo puede
+  obligar a reconocerlo.
+- **Importar una exportación del diario** aportada por el operador, con la fusión por generación de §8.4 paso 1:
+  dos registros distintos con la misma generación, o dos seudónimos para el mismo digest ⇒ fallo cerrado.
+
+Sin P9 el milestone deja a Melora **fallando cerrada sin salida** en los tres casos de §8.7: el servidor no
+arranca y no hay orden con la que desatascarlo.
+
 ## 2. Lo que el ADR de M25 tiene que decidir
 
 `.claude/rules/architecture.md` exige ADR antes de tocar el backend, porque esto introduce un modelo operativo y
@@ -137,6 +186,24 @@ de despliegue. Las decisiones, con lo medido delante:
 | **Volcado más nuevo que la imagen** | el arranque migra sólo **hacia delante** | se registra la revisión de Alembic en el manifiesto y la restauración **se niega** si el volcado es más nuevo que el código |
 | **Compactación del diario** | ~300 bytes por registro; 28 KB hoy | la regla de P7.1; recomendación: no caducar en M25 |
 | **Validación de un diario importado** | el checkpoint vive en `keyring`, que **no viaja** (D-383) | hay que decir con qué se valida una exportación aportada por el operador cuando su checkpoint no está |
+| **Qué proceso hace la copia** | `api` monta `media:ro`, `artwork`, `instance` y `keyring:ro`; el **worker** monta `media` con escritura, `instance:ro` y **no monta `artwork`**; el diario tiene **un solo escritor**, pero el *scheduler* vive en el worker | la copia nocturna la programa el worker y la copia necesita leer `artwork`, que el worker no ve. O se le añade el montaje, o la ejecuta `api`, o un servicio propio. Es la misma decisión que la de `pg_dump` y se decide con ella |
+
+## 2.1 Escenarios de aceptación del paquete único
+
+Con D-384 no hay aprobaciones intermedias, así que el paquete tiene que cubrir de una vez lo que en otros
+milestones se habría visto por partes. Mínimo:
+
+1. **Viaje de ida y vuelta en la misma máquina**, con **un borrado, un cambio de contraseña y un cambio de rol
+   ocurridos después de la copia**. Es el caso que ejercita las tres mitades: el tombstone (fase A/B), el
+   `credential_changed` que no se puede reaplicar (P6) y el `role_changed` que sí. Comprobación: el servidor
+   arranca, nadie resucita, las sesiones están cerradas y las invitaciones pendientes invalidadas.
+2. **Volumen `instance` perdido con la base intacta**: `journal rebuild-from-db` y arranque sin pérdida.
+3. **Máquina limpia con sólo la copia y el llavero del owner**: restauración completa desde cero.
+4. **Máquina limpia sin el llavero**: tiene que fallar cerrada y decir por qué, sin fingir que se puede.
+
+**Dónde se ejecuta el viaje de ida y vuelta:** en un proyecto de compose **aparte, con volúmenes propios**, nunca
+contra los volúmenes del owner. Sólo la última pasada, si él quiere verla, se hace sobre su instancia y con su
+permiso explícito, porque exige parar los servicios.
 
 **Registros obligatorios que no se pueden olvidar:** una clave de advisory lock nueva va a
 `docs/specifications/advisory-lock-keys.md`; un permiso nuevo y un evento de auditoría nuevo pasan por los
@@ -176,6 +243,8 @@ del árbol y borrado después:
   acumulado antes del paquete.
 - **P4 es la pieza más grande del proyecto hasta ahora** y toca seguridad. No cabe en un encargo: se parte dentro
   (compuerta, fase A, fase B, verificación y cierre), y sus pruebas de integración son encargos aparte.
+- **§8.4 se escribió para un diario de tombstones y el diario que existe tiene nueve tipos.** El ADR de M25 tiene
+  que cerrar ese desfase antes de encargar P4, no durante.
 - **La prueba de verdad es un viaje de ida y vuelta**, y exige parar los servicios del owner. Hay que planificarlo
   con él, no sorprenderle.
 - **Un volcado de su base es material sensible.** No entra en el árbol, no entra en el scratchpad más tiempo del

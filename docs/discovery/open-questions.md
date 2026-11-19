@@ -4708,7 +4708,8 @@ invitaciones pendientes.
 **Corrección de cómo lo planteé primero.** Dije que la propuesta entera estaba sin decidir, y la mitad no lo
 estaba: **D-89 ya obliga** a revocar todas las sesiones tras restaurar —«restaurar → revocar TODAS las sesiones →
 reconciliación de seguridad → solo entonces tráfico normal», y «ninguna sesión emitida antes de la restauración
-sobrevive»—, y ADR-0004 §8.4 lo repite como **fase 4** de la secuencia de D-94. Lo único que de verdad quedaba
+sobrevive»—, y ADR-0004 lo repite como **fase 4** de la secuencia de D-94, en su sección «Fases de la
+reconciliación tras restaurar». Lo único que de verdad quedaba
 abierto era la mitad de **las invitaciones**. Es el mismo error que tuve con el llavero: confundir *marcado como
 propuesta* con *no decidido*.
 
@@ -4720,7 +4721,7 @@ invitaciones legítimas en vuelo hay que volver a emitirlas.
 
 | marca en el ADR | ya decidido por | qué dice |
 |---|---|---|
-| §2.1, purga de invitaciones terminales a los 30 días | **D-92** (resuelta 2026-09-15) | retención de 30 días para usadas, caducadas y revocadas |
+| §2.2, purga de invitaciones terminales a los 30 días | **D-92** (resuelta 2026-09-15) | retención de 30 días para usadas, caducadas y revocadas |
 | §8.6, las cuentas resucitadas por la restauración histórica vuelven desactivadas | **D-93** (resuelta 2026-09-15) | «quedan deshabilitadas o pendientes de revisión hasta que el operador confirme» |
 
 O sea que la lista de «confirmación del owner» del punto 10 de «Qué queda abierto» del ADR queda **cerrada
@@ -4729,8 +4730,8 @@ Las marcas se retiran del ADR en el commit de esta ficha.
 
 ### D-384 · M25 se entrega de una vez, con un solo paquete de prueba (2026-11-19, decidida)
 
-Al medir el alcance real de M25 encontré que **no es una pieza**: arrastra ocho, y cinco de ellas son residuos que
-otros milestones le dejaron por escrito.
+Al medir el alcance real de M25 encontré que **no es una pieza**: arrastra nueve, y cinco de ellas son residuos
+que otros milestones le dejaron por escrito.
 
 | pieza | de dónde viene |
 |---|---|
@@ -4742,13 +4743,20 @@ otros milestones le dejaron por escrito.
 | 6. `credential_state` / `CREDENTIAL_RESET_REQUIRED` y el tipo `external_account_unlinked` | D-104, D-105; migración 0056: «lo añade M25 con su lector» |
 | 7. Copia nocturna, retención y API de administración | D-382, CAP-115 |
 | 8. Pantalla de Almacenamiento y el segmento «Copias» de la barra de disco | prototipo móvil L1318-1327; B06 y B07 del inventario de M24b |
+| 9. Los caminos de pérdida y la restauración histórica (`restore historical`, `journal rebuild-from-db`, `--accept-journal-loss`, importar una exportación del diario) | ADR-0004 §8.6 y §8.7, D-93 |
+
+**Corrección mía al escribir el reparto:** el selector que le mostré terminaba en «y los caminos de pérdida», y al
+pasarlo a la especificación se me cayeron, mientras entraban dos piezas que el selector no nombraba (la validación
+del checkpoint y `credential_state`). Dejarlos fuera habría sido una decisión mía sobre el alcance que él aprobó.
+Repuestos como pieza 9; sin ellos Melora se queda **fallando cerrada sin ninguna orden con la que desatascarse**
+en los tres casos de §8.7.
 
 Le ofrecí tres cortes y **eligió entregarlo de una vez, con un solo paquete de prueba al final**. Le dije antes de
 preguntar que el volumen es bastante mayor que el de M24d-2 y que tardaría más en ver algo; lo asumió.
 
 **Lo que esta decisión NO cambia.** Es una decisión sobre **el paquete de prueba**, no sobre cómo encargo el
 trabajo: `.claude/rules/agent-boundaries.md` sigue imponiendo **una pieza por encargo**, así que internamente las
-ocho piezas van en encargos separados y en el orden de la tabla. Lo que el owner verá es un único paquete cuando
+nueve piezas van en encargos separados y en el orden de la tabla. Lo que el owner verá es un único paquete cuando
 estén todas.
 
 **Lo que esta decisión sí cambia.** No habrá aprobaciones intermedias, así que la verificación entre piezas es
