@@ -84,6 +84,56 @@ class DuplicatePair {
   final List<DuplicateSignal> signals;
 }
 
+/// Un lado del par de artistas. No reutiliza el resumen de pista: este no trae
+/// `title` ni `artist_name`.
+class DuplicateArtistSummary {
+  const DuplicateArtistSummary({
+    required this.id,
+    required this.name,
+    this.artwork,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory DuplicateArtistSummary.fromJson(Map<String, dynamic> json) =>
+      DuplicateArtistSummary(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        artwork: ServerArtwork.tryParse(json['artwork']),
+      );
+
+  final String id;
+  final String name;
+  final ServerArtwork? artwork;
+}
+
+/// Par de artistas candidato. Es un tipo propio y no un `DuplicatePair`
+/// genérico para que un par de pistas y uno de artistas no se confundan en
+/// compilación.
+class DuplicateArtistPair {
+  const DuplicateArtistPair({
+    required this.pairKey,
+    required this.a,
+    required this.b,
+    required this.signals,
+  });
+
+  factory DuplicateArtistPair.fromJson(Map<String, dynamic> json) =>
+      DuplicateArtistPair(
+        pairKey: json['pair_key'] as String,
+        a: DuplicateArtistSummary.fromJson(json['a'] as Map<String, dynamic>),
+        b: DuplicateArtistSummary.fromJson(json['b'] as Map<String, dynamic>),
+        signals: <DuplicateSignal>[
+          for (final Object? signal in json['signals'] as List<Object?>)
+            DuplicateSignal.fromJson(signal! as Map<String, dynamic>),
+        ],
+      );
+
+  final String pairKey;
+  final DuplicateArtistSummary a;
+  final DuplicateArtistSummary b;
+  final List<DuplicateSignal> signals;
+}
+
 sealed class DuplicatesPageResult {
   const DuplicatesPageResult();
 }
@@ -217,9 +267,11 @@ class MergePreview {
     required this.cancelsDownload,
     required this.warnings,
     required this.suggestedSurvivorId,
+    this.blocked = false,
   });
 
   factory MergePreview.fromJson(Map<String, dynamic> json) => MergePreview(
+    blocked: json['blocked'] as bool? ?? false,
     absorbed: MergeTrackDetail.fromJson(
       json['absorbed'] as Map<String, dynamic>,
     ),
@@ -243,6 +295,89 @@ class MergePreview {
   final MergeAudioOutcome audioOutcome;
   final bool cancelsDownload;
   final Set<MergeWarning> warnings;
+  final String suggestedSurvivorId;
+
+  /// Conflicto que impide fusionar. En pistas el servidor manda `null`.
+  final bool blocked;
+}
+
+/// `Detail` de un artista en la vista previa. Solo catálogo (D-363.4).
+class MergeArtistDetail {
+  const MergeArtistDetail({
+    required this.id,
+    required this.name,
+    required this.trackCount,
+    required this.albumCount,
+    required this.createdAt,
+    this.artwork,
+    this.youtubeChannelId,
+    this.mbid,
+  });
+
+  factory MergeArtistDetail.fromJson(Map<String, dynamic> json) =>
+      MergeArtistDetail(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        artwork: ServerArtwork.tryParse(json['artwork']),
+        youtubeChannelId: json['youtube_channel_id'] as String?,
+        mbid: json['mbid'] as String?,
+        trackCount: json['track_count'] as int,
+        albumCount: json['album_count'] as int,
+        createdAt: DateTime.parse(json['created_at'] as String),
+      );
+
+  final String id;
+  final String name;
+  final ServerArtwork? artwork;
+  final String? youtubeChannelId;
+
+  /// Identificador efectivo (D-376): el servidor decide de dónde sale.
+  final String? mbid;
+  final int trackCount;
+  final int albumCount;
+  final DateTime createdAt;
+}
+
+class ArtistMergePreview {
+  const ArtistMergePreview({
+    required this.absorbed,
+    required this.survivor,
+    required this.audioOutcome,
+    required this.cancelsDownload,
+    required this.warnings,
+    required this.blocked,
+    required this.suggestedSurvivorId,
+  });
+
+  factory ArtistMergePreview.fromJson(Map<String, dynamic> json) =>
+      ArtistMergePreview(
+        absorbed: MergeArtistDetail.fromJson(
+          json['absorbed'] as Map<String, dynamic>,
+        ),
+        survivor: MergeArtistDetail.fromJson(
+          json['survivor'] as Map<String, dynamic>,
+        ),
+        audioOutcome: MergeAudioOutcome.parse(json['audio_outcome']),
+        cancelsDownload: json['cancels_download'] as bool,
+        warnings: <String>[
+          for (final Object? warning in json['warnings'] as List<Object?>)
+            warning! as String,
+        ],
+        blocked: json['blocked'] as bool? ?? false,
+        suggestedSurvivorId: json['suggested_survivor_id'] as String,
+      );
+
+  final MergeArtistDetail absorbed;
+  final MergeArtistDetail survivor;
+  final MergeAudioOutcome audioOutcome;
+  final bool cancelsDownload;
+
+  /// Vendrá vacío hoy; se guardan en crudo porque no hay avisos de artista
+  /// definidos.
+  final List<String> warnings;
+
+  /// `true`: conflicto de MusicBrainz, son artistas distintos y no se fusionan.
+  final bool blocked;
   final String suggestedSurvivorId;
 }
 
