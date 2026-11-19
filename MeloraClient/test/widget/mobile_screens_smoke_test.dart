@@ -114,6 +114,19 @@ class _NoDuplicatesRepository extends AdminDuplicatesRepository {
       total: 4,
     );
   }
+
+  // El recuento suma artistas (C9); con total 0 el número sigue siendo el de
+  // pistas.
+  @override
+  Future<DuplicatesPageResult> fetchArtistPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async => const DuplicatesArtistPageLoaded(
+    pairs: <DuplicateArtistPair>[],
+    nextCursor: null,
+    total: 0,
+  );
 }
 
 Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {

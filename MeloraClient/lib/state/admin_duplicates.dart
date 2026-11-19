@@ -21,26 +21,40 @@ const int _pageSize = 25;
 /// pagine.
 const int _minVisiblePairs = 6;
 
-/// El recuento de la fila de entrada: `null` mientras no se sabe o si falla
-/// (la fila muestra «—» y sigue navegable). Sin `catalog.correct` ni se pide.
-final FutureProvider<int?> duplicatesCountProvider =
-    FutureProvider.autoDispose<int?>((Ref ref) async {
-      final String? baseUrl = ref.watch(
-        sessionControllerProvider.select((SessionState s) => s.server?.url),
-      );
-      final bool canCorrect = ref.watch(
-        sessionControllerProvider.select(
-          (SessionState s) => s.permissions.contains(Permission.catalogCorrect),
-        ),
-      );
-      if (baseUrl == null || !canCorrect) {
-        return null;
-      }
-      final DuplicatesPageResult result = await ref
-          .watch(adminDuplicatesRepositoryProvider)
-          .fetchTrackPairs(baseUrl: baseUrl, limit: 1);
-      return result is DuplicatesPageLoaded ? result.total : null;
-    });
+/// El recuento de la fila de entrada: pistas más artistas. `null` mientras no
+/// se sabe o si falla cualquiera de los dos (la fila muestra «—» y sigue
+/// navegable). Sin `catalog.correct` ni se pide.
+final FutureProvider<int?>
+duplicatesCountProvider = FutureProvider.autoDispose<int?>((Ref ref) async {
+  final String? baseUrl = ref.watch(
+    sessionControllerProvider.select((SessionState s) => s.server?.url),
+  );
+  final bool canCorrect = ref.watch(
+    sessionControllerProvider.select(
+      (SessionState s) => s.permissions.contains(Permission.catalogCorrect),
+    ),
+  );
+  if (baseUrl == null || !canCorrect) {
+    return null;
+  }
+  final AdminDuplicatesRepository repository = ref.watch(
+    adminDuplicatesRepositoryProvider,
+  );
+  // En paralelo: es la misma pantalla esperando.
+  final List<DuplicatesPageResult> results =
+      await Future.wait<DuplicatesPageResult>(<Future<DuplicatesPageResult>>[
+        repository.fetchTrackPairs(baseUrl: baseUrl, limit: 1),
+        repository.fetchArtistPairs(baseUrl: baseUrl, limit: 1),
+      ]);
+  final DuplicatesPageResult tracks = results[0];
+  final DuplicatesPageResult artists = results[1];
+  // Si falla uno no se suma el otro: un «3» cuando hay 7 parece correcto y
+  // es peor que el guion.
+  if (tracks is DuplicatesPageLoaded && artists is DuplicatesArtistPageLoaded) {
+    return tracks.total + artists.total;
+  }
+  return null;
+});
 
 enum DuplicatesLoad { loading, loaded, failed }
 

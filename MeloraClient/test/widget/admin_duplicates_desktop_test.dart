@@ -127,6 +127,19 @@ class _FakeRepo implements AdminDuplicatesRepository {
     return undismissResult;
   }
 
+  // El recuento suma artistas (C9); con total 0 el número sigue siendo el de
+  // pistas.
+  @override
+  Future<DuplicatesPageResult> fetchArtistPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async => const DuplicatesArtistPageLoaded(
+    pairs: <DuplicateArtistPair>[],
+    nextCursor: null,
+    total: 0,
+  );
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');

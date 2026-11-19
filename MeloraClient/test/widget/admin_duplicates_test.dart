@@ -135,12 +135,18 @@ class _FakeRepo implements AdminDuplicatesRepository {
   }) => throw UnimplementedError();
 
   // Artistas (C7-1b): su batería está en `admin_duplicates_kind_repository_test`.
+  // Aquí solo alimenta el recuento de la fila (C9), que suma pistas y artistas:
+  // sin pares de artistas, el número es el de pistas.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({
     required String baseUrl,
     String? cursor,
     int limit = 25,
-  }) => throw UnimplementedError();
+  }) async => const DuplicatesArtistPageLoaded(
+    pairs: <DuplicateArtistPair>[],
+    nextCursor: null,
+    total: 0,
+  );
 
   @override
   Future<ArtistMergeHistoryPageResult> fetchArtistMerges({

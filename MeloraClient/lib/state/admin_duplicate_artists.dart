@@ -11,7 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/admin_duplicates_repository.dart';
 import 'admin_duplicates.dart'
-    show DuplicateMark, DuplicatesLoad, duplicateUndoWindow;
+    show
+        DuplicateMark,
+        DuplicatesLoad,
+        duplicateUndoWindow,
+        duplicatesCountProvider;
 import 'session_controller.dart';
 import 'toast_controller.dart' show toastSchedulerProvider;
 
@@ -223,7 +227,11 @@ class AdminDuplicateArtistsController extends Notifier<ArtistDuplicatesState> {
     );
     _inFlight[key] = call;
     call.then((DuplicateChangeResult result) {
-      if (!ref.mounted || result == DuplicateChangeResult.done) {
+      if (!ref.mounted) {
+        return;
+      }
+      if (result == DuplicateChangeResult.done) {
+        ref.invalidate(duplicatesCountProvider);
         return;
       }
       _dismissedKeys.remove(key);
@@ -294,7 +302,11 @@ class AdminDuplicateArtistsController extends Notifier<ArtistDuplicatesState> {
       aId: pair.a.id,
       bId: pair.b.id,
     );
-    if (!ref.mounted || result == DuplicateChangeResult.done) {
+    if (!ref.mounted) {
+      return;
+    }
+    if (result == DuplicateChangeResult.done) {
+      ref.invalidate(duplicatesCountProvider);
       return;
     }
     _setMark(
@@ -325,6 +337,7 @@ class AdminDuplicateArtistsController extends Notifier<ArtistDuplicatesState> {
       return;
     }
     _mergedKeys.add(key);
+    ref.invalidate(duplicatesCountProvider);
     state = state.copyWith(
       leaving: <String>{...state.leaving, key},
       total: state.total > 0 ? state.total - 1 : 0,
