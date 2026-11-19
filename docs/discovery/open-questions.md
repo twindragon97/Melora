@@ -4699,6 +4699,30 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-386 · ADR-0044 aprobado: empieza la implementación de M25 (2026-11-19, decidida)
+
+El owner **aprueba ADR-0044**, que pasa a `Accepted`. Le planteé las tres cosas que le cambian el despliegue y las
+aceptó: **volumen nuevo `/backups`** (fuera de `/data`, con los datos privados de sus usuarios **en claro**,
+redirigible a un disco externo), **cliente de PostgreSQL añadido a la imagen de `api`**, y un **rol de base de
+datos nuevo** de sólo lectura con contraseña propia.
+
+**Lo que el ADR cambió del diseño que había escrito ADR-0004 en septiembre**, y que verifiqué yo antes de darlo por
+bueno:
+
+| hallazgo | cómo lo comprobé |
+|---|---|
+| **§8.4 nombra un rol que no puede ejecutar la reconciliación.** Dice `melora_app`; la migración 0009 le revocó el `INSERT` en `user_tombstone` y la guarda de 0064 exige `session_user = melora_owner` para un actor `system`. Pasa a `melora_owner` en la fase de preparación | leí `0009:146` y `0064:186-188` |
+| **`melora_app` no puede hacer un volcado completo**: no lee `catalog_merge_moved_row` | `has_table_privilege('melora_app','catalog_merge_moved_row','SELECT')` → `false` |
+| **La copia no va en el *scheduler* del worker**: el worker no monta `artwork`. Va en `api`, con clave de advisory lock propia | leí los `volumes:` de los dos servicios |
+| **La ruta del diario escrita en §8.2 es falsa** (`/data/instance/security-journal/journal.jsonl`); la real es `/data/instance/journal.jsonl` | es la que apareció en el mensaje de error que provoqué al medir |
+| **Los avatares quedan fuera de la copia** por la regla de D-253, y son estado privado | real y estructural, pero **hoy no hay ninguno**: `/data/artwork/avatars` está vacío frente a 409 `original.*`. Es prevención, no reparación |
+
+**Y el ADR me corrigió a mí** en el encargo: dije que `api` monta el llavero en sólo lectura, y es **escribible** —
+tiene que serlo, porque `api` escribe el checkpoint.
+
+**Siguiente:** la pieza P1, la migración que endurece el espejo del diario, que es la que condiciona a las demás
+porque la reconciliación tiene que poder reproducir generaciones **sin** excepciones a su disparador.
+
 ### D-385 · Una restauración detectada invalida también las invitaciones pendientes (2026-11-19, decidida)
 
 ADR-0004 §8.4 cerraba con una **[PROPUESTA] pendiente de confirmación del owner**: que al cerrarse la compuerta

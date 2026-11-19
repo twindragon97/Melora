@@ -1,6 +1,8 @@
 # ADR-0044: Copias de seguridad, restauración y recuperación (M25)
 
-- Status: Proposed (pendiente del owner). Decisiones de producto que lo enmarcan y que **no** se reabren aquí:
+- Status: **Accepted (2026-11-19, D-386)**. El owner aprobó las tres cosas que le cambian el despliegue: el volumen
+  nuevo `/backups` con los datos privados en claro, el cliente de PostgreSQL añadido a la imagen de `api` y el rol
+  de base de datos nuevo de sólo lectura. Decisiones de producto que lo enmarcan y que **no** se reabren aquí:
   **D-381** (M25 es el siguiente), **D-382** (las copias las gestiona Melora), **D-383** (el llavero nunca viaja),
   **D-384** (se entrega de una vez), **D-385** (una restauración invalida también las invitaciones pendientes),
   **D-89** (se revocan todas las sesiones).
