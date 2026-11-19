@@ -117,6 +117,21 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
     permite desactivar disparadores, que es la invariante que §7.1 protege.
 - **`pg_dump` no lleva roles.** Los roles los crea el script de inicialización del servicio `postgres` a partir del
   `.env`, como hoy. El manifiesto no los registra y el escenario 3 (máquina limpia) los recrea por esa vía.
+
+  > **Precisión del orquestador (medido el 2026-11-19, mediciones 9 y 10).** Esto no es sólo «como hoy»: es **la
+  > única vía**. `melora_owner` tiene `rolsuper=false` y `rolcreaterole=false` en el clúster real, así que
+  > **ninguna migración puede crear el rol ni concederle `pg_read_all_data`**. Y el volumen de datos del owner ya
+  > está inicializado, así que Docker **no** volverá a ejecutar el script por su cuenta. Consecuencias concretas:
+  > - **La pieza P2a es un paso de operador, no una migración** — y por tanto **no** arrastra la batería completa de
+  >   tres horas que exige una migración.
+  > - El script ya es **idempotente a propósito** y se reejecuta a mano:
+  >   `docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`.
+  > - **El owner tiene que añadir `MELORA_BACKUP_*` a su `.env`** antes de que la copia funcione. Eso es trabajo
+  >   suyo en su máquina, así que va dicho en el paquete de prueba, no supuesto.
+  > - El DDL propuesto es válido y da exactamente lo prometido: `SELECT` sobre todo, **cero** `INSERT`/`UPDATE`, sin
+  >   superusuario ni `bypassrls`. Probado en una transacción deshecha, porque los roles son **globales al clúster**
+  >   y `melora_ci` lo comparte con `melora`: crear un rol «de prueba» sin deshacerlo ya sería un cambio en la
+  >   instancia del owner.
 - **Programación: la nocturna la programa y la ejecuta `api`**, en su propio bucle periódico (donde ya vive
   `run_periodic_flush`), **no** el *scheduler* del worker. Así no hace falta ningún disparador entre procesos.
   Exclusión entre réplicas de `api` con la **clave 15** de *advisory lock*, tomada como *lock de sesión* no
@@ -191,9 +206,11 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
   `REPEATABLE READ`, `pg_export_snapshot()`, `pg_dump --snapshot=<id>`, y en esa misma transacción se leen
   `security_journal_state.journal_generation` y `alembic_version`. Leerlos fuera daría un manifiesto que no describe
   el volcado.
-  **[SUPOSICIÓN]** que `pg_dump` 16 acepta `--snapshot` con nuestra invocación y con `melora_backup` manteniendo
-  abierta la sesión exportadora. Si no se puede, la alternativa es **leer esos dos valores del propio volcado** una
-  vez escrito: más lento, igual de exacto.
+  > **Suposición cerrada, medida por el orquestador el 2026-11-19 (medición 8).** `pg_dump -Fc --snapshot=<id>`
+  > **se acepta**: escribió 469 033 bytes de `melora_ci` con la instantánea exportada por otra sesión. Y un rol
+  > **sin** superusuario puede ejecutar `pg_export_snapshot()` (probado con `SET ROLE melora_app`,
+  > `is_superuser=off`). La alternativa de leer los dos valores del volcado ya escrito **queda descartada por
+  > innecesaria**, no por peor.
 - **Melora no promete haber probado que la copia restaura.** Lo que el manifiesto verifica es que lo copiado cuadra
   con lo anunciado. De Jellyfin, Navidrome e Immich ninguno documenta probar la restauración
   (`m25-backup-research.md`), e Immich es el único que verifica la restauración sola. Si algún día Melora dice «copia
@@ -498,9 +515,12 @@ resultado medido, y el detalle está en `m25-backup.md` §4. **Todas se hicieron
 | 2 | Que un volcado con `alembic_version` antiguo llega a `head` sin intervención | punto 7.9 | **MEDIDO: sí.** Una copia bajada a `0071`, volcada y restaurada en otra base llegó a `0074` en 0,2 s sin intervención |
 | 3 | Cuánto tarda de verdad un volcado y una restauración (~213 MB de base, ~972 MB de ficheros) | ventana nocturna y plazo de la pasada (P7) | **MEDIDO a medias.** Volcado de `melora`: **1 s y 1,48 MB**; restauración en limpio: 3-4 s, cero avisos. **Los ~972 MB de ficheros siguen sin medir**, y son el 99,8 % del peso: la ventana nocturna la decide eso, no el volcado |
 | 4 | Que hoy restaurar deja el servidor sin arrancar (hecho 5, medido por lectura; falta verlo ocurrir) | línea base de P4 | **VISTO.** Con el espejo real (generación 45) arranca; con el espejo una generación por detrás, `verify_journal_against_mirror` lanza «el diario va por delante del espejo (base restaurada de una copia anterior); no se arranca» |
-| 5 | Que el disparador de P1 admite bump → insert `NULL` → update en la misma transacción | punto 6.3, y con él la forma de P1 | **pendiente**, y es la que condiciona la primera pieza |
+| 5 | Que el disparador de P1 admite bump → insert `NULL` → update en la misma transacción | punto 6.3, y con él la forma de P1 | **MEDIDO: sí**, tres generaciones seguidas en una sola transacción con los tres disparadores puestos, **sin ninguna excepción por rol**. Por eso el paso 8 de ADR-0004 §8.4 pasa de asignación a **aserción**. P1 entregada como migración 0075 (`33f032fe`, `a1566b60`), batería de integración completa **3142 verdes, salida 0** |
 | 6 | Que los modos `0700`/`0600` se cumplen en el destino del anfitrión del owner | punto 3 | **pendiente** |
 | 7 | Qué hace la restauración con un volcado **más nuevo** que el código de la imagen | el mensaje de la negativa del punto 7.9 | **pendiente** (añadida al medir la 2: lo comprobado es sólo hacia delante) |
+| 8 | Que `pg_dump` 16 acepta `--snapshot` con nuestra invocación y otra sesión manteniendo la transacción exportadora (suposición del punto 4) | el manifiesto coherente con el volcado, pieza P2b | **MEDIDO: aceptado.** `pg_dump -Fc --snapshot=0000000A-0001BCC0-1` escribió 469 033 bytes de `melora_ci` con la instantánea exportada por otra sesión. Y la mitad del privilegio también: un rol **sin** superusuario (`SET ROLE melora_app`, `is_superuser=off`) **puede** ejecutar `pg_export_snapshot()`. O sea que la alternativa de leer los dos valores del propio volcado **no hace falta** |
+| 9 | Que el DDL del rol de copia del punto 1 es válido y da exactamente lo que dice | pieza P2a | **MEDIDO en una transacción deshecha** (los roles son globales al clúster, así que no se creó nada en la instancia del owner; tras el `ROLLBACK`, 0 filas): `GRANT pg_read_all_data` da `SELECT` sobre `app_user` y sobre `security_journal_entry`, **y nada de `INSERT` ni `UPDATE`**; el rol queda `rolsuper=false`, `rolcreaterole=false`, `rolbypassrls=false`. **Y no hay ninguna tabla con RLS** en `melora` (0 de 0), así que `pg_read_all_data` basta: la preocupación de que RLS no se salta no aplica |
+| 10 | Quién puede crear el rol, dado que la migración no puede | pieza P2a | **MEDIDO contra el clúster: `melora_owner` tiene `rolsuper=false` y `rolcreaterole=false`**, así que **ninguna migración puede crear el rol**. El camino es el script de inicialización, que corre como `postgres` (superusuario) y **es idempotente a propósito**: `docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`. P2a es por tanto **un paso de operador**, no una migración, y el owner tendrá que añadir `MELORA_DB_BACKUP_PASSWORD` a su `.env` |
 
 **Se revisa este ADR si:** la pasada de copia dentro de `api` degrada el tráfico de forma medible (entonces, el
 servicio propio); el owner pide copias remotas o cifradas; `pg_read_all_data` resulta insuficiente o excesivo; la

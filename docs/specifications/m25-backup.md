@@ -64,6 +64,22 @@ sobre arena.
 
 ### P2 · El artefacto de copia y su manifiesto
 
+> **P2 se encarga en cuatro trozos (decidido el 2026-11-19).** Tal como está escrita abajo lleva **siete** cosas:
+> cliente de PostgreSQL en la imagen, volumen de destino, rol de base, volcado coordinado por instantánea,
+> copia de audio, copia de carátulas, exportación del diario, y un manifiesto que las describe todas. Eso es
+> exactamente el error que `.claude/rules/agent-boundaries.md` documenta y que ya me costó tres encargos agotados
+> en M17 y otros tres en M18. D-384 dice que el **paquete de prueba** es uno solo; no dice nada sobre los encargos.
+>
+> | trozo | qué | por qué va solo |
+> |---|---|---|
+> | **P2a** | fontanería: `postgresql-client` en la imagen de `api`, volumen `backups` en `/backups`, rol `melora_backup` en el script de inicialización, ajustes y `.env.example` | sin lógica y sin pruebas de integración; **no es una migración**, así que no arrastra la batería de 3 h |
+> | **P2b** | el volcado: `pg_dump -Fc` con `pg_export_snapshot()`, H_b y la revisión de Alembic leídas de **esa** instantánea, disciplina `.partial`, manifiesto escrito el último con `os.replace` | es el núcleo, y el manifiesto **se fija aquí** con los campos de ficheros y diario marcados «ausentes hasta P2c/P2d», para que dos agentes no inventen dos esquemas |
+> | **P2c** | la copia de ficheros: `media`, `artwork/**/original.*` y `artwork/avatars/**` completo | el volumen de trabajo está en recorrer y contar, no en decidir |
+> | **P2d** | la exportación del diario: vaciado previo, cadena, recuento de líneas y su MAC | toca el escritor único y material del llavero; su coste está en las pruebas, que es la lección de M18 |
+>
+> Las pruebas de **integración** de cada trozo son encargos aparte de `test-verifier`, después, con el código ya
+> puesto: quien implementa escribe las unitarias.
+
 Cuatro cosas, y el manifiesto **se escribe el último y de forma atómica**, porque es la prueba de que la copia está
 completa (§3, «qué es una copia buena»):
 
@@ -275,6 +291,20 @@ real fuera del árbol y borrado después.
    delante, así que la hipótesis es que se queda a medias de forma fea; hay que verlo antes de decidir el mensaje.
 3. **Una restauración completa de ficheros con los servicios parados**, incluyendo que `api` ve el audio en sólo
    lectura. Es la mitad del viaje de ida y vuelta que todavía no he ejercitado.
+4. **Si los modos `0700`/`0600` se cumplen en un *bind* del anfitrión**, que es Windows. Hay que medirlo antes de
+   prometer el permiso; si no se cumple, se documenta que en Windows protege la carpeta del anfitrión y no el modo
+   del fichero (ADR-0044 §3).
+
+**Cerradas después, el mismo día, antes de encargar P2** (ADR-0044 mediciones 8-10):
+
+5. ~~Si `pg_dump` acepta `--snapshot`~~ → **sí**, 469 033 bytes de `melora_ci` con la instantánea de otra sesión, y
+   un rol sin superusuario **puede** exportarla. La alternativa de leer el manifiesto del volcado ya escrito queda
+   descartada por innecesaria.
+6. ~~Si hace falta preocuparse por RLS~~ → **no hay ninguna tabla con RLS** en `melora` (0), así que
+   `pg_read_all_data` basta aunque no salte RLS.
+7. ~~Quién crea el rol de copia~~ → **no puede ser una migración**: `melora_owner` tiene `rolsuper=false` y
+   `rolcreaterole=false` medidos en el clúster. Lo crea el script de inicialización, que corre como superusuario y
+   **ya es idempotente**. Eso convierte P2a en un paso de operador y **le quita la batería de tres horas**.
 
 ## 5. Riesgos que asumo por escrito
 
