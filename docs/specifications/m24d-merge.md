@@ -2977,3 +2977,38 @@ Dos agentes de cliente no pueden solaparse, así que van uno detrás de otro:
 **C7-3** la lista móvil (02i) · **C7-4** la comparación móvil (03c, 03d, 04c, 06c, y el `blocked` del punto 4) ·
 **C7-5** el historial móvil con `kind=artist` · **C8-1/2/3** lo mismo en escritorio, un encargo cada uno ·
 **C9** el contador de 01a · **C10** el guardia de `catalog_artist_screen.dart`.
+
+#### El historial de artistas, medido para su encargo
+
+La fila que emite `GET /api/v1/admin/catalog/merges?kind=artist` es **estructuralmente idéntica** a la de pistas
+—`merge_id`, `kind`, `absorbed`, `survivor`, `actor_display_name`, `merged_at`, `reason`, `undone_at`, `can_undo`,
+`undo_blocked_by`, y `next_cursor` en la página—. **Lo único que cambia son los dos resúmenes**: el de artista es
+`{id, name, artwork}` y el de pista trae `title`, `artist_name`, `duration_ms`, `version_type`, `has_audio`,
+`is_downloading`.
+
+Dos consecuencias para el cliente, que no se ven leyendo sólo el JSON:
+
+1. **`MergeHistoryEntry` está tipada con el resumen de pista**, así que el historial de artistas necesita su
+   propio tipo de fila. Por eso C7-1b lo dejó fuera, y con razón.
+2. **El texto del bloqueo se rompe en artistas:** `AppStrings.mergeUndoBlockedReason(blocked, entry.survivor.title)`
+   pide un `title`, y un artista tiene `name`. Hay que darle variante, no reutilizarlo tal cual.
+3. Y `audio_changed` **no puede ocurrir en artistas** (no hay audio que cambie), así que los motivos posibles son
+   `later_merge` y `already_undone`. Un texto sobre audio en el historial de artistas sería mentira.
+
+#### Requisito que C9 **tiene** que cerrar, descubierto al revisar C7-2
+
+El controlador de pistas invalida el contador al fusionar (`ref.invalidate(duplicatesCountProvider)` dentro de
+`leaveAfterMerge`); el de artistas **no lo hace**, y el agente lo decidió así con un motivo que hoy es correcto:
+ese contador es de pistas.
+
+**Deja de ser correcto en cuanto C9 haga que el contador sume los dos tipos** (maqueta 01a). Entonces fusionar o
+descartar un par de artistas dejaría el número de la fila «Duplicates» obsoleto hasta recargar la pantalla. Así
+que **C9 no está terminada si no invalida el contador desde los dos controladores**, el de pistas y el de
+artistas, y no sólo si cambia la consulta.
+
+Es el patrón de «aditivo no basta»: una decisión local correcta que caduca cuando cambia algo lejano. Queda
+escrita aquí porque el encargo de C9 lo hará otro agente que no ha visto C7-2.
+
+**Observación menor, anotada y no arreglada:** `_pageSize` y `_minVisiblePairs` están duplicadas en los dos
+controladores, porque en el de pistas son privadas. Pueden divergir en silencio y entonces las dos pestañas
+paginarían distinto. Arreglarlo obliga a tocar el fichero de pistas; se decide cuando las pantallas existan.
