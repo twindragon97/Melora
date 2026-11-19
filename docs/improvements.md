@@ -3167,7 +3167,13 @@ pantalla que ya funciona.
 1. **Los widgets auxiliares de la comparación.** `admin_merge_compare_artists_view.dart` lleva copias locales de
    `_Chip`, `_Fact`, `_FullButton` y `_Banner`, privados de `admin_merge_compare_view.dart`. Las dos pantallas
    **deben verse iguales**, así que esta duplicación es la que más riesgo tiene de divergir a la vista: un retoque
-   de estilo en una no llega a la otra. Y con la pieza de escritorio pasarían a ser **tres** copias.
+   de estilo en una no llega a la otra.
+
+   **Actualización (C8-2):** la pieza de **escritorio** no copió: hizo públicos tres widgets privados de la
+   pantalla de pistas de escritorio (`DesktopMergeButton`, `DesktopMergePersist`, `DesktopColumnsSkeleton`) y los
+   reutilizó, ahorrando ~110 líneas. El renombrado es puramente mecánico —nombres y `super.key`— y lo verifiqué
+   línea a línea. O sea que **el camino bueno ya está probado en este mismo milestone**, y lo que queda raro son
+   las copias del **móvil**: son el caso a arreglar, y existe el ejemplo de cómo.
 2. **El formato de fecha.** `_date` era privado en la pantalla de pistas, así que el artista estrena
    `AppStrings.mergeArtistDate` sobre el `_month` que ya existía. Ahora hay dos sitios que formatean la misma
    fecha corta con el mismo formato.

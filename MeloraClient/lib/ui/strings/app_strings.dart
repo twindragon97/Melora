@@ -3299,4 +3299,24 @@ abstract final class AppStrings {
       'The pair is back in the list';
   static const String mergeHistoryLoadFailedDesktop =
       "Couldn't load the merge history";
+
+  // M24d C8-2 · comparar artistas en escritorio (D03c, D03d, D04b).
+  static const String mergeDesktopArtistMusicBrainz = 'MusicBrainz ID';
+  static const String mergeDesktopArtistInCatalogue = 'In the catalogue';
+  static const String mergeDesktopArtistBlockedBanner =
+      'These artists have different MusicBrainz IDs, so they are different '
+      'artists';
+  static String mergeDesktopArtistSideSummary({
+    required bool hasMusicBrainz,
+    required bool hasYoutube,
+    required int tracks,
+  }) {
+    final String links = switch ((hasMusicBrainz, hasYoutube)) {
+      (true, true) => 'MusicBrainz and YouTube Music links',
+      (true, false) => 'MusicBrainz link',
+      (false, true) => 'YouTube Music link',
+      (false, false) => 'no links',
+    };
+    return '$tracks ${tracks == 1 ? 'track' : 'tracks'}, $links';
+  }
 }

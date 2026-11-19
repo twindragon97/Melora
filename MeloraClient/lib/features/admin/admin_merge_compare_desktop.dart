@@ -40,12 +40,13 @@ String _audioText(MergeAudioState state) => switch (state) {
 
 /// Botón de la maqueta (`.btn`, `.btn.sec`). Sin [onTap] se ve atenuado y no
 /// responde; con [isBusy] enseña el giro junto a [label].
-class _Button extends StatelessWidget {
-  const _Button({
+class DesktopMergeButton extends StatelessWidget {
+  const DesktopMergeButton({
     required this.label,
     required this.onTap,
     this.isPrimary = false,
     this.isBusy = false,
+    super.key,
   });
 
   final String label;
@@ -145,8 +146,8 @@ TextSpan _bold(String text) => TextSpan(
 );
 
 /// `.persist`: el error que se queda hasta el siguiente intento (guía R3).
-class _Persist extends StatelessWidget {
-  const _Persist(this.text);
+class DesktopMergePersist extends StatelessWidget {
+  const DesktopMergePersist(this.text, {super.key});
 
   final String text;
 
@@ -336,7 +337,7 @@ class _DesktopComparePanelState extends ConsumerState<DesktopComparePanel> {
         _columns(anyPreview, survivorId),
         Row(
           children: <Widget>[
-            _Button(
+            DesktopMergeButton(
               label: AppStrings.mergeAction,
               isPrimary: true,
               onTap: current == null || isFetching
@@ -344,24 +345,27 @@ class _DesktopComparePanelState extends ConsumerState<DesktopComparePanel> {
                   : () => _openConfirm(current),
             ),
             const SizedBox(width: 10),
-            _Button(
+            DesktopMergeButton(
               label: AppStrings.duplicatesNotDuplicate,
               onTap: _notDuplicate,
             ),
           ],
         ),
       ] else if (_load == _Load.failed) ...<Widget>[
-        const _Persist(
+        const DesktopMergePersist(
           '${AppStrings.mergeLoadFailedTitle}${AppStrings.mergeLoadFailedBody}',
         ),
         Align(
           alignment: Alignment.centerLeft,
-          child: _Button(label: AppStrings.duplicatesTryAgain, onTap: _start),
+          child: DesktopMergeButton(
+            label: AppStrings.duplicatesTryAgain,
+            onTap: _start,
+          ),
         ),
       ] else
         Semantics(
           label: AppStrings.mergeLoading,
-          child: const ExcludeSemantics(child: _ColumnsSkeleton()),
+          child: const ExcludeSemantics(child: DesktopColumnsSkeleton()),
         ),
     ];
 
@@ -667,8 +671,8 @@ class _Radio extends StatelessWidget {
   }
 }
 
-class _ColumnsSkeleton extends StatelessWidget {
-  const _ColumnsSkeleton();
+class DesktopColumnsSkeleton extends StatelessWidget {
+  const DesktopColumnsSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -812,11 +816,11 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
       children: <Widget>[
         _title(AppStrings.mergeCouldntMerge),
         const SizedBox(height: 16),
-        const _Persist(AppStrings.mergeStaleBanner),
+        const DesktopMergePersist(AppStrings.mergeStaleBanner),
         const SizedBox(height: 16),
         Align(
           alignment: Alignment.centerRight,
-          child: _Button(
+          child: DesktopMergeButton(
             label: AppStrings.duplicatesRefreshTheList,
             isPrimary: true,
             onTap: () => Navigator.of(
@@ -933,7 +937,7 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
         ),
         if (_failure != null) ...<Widget>[
           const SizedBox(height: 16),
-          _Persist(
+          DesktopMergePersist(
             _failure == MergeFailure.busy
                 ? '${AppStrings.mergeBusyTitle}${AppStrings.mergeBusyBody}'
                 : '${AppStrings.mergeFailedTitle}${AppStrings.mergeFailedBody}',
@@ -943,12 +947,12 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: <Widget>[
-            _Button(
+            DesktopMergeButton(
               label: AppStrings.mergeCancel,
               onTap: _isMerging ? null : () => Navigator.of(context).pop(),
             ),
             const SizedBox(width: 10),
-            _Button(
+            DesktopMergeButton(
               label: _isMerging
                   ? AppStrings.mergeMerging
                   : AppStrings.mergeAction,
