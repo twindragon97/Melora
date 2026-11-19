@@ -48,6 +48,16 @@ sobre arena.
 **Toca la base del owner.** Medición antes/después al estilo D-379, y la migración se aplica al reconstruir `api`
 (el arranque migra solo, `api_entrypoint.py:220`).
 
+> **Estado: entregada el 2026-11-19** como migración **0075**, commits `33f032fe` y `a1566b60`.
+> - La suposición que la bloqueaba **está cerrada**: el patrón de reproducción (bump +1 → insert con `journaled_at
+>   NULL` → update a valor) funciona, tres generaciones en una sola transacción, **sin ninguna excepción por rol**.
+>   Verificado por mí de forma independiente, y por eso el paso 8 de ADR-0004 §8.4 pasa de asignación a aserción.
+> - `tests/unit` + `tests/architecture`: **7724 verdes, 3 saltadas, salida 0**.
+> - Consecuencia nueva, anotada en mejoras §65: **un hueco en el espejo es ahora permanente**. Ningún camino de
+>   producción puede abrirlo, pero si ocurre, el vaciado se detiene para siempre y hace falta intervención. **Qué
+>   hace el operador en ese caso es trabajo de P9.**
+> - **La base del owner sigue en 0074**: la 0075 no entra hasta que reconstruya la imagen, y eso se le avisa.
+
 ### P2 · El artefacto de copia y su manifiesto
 
 Cuatro cosas, y el manifiesto **se escribe el último y de forma atómica**, porque es la prueba de que la copia está
