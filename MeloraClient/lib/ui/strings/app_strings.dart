@@ -3111,6 +3111,29 @@ abstract final class AppStrings {
   static String mergeArtistDate(DateTime at) =>
       '${at.day} ${_month(at)} ${at.year}';
 
+  // M24d 04c · confirmar el merge de artistas.
+  static const String mergeArtistSheetTitle = 'Merge these artists?';
+  static const String mergeArtistSheetBodyTail =
+      ' Likes, follows and other listener data move to the one that stays.'
+      " Nobody's data is shown to you.";
+  static String mergeArtistSideSummary({
+    required bool hasMusicBrainz,
+    required bool hasYoutube,
+    required int tracks,
+  }) {
+    final String links = switch ((hasMusicBrainz, hasYoutube)) {
+      (true, true) => 'MusicBrainz and YouTube Music links',
+      (true, false) => 'MusicBrainz link',
+      (false, true) => 'YouTube Music link',
+      (false, false) => 'no links',
+    };
+    return '$links, $tracks ${tracks == 1 ? 'track' : 'tracks'}';
+  }
+
+  static const String mergeArtistBusyTitle =
+      'Melora is busy with these artists.';
+  static String mergeArtistDoneToast(String name) => 'Merged into «$name»';
+
   static const String mergeSheetTitle = 'Merge these tracks?';
   static const String mergeSheetBodyTail =
       ' Likes, playlists and other listener data move to the one that stays.'

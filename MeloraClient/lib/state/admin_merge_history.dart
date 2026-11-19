@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/admin_duplicates_repository.dart';
 import '../ui/strings/app_strings.dart';
+import 'admin_duplicate_artists.dart';
 import 'admin_duplicates.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
@@ -291,10 +292,14 @@ adminMergeHistoryProvider =
 /// sobre un `ref` de pantalla, porque la pantalla de comparar ya se cerró.
 /// Un aviso no puede dejar marca persistente bajo una fila, así que un fallo
 /// manda al registro, donde sí la deja.
+/// [kind] decide **qué lista se recarga** al deshacer. Sin él se recargaba
+/// siempre la de pistas, así que deshacer un merge de artistas avisaba
+/// «Undone» y no devolvía el par a la vista: el aviso contradecía la pantalla.
 Future<void> undoMergeFromToast(
   ProviderContainer container, {
   required String mergeId,
   required String survivorTitle,
+  DuplicateKind kind = DuplicateKind.track,
 }) async {
   final ToastController toast = container.read(
     toastControllerProvider.notifier,
@@ -310,7 +315,12 @@ Future<void> undoMergeFromToast(
       .undoMerge(baseUrl: baseUrl, mergeId: mergeId);
   switch (result) {
     case MergeUndone():
-      container.read(adminDuplicatesProvider.notifier).refresh();
+      switch (kind) {
+        case DuplicateKind.track:
+          container.read(adminDuplicatesProvider.notifier).refresh();
+        case DuplicateKind.artist:
+          container.read(adminDuplicateArtistsProvider.notifier).refresh();
+      }
       container.invalidate(duplicatesCountProvider);
       toast.show(AppStrings.mergeToastUndone);
     case MergeUndoBlocked(:final MergeUndoBlock reason):

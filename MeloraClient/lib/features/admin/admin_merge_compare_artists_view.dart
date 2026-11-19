@@ -3,8 +3,9 @@
 ///
 /// Solo pinta, preselecciona y bloquea. Quién se queda lo propone el servidor
 /// (`suggested_survivor_id`) y si hay conflicto de MusicBrainz lo dice
-/// `blocked`: el cliente no re-deriva ninguna de las dos cosas. El botón
-/// «Merge» todavía no fusiona (C7-4b).
+/// `blocked`: el cliente no re-deriva ninguna de las dos cosas. «Merge» abre la
+/// confirmación (04c), que hace la llamada y se cierra con el resultado
+/// (C7-4b).
 library;
 
 import 'package:flutter/material.dart';
@@ -15,11 +16,14 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_duplicates_repository.dart';
 import '../../state/admin_duplicate_artists.dart';
+import '../../state/admin_merge_history.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
+import 'admin_merge_compare_view.dart' show mergeReasonMaxLength;
 
 const double _columnGap = 10;
 const double _avatarSize = 84;
@@ -43,6 +47,10 @@ class _AdminMergeCompareArtistsViewState
 
   /// Quién se queda. Empieza en lo que propone el servidor.
   String? _survivorId;
+
+  /// El servidor dijo `merge.mbid_conflict` al fusionar: es el mismo estado que
+  /// `blocked` (03d), así que se pinta igual y «Merge» queda apagado.
+  bool _hasMbidConflict = false;
 
   @override
   void initState() {
@@ -90,9 +98,79 @@ class _AdminMergeCompareArtistsViewState
     Navigator.of(context).pop();
   }
 
+  Map<String, MergeArtistDetail> _detailsById(ArtistMergePreview preview) =>
+      <String, MergeArtistDetail>{
+        preview.absorbed.id: preview.absorbed,
+        preview.survivor.id: preview.survivor,
+      };
+
+  Future<void> _openConfirm(
+    ArtistMergePreview preview,
+    String survivorId,
+  ) async {
+    final Map<String, MergeArtistDetail> byId = _detailsById(preview);
+    final MergeArtistDetail survivor = byId[survivorId]!;
+    final MergeArtistDetail absorbed =
+        byId[survivorId == widget.pair.a.id
+            ? widget.pair.b.id
+            : widget.pair.a.id]!;
+    final AdminDuplicateArtistsController controller = ref.read(
+      adminDuplicateArtistsProvider.notifier,
+    );
+    final NavigatorState navigator = Navigator.of(context);
+    final MergeResult? result = await showModalBottomSheet<MergeResult>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.sheetScrim,
+      builder: (BuildContext _) =>
+          _ArtistMergeConfirmSheet(absorbed: absorbed, survivor: survivor),
+    );
+    if (!mounted) {
+      return;
+    }
+    switch (result) {
+      case MergeDone(:final String mergeId):
+        // El aviso sobrevive a esta pantalla, así que su «Undo» no puede
+        // usar el `ref` de ella.
+        final ProviderContainer container = ProviderScope.containerOf(context);
+        final String survivorName = survivor.name;
+        ref.read(toastControllerProvider.notifier).showWithActions(
+          AppStrings.mergeArtistDoneToast(survivorName),
+          <ToastAction>[
+            ToastAction(
+              label: AppStrings.mergeToastUndo,
+              onPressed: () => undoMergeFromToast(
+                container,
+                mergeId: mergeId,
+                survivorTitle: survivorName,
+                kind: DuplicateKind.artist,
+              ),
+            ),
+          ],
+        );
+        controller.leaveAfterMerge(widget.pair);
+        navigator.pop();
+      case MergeFailed(failure: MergeFailure.stale):
+        controller.refreshAfterStale();
+        navigator.pop();
+      case MergeFailed(failure: MergeFailure.mbidConflict):
+        setState(() => _hasMbidConflict = true);
+      case MergeFailed():
+      case null:
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ArtistMergePreview? preview = _preview;
+    final String? survivorId = _survivorId;
+    final bool isBlocked =
+        preview != null && (preview.blocked || _hasMbidConflict);
     final List<Widget> blocks = <Widget>[
       PageHeader(
         title: AppStrings.mergeCompareTitle,
@@ -100,7 +178,7 @@ class _AdminMergeCompareArtistsViewState
         onBack: () => Navigator.of(context).pop(),
       ),
       if (preview != null) ...<Widget>[
-        if (preview.blocked)
+        if (isBlocked)
           const _Banner(text: AppStrings.mergeArtistBlockedBanner)
         else
           Text(
@@ -112,12 +190,11 @@ class _AdminMergeCompareArtistsViewState
             ),
           ),
         _columns(preview),
-        // C7-4b: aquí se abrirá la confirmación. Hoy, habilitado y sin acción.
         _FullButton(
           label: AppStrings.mergeAction,
           isPrimary: true,
-          isEnabled: !preview.blocked,
-          onTap: () {},
+          isEnabled: !isBlocked && survivorId != null,
+          onTap: () => _openConfirm(preview, survivorId!),
         ),
         _FullButton(
           label: AppStrings.duplicatesNotDuplicate,
@@ -163,10 +240,7 @@ class _AdminMergeCompareArtistsViewState
   }
 
   Widget _columns(ArtistMergePreview preview) {
-    final Map<String, MergeArtistDetail> byId = <String, MergeArtistDetail>{
-      preview.absorbed.id: preview.absorbed,
-      preview.survivor.id: preview.survivor,
-    };
+    final Map<String, MergeArtistDetail> byId = _detailsById(preview);
     Widget column(String id) => Expanded(
       child: _ArtistColumn(
         detail: byId[id]!,
@@ -433,20 +507,24 @@ class _ColumnsSkeleton extends StatelessWidget {
 }
 
 class _Banner extends StatelessWidget {
-  const _Banner({required this.text});
+  const _Banner({required this.text, this.isWarning = false});
 
   final String text;
 
+  /// `merge.busy` es un aviso, no un fallo (06b): ámbar en vez de rojo.
+  final bool isWarning;
+
   @override
   Widget build(BuildContext context) {
+    final Color color = isWarning ? AppColors.warning : AppColors.error;
     return Semantics(
       liveRegion: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
         decoration: BoxDecoration(
-          color: AppColors.tint(AppColors.error, 0.1),
+          color: AppColors.tint(color, 0.1),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.tint(AppColors.error, 0.28)),
+          border: Border.all(color: AppColors.tint(color, 0.28)),
         ),
         child: Text(
           text,
@@ -454,7 +532,7 @@ class _Banner extends StatelessWidget {
             fontSize: 12.5,
             height: 1.5,
             fontWeight: FontWeight.w700,
-            color: AppColors.failedLight,
+            color: isWarning ? AppColors.warningLight : AppColors.failedLight,
           ),
         ),
       ),
@@ -470,12 +548,16 @@ class _FullButton extends StatelessWidget {
     required this.isEnabled,
     required this.onTap,
     this.isPrimary = false,
+    this.isBusy = false,
   });
 
   final String label;
   final bool isEnabled;
   final VoidCallback onTap;
   final bool isPrimary;
+
+  /// Enseña el giro junto a [label] («Merging…», 04d).
+  final bool isBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -487,7 +569,7 @@ class _FullButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: isEnabled ? onTap : null,
         child: Opacity(
-          opacity: isEnabled ? 1 : 0.4,
+          opacity: isBusy ? 0.75 : (isEnabled ? 1 : 0.4),
           child: Container(
             height: 50,
             alignment: Alignment.center,
@@ -497,13 +579,337 @@ class _FullButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(15),
             ),
             child: ExcludeSemantics(
-              child: Text(
-                label,
-                style: AppTypography.button.copyWith(
-                  fontSize: 14,
-                  color: isPrimary ? Colors.white : AppColors.textSecondary,
-                ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  if (isBusy) ...<Widget>[
+                    const SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.blueLight,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                  ],
+                  Text(
+                    label,
+                    style: AppTypography.button.copyWith(
+                      fontSize: 14,
+                      color: isPrimary ? Colors.white : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La hoja de confirmación (04c). Hace ella la llamada porque «Merging…» y los
+/// avisos de 06 viven dentro de la hoja. Se cierra con el [MergeResult] si
+/// salió bien, dio `merge.stale` (hay que volver a la lista) o dio
+/// `merge.mbid_conflict` (la pantalla pasa a bloqueada); con el resto de
+/// fallos se queda abierta, con el aviso y «Merge» disponible otra vez.
+class _ArtistMergeConfirmSheet extends ConsumerStatefulWidget {
+  const _ArtistMergeConfirmSheet({
+    required this.absorbed,
+    required this.survivor,
+  });
+
+  final MergeArtistDetail absorbed;
+  final MergeArtistDetail survivor;
+
+  @override
+  ConsumerState<_ArtistMergeConfirmSheet> createState() =>
+      _ArtistMergeConfirmSheetState();
+}
+
+class _ArtistMergeConfirmSheetState
+    extends ConsumerState<_ArtistMergeConfirmSheet> {
+  final TextEditingController _reason = TextEditingController();
+  bool _isMerging = false;
+
+  /// Persiste hasta el siguiente intento: un toast se perdería (R3).
+  MergeFailure? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    _reason.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  bool get _isReasonTooLong => _reason.text.length > mergeReasonMaxLength;
+
+  Future<void> _merge() async {
+    if (_isMerging || _isReasonTooLong) {
+      return;
+    }
+    setState(() {
+      _isMerging = true;
+      _failure = null;
+    });
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    final String reason = _reason.text.trim();
+    final MergeResult result = baseUrl == null
+        ? const MergeFailed(MergeFailure.other)
+        : await ref
+              .read(adminDuplicatesRepositoryProvider)
+              .mergeArtists(
+                baseUrl: baseUrl,
+                absorbedId: widget.absorbed.id,
+                survivorId: widget.survivor.id,
+                reason: reason.isEmpty ? null : reason,
+              );
+    if (!mounted) {
+      return;
+    }
+    final bool closesSheet =
+        result is MergeDone ||
+        (result is MergeFailed &&
+            (result.failure == MergeFailure.stale ||
+                result.failure == MergeFailure.mbidConflict));
+    if (closesSheet) {
+      Navigator.of(context).pop(result);
+      return;
+    }
+    setState(() {
+      _isMerging = false;
+      _failure = (result as MergeFailed).failure;
+    });
+  }
+
+  static String _sideSummary(MergeArtistDetail detail) =>
+      AppStrings.mergeArtistSideSummary(
+        hasMusicBrainz: detail.mbid != null,
+        hasYoutube: detail.youtubeChannelId != null,
+        tracks: detail.trackCount,
+      );
+
+  TextStyle get _bodyStyle => AppTypography.body.copyWith(
+    fontSize: 13,
+    height: 1.5,
+    color: AppColors.textSecondary,
+  );
+
+  TextSpan _bold(String text) => TextSpan(
+    text: text,
+    style: const TextStyle(
+      fontWeight: FontWeight.w700,
+      color: AppColors.textPrimary,
+    ),
+  );
+
+  Widget _check(String mark, Widget content) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Container(
+          width: 20,
+          height: 20,
+          margin: const EdgeInsets.only(top: 1),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.tint(AppColors.blue, 0.16),
+          ),
+          child: ExcludeSemantics(
+            child: Text(
+              mark,
+              style: AppTypography.chip.copyWith(
+                fontSize: 11,
+                color: AppColors.blueLight,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isBusyFailure = _failure == MergeFailure.busy;
+    final bool isTooLong = _isReasonTooLong;
+
+    return PopScope(
+      canPop: !_isMerging,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          border: Border(
+            top: BorderSide(color: AppColors.interactiveFillHighlight),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              28 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.toggleOff,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+                const Text(
+                  AppStrings.mergeArtistSheetTitle,
+                  style: AppTypography.sheetTitle,
+                ),
+                const SizedBox(height: 12),
+                if (_failure != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _Banner(
+                      text: isBusyFailure
+                          ? AppStrings.mergeArtistBusyTitle +
+                                AppStrings.mergeBusyBody
+                          : AppStrings.mergeFailedTitle +
+                                AppStrings.mergeFailedBody,
+                      isWarning: isBusyFailure,
+                    ),
+                  ),
+                _check(
+                  '1',
+                  Text.rich(
+                    TextSpan(
+                      children: <InlineSpan>[
+                        _bold(widget.absorbed.name),
+                        TextSpan(text: ' (${_sideSummary(widget.absorbed)}) '),
+                        const TextSpan(text: 'will be merged into '),
+                        _bold(widget.survivor.name),
+                        TextSpan(
+                          text:
+                              ' (${_sideSummary(widget.survivor)}).'
+                              '${AppStrings.mergeArtistSheetBodyTail}',
+                        ),
+                      ],
+                    ),
+                    style: _bodyStyle,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _check('2', Text(AppStrings.mergeUndoNote, style: _bodyStyle)),
+                const SizedBox(height: 12),
+                Text(
+                  AppStrings.mergeReasonLabel.toUpperCase(),
+                  style: AppTypography.overline.copyWith(
+                    fontSize: 11.5,
+                    letterSpacing: 1.2,
+                    color: AppColors.textFaint,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Opacity(
+                  opacity: _isMerging ? 0.5 : 1,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                    decoration: BoxDecoration(
+                      color: AppColors.ghostFill,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isTooLong
+                            ? AppColors.failedLight
+                            : AppColors.ghostBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextField(
+                            controller: _reason,
+                            enabled: !_isMerging,
+                            minLines: 1,
+                            maxLines: 3,
+                            style: AppTypography.body.copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              hintText: AppStrings.mergeReasonHint,
+                              hintStyle: AppTypography.body.copyWith(
+                                fontSize: 14,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          AppStrings.mergeReasonCount(_reason.text.length),
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 11,
+                            color: isTooLong
+                                ? AppColors.failedLight
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Semantics(
+                  liveRegion: isTooLong,
+                  child: Text(
+                    isTooLong
+                        ? AppStrings.mergeReasonTooLong
+                        : AppStrings.mergeReasonPrivacy,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 12,
+                      height: 1.45,
+                      fontWeight: isTooLong ? FontWeight.w600 : null,
+                      color: isTooLong
+                          ? AppColors.failedLight
+                          : AppColors.textMuted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _FullButton(
+                  label: _isMerging
+                      ? AppStrings.mergeMerging
+                      : AppStrings.mergeAction,
+                  isPrimary: true,
+                  isBusy: _isMerging,
+                  isEnabled: !_isMerging && !isTooLong,
+                  onTap: _merge,
+                ),
+                const SizedBox(height: 12),
+                _FullButton(
+                  label: AppStrings.mergeCancel,
+                  isEnabled: !_isMerging,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
           ),
         ),
