@@ -3444,6 +3444,24 @@ del owner.
    > operador cuando la aplicación lo provoque»**, y es una denegación de servicio permanente del diario con una
    > sola sentencia. La mitigación que ninguna de las dos revisiones vio evaluada en ningún sitio: exigir la fila
    > en la misma transacción con una restricción `DEFERRABLE` sobre el estado. **Queda para P9, decidido ahí.**
+   >
+   > **Por qué NO lo meto ya en la 0075, aunque sería más barato, y el coste exacto de esperar (2026-11-19).**
+   > Lo consideré en serio, porque `melora` **todavía** no ha visto la 0075 y meterlo ahora ahorraría una batería
+   > completa de 2 h 09 min: hacerlo después será **otra migración del diario y otra batería**. Y el diseño parece
+   > sano — una restricción `DEFERRABLE INITIALLY DEFERRED` sobre `security_journal_state` que, **al confirmar**,
+   > exija que exista la entrada de la nueva generación: los tres caminos legítimos (`stage`, la función de borrado
+   > de 0064 y la reproducción de la restauración) insertan en la **misma** transacción, así que la cumplirían.
+   >
+   > Aun así **no lo hago**, por tres motivos, y el primero es el que manda: la batería completa **ya está
+   > corriendo** sobre el árbol comitado, y volver a enmendar la invalidaría, así que el ahorro que busco lo
+   > pagaría igual. Segundo, es una decisión de diseño con riesgo real de romper un camino que no he enumerado, y
+   > P9 tiene que decidir además **qué hace el operador** cuando ocurra, que es la mitad que falta. Tercero,
+   > provocarlo exige inyección de SQL al nivel de la aplicación, y el modelo de amenaza ya da ese caso por
+   > perdido para los datos de usuario.
+   >
+   > **Lo que P9 debe saber para no pagarlo dos veces:** decidir esto cuesta **una batería completa**, así que
+   > **se agrupa con cualquier otra migración del diario** que M25 necesite —la de `external_account_unlinked` de
+   > P6 es la candidata natural— en vez de ir sola.
 
    **Por qué se anota en vez de arreglarse:** la alternativa sería permitir rellenar huecos, y eso es exactamente
    lo que R-2 prohíbe para que no se puedan forjar líneas. La rigidez es el objetivo. Lo que falta es **decir qué
@@ -3526,6 +3544,14 @@ sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si 
    intentar reescribir `kind` lo frenó una restricción `CHECK` (`23514`), **no** un disparador, y eso abortó la
    transacción, así que `at` y `generation` **no llegaron a probarse** (`25P02`, «transacción ya fallida»). Con
    `payload` basta para probar que el requisito escrito no se cumple; de los otros tres no afirmo nada.
+
+   **Cerrado el 2026-11-19, y medido por mí contra la migración enmendada.** El disparador pasó a `BEFORE UPDATE`
+   (comprobado en la base con `pg_get_triggerdef`: ya no lleva `OF`) y la comparación es de **fila entera menos
+   `journaled_at`** con `to_jsonb`. Resultado de repetir la misma sonda: el `payload` de la fila ya volcada **ya no
+   se puede reescribir** (`ME016`). Y comprobé además que el código nuevo **`ME017` es alcanzable** —salta cuando
+   el marcado legítimo intenta **colar** otro cambio a la vez (`SET journaled_at = now(), payload = …`)— porque un
+   SQLSTATE inalcanzable es código muerto, y eso es justo lo que yo marcaría en una revisión. Los dos juntos dejan
+   **exactamente un `UPDATE` permitido**: NULL → valor sin tocar nada más, que es el requisito escrito.
 
    **Y el `downgrade` de la 0075 es fiel, medido dos veces** al bajar `melora_ci` a 0074 para poder enmendar la
    migración en el sitio: retira los dos disparadores nuevos, repone el cuerpo de la 0057 **sin** la comprobación

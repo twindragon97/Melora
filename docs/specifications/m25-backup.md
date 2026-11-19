@@ -80,6 +80,49 @@ sobre arena.
 > Las pruebas de **integración** de cada trozo son encargos aparte de `test-verifier`, después, con el código ya
 > puesto: quien implementa escribe las unitarias.
 
+#### El manifiesto se fija aquí, entero, antes de encargar nada
+
+Tres trozos distintos escriben en él, así que si no está fijado de antemano **cada agente inventará su esquema** y
+el tercero reescribirá el del primero. Los campos que un trozo todavía no produce van **presentes y a `null`**, no
+ausentes: es la misma lección de `aditivo-no-basta-si-el-parser-discrimina`, que ya rompió un cliente instalado por
+elegir el tipo según la presencia de una clave.
+
+```jsonc
+{
+  "manifest_version": 1,            // entero. Lo primero que lee el lector; si no lo entiende, se niega
+  "instance_id": "…",               // UUID de la instancia (ADR-0044 §4)
+  "started_at": "…", "finished_at": "…",   // ISO-8601 UTC
+  "database": {                            // P2b
+    "file": "dump.pgcustom",
+    "format": "pgcustom",
+    "sha256": "…", "bytes": 0,
+    "alembic_revision": "…",               // leida de LA MISMA instantanea que el volcado
+    "journal_generation": 0,               // H_b, de la misma instantanea
+    "pg_dump_version": "…", "server_version": "…"   // el cliente puede ser mas nuevo que el servidor
+  },
+  "keyring": {                             // nunca una clave: solo que version hace falta (§6.1 regla 5)
+    "key_version": 0,
+    "digest_key_version": 0
+  },
+  "files": null,                           // P2C lo rellena: por conjunto (media, artwork, avatars),
+                                           // con recuento, bytes y la raiz relativa de cada uno
+  "journal_export": null                   // P2D lo rellena: generacion, sha256, numero de lineas y su MAC
+}
+```
+
+**Reglas que valen para los tres trozos:**
+- **El manifiesto se escribe el último**, a un temporal del mismo directorio, `fsync`, y `os.replace` sobre el
+  nombre final — la mecánica ya probada de `checkpoint.py:110-117`. Es **la prueba de que la copia está completa**.
+- **Nunca una clave, ni un secreto, ni una contraseña.** Sólo **qué versión** del llavero haría falta.
+- **`manifest_version` es obligatorio y se comprueba antes que nada.** Un lector que no entiende la versión se
+  niega en vez de adivinar.
+- Las **rutas son relativas** al directorio de la copia, para que mover la copia no la invalide.
+
+**Y un aviso que sale de la revisión de P1, para P2b y P3:** una restauración de **sólo datos** sobre un esquema ya
+migrado **dispara R-2 en cada fila del diario que venga ya marcada** (`journaled_at` no nulo ⇒ `ME015`). Un
+`pg_restore` completo no tiene el problema, porque crea los disparadores **después** de los datos. Hay que elegir
+el modo de restauración a sabiendas y dejarlo escrito, no descubrirlo con un fallo.
+
 Cuatro cosas, y el manifiesto **se escribe el último y de forma atómica**, porque es la prueba de que la copia está
 completa (§3, «qué es una copia buena»):
 
