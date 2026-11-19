@@ -3012,3 +3012,66 @@ escrita aquí porque el encargo de C9 lo hará otro agente que no ha visto C7-2.
 **Observación menor, anotada y no arreglada:** `_pageSize` y `_minVisiblePairs` están duplicadas en los dos
 controladores, porque en el de pistas son privadas. Pueden divergir en silencio y entonces las dos pestañas
 paginarían distinto. Arreglarlo obliga a tocar el fichero de pistas; se decide cuando las pantallas existan.
+
+### 5.1.20 El cliente, pieza a pieza y lo que encontró cada una (2026-11-19)
+
+Once encargos, **uno por pieza**, cada uno con su mutación vista en rojo como condición de entrega. Todos
+verificados por mí antes de comitar: diff leído, números re-medidos y, cuando el agente avisó de algo que no había
+medido, medido por mí.
+
+| pieza | commit | qué cerró |
+|---|---|---|
+| C7-1a | `b3104846` | modelos de artista, con tipo propio para que el compilador separe los pares |
+| C7-1b | `80419b7f` | el tipo en las seis llamadas (parámetro, cuerpo **y segmento de ruta**) |
+| C7-2 | `d5ce9989` | estado propio, para que una respuesta tardía no caiga en la otra pestaña |
+| C7-3 | `fed4df9e` | la pestaña Artists en móvil (02i) |
+| C7-4a | `18ac13aa` | comparar artistas, con el caso bloqueado apagado |
+| C7-4b | `48cae926` | fusionar, y **el arreglo del deshacer** |
+| C7-5a | `b5f8cc88` | la fila del historial de artistas |
+| C7-5b | `ca471be8` | historial móvil con pestañas (D-377) |
+| C8-2 | `90135e87` | comparar y fusionar en escritorio |
+| C8-3 | `c46182c6` | historial de escritorio con pestañas |
+| C9 | `45a93f3f` | el contador del hub sumando los dos tipos |
+| C10 | `592a6106` | abrir la página de un artista fusionado |
+
+**Falta C8-1**, la lista de escritorio, que depende del recuento de D-378.
+
+#### Los cuatro defectos que no salían en ninguna prueba
+
+Los cuatro los encontré **midiendo**, no leyendo informes, y los cuatro eran visibles para el owner:
+
+1. **`blocked` no lo leía nadie** (medido antes de encargar la pantalla). En pistas el servidor manda siempre
+   `null`, así que ignorarlo no se notaba; en artistas puede ser `true`, y la pantalla habría ofrecido un «Merge»
+   vivo que responde `409`.
+2. **El contador del hub se quedaba viejo** al fusionar un artista, porque sólo el controlador de pistas lo
+   invalidaba. La decisión del agente era correcta mientras el contador fuera sólo de pistas: **caducó** con C9.
+3. **Deshacer recargaba la lista equivocada.** El agente lo clasificó como «el mismo hueco ya aceptado»; al medirlo
+   era otra cosa: `undoMergeFromToast` recargaba **siempre** pistas, así que deshacer un merge de artistas avisaba
+   «Undone» y no devolvía el par a la vista. Su prueba de regresión tiene un rojo mejor que un número: el falso
+   **delata** que se pide `fetchTrackPairs`.
+4. **`redirected_from` no se parseaba en ningún sitio** (cero resultados al grepear `lib`), así que el salto a la
+   página del artista en vivo no ocurría para un artista fusionado.
+
+#### Las tres lecciones de método, que valen más que las piezas
+
+1. **Un aviso de un agente sobre lo que no ha medido es una tarea mía.** Pasó **cuatro** veces (C7-1a, C9, C10 y
+   el riesgo de los andamios). Las cuatro veces, al medirlo, había algo: dos pruebas que sí vigilaban, un defecto
+   real y cuatro rojas escondidas.
+2. **Con un cambio que toca una pantalla compartida, la batería entera no es opcional.** Llevaba la tarde corriendo
+   sólo pruebas dirigidas para no quitarle CPU a la batería de servidor, y C9 dejó **cuatro rojas** que ninguna
+   prueba dirigida podía ver: el contador hace ahora una segunda petición y cuatro montajes sólo respondían la
+   primera.
+3. **Verificar el mecanismo no es verificar la salida.** Es la lección de ayer, y hoy se aplicó al revés y
+   funcionó: cuando un agente **refactorizó** la pantalla de pistas (C8-3, 327 líneas), lo que comprobé no fue su
+   informe sino que **su fichero de pruebas seguía sin modificar y en verde**.
+
+#### Desviaciones conscientes, para que nadie las «arregle»
+
+- **Pestañas en el historial** en vez de la lista única de 05b/D05b (**D-377**), con el motivo en su ficha.
+- **El botón «Merge» queda presente y apagado** en el caso bloqueado, aunque los rótulos de 03d, D03d y D06c digan
+  que desaparece: **manda el HTML**, que lo pinta con la clase `dis` en las dos maquetas.
+- **En escritorio no se conserva la posición de scroll** al cambiar de pestaña, porque el contenedor scrollea una
+  vez para las dos; en móvil sí, porque cada pestaña tiene su lista. El **estado** de cada pestaña persiste en
+  ambos.
+- **El aviso de artistas pone el nombre entre comillas** como 05a, y el de pistas no. Quien se desvía de la maqueta
+  es el de pistas, que es anterior; no se toca dentro de este milestone.
