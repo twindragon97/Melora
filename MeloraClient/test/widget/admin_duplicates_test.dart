@@ -134,6 +134,43 @@ class _FakeRepo implements AdminDuplicatesRepository {
     String? reason,
   }) => throw UnimplementedError();
 
+  // Artistas (C7-1b): su batería está en `admin_duplicates_kind_repository_test`.
+  @override
+  Future<DuplicatesPageResult> fetchArtistPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<DuplicateChangeResult> dismissArtists({
+    required String baseUrl,
+    required String aId,
+    required String bId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<DuplicateChangeResult> undismissArtists({
+    required String baseUrl,
+    required String aId,
+    required String bId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ArtistMergePreviewResult> fetchArtistMergePreview({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<MergeResult> mergeArtists({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+    String? reason,
+  }) => throw UnimplementedError();
+
   // 05 (M24d C3) tiene su propia batería: `admin_merge_history_test.dart`.
   @override
   Future<MergeHistoryPageResult> fetchTrackMerges({

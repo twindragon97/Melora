@@ -138,6 +138,7 @@ sealed class DuplicatesPageResult {
   const DuplicatesPageResult();
 }
 
+/// Página de pares de **pistas**.
 class DuplicatesPageLoaded extends DuplicatesPageResult {
   const DuplicatesPageLoaded({
     required this.pairs,
@@ -147,6 +148,30 @@ class DuplicatesPageLoaded extends DuplicatesPageResult {
   final List<DuplicatePair> pairs;
   final String? nextCursor;
   final int total;
+}
+
+/// Página de pares de **artistas**. Es un tipo paralelo y no un
+/// `DuplicatesPageLoaded<T>` para que `is DuplicatesPageLoaded` (el código de
+/// pistas ya escrito) nunca acepte una página de artistas por error, y para no
+/// cambiar la firma que usan los fakes de pistas.
+class DuplicatesArtistPageLoaded extends DuplicatesPageResult {
+  const DuplicatesArtistPageLoaded({
+    required this.pairs,
+    required this.nextCursor,
+    required this.total,
+  });
+  final List<DuplicateArtistPair> pairs;
+  final String? nextCursor;
+  final int total;
+}
+
+/// El tipo de entidad que se compara, tal como lo escribe el servidor.
+enum DuplicateKind {
+  track('track'),
+  artist('artist');
+
+  const DuplicateKind(this.wire);
+  final String wire;
 }
 
 /// `403`: la sesión ya no tiene `catalog.correct`.
@@ -399,6 +424,27 @@ class MergePreviewFailure extends MergePreviewResult {
   const MergePreviewFailure();
 }
 
+/// Resultado de la vista previa de artistas. Es una jerarquía paralela a
+/// [MergePreviewResult] para que una vista previa de pistas y una de artistas
+/// no se confundan en compilación.
+sealed class ArtistMergePreviewResult {
+  const ArtistMergePreviewResult();
+}
+
+class ArtistMergePreviewLoaded extends ArtistMergePreviewResult {
+  const ArtistMergePreviewLoaded(this.preview);
+  final ArtistMergePreview preview;
+}
+
+/// `404`: alguno de los dos ya no existe o ya está fusionado.
+class ArtistMergePreviewGone extends ArtistMergePreviewResult {
+  const ArtistMergePreviewGone();
+}
+
+class ArtistMergePreviewFailure extends ArtistMergePreviewResult {
+  const ArtistMergePreviewFailure();
+}
+
 /// Por qué falló un merge (spec §2.3 y 06).
 enum MergeFailure {
   /// `409 merge.stale`: el par cambió.
@@ -412,6 +458,10 @@ enum MergeFailure {
 
   /// `409 merge.conflict`: no se cambió nada.
   conflict,
+
+  /// `409 merge.mbid_conflict` (solo artistas): MusicBrainz distintos, no son
+  /// el mismo artista y no se pueden fusionar.
+  mbidConflict,
 
   /// Cualquier otra cosa: red, `5xx`, `400`, `422`.
   other,
@@ -561,6 +611,25 @@ class MergeUndoFailed extends MergeUndoResult {
   const MergeUndoFailed();
 }
 
+/// Página cruda: el tipo de los pares lo decide quien la pidió.
+class _RawPage {
+  const _RawPage({
+    required this.items,
+    required this.nextCursor,
+    required this.total,
+  }) : failure = null;
+
+  const _RawPage.failed(DuplicatesPageResult this.failure)
+    : items = const <Object?>[],
+      nextCursor = null,
+      total = 0;
+
+  final List<Object?> items;
+  final String? nextCursor;
+  final int total;
+  final DuplicatesPageResult? failure;
+}
+
 class AdminDuplicatesRepository {
   const AdminDuplicatesRepository(this._dio);
 
@@ -570,17 +639,77 @@ class AdminDuplicatesRepository {
       ? baseUrl.substring(0, baseUrl.length - 1)
       : baseUrl;
 
-  /// Solo `kind=track`: `kind=artist` responde `404` hasta M24d-2 y no se pide.
+  /// Pares candidatos de pistas (`kind=track`).
   Future<DuplicatesPageResult> fetchTrackPairs({
     required String baseUrl,
     String? cursor,
     int limit = 25,
   }) async {
+    final _RawPage page = await _fetchRawPage(
+      baseUrl,
+      DuplicateKind.track,
+      cursor,
+      limit,
+    );
+    if (page.failure != null) {
+      return page.failure!;
+    }
+    try {
+      return DuplicatesPageLoaded(
+        pairs: <DuplicatePair>[
+          for (final Object? item in page.items)
+            DuplicatePair.fromJson(item! as Map<String, dynamic>),
+        ],
+        nextCursor: page.nextCursor,
+        total: page.total,
+      );
+    } catch (_) {
+      return const DuplicatesPageFailure();
+    }
+  }
+
+  /// Pares candidatos de artistas (`kind=artist`).
+  Future<DuplicatesPageResult> fetchArtistPairs({
+    required String baseUrl,
+    String? cursor,
+    int limit = 25,
+  }) async {
+    final _RawPage page = await _fetchRawPage(
+      baseUrl,
+      DuplicateKind.artist,
+      cursor,
+      limit,
+    );
+    if (page.failure != null) {
+      return page.failure!;
+    }
+    try {
+      return DuplicatesArtistPageLoaded(
+        pairs: <DuplicateArtistPair>[
+          for (final Object? item in page.items)
+            DuplicateArtistPair.fromJson(item! as Map<String, dynamic>),
+        ],
+        nextCursor: page.nextCursor,
+        total: page.total,
+      );
+    } catch (_) {
+      return const DuplicatesPageFailure();
+    }
+  }
+
+  /// Pide la página y la devuelve sin interpretar los pares; los fallos de
+  /// transporte vienen ya traducidos en [_RawPage.failure].
+  Future<_RawPage> _fetchRawPage(
+    String baseUrl,
+    DuplicateKind kind,
+    String? cursor,
+    int limit,
+  ) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '${_root(baseUrl)}/api/v1/admin/catalog/duplicates',
         queryParameters: <String, Object>{
-          'kind': 'track',
+          'kind': kind.wire,
           'limit': limit,
           'cursor': ?cursor,
         },
@@ -589,48 +718,61 @@ class AdminDuplicatesRepository {
       final Object? items = body is Map ? body['items'] : null;
       final Object? total = body is Map ? body['total'] : null;
       if (items is! List || total is! int) {
-        return const DuplicatesPageFailure();
+        return const _RawPage.failed(DuplicatesPageFailure());
       }
       final Object? next = (body as Map)['next_cursor'];
-      return DuplicatesPageLoaded(
-        pairs: <DuplicatePair>[
-          for (final Object? item in items)
-            DuplicatePair.fromJson(item! as Map<String, dynamic>),
-        ],
+      return _RawPage(
+        items: items,
         nextCursor: next is String ? next : null,
         total: total,
       );
     } on DioException catch (exception) {
-      return exception.response?.statusCode == 403
-          ? const DuplicatesPageForbidden()
-          : const DuplicatesPageFailure();
+      return _RawPage.failed(
+        exception.response?.statusCode == 403
+            ? const DuplicatesPageForbidden()
+            : const DuplicatesPageFailure(),
+      );
     } catch (_) {
-      return const DuplicatesPageFailure();
+      return const _RawPage.failed(DuplicatesPageFailure());
     }
   }
 
+  /// Descarta un par de pistas.
   Future<DuplicateChangeResult> dismiss({
     required String baseUrl,
     required String aId,
     required String bId,
-  }) => _change(baseUrl, 'dismiss', aId, bId);
+  }) => _change(baseUrl, 'dismiss', DuplicateKind.track, aId, bId);
 
   Future<DuplicateChangeResult> undismiss({
     required String baseUrl,
     required String aId,
     required String bId,
-  }) => _change(baseUrl, 'undismiss', aId, bId);
+  }) => _change(baseUrl, 'undismiss', DuplicateKind.track, aId, bId);
+
+  Future<DuplicateChangeResult> dismissArtists({
+    required String baseUrl,
+    required String aId,
+    required String bId,
+  }) => _change(baseUrl, 'dismiss', DuplicateKind.artist, aId, bId);
+
+  Future<DuplicateChangeResult> undismissArtists({
+    required String baseUrl,
+    required String aId,
+    required String bId,
+  }) => _change(baseUrl, 'undismiss', DuplicateKind.artist, aId, bId);
 
   Future<DuplicateChangeResult> _change(
     String baseUrl,
     String action,
+    DuplicateKind kind,
     String aId,
     String bId,
   ) async {
     try {
       await _dio.post<dynamic>(
         '${_root(baseUrl)}/api/v1/admin/catalog/duplicates/$action',
-        data: <String, String>{'kind': 'track', 'a_id': aId, 'b_id': bId},
+        data: <String, String>{'kind': kind.wire, 'a_id': aId, 'b_id': bId},
       );
       return DuplicateChangeResult.done;
     } on DioException catch (exception) {
@@ -647,21 +789,52 @@ class AdminDuplicatesRepository {
     required String baseUrl,
     required String absorbedId,
     required String survivorId,
+  }) => _fetchMergePreview<MergePreviewResult>(
+    baseUrl,
+    DuplicateKind.track,
+    absorbedId,
+    survivorId,
+    parse: (Map<String, dynamic> json) =>
+        MergePreviewLoaded(MergePreview.fromJson(json)),
+    gone: const MergePreviewGone(),
+    failure: const MergePreviewFailure(),
+  );
+
+  /// Vista previa de fusionar el artista [absorbedId] en [survivorId].
+  Future<ArtistMergePreviewResult> fetchArtistMergePreview({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+  }) => _fetchMergePreview<ArtistMergePreviewResult>(
+    baseUrl,
+    DuplicateKind.artist,
+    absorbedId,
+    survivorId,
+    parse: (Map<String, dynamic> json) =>
+        ArtistMergePreviewLoaded(ArtistMergePreview.fromJson(json)),
+    gone: const ArtistMergePreviewGone(),
+    failure: const ArtistMergePreviewFailure(),
+  );
+
+  Future<T> _fetchMergePreview<T>(
+    String baseUrl,
+    DuplicateKind kind,
+    String absorbedId,
+    String survivorId, {
+    required T Function(Map<String, dynamic> json) parse,
+    required T gone,
+    required T failure,
   }) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
-        '${_root(baseUrl)}/api/v1/admin/catalog/track/$absorbedId/merge-preview',
+        '${_root(baseUrl)}/api/v1/admin/catalog/${kind.wire}/$absorbedId/merge-preview',
         queryParameters: <String, String>{'into': survivorId},
       );
-      return MergePreviewLoaded(
-        MergePreview.fromJson(response.data as Map<String, dynamic>),
-      );
+      return parse(response.data as Map<String, dynamic>);
     } on DioException catch (exception) {
-      return exception.response?.statusCode == 404
-          ? const MergePreviewGone()
-          : const MergePreviewFailure();
+      return exception.response?.statusCode == 404 ? gone : failure;
     } catch (_) {
-      return const MergePreviewFailure();
+      return failure;
     }
   }
 
@@ -671,10 +844,26 @@ class AdminDuplicatesRepository {
     required String absorbedId,
     required String survivorId,
     String? reason,
-  }) async {
+  }) => _merge(baseUrl, DuplicateKind.track, absorbedId, survivorId, reason);
+
+  /// Fusiona el artista [absorbedId] en [survivorId].
+  Future<MergeResult> mergeArtists({
+    required String baseUrl,
+    required String absorbedId,
+    required String survivorId,
+    String? reason,
+  }) => _merge(baseUrl, DuplicateKind.artist, absorbedId, survivorId, reason);
+
+  Future<MergeResult> _merge(
+    String baseUrl,
+    DuplicateKind kind,
+    String absorbedId,
+    String survivorId,
+    String? reason,
+  ) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
-        '${_root(baseUrl)}/api/v1/admin/catalog/track/$absorbedId/merge',
+        '${_root(baseUrl)}/api/v1/admin/catalog/${kind.wire}/$absorbedId/merge',
         data: <String, Object?>{'into_id': survivorId, 'reason': reason},
       );
       final Map<String, dynamic> body = response.data as Map<String, dynamic>;
@@ -695,6 +884,7 @@ class AdminDuplicatesRepository {
         'merge.stale' => MergeFailure.stale,
         'merge.busy' => MergeFailure.busy,
         'merge.conflict' => MergeFailure.conflict,
+        'merge.mbid_conflict' => MergeFailure.mbidConflict,
         _ => MergeFailure.other,
       });
     } catch (_) {
@@ -712,7 +902,7 @@ class AdminDuplicatesRepository {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '${_root(baseUrl)}/api/v1/admin/catalog/merges',
         queryParameters: <String, Object>{
-          'kind': 'track',
+          'kind': DuplicateKind.track.wire,
           'limit': limit,
           'cursor': ?cursor,
         },
