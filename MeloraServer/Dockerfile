@@ -65,8 +65,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 
-RUN groupadd --system melora \
-    && useradd --system --gid melora --home-dir /app --no-create-home melora \
+# UID/GID fijos a 999, que es el numero que ya tenian los contenedores
+# existentes, asi que no cambia nada en sus volumenes. Con un bind del anfitrion
+# como destino de copias (`MELORA_BACKUP_HOST_PATH`, ADR-0044 §3) los permisos
+# son los de la carpeta del anfitrion y `pg_dump` falla si no pertenece a este
+# UID: sin numero fijo no se puede ni escribir la instruccion al operador, y una
+# actualizacion de la imagen base podria asignar otro y dejar inaccesibles los
+# volumenes existentes. Va aqui y no en `api` porque el worker tambien se
+# beneficia.
+RUN groupadd --system --gid 999 melora \
+    && useradd --system --uid 999 --gid melora --home-dir /app --no-create-home melora \
     && mkdir -p /data/media /data/artwork /data/cache /data/instance /data/toolchain /data/tmp \
     && chown -R melora:melora /data \
     && mkdir -p /keyring \
@@ -89,10 +97,15 @@ USER melora
 FROM runtime-base AS melora-api
 USER root
 # Cliente de PostgreSQL para `pg_dump` (copias de seguridad, ADR-0044). Solo en
-# `api`; el worker no lo recibe. El paquete por defecto de Debian trixie es el
-# 17, que sirve: `pg_dump` debe ser >= que el servidor (16).
+# `api`; el worker no lo recibe. Se fija el major (17) a proposito, no el
+# metapaquete `postgresql-client`: `pg_dump` debe ser >= que el servidor (16.15)
+# y Debian trixie no tiene el 16. Con el metapaquete, una reconstruccion futura
+# podria cambiar el major sin que nadie lo decida. Si el servidor sube a 18 hay
+# que tocar este fichero, y es lo que se quiere: visible, no silencioso. Esto no
+# evita lo que arrastra (psql y demas binarios, y Perl por
+# `postgresql-client-common`); se acepta, ADR-0044 §1.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 # Destino de las copias (ADR-0044 §3): raiz 0700 y propiedad de `melora`. Sin
 # esto, un volumen con nombre montado en una ruta inexistente en la imagen queda
