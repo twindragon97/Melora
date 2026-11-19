@@ -3174,6 +3174,17 @@ pantalla que ya funciona.
 3. **Las constantes de paginación.** `_pageSize` y `_minVisiblePairs` están repetidas en los dos controladores de
    estado (`admin_duplicates.dart` y `admin_duplicate_artists.dart`) porque en el de pistas son privadas. Si
    divergen, las dos pestañas paginan distinto y nadie se entera.
+4. **El controlador del historial de artistas** (C7-5b) repite **~200 líneas** del de pistas —`refresh`,
+   `loadMore`, `undo` y `_reconcileBlocks`— porque los tipos de fila no están emparentados. Es la copia **más
+   grande** de las cinco, y `_reconcileBlocks` es lógica con reglas (deshacer un merge posterior desbloquea los
+   anteriores): si se arregla un defecto en una copia y no en la otra, una pestaña se comporta distinto de la
+   otra. **Esta es la que conviene unificar primero.**
+5. **El segmentado.** `_Tabs` y `_TabButton` del historial son copias de los de la pantalla de duplicados, donde
+   son privados.
+
+**El total: cinco copias, todas por la misma causa.** Lo que había que compartir era privado del fichero de
+pistas, y a los encargos se les prohibió tocarlo para no arriesgar la pantalla que ya funciona. Fue la decisión
+correcta pieza a pieza y deja una factura que conviene pagar junta.
 
 **Cuándo tocarlo:** cuando las pantallas de escritorio existan y el milestone esté cerrado, en un encargo propio
 que suba lo compartido a un sitio común y **sin cambiar comportamiento**, con la batería del cliente entera como

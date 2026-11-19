@@ -3240,6 +3240,23 @@ abstract final class AppStrings {
       "Couldn't undo: this merge no longer exists.";
   static const String mergeUndoFailed = "Couldn't undo. Nothing was changed.";
 
+  /// Historial de artistas: no hay audio que cambie, así que `audioChanged`
+  /// no puede salir del servidor. Si llegara, cae en el texto genérico de
+  /// «unknown» y nunca habla de audio.
+  static String artistMergeUndoBlockedReason(
+    MergeUndoBlock reason,
+    String name,
+  ) => switch (reason) {
+    MergeUndoBlock.laterMerge => 'Undo the later merge into «$name» first',
+    MergeUndoBlock.alreadyUndone => 'This merge was already undone',
+    MergeUndoBlock.audioChanged ||
+    MergeUndoBlock.unknown => "This merge can't be undone right now",
+  };
+  static String artistMergeUndoBlockedNow(MergeUndoBlock reason, String name) =>
+      "Couldn't undo: ${artistMergeUndoBlockedReason(reason, name)}.";
+  static const String artistMergeUndoBusy =
+      'Melora is busy with these artists. Try again in a moment.';
+
   // M24d C5/C6 · escritorio (maqueta `m24d-desktop.html` D03-D06): donde la
   // maqueta de escritorio dice otra cosa que la móvil, manda la de escritorio.
   static String mergeShortDate(DateTime date) {

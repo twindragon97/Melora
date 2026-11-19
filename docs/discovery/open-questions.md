@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-377 · El historial de merges lleva pestañas Tracks/Artists (2026-11-19, decidida)
+
+**Lo encontré al ir a encargar la pantalla**, comparando la maqueta con el contrato del servidor: la maqueta
+**05b** dibuja el historial como **una sola lista que ya mezcla los dos tipos** —su cuarta fila es
+«Guns N' Roses → Guns N' Roses», un artista, junto a tres pistas— y **no tiene segmentado**. Pero
+`GET /api/v1/admin/catalog/merges` pide el `kind` como **parámetro obligatorio** y sirve **un tipo por
+petición**. O sea que la maqueta aprobada y el contrato no encajan, y eso no se ve leyendo sólo una de las dos.
+
+Le ofrecí tres salidas: pestañas (una petición por pestaña, paginación correcta, cero servidor); una lista mezclada
+en el cliente (fiel a 05b, pero **dos cursores independientes**, así que al paginar el orden puede repetir o
+saltarse filas, y habría que poner tope y renunciar al scroll infinito); o una lista mezclada **bien**, con el
+servidor devolviendo los dos tipos con un cursor único — correcta, pero hoy toca servidor y **reabre la revisión y
+la auditoría ya pasadas**.
+
+**El owner decide pestañas.** Queda una **desviación consciente de 05b**, y es coherente con **02i**, que él mismo
+aprobó con segmentado en la pantalla de duplicados. La lista mezclada con cursor único queda como mejora posible
+si algún día molesta tener que cambiar de pestaña.
+
 ### D-376 · La pantalla de comparar ensaña el identificador de MusicBrainz **efectivo** (2026-11-18, decidida)
 
 Lo encontró la revisión de servicios: el bloqueo por «identificadores distintos» usa la referencia **o** el que

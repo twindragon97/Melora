@@ -25,15 +25,216 @@ bool _isMotionReduced(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
     View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
-class AdminMergeHistoryView extends ConsumerStatefulWidget {
+enum _HistoryTab { tracks, artists }
+
+/// Una fila lista para pintar. Las dos pestañas la rellenan desde su propia
+/// entrada: la fila no sabe de qué tipo es y por tanto no puede decir nada
+/// que solo valga para uno (el audio, por ejemplo).
+class _RowData {
+  const _RowData({
+    required this.mergeId,
+    required this.title,
+    required this.mergedAt,
+    required this.actor,
+    required this.undoneAt,
+    required this.canUndo,
+    required this.blockedText,
+    required this.isUndoing,
+    required this.isJustUndone,
+    required this.note,
+    required this.onUndo,
+  });
+
+  final String mergeId;
+  final String title;
+  final DateTime mergedAt;
+  final String actor;
+  final DateTime? undoneAt;
+  final bool canUndo;
+
+  /// Motivo del bloqueo ya redactado; `null` si no hay bloqueo que contar.
+  final String? blockedText;
+  final bool isUndoing;
+  final bool isJustUndone;
+  final String? note;
+  final VoidCallback onUndo;
+}
+
+/// Historial móvil con pestañas Tracks / Artists (D-377, desviación consciente
+/// de 05b, que dibuja una lista mezclada: el servidor sirve un tipo por
+/// petición y mezclarlos pediría dos cursores). Cada pestaña lee su estado y
+/// la de artistas no se pide hasta abrirla.
+class AdminMergeHistoryView extends StatefulWidget {
   const AdminMergeHistoryView({super.key});
 
   @override
-  ConsumerState<AdminMergeHistoryView> createState() =>
-      _AdminMergeHistoryViewState();
+  State<AdminMergeHistoryView> createState() => _AdminMergeHistoryViewState();
 }
 
-class _AdminMergeHistoryViewState extends ConsumerState<AdminMergeHistoryView> {
+class _AdminMergeHistoryViewState extends State<AdminMergeHistoryView> {
+  _HistoryTab _tab = _HistoryTab.tracks;
+  bool _hasOpenedArtists = false;
+
+  void _selectTab(_HistoryTab tab) {
+    if (tab == _tab) {
+      return;
+    }
+    setState(() {
+      _tab = tab;
+      _hasOpenedArtists = _hasOpenedArtists || tab == _HistoryTab.artists;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.app,
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _tab.index,
+          sizing: StackFit.expand,
+          children: <Widget>[
+            _TracksHistory(tab: _tab, onSelectTab: _selectTab),
+            if (_hasOpenedArtists)
+              _ArtistsHistory(tab: _tab, onSelectTab: _selectTab)
+            else
+              const SizedBox.shrink(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TracksHistory extends ConsumerWidget {
+  const _TracksHistory({required this.tab, required this.onSelectTab});
+
+  final _HistoryTab tab;
+  final void Function(_HistoryTab tab) onSelectTab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final MergeHistoryState state = ref.watch(adminMergeHistoryProvider);
+    final AdminMergeHistoryController controller = ref.read(
+      adminMergeHistoryProvider.notifier,
+    );
+    return _HistoryList(
+      tab: tab,
+      onSelectTab: onSelectTab,
+      load: state.load,
+      isLoadingMore: state.isLoadingMore,
+      isLocked: state.undoing.isNotEmpty,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      rows: <_RowData>[
+        for (final MergeHistoryEntry entry in state.entries)
+          _RowData(
+            mergeId: entry.mergeId,
+            title: AppStrings.mergeHistoryRowTitle(
+              entry.absorbed.title,
+              entry.survivor.title,
+            ),
+            mergedAt: entry.mergedAt,
+            actor: entry.actorDisplayName,
+            undoneAt: entry.undoneAt,
+            canUndo: entry.canUndo,
+            blockedText: entry.blockedBy == null
+                ? null
+                : AppStrings.mergeUndoBlockedReason(
+                    entry.blockedBy!,
+                    entry.survivor.title,
+                  ),
+            isUndoing: state.undoing.contains(entry.mergeId),
+            isJustUndone: state.justUndone.contains(entry.mergeId),
+            note: state.notes[entry.mergeId],
+            onUndo: () => controller.undo(entry),
+          ),
+      ],
+    );
+  }
+}
+
+class _ArtistsHistory extends ConsumerWidget {
+  const _ArtistsHistory({required this.tab, required this.onSelectTab});
+
+  final _HistoryTab tab;
+  final void Function(_HistoryTab tab) onSelectTab;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ArtistMergeHistoryState state = ref.watch(
+      adminArtistMergeHistoryProvider,
+    );
+    final AdminArtistMergeHistoryController controller = ref.read(
+      adminArtistMergeHistoryProvider.notifier,
+    );
+    return _HistoryList(
+      tab: tab,
+      onSelectTab: onSelectTab,
+      load: state.load,
+      isLoadingMore: state.isLoadingMore,
+      isLocked: state.undoing.isNotEmpty,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      rows: <_RowData>[
+        for (final ArtistMergeHistoryEntry entry in state.entries)
+          _RowData(
+            mergeId: entry.mergeId,
+            title: AppStrings.mergeHistoryRowTitle(
+              entry.absorbed.name,
+              entry.survivor.name,
+            ),
+            mergedAt: entry.mergedAt,
+            actor: entry.actorDisplayName,
+            undoneAt: entry.undoneAt,
+            canUndo: entry.canUndo,
+            blockedText: entry.blockedBy == null
+                ? null
+                : AppStrings.artistMergeUndoBlockedReason(
+                    entry.blockedBy!,
+                    entry.survivor.name,
+                  ),
+            isUndoing: state.undoing.contains(entry.mergeId),
+            isJustUndone: state.justUndone.contains(entry.mergeId),
+            note: state.notes[entry.mergeId],
+            onUndo: () => controller.undo(entry),
+          ),
+      ],
+    );
+  }
+}
+
+/// La lista de una pestaña, con su propio scroll: cambiar de pestaña no pierde
+/// la posición de ninguna.
+class _HistoryList extends StatefulWidget {
+  const _HistoryList({
+    required this.tab,
+    required this.onSelectTab,
+    required this.load,
+    required this.rows,
+    required this.isLoadingMore,
+    required this.isLocked,
+    required this.onRefresh,
+    required this.onLoadMore,
+  });
+
+  final _HistoryTab tab;
+  final void Function(_HistoryTab tab) onSelectTab;
+  final MergeHistoryLoad load;
+  final List<_RowData> rows;
+  final bool isLoadingMore;
+
+  /// Hay un undo en vuelo en alguna fila: ninguna otra se puede pulsar.
+  final bool isLocked;
+  final VoidCallback onRefresh;
+  final VoidCallback onLoadMore;
+
+  @override
+  State<_HistoryList> createState() => _HistoryListState();
+}
+
+class _HistoryListState extends State<_HistoryList> {
   final ScrollController _scroll = ScrollController();
 
   @override
@@ -42,7 +243,7 @@ class _AdminMergeHistoryViewState extends ConsumerState<AdminMergeHistoryView> {
     _scroll.addListener(() {
       if (_scroll.hasClients &&
           _scroll.position.extentAfter < _loadMoreExtent) {
-        ref.read(adminMergeHistoryProvider.notifier).loadMore();
+        widget.onLoadMore();
       }
     });
   }
@@ -55,61 +256,125 @@ class _AdminMergeHistoryViewState extends ConsumerState<AdminMergeHistoryView> {
 
   @override
   Widget build(BuildContext context) {
-    final MergeHistoryState state = ref.watch(adminMergeHistoryProvider);
-    final AdminMergeHistoryController controller = ref.read(
-      adminMergeHistoryProvider.notifier,
-    );
     final bool isEmpty =
-        state.load == MergeHistoryLoad.loaded && state.entries.isEmpty;
+        widget.load == MergeHistoryLoad.loaded && widget.rows.isEmpty;
 
     final List<Widget> blocks = <Widget>[
       const PageHeader(title: AppStrings.mergeHistoryTitle, small: true),
-      if (state.load == MergeHistoryLoad.loading) const _Skeleton(),
-      if (state.load == MergeHistoryLoad.failed) ...<Widget>[
+      _Tabs(selected: widget.tab, onSelect: widget.onSelectTab),
+      if (widget.load == MergeHistoryLoad.loading) const _Skeleton(),
+      if (widget.load == MergeHistoryLoad.failed) ...<Widget>[
         const _ErrorNote(),
         _SecondaryButton(
           label: AppStrings.duplicatesTryAgain,
-          onTap: controller.refresh,
+          onTap: widget.onRefresh,
         ),
       ],
       if (isEmpty) const _EmptyCard(),
-      if (state.load == MergeHistoryLoad.loaded && !isEmpty) ...<Widget>[
+      if (widget.load == MergeHistoryLoad.loaded && !isEmpty) ...<Widget>[
         _Card(
           children: <Widget>[
-            for (final MergeHistoryEntry entry in state.entries)
+            for (final _RowData row in widget.rows)
               _EntryRow(
-                key: ValueKey<String>(entry.mergeId),
-                entry: entry,
-                isUndoing: state.undoing.contains(entry.mergeId),
-                isLocked: state.undoing.isNotEmpty,
-                isJustUndone: state.justUndone.contains(entry.mergeId),
-                note: state.notes[entry.mergeId],
-                onUndo: () => controller.undo(entry),
+                key: ValueKey<String>(row.mergeId),
+                row: row,
+                isLocked: widget.isLocked,
               ),
           ],
         ),
-        if (state.isLoadingMore) const _Skeleton(rows: 1),
+        if (widget.isLoadingMore) const _Skeleton(rows: 1),
       ],
     ];
 
-    return Scaffold(
-      backgroundColor: AppColors.app,
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(
-            pageSideGap,
-            pageTopGap,
-            pageSideGap,
-            pageBottomGap + 80,
+    return ListView(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(
+        pageSideGap,
+        pageTopGap,
+        pageSideGap,
+        pageBottomGap + 80,
+      ),
+      children: <Widget>[
+        for (int i = 0; i < blocks.length; i++) ...<Widget>[
+          if (i != 0) const SizedBox(height: 20),
+          blocks[i],
+        ],
+      ],
+    );
+  }
+}
+
+/// «Tracks / Artists», el mismo segmentado que la pantalla de duplicados
+/// (02i). Cambiar de pestaña es inmediato.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.selected, required this.onSelect});
+
+  final _HistoryTab selected;
+  final void Function(_HistoryTab tab) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.ghostFill,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: <Widget>[
+          _TabButton(
+            label: AppStrings.duplicatesTabTracks,
+            isSelected: selected == _HistoryTab.tracks,
+            onTap: () => onSelect(_HistoryTab.tracks),
           ),
-          children: <Widget>[
-            for (int i = 0; i < blocks.length; i++) ...<Widget>[
-              if (i != 0) const SizedBox(height: 20),
-              blocks[i],
-            ],
-          ],
+          _TabButton(
+            label: AppStrings.duplicatesTabArtists,
+            isSelected: selected == _HistoryTab.artists,
+            onTap: () => onSelect(_HistoryTab.artists),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? AppColors.tint(AppColors.blue, 0.2)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Text(
+              label,
+              style: AppTypography.chip.copyWith(
+                fontSize: 13,
+                color: isSelected ? AppColors.blueNote : AppColors.textMuted,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -296,35 +561,25 @@ class _Skeleton extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
-  const _EntryRow({
-    required this.entry,
-    required this.isUndoing,
-    required this.isLocked,
-    required this.isJustUndone,
-    required this.note,
-    required this.onUndo,
-    super.key,
-  });
+  const _EntryRow({required this.row, required this.isLocked, super.key});
 
-  final MergeHistoryEntry entry;
-  final bool isUndoing;
+  final _RowData row;
 
   /// Hay un undo en vuelo en alguna fila: ninguna otra se puede pulsar.
   final bool isLocked;
-  final bool isJustUndone;
-  final String? note;
-  final VoidCallback onUndo;
 
   @override
   Widget build(BuildContext context) {
-    final DateTime? undoneAt = entry.undoneAt;
+    final DateTime? undoneAt = row.undoneAt;
     final bool isUndone = undoneAt != null;
-    final MergeUndoBlock? blocked = entry.blockedBy;
+    final String? blockedText = row.blockedText;
+    final bool isJustUndone = row.isJustUndone;
+    final String? note = row.note;
     final String chipText = isUndone
         ? AppStrings.mergeHistoryUndone(undoneAt, DateTime.now())
         : AppStrings.mergeHistoryMerged;
 
-    final Widget row = Padding(
+    final Widget content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,10 +588,7 @@ class _EntryRow extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  AppStrings.mergeHistoryRowTitle(
-                    entry.absorbed.title,
-                    entry.survivor.title,
-                  ),
+                  row.title,
                   style: AppTypography.body.copyWith(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -351,7 +603,7 @@ class _EntryRow extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            AppStrings.mergeHistoryMeta(entry.mergedAt, entry.actorDisplayName),
+            AppStrings.mergeHistoryMeta(row.mergedAt, row.actor),
             style: AppTypography.caption.copyWith(
               fontSize: 12,
               fontWeight: FontWeight.w500,
@@ -370,26 +622,20 @@ class _EntryRow extends StatelessWidget {
                 ),
               ),
             ),
-          ] else if (!isUndone && entry.canUndo) ...<Widget>[
+          ] else if (!isUndone && row.canUndo) ...<Widget>[
             const SizedBox(height: 8),
             _UndoButton(
-              isUndoing: isUndoing,
+              isUndoing: row.isUndoing,
               isLocked: isLocked,
-              onTap: onUndo,
+              onTap: row.onUndo,
             ),
-          ] else if (!isUndone && blocked != null) ...<Widget>[
+          ] else if (!isUndone && blockedText != null) ...<Widget>[
             const SizedBox(height: 8),
-            _ReasonText(
-              text: AppStrings.mergeUndoBlockedReason(
-                blocked,
-                entry.survivor.title,
-              ),
-              color: AppColors.warningLight,
-            ),
+            _ReasonText(text: blockedText, color: AppColors.warningLight),
           ],
           if (note != null) ...<Widget>[
             const SizedBox(height: 8),
-            _ReasonText(text: note!, color: AppColors.failedLight),
+            _ReasonText(text: note, color: AppColors.failedLight),
           ],
         ],
       ),
@@ -407,7 +653,7 @@ class _EntryRow extends StatelessWidget {
           bottom: const BorderSide(color: AppColors.rowDivider),
         ),
       ),
-      child: row,
+      child: content,
     );
   }
 }

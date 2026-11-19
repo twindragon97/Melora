@@ -288,6 +288,246 @@ adminMergeHistoryProvider =
       MergeHistoryState
     >(AdminMergeHistoryController.new);
 
+/// Estado del registro de artistas. Es propio y no comparte nada con el de
+/// pistas: una respuesta tardía de una pestaña no puede caer en la otra.
+class ArtistMergeHistoryState {
+  const ArtistMergeHistoryState({
+    this.load = MergeHistoryLoad.loading,
+    this.entries = const <ArtistMergeHistoryEntry>[],
+    this.nextCursor,
+    this.isLoadingMore = false,
+    this.undoing = const <String>{},
+    this.justUndone = const <String>{},
+    this.notes = const <String, String>{},
+  });
+
+  final MergeHistoryLoad load;
+  final List<ArtistMergeHistoryEntry> entries;
+  final String? nextCursor;
+  final bool isLoadingMore;
+  final Set<String> undoing;
+  final Set<String> justUndone;
+  final Map<String, String> notes;
+
+  ArtistMergeHistoryState copyWith({
+    MergeHistoryLoad? load,
+    List<ArtistMergeHistoryEntry>? entries,
+    String? Function()? nextCursor,
+    bool? isLoadingMore,
+    Set<String>? undoing,
+    Set<String>? justUndone,
+    Map<String, String>? notes,
+  }) => ArtistMergeHistoryState(
+    load: load ?? this.load,
+    entries: entries ?? this.entries,
+    nextCursor: nextCursor == null ? this.nextCursor : nextCursor(),
+    isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+    undoing: undoing ?? this.undoing,
+    justUndone: justUndone ?? this.justUndone,
+    notes: notes ?? this.notes,
+  );
+}
+
+/// Misma mecánica que [AdminMergeHistoryController] sobre los merges de
+/// artistas. Solo se lee cuando la pestaña se abre: nadie observa el
+/// proveedor antes.
+class AdminArtistMergeHistoryController
+    extends Notifier<ArtistMergeHistoryState> {
+  @override
+  ArtistMergeHistoryState build() {
+    Future<void>.microtask(refresh);
+    return const ArtistMergeHistoryState();
+  }
+
+  AdminDuplicatesRepository get _repository =>
+      ref.read(adminDuplicatesRepositoryProvider);
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+
+  int _readGeneration = 0;
+  int _reconcileGeneration = 0;
+
+  Future<void> refresh() async {
+    final String? baseUrl = _baseUrl;
+    final int generation = ++_readGeneration;
+    state = const ArtistMergeHistoryState();
+    if (baseUrl == null) {
+      state = state.copyWith(load: MergeHistoryLoad.failed);
+      return;
+    }
+    final ArtistMergeHistoryPageResult result = await _repository
+        .fetchArtistMerges(baseUrl: baseUrl, limit: _pageSize);
+    if (!ref.mounted || generation != _readGeneration) {
+      return;
+    }
+    state = switch (result) {
+      ArtistMergeHistoryLoaded() => ArtistMergeHistoryState(
+        load: MergeHistoryLoad.loaded,
+        entries: result.entries,
+        nextCursor: result.nextCursor,
+      ),
+      ArtistMergeHistoryFailure() => state.copyWith(
+        load: MergeHistoryLoad.failed,
+      ),
+    };
+  }
+
+  Future<void> loadMore() async {
+    final String? cursor = state.nextCursor;
+    final String? baseUrl = _baseUrl;
+    if (cursor == null ||
+        baseUrl == null ||
+        state.isLoadingMore ||
+        state.load != MergeHistoryLoad.loaded) {
+      return;
+    }
+    final int generation = _readGeneration;
+    state = state.copyWith(isLoadingMore: true);
+    final ArtistMergeHistoryPageResult result = await _repository
+        .fetchArtistMerges(baseUrl: baseUrl, cursor: cursor, limit: _pageSize);
+    if (!ref.mounted || generation != _readGeneration) {
+      return;
+    }
+    if (result is! ArtistMergeHistoryLoaded) {
+      state = state.copyWith(isLoadingMore: false);
+      return;
+    }
+    final Set<String> known = <String>{
+      for (final ArtistMergeHistoryEntry entry in state.entries) entry.mergeId,
+    };
+    state = state.copyWith(
+      isLoadingMore: false,
+      nextCursor: () => result.nextCursor,
+      entries: <ArtistMergeHistoryEntry>[
+        ...state.entries,
+        for (final ArtistMergeHistoryEntry entry in result.entries)
+          if (!known.contains(entry.mergeId)) entry,
+      ],
+    );
+  }
+
+  Future<void> undo(ArtistMergeHistoryEntry entry) async {
+    final String id = entry.mergeId;
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null || state.undoing.contains(id)) {
+      return;
+    }
+    state = state.copyWith(
+      undoing: <String>{...state.undoing, id},
+      notes: <String, String>{...state.notes}..remove(id),
+    );
+    final MergeUndoResult result = await _repository.undoMerge(
+      baseUrl: baseUrl,
+      mergeId: id,
+    );
+    if (!ref.mounted) {
+      return;
+    }
+    final Set<String> stillUndoing = <String>{...state.undoing}..remove(id);
+    switch (result) {
+      case MergeUndone(:final DateTime undoneAt):
+        state = state.copyWith(
+          undoing: stillUndoing,
+          justUndone: <String>{...state.justUndone, id},
+          entries: <ArtistMergeHistoryEntry>[
+            for (final ArtistMergeHistoryEntry e in state.entries)
+              if (e.mergeId == id)
+                e.copyWith(
+                  undoneAt: undoneAt,
+                  canUndo: false,
+                  blockedBy: MergeUndoBlock.alreadyUndone,
+                )
+              else
+                e,
+          ],
+        );
+        ref.read(adminDuplicateArtistsProvider.notifier).refresh();
+        ref.invalidate(duplicatesCountProvider);
+        _reconcileBlocks();
+      case MergeUndoBlocked(:final MergeUndoBlock reason):
+        _setNote(
+          id,
+          AppStrings.artistMergeUndoBlockedNow(reason, entry.survivor.name),
+          stillUndoing,
+        );
+      case MergeUndoGone():
+        _setNote(id, AppStrings.mergeUndoGone, stillUndoing);
+      case MergeUndoBusy():
+        _setNote(id, AppStrings.artistMergeUndoBusy, stillUndoing);
+      case MergeUndoFailed():
+        _setNote(id, AppStrings.mergeUndoFailed, stillUndoing);
+    }
+  }
+
+  /// Como en pistas: deshacer una fusión puede desbloquear las anteriores
+  /// sobre el mismo superviviente (`later_merge`); lo decide el servidor.
+  Future<void> _reconcileBlocks() async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return;
+    }
+    final int generation = _readGeneration;
+    final int reconciliation = ++_reconcileGeneration;
+    final Set<String> wanted = <String>{
+      for (final ArtistMergeHistoryEntry entry in state.entries) entry.mergeId,
+    };
+    final Map<String, ArtistMergeHistoryEntry> fresh =
+        <String, ArtistMergeHistoryEntry>{};
+    String? cursor;
+    int pages = 0;
+    do {
+      final ArtistMergeHistoryPageResult result = await _repository
+          .fetchArtistMerges(
+            baseUrl: baseUrl,
+            cursor: cursor,
+            limit: _pageSize,
+          );
+      if (!ref.mounted ||
+          generation != _readGeneration ||
+          reconciliation != _reconcileGeneration) {
+        return;
+      }
+      if (result is! ArtistMergeHistoryLoaded) {
+        break;
+      }
+      for (final ArtistMergeHistoryEntry entry in result.entries) {
+        fresh[entry.mergeId] = entry;
+      }
+      cursor = result.nextCursor;
+      pages++;
+    } while (cursor != null &&
+        pages < _maxReconcilePages &&
+        !fresh.keys.toSet().containsAll(wanted));
+    state = state.copyWith(
+      entries: <ArtistMergeHistoryEntry>[
+        for (final ArtistMergeHistoryEntry entry in state.entries)
+          if (state.justUndone.contains(entry.mergeId) ||
+              state.undoing.contains(entry.mergeId))
+            entry
+          else
+            fresh[entry.mergeId] ?? entry,
+      ],
+    );
+  }
+
+  void _setNote(String id, String text, Set<String> undoing) {
+    state = state.copyWith(
+      undoing: undoing,
+      notes: <String, String>{...state.notes, id: text},
+    );
+  }
+}
+
+final NotifierProvider<
+  AdminArtistMergeHistoryController,
+  ArtistMergeHistoryState
+>
+adminArtistMergeHistoryProvider =
+    NotifierProvider.autoDispose<
+      AdminArtistMergeHistoryController,
+      ArtistMergeHistoryState
+    >(AdminArtistMergeHistoryController.new);
+
 /// «Undo» del aviso «Merged into {B}» (05a). Corre sobre el contenedor y no
 /// sobre un `ref` de pantalla, porque la pantalla de comparar ya se cerró.
 /// Un aviso no puede dejar marca persistente bajo una fila, así que un fallo
