@@ -64,7 +64,10 @@ Future<void> _loadFonts() async {
 void main() {
   setUpAll(_loadFonts);
 
-  Future<GoRouter> pumpMobileApp(WidgetTester tester) async {
+  Future<GoRouter> pumpMobileApp(
+    WidgetTester tester, {
+    Map<String, dynamic>? artistBody,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(412, 915);
     addTearDown(tester.view.reset);
@@ -103,16 +106,18 @@ void main() {
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(
             getArtistHandler: ({required baseUrl, required artistId}) async =>
-                const ArtistDetailSuccess(
-                  ArtistDetailResponse(
-                    id: 'artist-A',
-                    name: 'Test Artist',
-                    albums: <AlbumSummaryResponse>[],
-                    canFollowArtist: true,
-                    youtubeMusicBrowseId: 'UCabc',
-                    onYourServer: null,
+                artistBody != null
+                ? ArtistDetailSuccess(ArtistDetailResponse.fromJson(artistBody))
+                : const ArtistDetailSuccess(
+                    ArtistDetailResponse(
+                      id: 'artist-A',
+                      name: 'Test Artist',
+                      albums: <AlbumSummaryResponse>[],
+                      canFollowArtist: true,
+                      youtubeMusicBrowseId: 'UCabc',
+                      onYourServer: null,
+                    ),
                   ),
-                ),
           ),
         ),
         externalPageRepositoryProvider.overrideWithValue(
@@ -190,5 +195,55 @@ void main() {
       <int>[searchTab, searchTab],
       reason: 'ni el salto ni Atrás deben cambiar de pestaña',
     );
+  });
+
+  // C10 (M24d-2): A fusionado en B. El servidor devuelve B y añade
+  // `redirected_from: "A"` sólo si hay redirección (la clave falta si no).
+  Future<void> openArtistA(WidgetTester tester, GoRouter router) async {
+    router.go(Routes.search);
+    await tester.pumpAndSettle();
+    unawaited(
+      GoRouter.of(
+        tester.element(find.byType(SearchScreen)),
+      ).push(Routes.catalogArtist('artist-A')),
+    );
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('artista fusionado (redirected_from == id pedido): salta a la '
+      'página viva', (WidgetTester tester) async {
+    final GoRouter router = await pumpMobileApp(
+      tester,
+      artistBody: <String, dynamic>{
+        'id': 'artist-B',
+        'name': 'Merged Artist',
+        'albums': <Object?>[],
+        'youtube_music_browse_id': 'UCabc',
+        'redirected_from': 'artist-A',
+      },
+    );
+    await openArtistA(tester, router);
+
+    expect(find.byType(ExternalArtistScreen), findsOneWidget);
+    expect(find.byType(CatalogArtistScreen), findsNothing);
+  });
+
+  testWidgets('ids distintos y sin redirected_from: no salta (el detalle es '
+      'de otra ruta)', (WidgetTester tester) async {
+    final GoRouter router = await pumpMobileApp(
+      tester,
+      artistBody: <String, dynamic>{
+        'id': 'artist-B',
+        'name': 'Other Artist',
+        'albums': <Object?>[],
+        'youtube_music_browse_id': 'UCabc',
+      },
+    );
+    await openArtistA(tester, router);
+
+    expect(find.byType(ExternalArtistScreen), findsNothing);
+    expect(find.byType(CatalogArtistScreen), findsOneWidget);
   });
 }

@@ -164,6 +164,7 @@ class ServerCatalogState {
     this.artistDetailCanFollow = false,
     this.artistDetailIsFollowed = false,
     this.artistDetailBrowseId,
+    this.artistDetailRedirectedFrom,
     this.artistDetailOnServer,
     required this.artistDetailError,
   });
@@ -175,6 +176,7 @@ class ServerCatalogState {
       artistDetailCanFollow = false,
       artistDetailIsFollowed = false,
       artistDetailBrowseId = null,
+      artistDetailRedirectedFrom = null,
       artistDetailOnServer = null,
       artistDetailError = null;
 
@@ -190,6 +192,20 @@ class ServerCatalogState {
   /// Canal de YouTube Music del artista cargado (M10 v2 B.1), o `null`.
   final String? artistDetailBrowseId;
 
+  /// Id pedido cuando el cargado es el artista en el que se fusionó, o `null`.
+  final String? artistDetailRedirectedFrom;
+
+  /// Canal vivo del artista cargado, sólo si el detalle es de la ruta
+  /// `requestedId`: el estado es global y, antes de que `loadArtist` lo pise,
+  /// puede traer otro artista. Vale el id pedido o una redirección desde él;
+  /// cualquier otra combinación es de otra ruta.
+  String? browseIdForRoute(String requestedId) {
+    final bool isThisRoute =
+        artistDetailArtist?.id == requestedId ||
+        artistDetailRedirectedFrom == requestedId;
+    return isThisRoute ? artistDetailBrowseId : null;
+  }
+
   /// Lo que el servidor tiene del artista (pistas para la página de reserva).
   final ExternalArtistOnServer? artistDetailOnServer;
   final CatalogErrorCode? artistDetailError;
@@ -202,6 +218,8 @@ class ServerCatalogState {
     bool? artistDetailIsFollowed,
     String? artistDetailBrowseId,
     bool clearArtistDetailBrowseId = false,
+    String? artistDetailRedirectedFrom,
+    bool clearArtistDetailRedirectedFrom = false,
     ExternalArtistOnServer? artistDetailOnServer,
     bool clearArtistDetailOnServer = false,
     CatalogErrorCode? artistDetailError,
@@ -218,6 +236,9 @@ class ServerCatalogState {
       artistDetailBrowseId: clearArtistDetailBrowseId
           ? null
           : (artistDetailBrowseId ?? this.artistDetailBrowseId),
+      artistDetailRedirectedFrom: clearArtistDetailRedirectedFrom
+          ? null
+          : (artistDetailRedirectedFrom ?? this.artistDetailRedirectedFrom),
       artistDetailOnServer: clearArtistDetailOnServer
           ? null
           : (artistDetailOnServer ?? this.artistDetailOnServer),
@@ -239,6 +260,7 @@ class ServerCatalogState {
         other.artistDetailCanFollow == artistDetailCanFollow &&
         other.artistDetailIsFollowed == artistDetailIsFollowed &&
         other.artistDetailBrowseId == artistDetailBrowseId &&
+        other.artistDetailRedirectedFrom == artistDetailRedirectedFrom &&
         other.artistDetailOnServer == artistDetailOnServer &&
         other.artistDetailError == artistDetailError;
   }
@@ -251,6 +273,7 @@ class ServerCatalogState {
     artistDetailCanFollow,
     artistDetailIsFollowed,
     artistDetailBrowseId,
+    artistDetailRedirectedFrom,
     artistDetailOnServer,
     artistDetailError,
   );
@@ -460,6 +483,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           artistDetailIsFollowed: response.isFollowed,
           artistDetailBrowseId: browseId,
           clearArtistDetailBrowseId: browseId == null,
+          artistDetailRedirectedFrom: response.redirectedFrom,
+          clearArtistDetailRedirectedFrom: response.redirectedFrom == null,
           artistDetailOnServer: response.onYourServer,
           clearArtistDetailOnServer: response.onYourServer == null,
           artistDetailAlbums: response.albums

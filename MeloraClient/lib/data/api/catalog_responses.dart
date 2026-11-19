@@ -152,6 +152,7 @@ class ArtistDetailResponse {
     this.youtubeMusicBrowseId,
     this.onYourServer,
     this.artwork,
+    this.redirectedFrom,
   });
 
   factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -183,6 +184,7 @@ class ArtistDetailResponse {
       youtubeMusicBrowseId: _nonEmptyString(json['youtube_music_browse_id']),
       onYourServer: ExternalArtistOnServer.tryParse(json['on_your_server']),
       artwork: ServerArtwork.tryParse(json['artwork']),
+      redirectedFrom: _nonEmptyString(json['redirected_from']),
     );
   }
 
@@ -190,6 +192,11 @@ class ArtistDetailResponse {
   final String name;
   final String? disambiguation;
   final List<AlbumSummaryResponse> albums;
+
+  /// Id pedido cuando era el de un artista fusionado en éste. El servidor
+  /// sólo incluye la clave si hay redirección, así que su ausencia es el caso
+  /// normal.
+  final String? redirectedFrom;
 
   /// Carátula del propio artista (M27 S8b); tolerante: ausente o malformada
   /// da `null`, sin ramificar el resto del análisis.

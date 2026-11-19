@@ -315,4 +315,94 @@ void main() {
       },
     );
   });
+
+  // C10 (M24d-2): `/artist/A` con A fusionado en B. El servidor devuelve B y
+  // añade `redirected_from: "A"` sólo cuando hay redirección (la clave falta
+  // si no), así que las respuestas se construyen con `fromJson` y esa forma.
+  group('artista fusionado: redirected_from', () {
+    Map<String, dynamic> body(String id, {String? redirectedFrom}) =>
+        <String, dynamic>{
+          'id': id,
+          'name': 'Artist $id',
+          'albums': <Object?>[],
+          'youtube_music_browse_id': 'UC-$id',
+          'redirected_from': ?redirectedFrom,
+        };
+
+    Future<ProviderContainer> loaded(
+      Map<String, dynamic> Function(String requested) answer,
+    ) async {
+      final ProviderContainer container = _containerWith(
+        getArtistHandler: ({required baseUrl, required artistId}) async =>
+            ArtistDetailSuccess(ArtistDetailResponse.fromJson(answer(artistId))),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+      return container;
+    }
+
+    ServerCatalogState stateOf(ProviderContainer c) =>
+        c.read(serverCatalogControllerProvider);
+
+    test('redirected_from igual al id pedido: el canal vale', () async {
+      final ProviderContainer container = await loaded(
+        (_) => body('B', redirectedFrom: 'A'),
+      );
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtist('A');
+
+      expect(stateOf(container).artistDetailRedirectedFrom, 'A');
+      expect(stateOf(container).browseIdForRoute('A'), 'UC-B');
+    });
+
+    test('ids distintos y sin redirected_from: no vale (estado de otra ruta)',
+        () async {
+      final ProviderContainer container = await loaded((_) => body('B'));
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtist('B');
+
+      expect(stateOf(container).artistDetailRedirectedFrom, isNull);
+      expect(stateOf(container).browseIdForRoute('A'), isNull);
+    });
+
+    test('redirected_from de otro id pedido: no vale', () async {
+      final ProviderContainer container = await loaded(
+        (_) => body('B', redirectedFrom: 'A'),
+      );
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtist('A');
+
+      expect(stateOf(container).browseIdForRoute('C'), isNull);
+    });
+
+    test('ids iguales: vale como antes', () async {
+      final ProviderContainer container = await loaded((_) => body('B'));
+      await container
+          .read(serverCatalogControllerProvider.notifier)
+          .loadArtist('B');
+
+      expect(stateOf(container).browseIdForRoute('B'), 'UC-B');
+    });
+
+    test('el redirected_from de una carga anterior no se queda pegado',
+        () async {
+      final ProviderContainer container = await loaded(
+        (String requested) =>
+            requested == 'A' ? body('B', redirectedFrom: 'A') : body('C'),
+      );
+      final ServerCatalogController controller = container.read(
+        serverCatalogControllerProvider.notifier,
+      );
+      await controller.loadArtist('A');
+      expect(stateOf(container).artistDetailRedirectedFrom, 'A');
+
+      await controller.loadArtist('C');
+
+      expect(stateOf(container).artistDetailRedirectedFrom, isNull);
+      expect(stateOf(container).browseIdForRoute('A'), isNull);
+    });
+  });
 }

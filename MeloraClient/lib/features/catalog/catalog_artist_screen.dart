@@ -87,10 +87,9 @@ class _CatalogArtistScreenState extends ConsumerState<CatalogArtistScreen> {
     final ServerCatalogState state = ref.watch(serverCatalogControllerProvider);
 
     // El estado es global: antes de que `_load` lo pise puede traer otro
-    // artista, así que el canal sólo vale si es el de esta ruta.
-    final String? browseId = state.artistDetailArtist?.id == widget.artistId
-        ? state.artistDetailBrowseId
-        : null;
+    // artista, así que el canal sólo vale si es el de esta ruta: el id pedido,
+    // o un artista fusionado en el cargado (`redirected_from`).
+    final String? browseId = state.browseIdForRoute(widget.artistId);
     if (state.artistDetailStatus == CatalogDetailStatus.loaded &&
         browseId != null) {
       if (!_hasRedirected) {
