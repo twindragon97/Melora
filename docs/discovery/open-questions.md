@@ -4699,6 +4699,34 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-387 · El rol `melora_backup` se crea ya en el clúster del owner (2026-11-19, decidida)
+
+**Pregunta.** La pieza P2b (el volcado de la base) no se puede **verificar** sin que exista el rol de sólo lectura
+`melora_backup`. Los roles de PostgreSQL son **globales al clúster**, y `melora_ci` comparte clúster con `melora`,
+así que crearlo es un cambio en la instancia del owner; y su contraseña sólo puede vivir en su `.env`, que yo no
+leo ni escribo. Tres caminos, con el coste dicho: crearlo ya, probarlo en un clúster de usar y tirar, o dejarlo sin
+probar hasta el paquete final.
+
+**Decisión del owner: crearlo ya en su clúster.** Él añade `MELORA_DB_BACKUP_PASSWORD` a su `.env` y yo ejecuto el
+script de inicialización, que es idempotente.
+
+**Por qué era una pregunta y no una decisión mía.** Toca **su** máquina y **su** `.env`. Y porque yo había escrito
+«no necesito nada tuyo» basándome en D-384 (un solo paquete de prueba al final), y eso dejó de ser cierto en
+cuanto P2b entró en el horizonte: preferir enterarse al entregar la pieza habría sido peor que preguntar antes.
+
+**Consecuencias:**
+- El rol sólo **lee**: `pg_read_all_data`, sin DML, sin `TRIGGER`, sin `ALTER`, `rolsuper=false`,
+  `rolcreaterole=false`, `rolbypassrls=false`. Medido en una transacción deshecha antes de proponerlo.
+- **Coste aceptado y dicho:** `api` —el proceso expuesto a la red— pasa a tener en su entorno una credencial que
+  lee **todas** las columnas de todas las tablas. Quien comprometa `api` gana lectura total, no escritura. Ya
+  estaba aceptado en ADR-0044 §1; esta decisión sólo fija **cuándo** pasa a existir.
+- Lo que gana: las pruebas de P2b entran en la **batería estándar**, así que se ejecutan solas para siempre en vez
+  de quedar comprobadas a mano una vez.
+- **Pendiente de auditoría cuando se decidió:** si `pg_read_all_data`, al ser un rol **predefinido y global al
+  clúster**, permite además leer **otras** bases del mismo clúster (`melora_ci`, `postgres`) pese a que el script
+  sólo concede `CONNECT` sobre la de la instancia. Lanzada en paralelo; si la respuesta es que sí, es una
+  ampliación de alcance que el ADR **no** declaró y hay que cerrarla.
+
 ### D-386 · ADR-0044 aprobado: empieza la implementación de M25 (2026-11-19, decidida)
 
 El owner **aprueba ADR-0044**, que pasa a `Accepted`. Le planteé las tres cosas que le cambian el despliegue y las
