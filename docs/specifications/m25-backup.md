@@ -53,6 +53,10 @@ sobre arena.
 >   NULL` → update a valor) funciona, tres generaciones en una sola transacción, **sin ninguna excepción por rol**.
 >   Verificado por mí de forma independiente, y por eso el paso 8 de ADR-0004 §8.4 pasa de asignación a aserción.
 > - `tests/unit` + `tests/architecture`: **7724 verdes, 3 saltadas, salida 0**.
+> - **Batería de integración completa, exigida por `.claude/rules/server.md` para una pieza con migración:
+>   3142 verdes, 1 saltada, salida 0**, en 2 h 09 min (lanzada por el orquestador el 2026-11-19, porque no cabía
+>   en el presupuesto de turnos del agente; él corrió los 43 ficheros del diario, 660 verdes). Cero regresiones:
+>   los tres disparadores no rompen ningún camino existente.
 > - Consecuencia nueva, anotada en mejoras §65: **un hueco en el espejo es ahora permanente**. Ningún camino de
 >   producción puede abrirlo, pero si ocurre, el vaciado se detiene para siempre y hace falta intervención. **Qué
 >   hace el operador en ese caso es trabajo de P9.**

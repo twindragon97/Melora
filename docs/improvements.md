@@ -3451,5 +3451,9 @@ del owner.
    exige (`.claude/rules/server.md`). Lección de encargo: una pieza con migración debe decir **cuánto tarda** la
    batería que exige, o el agente elige por mí sin saberlo.
 
+   **Cerrado el 2026-11-19: 3142 verdes, 1 saltada, salida 0, en 2 h 09 min.** Cero regresiones, así que los 660
+   del agente eran una muestra representativa — pero eso se sabe *después*, y no es razón para no correr la
+   completa.
+
 4. **Estilo, ajeno a esta pieza:** `writer.py:149` tiene `_BUMP_GENERATION_SQL =text(` sin espacio. Ya estaba
    anotado en §48 punto 7 y sigue ahí.
