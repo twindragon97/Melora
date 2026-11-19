@@ -4699,6 +4699,29 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-380 · M24d-2 APROBADO, y con él M24 queda cerrado entero (2026-11-19, decidida)
+
+El owner pidió que **recorriera yo el paquete de prueba** en el emulador en su lugar, arreglando lo que encontrara
+y repitiendo hasta que no quedara nada: *«prueba tú por mí el m24d-2-test-package.md en el emulador android, si
+todo está bien te doy el aprobado»*. Recorrido entero en `cecb3482`: los diez puntos del paquete **más la pestaña
+de pistas** como prueba de regresión, cada uno visto en pantalla y medido en la base
+(`docs/specifications/m24d-merge.md` §5.1.21 y §5.1.22). **Sin defectos.** Después dio el **APROBADO**.
+
+**Qué queda dicho, para que el aprobado no tape nada:**
+
+1. **Cuatro cosas no se vieron en pantalla**, todas con prueba automática: la shell de **escritorio** (no puedo
+   capturar la pantalla del owner y no lo rodeé), el **403**, el **caso bloqueado** y la **redirección**. El
+   bloqueado no se pudo escenificar porque exigía escribir en la base del owner y el entorno lo impidió.
+2. **Tres apuntes abiertos en `improvements.md` §64**, ninguno de esta pieza: el recuento del hub no se refresca al
+   volver a Perfil, el 404 del artista sin audio descargado (criterio de M9) y el aviso del merge que sobrevive a
+   la navegación y tapa dos filas (**medido igual con pistas**). Los tres son decisiones del owner, no arreglos.
+3. **Su base quedó como estaba**: 120 artistas y 622 pistas sin fusionar, 0 descartes, los dos pares intactos. Lo
+   único que queda son **8 entradas en «Merge history», todas deshechas**, y los eventos de auditoría de mis dos
+   pasadas.
+
+**Con esto M24 está cerrado entero**: M24a, M24b, M24c, M24d-1 (pistas) y M24d-2 (artistas). Lo siguiente lo
+decide el owner; del plan D-327 quedaban **M25** y **M26**.
+
 ### D-379 · `melora` sube a 0074 para que el owner pruebe artistas (2026-11-19, decidida)
 
 Su servidor real está en **0072**, que es donde lo dejó el merge de **pistas**; el de **artistas** necesita
