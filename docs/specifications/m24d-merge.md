@@ -3157,14 +3157,27 @@ de `catalog_merge_artists` y `catalog_undo_merge` coinciden **byte a byte** con 
    uno sólo un lado tiene MBID. Hace falta un conflicto de MBID sembrado. Queda cubierto por
    `test_admin_catalog_merge_artists.py` y `test_admin_catalog_merge_preview_artists.py` en el servidor y por cuatro
    ficheros del cliente, todos con la **forma real** (`str | None`) después del defecto del día.
-2. **La redirección del artista absorbido.** `GET /api/v1/artists/{id}` da **404 para un artista sin álbumes**, y
-   Guns N' Roses y Wind Rose no tienen ninguno. **No es del merge:** Wind Rose, que nunca se fusionó, da 404 igual.
-   La redirección la prueba `test_artist_live_resolver_and_route_s10a1.py` con datos sembrados.
+2. **La redirección del artista absorbido.** `GET /api/v1/artists/{id}` da **404** para los cuatro artistas de los
+   dos pares, fusionados o no. **La causa medida no es el merge ni los álbumes, sino el audio:** el predicado de
+   visibilidad (`artist_visible_sql`) exige que el artista tenga alguna pista con audio **disponible**, y los dos
+   tienen 3 pistas con **0** descargadas. Ese criterio es de **M9** (`0be6f34a`, dos `state = 'available'` ya
+   entonces); lo único que M24d-2 le añadió es excluir a los artistas fusionados.
+
+   **Y es coherente de punta a punta:** buscando «Guns» en la aplicación, ese artista **no aparece** entre lo que
+   hay en el servidor, sólo como resultado externo descargable. O sea que el owner no se topa con una ficha rota:
+   no se le ofrece. La redirección la prueba `test_artist_live_resolver_and_route_s10a1.py` con datos sembrados.
 
 **Lo que me equivoqué al medir, por si vuelve a pasar.** Dos veces di por roto el `undo` porque el aviso ya se había
 retirado solo cuando toqué: entre la captura y mi toque pasan minutos, que es mi latencia leyendo la imagen, no la
 del aviso. La forma correcta es **encadenar el toque en la misma orden**, sin leer en medio. Encadenado, los dos
 `undo` funcionaron a la primera.
 
-**Lo que queda en la base del owner:** su catálogo intacto, y **cinco filas** en el diario de merges en vez de una —
-las cuatro mías, todas deshechas y visibles en «Merge history» como «Undone today».
+**Lo que queda en la base del owner:** su catálogo intacto —los dos pares siguen dando 1 y 3 pistas, igual que al
+empezar—, **cinco filas** en el diario de merges en vez de una (las cuatro mías, todas deshechas y visibles en
+«Merge history» como «Undone today») y **16 eventos de auditoría**, simétricos: 4 `catalog.artist.merged`, 4
+`catalog.artist.merge_undone`, 4 `catalog.duplicate.dismissed` y 4 `catalog.duplicate.undismissed`. Que la
+auditoría registre las fusiones de artistas con nombre propio queda, de paso, comprobado.
+
+**Lo que NO vi en pantalla y queda dicho como tal:** la shell de **escritorio** (no puedo capturar la pantalla del
+owner, y no lo rodeo), el **403** de la pestaña de artistas, el **caso bloqueado** y la **redirección**. Los cuatro
+tienen prueba automática; ninguno está visto.
