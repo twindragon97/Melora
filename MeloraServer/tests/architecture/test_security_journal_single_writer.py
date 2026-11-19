@@ -17,6 +17,7 @@ ALLOWED_MIGRATIONS = {
     "0056_security_journal.py": "crea las tablas del espejo",
     "0057_security_journal_grants.py": "endurece los permisos y el disparador del contador",
     "0064_delete_user_account.py": "segundo escritor: delete_user_account inserta el espejo user_deleted (M24a-5)",
+    "0075_security_journal_hardening.py": "disparadores +1, INSERT pendiente y NULL->valor del espejo (M25 P1)",
 }
 
 
