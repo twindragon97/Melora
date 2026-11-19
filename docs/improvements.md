@@ -3612,3 +3612,100 @@ sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si 
 12. **Para P2/P3: una restauración de sólo datos dispara R-2 en cada fila ya volcada** (`journaled_at` no nulo →
     ME015). Un `pg_restore` completo crea los disparadores **después** de los datos, así que no hay problema; una
     carga de datos sobre un esquema ya migrado **sí** lo tiene. Hay que fijarlo por escrito en P2b/P3.
+
+## 66. Lo que dejan la revisión y la auditoría de P2a (2026-11-19)
+
+Las dos salieron con bloqueo. La de código dio **BLOCK** por tres cosas; la de seguridad dio **PASS para el commit
+tal cual** —nada de lo que añade es explotable hoy, porque el rol aún no existe, la imagen no está reconstruida y
+ningún código usa el DSN— pero **BLOCK para los dos pasos siguientes**: crear el rol con el DDL escrito, y empezar
+P2b sobre `/backups` tal como está montado. Lo que sigue lo verifiqué yo antes de aceptarlo.
+
+### Cerrado cambiando el diseño: el rol de «sólo lectura» abría un camino al superusuario
+
+**Medido por mí en el clúster, sin escribir nada** (la auditoría lo planteó como hipótesis y pedía la medición):
+`pg_read_all_data` puede leer `pg_authid` **y su columna `rolpassword`**, y también `pg_shadow`. `PUBLIC` no puede.
+O sea los verificadores SCRAM de **todos** los roles, superusuario incluido — atacables sin conexión, y el premio
+es escritura y poder desactivar los disparadores de la auditoría. **El «coste dicho» de ADR-0044 §1 («lectura
+total, no escritura») era falso.** Y como `pg_authid` es compartido en el clúster, revocar `CONNECT` no lo cierra.
+
+Sustituido por `GRANT SELECT ON ALL TABLES IN SCHEMA public` + `ALTER DEFAULT PRIVILEGES`, en una **migración**.
+Esto **matiza mi medición 10**: lo que no cabe en una migración es **crear** el rol; concederle privilegios sobre
+los objetos de `melora_owner` sí, porque es su propietario. Detalle completo en ADR-0044 §1.
+
+De paso cierra el otro hallazgo: los `GRANT CONNECT` del script eran **no-ops**, porque `PUBLIC` conserva
+`CONNECT` por defecto y no hay ningún `REVOKE ... CONNECT ... FROM PUBLIC` en el repositorio. El rol podía abrir
+también `melora_ci` —que esta máquina siembra con correos y hashes de *fixtures*— y `postgres`.
+
+### Pendiente de arreglar en P2a, por orden
+
+1. **`/backups` no se crea ni se asigna al usuario del contenedor, y eso rompería P2b.** Verificado por mí:
+   `Dockerfile:70-74` crea `/data/*` y `/keyring` con su `chown` y su `chmod 700` explícitos, y **nada** crea
+   `/backups`. Un volumen con nombre montado en una ruta que no existe en la imagen queda `root:root 0755`, así
+   que el primer `pg_dump` de P2b fallaría por permisos **y** los artefactos saldrían `0644` en vez de `0600`.
+   Las dos revisiones lo encontraron por separado, y `/keyring` —el mismo caso exacto— es el precedente de que
+   aquí ya hizo falta. Los `0700`/`0600` de ADR-0044 §3 estaban **prometidos y no implementados**.
+2. **Falta la prueba de arquitectura que fije la invariante del `worker`**: ni el montaje `backups` ni la
+   contraseña. Hoy eso lo garantiza **un comentario**, y yo lo verifiqué leyendo el YAML. Es la prueba más
+   rentable del lote: sin ella, lo único que impide que un encargo futuro le dé la credencial de lectura al
+   proceso que ejecuta yt-dlp es la buena memoria de quien lo escriba. Hay precedente para copiar:
+   `tests/architecture/test_compose_media_mounts.py` ya parsea el compose.
+3. **La prueba de `repr` es vacua para la credencial nueva.** Verificado por mí: el diff añade
+   `password="secreta-backup"` al *fixture* pero las aserciones siguen mirando sólo owner, app y worker. La prueba
+   se llama «no contiene **ninguna** contraseña». Falta una línea.
+4. **`MELORA_BACKUP_DIR` es configurabilidad especulativa que el ADR no decidió, y es peligrosa.** §3 decide el
+   destino (`/backups`, fuera de `/data`); esta variable permite ponerlo **dentro** del árbol respaldado —lo que
+   §3 prohíbe— o en la capa escribible del contenedor, donde las copias **parecen existir y no sobreviven** a un
+   `up --force-recreate`. El precedente del proyecto es el contrario: la raíz del diario no es configurable a
+   propósito. Se quita, o se valida al arrancar fallando cerrado.
+5. **`MELORA_BACKUP_HOST_PATH` es una desviación real del ADR aprobado, y silenciosa.** ADR-0044 §3 promete
+   redirigir el destino a un disco externo **con esa variable, sin cambiar el compose base**, y la variable **no
+   existe en ningún fichero del árbol**: mi encargo lo movió al override de desarrollo, que un despliegue real no
+   usa. Es el mismo patrón de estrechamiento de alcance que ya me pasó con la pieza P9. Se implementa con una
+   línea —`- ${MELORA_BACKUP_HOST_PATH:-backups}:/backups`, que da volumen con nombre si está vacía y *bind* si es
+   una ruta— porque es lo que el owner aprobó.
+6. **El procedimiento de operador del ADR fallará tal como está escrito.** El script aborta si falta
+   `MELORA_DB_BACKUP_PASSWORD`, y `docker compose exec` usa el entorno **fijado al crear el contenedor**: añadir
+   la variable al `.env` no basta, hay que **recrear `postgres`** antes. Parece un fallo del script y es del
+   procedimiento. Es documentación, y va al paquete de prueba.
+7. **Y lo que el paquete de prueba debe decir con precisión:** «sin contraseña el servidor arranca igual» vale
+   para un clúster **ya inicializado** (el del owner). En un volumen de datos **vacío** el script aborta y no se
+   crea **ni un rol ni la base**, así que no hay servidor — justo el escenario de máquina limpia y el de
+   recuperación.
+
+### Requisitos que P2b hereda de la auditoría
+
+- **Nunca pasar el DSN a `pg_dump`.** `backup_database_url` devuelve la contraseña en claro dentro de la URL, y el
+  consumidor natural (`--dbname=<URI>`) la pondría en la **línea de órdenes**, visible en la tabla de procesos del
+  anfitrión. Argumentos discretos y la contraseña por `PGPASSWORD` en un `env=` **mínimo y explícito** del
+  subproceso — no el entorno heredado, que lleva además la contraseña de la aplicación y las variables de
+  arranque del Owner — o un `.pgpass` creado `0600` y borrado.
+- **Escribir los artefactos con modo explícito** (`0600`) y comprobar el modo del directorio al arrancar, fallando
+  cerrado, en vez de confiar en el `umask`.
+- **Validar `backup_dir`**: ruta absoluta, existente, fuera de `/data`, escribible.
+- `MELORA_DB_BACKUP_PASSWORD` **se queda en el entorno de `api` toda su vida** (el descarte de
+  `api_entrypoint.py:205` sólo tira la del Owner), y es inevitable mientras haya copia nocturna. Es el argumento
+  más fuerte para la variante `..._FILE` que ese mismo fichero ya propone como deuda.
+
+### Y una decisión pendiente antes de reconstruir la imagen
+
+El metapaquete `postgresql-client` **no** trae sólo `pg_dump`: arrastra `psql`, `pg_dumpall`, `dropdb`,
+`dropuser`, `createuser`, `vacuumdb` y, por los envoltorios de `postgresql-client-common`, un **intérprete Perl** —
+todo ello en la imagen **expuesta a la red**, que ADR-0010 §3.1 mantiene mínima a propósito. Esto es **inferido**
+por la auditoría, no medido, porque la imagen no está reconstruida. La alternativa estrecha es copiar sólo el
+binario desde la imagen de `postgres` (más `libpq5`), que además fija cliente = servidor y no trae ni `psql` ni
+Perl. **Se decide, y se mide con `dpkg -L`, antes de hornear la imagen**, que está pendiente a propósito.
+
+### Bajos
+- `.dockerignore` no excluye `.backups-dev/`: los volcados de desarrollo **en claro** se enviarían como contexto
+  de construcción en cada `build`. No llegan a ninguna capa (el Dockerfile no tiene `COPY .`), así que es coste y
+  exposición al demonio, no a la imagen.
+- El *bind* de desarrollo deja datos privados en claro **dentro del árbol del repositorio**. El `.gitignore` sí lo
+  tapa (verificado con `git check-ignore`), pero un `git clean -xfd` se los lleva y la carpeta entra en cualquier
+  sincronización de la carpeta del proyecto. Mejor fuera del árbol, que es justo lo que `MELORA_BACKUP_HOST_PATH`
+  permitiría.
+- Comentarios desactualizados que siguen diciendo «los tres roles»: `docker-compose.yml:20` y `:50-54`,
+  `config.py:369`, y la cabecera del script, que lista el nombre del rol entre las variables «requeridas» cuando
+  ya tiene valor por defecto.
+- Mientras la contraseña no esté en el `.env`, **cada orden de `docker compose` imprime un aviso** de variable no
+  definida. Ruido, no defecto, pero es ruido que el owner ve.
+- `ruff` **no está instalado** en el entorno virtual, así que ninguna de las dos revisiones pudo comprobar formato.

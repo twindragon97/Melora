@@ -124,6 +124,47 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
     tablas, incluidas las que hoy no puede leer. Quien comprometa el proceso `api` gana lectura total, no escritura.
     Se acepta porque la alternativa es no poder cumplir D-382, y porque `pg_read_all_data` **no** da escritura ni
     permite desactivar disparadores, que es la invariante que §7.1 protege.
+
+    > **CORREGIDO el 2026-11-19: `pg_read_all_data` queda DESCARTADO, y el «coste dicho» de arriba era FALSO.**
+    > La auditoría de P2a lo planteó como hipótesis y **lo medí yo en el clúster real, sin escribir nada**:
+    >
+    > | comprobación | resultado |
+    > |---|---|
+    > | `has_table_privilege('pg_read_all_data','pg_authid','select')` | **true** |
+    > | `has_column_privilege('pg_read_all_data','pg_authid','rolpassword','select')` | **true** |
+    > | `has_table_privilege('pg_read_all_data','pg_shadow','select')` | **true** |
+    > | `has_table_privilege('public','pg_authid','select')` | false |
+    > | ACL de `pg_authid` | `{postgres=arwdDxt/postgres}` |
+    >
+    > O sea que el rol podría leer los **verificadores SCRAM de todos los roles, el superusuario incluido**. Un
+    > verificador se ataca sin conexión, y el premio es el superusuario del clúster: escritura, y poder desactivar
+    > los disparadores de la auditoría — **exactamente la invariante que ADR-0004 §7.1 protege**. Así que «lectura
+    > total, no escritura» no describía la realidad: era lectura total **más un camino a la escritura**. Y como
+    > `pg_authid` es **compartido en todo el clúster**, revocar `CONNECT` sobre las otras bases **no lo cierra**.
+    >
+    > **Decisión que lo sustituye, y además es más estrecha en todo lo demás:** `melora_backup` recibe
+    > `GRANT SELECT ON ALL TABLES IN SCHEMA public` y `ALTER DEFAULT PRIVILEGES FOR ROLE melora_owner GRANT SELECT
+    > ON TABLES` (y lo mismo para secuencias, que `pg_dump` necesita). Ventajas, todas medidas o directas:
+    > - **No toca ningún catálogo del sistema**, así que no hay verificadores de contraseña a la vista.
+    > - Queda **acotado a una base y a un esquema**, lo que cierra de paso el otro hallazgo de la auditoría: que
+    >   los `GRANT CONNECT` del script eran **no-ops** porque `PUBLIC` conserva `CONNECT` por defecto, de modo que
+    >   el rol podía abrir también `melora_ci` y `postgres`.
+    > - **Cabe en una migración**, y ahí es donde el proyecto concede privilegios tabla a tabla (§7.1). Esto
+    >   **matiza mi medición 10**: lo que no cabe en una migración es **crear** el rol (hace falta CREATEROLE);
+    >   concederle privilegios sobre los objetos de `melora_owner` **sí**, porque es su propietario.
+    > - El `ALTER DEFAULT PRIVILEGES` es lo que evita que una tabla futura deje el volcado incompleto o roto.
+    >
+    > **Reparto final:** el script de inicialización **crea el rol** (necesita superusuario) y le da `CONNECT`;
+    > una **migración nueva** le da los `SELECT`. El orden sale solo: en una máquina limpia el script corre antes
+    > de que `api` migre.
+    >
+    > **Coste que sí es verdad, dicho de nuevo:** quien comprometa `api` gana **lectura de todos los datos de
+    > usuario de la base de la instancia** —correos, hashes de contraseña de la aplicación, playlists, historial—.
+    > Eso sigue siendo grave y sigue siendo el precio de cumplir D-382. Lo que ya **no** gana es el camino al
+    > superusuario del clúster ni las otras bases.
+    >
+    > **Consecuencia de calendario:** añade una migración, y por tanto **otra batería completa** de 2 h 09 min.
+    > Se acepta: es más barato ahora, con el rol todavía sin existir, que después.
 - **`pg_dump` no lleva roles.** Los roles los crea el script de inicialización del servicio `postgres` a partir del
   `.env`, como hoy. El manifiesto no los registra y el escenario 3 (máquina limpia) los recrea por esa vía.
 
