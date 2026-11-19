@@ -3181,3 +3181,34 @@ auditoría registre las fusiones de artistas con nombre propio queda, de paso, c
 **Lo que NO vi en pantalla y queda dicho como tal:** la shell de **escritorio** (no puedo capturar la pantalla del
 owner, y no lo rodeo), el **403** de la pestaña de artistas, el **caso bloqueado** y la **redirección**. Los cuatro
 tienen prueba automática; ninguno está visto.
+
+### 5.1.22 Segunda pasada: el paquete entero, recorrido a petición del owner (2026-11-19)
+
+El owner pidió que recorriera yo el paquete en el emulador y arreglara lo que encontrara. Pasada completa sobre
+`cecb3482` (código idéntico al revisado), punto por punto de «Qué cambia para ti», **y además la pestaña de pistas,
+que es lo que ya funcionaba y lo que más riesgo tenía de romperse**.
+
+| punto del paquete | resultado |
+|---|---|
+| fila del hub «4 possible duplicates» | ✓, y **sigue los cambios**: 4 → 3 al fusionar un artista, → 2 al descartar los dos |
+| dos pestañas, artistas sólo al abrirla | ✓ |
+| **pistas: comparar, fusionar, deshacer, «Not a duplicate»** | ✓ **sin regresión**; el texto dice «Merge these tracks?» y conserva el punto del audio |
+| comparar artistas, con recuentos | ✓ «1 track · 0 albums» frente a «3 tracks · 0 albums» |
+| fusionar artistas | ✓ aviso «Merged into «Guns N' Roses»» con Undo |
+| deshacer desde el aviso | ✓ en **los dos** tipos, medido en la base a los 4 s |
+| historial con dos pestañas, abre en la que venías | ✓ comprobado **desde Tracks** (abre en Tracks) **y desde Artists** (abre en Artists) |
+| deshacer desde el historial | ✓ |
+| «Not a duplicate» y deshacerlo | ✓ desde el menú `⋯`, con cuenta atrás |
+| estado vacío | ✓ descartando los dos pares desde la app |
+
+**No encontré ningún defecto.** Lo único anotado es `improvements.md` §64.3: el aviso del merge sobrevive a la
+navegación y tapa dos filas del panel de Perfil — **medido igual con pistas**, así que es del sistema de avisos de
+la app y no de esta pieza.
+
+**El caso bloqueado seguía sin poder verse.** Intenté sembrar un conflicto de MBID en la base del owner con una
+fila que luego borraría, y el entorno **bloqueó la escritura directa**; no lo rodeé. Sigue cubierto sólo por
+pruebas.
+
+**La base del owner quedó otra vez igual:** 120 artistas y 622 pistas sin fusionar, 0 descartes, 0 merges
+abiertos, y los dos pares con sus 1 y 3 pistas. El diario pasó de 5 a **8 filas** (un merge de artista y dos de
+pista, los tres deshechos) y la pasada dejó **12 eventos de auditoría**.

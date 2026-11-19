@@ -3405,3 +3405,17 @@ conviene saberlo antes de interpretar un 404 ahí como defecto del merge. **No e
 la aplicación, buscar «Guns» no ofrece ese artista entre lo que hay en el servidor, sólo como resultado externo
 descargable. O sea que el comportamiento es coherente y probablemente deliberado; si alguna vez se quiere que un
 artista con pistas sin descargar tenga ficha, es una decisión de producto del owner, no un arreglo.
+
+### 64.3 El aviso de «Merged into…» se va de la pantalla contigo y tapa dos filas (anterior, medido en los dos tipos)
+
+**Medido.** Al fusionar y volver atrás antes de que el aviso caduque, éste sigue flotando sobre la pantalla de
+**Perfil**, encima del panel de administración, tapando «Server settings» y «Audit log» hasta que se retira solo.
+
+**No es de los artistas ni de M24d-2:** repetido con una **pista**, pasa exactamente igual —«Merged into Lay All
+Your Love On Me», con su «Undo», en la misma posición—. Es el aviso global de la aplicación, que sobrevive a la
+navegación; eso tiene una ventaja real (se puede deshacer después de salir de la pantalla) y el coste de tapar
+contenido en una pantalla más llena.
+
+**Por eso no se toca aquí:** cambiarlo toca el sistema de avisos de toda la app, no esta pieza, y antes hay que
+decidir qué se quiere —que el aviso muera al salir de su pantalla, o que se aparte del contenido—. Es una decisión
+del owner.
