@@ -49,12 +49,25 @@ CONFIRMACIÓN DEL OWNER»**. O sea que la pregunta no es qué hacer, sino que é
 ## 4. Lo que todavía NO está medido
 
 - Si el journal tolera que el checkpoint sea más antiguo que el diario (o al revés), y qué hace al arrancar.
-- Qué pasa al restaurar una base cuyo `alembic_version` sea **más viejo** que el código de la imagen: el arranque
-  aplica migraciones solo hacia delante (D-379), así que una copia vieja probablemente se migre sola — pero eso
-  hay que **comprobarlo**, no suponerlo.
+- Qué pasa al restaurar una base cuyo `alembic_version` sea **más viejo** que el código de la imagen. **Medido en
+  parte el 2026-11-19:** el orden de la preparación de `api` es `apply_migrations()` → relleno de digests →
+  arranque del diario → bootstrap del Owner (`api_entrypoint.py:220`, `229`, `232`, `233`), así que las
+  migraciones corren **antes** de cualquier comprobación del diario y una copia vieja se migraría primero. Lo que
+  sigue sin comprobar empíricamente es que un volcado de un esquema antiguo **llegue** a `head` sin intervención.
 - Cuánto tarda de verdad un volcado y una restauración con estos tamaños.
 
 Estas tres son trabajo de la fase de planificación, no preguntas para el owner.
+
+## 4.1 Lo que sí medí el 2026-11-19, y condiciona el diseño
+
+| hecho | cómo lo medí | por qué importa |
+|---|---|---|
+| **`pg_dump` no está en la imagen de `api`** (`which pg_dump` → *not found*); sí está en el servicio `postgres`, versión **16.15**, igual que el servidor | `docker compose exec` en los dos | El volcado no lo puede lanzar `api` como está. O se añade el cliente a la imagen, o lo ejecuta el servicio de base de datos. Es una decisión de ADR |
+| **`api` monta `media` en sólo lectura** (`media:/data/media:ro`, `docker-compose.yml:268`); el worker la monta con escritura | lectura del compose | Una restauración de medios **no la puede escribir `api`**. Refuerza que restaurar sea una orden del anfitrión con `api` y `worker` parados |
+| **No hay ningún montaje de destino para copias** en el compose | lectura del compose | M25 añade un montaje nuevo en los dos ficheros de compose. El volcado lleva todo el `UserPrivateState` en claro, así que dónde cae es una decisión de seguridad, no de comodidad |
+| **Hoy restaurar un volcado antiguo deja el servidor sin arrancar**, por diseño: `verify_journal_against_mirror` rechaza el arranque si el diario va por delante del espejo, con el mensaje «base restaurada de una copia anterior; no se arranca» | lectura de `security_journal/startup.py` | Es la señal **S2** de §8.3 funcionando como fallo cerrado mientras no exista reconciliador. O sea que **la restauración no es una mejora de M25: es lo que hace usable una copia** |
+| **La generación del diario no sólo sube con borrados.** `JOURNAL_KINDS` incluye `credential_changed`, `role_changed`, `permissions_changed`, `user_disabled`, `user_enabled` y `owner_transferred` (`security_journal/format.py:47`) | lectura del código | Cualquier cambio de contraseña posterior a la copia basta para que una restauración caiga en el caso anterior. No es un caso raro |
+| **El prototipo no dibuja ninguna restauración**: la tarjeta de Almacenamiento tiene el interruptor de copia nocturna, la fila «Última copia» y el botón «Back up now», y nada más. El escritorio no tiene nada de copias | `Melora App.dc.html`, L1318-1327; `grep -i backup` en el de escritorio: sin resultados | Confirma el reparto: **copiar** es función del producto; **restaurar** es una orden del anfitrión |
 
 ## 5. Lo que de verdad decide el owner en M25
 
@@ -77,9 +90,18 @@ Quedan **dos** decisiones suyas, y una depende de la otra:
 **Las dos quedaron decididas el 2026-11-19**, antes de escribir una línea de especificación: **D-382** (las
 gestiona Melora, cierra UI-Q66) y **D-383** (opción A confirmada, la marca de pendiente retirada del ADR).
 
-**Y queda una tercera, que encontré al retirar esas marcas y no es la misma pregunta:** ADR-0004 §8.7 lleva una
-**[PROPUESTA] pendiente de confirmación del owner** — que al cerrarse la compuerta de restauración se revoquen
-**todas** las sesiones y se invaliden **todas** las invitaciones pendientes de la instancia. El motivo es bueno
-(un volcado resucita sesiones cerradas e invitaciones revocadas después del backup) y el coste también es real
-(todo el mundo vuelve a iniciar sesión tras restaurar). **D-86 no la exige.** Va a la especificación de M25, no
-se decide aquí.
+**Y queda una tercera, que encontré al retirar esas marcas** — con **dos correcciones mías encima**, así que la
+dejo escrita como acabó:
+
+- **Está en §8.4, no en §8.7**, que es lo que escribí primero.
+- **Sólo la mitad estaba abierta.** La propuesta era revocar todas las sesiones *e* invalidar todas las
+  invitaciones pendientes al cerrarse la compuerta. Las **sesiones ya las exigía D-89** desde el 2026-09-15
+  («ninguna sesión emitida antes de la restauración sobrevive»), y este ADR las recoge como fase 4 de D-94. Lo
+  único sin decidir eran **las invitaciones**, y el owner las confirmó el mismo día: **D-385**.
+- Al verificarlo encontré que **las otras dos marcas `[PROPUESTA]` del ADR tampoco estaban abiertas**: la purga de
+  invitaciones terminales a los 30 días la decidió **D-92**, y que las cuentas resucitadas por la restauración
+  histórica vuelvan desactivadas la decidió **D-93**. Las tres marcas eran obsoletas y están retiradas.
+
+**La lección, que es la misma del llavero:** en este repositorio una marca `[PROPUESTA]` no prueba que algo esté
+sin decidir — prueba que **nadie volvió a tocar esa línea** después de decidirlo. Antes de llevarle una pregunta al
+owner hay que buscar la ficha D-NN correspondiente.

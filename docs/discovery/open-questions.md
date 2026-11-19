@@ -4699,6 +4699,62 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-385 · Una restauración detectada invalida también las invitaciones pendientes (2026-11-19, decidida)
+
+ADR-0004 §8.4 cerraba con una **[PROPUESTA] pendiente de confirmación del owner**: que al cerrarse la compuerta
+de restauración (señales S1 o S2) se revoquen **todas** las sesiones de la instancia y se invaliden **todas** las
+invitaciones pendientes.
+
+**Corrección de cómo lo planteé primero.** Dije que la propuesta entera estaba sin decidir, y la mitad no lo
+estaba: **D-89 ya obliga** a revocar todas las sesiones tras restaurar —«restaurar → revocar TODAS las sesiones →
+reconciliación de seguridad → solo entonces tráfico normal», y «ninguna sesión emitida antes de la restauración
+sobrevive»—, y ADR-0004 §8.4 lo repite como **fase 4** de la secuencia de D-94. Lo único que de verdad quedaba
+abierto era la mitad de **las invitaciones**. Es el mismo error que tuve con el llavero: confundir *marcado como
+propuesta* con *no decidido*.
+
+**Decisión del owner: sí, se invalidan también las invitaciones pendientes.** Motivo: un volcado antiguo resucita
+invitaciones revocadas después de la copia, y quien tuviera ese enlace podría usarlo. Coste aceptado: las
+invitaciones legítimas en vuelo hay que volver a emitirlas.
+
+**Y al verificar esto encontré que las otras dos marcas `[PROPUESTA]` de ADR-0004 tampoco estaban abiertas:**
+
+| marca en el ADR | ya decidido por | qué dice |
+|---|---|---|
+| §2.1, purga de invitaciones terminales a los 30 días | **D-92** (resuelta 2026-09-15) | retención de 30 días para usadas, caducadas y revocadas |
+| §8.6, las cuentas resucitadas por la restauración histórica vuelven desactivadas | **D-93** (resuelta 2026-09-15) | «quedan deshabilitadas o pendientes de revisión hasta que el operador confirme» |
+
+O sea que la lista de «confirmación del owner» del punto 10 de «Qué queda abierto» del ADR queda **cerrada
+entera**: §6.1 por D-383, las sesiones por D-89, las invitaciones por esta ficha, y las otras dos por D-92 y D-93.
+Las marcas se retiran del ADR en el commit de esta ficha.
+
+### D-384 · M25 se entrega de una vez, con un solo paquete de prueba (2026-11-19, decidida)
+
+Al medir el alcance real de M25 encontré que **no es una pieza**: arrastra ocho, y cinco de ellas son residuos que
+otros milestones le dejaron por escrito.
+
+| pieza | de dónde viene |
+|---|---|
+| 1. Migración que endurece el espejo del diario (R-1, R-2, R-3) | **requisito previo**, aceptado con el APROBADO de M24a-1a (D-335); detalle en mejoras §48.1 |
+| 2. Artefacto de copia (volcado + medios + originales de carátula + exportación del diario) y manifiesto | ADR-0004 §8.1 |
+| 3. CLI de restauración en el anfitrión y marcador `restore-pending` (S1) | ADR-0004 §8.3 |
+| 4. Compuerta S1-S5 y reconciliación completa (D-86, D-89, D-94) | ADR-0004 §8.3-§8.5; hoy **no existe** |
+| 5. Validación del checkpoint firmado al arrancar | `checkpoint.py`: «su validación completa al arrancar es de M25» |
+| 6. `credential_state` / `CREDENTIAL_RESET_REQUIRED` y el tipo `external_account_unlinked` | D-104, D-105; migración 0056: «lo añade M25 con su lector» |
+| 7. Copia nocturna, retención y API de administración | D-382, CAP-115 |
+| 8. Pantalla de Almacenamiento y el segmento «Copias» de la barra de disco | prototipo móvil L1318-1327; B06 y B07 del inventario de M24b |
+
+Le ofrecí tres cortes y **eligió entregarlo de una vez, con un solo paquete de prueba al final**. Le dije antes de
+preguntar que el volumen es bastante mayor que el de M24d-2 y que tardaría más en ver algo; lo asumió.
+
+**Lo que esta decisión NO cambia.** Es una decisión sobre **el paquete de prueba**, no sobre cómo encargo el
+trabajo: `.claude/rules/agent-boundaries.md` sigue imponiendo **una pieza por encargo**, así que internamente las
+ocho piezas van en encargos separados y en el orden de la tabla. Lo que el owner verá es un único paquete cuando
+estén todas.
+
+**Lo que esta decisión sí cambia.** No habrá aprobaciones intermedias, así que la verificación entre piezas es
+**entera mía**: medición, revisión y auditoría del diff acumulado antes del paquete, con la regla de re-cierre de
+`.claude/rules/milestone-gates.md`.
+
 ### D-383 · ADR-0004 §6.1 confirmada: el llavero nunca viaja con los backups (2026-11-19, decidida)
 
 §6.1 estaba marcada **«PENDIENTE DE CONFIRMACIÓN DEL OWNER»** desde la revisión del **2026-09-15**, con la opción
