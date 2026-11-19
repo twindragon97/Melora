@@ -29,14 +29,14 @@ limitado por el tamaño. Lo que crecerá es `media`, en proporción a las descar
 sin descifrar los secretos guardados»; con `TOMBSTONE` es peor, porque **un digest de tombstone no se puede
 recalcular** —el `user_id` ya no existe— «y quedaría inservible para siempre».
 
-De ahí dos cosas que el owner tiene que decidir sabiendo esto:
+El dilema es real y no tiene salida gratuita: **sin** la clave no se restauran los secretos; **con** la clave
+dentro del mismo artefacto, el cifrado no sirve de nada, porque quien se lleve la copia se lleva las dos cosas.
 
-1. **Una copia de la base SIN esos 45 bytes es una copia parcialmente inútil**, y de forma irreversible para los
-   tombstones. No es un detalle de implementación: cambia qué significa «hemos hecho copia de seguridad».
-2. **Una copia CON esos 45 bytes es una copia que contiene la llave de todo.** Pasa a ser material sensible:
-   dónde se guarda y quién puede leerla deja de ser una pregunta de comodidad.
-
-No propongo todavía cómo resolverlo: eso es parte de lo que el owner decide, y quiero la investigación delante.
+**Corrección a la primera versión de este documento (2026-11-19).** Lo planteé como si estuviera por decidir, y
+no lo está: **ADR-0004 §6.1 ya eligió la opción A** —el volcado lleva los secretos cifrados y el llavero **no
+viaja con ningún backup**, lo guarda el operador por otro canal y otro soporte— y §8.1 fija el contenido completo
+de la copia. Lo que sí sigue abierto, y está escrito así en el propio ADR, es que **§6.1 está «PENDIENTE DE
+CONFIRMACIÓN DEL OWNER»**. O sea que la pregunta no es qué hacer, sino que él confirme lo elegido.
 
 ## 3. Dos cosas medidas que afectan al cómo
 
@@ -55,3 +55,31 @@ No propongo todavía cómo resolverlo: eso es parte de lo que el owner decide, y
 - Cuánto tarda de verdad un volcado y una restauración con estos tamaños.
 
 Estas tres son trabajo de la fase de planificación, no preguntas para el owner.
+
+## 5. Lo que de verdad decide el owner en M25
+
+El contenido de la copia **no** es una pregunta: lo fija ADR-0004 §8.1 (volcado lógico, `/data/media`, los
+originales persistentes de `artwork`, la exportación del diario de seguridad, y un manifiesto), con su lista de
+exclusiones. Melora es ahí **más ambiciosa que sus referentes**: Jellyfin, Navidrome e Immich respaldan el estado
+del servidor y dejan los medios al operador (`docs/research/m25-backup-research.md`).
+
+Quedan **dos** decisiones suyas, y una depende de la otra:
+
+1. **UI-Q66 — ¿quién ejecuta la copia?** Función del servidor Melora, con la pantalla que ya dibuja el prototipo
+   («Nightly backup — 03:00, external disk», «Last backup today 03:00», «Back up now»; CAP-115, hoy oculta en el
+   cliente), o procedimiento documentado delegado al anfitrión. **De esto cuelgan al menos tres cosas ya
+   aparcadas:** si el diario de seguridad puede caducar o compactarse (§8.2 dice que en v1 no, *precisamente*
+   porque con backups delegados Melora no sabe cuál es el backup más antiguo), si el marcador `restore-pending`
+   (S1) lo pone Melora o el operador a mano como primer paso obligatorio, y si se reabre la opción C de §6.1.
+2. **§6.1 — confirmar la opción A**, que el ADR marcaba «pendiente de confirmación del owner» desde la revisión
+   del 2026-09-15: el llavero **nunca** viaja con los backups y lo custodia él aparte.
+
+**Las dos quedaron decididas el 2026-11-19**, antes de escribir una línea de especificación: **D-382** (las
+gestiona Melora, cierra UI-Q66) y **D-383** (opción A confirmada, la marca de pendiente retirada del ADR).
+
+**Y queda una tercera, que encontré al retirar esas marcas y no es la misma pregunta:** ADR-0004 §8.7 lleva una
+**[PROPUESTA] pendiente de confirmación del owner** — que al cerrarse la compuerta de restauración se revoquen
+**todas** las sesiones y se invaliden **todas** las invitaciones pendientes de la instancia. El motivo es bueno
+(un volcado resucita sesiones cerradas e invitaciones revocadas después del backup) y el coste también es real
+(todo el mundo vuelve a iniciar sesión tras restaurar). **D-86 no la exige.** Va a la especificación de M25, no
+se decide aquí.

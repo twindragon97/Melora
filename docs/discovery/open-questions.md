@@ -1145,7 +1145,7 @@ Repaso de D-01 a D-48 al cerrar el gate. **No se ha encontrado ninguna contradic
 
 - **UI-Q64** [✅ resuelta · D-48] El ejemplo es `https://music.melora.io` y "Checking melora.io over your network" (M:L915). ¿Se asume un servidor accesible desde internet con TLS, se permite HTTP en red local, o ambas cosas? Afecta a cómo el cliente valida la URL y el certificado.
 - **UI-Q65** [✅ resuelta · D-05] "The QR in your Melora dashboard" (M:L1383) da a entender que existe una web del servidor. ¿Existe (para emparejar dispositivos o administrar), o todo se hace desde los clientes?
-- **UI-Q66** [no bloqueante] Las copias de seguridad nocturnas a un disco externo y "Back up now" (M:L1324-1327), ¿son una función del servidor Melora o se dejan al sistema del anfitrión?
+- **UI-Q66** [✅ resuelta · D-382] Las copias de seguridad nocturnas a un disco externo y "Back up now" (M:L1324-1327), ¿son una función del servidor Melora o se dejan al sistema del anfitrión? **Las gestiona Melora.**
 - **UI-Q67** [no bloqueante] La carpeta de música ("/srv/music", M:L1309), ¿se configura desde la UI de administración o solo en la configuración del despliegue? **Cruce Downtify:** su plantilla (`{artists} - {title}`) no vale para assets globales deduplicados; la ruta debe derivarse de un ID canónico (DT-Q7). Solo queda abierto dónde se configura la carpeta raíz.
 - **DT-Q10** [no bloqueante] ¿Qué política de actualización tendrán yt-dlp y ytmusicapi, que se rompen con frecuencia: versión fijada con parches manuales, o actualización automática o en caliente dentro del contenedor? ¿Se acepta que yt-dlp descargue su solver EJS de GitHub en runtime?
 
@@ -4698,6 +4698,48 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 12. **«Save as playlist» (P5):** en la fila de acciones de la cabecera del mix.
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
+
+### D-383 · ADR-0004 §6.1 confirmada: el llavero nunca viaja con los backups (2026-11-19, decidida)
+
+§6.1 estaba marcada **«PENDIENTE DE CONFIRMACIÓN DEL OWNER»** desde la revisión del **2026-09-15**, con la opción
+A elegida pero sin confirmar. El owner **confirma la opción A**: el volcado lleva los secretos **cifrados** y el
+llavero (`keyring/secret.key`, 45 bytes) **no forma parte de ningún artefacto de backup**; lo custodia él aparte,
+por canal y soporte distintos de las copias.
+
+**Confirmada con su coste dicho delante**, no de pasada: si esos 45 bytes se pierden, los secretos guardados no se
+descifran y **los tombstones quedan inservibles para siempre** (el digest no se puede recalcular porque el
+`user_id` ya no existe); y el servidor **no arranca** tras una restauración sin la `digest_key_version` que usan
+los tombstones vigentes — señal **S5** de §8.3, que falla cerrada a propósito.
+
+**Consecuencia para M25:** aunque Melora pase a gestionar las copias (D-382), la opción C de §6.1 —meter el
+llavero dentro del artefacto— **queda cerrada**, no reabierta. Hay que quitar de §6.1 la marca de pendiente y
+dejar escrito que la confirmación existe y de qué día es.
+
+### D-382 · Las copias de seguridad las gestiona Melora, no el anfitrión (2026-11-19, decidida, cierra UI-Q66)
+
+**UI-Q66** llevaba abierta desde el descubrimiento: las copias nocturnas y «Back up now» del prototipo, ¿son una
+función del servidor o se dejan al sistema anfitrión? El owner elige que **las gestione Melora**, que era mi
+recomendación, con dos motivos:
+
+1. **Una copia que depende de acordarse acaba no existiendo.** Es lo que hace la diferencia entre tener copias y
+   creer que se tienen.
+2. **Solo así Melora sabe cuál es la copia más antigua**, y de ese dato dependen cosas ya aparcadas.
+
+Esto **da sitio en el cliente** a lo que el prototipo ya dibuja y hoy está oculto: «Nightly backup — 03:00,
+external disk», «Last backup today 03:00» y «Back up now» (CAP-115, `m24b-inventory.md` B07).
+
+**Tres decisiones que estaban aparcadas esperando precisamente esto, y que ahora se pueden abrir** (no se deciden
+aquí; se decidirán en la especificación de M25, con medición delante):
+
+1. **Caducidad y compactación del diario de seguridad.** ADR-0004 §8.2 dice que en v1 **no caduca**, y da el
+   motivo exacto: *«con backups delegados al anfitrión Melora no sabe cuál es el más antiguo»*. Ese motivo deja
+   de aplicar. A ~300 bytes por registro tampoco corre prisa.
+2. **El marcador `restore-pending` (señal S1 de §8.3).** Con copias delegadas lo pone el operador **a mano como
+   primer paso obligatorio**; gestionadas por Melora, puede ponerlo `melora restore`.
+3. **Qué cuenta como «copia buena»** y qué pasa cuando una noche falla: con Melora gestionándolas, eso pasa a ser
+   estado que la aplicación tiene que mostrar, no algo que el owner descubra tarde.
+
+**Lo que NO cambia:** el contenido de la copia, fijado en §8.1, y el llavero fuera de ella (D-383).
 
 ### D-381 · Siguiente milestone: M25, copias de seguridad y restauración (2026-11-19, decidida)
 
