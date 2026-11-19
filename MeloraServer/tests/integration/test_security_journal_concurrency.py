@@ -137,19 +137,30 @@ async def _insert_raw_entry(env: JournalEnv, generation: int, *, journaled: bool
         await connection.execute(
             text(
                 "INSERT INTO security_journal_entry (generation, kind, payload, at, journaled_at) "
-                "VALUES (:generation, 'journal_initialized', CAST('{}' AS jsonb), now(), "
-                "CASE WHEN :journaled THEN now() END)"
+                "VALUES (:generation, 'journal_initialized', CAST('{}' AS jsonb), now(), NULL)"
             ),
-            {"generation": generation, "journaled": journaled},
+            {"generation": generation},
         )
+        if journaled:
+            # 0075/R-2 solo admite el INSERT pendiente; R-3 permite el paso NULL -> valor.
+            await connection.execute(
+                text("UPDATE security_journal_entry SET journaled_at = now() WHERE generation = :generation"),
+                {"generation": generation},
+            )
 
 
 async def _raise_counter(env: JournalEnv, generation: int) -> None:
+    """Sube el contador de uno en uno (0075/R-1 sólo admite +1) hasta `generation`, en una transaccion."""
     async with env.owner_engine.begin() as connection:
-        await connection.execute(
-            text("UPDATE security_journal_state SET journal_generation = :generation"),
-            {"generation": generation},
-        )
+        while True:
+            current = (
+                await connection.execute(text("SELECT journal_generation FROM security_journal_state"))
+            ).scalar_one()
+            if current >= generation:
+                return
+            await connection.execute(
+                text("UPDATE security_journal_state SET journal_generation = journal_generation + 1")
+            )
 
 
 def _file_chain(env: JournalEnv) -> list[int]:
@@ -214,20 +225,17 @@ async def test_b2_la_transaccion_abierta_no_se_anexa_y_el_vaciado_siguiente_la_r
     assert _file_chain(env) == [env.base, generation_a, generation_b, generation_c]
 
 
-async def test_b2_un_hueco_detiene_el_vaciado_y_uno_posterior_lo_retoma(journal_env: JournalEnv) -> None:
+async def test_b2_un_hueco_detiene_el_vaciado(journal_env: JournalEnv) -> None:
     env = journal_env
     # Intervencion fuera de la aplicacion: el espejo tiene la base+2 pero no la base+1.
+    # Desde la 0075 (R-1/R-2) el hueco ya no se puede rellenar despues: la base+1 solo se inserta con el
+    # contador en base+1, asi que "uno posterior lo retoma" dejo de ser posible y ya no se mide.
     await _raise_counter(env, env.base + 2)
     await _insert_raw_entry(env, env.base + 2)
 
     appended = await asyncio.wait_for(flush(env.app_engine, env.journal_file), WAIT_SECONDS)
     assert appended == 0, "el vaciado no puede saltarse el hueco"
     assert _file_chain(env) == [env.base]
-
-    await _insert_raw_entry(env, env.base + 1)
-    appended = await asyncio.wait_for(flush(env.app_engine, env.journal_file), WAIT_SECONDS)
-    assert appended == 2
-    assert _file_chain(env) == [env.base, env.base + 1, env.base + 2]
 
 
 async def test_s4_espejo_con_contenido_anexado_y_sin_fichero_el_arranque_se_niega(

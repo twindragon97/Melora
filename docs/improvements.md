@@ -3419,3 +3419,37 @@ contenido en una pantalla más llena.
 **Por eso no se toca aquí:** cambiarlo toca el sistema de avisos de toda la app, no esta pieza, y antes hay que
 decidir qué se quiere —que el aviso muera al salir de su pantalla, o que se aparte del contenido—. Es una decisión
 del owner.
+
+## 65. Lo que deja la 0075, el endurecimiento del diario (M25 P1, 2026-11-19)
+
+1. **Un hueco en el espejo del diario es ahora permanente, y eso no estaba dicho en ninguna parte.** R-2 exige
+   `generation = journal_generation` en el `INSERT`, así que si alguna vez existe la generación base+2 sin la
+   base+1, **la base+1 ya no se puede insertar nunca**: el contador no retrocede y el `INSERT` sólo vale con el
+   contador exacto. Y el vaciado se detiene para siempre en el hueco, porque no se lo puede saltar.
+
+   **Hasta dónde llega, medido:** ningún camino de producción puede abrir un hueco. `writer.py:216` sube +1 y
+   luego inserta con esa misma generación en la **misma** transacción, y la función de borrado de 0064
+   (`:234-242`) hace lo mismo, dos veces en el caso del diario recién nacido. Hace falta una intervención por SQL
+   **fuera de la aplicación** —o un defecto futuro que suba el contador sin insertar— para provocarlo.
+
+   **Por qué se anota en vez de arreglarse:** la alternativa sería permitir rellenar huecos, y eso es exactamente
+   lo que R-2 prohíbe para que no se puedan forjar líneas. La rigidez es el objetivo. Lo que falta es **decir qué
+   hace el operador si ocurre**, que hoy sería una intervención manual, y encaja en el camino de recuperación de
+   la pieza P9 de M25 (`journal rebuild-from-db`).
+
+2. **Cobertura perdida a propósito en `test_security_journal_concurrency.py`.** La prueba
+   `test_b2_un_hueco_detiene_el_vaciado_y_uno_posterior_lo_retoma` medía dos cosas y la segunda ya **no es
+   posible** (es el punto 1). Se quedó la primera mitad y se renombró a `test_b2_un_hueco_detiene_el_vaciado`.
+
+   **Aceptado por el orquestador**, por dos motivos: lo que medía dejó de existir, no se dejó de comprobar; y el
+   recorte está dicho en un comentario dentro de la prueba, no escondido. Lo registro aquí porque una cobertura
+   que se quita conviene que deje rastro aunque la decisión sea correcta.
+
+3. **La batería de integración completa no se ejecutó en el encargo.** Son ~3143 pruebas a unos 17/min, unas tres
+   horas, y no cabía en el presupuesto del agente, que corrió en su lugar **660** pruebas de los 43 ficheros que
+   tocan las tablas del diario: 660 verdes, salida 0. **La completa la lancé yo después**, porque una migración la
+   exige (`.claude/rules/server.md`). Lección de encargo: una pieza con migración debe decir **cuánto tarda** la
+   batería que exige, o el agente elige por mí sin saberlo.
+
+4. **Estilo, ajeno a esta pieza:** `writer.py:149` tiene `_BUMP_GENERATION_SQL =text(` sin espacio. Ya estaba
+   anotado en §48 punto 7 y sigue ahí.

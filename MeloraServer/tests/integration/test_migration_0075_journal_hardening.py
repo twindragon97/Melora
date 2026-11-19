@@ -21,7 +21,7 @@ _LOWER = "UPDATE security_journal_state SET journal_generation = journal_generat
 _INSERT = (
     "INSERT INTO security_journal_entry (generation, kind, payload, at, journaled_at) "
     "VALUES ((SELECT journal_generation FROM security_journal_state) + :offset, 'journal_initialized', "
-    "'{}'::jsonb, now(), {journaled_at})"
+    "'{{}}'::jsonb, now(), {journaled_at})"
 )
 _MARK = "UPDATE security_journal_entry SET journaled_at = {value} WHERE generation = (SELECT journal_generation FROM security_journal_state)"
 
