@@ -97,10 +97,11 @@ class DuplicatePage:
 
 @dataclass(frozen=True, slots=True)
 class ArtistSummary:
-    """Dos campos y nada más (§2.1; la carátula, el tercero, la pone la ruta): ni pistas ni seguidores, que serían estado o recuento de usuario."""
+    """Nombre y recuento de pistas vivas (§2.1, D-378; la carátula la pone la ruta). Nada de seguidores ni oyentes: serían estado de usuario."""
 
     id: UUID
     name: str
+    track_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +186,17 @@ _ARTIST_CURSOR_CLAUSE = " AND (c.low_id, c.high_id) > (CAST(:cursor_low AS uuid)
 _ARTIST_PAGE_HEAD = "SELECT c.low_id, c.high_id, c.same_name, c.same_mbid "
 _ARTIST_PAGE_TAIL = "ORDER BY c.low_id, c.high_id LIMIT :limit"
 
-_ARTIST_SUMMARIES_SQL = text("SELECT id, name FROM artist WHERE id = ANY(:ids)")
+# Las pistas de un artista que siguen vivas (no fusionadas en otra). Público porque la lista de candidatos y la
+# vista previa del merge (`merge_preview`) enseñan este número una pantalla tras otra: si cada una lo contara a su
+# manera, el mismo artista mostraría dos cifras. Espera `{artist}`, una expresión de id de artista.
+ARTIST_TRACK_COUNT_SQL = (
+    "(SELECT count(*) FROM track t WHERE t.primary_artist_id = {artist} AND t.merged_into_id IS NULL)"
+)
+
+_ARTIST_SUMMARIES_SQL = text(
+    f"SELECT a.id, a.name, {ARTIST_TRACK_COUNT_SQL.format(artist='a.id')} AS track_count "
+    "FROM artist a WHERE a.id = ANY(:ids)"
+)
 
 
 async def load_track_summaries(connection: AsyncConnection, ids: list[UUID]) -> dict[UUID, TrackSummary]:
@@ -304,4 +315,7 @@ async def load_artist_summaries(connection: AsyncConnection, ids: list[UUID]) ->
     if not ids:
         return {}
     rows = (await connection.execute(_ARTIST_SUMMARIES_SQL, {"ids": ids})).mappings()
-    return {row["id"]: ArtistSummary(id=row["id"], name=row["name"]) for row in rows}
+    return {
+        row["id"]: ArtistSummary(id=row["id"], name=row["name"], track_count=int(row["track_count"]))
+        for row in rows
+    }

@@ -12,7 +12,7 @@ from melora.catalog.duplicate_candidates import ArtistPair, ArtistSummary
 
 def _pair(*, same_name: bool, same_mbid: bool) -> ArtistPair:
     low, high = sorted([uuid.uuid4(), uuid.uuid4()])
-    return ArtistPair(ArtistSummary(low, "A"), ArtistSummary(high, "A"), same_name, same_mbid)
+    return ArtistPair(ArtistSummary(low, "A", 0), ArtistSummary(high, "A", 0), same_name, same_mbid)
 
 
 @pytest.mark.parametrize(
@@ -32,9 +32,17 @@ def test_pair_key_es_bajo_dos_puntos_alto() -> None:
     assert pair.pair_key == f"{pair.low.id}:{pair.high.id}"
 
 
-def test_el_resumen_de_artista_tiene_tres_campos_con_la_caratula() -> None:
-    # El tercero (`artwork`) lo pone la ruta; el resumen no puede cargar recuentos ni seguidores (D-363.4).
-    assert [f for f in ArtistSummary.__slots__] == ["id", "name"]
+def test_el_resumen_de_artista_lleva_el_recuento_de_pistas_y_nada_de_usuario() -> None:
+    # La carátula la pone la ruta; el recuento es de catálogo (D-378), sin seguidores ni oyentes (D-363.4).
+    assert [f for f in ArtistSummary.__slots__] == ["id", "name", "track_count"]
+
+
+def test_la_lista_y_la_vista_previa_cuentan_las_pistas_con_la_misma_definicion() -> None:
+    from melora.catalog import merge_preview
+
+    assert candidates.ARTIST_TRACK_COUNT_SQL.format(artist="a.id") in str(merge_preview._ARTIST_DETAIL_SQL)
+    assert candidates.ARTIST_TRACK_COUNT_SQL.format(artist="a.id") in str(candidates._ARTIST_SUMMARIES_SQL)
+    assert "merged_into_id IS NULL" in candidates.ARTIST_TRACK_COUNT_SQL
 
 
 def test_la_pagina_y_el_total_comparten_cte_y_filtros() -> None:

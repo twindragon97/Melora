@@ -169,6 +169,7 @@ def build_admin_catalog_duplicates_router(
                 "id": str(artist.id),
                 "name": artist.name,
                 "artwork": None if request_artwork is None else request_artwork.artist_artwork(artist.id),
+                "track_count": artist.track_count,
             }
 
         body = {

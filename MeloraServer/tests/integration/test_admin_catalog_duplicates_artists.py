@@ -70,6 +70,24 @@ class _Artists:
             )
         self.channels.append(channel)
 
+    async def track(self, artist_id: uuid.UUID, *, merged_into: uuid.UUID | None = None) -> uuid.UUID:
+        """Una pista del artista; con `merged_into`, una ya fusionada en otra."""
+        track_id = uuid.uuid4()
+        title = f"dupart-{self.tag}-{track_id.hex[:8]}"
+        async with self.env.owner_engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+                    "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
+                    "remaster_year, is_official_audio, variant_key, normalizer_version, "
+                    "merged_into_id, created_at) "
+                    "VALUES (:id, :title, :title, :a, 200000, NULL, 'original', 'explicit', '', "
+                    "NULL, true, :vk, 1, :merged, now())"
+                ),
+                {"id": track_id, "title": title, "a": artist_id, "vk": track_id.hex, "merged": merged_into},
+            )
+        return track_id
+
     async def same_mbid_pair(self, label: str) -> tuple[uuid.UUID, uuid.UUID]:
         """Nombres distintos: referencia `musicbrainz` en uno, canal resuelto al mismo MBID en el otro."""
         mbid = uuid.uuid4()
@@ -89,6 +107,11 @@ class _Artists:
                 ),
                 params,
             )
+            await connection.execute(
+                text("DELETE FROM track WHERE primary_artist_id = ANY(:artists) AND merged_into_id IS NOT NULL"),
+                params,
+            )
+            await connection.execute(text("DELETE FROM track WHERE primary_artist_id = ANY(:artists)"), params)
             await connection.execute(text("DELETE FROM musicbrainz_lookup WHERE channel_id = ANY(:channels)"), params)
             await connection.execute(text("DELETE FROM artist_provider_ref WHERE artist_id = ANY(:artists)"), params)
             await connection.execute(text("DELETE FROM artist WHERE id = ANY(:artists)"), params)
@@ -198,11 +221,55 @@ async def test_response_shape_is_closed_and_pairs_are_ordered(
     assert len(mine) == 1
     pair = mine[0]
     assert set(pair) == {"pair_key", "a", "b", "signals"}
-    assert set(pair["a"]) == {"id", "name", "artwork"} and set(pair["b"]) == {"id", "name", "artwork"}
+    side_keys = {"id", "name", "artwork", "track_count"}
+    assert set(pair["a"]) == side_keys and set(pair["b"]) == side_keys
     assert pair["a"]["name"] == name
     for item in body["items"]:
         assert item["a"]["id"] < item["b"]["id"]
         assert item["pair_key"] == f"{item['a']['id']}:{item['b']['id']}"
+
+
+async def test_each_side_carries_its_live_track_count_and_a_merged_track_is_not_counted(
+    env: _Env, client: httpx.AsyncClient, artists: _Artists
+) -> None:
+    admin = await _account(env, "owner")
+    name = artists.name("count")
+    busy = await artists.artist(name)
+    empty = await artists.artist(name)
+    survivor = await artists.track(busy)
+    await artists.track(busy)
+    await artists.track(busy, merged_into=survivor)
+
+    items = await _items(client, admin.headers)
+
+    pair = items[_key(busy, empty)]
+    by_id = {pair["a"]["id"]: pair["a"], pair["b"]["id"]: pair["b"]}
+    # Tres filas de pista, una ya fusionada: la definición es la de la vista previa (2), no 3.
+    assert by_id[str(busy)]["track_count"] == 2
+    assert by_id[str(empty)]["track_count"] == 0
+    assert isinstance(by_id[str(empty)]["track_count"], int)
+
+
+async def test_the_list_count_equals_the_merge_preview_count(
+    env: _Env, client: httpx.AsyncClient, artists: _Artists
+) -> None:
+    admin = await _account(env, "owner")
+    name = artists.name("same-number")
+    busy = await artists.artist(name)
+    other = await artists.artist(name)
+    survivor = await artists.track(busy)
+    await artists.track(busy, merged_into=survivor)
+
+    items = await _items(client, admin.headers)
+    pair = items[_key(busy, other)]
+    listed = {pair["a"]["id"]: pair["a"]["track_count"], pair["b"]["id"]: pair["b"]["track_count"]}
+
+    from melora.catalog.merge_preview import MergePreviewReader
+
+    preview = await MergePreviewReader(env.owner_engine).preview_artists(absorbed_id=busy, survivor_id=other)
+    assert preview is not None
+    assert preview.absorbed.track_count == listed[str(busy)] == 1
+    assert preview.survivor.track_count == listed[str(other)] == 0
 
 
 async def test_pagination_with_limit_one_neither_repeats_nor_skips(

@@ -25,7 +25,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.admin_queue import _RUNNING_STATES_SQL
-from melora.catalog.duplicate_candidates import ARTIST_MBID_CONFLICT_SQL, ARTIST_MBID_CTES, HAS_AUDIO_SQL
+from melora.catalog.duplicate_candidates import (
+    ARTIST_MBID_CONFLICT_SQL,
+    ARTIST_MBID_CTES,
+    ARTIST_TRACK_COUNT_SQL,
+    HAS_AUDIO_SQL,
+)
 from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -172,8 +177,7 @@ _ARTIST_DETAIL_SQL = text(
     "         (SELECT m.mbid FROM ref_mbid m WHERE m.artist_id = a.id ORDER BY m.mbid LIMIT 1), "
     "         (SELECT m.mbid FROM channel_mbid m WHERE m.artist_id = a.id ORDER BY m.mbid LIMIT 1) "
     "       ) AS mbid, "
-    "       (SELECT count(*) FROM track t WHERE t.primary_artist_id = a.id AND t.merged_into_id IS NULL) "
-    "         AS track_count, "
+    f"       {ARTIST_TRACK_COUNT_SQL.format(artist='a.id')} AS track_count, "
     "       (SELECT count(*) FROM album al WHERE al.primary_artist_id = a.id) AS album_count "
     "FROM artist a WHERE a.id = ANY(:ids) AND a.merged_into_id IS NULL"
 )
