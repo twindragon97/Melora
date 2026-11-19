@@ -3118,3 +3118,53 @@ tiene forma de saberlo y la prueba hereda el error.
 **Y por eso ninguna puerta lo habría cazado:** las dos baterías estaban verdes, el `blocked` del servidor tiene su
 prueba de integración, y el del cliente tenía la suya. Lo que faltaba era que **alguna** de las dos mirase la misma
 forma, y el único sitio donde las dos se tocan es el viaje de I7.
+
+### 5.1.21 Mi recorrido por el emulador contra la instancia real del owner (2026-11-19)
+
+Lo recorrí yo, con el cliente compilado de `083aed17` e instalado en el emulador, contra el servidor del owner
+(`10.0.2.2:8000`) **después de reconstruir `api` y `worker`**. Todo lo que sigue está **visto en pantalla y medido
+en la base**, y están separadas las dos cosas.
+
+**La reconstrucción, con la migración dentro.** `melora` estaba en `0072` antes y quedó en
+`0074_catalog_merge_artists` después, sin ningún paso manual: la aplica el arranque de la API. Los **cuerpos vivos**
+de `catalog_merge_artists` y `catalog_undo_merge` coinciden **byte a byte** con el fichero del árbol (md5
+`00bd5048…` y `74d7b543…`, 15 649 y 43 031 caracteres), medido en una comparación de solo lectura.
+
+**Estado de partida, y el mismo al terminar:** 120 artistas (0 fusionados), 622 pistas (0 fusionadas), 0 descartes,
+0 merges sin deshacer, 0 filas movidas. Los dos pares reales son **Guns N' Roses** (1 pista frente a 3) y
+**Wind Rose** (1 frente a 3).
+
+| escenario | visto en pantalla | medido en la base |
+|---|---|---|
+| recuento del hub | «4 possible duplicates» | 2 pares de pistas + 2 de artistas = 4 |
+| pestañas Tracks/Artists (D-377) | las dos, con el texto «same track or artist» | — |
+| lista de artistas | los dos pares, «2 artists», «Same name» | coincide con la API |
+| comparar (D-378) | «1 track · 0 albums» frente a «3 tracks · 0 albums» | `track_count` 1 y 3 en la API |
+| confirmación | «Merge these artists?», «no links, 1 track» / «MusicBrainz and YouTube Music links, 3 tracks» | — |
+| fusionar | lista baja a 1 par, aviso «Merged into «Guns N' Roses»» con Undo | fila `kind=artist`, 1 artista fusionado |
+| **deshacer desde el aviso** | la lista **de artistas** vuelve a 2 pares y sale «Merge undone» | `undone_at` a los 4 s, 0 fusionados |
+| deshacer desde el historial | abre ya en **Artists**, marca verde, «Undone today», «The pair is back in Duplicates.» | `undone_at` puesto, 0 fusionados |
+| descartar | lista baja a 1, aviso «Marked as not a duplicate» con cuenta atrás | 1 descarte |
+| deshacer el descarte | el par vuelve a la lista | 0 descartes |
+| estado vacío | «No possible duplicates» + «Melora proposes artists with the same name or the same MusicBrainz ID.» | los dos pares descartados |
+
+**El arreglo del `undo` quedó probado en pantalla**, que es lo que faltaba: deshacer un merge de artistas refresca
+**la lista de artistas**, no la de pistas.
+
+**Dos cosas que no se pueden ver en la instancia del owner, y por qué:**
+
+1. **El caso bloqueado (03d).** `merge-preview` devuelve `blocked: null` en los **dos** pares reales, porque en cada
+   uno sólo un lado tiene MBID. Hace falta un conflicto de MBID sembrado. Queda cubierto por
+   `test_admin_catalog_merge_artists.py` y `test_admin_catalog_merge_preview_artists.py` en el servidor y por cuatro
+   ficheros del cliente, todos con la **forma real** (`str | None`) después del defecto del día.
+2. **La redirección del artista absorbido.** `GET /api/v1/artists/{id}` da **404 para un artista sin álbumes**, y
+   Guns N' Roses y Wind Rose no tienen ninguno. **No es del merge:** Wind Rose, que nunca se fusionó, da 404 igual.
+   La redirección la prueba `test_artist_live_resolver_and_route_s10a1.py` con datos sembrados.
+
+**Lo que me equivoqué al medir, por si vuelve a pasar.** Dos veces di por roto el `undo` porque el aviso ya se había
+retirado solo cuando toqué: entre la captura y mi toque pasan minutos, que es mi latencia leyendo la imagen, no la
+del aviso. La forma correcta es **encadenar el toque en la misma orden**, sin leer en medio. Encadenado, los dos
+`undo` funcionaron a la primera.
+
+**Lo que queda en la base del owner:** su catálogo intacto, y **cinco filas** en el diario de merges en vez de una —
+las cuatro mías, todas deshechas y visibles en «Merge history» como «Undone today».

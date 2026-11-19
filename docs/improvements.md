@@ -3365,3 +3365,34 @@ semántico**: visualmente sigue igual que cuando funciona. Un control que parece
 **Hay contexto alrededor** —el aviso de arriba explica que son artistas distintos y «Merge» está apagado—, así que
 no es un callejón sin explicación. **La salida barata, si se toca:** atenuar sólo el radio, **sin** tocar las
 insignias ni la fila «Added», que están decididas y en móvil se conservan a propósito. No reproducido en pantalla.
+
+## 64. Dos cosas que encontró mi recorrido por el emulador de M24d-2 (2026-11-19)
+
+Ninguna de las dos es del milestone y ninguna se arregló: entran aquí con su medición para cogerlas cuando haya un
+milestone abierto que ya vaya a pasar por revisión y auditoría.
+
+### 64.1 El recuento del hub no se rehace al volver a Perfil
+
+**Medido.** Con el servidor en 4 pares, descarté los dos de artistas **por API** y la fila del hub pasó a «2
+possible duplicates», correcto. Al **restaurarlos** (también por API) y navegar Home → Perfil dos veces, la fila
+**siguió diciendo 2** con el servidor ya en 4.
+
+**Lo que esto significa y lo que no.** Las acciones hechas **dentro** de la aplicación sí refrescan el número; lo
+que no se entera es de un cambio hecho **desde fuera** —otro administrador, otro dispositivo, otra sesión—, y
+entonces el número queda viejo hasta reiniciar. `duplicatesCountProvider` es `FutureProvider.autoDispose`, así que
+se rehace cuando nadie lo mira; la pestaña de Perfil parece mantenerse viva en la shell de navegación, y entonces
+nunca deja de mirarse.
+
+**Es anterior a M24d-2:** lo único que cambió esta pieza es que el número ahora **suma los dos tipos**; cuándo se
+rehace no se tocó. **Salida barata:** invalidar el provider al entrar en la pantalla de Perfil.
+
+### 64.2 Un artista sin álbumes no tiene ficha: `GET /api/v1/artists/{id}` da 404
+
+**Medido.** Los cuatro artistas de los dos pares reales (Guns N' Roses y Wind Rose, fusionados o no) dan **404**
+con «No existe un artista con ese identificador»; Avantasia, que tiene 6 álbumes, da 200. O sea que la condición no
+es que el artista exista, sino que **tenga álbumes**.
+
+**Por qué importa aunque no sea del merge:** es lo que impide ver en la instancia del owner la redirección del
+artista absorbido, y, más allá de eso, un artista cuyas pistas son todas sueltas **no tiene página** aunque se vea
+en listas y en búsquedas. **No sé si es deliberado**, así que antes de tocarlo hay que preguntárselo al owner: es
+una decisión de producto, no un defecto evidente.
