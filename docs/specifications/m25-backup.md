@@ -57,6 +57,13 @@ sobre arena.
 >   3142 verdes, 1 saltada, salida 0**, en 2 h 09 min (lanzada por el orquestador el 2026-11-19, porque no cabía
 >   en el presupuesto de turnos del agente; él corrió los 43 ficheros del diario, 660 verdes). Cero regresiones:
 >   los tres disparadores no rompen ningún camino existente.
+> - **Batería de integración completa repetida tras la enmienda** (`6f27aafc`, el disparador ensanchado a
+>   `BEFORE UPDATE` con comparación de fila entera): **3142 verdes, 1 saltada, salida 0**, en **2 h 12 min 43 s**
+>   (2026-11-19, 21:09 → 23:22). **El recuento es idéntico al de antes de la enmienda, que era la comprobación que
+>   importaba**: no se añadió ni se quitó ninguna prueba, así que un número distinto habría sido un hallazgo
+>   aunque saliera verde. Ensanchar el disparador no rompe ningún camino existente — el escrutinio pasa de una
+>   columna a todas las de la tabla y **ninguna prueba de integración actualiza otra columna de una línea ya
+>   volcada**, que es exactamente lo que la enmienda prohíbe.
 > - Consecuencia nueva, anotada en mejoras §65: **un hueco en el espejo es ahora permanente**. Ningún camino de
 >   producción puede abrirlo, pero si ocurre, el vaciado se detiene para siempre y hace falta intervención. **Qué
 >   hace el operador en ese caso es trabajo de P9.**

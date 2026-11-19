@@ -1,7 +1,7 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-19, final de la jornada**.
+> Última actualización: **2026-11-19, 23:25 — con la batería de integración ya cerrada en verde**.
 
 ## 1. Dónde estamos
 
@@ -21,45 +21,43 @@ D-383 (el llavero nunca viaja con las copias) · D-384 (**un solo paquete de pru
 sobre los encargos) · D-385 (una restauración invalida también las invitaciones) · D-386 (ADR-0044 aprobado) ·
 **D-387 (el rol `melora_backup` se crea ya en el clúster del owner)**.
 
-## 2. Lo que está en marcha ahora mismo
+## 2. Lo que estaba en marcha: cerrado en verde
 
-**La batería de integración completa**, lanzada tras enmendar la 0075. La exige
-`.claude/rules/server.md` para toda pieza con migración, y cuesta **2 h 09 min**.
+**La batería de integración completa** tras enmendar la 0075 terminó el **2026-11-19 a las 23:22**
+(lanzada a las 21:09): **3142 pasan, 1 saltada, salida 0**, en **2 h 12 min 43 s**.
 
-- Salida: `<scratchpad de la sesión>/p1b_integracion.txt` (la ruta completa está en la conversación del
-  2026-11-19; el scratchpad es efímero y puede haberse limpiado).
-- **Resultado esperado: 3142 pasan, 1 saltada, salida 0.** No se añadió ni se quitó ninguna prueba de
-  integración respecto a la ejecución anterior, así que **un recuento distinto es un hallazgo aunque salga verde**.
-- **Si la salida ya no existe, se vuelve a lanzar**: `./.venv/Scripts/python.exe -m pytest tests/integration -q`
-  desde `MeloraServer/`, **sin** `MELORA_DB_NAME` (pytest la pone él).
+**El recuento es idéntico al de antes de la enmienda, y eso era la comprobación que importaba**: no se
+añadió ni se quitó ninguna prueba, así que un número distinto habría sido un hallazgo aunque saliera verde.
+Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con comparación de fila entera
+**no rompe ningún camino existente**. Anotado en el bloque P1 de `m25-backup.md` y en la medición 5 de ADR-0044.
+
+**No queda nada corriendo.** El siguiente que retome esto empieza por el paso 1 de abajo, con el árbol limpio.
 
 ## 3. El siguiente paso, en orden estricto
 
-1. **Leer el resultado de la batería** y anotarlo en el bloque de estado de P1 en `m25-backup.md` y en la
-   medición 5 de ADR-0044. Si hay rojas, triar contra la 0075 **antes** de seguir.
-2. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza). Sustituye `pg_read_all_data` por
+1. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza). Sustituye `pg_read_all_data` por
    `GRANT SELECT ON ALL TABLES IN SCHEMA public TO melora_backup` + `GRANT SELECT ON ALL SEQUENCES` +
    `ALTER DEFAULT PRIVILEGES FOR ROLE melora_owner GRANT SELECT ON TABLES/SEQUENCES TO melora_backup`, y **quita
    el `GRANT pg_read_all_data` del script de inicialización**. Razón completa en ADR-0044 §1 y en mejoras §66.
    **Es una migración, así que arrastra otra batería completa de 2 h 09 min**, y eso se le dice al agente en el
    encargo (lección de P1).
-3. **Hornear la imagen de `api`** (`docker compose build api`) y **comprobar dentro**: `pg_dump --version` (debe
+2. **Hornear la imagen de `api`** (`docker compose build api`) y **comprobar dentro**: `pg_dump --version` (debe
    ser 17.x), `id` (debe decir `uid=999(melora)`), y `stat -c "%U:%G %a" /backups` (debe decir `melora:melora 700`).
-4. **Avisar al owner antes de aplicar la 0075 a su base**, con medición antes/después estilo D-379. Su base está
+3. **Avisar al owner antes de aplicar la 0075 a su base**, con medición antes/después estilo D-379. Su base está
    en **0074** y la migración entra **al recrear el contenedor `api`**, porque `api_entrypoint.py:220` migra al
    arrancar.
-5. **Crear el rol**: `docker compose up -d postgres` **primero** —`exec` usa el entorno fijado al crear el
+4. **Crear el rol**: `docker compose up -d postgres` **primero** —`exec` usa el entorno fijado al crear el
    contenedor, así que añadir la variable al `.env` no basta— y después
    `docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`, que es idempotente.
    Luego comprobar que el rol **lee** y **no escribe**.
-6. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
+5. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
    para que P2b, P2c y P2d no inventen tres formatos.
 
 ## 4. Lo que hace falta del owner
 
 - **Una línea en su `.env`:** `MELORA_DB_BACKUP_PASSWORD`. Se le dio una orden de PowerShell idempotente que
-  genera la contraseña en su máquina y **no la imprime**; no sé si la ejecutó. **Sin esa línea el paso 5 no se
-  puede dar**, pero los pasos 1 a 4 sí.
+  genera la contraseña en su máquina y **no la imprime**; no sé si la ejecutó. **Sin esa línea el paso 4 no se
+  puede dar**, pero los pasos 1 a 3 sí.
 - **Nada más hasta el paquete de prueba final.**
 
 ## 5. Avisos que siguen en vigor
