@@ -2921,3 +2921,59 @@ y por eso es una precondición del punto 1 y no un hecho heredado.
 **Hoy no se podía probar en el emulador, y no es un defecto:** el servidor ya acepta artistas, pero el cliente
 instalado todavía no los pide. De ahí que el orden sea cliente → puertas → emulador → paquete, que es el que el
 owner eligió cuando se lo medí.
+
+### 5.1.19 El cliente, medido antes de encargarlo (2026-11-19)
+
+**Por qué el cliente va antes que I7 aunque I7 sea servidor:** la batería completa está corriendo sobre
+`melora_ci`, e I7 también la usa. Dos cosas sobre esa base se pisan (`model-policy.md` §7). El cliente usa
+`flutter test`, así que sí puede solaparse. **I7 sigue yendo antes de las puertas**, que es lo que importaba del
+orden de ayer.
+
+**Precondición de la batería, cumplida hoy:** `apply_0074_ambas.py` → `TODO COINCIDE`, las dos funciones vivas de
+`melora_ci` iguales al fichero.
+
+#### Lo que medí, y que corrige mi propia nota de ayer
+
+1. **El tipo no se manda de una sola forma.** Es **parámetro** en la lista (`GET .../duplicates?kind=`) y en los
+   descartes (cuerpo), pero **segmento de ruta** en `GET/POST /api/v1/admin/catalog/{kind}/{id}/merge-preview|merge`.
+   Mi nota decía «el cliente fija `kind: 'track'`» y eso sólo describe tres de los cinco sitios: en
+   `admin_duplicates_repository.dart:518` y `:542` la palabra `track` está **dentro de la URL**.
+   (Y la ruta del fichero en mi nota también estaba mal: es `lib/data/api/`, no `lib/features/admin/`.)
+2. **El parser de pares reventaría con artistas.** `DuplicateTrackSummary.fromJson` exige `title` y `artist_name`
+   con cast no nulo; el resumen de artista emite sólo `id`, `name`, `artwork`. Hace falta modelo propio, no
+   reutilizar el de pistas. Es el fallo de «aditivo no basta si el parser discrimina», pero al revés: aquí lo que
+   falta son claves, no sobra una.
+3. **`audio_outcome: "none"` ya se parsea.** `MergeAudioOutcome` tiene `none`, así que no hay nada que tocar;
+   lo comprobé porque ese parser **lanza** ante un valor desconocido.
+4. **`blocked` de la vista previa no lo lee nadie.** El servidor lo emite para los dos tipos (`None` siempre en
+   pistas, y por eso ignorarlo no se notaba). En artistas puede ser `true` por conflicto de MBID, así que **tal
+   cual, la pantalla de comparación enseñaría un botón «Merge» vivo que responde `409`** — justo lo que la guía
+   de feedback prohíbe. Cerrarlo es parte del encargo de comparación, no una mejora.
+5. **El contador de la fila de entrada tiene que sumar los dos tipos.** La maqueta **01a** dice literalmente
+   «Entry row - normal (tracks + artists)», y `duplicatesCountProvider` hoy pide sólo pistas. Esto no estaba en
+   ninguna ficha: sale de leer la maqueta.
+6. **Las maquetas aprobadas ya cubren todo el caso de artistas** (`a102c7c1`): **02i** pestaña Artists activa,
+   **03c** comparación con los campos y la preselección («el que tiene vínculos y más pistas»), **03d** el caso
+   bloqueado, **04c** el diálogo con «Merge these artists?», **06c** el error `merge.mbid_conflict` con el mismo
+   aviso que 03d. Las señales nuevas que emite el servidor son `same_name` y `same_mbid`.
+
+   **Ojo con un desajuste entre el texto y el dibujo de 03d:** el rótulo dice «no Merge button», pero el HTML
+   pinta el botón **deshabilitado** (`btn dis`). Manda el HTML, que es la verdad visual. Y 03d omite la fila
+   «Added» por brevedad del boceto: **se mantiene**, como en 03c.
+
+#### Dos decisiones de diseño que son mías
+
+- **El estado se parte por tipo** (`NotifierProvider.family` con el `kind` como clave), no un `kind` mutable en un
+  notifier único. Hoy es `autoDispose` sin familia. Con un solo notifier, una respuesta de pistas en vuelo
+  aterriza en la lista de artistas tras cambiar de pestaña, y un descarte optimista se revierte en la lista
+  equivocada.
+- **Modelos de artista propios para el resumen y el detalle**, por el punto 2. Lo genérico se queda en el par y en
+  las señales, que sí comparten forma.
+
+#### El reparto, una pieza por encargo y en secuencia
+
+Dos agentes de cliente no pueden solaparse, así que van uno detrás de otro:
+**C7-1a** modelos y parsers · **C7-1b** el tipo en las cinco llamadas · **C7-2** el estado por tipo ·
+**C7-3** la lista móvil (02i) · **C7-4** la comparación móvil (03c, 03d, 04c, 06c, y el `blocked` del punto 4) ·
+**C7-5** el historial móvil con `kind=artist` · **C8-1/2/3** lo mismo en escritorio, un encargo cada uno ·
+**C9** el contador de 01a · **C10** el guardia de `catalog_artist_screen.dart`.
