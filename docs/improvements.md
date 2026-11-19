@@ -3476,7 +3476,9 @@ del owner.
 Las dos revisiones dieron **PASS con hallazgos** y convergieron, por separado, en los mismos dos límites. Lo que
 sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si está **medido** o **inferido**.
 
-5. **Media de R-3 no se implementó, y es la mitad peligrosa. ARREGLAR EN LA 0075, no anotar.** La re-auditoría de
+5. **Media de R-3 no se implementó. Son DOS cosas distintas y van a dos sitios distintos: el hueco por columna se
+   arregla en la 0075; la supresión por marcado prematuro NO la puede cerrar ningún disparador y va a P5.** La
+   re-auditoría de
    M24a enunció R-3 con **dos** abusos (`docs/quality/m24a-review-audit.md:131`): *«permite marcar como anexadas
    filas que no se escribieron, **o** devolverlas a NULL»*. La 0075 cierra el segundo y **deja abierto el
    primero**, porque la transición que el atacante necesita (NULL → valor) es la única legítima.
@@ -3504,6 +3506,19 @@ sigue lo verifiqué yo contra el código antes de aceptarlo; cada punto dice si 
    **nunca ha visto la 0075**, así que se corrige la propia migración y no hace falta una 0076.
    La comprobación de arranque simétrica a `startup.py:96` —si el espejo dice que se volcó más de lo que el
    fichero tiene, fallo cerrado— es **trabajo de P5**, y queda apuntada allí.
+
+   **Ensanchar el disparador es seguro, y lo medí antes de encargarlo** en vez de fiarme de que «el único `UPDATE`
+   legítimo es el marcado», que las dos revisiones daban por inferido:
+   - En todo `src` hay **un solo** `UPDATE` de `security_journal_entry`: `writer.py:371`, el marcado. Las
+     migraciones 0056-0074 sólo insertan (`0064:237,243`).
+   - El relleno de digests **no toca el diario**: `subject_digest_backfill.py:32` actualiza `app_user`.
+   - La **re-seudonimización** de §8.5 apunta a **`audit_event`**, no al diario: `pseudonymize_audit` deja a `null`
+     `actor_user_id` y `target_user_id` de esa tabla (ADR-0004 §2.2 y §7, ADR-0006 §13.3). Importaba comprobarlo:
+     sin excepción por rol, un disparador ancho **prohibiría para siempre** reescribir una fila del diario, así que
+     si la re-seudonimización la tocara, el arreglo rompería un plan ya escrito.
+   - La forma que conviene es **comparar la fila entera menos `journaled_at`**
+     (`to_jsonb(NEW) - 'journaled_at' IS DISTINCT FROM to_jsonb(OLD) - 'journaled_at'`) y **no** enumerar columnas:
+     así una columna que añada una migración futura no queda exenta en silencio.
 
 6. **La forja hacia delante sigue abierta, y es inherente — pero el docstring afirma que no.** Con el SQL de
    `melora_app` se puede subir el contador +1 e insertar una línea inventada en esa generación: pasa R-1 y R-2
