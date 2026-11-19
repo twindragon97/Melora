@@ -110,6 +110,33 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
   > que 17 contra 16.15 es la dirección soportada y 16 contra 16.15 sólo lo sería por empate. Se instala el paquete
   > por defecto y la decisión pasa a ser **«cliente ≥ versión del servidor»**, no un número fijo que caduca cada
   > año. Se instala **sólo en la etapa `melora-api`**, nunca en `runtime-base`, para que el worker no lo reciba.
+
+  > **Decisión complementaria del 2026-11-19, con la medición delante: se instala `postgresql-client-17`
+  > explícito, y se ACEPTA lo que arrastra, dicho por su nombre.** La auditoría de P2a objetó —con razón en el
+  > hecho— que el metapaquete no trae sólo `pg_dump`. **Medido** en un contenedor de usar y tirar
+  > (`dpkg -L`): entran **20 binarios** (`psql`, `pg_dumpall`, `pg_basebackup`, `createdb`, `createuser`,
+  > `dropdb`, `dropuser`, `reindexdb`, `vacuumdb`, `pgbench`…) **y un Perl completo** (`/usr/bin/perl`,
+  > `perl-modules-5.40`), porque `postgresql-client-common` lo exige — así que **instalar el `-17` explícito no
+  > evita ni `psql` ni Perl**: lo único que evita es el **major flotante**.
+  >
+  > **Se acepta, y éste es el razonamiento, no una omisión:** la alternativa estrecha —copiar sólo el binario
+  > desde la imagen de `postgres`— cruza versiones de distribución (`postgres:16` es bookworm; la base de Melora
+  > ya es trixie), así que ataría `pg_dump` a un `libpq` de otra distribución y podría **romperse en silencio** en
+  > la siguiente actualización de la base. Y el beneficio real es pequeño: la imagen **ya contiene Python y las
+  > credenciales de base de datos de la aplicación**, así que quien logre ejecutar código en `api` no gana
+  > capacidad relevante por tener además `psql` o Perl. La preocupación de ADR-0010 §3.1 es específica —**no meter
+  > un descargador que ejecuta código de terceros**—, y esto no lo es.
+  >
+  > Lo que **sí** se corrige es el major flotante: `postgresql-client-17` explícito, para que una reconstrucción
+  > dentro de seis meses no cambie el contenido sin que nadie lo decida. Si el servidor sube a 18, hace falta
+  > tocar el Dockerfile — y eso es **visible**, que es justo lo que se quiere.
+  >
+  > **Y se fija el UID/GID del usuario del contenedor a `999:999`** (medido: es el que ya tiene hoy, así que el
+  > cambio es inocuo para los volúmenes existentes). Motivo: `useradd --system` **no** fija el número, y el caso
+  > del disco externo lo necesita — con un *bind*, los permisos son los del anfitrión y `pg_dump` falla si la
+  > carpeta no pertenece al UID de `melora`. Sin número fijo, la instrucción que se le dé al operador no se podría
+  > escribir, y una actualización de la imagen base podría cambiarlo y dejar **inaccesibles los volúmenes
+  > existentes**.
   - *Descartada (c), un servicio de copia propio:* añade un contenedor, un rol, una copia de la imagen y un
     disparador entre procesos, y seguiría necesitando `artwork` e `instance`. Contra ADR-0004 §1 (la arquitectura más
     simple que cumple). Se revisita si el volcado compite por CPU o memoria con el tráfico.
