@@ -41,7 +41,7 @@ En tu catálogo hay **dos pares reales**: Guns N' Roses y Wind Rose, cada uno co
 ## Medido por mí
 
 - **Servidor:** batería de integración completa, **3134 pasadas y 1 saltada**, sin ninguna roja (2 h 16 min).
-- **App:** ver la línea de pruebas del cliente abajo.
+- **App:** **5129 pruebas, todas verdes**, y `flutter analyze` sin un solo aviso.
 - **Las seis puertas pasadas** —revisión, auditoría y dos re-revisiones— **sobre el árbol que te entrego**: desde el
   commit revisado no ha cambiado ni una línea de `lib` ni de `src`.
 - **Las dos funciones de base de datos que corren en tu servidor coinciden byte a byte con el fichero** del
