@@ -223,22 +223,48 @@ Propuesta, para cerrar en el ADR:
   (punto de retorno antes de empezar y marcha atrás automática si falla). Si Melora quiere afirmar «copia
   verificada», tiene que decir **qué** verificó: hoy, como mucho, que el manifiesto cuadra con lo copiado.
 
-## 4. Lo que hay que medir antes de implementar
+## 4. Medido el 2026-11-19 (las cuatro que faltaban)
 
-Las tres del inventario §4, más una que apareció hoy. **Todas en `melora_ci` o en una base de usar y tirar, nunca
-en `melora`**, con `SELECT current_database()` comprobado antes de escribir, y el volcado de una base real fuera
-del árbol y borrado después:
+Hecho sobre la instancia real, con el volcado de `melora` **sólo de lectura**, dos bases de usar y tirar creadas y
+**borradas** al terminar, los volcados dentro del contenedor y **borrados**, y una guarda
+`assert s.db_name == …` antes de cada escritura. Comprobado al final: sólo quedan `melora`, `melora_ci` y
+`postgres`, y ningún volcado en `/tmp`.
 
-1. Si el diario tolera un checkpoint más antiguo o más nuevo que la cola, y qué hace al arrancar.
-2. Que un volcado con `alembic_version` antiguo **llega a `head`** sin intervención. El orden del arranque ya lo
-   hace plausible (migraciones primero), pero hay que verlo.
-3. Cuánto tarda de verdad un volcado y una restauración con ~213 MB de base y ~972 MB de ficheros.
-4. **Que hoy restaurar deja el servidor sin arrancar**, que es la línea base contra la que se mide P4. Medido por
-   lectura de código (`verify_journal_against_mirror`); falta verlo ocurrir.
+| # | pregunta | resultado medido |
+|---|---|---|
+| 3 | cuánto tarda un volcado y una restauración | **volcado de `melora`: 1 s y 1,48 MB**; restauración en una base limpia: **3-4 s, cero avisos**, con sus 4 usuarios y 622 pistas |
+| 2 | ¿un volcado con `alembic_version` antiguo llega a `head` solo? | **Sí.** Bajé una copia a `0071`, la volqué, la restauré en otra base y arranqué las migraciones: llegó a `0074` en **0,2 s**, sin intervención |
+| 4 | ¿de verdad hoy se niega a arrancar? | **Visto, ya no inferido.** Con el espejo real (generación **45**) arranca; con el espejo una generación por detrás, `verify_journal_against_mirror` lanza «el diario va por delante del espejo (base restaurada de una copia anterior); no se arranca» |
+| 1 | ¿qué hace al arrancar si el checkpoint está desfasado? | **Nada: al arrancar no se lee.** `_read_valid_checkpoint` sólo lo usa `write_checkpoint` para no retroceder, y un checkpoint adelantado se queda en un `warning` cada 60 s. O sea que **hoy el truncamiento de la cola del diario es indetectable**, que es exactamente lo que P5 viene a arreglar |
+
+**La consecuencia que cambia el diseño: la base no es el problema, los ficheros sí.** El volcado lógico es de
+**1,48 MB** frente a los **212,9 MB** del volumen `pgdata` —que incluye índices, WAL y la base de pruebas
+`melora_ci`—, y tarda **un segundo**. Los **~972 MB** de audio y carátulas son el 99,8 % del peso y todo el coste
+de una copia nocturna. Diseñar la programación pensando en el volcado sería optimizar lo que no cuesta; lo que hay
+que pensar es **cómo se copian los ficheros sin volver a copiar lo que ya está** y qué pasa si se interrumpe a
+mitad.
+
+**Y una corrección a mi propia §4 anterior:** decía que lo de Alembic «hay que comprobarlo, no suponerlo».
+Comprobado, y la suposición era correcta — pero sólo hacia delante. Lo que **no** está comprobado es el caso
+contrario: un volcado **más nuevo** que el código de la imagen, que es por lo que el manifiesto debe llevar la
+revisión y la restauración debe negarse.
+
+## 4.1 Lo que sigue sin medir
+
+Las cuatro de arriba están cerradas. Quedan éstas, que aparecieron al medirlas, y valen las mismas condiciones:
+**base de usar y tirar, nunca `melora`**, guarda del nombre de la base antes de escribir, y el volcado de una base
+real fuera del árbol y borrado después.
+
+1. **Cuánto tardan de verdad los ~972 MB de ficheros**, que es el 99,8 % del peso. Lo del volcado ya está medido;
+   lo de los ficheros, no, y es lo único que puede hacer que una copia nocturna moleste.
+2. **Qué hace la restauración con un volcado más nuevo que el código** de la imagen. El arranque sólo migra hacia
+   delante, así que la hipótesis es que se queda a medias de forma fea; hay que verlo antes de decidir el mensaje.
+3. **Una restauración completa de ficheros con los servicios parados**, incluyendo que `api` ve el audio en sólo
+   lectura. Es la mitad del viaje de ida y vuelta que todavía no he ejercitado.
 
 ## 5. Riesgos que asumo por escrito
 
-- **D-384 quita los puntos de control intermedios.** Ocho piezas sin aprobación del owner entre ellas: la
+- **D-384 quita los puntos de control intermedios.** Nueve piezas sin aprobación del owner entre ellas: la
   verificación entre piezas es entera mía, y el re-cierre de `.claude/rules/milestone-gates.md` se aplica al diff
   acumulado antes del paquete.
 - **P4 es la pieza más grande del proyecto hasta ahora** y toca seguridad. No cabe en un encargo: se parte dentro
