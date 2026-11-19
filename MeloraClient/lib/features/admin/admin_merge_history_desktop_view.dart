@@ -29,22 +29,183 @@ const double _actorColumnWidth = 150;
 const double _actionColumnWidth = 200;
 const Duration _highlightDuration = Duration(milliseconds: 300);
 
-class AdminMergeHistoryDesktopView extends ConsumerWidget {
+enum _HistoryTab { tracks, artists }
+
+/// Lo que una pestaña necesita para pintarse: cada una lo saca de su propio
+/// estado, así que ninguna ve ni pisa el de la otra.
+class _HistoryPage {
+  const _HistoryPage({
+    required this.load,
+    required this.isLoadingMore,
+    required this.isLocked,
+    required this.rows,
+    required this.onRefresh,
+    required this.onLoadMore,
+  });
+
+  final MergeHistoryLoad load;
+  final bool isLoadingMore;
+  final bool isLocked;
+  final List<_RowData> rows;
+  final VoidCallback onRefresh;
+  final VoidCallback onLoadMore;
+}
+
+class _RowData {
+  const _RowData({
+    required this.mergeId,
+    required this.title,
+    required this.kindLine,
+    required this.mergedAt,
+    required this.actor,
+    required this.undoneAt,
+    required this.canUndo,
+    required this.blockedText,
+    required this.isUndoing,
+    required this.isJustUndone,
+    required this.note,
+    required this.onUndo,
+  });
+
+  final String mergeId;
+  final String title;
+  final String kindLine;
+  final DateTime mergedAt;
+  final String actor;
+  final DateTime? undoneAt;
+  final bool canUndo;
+  final String? blockedText;
+  final bool isUndoing;
+  final bool isJustUndone;
+  final String? note;
+  final VoidCallback onUndo;
+}
+
+/// Pestañas Tracks / Artists (D-377, desviación consciente de D05b, que
+/// dibuja una lista mezclada: el servidor sirve un tipo por petición y
+/// mezclarlos pediría dos cursores). La de artistas no se pide hasta abrirla.
+class AdminMergeHistoryDesktopView extends ConsumerStatefulWidget {
   const AdminMergeHistoryDesktopView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdminMergeHistoryDesktopView> createState() =>
+      _AdminMergeHistoryDesktopViewState();
+}
+
+class _AdminMergeHistoryDesktopViewState
+    extends ConsumerState<AdminMergeHistoryDesktopView> {
+  _HistoryTab _tab = _HistoryTab.tracks;
+
+  /// Una vez abierta, la pestaña de artistas se sigue observando aunque se
+  /// vuelva a pistas, para que su estado (autoDispose) no se pierda.
+  bool _hasOpenedArtists = false;
+
+  void _selectTab(_HistoryTab tab) {
+    if (tab == _tab) {
+      return;
+    }
+    setState(() {
+      _tab = tab;
+      _hasOpenedArtists = _hasOpenedArtists || tab == _HistoryTab.artists;
+    });
+  }
+
+  _HistoryPage _tracksPage() {
     final MergeHistoryState state = ref.watch(adminMergeHistoryProvider);
     final AdminMergeHistoryController controller = ref.read(
       adminMergeHistoryProvider.notifier,
     );
+    return _HistoryPage(
+      load: state.load,
+      isLoadingMore: state.isLoadingMore,
+      isLocked: state.undoing.isNotEmpty,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      rows: <_RowData>[
+        for (final MergeHistoryEntry entry in state.entries)
+          _RowData(
+            mergeId: entry.mergeId,
+            title: AppStrings.mergeHistoryRowTitle(
+              entry.absorbed.title,
+              entry.survivor.title,
+            ),
+            kindLine: AppStrings.mergeHistoryKindTrack(
+              entry.survivor.artistName,
+            ),
+            mergedAt: entry.mergedAt,
+            actor: entry.actorDisplayName,
+            undoneAt: entry.undoneAt,
+            canUndo: entry.canUndo,
+            blockedText: entry.blockedBy == null
+                ? null
+                : AppStrings.mergeUndoBlockedReason(
+                    entry.blockedBy!,
+                    entry.survivor.title,
+                  ),
+            isUndoing: state.undoing.contains(entry.mergeId),
+            isJustUndone: state.justUndone.contains(entry.mergeId),
+            note: state.notes[entry.mergeId],
+            onUndo: () => controller.undo(entry),
+          ),
+      ],
+    );
+  }
+
+  _HistoryPage _artistsPage() {
+    final ArtistMergeHistoryState state = ref.watch(
+      adminArtistMergeHistoryProvider,
+    );
+    final AdminArtistMergeHistoryController controller = ref.read(
+      adminArtistMergeHistoryProvider.notifier,
+    );
+    return _HistoryPage(
+      load: state.load,
+      isLoadingMore: state.isLoadingMore,
+      isLocked: state.undoing.isNotEmpty,
+      onRefresh: controller.refresh,
+      onLoadMore: controller.loadMore,
+      rows: <_RowData>[
+        for (final ArtistMergeHistoryEntry entry in state.entries)
+          _RowData(
+            mergeId: entry.mergeId,
+            title: AppStrings.mergeHistoryRowTitle(
+              entry.absorbed.name,
+              entry.survivor.name,
+            ),
+            kindLine: AppStrings.mergeHistoryKindArtist,
+            mergedAt: entry.mergedAt,
+            actor: entry.actorDisplayName,
+            undoneAt: entry.undoneAt,
+            canUndo: entry.canUndo,
+            blockedText: entry.blockedBy == null
+                ? null
+                : AppStrings.artistMergeUndoBlockedReason(
+                    entry.blockedBy!,
+                    entry.survivor.name,
+                  ),
+            isUndoing: state.undoing.contains(entry.mergeId),
+            isJustUndone: state.justUndone.contains(entry.mergeId),
+            note: state.notes[entry.mergeId],
+            onUndo: () => controller.undo(entry),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _HistoryPage tracks = _tracksPage();
+    final _HistoryPage? artists = _hasOpenedArtists ? _artistsPage() : null;
+    final _HistoryPage page = _tab == _HistoryTab.artists && artists != null
+        ? artists
+        : tracks;
     final bool isEmpty =
-        state.load == MergeHistoryLoad.loaded && state.entries.isEmpty;
+        page.load == MergeHistoryLoad.loaded && page.rows.isEmpty;
 
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification notification) {
         if (notification.metrics.extentAfter < _loadMoreExtent) {
-          controller.loadMore();
+          page.onLoadMore();
         }
         return false;
       },
@@ -53,29 +214,110 @@ class AdminMergeHistoryDesktopView extends ConsumerWidget {
         isAdmin: true,
         desktopBreadcrumb: const _Breadcrumb(),
         children: <Widget>[
-          if (state.load == MergeHistoryLoad.loading) const _Skeleton(),
-          if (state.load == MergeHistoryLoad.failed)
-            _LoadFailed(onTryAgain: controller.refresh),
+          _Tabs(selected: _tab, onSelect: _selectTab),
+          if (page.load == MergeHistoryLoad.loading) const _Skeleton(),
+          if (page.load == MergeHistoryLoad.failed)
+            _LoadFailed(onTryAgain: page.onRefresh),
           if (isEmpty) const _EmptyCard(),
-          if (state.load == MergeHistoryLoad.loaded && !isEmpty) ...<Widget>[
+          if (page.load == MergeHistoryLoad.loaded && !isEmpty) ...<Widget>[
             _Card(
               children: <Widget>[
                 const _HeaderRow(),
-                for (final MergeHistoryEntry entry in state.entries)
+                for (final _RowData row in page.rows)
                   _EntryRow(
-                    key: ValueKey<String>(entry.mergeId),
-                    entry: entry,
-                    isUndoing: state.undoing.contains(entry.mergeId),
-                    isLocked: state.undoing.isNotEmpty,
-                    isJustUndone: state.justUndone.contains(entry.mergeId),
-                    note: state.notes[entry.mergeId],
-                    onUndo: () => controller.undo(entry),
+                    key: ValueKey<String>('${_tab.name}-${row.mergeId}'),
+                    row: row,
+                    isLocked: page.isLocked,
                   ),
               ],
             ),
-            if (state.isLoadingMore) const _Skeleton(rows: 1),
+            if (page.isLoadingMore) const _Skeleton(rows: 1),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// «Tracks / Artists»: segmentado de ancho fijo, cambiar es inmediato.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.selected, required this.onSelect});
+
+  final _HistoryTab selected;
+  final void Function(_HistoryTab tab) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        width: 280,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: AppColors.ghostFill,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: <Widget>[
+            _TabButton(
+              label: AppStrings.duplicatesTabTracks,
+              isSelected: selected == _HistoryTab.tracks,
+              onTap: () => onSelect(_HistoryTab.tracks),
+            ),
+            _TabButton(
+              label: AppStrings.duplicatesTabArtists,
+              isSelected: selected == _HistoryTab.artists,
+              onTap: () => onSelect(_HistoryTab.artists),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        child: Hoverable(
+          onTap: onTap,
+          builder: (bool hovered) => ExcludeSemantics(
+            child: Container(
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? AppColors.tint(AppColors.blue, 0.2)
+                    : hovered
+                    ? AppColors.ghostFillStrong
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Text(
+                label,
+                style: AppTypography.chip.copyWith(
+                  fontSize: 12.5,
+                  color: isSelected ? AppColors.blueNote : AppColors.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -360,24 +602,15 @@ class _Pill extends StatelessWidget {
 }
 
 class _EntryRow extends StatelessWidget {
-  const _EntryRow({
-    required this.entry,
-    required this.isUndoing,
-    required this.isLocked,
-    required this.isJustUndone,
-    required this.note,
-    required this.onUndo,
-    super.key,
-  });
+  const _EntryRow({required this.row, required this.isLocked, super.key});
 
-  final MergeHistoryEntry entry;
-  final bool isUndoing;
+  final _RowData row;
 
   /// Hay un undo en vuelo en alguna fila: ninguna otra se puede pulsar.
   final bool isLocked;
-  final bool isJustUndone;
-  final String? note;
-  final VoidCallback onUndo;
+
+  bool get isUndoing => row.isUndoing;
+  bool get isJustUndone => row.isJustUndone;
 
   static TextStyle get _hint => AppTypography.caption.copyWith(
     fontSize: 12,
@@ -386,9 +619,8 @@ class _EntryRow extends StatelessWidget {
   );
 
   Widget _action() {
-    final DateTime? undoneAt = entry.undoneAt;
-    final MergeUndoBlock? blocked = entry.blockedBy;
-    if (undoneAt != null) {
+    final String? blockedText = row.blockedText;
+    if (row.undoneAt != null) {
       return isJustUndone
           ? Semantics(
               liveRegion: true,
@@ -400,24 +632,20 @@ class _EntryRow extends StatelessWidget {
             )
           : const SizedBox.shrink();
     }
-    if (entry.canUndo) {
+    if (row.canUndo) {
       return Align(
         alignment: Alignment.centerRight,
         child: _UndoPill(
           isUndoing: isUndoing,
           isLocked: isLocked,
-          onTap: onUndo,
+          onTap: row.onUndo,
         ),
       );
     }
-    if (blocked != null) {
+    if (blockedText != null) {
       return Semantics(
         liveRegion: true,
-        child: Text(
-          AppStrings.mergeUndoBlockedReason(blocked, entry.survivor.title),
-          textAlign: TextAlign.right,
-          style: _hint,
-        ),
+        child: Text(blockedText, textAlign: TextAlign.right, style: _hint),
       );
     }
     return const SizedBox.shrink();
@@ -425,9 +653,9 @@ class _EntryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DateTime? undoneAt = entry.undoneAt;
+    final DateTime? undoneAt = row.undoneAt;
     final bool isUndone = undoneAt != null;
-    final String? persistentNote = note;
+    final String? persistentNote = row.note;
 
     final Widget cells = Container(
       constraints: const BoxConstraints(minHeight: 66),
@@ -437,10 +665,7 @@ class _EntryRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              AppStrings.mergeHistoryRowTitle(
-                entry.absorbed.title,
-                entry.survivor.title,
-              ),
+              row.title,
               style: AppTypography.body.copyWith(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -449,7 +674,7 @@ class _EntryRow extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              AppStrings.mergeHistoryKindTrack(entry.survivor.artistName),
+              row.kindLine,
               style: AppTypography.caption.copyWith(
                 fontSize: 12,
                 color: AppColors.textMuted,
@@ -457,8 +682,8 @@ class _EntryRow extends StatelessWidget {
             ),
           ],
         ),
-        when: Text(AppStrings.mergeHistoryWhen(entry.mergedAt), style: _hint),
-        by: Text(entry.actorDisplayName, style: _hint),
+        when: Text(AppStrings.mergeHistoryWhen(row.mergedAt), style: _hint),
+        by: Text(row.actor, style: _hint),
         status: _StatusChip(
           text: isUndone
               ? AppStrings.mergeHistoryUndoneChip(undoneAt)

@@ -3295,6 +3295,7 @@ abstract final class AppStrings {
   static String mergeHistoryUndoneChip(DateTime undoneAt) =>
       '↶ Undone ${mergeShortDate(undoneAt)}';
   static String mergeHistoryKindTrack(String artist) => 'Track · $artist';
+  static const String mergeHistoryKindArtist = 'Artist';
   static const String mergeHistoryPairBackDesktop =
       'The pair is back in the list';
   static const String mergeHistoryLoadFailedDesktop =
