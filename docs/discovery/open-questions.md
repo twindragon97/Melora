@@ -4699,6 +4699,35 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-379 · `melora` sube a 0074 para que el owner pruebe artistas (2026-11-19, decidida)
+
+Su servidor real está en **0072**, que es donde lo dejó el merge de **pistas**; el de **artistas** necesita
+**0074**. Sin ese paso no hay nada que probar: las rutas de artista responderían error de base.
+
+**Lo que hacen las dos migraciones, medido antes de preguntar:** **0073** añade a `artist` una columna
+`merged_into_id` **nulable**, su índice, una restricción de que no se apunte a sí misma, dos permisos al rol del
+worker, y **amplía** —no reduce— la lista de tablas que admite el diario del merge. **0074** sólo **crea las dos
+funciones** (`catalog_merge_artists` y el undo). **Ninguna borra ni reescribe datos**, y las dos tienen marcha
+atrás.
+
+Le ofrecí tres salidas: migrar su base, probar contra el banco 8001 sin tocarla, o que yo recorriese el banco
+primero y decidiera después. **El owner decide migrar.** Pesó que los duplicados reales ya medidos
+—Guns N' Roses, Wind Rose— **están en su base y no en el banco**, así que probar en el banco sería probar con
+datos inventados.
+
+**Y un hecho que cambia cómo se cuenta este paso, medido después de decidirlo:** la migración **no es un comando
+aparte**. `api_entrypoint.py` llama a `apply_migrations()` —`upgrade head`— **al arrancar el contenedor**, así que
+**reconstruir y levantar `api` ya lleva la base a 0074**. No existe la opción de reconstruir sin migrar, y no hay
+un paso manual que se pueda olvidar.
+
+Consecuencias que asumo con la decisión:
+
+1. La reconstrucción de `api`+`worker` **deja de ser sólo «que la imagen recoja los commits»**: es también el
+   momento en que su base cambia de versión. Se mide la versión **antes y después** y se dice en el paquete.
+2. Reconstruir es **obligatorio** en esta entrega por un segundo motivo independiente: el cliente exige el campo
+   `track_count`, que sólo existe desde `453cfc71`. Contra una imagen vieja, la pestaña de artistas daría error de
+   carga y el contador del hub se quedaría en «—».
+
 ### D-378 · El resumen de artista de la lista lleva su número de pistas (2026-11-19, decidida)
 
 **Lo encontré al ir a encargar la lista de escritorio**, comparando la maqueta con lo que emite el servidor: la
