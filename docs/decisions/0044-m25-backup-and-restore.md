@@ -1,0 +1,506 @@
+# ADR-0044: Copias de seguridad, restauración y recuperación (M25)
+
+- Status: Proposed (pendiente del owner). Decisiones de producto que lo enmarcan y que **no** se reabren aquí:
+  **D-381** (M25 es el siguiente), **D-382** (las copias las gestiona Melora), **D-383** (el llavero nunca viaja),
+  **D-384** (se entrega de una vez), **D-385** (una restauración invalida también las invitaciones pendientes),
+  **D-89** (se revocan todas las sesiones).
+- Date: 2026-11-19
+- Origen: `docs/specifications/m25-backup.md` (su §2 es la agenda de este ADR y su §2.1 los escenarios de aceptación),
+  `docs/specifications/m25-backup-inventory.md`, `docs/research/m25-backup-research.md`.
+- Enmienda: ADR-0004 §8 (ver «Lo que este ADR reporta a ADR-0004»; en particular **§8.4, que dice que la
+  reconciliación corre con el rol `melora_app`**, y **§8.1 con D-253, que deja los avatares fuera de la copia**),
+  ADR-0039 §6 (completa la tabla de reaplicación), y ADR-0003/ADR-0010 en lo tocante al componente periódico: la
+  pasada nocturna **no** va en el *scheduler* del worker (clave 3) sino en `api`, con una clave propia.
+  Lo que no se menciona sigue vigente.
+- Marcas de este documento: **[DECISIÓN]** es firme; **[SUPOSICIÓN]** depende de una medición que todavía no está
+  hecha y queda listada en «Validation / revisit trigger».
+
+## Context
+
+Lo que ya está decidido en ADR-0004 §6.1 y §8 (contenido de la copia, sitio del diario y del checkpoint, señales
+S1-S5, secuencia de reconciliación, caminos de pérdida) **no se discute aquí**. Lo que falta, y es lo que este ADR
+cierra, es el modelo operativo: qué proceso ejecuta la copia, con qué rol de base de datos, dónde cae el artefacto,
+qué cuenta como copia buena, y cómo se reaplica un diario que hoy tiene nueve tipos cuando §8.4 se escribió para uno
+de ellos.
+
+Hechos medidos el 2026-11-19 que condicionan las decisiones (son datos, no suposiciones):
+
+1. `pg_dump` **no está** en la imagen de `api`; sí en el servicio `postgres` (16.15, la misma versión del servidor).
+2. `api` monta `media:/data/media:ro`, `artwork`, `cache`, `instance` (escritura) y `keyring` **en escritura**
+   (`docker-compose.yml:283`; el encargo decía `keyring:ro`, y lo medido es `keyring:/keyring`, escribible, porque
+   `api` escribe el checkpoint). El `worker` monta `media` con escritura, `cache`, `instance:ro`, `toolchain`,
+   `keyring:ro` y **no monta `artwork`**. El *scheduler* periódico vive en el worker.
+3. **No existe ningún montaje de destino para copias** en `docker-compose.yml`, y `docker-compose.dev.yml` sólo
+   superpone el servicio `postgres` (puerto publicado y script de la base de pruebas). Ningún contenedor tiene el
+   socket de Docker.
+4. Orden de la preparación de `api`: `apply_migrations()` (L220) → relleno de digests (L229) → arranque del diario
+   (L232) → bootstrap del Owner (L233).
+5. `verify_journal_against_mirror` (`security_journal/startup.py:70`) **rechaza el arranque** si la cola del fichero
+   va por delante del espejo, y `flush` falla por `_require_tail_matches_mirror` (`writer.py:403`) en el mismo caso.
+   Hoy, por tanto, restaurar un volcado antiguo deja el servidor sin arrancar: es S2 fallando cerrada a propósito, y
+   es la línea base contra la que se mide P4.
+6. `JOURNAL_KINDS` tiene **nueve** tipos (`format.py:47`), no sólo borrados, e incluye `credential_changed`,
+   `role_changed`, `permissions_changed`, `user_disabled`, `user_enabled` y `owner_transferred`.
+7. El espejo guarda **todo lo que la línea necesita**: `generation, kind, subject_digest, digest_key_version,
+   tombstone_id, payload, at` (`writer.py:156`), y la línea se reconstruye con `build_line` a partir de la fila más el
+   `instance_id` de `security_journal_state` (`writer.py:413`). O sea que una línea del fichero es **recomputable
+   byte a byte** desde el espejo, para **todos** los tipos.
+8. **Privilegios reales de `melora_app` (medido leyendo las migraciones, incluidos los `REVOKE`):**
+   - `security_journal_entry`: `SELECT, INSERT` y `UPDATE (journaled_at)` (0056:113-114). **Sigue vigente.**
+   - `security_journal_state`: `UPDATE (journal_generation)` (0056:115), pero **0057:79 le revoca el `INSERT`**.
+     Da igual: la fila es única y ya existe.
+   - `user_tombstone`: 0007:467 le dio `SELECT, INSERT`, y **0009:146 le revoca el `INSERT`**. Hoy **no puede
+     insertar tombstones**.
+   - El borrado va por la función `SECURITY DEFINER` `delete_user_account` (0064), que **exige** una entrada
+     `users.delete` de la propia transacción y, para un actor `system`, **exige además `session_user = melora_owner`**
+     (0064:186-188).
+   Consecuencia directa: **los pasos 3 y 5 de §8.4 no se pueden ejecutar como `melora_app`**, al contrario de lo que
+   §8.4 dice. Esto decide el punto 6.
+9. `melora_app` tampoco puede hacer un volcado completo: tiene permisos por columna (ADR-0004 §7.1) y la enmienda de
+   §7 de 2026-11-13 dice que no puede ni leer `catalog_merge_moved_row`.
+10. Tamaños: `pgdata` 212,9 MB (contiene `melora` **y** `melora_ci`), `media` 832,5 MB, `artwork` 139,4 MB,
+    `instance` 28 KB, `keyring` 12 KB. Total propio de Melora ~1,26 GB.
+11. El prototipo móvil (L1318-1327) dibuja copia nocturna, «Última copia» y «Back up now» con el texto «external
+    disk». **No dibuja ninguna restauración**, y el prototipo de escritorio no menciona copias.
+12. Claves de *advisory lock* en uso: 1 a 14 (`docs/specifications/advisory-lock-keys.md`). La siguiente libre es la
+    **15**.
+13. La ruta real del diario es **`/data/instance/journal.jsonl`**: `config.py:1312` fija `_INSTANCE_ROOT =
+    /data/instance` y `security_journal_directory()` devuelve ese directorio, sin variable de entorno a propósito;
+    el nombre del fichero es `JOURNAL_FILE_NAME = "journal.jsonl"` (`writer.py:51`). ADR-0039 §6 lo dice bien;
+    ADR-0004 §8.2 dice `/data/instance/security-journal/journal.jsonl`, que **no existe**.
+14. Los **avatares** viven en `<raíz de carátulas>/avatars/<file_key>` (`media/avatar_files.py:20,45`), son
+    `UserPrivateState` (ADR-0039 §9) y **sus nombres no son `original.*`**, así que la regla de copia de §8.1/D-253
+    (`/data/artwork/**/original.*`) **los deja fuera**.
+15. El bootstrap del Owner (`identity/bootstrap.py:11-18`) busca un usuario con `role = 'owner' AND status =
+    'active'` y, si no hay, **crea** uno con las variables `MELORA_OWNER_*`; **no promueve** una cuenta existente.
+    Sin esas variables y sin Owner activo, lanza `ConfigurationError` (fallo cerrado).
+
+## Options considered
+
+Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
+
+| Dimensión | Opciones |
+|---|---|
+| Quién ejecuta el volcado | (a) cliente `pg_dump` 16 en la imagen de `api`; (b) ejecutarlo dentro del servicio `postgres`; (c) un servicio de copia propio |
+| Rol del volcado | `melora_app`; `melora_owner`; un rol nuevo de sólo lectura |
+| Destino | volumen con nombre; *bind* del anfitrión; subdirectorio de `/data` |
+| Rol de la reconciliación | `melora_app` (lo que dice §8.4); **`melora_owner` en la fase de preparación**; una función `SECURITY DEFINER` nueva |
+| Cierre frente a R-1 | excepción al disparador; rol exento; **cierre por reproducción generación a generación** |
+| Validación de un diario importado | sólo cadena de hashes; cadena + espejo; cadena + espejo + **MAC de exportación en el manifiesto** |
+
+## Decision
+
+### 1. El volcado lo ejecuta `api`, con un rol nuevo de sólo lectura **[DECISIÓN]**
+
+- **Proceso: `api`.** Es la única opción que satisface D-382 sin inventar un canal entre procesos: `api` atiende
+  «Back up now», es el **escritor único** del diario (así que el vaciado previo a la exportación es una llamada en
+  proceso, no un protocolo) y es el único contenedor que ve `artwork` (hecho 2). Se le añade a la imagen el cliente
+  `postgresql-client` **16**, que coincide con el servidor (hecho 1); el volcado viaja por la red interna de compose.
+  - *Descartada (b), ejecutarlo en el servicio `postgres`:* ningún contenedor tiene el socket de Docker (hecho 3), así
+    que `api` no puede lanzar nada ahí. Sería un procedimiento para el operador en el anfitrión, que es justo lo que
+    D-382 retira.
+  - *Descartada (c), un servicio de copia propio:* añade un contenedor, un rol, una copia de la imagen y un
+    disparador entre procesos, y seguiría necesitando `artwork` e `instance`. Contra ADR-0004 §1 (la arquitectura más
+    simple que cumple). Se revisita si el volcado compite por CPU o memoria con el tráfico.
+- **Rol: `melora_backup`, nuevo, de sólo lectura.** `GRANT pg_read_all_data TO melora_backup` (rol predefinido de
+  PostgreSQL ≥ 14), `CONNECT` sobre `melora`, **sin** DML, sin `TRIGGER` y sin `ALTER`. Su contraseña
+  (`MELORA_DB_BACKUP_PASSWORD`) la recibe **sólo** `api`; el worker no la ve.
+  - *Por qué no `melora_app`:* hecho 9. Ampliarle la lectura rompería el aislamiento que §7.1 protege.
+  - *Por qué no `melora_owner`:* sus credenciales se descartan antes de servir (§7.1); mantenerlas vivas para copiar
+    convertiría a `api` en propietario del esquema durante todo el tiempo de servicio, y propietario es quien puede
+    desactivar los disparadores de la auditoría.
+  - **Coste dicho:** `api` pasa a tener en su entorno una credencial que lee **todas** las columnas de todas las
+    tablas, incluidas las que hoy no puede leer. Quien comprometa el proceso `api` gana lectura total, no escritura.
+    Se acepta porque la alternativa es no poder cumplir D-382, y porque `pg_read_all_data` **no** da escritura ni
+    permite desactivar disparadores, que es la invariante que §7.1 protege.
+- **`pg_dump` no lleva roles.** Los roles los crea el script de inicialización del servicio `postgres` a partir del
+  `.env`, como hoy. El manifiesto no los registra y el escenario 3 (máquina limpia) los recrea por esa vía.
+- **Programación: la nocturna la programa y la ejecuta `api`**, en su propio bucle periódico (donde ya vive
+  `run_periodic_flush`), **no** el *scheduler* del worker. Así no hace falta ningún disparador entre procesos.
+  Exclusión entre réplicas de `api` con la **clave 15** de *advisory lock*, tomada como *lock de sesión* no
+  bloqueante (`pg_try_advisory_lock`): la pasada dura minutos y no puede sostener una transacción, igual que la
+  clave 6. Si otra réplica la tiene, el turno se salta.
+  - Esto **se desvía** de la suposición de `m25-backup.md` §2 («la copia nocturna la programa el worker») y del
+    reparto de la clave 3. A propósito: el worker no ve `artwork` y monta `instance` en sólo lectura, así que
+    programar allí obligaría a un disparador y a ampliar sus montajes sin ganar nada.
+
+### 2. La copia de ficheros la hace el mismo proceso, y la restauración otro contenedor **[DECISIÓN]**
+
+- **Copiar** lo hace **`api`**: `media:ro` basta para leer y es el único que monta `artwork` (hecho 2). No se amplía
+  ningún montaje existente. Lo que se copia del volumen de carátulas es:
+  1. `artwork/**/original.*` (sin los `<perfil>.webp`; D-253), **y**
+  2. **`artwork/avatars/**` completo** — añadido aquí porque los avatares son `UserPrivateState` y la regla de D-253
+    los dejaba fuera (hecho 14). Sin esto, toda restauración pierde todos los avatares. Se reporta a ADR-0004 §8.1.
+
+    > **Precisión del orquestador (medido el 2026-11-19 en la instancia real):** el hueco es real y estructural
+    > —`artwork/avatars/<file_key>` no encaja en `**/original.*`—, pero **hoy no hay ningún avatar que perder**:
+    > `/data/artwork/avatars` existe y está **vacío**, frente a **409** ficheros `original.*`. O sea que es un
+    > defecto que todavía no ha costado nada, y conviene arreglarlo antes de que alguien se ponga una foto.
+- **Restaurar** necesita escritura sobre `media`, y `api` lo monta en sólo lectura. Por eso `melora restore` **no
+  corre en `api`**: corre en un contenedor de un solo uso, servicio `restore` bajo el *profile* `maintenance` de
+  compose, construido de la imagen de `api`, con `media` y `artwork` en **escritura**, `instance` en escritura (para
+  escribir el marcador S1), `keyring:ro`, el destino de copias en **sólo lectura**, y las credenciales de
+  `melora_owner` del `.env`. Se ejecuta con `api` y `worker` **parados**, como exige §8.6.
+- El orden es el del sector (`m25-backup-research.md`, Immich): **base primero, ficheros después**. Al revés, la base
+  restaurada apunta a ficheros que la copia no tiene.
+- La exportación del diario se escribe **después del volcado** y **después de un vaciado**, para que cubra al menos
+  la generación contenida en el volcado.
+
+### 3. Destino: volumen propio fuera de `/data`, montado en `/backups` **[DECISIÓN]**, con los permisos como suposición
+
+- **Volumen con nombre `backups`, montado en `/backups`**, declarado en `docker-compose.yml`. **Fuera de `/data`**,
+  por el mismo motivo por el que el llavero está fuera (D-91): un montaje anidado bajo `media:ro` falla en Docker, y
+  un artefacto de copia dentro del árbol respaldado se respaldaría a sí mismo.
+- `api` lo monta en **escritura**; el `worker` **no lo monta**; el contenedor `restore` lo monta en **sólo lectura**.
+- **Disco externo:** el prototipo dice «external disk» (hecho 11), así que el volumen admite redirigirse a un *bind*
+  del anfitrión con `MELORA_BACKUP_HOST_PATH` sin cambiar el compose base. En `docker-compose.dev.yml`, que hoy sólo
+  superpone `postgres`, se añade el *bind* a un directorio local ignorado por git para poder inspeccionar los
+  artefactos durante el desarrollo.
+- **Decisión de seguridad, dicha sin rodeos: el volcado lleva todo el `UserPrivateState` en claro** (los secretos de
+  instancia van cifrados dentro, §6.1, pero las playlists, el historial, los emails y los hashes de contraseña van
+  tal cual). Reglas: directorio raíz `0700`, ficheros `0600`, propietario el usuario del contenedor, y **nunca** un
+  destino servido por HTTP ni compartido con otro servicio.
+- **[SUPOSICIÓN]** que esos modos se **cumplan** en un *bind* del anfitrión del owner, que es Windows: en un *bind* de
+  Docker Desktop los bits POSIX pueden no aplicarse. Hay que medirlo antes de prometer el permiso; si no se cumple,
+  la decisión es **documentar que en Windows el destino queda protegido por los permisos de la carpeta del anfitrión
+  y no por el modo del fichero**, no fingir que sí.
+- **Fuera de alcance (§6 de la especificación):** cifrar el artefacto entero y copiar a un destino remoto.
+
+### 4. Qué es una copia buena, y qué pasa cuando una noche falla **[DECISIÓN]**
+
+- **Disposición:** `/backups/<instance_id>/<marca UTC>.partial/` mientras se escribe; al terminar bien, se renombra
+  el directorio a `/backups/<instance_id>/<marca UTC>/`. Dentro: `dump.pgcustom`, `media/`, `artwork/`,
+  `journal.jsonl` y, **el último**, `manifest.json`.
+- **Formato del volcado: `pg_dump -Fc` (*custom*)** y no SQL en texto: permite restaurar con `pg_restore` por partes,
+  comprime de serie y es lo que recomienda la documentación de PostgreSQL para volcados de una base completa.
+- **Una copia es buena si y sólo si está en un directorio sin sufijo `.partial` y su `manifest.json` valida.** Es la
+  única definición que no exige mirar dentro de los artefactos.
+- **Atomicidad:** cada artefacto se cierra con `fsync`; el manifiesto se escribe a un temporal del mismo directorio,
+  `fsync`, y `os.replace` sobre el nombre final (la misma mecánica probada de `checkpoint.py:110-117`); después
+  `fsync` del directorio y renombrado del directorio, atómico dentro del mismo volumen.
+- **Una copia que falla a mitad no sustituye a la anterior**: se queda en `.partial`, se registra el fallo, y la
+  siguiente pasada la descarta. «Última copia» muestra **la última buena**, nunca el último intento. Un fallo deja
+  **marca persistente** en Administración, no un aviso que se va (regla 3 de `.claude/rules/ui-feedback.md`).
+- **Contenido del manifiesto:** `instance_id`; `journal_generation` contenida en el volcado (H_b); `key_version` y
+  `digest_key_version` requeridas (§6.1 regla 5); **revisión de Alembic** del volcado; generación, `sha256` y número
+  de líneas de la exportación del diario, con su MAC (punto 7); recuentos y tamaños de lo copiado; hora de inicio y
+  de fin. **Nunca** claves.
+- **H_b y la revisión de Alembic se leen de la misma instantánea que el volcado** **[DECISIÓN]**: transacción
+  `REPEATABLE READ`, `pg_export_snapshot()`, `pg_dump --snapshot=<id>`, y en esa misma transacción se leen
+  `security_journal_state.journal_generation` y `alembic_version`. Leerlos fuera daría un manifiesto que no describe
+  el volcado.
+  **[SUPOSICIÓN]** que `pg_dump` 16 acepta `--snapshot` con nuestra invocación y con `melora_backup` manteniendo
+  abierta la sesión exportadora. Si no se puede, la alternativa es **leer esos dos valores del propio volcado** una
+  vez escrito: más lento, igual de exacto.
+- **Melora no promete haber probado que la copia restaura.** Lo que el manifiesto verifica es que lo copiado cuadra
+  con lo anunciado. De Jellyfin, Navidrome e Immich ninguno documenta probar la restauración
+  (`m25-backup-research.md`), e Immich es el único que verifica la restauración sola. Si algún día Melora dice «copia
+  verificada», tendrá que decir **qué** verificó.
+- **Retención y compactación del diario: no caduca nada en M25** **[DECISIÓN]**. La regla queda anotada para cuando
+  haga falta: *un registro del diario se puede compactar sólo si **toda** copia restaurable es posterior a él*, y
+  *ninguna versión del llavero se destruye mientras una copia retenida la necesite* (§6.1 regla 6). A ~300 bytes por
+  registro y 28 KB hoy no hay ahorro que justifique arriesgar una garantía. La retención de **copias** (cuántas se
+  guardan) la fija P7; aquí sólo se decide que **la copia retenida más antigua es el dato que habilitaría cualquier
+  compactación futura**.
+
+### 5. El desfase de §8.4 con el diario real: reaplicación por dimensiones **[DECISIÓN]**
+
+§8.4 se escribió para un diario de sólo tombstones; el diario que existe tiene nueve tipos (hecho 6). La
+reaplicación no es «aplicar entradas en orden», sino **plegar por sujeto y dimensión y aplicar una vez**, que es lo
+que ADR-0039 §6 ya preparó al guardar el estado completo en cada `payload`.
+
+**Procedimiento.** Se leen todas las líneas vigentes, se indexan por `(subject_digest, dimensión)` y **gana la
+generación más alta** de cada par; después se aplica **una vez** por par.
+
+| dimensión | tipos que la mueven | ventana | cómo se aplica el estado ganador | sujeto ausente en la base restaurada |
+|---|---|---|---|---|
+| existencia | `user_deleted`, `tombstones_overridden` | todas las generaciones | fase A (contención por digest) y fase B (purga + re-seudonimización) de §8.4-§8.5 | se omite y se cuenta |
+| estado | `user_disabled`, `user_enabled` | todas | el tipo **es** el estado: desactivar o reactivar | se omite y se cuenta |
+| rol | `role_changed`, `owner_transferred` | todas | ver abajo; las dos se pliegan **juntas** | se omite y se cuenta |
+| concesiones | `permissions_changed` | todas | fijar el conjunto completo de `revoked` del `payload` | se omite y se cuenta |
+| credencial | `credential_changed` | **sólo `generation > H_b`** | **no se reaplica la credencial**: se fija `CREDENTIAL_RESET_REQUIRED` (D-104, D-105) | se omite y se cuenta |
+| vínculo externo | `external_account_unlinked` | **sólo `generation > H_b`** | *fail safe*: se vuelve a eliminar la credencial restaurada y el usuario reenlaza (ADR-0012) | se omite y se cuenta |
+| — | `journal_initialized` | — | nada; marca el origen de la cadena | — |
+
+Reglas que esa tabla no dice y que son decisión:
+
+1. **Las dos dimensiones no idempotentes van acotadas por H_b.** `credential_changed` y `external_account_unlinked`
+   **no describen un estado reaplicable**, sino un hecho; aplicar el ganador sin mirar la generación forzaría un
+   cambio de contraseña a todo el que haya cambiado la suya alguna vez, y desharía un reenlace que ya estaba hecho
+   antes de la copia. Sólo se aplican las entradas **posteriores al volcado**. Las demás dimensiones sí son estados
+   completos y se aplican sin ventana (lo de generación `≤ H_b` debería ser no-op, y si encuentra algo se aplica y se
+   eleva alarma, igual que §8.2 manda para los tombstones).
+2. **H_b se persiste en `restore_reconciliation` al reclamar** (paso 0), **no se recalcula**. La reproducción del
+   punto 6 mueve el contador hasta J_max, así que un reintento tras un fallo ya no podría deducir el corte.
+3. **La existencia gana sobre todo lo demás.** Si el estado ganador de un sujeto es «borrado», el resto de sus
+   dimensiones no se aplica: no hay a quién.
+4. **`credential_changed` nunca restaura una credencial, y no debe.** D-88 prohíbe hashes en el diario, así que el
+   `payload` (`{"via": …}`) no basta **por diseño**. La única reaplicación segura es exigir cambio de credencial, que
+   es exactamente para lo que existe `CREDENTIAL_RESET_REQUIRED`. Esto cierra la revisión que ADR-0039 §6 dejó
+   prevista («revisar §6 si M25 encuentra que algún `payload` no basta»): **encontrado uno, y no es un defecto**.
+   Aplica también al **Owner**; la salida documentada para que la instancia no se quede fuera de sí misma es el
+   break-glass, que ya existe desde M5b y ya avisa de ello (`owner_break_glass.py:84`).
+5. **`owner_transferred` se resuelve por estado final, y las degradaciones van antes que la promoción.** Cada
+   `owner_transferred` implica **dos** asignaciones de rol (el sujeto saliente a `admin`, su `to_digest` a `owner`).
+   Del pliegue se toma el **último** `owner_transferred`; se aplican **todas** las degradaciones a `admin` que salgan
+   de la dimensión rol y **sólo después** la única promoción a `owner`. Con dos traspasos encadenados, promover antes
+   de degradar chocaría con el índice único, que es incondicional sobre `status` (ADR-0039 §8).
+6. **Si el Owner resuelto existe pero está inactivo, se reactiva** (el Owner no puede estar desactivado, D-328.4), y
+   así el bootstrap posterior no intenta crear un segundo.
+7. **Si el pliegue deja la instancia sin Owner** (el `to_digest` no existe en la base restaurada o acabó borrado), la
+   reconciliación **no inventa uno**: cierra la dimensión con cero Owner y lo registra con un código estable. El
+   bootstrap del Owner, que corre inmediatamente después (hecho 4, L233), **crea** uno desde `MELORA_OWNER_*`
+   (hecho 15: crea, no promueve); si esas variables no están, lanza `ConfigurationError` y el arranque falla cerrado,
+   que es el comportamiento correcto. En consecuencia, **la validación «exactamente un Owner» del paso 7 de D-94 se
+   evalúa después del bootstrap**, no dentro de la reconciliación.
+   Coste honesto: en ese caso el Owner superviviente es una **cuenta nueva** del `.env`, no la que el diario decía.
+   No hay forma de hacerlo mejor: el diario sólo guarda digests y el bootstrap no sabe promover.
+8. **Nombres de concesión que el código ya no conoce** (líneas antiguas con permisos retirados del conjunto cerrado
+   de ADR-0039 §8): se **ignoran y se cuentan**; se aplica el subconjunto conocido. Fallar cerrado por un permiso que
+   ya no existe sería desproporcionado.
+9. **Un `kind` desconocido en el diario ⇒ fallo cerrado.** Es lo simétrico del punto 7.9: si el fichero sabe de un
+   tipo de cambio de seguridad que el código no entiende, reaplicar «lo que se entienda» sería reaplicar menos
+   seguridad de la que hubo.
+10. **Las entradas omitidas se registran por recuento**, nunca por sujeto: la auditoría de la reconciliación lleva
+    actor `system` y **sólo recuentos** (§8.4 paso 8).
+11. `external_account_unlinked` **todavía no existe** en `JOURNAL_KINDS` (hecho 6): lo añade la pieza P6 con su propia
+    migración, que amplía el `CHECK` de 0056 y pasa por los guardianes de enums (ver «Registros»).
+
+### 6. Dónde corre la reconciliación, con qué rol, y cómo convive con R-1 **[DECISIÓN]**
+
+**6.1 Rol: `melora_owner` en la fase de preparación de `api`, no `melora_app`.** Lo medido (hecho 8) lo impone:
+`melora_app` no puede insertar en `user_tombstone` (0009 se lo revocó) y la función de borrado sólo acepta un actor
+`system` si `session_user = melora_owner` (0064:186-188). Los pasos 3 y 5 de §8.4 son exactamente esas dos cosas. La
+fase de preparación **ya tiene** esas credenciales (las usa para migrar, L220) y las descarta antes de lanzar
+Uvicorn, así que no se amplía nada ni se crea ninguna función nueva.
+- *Descartada* una función `SECURITY DEFINER` propia para la reconciliación: añade superficie privilegiada
+  permanente para un camino que sólo corre con el servidor sin servir, y habría que escribirla y auditarla entera.
+- *Descartado* devolverle el `INSERT` sobre `user_tombstone` a `melora_app`: desharía 0009, que lo revocó a
+  propósito, y ampliaría para siempre lo que cualquier ruta puede hacer.
+- **Se reporta a ADR-0004 §8.4**, que dice «con el rol `melora_app` (§7.1)».
+
+**6.2 Dónde encaja en el arranque.** La compuerta va **antes del arranque del diario de L232**, no después: hoy ese
+mismo L232 es lo que rechaza el arranque cuando la cola va por delante del espejo (hecho 5), así que esperar a
+«entre 232 y 233» sería esperar detrás de una puerta cerrada. **Esa comparación pasa a ser el disparador de S2**: en
+lugar de rechazar, deriva a la reconciliación cuando hay marcador S1 o `H_db < J_max`, y sigue rechazando cuando no
+se puede reconciliar. La reproducción y la reconciliación corren **antes** del primer vaciado y del primer
+checkpoint; el bootstrap del Owner, después (L233).
+
+**6.3 El choque con R-1 se resuelve por reproducción, sin ninguna excepción al disparador.** R-1 (mejoras §48.1)
+exige que `journal_generation` suba **exactamente +1**, que todo `INSERT` en `security_journal_entry` cumpla
+`generation = journal_generation` **y** `journaled_at IS NULL`, y que el `UPDATE` sólo permita `journaled_at`
+NULL → valor. El paso 8 de §8.4 fija el contador a `max(H_db, J_max)`, que es un salto, y el paso 3 inserta filas con
+generaciones del diario. Son **tres** colisiones (la tercera es `journaled_at IS NULL` para líneas que ya están en
+el fichero). La reconciliación cierra así: por cada generación `g` de `H_db+1` a `J_max`, en orden,
+
+1. `journal_generation := g` (exactamente `+1` respecto del valor anterior: R-1 se cumple literalmente);
+2. `INSERT` de la fila espejo con `generation = g` y `journaled_at = NULL`, con los valores **de la línea del
+   diario** (y `ON CONFLICT DO NOTHING` si ya está);
+3. **`UPDATE journaled_at` de NULL a valor en la misma transacción**, porque la línea **ya está en el fichero**: así
+   el vaciado nunca la ve como pendiente ni la reescribe.
+
+Con eso, el paso 8 de §8.4 deja de ser una asignación y pasa a ser una **aserción**: al terminar,
+`journal_generation = max(H_db, J_max)` por construcción; si no coincide, es un defecto y **fallo cerrado**.
+
+Por qué importa:
+
+- Es compatible con el vaciado tal como está escrito: `_append_pending` sólo tolera una pendiente por debajo de la
+  cola si **es** la cola (`_require_row_is_file_tail`, `writer.py:427`), y con el paso 3 ninguna fila reproducida
+  queda pendiente.
+- Deja intacto el endurecimiento de P1, que es lo que protege el espejo de líneas forjadas. Una excepción
+  habría abierto, justo en el camino de restauración, el agujero que P1 cierra. El disparador **se aplica también a
+  `melora_owner`**, que es propietario pero no desactiva nada, así que la regla `+1` sigue vigilando la
+  reproducción.
+- **Condiciona P1, que es la primera pieza:** su disparador debe admitir el patrón
+  *bump → insert con `journaled_at NULL` → update a valor en la misma transacción*, y **sin** excepciones por rol.
+- **[SUPOSICIÓN]** que el disparador de P1, escrito como pide R-1, admite ese `UPDATE` en la misma transacción que el
+  `INSERT`. Se mide con la propia migración de P1 en `melora_ci`, antes de entregar P1.
+- Si `H_db > J_max` (el diario va por detrás, §8.3), no hay nada que reproducir: se anexan las filas que falten por
+  el vaciado normal y la compuerta sigue abierta.
+
+**6.4 `rebuild-from-db` e importar una exportación necesitan un camino de anexado propio en el escritor.** `flush`
+sólo lee filas con `journaled_at IS NULL` (`writer.py:366`), así que no sirve para reconstruir un fichero perdido a
+partir de filas ya marcadas. Es una función nueva del módulo escritor (no de P1, que no se ve afectada), y el hecho 7
+garantiza que reconstruye **los nueve tipos** byte a byte, no sólo los tombstones.
+
+### 7. Validación de un diario importado, y negarse ante un volcado más nuevo que el código **[DECISIÓN]**
+
+El checkpoint firmado vive en el volumen `keyring` y **no viaja** (D-383), pero el escenario 3 de la especificación
+(máquina limpia con sólo la copia y el llavero) **no tiene** volumen `instance`, así que pasa por S4 y por la
+importación. Es el camino principal, no una esquina. Con qué se valida una exportación aportada por el operador:
+
+1. **Forma y cadena**, sin ningún secreto: `parse_line` y `validate_chain` (hash propio por línea, `prev` encadenado,
+   generaciones consecutivas, `instance_id` constante, regla del sujeto).
+2. **Pertenencia:** el `instance_id` de la exportación debe ser el de `security_journal_state` de la base restaurada.
+3. **Fusión por generación** (§8.4 paso 1): dos registros distintos con la misma generación, o dos seudónimos
+   distintos para el mismo `subject_digest` ⇒ **fallo cerrado**.
+4. **Cruce con el espejo restaurado:** para toda generación `≤ H_b`, la línea importada debe **recomputarse byte a
+   byte** desde su fila del espejo (hecho 7). Es un amarre real contra el volcado y no necesita el llavero.
+5. **MAC de exportación en el manifiesto** **[DECISIÓN]**: cada copia firma, dentro de su manifiesto,
+   `(instance_id, key_version, last_generation, last_sha256, número de líneas)` con una subclave del llavero y una
+   **etiqueta congelada propia** (`melora.security_journal.export.v1`, distinta de la del checkpoint vivo, para que
+   una exportación no pueda pasar por checkpoint ni al contrario). Así la exportación **viaja con su propio
+   checkpoint**, y el llavero que el owner custodia aparte (D-383) la verifica: detecta el truncamiento de la cola de
+   la exportación, que es lo único que la cadena de hashes no ve (D-90), y no la puede forjar quien no tenga el
+   llavero.
+6. **Límite honesto:** eso prueba que la exportación es **auténtica y completa hasta el momento de esa copia**; **no**
+   prueba que sea la más reciente. Los borrados posteriores a la exportación más nueva que exista siguen siendo
+   incognoscibles, y es exactamente la situación que §8.7 obliga a reconocer con `--accept-journal-loss`.
+7. **Sin el llavero no se finge nada** (escenario 4 de aceptación): si hay reconciliación pendiente y falta la
+   `digest_key_version` que usan los tombstones vigentes, S5 ⇒ **fallo cerrado**, con un mensaje que dice qué falta y
+   por qué no se puede continuar.
+8. **Los tres estados del checkpoint vivo al arrancar (P5)**, y cómo no bloquean el escenario 3
+   **[SUPOSICIÓN pendiente de la medición 1]**:
+   - **Ausente**, o de otra instancia, o con `key_version` que el llavero no tiene: si **hay** una exportación
+     importada con su **MAC válido**, ese MAC **hace de checkpoint** y, al terminar la reconciliación, el checkpoint
+     vivo se **resiembra** con la cola resultante. Sólo si no hay ni checkpoint ni MAC válido se falla cerrado. Sin
+     esta regla, el escenario 3 (máquina limpia) no tendría salida, porque nunca tiene checkpoint vivo.
+   - **Por detrás** de la cola: se tolera si el tramo que falta verifica contra filas del espejo con `journaled_at`
+     no nulo, y entonces se reescribe hacia delante.
+   - **Por delante** de la cola: es el truncamiento contra el que existe ⇒ **fallo cerrado**, y la salida explícita
+     es `--accept-journal-loss` (auditado), que reconoce que hay borrados que no se pueden conocer. No se abre por
+     tiempo ni por reintentos.
+9. **Volcado más nuevo que la imagen ⇒ la restauración se niega** **[DECISIÓN]**: el manifiesto lleva la revisión de
+   Alembic; si esa revisión **no está** en el historial que la imagen conoce, el contenedor `restore` se niega antes
+   de tocar nada y dice que hace falta una imagen igual o posterior. El arranque sólo migra **hacia delante**, así
+   que una base más nueva que el código no es recuperable, y descubrirlo después de sobrescribir los volúmenes sería
+   lo peor posible. **[SUPOSICIÓN pendiente de la medición 2]**: que un volcado con `alembic_version` antiguo llega a
+   `head` sin intervención. El orden del arranque lo hace plausible (hecho 4), pero hay que verlo.
+
+## Registros que esta decisión obliga a tocar
+
+No se implementan aquí; se nombran para que ninguna pieza los olvide.
+
+- **`docs/specifications/advisory-lock-keys.md`:** entra la **clave 15**, «Pasada de copia de seguridad», `objid` 0
+  (global), *lock de sesión* no bloqueante, propietario `api`. Excepción justificada a la regla 2 por el mismo motivo
+  que la clave 6 (dura minutos). La reconciliación **no** necesita clave nueva: §8.4 paso 0 se reclama con
+  `SELECT … FOR UPDATE` sobre la fila única de `restore_reconciliation`.
+- **Guardianes de enums (mejoras §59):** los eventos de auditoría nuevos (copia iniciada, completada y fallida;
+  reconciliación de restauración; reconstrucción del diario; restauración histórica) y el tipo de diario nuevo
+  `external_account_unlinked`, cuya migración amplía el `CHECK` de 0056 y debe declararlo como **tupla literal** con
+  el nombre que busca la prueba de arquitectura (`.claude/rules/server.md`).
+- **Permiso:** no se añade uno nuevo. «Back up now» y la ficha de Almacenamiento usan el permiso de administración de
+  instancia que ya existe. Si al implementar P7/P8 resulta que hace falta uno propio, pasa por los guardianes.
+- **`MeloraServer/tests/integration/test_owner_bootstrap.py`:** `restore_reconciliation` y la tabla de pasadas de
+  copia se diseñan **sin** FK hacia `app_user` (quién pidió la copia vive en `audit_event`), así que no entran en el
+  `TRUNCATE`. Si alguna pieza acaba añadiendo esa FK, **tiene que entrar**, porque esa prueba falla a propósito
+  cuando falta.
+- **Variables nuevas de compose/`.env`:** `MELORA_DB_BACKUP_PASSWORD` y `MELORA_BACKUP_HOST_PATH`.
+
+## Lo que este ADR reporta a ADR-0004
+
+No se reabre nada de §6.1 ni §8; se señalan incoherencias con lo que **se construyó**, para enmendarlas cuando M25
+esté cerrado:
+
+1. **§8.4 dice que la reconciliación corre con `melora_app`**, y lo medido (hecho 8) demuestra que con ese rol **no
+   puede** ejecutar sus pasos 3 y 5. Corre con `melora_owner` en la fase de preparación (punto 6.1).
+2. **§8.1 con D-253 deja los avatares fuera de la copia** (hecho 14), y son `UserPrivateState`. La regla de copia
+   pasa a ser `artwork/**/original.*` **más** `artwork/avatars/**`.
+3. **§8.2 dice que una restauración sustituye «exactamente dos cosas»** (la base y `/data/media`), pero §8.1 incluye
+   los originales de `artwork`, que viven en su propio volumen. Son **tres**.
+4. **§8.7 dice que el truncamiento de la cola del diario «no es detectable»**, y el checkpoint firmado de D-90 lo
+   detecta desde M24a. La fila debe pasar a «detectable por el checkpoint; indetectable si se pierden los dos».
+5. **D-94 pone la revocación de sesiones en la fase 4, antes de la reconciliación; §8.4 la pone en el paso 4, dentro
+   de la fase A.** Este ADR asume §8.4 (dentro de la fase A, transaccional con la contención) y lo anota como
+   divergencia a resolver.
+6. **D-94 paso 7 exige «exactamente un Owner» dentro de la reconciliación**, y el punto 5.7 lo mueve a **después del
+   bootstrap del Owner**, que es el único mecanismo capaz de restablecerlo.
+7. **Vocabulario y rutas obsoletas:** §8.x y §7.1 siguen hablando de `deletion_generation` y
+   `tombstone_journal_entry`, renombrados por ADR-0039 §6 a `journal_generation` y `security_journal_entry`; y §8.2
+   da la ruta `/data/instance/security-journal/journal.jsonl`, que **no existe**: la real es
+   `/data/instance/journal.jsonl` (hecho 13).
+8. **§8.7 describe `rebuild-from-db` como reconstrucción «desde `user_tombstone` y `tombstone_journal_entry`».** El
+   espejo real reconstruye **los nueve tipos** byte a byte (hecho 7), así que la orden es más potente de lo que
+   ADR-0004 promete. A cambio necesita un camino de anexado nuevo en el escritor (punto 6.4).
+9. **§8.2 justifica que el diario no caduque «porque con copias delegadas Melora no sabe cuál es la copia más
+   antigua».** Con D-382 ya lo sabe; este ADR **mantiene** la no caducidad por prudencia, no por desconocimiento. El
+   motivo escrito en §8.2 ha dejado de ser cierto.
+10. **§8.8 dice que la reconciliación no borra artwork.** Sigue valiendo para el artwork de la pool, pero los
+    avatares son privados y la purga de un usuario **sí** debe eliminar su fichero de `artwork/avatars/`; conviene
+    que §8.8 lo diga para que no se lea como una exención.
+
+## Rationale
+
+La decisión que arrastra a las demás es **quién ejecuta la copia**, y lo que la cierra no es una preferencia de
+diseño: es que ningún contenedor tiene el socket de Docker y que `api` es el único proceso que ve a la vez `artwork`,
+`instance` en escritura, el llavero y el escritor único del diario. Elegir `api` elimina de golpe el disparador entre
+procesos, el vaciado remoto del diario y un contenedor más. Lo único que añade es un cliente de `pg_dump` en la
+imagen y una credencial de lectura total, que es el precio honesto de D-382: una copia que Melora gestiona tiene que
+poder leerlo todo.
+
+La segunda es que **la mitad de §8.4 no se podía ejecutar con el rol que §8.4 nombra**. Mirar los `REVOKE` y no sólo
+los `GRANT` cambió dos decisiones: la reconciliación corre como `melora_owner` en la fase de preparación, y no hace
+falta inventar ninguna función privilegiada. Y el choque entre R-1 y el paso 8 se deshace al ver la forma del
+espejo: **reproducir** el diario fila a fila cumple R-1 literalmente y convierte el paso 8 en una aserción, con lo
+que no se abre, en el camino de restauración, el agujero que P1 existe para cerrar. Como P1 es la primera pieza,
+saberlo ahora es la diferencia entre escribir su disparador bien a la primera o reescribirlo.
+
+La tercera es que la reaplicación del diario **no es una secuencia de entradas sino un pliegue por dimensiones**, y
+que **dos de esas dimensiones no son estados sino hechos**: aplicar `credential_changed` sin acotarlo a lo posterior
+al volcado habría forzado un cambio de contraseña a media instancia en cada restauración. ADR-0039 §6 preparó el
+terreno guardando el estado completo; lo que faltaba era distinguir qué dimensiones son estado y cuáles no.
+
+## Consequences
+
+### Positivas
+
+- D-382 queda implementable sin añadir ningún servicio: una imagen con un binario más y un volumen más.
+- P1 se puede escribir ya, sabiendo qué patrón tiene que admitir, sin excepciones por rol ni funciones privilegiadas
+  nuevas.
+- El desfase de §8.4 queda cerrado **antes** de encargar P4, que es lo que pedía el riesgo 3 de la especificación, e
+  incluye un bloqueo real que la especificación no había visto (el rol).
+- Una exportación del diario pasa a ser verificable con el llavero del owner aunque el checkpoint no viaje, y el
+  escenario 3 deja de ser un acto de fe.
+- `rebuild-from-db` resulta más potente de lo prometido: recupera los nueve tipos sin pérdida.
+- Los avatares dejan de perderse en cada restauración (hoy no hay ninguno, así que es prevención, no reparación).
+
+### Trade-offs
+
+- **`api` tiene una credencial de lectura total de la base.** Mitigado: sin escritura, sin `TRIGGER`, sin `ALTER`,
+  contraseña propia, invisible para el worker. No mitigado: quien comprometa `api` lee todo.
+- **La imagen de `api` crece** con `postgresql-client` 16, y una pasada de ~1,26 GB consume CPU, disco y tiempo en el
+  mismo contenedor que sirve tráfico. La clave 15 evita que dos réplicas coincidan, no que una pasada moleste. Si
+  molesta, la salida es el servicio propio que aquí se descartó.
+- **El destino lleva datos personales en claro.** Es inherente a un volcado lógico; cifrarlo queda fuera de M25.
+- **Restaurar sigue siendo cosa del anfitrión**: ni API ni pantalla, porque el prototipo no las dibuja y porque la
+  autoridad es de quien controla el `.env` y el llavero.
+- **Si el diario deja la instancia sin Owner, el Owner que sobrevive es una cuenta nueva del `.env`**, no la que el
+  diario señalaba (punto 5.7). Es una pérdida de fidelidad asumida, no un fallo.
+- **La prueba de verdad exige parar sus servicios.** Se planifica con él; el viaje de ida y vuelta se ensaya en un
+  proyecto de compose aparte con volúmenes propios.
+
+## Qué queda abierto
+
+1. **Permisos del destino en un *bind* de Windows** (punto 3). Suposición, no decisión.
+2. **`pg_dump --snapshot` con `melora_backup`** (punto 4). Si no vale, se leen H_b y la revisión del propio volcado.
+3. **El disparador de P1 y el `UPDATE` de `journaled_at` en la misma transacción** (punto 6.3). Se mide con la propia
+   migración de P1.
+4. **Los tres estados del checkpoint al arrancar** (punto 7.8), pendientes de la medición 1.
+5. **Retención de copias** (cuántas se guardan y con qué política): la fija P7.
+6. **Cifrado del artefacto y destino remoto**: fuera de M25, sin decisión tomada.
+
+Cerradas durante la redacción de este ADR, y por eso **no** están arriba: la ruta real del diario (hecho 13), si el
+bootstrap promueve o crea (hecho 15), qué puede escribir de verdad `melora_app` (hecho 8) y si los avatares entran en
+la copia (hecho 14).
+
+## Validation / revisit trigger
+
+**Nota del orquestador (2026-11-19):** las mediciones 1 a 4 de esta tabla **ya están hechas**. Este ADR se redactó
+en paralelo con un encargo que decía que estaban pendientes, así que las dejó abiertas; se cierran aquí con el
+resultado medido, y el detalle está en `m25-backup.md` §4. **Todas se hicieron en bases de usar y tirar, nunca en
+`melora`**, con guarda del nombre de la base antes de cada escritura, y los volcados borrados al terminar.
+
+| # | Qué medir | Qué decisión desbloquea | estado |
+|---|---|---|---|
+| 1 | Si el arranque tolera un checkpoint más antiguo o más nuevo que la cola, y qué hace | punto 7.8 | **MEDIDO: al arrancar no se lee.** `_read_valid_checkpoint` sólo lo usa `write_checkpoint` para no retroceder, y un checkpoint adelantado deja un `warning` cada 60 s. O sea que hoy el truncado de la cola es indetectable, tal como dice este ADR |
+| 2 | Que un volcado con `alembic_version` antiguo llega a `head` sin intervención | punto 7.9 | **MEDIDO: sí.** Una copia bajada a `0071`, volcada y restaurada en otra base llegó a `0074` en 0,2 s sin intervención |
+| 3 | Cuánto tarda de verdad un volcado y una restauración (~213 MB de base, ~972 MB de ficheros) | ventana nocturna y plazo de la pasada (P7) | **MEDIDO a medias.** Volcado de `melora`: **1 s y 1,48 MB**; restauración en limpio: 3-4 s, cero avisos. **Los ~972 MB de ficheros siguen sin medir**, y son el 99,8 % del peso: la ventana nocturna la decide eso, no el volcado |
+| 4 | Que hoy restaurar deja el servidor sin arrancar (hecho 5, medido por lectura; falta verlo ocurrir) | línea base de P4 | **VISTO.** Con el espejo real (generación 45) arranca; con el espejo una generación por detrás, `verify_journal_against_mirror` lanza «el diario va por delante del espejo (base restaurada de una copia anterior); no se arranca» |
+| 5 | Que el disparador de P1 admite bump → insert `NULL` → update en la misma transacción | punto 6.3, y con él la forma de P1 | **pendiente**, y es la que condiciona la primera pieza |
+| 6 | Que los modos `0700`/`0600` se cumplen en el destino del anfitrión del owner | punto 3 | **pendiente** |
+| 7 | Qué hace la restauración con un volcado **más nuevo** que el código de la imagen | el mensaje de la negativa del punto 7.9 | **pendiente** (añadida al medir la 2: lo comprobado es sólo hacia delante) |
+
+**Se revisa este ADR si:** la pasada de copia dentro de `api` degrada el tráfico de forma medible (entonces, el
+servicio propio); el owner pide copias remotas o cifradas; `pg_read_all_data` resulta insuficiente o excesivo; la
+medición 3 muestra que la ventana nocturna no basta; o alguna de las suposiciones 1-7 sale distinta de lo supuesto,
+caso en el que se corrige **la decisión afectada y nada más**.
