@@ -94,6 +94,13 @@ USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client \
     && rm -rf /var/lib/apt/lists/*
+# Destino de las copias (ADR-0044 §3): raiz 0700 y propiedad de `melora`. Sin
+# esto, un volumen con nombre montado en una ruta inexistente en la imagen queda
+# root:root 0755 y `pg_dump` no podria escribir. Solo en `api`, nunca en
+# `runtime-base`: el worker no recibe `/backups`.
+RUN mkdir -p /backups \
+    && chown melora:melora /backups \
+    && chmod 700 /backups
 USER melora
 
 EXPOSE 8000

@@ -46,3 +46,4 @@ def test_el_repr_de_settings_no_contiene_ninguna_contraseña() -> None:
     assert "secreta-owner" not in text
     assert "secreta-app" not in text
     assert "secreta-worker" not in text
+    assert "secreta-backup" not in text

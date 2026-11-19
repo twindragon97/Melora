@@ -43,8 +43,8 @@ tests/
 
 ## Cómo arrancar en desarrollo
 
-Requiere un PostgreSQL 16+ alcanzable y tres roles ya creados
-(`melora_owner`, `melora_app`, `melora_worker`) propietarios/usuarios de la
+Requiere un PostgreSQL 16+ alcanzable y cuatro roles ya creados
+(`melora_owner`, `melora_app`, `melora_worker`, `melora_backup`) propietarios/usuarios de la
 base de datos de desarrollo (ADR-0004 §7.1). Este proyecto no crea esos
 roles ni las bases de datos: son responsabilidad del operador.
 
@@ -97,7 +97,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build api
 
 - `postgres` (`postgres:16-alpine`): al primer arranque con el volumen
   `pgdata` vacío, ejecuta `docker/postgres-init/01-init-roles.sh`, que crea
-  los tres roles (`melora_owner`, `melora_app`, `melora_worker`) y la base
+  los cuatro roles (`melora_owner`, `melora_app`, `melora_worker`,
+  `melora_backup`) y la base
   de datos de la instancia si no existen ya (ADR-0004 §7.1). El script es
   idempotente: puede volver a ejecutarse a mano sin duplicar nada. También
   fija en `melora_worker` `statement_timeout = 30s` e
@@ -124,7 +125,7 @@ existe, de un fichero `.env` en el directorio de trabajo o en alguno de sus
 padres (el entorno del proceso siempre gana sobre `.env`). **`.env` nunca
 se versiona.**
 
-Los **nombres** de los tres roles se conocen siempre —no son secretos, y las
+Los **nombres** de los cuatro roles se conocen siempre —no son secretos, y las
 migraciones los necesitan para conceder permisos—, pero **cada proceso recibe
 solo la contraseña del rol que le toca** (ADR-0004 §7.1): `api` usa
 `melora_owner` para migrar y `melora_app` para servir; `worker` solo usa
@@ -146,7 +147,7 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_DB_WORKER_PASSWORD` | Solo en `worker` | Contraseña del rol `melora_worker` |
 | `MELORA_DB_BACKUP_USER` | No (por defecto `melora_backup`) | Nombre del rol `melora_backup` (solo lectura, copias de seguridad; ADR-0044) |
 | `MELORA_DB_BACKUP_PASSWORD` | Solo en `api` (y `postgres`, para crear el rol) | Contraseña del rol `melora_backup`; nunca en `worker` |
-| `MELORA_BACKUP_DIR` | No (por defecto `/backups`) | Directorio de destino de las copias dentro de `api` (volumen `backups`) |
+| `MELORA_BACKUP_HOST_PATH` | No (vacía = volumen `backups` gestionado por Docker) | Ruta del anfitrión (p. ej. un disco externo) donde `api` deja las copias, montada como bind en `/backups`. Solo la lee `docker-compose.yml`; dentro del contenedor el destino es siempre `/backups` (ADR-0044 §3) |
 | `MELORA_TEST_DB_NAME` | No | Base de datos separada para la batería de pruebas (no la usa `melora api`/`melora worker`; la usan los tests) |
 | `MELORA_API_HOST` | No (por defecto `127.0.0.1`) | Interfaz donde escucha Uvicorn |
 | `MELORA_API_PORT` | No (por defecto `8000`) | Puerto donde escucha Uvicorn |

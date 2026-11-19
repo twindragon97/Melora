@@ -17,7 +17,7 @@
 # aquí solo como marcador de espacio.
 
 # Lo que comparten los dos procesos: dónde está la base y **los nombres** de
-# los tres roles, que no son secretos y que las migraciones necesitan para
+# los cuatro roles, que no son secretos y que las migraciones necesitan para
 # conceder permisos. Las contraseñas no se comparten: cada servicio recibe
 # solo la del rol que le toca usar (ADR-0004 §7.1).
 x-melora-database-env: &melora-database-env
@@ -49,7 +49,7 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_USER: ${MELORA_DB_SUPERUSER_USER}
       POSTGRES_PASSWORD: ${MELORA_DB_SUPERUSER_PASSWORD}
-      # Las tres contraseñas de rol viven **solo** aquí: las necesita
+      # Las contraseñas de los cuatro roles viven **solo** aquí: las necesita
       # `docker/postgres-init/01-init-roles.sh` para crear los roles, y este
       # contenedor ya es el que guarda la base entera. Ponerlas en el ancla
       # compartida se las daría también a `api` y a `worker`, que es
@@ -84,8 +84,6 @@ services:
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
       MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD}
-      # Destino de las copias dentro del contenedor. Vacío = /backups.
-      MELORA_BACKUP_DIR: ${MELORA_BACKUP_DIR:-}
       MELORA_API_HOST: "0.0.0.0"
       MELORA_API_PORT: "8000"
       # Bootstrap del Owner (ADR-0006 §7, M3): solo se leen si no hay ya un
@@ -292,8 +290,9 @@ services:
       # respaldado se respaldaría a sí mismo, y un volumen anidado bajo el
       # montaje de solo lectura de `media` falla en Docker (mismo motivo que
       # `artwork` y `keyring`). El worker no lo monta. La redirección a un
-      # disco externo va en el override de desarrollo, no aquí.
-      - backups:/backups
+      # disco externo se hace con MELORA_BACKUP_HOST_PATH (ADR-0044 §3): vacía
+      # da el volumen con nombre `backups`; con una ruta, un bind del anfitrión.
+      - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups
     healthcheck:
       # Definido también en el Dockerfile; se repite aquí por claridad y
       # para que start_period quede documentado junto al resto del

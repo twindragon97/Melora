@@ -1,6 +1,7 @@
 # No secretos ni estado local en el contexto de build (.claude/rules/security.md).
 .env
 .env.*
+.backups-dev/
 .venv/
 __pycache__/
 *.pyc

@@ -31,6 +31,23 @@ def test_api_mounts_artwork_read_write_outside_media() -> None:
     assert "read_only" not in block
 
 
+def _without_comments(block: str) -> str:
+    return "\n".join(line for line in block.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_worker_does_not_mount_backups_nor_receive_backup_password() -> None:
+    """El worker ejecuta yt-dlp: no debe ver las copias ni la credencial de lectura de la base."""
+    worker = _without_comments(_service_block("worker"))
+    assert not re.search(r":/backups\b", worker)
+    assert not re.search(r"^\s+- \S*backups\S*:", worker, re.M)
+    assert "MELORA_DB_BACKUP_PASSWORD" not in worker
+
+
+def test_api_mounts_backups_with_optional_host_path() -> None:
+    api = _service_block("api")
+    assert "- ${MELORA_BACKUP_HOST_PATH:-backups}:/backups" in api
+
+
 def test_there_is_no_media_init_service() -> None:
     assert not re.search(r"^  media-init:", _COMPOSE, re.M)
     assert "media-init" not in _COMPOSE

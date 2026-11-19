@@ -51,9 +51,10 @@ _DEFAULT_BACKUP_USER = "melora_backup"
 
 # Directorio de destino de las copias de seguridad (ADR-0044). Es un volumen
 # propio, fuera de `/data`: un artefacto dentro del árbol respaldado se
-# respaldaría a sí mismo.
-BACKUP_DIR_ENV = f"{_ENV_PREFIX}BACKUP_DIR"
-_DEFAULT_BACKUP_DIR = "/backups"
+# respaldaría a sí mismo. Ruta fija a propósito (ADR-0044 §3): configurarla
+# permitiría ponerla dentro de `/data` o en la capa efímera del contenedor. La
+# redirección a un disco externo se hace en el compose, no aquí.
+BACKUP_DIR = "/backups"
 
 # Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
 # mismo motivo que los de arriba, para que nadie los reescriba a mano.
@@ -366,7 +367,7 @@ def parse_float_env(name: str, raw: str, *, minimum: float | None = None) -> flo
 class DatabaseRoleCredentials:
     """Credenciales de un rol de PostgreSQL para un host/puerto/base ya conocidos.
 
-    `password` es opcional a propósito: ADR-0004 §7.1 reparte los tres roles
+    `password` es opcional a propósito: ADR-0004 §7.1 reparte los cuatro roles
     entre procesos distintos, y ningún proceso debe recibir la contraseña de
     un rol que no le toca usar. El nombre del rol sí se conoce siempre —no es
     un secreto y las migraciones lo necesitan para conceder permisos—, pero
@@ -421,7 +422,7 @@ class Settings:
     db_backup: DatabaseRoleCredentials = DatabaseRoleCredentials(
         user=_DEFAULT_BACKUP_USER, password=None
     )
-    backup_dir: str = _DEFAULT_BACKUP_DIR
+    backup_dir: str = BACKUP_DIR
 
     @property
     def is_development(self) -> bool:
@@ -521,7 +522,6 @@ def load_settings() -> Settings:
             _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
         ),
         environment=parse_environment(os.environ.get(ENVIRONMENT_ENV)),
-        backup_dir=_optional(BACKUP_DIR_ENV, _DEFAULT_BACKUP_DIR),
         audit_purge_interval_seconds=parse_int_env(
             AUDIT_PURGE_INTERVAL_SECONDS_ENV,
             _optional(

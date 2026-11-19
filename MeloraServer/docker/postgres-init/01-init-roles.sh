@@ -16,7 +16,8 @@ set -euo pipefail
 #   MELORA_DB_OWNER_USER, MELORA_DB_OWNER_PASSWORD
 #   MELORA_DB_APP_USER,   MELORA_DB_APP_PASSWORD
 #   MELORA_DB_WORKER_USER, MELORA_DB_WORKER_PASSWORD
-#   MELORA_DB_BACKUP_USER, MELORA_DB_BACKUP_PASSWORD
+#   MELORA_DB_BACKUP_PASSWORD
+# Opcional: MELORA_DB_BACKUP_USER (por defecto `melora_backup`).
 # Las entrega docker-compose.yml al contenedor `postgres`; salen, en última
 # instancia, del `.env` del operador, que nunca se versiona.
 
