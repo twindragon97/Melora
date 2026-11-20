@@ -81,9 +81,13 @@ salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda
    comprobé que discriminan.
 6. ~~La batería de integración completa~~ · **HECHA y verde**: **3152 / 1 saltada / salida 0**, 2 h 11 min 49 s.
    Detalle y alcance en §2. Más la de arquitectura (`1d4fc3c0`), que es lo que la de integración no puede ver.
-   **Pendiente de endurecer la prueba de integración**: mejoras §67 puntos 1-3 y 8-9 — la aserción de «no escribe»
-   es un **muestreo de 2 tablas de 78** mientras la de «lee» es exhaustiva, y no mira las concesiones **por
-   columna**, que este proyecto usa. No necesita batería de integración completa: no toca ninguna migración.
+   ~~Pendiente de endurecer la prueba de integración~~ · **HECHO** el 2026-11-20, en **dos** encargos (§67 cierra
+   los puntos 1, 2, 3, 4, 8, 9, 13 y 14; **queda abierto sólo el 5**). El fichero pasa de 10 pruebas a **8**: las
+   6 parametrizadas de escritura se convierten en **una** consulta al catálogo que ve también las concesiones
+   **por columna** y tiene rama propia para secuencias, y se añaden tres aserciones sobre el rol. **Recuento para
+   la próxima batería completa: `tests/integration` pasa de 3153 recogidas a 3151, así que debe dar 3150 pasan,
+   1 saltada.** No se gastó la batería ahora porque la regla la exige para una pieza **con migración** y ésta no
+   añade ninguna: el único cambio en la 0076 es su docstring.
 7. **Avisar al owner antes de que su base se mueva**, con medición antes/después estilo D-379. Su base está en
    **0074** y ahora le esperan **dos** migraciones, la 0075 y la 0076; las dos entran **a la vez, al recrear el
    contenedor `api`**, porque `api_entrypoint.py:220` migra al arrancar.

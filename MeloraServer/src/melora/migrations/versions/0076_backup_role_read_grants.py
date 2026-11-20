@@ -18,6 +18,19 @@ ADR-0044. El rol `melora_backup` (login, sin superusuario, sin `createrole`, sin
 - Solo `SELECT`: ni `INSERT`/`UPDATE`/`DELETE` ni `USAGE` sobre secuencias.
 - El `downgrade` revoca las cuatro cosas, incluidos los privilegios por omision: olvidarlos dejaria una concesion
   invisible (no aparece en los permisos de ninguna tabla existente) que reaparece en la siguiente tabla que se cree.
+
+Lo que esta migracion NO concede, y conviene no leerlo al reves: el `USAGE ON SCHEMA public` que `melora_backup`
+necesita para llegar a las tablas **no lo da nadie aqui**. Lo hereda de `PUBLIC`, que lo tiene por omision en
+PostgreSQL. O sea que un endurecimiento futuro del estilo `REVOKE ALL ON SCHEMA public FROM PUBLIC` romperia
+**todo** el volcado sin que esta migracion ni su `downgrade` tuvieran nada que ver, y sin tocar ninguna de las
+cuatro sentencias de abajo. Decidido no anadir el `GRANT USAGE` ahora porque arrastraria otra bateria de
+integracion completa (2 h 12 min); hoy lo vigila `test_backup_role_can_use_schema_public`, que se pondria roja, y
+el `GRANT` se agrupara con la proxima migracion que toque esta zona (mejoras §67 punto 4).
+
+Y el alcance de los privilegios por omision esta **medido**, no supuesto: `ALTER DEFAULT PRIVILEGES ... ON TABLES`
+alcanza tambien a vistas (`relkind 'v'`) y vistas materializadas (`'m'`), que nacen con `SELECT` sin conceder nada
+(ADR-0044 medicion 20a). Importa porque una vista materializada necesita `SELECT` para que `pg_dump` vuelque sus
+datos.
 """
 
 from __future__ import annotations

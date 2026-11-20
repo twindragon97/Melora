@@ -3735,6 +3735,41 @@ mía en el ADR**. Lo que ya está arreglado no aparece aquí: está en los commi
 - **El disparador de revisión del ADR**, que seguía citando `pg_read_all_data`, el rol descartado.
 - **La atribución de la fuga de contraseña** en `01-init-roles.sh`: la causaba el `;`, no `\gexec` (medición 17).
 
+### Cerrado en una segunda pasada, el mismo día: puntos 1, 2, 3, 4, 8, 9, 13 y 14
+
+Queda **abierto sólo el punto 5**. Lo demás se cerró así, y el reparto merece quedar escrito porque es la lección
+de método de esta pieza:
+
+- **Partido en dos encargos, no uno.** Siete puntos con la mutación como condición de entrega son **siete rojos
+  que ver**, y el coste está en las mutaciones, no en las líneas. Pieza A: el recorrido del catálogo (puntos 1-3 y
+  13), cuya mutación es una concesión **por columna** y es local a `melora_ci`, o sea delegable. Pieza B: las
+  aserciones sobre el **rol** (puntos 8, 9 y 14), cuyas mutaciones son de **superusuario** sobre un objeto
+  **global al clúster** donde vive la base real del owner.
+- **Las mutaciones de la pieza B no se delegaron, a propósito.** Un agente que se quedara sin turnos a mitad
+  dejaría el rol de copia **real** elevado. Las hice yo en transacciones deshechas (ADR-0044 medición 22) y al
+  agente se le dieron **los valores medidos**, con la instrucción explícita de no mutar nada. Cumplió y lo dijo.
+- **Lo que el agente no podía probar, lo probé yo.** La pieza A sólo vio en rojo **una** rama. Verifiqué las dos
+  que faltaban: con `GRANT USAGE ON SEQUENCE` la nueva prueba se pone roja (**la rama de secuencia del `CASE`**), y
+  creando `zz_otro_esquema.tabla_invisible` se pone roja la de lectura nombrando el esquema (**el desfiltrado por
+  esquema, que es justo lo que el punto 3 añade**). Las dos revertidas y comprobadas: 0 esquemas `zz`, 0 objetos
+  `zz`.
+- **Y la pieza B la verifiqué mutando la expectativa, no la base.** Cambiar el valor esperado de cada una de las
+  tres aserciones las puso **las tres en rojo, cada una por la suya**; revertidas, 0 restos de `MUTACION` en el
+  fichero. Prueba lo mismo que mutar el clúster y no toca un rol global.
+- **Riesgo nuevo que P2 introduce, descartado por medición:** la prueba de lectura ahora recorre **todos** los
+  esquemas, así que otra prueba de la batería que dejara un objeto suelto la pondría roja. Medido: **ninguna** otra
+  prueba hace `CREATE SCHEMA` ni `CREATE TABLE`, y los `ALTER DEFAULT PRIVILEGES` que aparecen son literales de
+  cadena en la prueba de arquitectura. Varias sí hacen `downgrade`, pero el *fixture* `autouse` del fichero hace
+  `apply_migrations()` antes de cada prueba, así que se recupera solo.
+- **No se gastó la batería completa (2 h 12 min) y el motivo es la regla, no la prisa:** `.claude/rules/server.md`
+  la exige para una pieza **con migración**, y esta no añade ninguna — el único cambio en la 0076 es su docstring.
+  **Recuento para la próxima que se corra:** el fichero pasa de 10 pruebas a **8**, así que `tests/integration`
+  pasa de 3153 recogidas a **3151** (medido con `--collect-only`), y la batería debe dar **3150 pasan, 1 saltada**.
+  Un número distinto es un hallazgo.
+- **El punto 4 se cerró como estaba decidido:** sin tocar las sentencias de la migración, sólo **diciéndolo en su
+  docstring** — que el `USAGE ON SCHEMA public` lo hereda de `PUBLIC` y que un `REVOKE ALL ON SCHEMA public FROM
+  PUBLIC` rompería el volcado sin que la 0076 ni su `downgrade` tuvieran nada que ver.
+
 ### Lo que queda abierto, con el motivo de no haberlo hecho ya
 
 1. **Las aserciones de «no escribe» son un muestreo, y la de «lee» es exhaustiva.** Lo encontraron las dos de forma
