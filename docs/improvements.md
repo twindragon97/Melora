@@ -3721,3 +3721,108 @@ Pero **rotar la contraseña de un rol de base es una operación que M25 va a nec
 filtra, lo que hay que cambiar son exactamente estas credenciales. **Candidato natural a P9** (qué hace el operador),
 junto con la recuperación del hueco permanente del diario. Cuando se haga, el script debería usar
 `ALTER ROLE … PASSWORD` cuando el rol ya exista, o decir en voz alta que no lo toca.
+
+## 67. Lo que dejan la revisión y la auditoría de la 0076 (2026-11-20)
+
+Las dos dieron **PASS sin nada bloqueante**, y aun así este es el bloque de hallazgos más útil de M25 hasta ahora,
+porque dos de ellos son defectos de *pruebas que pasan por el motivo equivocado* y uno es una **afirmación falsa
+mía en el ADR**. Lo que ya está arreglado no aparece aquí: está en los commits.
+
+### Arreglado el mismo día
+- **La frase del ADR §1 que decía que el rol queda «acotado a una base»**. Es falsa y la escribí yo. Medido:
+  `melora_backup` tiene `CONNECT` sobre `melora`, `melora_ci`, `postgres` y `template1`, igual que `PUBLIC`. Lo que
+  se acotó es la **lectura**, no la **conexión**. Corregido en el ADR con la medición delante.
+- **El disparador de revisión del ADR**, que seguía citando `pg_read_all_data`, el rol descartado.
+- **La atribución de la fuga de contraseña** en `01-init-roles.sh`: la causaba el `;`, no `\gexec` (medición 17).
+
+### Lo que queda abierto, con el motivo de no haberlo hecho ya
+
+1. **Las aserciones de «no escribe» son un muestreo, y la de «lee» es exhaustiva.** Lo encontraron las dos de forma
+   independiente (revisión D2, auditoría O6), lo que sube la confianza. `test_backup_role_grants.py` recorre
+   `pg_class` para la lectura pero fija **2 tablas de 78** para la escritura, y usa `has_table_privilege`, que **no
+   ve las concesiones por columna** — y este proyecto concede por columna de forma habitual (`0056:114-115`,
+   `0069:29`). Una migración futura con `GRANT UPDATE (algo) ON public.playlist TO melora_backup` dejaría las 10
+   pruebas **verdes**. Arreglo: invertir la consulta de la lectura, exigiendo 0 filas con
+   `has_table_privilege` **o** `has_any_column_privilege` para `INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER,
+   REFERENCES`. **Es una prueba, no seis.** Pendiente sólo porque la batería de integración estaba ocupando el
+   fichero mientras corría.
+2. **El filtro `relkind IN ('r','p','S')` deja fuera vistas y vistas materializadas** (revisión D3, auditoría O7).
+   Hoy no hay ninguna, así que la prueba es correcta hoy; pero su docstring promete seguir valiendo «cuando llegue
+   la tabla siguiente», y para esos tipos no lo hace. Una vista materializada necesita `SELECT` para que `pg_dump`
+   vuelque sus datos. Añadir `'v','m','f'` cuesta una línea, y de paso conviene **medir si
+   `ALTER DEFAULT PRIVILEGES … ON TABLES` cubre `'m'`**, que nadie ha comprobado.
+3. **La prueba filtra por `nspname = 'public'`, así que un esquema nuevo sería invisible** (revisión D4). El fallo
+   sería **ruidoso** (`pg_dump` sale con error), no una copia incompleta en silencio, **siempre que el llamador de
+   P2b compruebe el código de salida** — requisito que hay que fijar explícitamente en P2b. El arreglo no es
+   ampliar la migración (sería privilegio especulativo) sino que la prueba deje de filtrar por esquema y excluya
+   sólo los del sistema.
+4. **La 0076 depende de un `USAGE ON SCHEMA public` que no concede nadie** (revisión D5): lo hereda de `PUBLIC`. Un
+   endurecimiento futuro del estilo `REVOKE ALL ON SCHEMA public FROM PUBLIC` rompería **todo** el volcado sin que
+   la 0076 ni su `downgrade` tuvieran nada que ver. **Decidido no amendar la migración ahora**: añadir el `GRANT`
+   arrastraría otra batería completa de 2 h 12, y hoy lo vigila `test_backup_role_can_use_schema_public`, que se
+   pondría roja. Se agrupa con la próxima migración que toque esta zona, igual que se decidió con el «+1 desnudo»
+   de §65. Lo que sí hay que hacer ya es **decirlo en el docstring**, para que no se lea como si la 0076 lo
+   concediera.
+5. **El nombre del rol está escrito literal en la migración y es configurable en los ajustes** (revisión «frágil 2»,
+   auditoría O5). `MELORA_DB_BACKUP_USER` existe en `config.py`, en el compose y en el script, mientras la 0076
+   escribe `melora_backup` a mano. Si alguien lo cambiara, la migración **falla ruidosamente** (aceptable) o, si
+   ese nombre existiera en el clúster por otro motivo, los `GRANT` **aterrizan en el rol equivocado**.
+   **Mi lectura: el problema no es la migración, es la variable.** Es exactamente la configurabilidad especulativa
+   que ya retiré en P2a con `MELORA_BACKUP_DIR` —el ADR nunca decidió que el nombre fuera configurable—, y el
+   arreglo coherente es **quitar `MELORA_DB_BACKUP_USER`** y hacer el nombre canónico, no enseñar a la migración a
+   leerlo. Toca `config.py`, el compose, el script y las pruebas de arquitectura que yo añadí, así que es una pieza,
+   no una línea; pero **no arrastra batería de integración**, porque no hay migración nueva.
+6. **El `echo "creado si faltaba"` es incondicional y tapa la señal que hace falta** (revisión D7, auditoría O2).
+   La medición 13 dice que un rol que ya existe **conserva su contraseña vieja para siempre**; el operador que
+   cambie la contraseña y vea esa línea la dará por aplicada, y la copia fallará mucho después con
+   *password authentication failed*. Arreglo: decidir el texto con un `SELECT` previo a `pg_roles`, que no imprime
+   nada secreto. Va junto con el punto 7.
+7. **La contraseña sigue viajando en el `argv` de `psql`** (auditoría O3) y, si el `CREATE ROLE` **fallara**,
+   PostgreSQL registraría la sentencia fallida —con la clave— en el log del servidor (auditoría H2, **no medida**).
+   `\o` no cubre ninguno de los dos: el primero lo ve cualquiera con `ps`/`docker top`, el segundo lo escribe el
+   servidor. Lo cierra `\getenv` (psql ≥ 15; el contenedor es `postgres:16-alpine`, así que está) leyendo la
+   variable dentro del heredoc, sin pasar nada por `-v`, más `PASSWORD :'role_password'` como parámetro.
+   **Esto es lo que de verdad cierra el «día del despliegue real»**, más que el `\o` de hoy.
+8. **La aserción de `pg_read_all_data` es un proxy de la propiedad que importa** (revisión «frágil 4»). Lo que se
+   midió el 2026-11-19 es que el rol **no puede leer `pg_authid.rolpassword`**; la prueba comprueba la pertenencia,
+   que hoy es equivalente porque `PUBLIC` no tiene ese `SELECT`, pero una concesión directa sobre `pg_authid`
+   dejaría la prueba verde. Atarla al hallazgo real cuesta una línea:
+   `has_column_privilege('melora_backup','pg_authid','rolpassword','select') = false`.
+9. **La migración afirma cuatro propiedades del rol y la prueba comprueba una** (revisión «frágil 3»): `login`,
+   `super=false`, `createrole=false`, `bypassrls=false` sólo las garantiza el script, que **no tiene ninguna
+   prueba**. Son una consulta a `pg_roles`.
+10. **Para P2b, de la auditoría (O1), y es la observación con más valor de producto:** `session`, `refresh_token`,
+    `credential_reset` e `invitation` son **material de sesión que la restauración invalida de todos modos** (D-89
+    revoca las sesiones, D-385 las invitaciones). Volcar sus datos no sirve para nada y **sólo engorda lo que se
+    filtra**. `pg_dump --exclude-table-data=…` reduce la superficie sin perder nada que el diseño prometa. Se
+    decide al escribir P2b, no antes.
+11. **Para P2b:** nunca pasar la contraseña a `pg_dump` por `argv` (mismo motivo que el punto 7, y ahí el proceso
+    vive mucho más que un arranque): `PGPASSWORD` en un `env=` mínimo o `.pgpass` con modo `0600`.
+12. **Riesgo estructural que ninguna regla general vigila** (auditoría, apartado 2): la 0076 **no** concede
+    privilegios por omisión sobre `FUNCTIONS` —correcto—, pero PostgreSQL concede `EXECUTE` a `PUBLIC` por omisión,
+    así que **una función futura que olvide su `REVOKE ALL … FROM PUBLIC` nacerá ejecutable por `melora_backup`**.
+    Hoy la disciplina se cumple en 20 de 20 migraciones, vigilada una por una y por ninguna regla general. Lo
+    cerraría una prueba de arquitectura que exija un `REVOKE ALL ON FUNCTION … FROM PUBLIC` por cada
+    `CREATE FUNCTION`, o un `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC`.
+    **Y la aserción correcta es «0 `SECURITY DEFINER` ejecutables», no «0 ejecutables»** (medición 16).
+13. **Comentarios que contradicen el código**: `01-init-roles.sh:76` dice que el `SELECT` se concede «tabla a
+    tabla, igual que a los otros dos», y la 0076 lo hace con `ON ALL TABLES` más privilegios por omisión, que es lo
+    contrario. Y el docstring de la prueba dice «todo son consultas de catálogo» cuando una de ellas **escribe
+    DDL** (crea y borra una tabla); limpia en `finally`, pero la frase es falsa y la versión en transacción
+    deshecha, que es la que usé yo, no deja objetos ni ante un `SIGKILL`.
+14. **Nadie comprueba que `pg_default_acl` vuelva a 0 filas tras el `downgrade`** (revisión «frágil 1»). Lo medí yo
+    por ejecución, pero no hay prueba que lo vigile.
+
+### Lo que las dos revisiones comprobaron y está bien, para no volver a mirarlo
+- El `\o /dev/null` **no se traga errores**: psql y el servidor escriben por *stderr*, que `\o` no desvía, y
+  `ON_ERROR_STOP=1` más `set -euo pipefail` siguen abortando.
+- **No hay `dblink` ni `postgres_fdw`**: la 0001 instala sólo `pg_trgm` y `unaccent`. Ésa es la vía clásica de
+  «sólo lectura» a ejecución, y no existe.
+- `TEMPORARY` revocado de `PUBLIC` (`0064:288-290`), `CREATE` sobre `public` ya no lo tiene `PUBLIC` en PostgreSQL
+  15+, y el servidor es 16.15.
+- `GRANT SELECT ON ALL SEQUENCES` da `currval`/`lastval` pero **no `nextval`**, que exige `USAGE` o `UPDATE`.
+- El `worker` **no** recibe la contraseña de copia; sólo `postgres` y `api`, que es lo que el ADR promete.
+- Ningún secreto en claro ni reversible sin el llavero en ninguna de las 76 migraciones, y ninguna columna con IP
+  ni *user-agent*.
+- El único material cuya filtración amplía el daño es el ya asumido en §1: los `password_hash` de Argon2id y los
+  correos. Las sesiones de Last.fm van cifradas y **el llavero no viaja con la copia** (D-383).

@@ -173,9 +173,23 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
     > `GRANT SELECT ON ALL TABLES IN SCHEMA public` y `ALTER DEFAULT PRIVILEGES FOR ROLE melora_owner GRANT SELECT
     > ON TABLES` (y lo mismo para secuencias, que `pg_dump` necesita). Ventajas, todas medidas o directas:
     > - **No toca ningún catálogo del sistema**, así que no hay verificadores de contraseña a la vista.
-    > - Queda **acotado a una base y a un esquema**, lo que cierra de paso el otro hallazgo de la auditoría: que
-    >   los `GRANT CONNECT` del script eran **no-ops** porque `PUBLIC` conserva `CONNECT` por defecto, de modo que
-    >   el rol podía abrir también `melora_ci` y `postgres`.
+    > - El **alcance de lectura** queda acotado a un esquema de una base: ya no hay catálogo del sistema a la vista.
+    >
+    >   > **Corrección del 2026-11-20, y la frase anterior era falsa.** Aquí decía que esto «cierra de paso» el
+    >   > hallazgo de que los `GRANT CONNECT` del script son **no-ops** —`PUBLIC` conserva `CONNECT` por defecto— y
+    >   > que por tanto el rol ya no podría abrir `melora_ci` ni `postgres`. **No lo cierra: lo que se acotó es la
+    >   > lectura, no la conexión.** Medido el 2026-11-20 con la 0076 ya aplicada: `melora_backup` tiene `CONNECT`
+    >   > sobre **`melora`, `melora_ci`, `postgres` y `template1`**, y `PUBLIC` también sobre las cuatro. La prueba
+    >   > empírica estaba ya dentro de este documento sin que nadie la leyera así: la **medición 14** volcó
+    >   > `melora_ci` con ese rol, y `docker/postgres-init-dev/02-init-test-db.sh` **no** le concede `CONNECT` ahí
+    >   > — o sea que conectó por el de `PUBLIC`, el agujero que esta línea presumía cerrado.
+    >   >
+    >   > El daño real hoy es casi nulo (`melora_ci` son datos de prueba, `postgres` está vacía) y por eso no se
+    >   > arregla con prisa; lo que **no** es aceptable es la afirmación falsa, porque es lo que hace que la
+    >   > próxima auditoría no mire. Cerrarlo de verdad pide `REVOKE CONNECT ON DATABASE <cada base> FROM PUBLIC`
+    >   > más los `GRANT CONNECT` explícitos —que sólo entonces dejarían de ser no-ops—, **y hay una trampa**: si
+    >   > alguien revoca el de `PUBLIC` sin añadir el `GRANT` sobre `melora_ci`, rompe la batería de integración,
+    >   > que hoy depende de ese `CONNECT` heredado. Anotado en mejoras §67.
     > - **Cabe en una migración**, y ahí es donde el proyecto concede privilegios tabla a tabla (§7.1). Esto
     >   **matiza mi medición 10**: lo que no cabe en una migración es **crear** el rol (hace falta CREATEROLE);
     >   concederle privilegios sobre los objetos de `melora_owner` **sí**, porque es su propietario.
@@ -625,8 +639,12 @@ resultado medido, y el detalle está en `m25-backup.md` §4. **Todas se hicieron
 | 13 | Si el rol se puede crear antes de que el owner ponga la contraseña, usando una temporal | **el orden de los pasos**, y resultó que no | **MEDIDO leyendo el helper: no, y habría plantado una trampa.** `create_role` crea con `WHERE NOT EXISTS`, o sea que es idempotente **para la existencia pero no rota la contraseña**: un rol creado con una contraseña temporal se quedaría con ella para siempre, el valor del `.env` del owner nunca coincidiría, y el fallo saldría mucho después como error de autenticación durante la copia, lejos de la causa. **Consecuencia: el rol no se crea hasta que la línea del `.env` exista.** La rotación de la contraseña de un rol es trabajo aparte (anotado en mejoras) |
 | 14 | Que la lista de `GRANT` del punto 1 **baste** para volcar, ahora que no hay `pg_read_all_data` | pieza P2b: si faltara algo, se descubriría al escribir el volcado | **MEDIDO por ejecución con la 0076 aplicada (2026-11-20). `pg_dump -U melora_backup -d melora_ci -Fc`: salida 0, 475 983 bytes, cero avisos.** Es la comprobación que `has_table_privilege` **no** da: que no falte ningún objeto. Además, de las **78 tablas y 3 secuencias**, **0 sin `SELECT`**; `USAGE` sobre `public` presente (lo tiene `PUBLIC` desde siempre, no hizo falta concederlo); `INSERT`/`UPDATE` siguen en `false`. Hecho con el cliente 16 del contenedor de `postgres` por el socket local, que es lo que permitió probarlo **sin manejar la contraseña del owner**; la suficiencia de privilegios es del servidor, así que no depende de la versión del cliente, y la del camino real (el 17 de `api`) está en la medición 6 |
 | 15 | Que los `ALTER DEFAULT PRIVILEGES` alcanzan de verdad a una tabla **futura**, que es la mitad del valor de la 0076 | el riesgo de que la copia se degrade en silencio al crecer el esquema | **MEDIDO en una transacción deshecha:** una tabla y una secuencia creadas como `melora_owner` dieron `SELECT` = `true` e `INSERT` = `false` para `melora_backup` **desde su creación**, sin conceder nada; tras el `ROLLBACK`, 0 objetos. Sin esto, la primera tabla de una migración futura nacería ilegible y la copia quedaría incompleta **sin que nada fallara a la vista** |
+| 16 | Si `melora_backup` puede **ejecutar** alguna función, que sería la vía de escalada clásica de un rol de sólo lectura | el apartado de escalada de la auditoría | **MEDIDO, y el resultado no es el que la auditoría predijo.** Ella esperaba **0** funciones ejecutables por lectura de las migraciones; el catálogo dice **38**. Pero la conclusión se sostiene: **`SECURITY DEFINER` ejecutables = 0**, que es lo único que escala. De las 38, **35 son de extensión** (`pg_trgm`, `unaccent`, que la 0001 instala en `public`), ejecutables por `PUBLIC` en cualquier instalación de PostgreSQL; las otras tres son `audit_event_stamp_on_insert` (devuelve `trigger`, no se puede invocar), `confidence_rank` e `immutable_unaccent`, funciones puras. **Corolario para quien vigile esto:** la aserción correcta es «**0 `SECURITY DEFINER` ejecutables**», no «0 ejecutables» — esta última daría 38 para siempre y empujaría a revocar permisos de extensión, que rompería la aplicación |
+| 17 | Qué imprimía de verdad la contraseña en el script: `\gexec` o el `;` | la exactitud del comentario de `01-init-roles.sh`, y cuál es el arreglo estrecho | **MEDIDO: el `;`, no `\gexec`.** Con `SELECT format(…);` seguido de `\gexec`, psql imprime el resultado del `SELECT` —la sentencia entera con la clave— **y además la ejecuta** (o sea que la consulta corre **dos veces**). **Sin** el `;`, sólo con `\gexec`, no se imprime la sentencia generada. Así que el arreglo del 2026-11-19 (`\o /dev/null`) funciona, pero su comentario atribuía la fuga al mecanismo equivocado, y un comentario que señala la causa falsa es lo que hace que el próximo quite la protección creyéndola innecesaria. El arreglo estrecho es **quitar el `;`** |
 
 **Se revisa este ADR si:** la pasada de copia dentro de `api` degrada el tráfico de forma medible (entonces, el
-servicio propio); el owner pide copias remotas o cifradas; `pg_read_all_data` resulta insuficiente o excesivo; la
-medición 3 muestra que la ventana nocturna no basta; o alguna de las suposiciones 1-7 sale distinta de lo supuesto,
+servicio propio); el owner pide copias remotas o cifradas; la lista de `GRANT` de la 0076 resulta
+insuficiente para volcar o excesiva para un rol de sólo lectura (**este disparador decía `pg_read_all_data`, que
+se descartó el 2026-11-19**: quedarse con el nombre del rol viejo habría dejado el disparador apuntando a algo que
+ya no existe); la medición 3 muestra que la ventana nocturna no basta; o alguna de las suposiciones 1-7 sale distinta de lo supuesto,
 caso en el que se corrige **la decisión afectada y nada más**.
