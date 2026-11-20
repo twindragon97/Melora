@@ -3751,6 +3751,8 @@ mía en el ADR**. Lo que ya está arreglado no aparece aquí: está en los commi
    la tabla siguiente», y para esos tipos no lo hace. Una vista materializada necesita `SELECT` para que `pg_dump`
    vuelque sus datos. Añadir `'v','m','f'` cuesta una línea, y de paso conviene **medir si
    `ALTER DEFAULT PRIVILEGES … ON TABLES` cubre `'m'`**, que nadie ha comprobado.
+   > **MEDIDO el 2026-11-20 (ADR-0044 medición 20a): sí, cubre `'m'` y `'v'`.** Las dos nacieron con `SELECT` =
+   > `true` sin conceder nada. Así que añadir los tres `relkind` es seguro y no hace falta tocar la migración.
 3. **La prueba filtra por `nspname = 'public'`, así que un esquema nuevo sería invisible** (revisión D4). El fallo
    sería **ruidoso** (`pg_dump` sale con error), no una copia incompleta en silencio, **siempre que el llamador de
    P2b compruebe el código de salida** — requisito que hay que fijar explícitamente en P2b. El arreglo no es
@@ -3815,6 +3817,15 @@ mía en el ADR**. Lo que ya está arreglado no aparece aquí: está en los commi
     deshecha, que es la que usé yo, no deja objetos ni ante un `SIGKILL`.
 14. **Nadie comprueba que `pg_default_acl` vuelva a 0 filas tras el `downgrade`** (revisión «frágil 1»). Lo medí yo
     por ejecución, pero no hay prueba que lo vigile.
+    > **DECIDIDO el 2026-11-20: no se añade una prueba que haga `downgrade`.** `melora_ci` es una base
+    > **persistente y compartida** por los 3152 tests, y un `downgrade` que fallara a mitad la dejaría en 0075,
+    > rompiendo la batería entera por un detalle de simetría. La simetría ya la vigila **estáticamente** la prueba
+    > de arquitectura (`1d4fc3c0`), que comprueba las cuatro sentencias del `downgrade` leyendo el fichero — y eso
+    > cubre el riesgo real, que es que alguien edite la migración, no que PostgreSQL olvide revocar.
+    > Lo que **sí** se añade es la mitad de ida: que las entradas de `pg_default_acl` **de `melora_backup`** sean
+    > exactamente las dos esperadas y **sólo de `SELECT`**. Se filtra por rol con `aclexplode`, no con un
+    > `count(*) = 2` sobre la tabla entera, que se rompería el día que otro rol reciba privilegios por omisión.
+    > **Medido hoy:** 2 filas, `defaclobjtype` `'r'` y `'S'`, las dos `melora_owner` → `{melora_backup=r/…}`.
 
 ### Lo que las dos revisiones comprobaron y está bien, para no volver a mirarlo
 - El `\o /dev/null` **no se traga errores**: psql y el servidor escriben por *stderr*, que `\o` no desvía, y

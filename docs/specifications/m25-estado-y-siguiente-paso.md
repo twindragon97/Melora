@@ -42,7 +42,7 @@ habría sido un hallazgo aunque la batería saliera verde, en cualquiera de las 
 salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda. Queda anotada en el bloque P1 de
 `m25-backup.md` y en la medición 5 de ADR-0044.
 
-**No queda nada corriendo.** El siguiente que retome esto empieza por el paso 5 de abajo, con el árbol limpio.
+**No queda nada corriendo.** El siguiente que retome esto empieza por el **paso 7** de abajo, con el árbol limpio.
 
 ## 3. El siguiente paso, en orden estricto
 
@@ -86,8 +86,18 @@ salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda
    columna**, que este proyecto usa. No necesita batería de integración completa: no toca ninguna migración.
 7. **Avisar al owner antes de que su base se mueva**, con medición antes/después estilo D-379. Su base está en
    **0074** y ahora le esperan **dos** migraciones, la 0075 y la 0076; las dos entran **a la vez, al recrear el
-   contenedor `api`**, porque `api_entrypoint.py:220` migra al arrancar. La imagen ya está horneada con las dos,
-   así que recrear `api` es lo único que falta — y es justo lo que no se hace sin avisarle.
+   contenedor `api`**, porque `api_entrypoint.py:220` migra al arrancar.
+
+   > **Corrección del 2026-11-20, y conviene no repetirla.** Este paso decía que «la imagen ya está horneada con
+   > las dos». **Es falso y lo escribí yo**: la imagen se horneó en el paso 1, *antes* de que la 0076 existiera.
+   > **Medido mirando dentro de la imagen**, no deducido: 75 migraciones, la última es la 0075. La 0075 de dentro
+   > **sí** es la enmendada (`BEFORE UPDATE ON`, cero `BEFORE UPDATE OF`, igual que el árbol), así que lo único
+   > que falta es la 0076.
+   >
+   > O sea que **antes de avisarle hay que volver a hornear la imagen**, y al avisarle hay que decirle qué entra
+   > de verdad. La lección general: **un «ya está hecho» sobre un artefacto construido caduca en cuanto se escribe
+   > código nuevo**. Lo que vale es listar las migraciones dentro de la imagen
+   > (`docker compose run --rm --no-deps --entrypoint sh api -c "…"`, que **no recrea el contenedor en marcha**).
 8. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
    para que P2b, P2c y P2d no inventen tres formatos.
 
