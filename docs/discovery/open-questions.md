@@ -4699,6 +4699,36 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-390 · El enlace a medias de Last.fm se excluye; el enlace establecido se conserva (2026-11-21, decidida)
+
+**Cómo salió la pregunta.** No la buscó una revisión: salió de **repasar yo las 78 tablas** antes de escribir la
+prueba de clasificación que §68.9 dejaba pendiente. El hallazgo estructural decía que `EXCLUDED_TABLE_DATA` es una
+lista **negra**, así que una tabla con material de sesión entraría en el volcado **con datos y sin que nadie se
+enterara**. El repaso encontró dos candidatas, y la decisión era del owner porque **no es simetría técnica: es qué
+debe devolver una restauración**.
+
+**Decisión del owner, las dos con la opción recomendada:**
+
+1. **`lastfm_link_pending`: sus datos NO entran en el volcado.** Guarda `token_hash` y `token_ciphertext` de un
+   enlace de Last.fm **a medias**, esperando la aprobación del usuario: es de **un solo uso** y vive minutos, o sea
+   exactamente la clase de D-389. Una restauración no debe poder completar un enlace iniciado antes de la copia.
+   **Coste: ninguno** — un enlace a medias se vuelve a empezar en segundos.
+2. **`lastfm_link`: sus datos SÍ entran.** `session_key_ciphertext` es la credencial **duradera** de una cuenta ya
+   enlazada, no un permiso de un solo uso. Tras restaurar, el enlace sigue vivo y el *scrobbling* sigue funcionando.
+   Va cifrada con el llavero, que **nunca viaja con la copia** (D-383), así que la copia por sí sola no la revela.
+   **Riesgo asumido y dicho:** si el usuario desenlazó después de la copia, restaurar revive el enlace — aunque si
+   revocó el acceso en Last.fm, la clave ya no sirve de nada.
+
+**Lo que esto cambia.** `EXCLUDED_TABLE_DATA` pasa de cuatro tablas a **cinco**. Y la lista deja de ser sólo negra:
+se añade una **prueba de clasificación cerrada** que obliga a etiquetar cada tabla nueva, para que la próxima no
+entre sola. Vive en `tests/integration` y no en `src/`, porque la lista nombra `security_journal_*` y la prueba de
+escritor único prohíbe esos nombres fuera de su paquete.
+
+**Descartadas en el mismo repaso, para no volver a plantearlas:** `user_permission_grant` (permisos duraderos),
+`recent_search` (privado pero duradero), `audit_event.actor_session_id` (una referencia, no una credencial),
+`ytm_background_budget.tokens` (presupuesto de limitación de ritmo, no credenciales) y `app_user.password_hash`, que
+**debe** viajar: sin él una restauración dejaría a todos sin poder entrar.
+
 ### D-389 · El volcado no lleva los datos del material de sesión (2026-11-20, decidida)
 
 **Pregunta.** El punto 10 de `improvements.md` §67, que salió de la auditoría de P2a (O1), dejó explícitamente
