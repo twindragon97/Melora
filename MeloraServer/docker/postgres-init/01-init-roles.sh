@@ -17,7 +17,6 @@ set -euo pipefail
 #   MELORA_DB_APP_USER,   MELORA_DB_APP_PASSWORD
 #   MELORA_DB_WORKER_USER, MELORA_DB_WORKER_PASSWORD
 #   MELORA_DB_BACKUP_PASSWORD
-# Opcional: MELORA_DB_BACKUP_USER (por defecto `melora_backup`).
 # Las entrega docker-compose.yml al contenedor `postgres`; salen, en última
 # instancia, del `.env` del operador, que nunca se versiona.
 
@@ -28,9 +27,11 @@ set -euo pipefail
 : "${MELORA_DB_APP_PASSWORD:?falta MELORA_DB_APP_PASSWORD}"
 : "${MELORA_DB_WORKER_USER:?falta MELORA_DB_WORKER_USER}"
 : "${MELORA_DB_WORKER_PASSWORD:?falta MELORA_DB_WORKER_PASSWORD}"
-# El nombre tiene valor canónico (el mismo que `platform/config.py`); la
-# contraseña no, porque sin ella no se puede crear el rol.
-MELORA_DB_BACKUP_USER="${MELORA_DB_BACKUP_USER:-melora_backup}"
+# El nombre del rol de copia es canónico y no configurable: vive también en
+# `src/melora/platform/config.py` (BACKUP_USER) y en la migración 0076, que lo
+# escribe literal. Si se cambia aquí hay que cambiarlo en los tres. La
+# contraseña sí es variable, porque sin ella no se puede crear el rol.
+BACKUP_ROLE_NAME="melora_backup"
 : "${MELORA_DB_BACKUP_PASSWORD:?falta MELORA_DB_BACKUP_PASSWORD}"
 
 # El nombre del rol viaja como **variable de psql** y la contraseña como
@@ -101,7 +102,7 @@ create_role "$MELORA_DB_WORKER_USER" "$MELORA_DB_WORKER_PASSWORD"
 # incluido. Medido, no supuesto. Un rol que existe para leer datos de la copia no
 # debe poder leer credenciales, y revocar CONNECT no lo cierra porque `pg_authid`
 # no pertenece a ninguna base.
-create_role "$MELORA_DB_BACKUP_USER" "$MELORA_DB_BACKUP_PASSWORD"
+create_role "$BACKUP_ROLE_NAME" "$MELORA_DB_BACKUP_PASSWORD"
 
 # `CREATE DATABASE` no admite `IF NOT EXISTS`, de ahí el `WHERE NOT EXISTS`.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
@@ -114,7 +115,7 @@ SQL
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     -v db_name="$MELORA_DB_NAME" -v app_user="$MELORA_DB_APP_USER" \
     -v worker_user="$MELORA_DB_WORKER_USER" \
-    -v backup_user="$MELORA_DB_BACKUP_USER" <<-'SQL'
+    -v backup_user="$BACKUP_ROLE_NAME" <<-'SQL'
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'app_user');
     \gexec
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'worker_user');

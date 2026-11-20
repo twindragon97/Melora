@@ -27,7 +27,6 @@ x-melora-database-env: &melora-database-env
   MELORA_DB_OWNER_USER: ${MELORA_DB_OWNER_USER}
   MELORA_DB_APP_USER: ${MELORA_DB_APP_USER}
   MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER}
-  MELORA_DB_BACKUP_USER: ${MELORA_DB_BACKUP_USER:-melora_backup}
   MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
   # Entorno declarado de la instancia (M6 §5.1). Se pasa a los **dos**
   # procesos: es una propiedad de la instancia, no de un servicio.

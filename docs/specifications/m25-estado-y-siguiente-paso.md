@@ -105,6 +105,26 @@ salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda
 8. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
    para que P2b, P2c y P2d no inventen tres formatos.
 
+## 3 bis. Commits que NADIE ha revisado todavía
+
+`.claude/rules/milestone-gates.md` exige que **todo código escrito después de la revisión vuelva a pasar por
+revisión y auditoría antes del APROBADO**, y el alcance del re-cierre es el diff nuevo. La revisión y la auditoría
+de la 0076 se cerraron **antes** de estos commits, así que éstos entran en el re-cierre acumulado:
+
+| commit | qué | por qué importa que se revise |
+|---|---|---|
+| `d8405cba` | endurecimiento de `01-init-roles.sh` (`\getenv`, sin `;`, señal «creado»/«ya existía») | **es manejo de credenciales y no lo ha revisado nadie de forma independiente** |
+| `1d4fc3c0` | prueba de arquitectura de la 0076 | es la única que vigila el fichero de migración |
+| `c6e140a8` | endurecimiento de la prueba de integración + docstring de la 0076 | cambia lo que la batería demuestra |
+| (el de retirar `MELORA_DB_BACKUP_USER`) | `config.py`, compose, script y README | toca la forma pública de `Settings` |
+
+**Lo que todavía falta y es lo más delgado del conjunto:** el script `01-init-roles.sh` **no lo ejecuta ninguna
+prueba**, y desde `d8405cba` no se ha ejecutado **entero** ni una vez — lo que se verificó fue una **réplica** de
+su bloque `psql`, no el fichero. Hay que correrlo de punta a punta sobre un clúster **desechable** (contenedor
+aparte del compose, sin puerto publicado, valores de pega), comprobando en el primer arranque las cuatro líneas
+«creado», que **no aparezca ninguna contraseña en `docker logs`**, los cuatro verificadores `SCRAM-SHA-256$` y el
+`CONNECT`; y después reejecutarlo por `exec` para ver las cuatro líneas «ya existía». Luego `docker rm -f -v`.
+
 ## 4. Lo que hace falta del owner
 
 - ~~La línea del `.env` y la creación del rol~~ · **HECHAS por él el 2026-11-20.** Ya no bloquean nada.

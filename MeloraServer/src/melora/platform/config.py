@@ -41,13 +41,13 @@ APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
 BACKUP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_BACKUP_PASSWORD"
 
-# A diferencia de los otros tres roles, cuyo nombre siempre ha estado en el
-# `.env` del operador y por eso es obligatorio, el del rol de copia es nuevo y
-# tiene un valor canónico fijado por `01-init-roles.sh`: exigirlo no aporta nada
-# y dejaría sin arrancar a una instancia ya existente. La contraseña sigue
-# siendo opcional: sin ella la copia no funciona, pero el servidor arranca.
-BACKUP_USER_ENV = f"{_ENV_PREFIX}DB_BACKUP_USER"
-_DEFAULT_BACKUP_USER = "melora_backup"
+# A diferencia de los otros tres roles, cuyo nombre está en el `.env` del
+# operador, el nombre del rol de copia es **canónico y no configurable**
+# (ADR-0044 nunca decidió que lo fuera): vive también en
+# `docker/postgres-init/01-init-roles.sh` y en la migración 0076, que lo
+# escribe literal. La contraseña sigue siendo opcional: sin ella la copia no
+# funciona, pero el servidor arranca.
+BACKUP_USER = "melora_backup"
 
 # Directorio de destino de las copias de seguridad (ADR-0044). Es un volumen
 # propio, fuera de `/data`: un artefacto dentro del árbol respaldado se
@@ -417,10 +417,10 @@ class Settings:
     # a mano y no tienen por qué conocer un ajuste que solo lee el worker.
     audit_purge_interval_seconds: int = _DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS
 
-    # Con valor por defecto por el motivo de `BACKUP_USER_ENV`; sin contraseña,
-    # `backup_database_url` lanza `ConfigurationError`.
+    # El nombre es canónico (`BACKUP_USER`); lo opcional es la contraseña, y sin
+    # ella `backup_database_url` lanza `ConfigurationError`.
     db_backup: DatabaseRoleCredentials = DatabaseRoleCredentials(
-        user=_DEFAULT_BACKUP_USER, password=None
+        user=BACKUP_USER, password=None
     )
     backup_dir: str = BACKUP_DIR
 
@@ -509,7 +509,7 @@ def load_settings() -> Settings:
             password=os.environ.get(WORKER_PASSWORD_ENV) or None,
         ),
         db_backup=DatabaseRoleCredentials(
-            user=_optional(BACKUP_USER_ENV, _DEFAULT_BACKUP_USER),
+            user=BACKUP_USER,
             password=os.environ.get(BACKUP_PASSWORD_ENV) or None,
         ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),

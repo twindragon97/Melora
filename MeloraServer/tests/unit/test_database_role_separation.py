@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from melora.platform.config import DatabaseRoleCredentials, Settings
+from melora.platform.config import DatabaseRoleCredentials, Settings, load_settings
 from melora.platform.errors import ConfigurationError
 
 
@@ -66,6 +66,25 @@ def test_el_nombre_del_rol_se_conoce_aunque_no_haya_contraseña() -> None:
     assert settings.db_app.user == "melora_app"
     assert settings.db_worker.user == "melora_worker"
     assert settings.db_backup.user == "melora_backup"
+
+
+def test_el_nombre_del_rol_de_copia_no_se_configura_por_entorno(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # La migración 0076 escribe `melora_backup` literal: si el nombre pudiera
+    # cambiar por entorno, los GRANT aterrizarían en otro rol.
+    for name, value in {
+        "MELORA_DB_HOST": "postgres",
+        "MELORA_DB_PORT": "5432",
+        "MELORA_DB_NAME": "melora",
+        "MELORA_DB_OWNER_USER": "melora_owner",
+        "MELORA_DB_APP_USER": "melora_app",
+        "MELORA_DB_WORKER_USER": "melora_worker",
+        "MELORA_DB_BACKUP_USER": "otro_rol",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    assert load_settings().db_backup.user == "melora_backup"
 
 
 def test_backup_database_url_se_construye_por_componentes() -> None:

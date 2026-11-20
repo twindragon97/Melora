@@ -3809,6 +3809,14 @@ de método de esta pieza:
    arreglo coherente es **quitar `MELORA_DB_BACKUP_USER`** y hacer el nombre canónico, no enseñar a la migración a
    leerlo. Toca `config.py`, el compose, el script y las pruebas de arquitectura que yo añadí, así que es una pieza,
    no una línea; pero **no arrastra batería de integración**, porque no hay migración nueva.
+   > **CERRADO el 2026-11-20. Con esto §67 no deja nada abierto.** `BACKUP_USER_ENV` fuera de `config.py`,
+   > `_DEFAULT_BACKUP_USER` pasa a `BACKUP_USER` (ya no es «por omisión» de nada), la línea fuera del compose, una
+   > variable interna `BACKUP_ROLE_NAME` en el script y la fila fuera del README. **Batería corta: 7740 pasan, 3
+   > saltadas** — 7739 + **la prueba que impide reponerla**: con `MELORA_DB_BACKUP_USER=otro_rol` en el entorno,
+   > `load_settings()` debe seguir dando `melora_backup`. Verificado por mí: `grep -i` por todo el repositorio deja
+   > sólo la cadena de esa prueba, y `load_settings` ya no lee el entorno para ese campo.
+   > **El comentario es la mitad del arreglo:** el nombre vive ahora en **tres** sitios (el script, `config.py` y la
+   > 0076 literal) y los tres se señalan entre sí, porque lo que se ha quitado es la variable, no la repetición.
 > **Los puntos 6 y 7 se cerraron el mismo día** (ver más abajo cómo). Se dejan escritos porque el *por qué* sigue
 > valiendo, y porque la medición 18 del ADR sale de ahí.
 
