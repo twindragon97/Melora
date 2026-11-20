@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -175,6 +176,46 @@ async def test_failed_pg_dump_leaves_the_copy_in_partial(harness, tmp_path: Path
     assert (instance_dir / "20261120T103005Z.partial").is_dir()
     assert not (instance_dir / "20261120T103005Z").exists()
     assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_dump_file_is_precreated_exclusively_with_mode_0600_before_pg_dump(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Funciona tambien en Windows, donde los bits de modo no se pueden leer del fichero.
+    real_open = os.open
+    calls: list[tuple[Path, int, int]] = []
+
+    def recording_open(path, flags, mode=0o777):
+        if Path(path).name == "database.dump":
+            calls.append((Path(path), flags, mode))
+            assert not any("-f" in argv for argv, _ in harness.calls[1:])  # aun no ha corrido pg_dump
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(database_dump.os, "open", recording_open)
+    await _backup(harness, tmp_path)
+
+    assert len(calls) == 1
+    _, flags, mode = calls[0]
+    assert mode == 0o600
+    assert flags & os.O_EXCL
+
+
+async def test_instance_and_partial_directories_are_created_with_mode_0700(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_mkdir = Path.mkdir
+    calls: dict[Path, int] = {}
+
+    def recording_mkdir(self: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False) -> None:
+        if self.parent == tmp_path or self.parent.parent == tmp_path:
+            calls[self] = mode
+        real_mkdir(self, mode=mode, parents=parents, exist_ok=exist_ok)
+
+    monkeypatch.setattr(Path, "mkdir", recording_mkdir)
+    await _backup(harness, tmp_path)
+
+    assert calls[tmp_path / INSTANCE_ID] == 0o700
+    assert calls[tmp_path / INSTANCE_ID / "20261120T103005Z.partial"] == 0o700
 
 
 async def test_missing_password_fails_before_touching_anything(harness, tmp_path: Path) -> None:

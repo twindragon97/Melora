@@ -60,6 +60,8 @@ _STDERR_LIMIT = 2000
 _HASH_CHUNK = 1024 * 1024
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
 _DIRECTORY_MODE = 0o700
+_FILE_MODE = 0o600
+_O_BINARY = getattr(os, "O_BINARY", 0)
 
 
 class BackupError(RuntimeError):
@@ -167,8 +169,12 @@ async def create_database_backup(
 
                 instance_dir = backup_root / mirror.instance_id
                 partial_dir = instance_dir / f"{started.astimezone(UTC).strftime(TIMESTAMP_FORMAT)}{PARTIAL_SUFFIX}"
-                partial_dir.mkdir(parents=True, mode=_DIRECTORY_MODE)
+                # `parents=True` aplica `mode` solo al ultimo componente: `<instance_id>` se crea aparte para
+                # que no nazca 0755 (con un destino bind del anfitrion filtraria la existencia de las copias).
+                instance_dir.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
+                partial_dir.mkdir(mode=_DIRECTORY_MODE)
                 dump_file = partial_dir / DUMP_FILE_NAME
+                _precreate_private_file(dump_file)
 
                 # El volcado corre DENTRO de la transaccion: la instantanea sigue viva hasta salir de este bloque.
                 argv = build_pg_dump_argv(pg_dump_executable, settings, snapshot_id, dump_file)
@@ -230,6 +236,19 @@ async def _run(argv: list[str], environment: dict[str, str], timeout_seconds: fl
         await process.wait()
         raise BackupError(f"{argv[0]!r} no termino en {timeout_seconds} s y se mato") from error
     return process.returncode if process.returncode is not None else -1, stdout, stderr
+
+
+def _precreate_private_file(path: Path) -> None:
+    """Crea el fichero del volcado vacio y con modo 0600 ANTES de lanzar `pg_dump`.
+
+    `pg_dump -f` sobre un fichero que ya existe conserva su modo; si lo creara el, nacería con el umask del
+    proceso (0644). Se precrea, y no se usa `chmod` ni `umask`, porque:
+    1. un `chmod` posterior deja una ventana con el fichero legible por otros;
+    2. `os.umask` es global al proceso (fragil con hilos) y `subprocess(umask=...)` es solo POSIX;
+    3. `O_EXCL` garantiza que nunca se sobrescribe un volcado viejo de un intento anterior en el `.partial`.
+    """
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
+    os.close(descriptor)
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
