@@ -37,6 +37,25 @@ pytestmark = pytest.mark.asyncio
 # sus sentencias (GRANT SELECT ON ALL..., ALTER DEFAULT PRIVILEGES) son idempotentes, asi que
 # se cura sola. No la cambies por un valor "bonito".
 _PROBE_REVISION = "0075_security_journal_hardening"
+# La autorreparacion de arriba solo es de un paso mientras la cabeza sea esta revision y la
+# sonda su inmediata anterior. Si la cabeza cambia, la prueba falla a proposito (ver
+# `_assert_probe_is_one_step_behind_head`) para obligar a revisar la sonda.
+_EXPECTED_HEAD_REVISION = "0076_backup_role_read_grants"
+
+
+def _assert_probe_is_one_step_behind_head(original: str) -> None:
+    """Las dos condiciones se comprueban aparte: cada una se incumple por un motivo distinto."""
+    assert original == _EXPECTED_HEAD_REVISION, (
+        f"la cabeza aplicada es {original!r}, no {_EXPECTED_HEAD_REVISION!r}: la cabeza cambio. "
+        "Actualiza _PROBE_REVISION a la revision inmediatamente anterior a la nueva cabeza "
+        "(su down_revision), actualiza _EXPECTED_HEAD_REVISION, y comprueba que la "
+        "autorreparacion sigue siendo de un solo paso: si un kill dejara melora_ci dos "
+        "revisiones atras, apply_migrations() reaplicaria una migracion no garantizada idempotente."
+    )
+    assert _PROBE_REVISION == "0075_security_journal_hardening", (
+        f"alguien cambio _PROBE_REVISION a {_PROBE_REVISION!r} sin mover la cabeza esperada: "
+        "la sonda debe ser la revision inmediatamente anterior a _EXPECTED_HEAD_REVISION."
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -101,6 +120,7 @@ async def test_four_readers_work_inside_exported_snapshot(test_db_env: Settings)
 async def test_snapshot_isolates_readers_from_concurrent_commit(test_db_env: Settings):
     original = (await _owner_execute(test_db_env, "SELECT version_num FROM alembic_version"))[0][0]
     assert original != _PROBE_REVISION
+    _assert_probe_is_one_step_behind_head(original)
     async with _snapshot(test_db_env.owner_database_url) as (connection, _snapshot_id):
         try:
             await _owner_execute(

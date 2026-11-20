@@ -80,7 +80,10 @@ check_distinct_role_names MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER" "rol de
 # llega; `\getenv` solo evita que la clave esté en argv. Para el log, la sesión
 # fija `log_min_error_statement = 'panic'` (ámbito de sesión, no toca la
 # configuración del clúster; el init es superusuario, y el ajuste es SUSET),
-# así que el error se registra pero ya no la sentencia.
+# así que el error se registra pero ya no la sentencia. Ese ajuste cubre el
+# fallo; `log_statement = 'none'` y `log_min_duration_statement = -1` cubren un
+# clúster con registro verboso (`log_statement = 'all'` o duración 0), que
+# registraría el `CREATE ROLE` aunque no falle.
 #
 # `create_role` recibe el NOMBRE de la variable de entorno con la contraseña
 # (que docker-compose ya exportó al contenedor), no su valor: así ni `bash -x`
@@ -120,6 +123,8 @@ SQL
         \getenv role_password :password_env
         \o /dev/null
         SET log_min_error_statement = 'panic';
+        SET log_statement = 'none';
+        SET log_min_duration_statement = -1;
         SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role_name', :'role_password')
         \gexec
         \o
