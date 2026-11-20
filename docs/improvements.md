@@ -3894,7 +3894,11 @@ Las dos dieron **PASS** sobre `4dd15872..HEAD` (los ocho commits que el primer g
 por caminos distintos en tres cosas, que es la señal más fuerte que puede dar una revisión doble, y cada una
 encontró algo que la otra no vio.
 
-**Se arreglan ahora** (en cuanto la batería de integración termine, para no invalidarla):
+**CERRADOS los siete el 2026-11-20** (`334d5582` los puntos 1, 3, 4 y 5; `93875018` el 2; `49742951` el 6 y el 7),
+después de que la batería de integración terminase **verde y cuadrada: 3157 pasadas + 1 saltada = 3158**, que es el
+número que se había fijado antes de lanzarla. No se tocó código mientras corría, para no medir un árbol que ya no
+existía. El punto 7 se verificó además con el binario real en dos clústeres desechables (medición 30 del ADR-0044).
+Se dejan escritos porque el **diagnóstico** sigue valiendo:
 
 1. **Un volcado vacío pasaría por bueno, y lo causó MI arreglo.** Al pedir que el fichero del volcado se
    **precreara** con `0600` dejé muerta la única guarda que había: `if not dump_file.is_file()` ya no puede fallar
