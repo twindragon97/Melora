@@ -1,7 +1,7 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-19, 23:25 — con la batería de integración ya cerrada en verde**.
+> Última actualización: **2026-11-20 — con la migración 0076 cerrada y su batería de integración en verde**.
 
 ## 1. Dónde estamos
 
@@ -23,15 +23,26 @@ sobre los encargos) · D-385 (una restauración invalida también las invitacion
 
 ## 2. Lo que estaba en marcha: cerrado en verde
 
-**La batería de integración completa** tras enmendar la 0075 terminó el **2026-11-19 a las 23:22**
-(lanzada a las 21:09): **3142 pasan, 1 saltada, salida 0**, en **2 h 12 min 43 s**.
+**La batería de integración completa de la migración 0076** terminó el **2026-11-20**:
+**3152 pasan, 1 saltada, salida 0**, en **2 h 11 min 49 s**. Cero `FAILED`, cero `ERROR`.
 
-**El recuento es idéntico al de antes de la enmienda, y eso era la comprobación que importaba**: no se
-añadió ni se quitó ninguna prueba, así que un número distinto habría sido un hallazgo aunque saliera verde.
-Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con comparación de fila entera
-**no rompe ningún camino existente**. Anotado en el bloque P1 de `m25-backup.md` y en la medición 5 de ADR-0044.
+**3152 = 3142 + las 10 pruebas nuevas de `test_backup_role_grants.py`** (contadas con `--collect-only`), o sea
+**cero regresiones y ninguna prueba perdida**. El recuento es la comprobación que importa: un número distinto
+habría sido un hallazgo aunque la batería saliera verde, en cualquiera de las dos direcciones.
 
-**No queda nada corriendo.** El siguiente que retome esto empieza por el paso 1 de abajo, con el árbol limpio.
+**Dos avisos sobre el alcance de esa medición**, para que nadie la dé por más amplia de lo que es:
+
+- Se lanzó **antes** de `d8405cba` (endurecimiento del script de inicialización) y de `1d4fc3c0` (prueba de
+  arquitectura de la 0076). Ninguno de los dos está en `tests/integration`: el script no lo ejecuta ningún test, y
+  la prueba de arquitectura va en la batería corta, que cerró en **7739 verdes, 3 saltadas**.
+- `melora_ci` **ya estaba en `head`**, así que la batería mide el **estado del clúster**, no el fichero de
+  migración. Por eso hacía falta además la prueba de arquitectura: una 0076 vaciada pasaría la de integración.
+
+**La batería anterior, la de la 0075 enmendada**, cerró el 2026-11-19 a las 23:22 con **3142 verdes, 1 saltada,
+salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda. Queda anotada en el bloque P1 de
+`m25-backup.md` y en la medición 5 de ADR-0044.
+
+**No queda nada corriendo.** El siguiente que retome esto empieza por el paso 5 de abajo, con el árbol limpio.
 
 ## 3. El siguiente paso, en orden estricto
 
@@ -64,13 +75,15 @@ Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con
    nueva** en una transacción deshecha (mediciones 14 y 15).
 4. ~~Probar un `pg_dump` de verdad como `melora_backup`~~ · **HECHO**: salida 0, 475 983 bytes, cero avisos. Era
    obligatorio antes de gastar la batería, porque `has_table_privilege` no demuestra que la lista **baste**.
-5. **La prueba de integración de la 0076** (encargo de `test-verifier`, pieza aparte a propósito). Lo que debe
-   probar, por orden: que **ninguna** tabla ni secuencia de `public` se queda sin `SELECT` —contadas con una
-   consulta al catálogo, **nunca con una lista escrita a mano**, que envejece—; que no hay escritura; que una
-   tabla futura queda legible; y que el rol **sigue fuera de `pg_read_all_data`**, para que ponerlo otra vez salte
-   en rojo.
-6. **Entonces sí, la batería de integración completa** (**2 h 12 min**), que cubre la migración y su prueba de una
-   vez. La lanzo yo: no cabe en el presupuesto de ningún agente.
+5. ~~La prueba de integración de la 0076~~ · **HECHA** (`426e390b`, 10 pruebas, `test_backup_role_grants.py`).
+   Todo por consulta al catálogo, **sin ninguna lista escrita a mano**, con guarda de no-vacuidad (`total > 0`).
+   El agente informó honradamente de que **sólo vio una de sus aserciones en rojo**; las otras tres las muté yo y
+   comprobé que discriminan.
+6. ~~La batería de integración completa~~ · **HECHA y verde**: **3152 / 1 saltada / salida 0**, 2 h 11 min 49 s.
+   Detalle y alcance en §2. Más la de arquitectura (`1d4fc3c0`), que es lo que la de integración no puede ver.
+   **Pendiente de endurecer la prueba de integración**: mejoras §67 puntos 1-3 y 8-9 — la aserción de «no escribe»
+   es un **muestreo de 2 tablas de 78** mientras la de «lee» es exhaustiva, y no mira las concesiones **por
+   columna**, que este proyecto usa. No necesita batería de integración completa: no toca ninguna migración.
 7. **Avisar al owner antes de que su base se mueva**, con medición antes/después estilo D-379. Su base está en
    **0074** y ahora le esperan **dos** migraciones, la 0075 y la 0076; las dos entran **a la vez, al recrear el
    contenedor `api`**, porque `api_entrypoint.py:220` migra al arrancar. La imagen ya está horneada con las dos,

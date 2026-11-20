@@ -87,6 +87,29 @@ sobre arena.
 > Las pruebas de **integración** de cada trozo son encargos aparte de `test-verifier`, después, con el código ya
 > puesto: quien implementa escribe las unitarias.
 
+> **Estado de P2a: entregada el 2026-11-20.** La tabla de arriba dice que P2a «no es una migración, así que no
+> arrastra la batería». **Eso resultó ser falso, y el motivo conviene retenerlo:** crear el rol no puede ir en una
+> migración (`melora_owner` no tiene `CREATEROLE`), pero **concederle `SELECT` sí**, y es la única forma de que el
+> permiso llegue a las 78 tablas sin una lista escrita a mano que envejece. Así que P2a terminó partida en dos: el
+> rol lo crea el script de inicialización, y sus `GRANT` los trae la **migración 0076** — que sí arrastra la
+> batería completa.
+> - **Se retiró `GRANT pg_read_all_data`** del script antes de ejecutarlo en el clúster del owner (`547fa868`,
+>   ADR-0044 §1): ese rol predefinido es global al clúster y alcanza `pg_authid.rolpassword`, o sea los
+>   verificadores SCRAM de todos los roles. Medido, no supuesto.
+> - **El script imprimía la contraseña del rol nuevo en claro.** La causa medida es el `;` del `SELECT format(…);`,
+>   no `\gexec` como yo dije primero (ADR-0044 medición 17). Arreglado en `ef858665`, y en `d8405cba` la
+>   contraseña además sale de `argv` con `\getenv`. La de desarrollo **no se rota**, por decisión del owner (D-388).
+> - **Orden corregido: el rol antes que la migración.** Al revés es imposible — `GRANT … TO melora_backup` falla con
+>   «role does not exist» — y una migración tolerante habría dejado la batería de 2 h **vacua**.
+> - `pg_dump -Fc` real **como el rol de copia**: salida 0, **475 983 bytes**, cero avisos. `has_table_privilege` no
+>   demuestra que la lista de permisos **baste**; el volcado sí.
+> - **Batería de integración completa, exigida por `.claude/rules/server.md`: 3152 verdes, 1 saltada, salida 0**, en
+>   **2 h 11 min 49 s** (2026-11-20). **3152 = 3142 + las 10 pruebas nuevas**, o sea cero regresiones y ninguna
+>   prueba perdida: el recuento cuadra exactamente, que es la comprobación que importaba.
+> - Además, una prueba de **arquitectura** (`1d4fc3c0`, 0,16 s) que lee la 0076 con `importlib` y comprueba sus
+>   cuatro sentencias y que no emite ninguna escritura. Hace falta porque `melora_ci` **ya está en `head`**: la
+>   prueba de integración mide el estado del clúster, así que no vería una migración vaciada.
+
 #### El manifiesto se fija aquí, entero, antes de encargar nada
 
 Tres trozos distintos escriben en él, así que si no está fijado de antemano **cada agente inventará su esquema** y
