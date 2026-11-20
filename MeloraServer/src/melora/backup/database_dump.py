@@ -236,10 +236,22 @@ async def _run(argv: list[str], environment: dict[str, str], timeout_seconds: fl
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout_seconds)
     except TimeoutError as error:
-        process.kill()
-        await process.wait()
+        await _kill_and_reap(process)
         raise BackupError(f"{argv[0]!r} no termino en {timeout_seconds} s y se mato") from error
+    except BaseException:
+        # Una cancelacion (Ctrl-C, apagado, `wait_for` exterior) no hereda de `Exception`: sin esto el hijo
+        # seguiria escribiendo en el `.partial` y conservando `PGPASSWORD` en su entorno. Se relanza intacta.
+        await _kill_and_reap(process)
+        raise
     return process.returncode if process.returncode is not None else -1, stdout, stderr
+
+
+async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
+    try:
+        process.kill()
+    except ProcessLookupError:
+        pass  # ya murio entre la cancelacion y el kill
+    await asyncio.shield(process.wait())
 
 
 def _precreate_private_file(path: Path) -> None:

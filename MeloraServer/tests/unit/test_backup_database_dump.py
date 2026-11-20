@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -279,3 +281,51 @@ def test_destination_must_be_writable(tmp_path: Path) -> None:
 
     with pytest.raises(BackupError):
         validate_backup_root(blocker / "dentro")
+
+
+class _SpawnSpy:
+    """Envuelve `create_subprocess_exec` y recuerda los procesos REALES lanzados, para mirar su estado."""
+
+    def __init__(self, real_spawn: object) -> None:
+        self._real_spawn = real_spawn
+        self.processes: list[asyncio.subprocess.Process] = []
+
+    async def __call__(self, *args: object, **kwargs: object) -> asyncio.subprocess.Process:
+        process = await self._real_spawn(*args, **kwargs)  # type: ignore[operator]
+        self.processes.append(process)
+        return process
+
+
+async def test_run_returns_exit_code_and_output_of_a_real_process() -> None:
+    program = "import sys; sys.stdout.write('hola'); sys.stderr.write('aviso'); sys.exit(3)"
+
+    code, stdout, stderr = await database_dump._run([sys.executable, "-c", program], dict(os.environ), 30)
+
+    assert (code, stdout, stderr) == (3, b"hola", b"aviso")
+
+
+async def test_cancelling_run_kills_the_child_and_stays_a_cancellation(monkeypatch: pytest.MonkeyPatch) -> None:
+    spy = _SpawnSpy(asyncio.create_subprocess_exec)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    task = asyncio.create_task(
+        database_dump._run([sys.executable, "-c", "import time; time.sleep(60)"], dict(os.environ), 120)
+    )
+    try:
+        for _ in range(100):
+            if spy.processes:
+                break
+            await asyncio.sleep(0.05)
+        assert spy.processes, "el proceso hijo no llego a lanzarse"
+        child = spy.processes[0]
+        assert child.returncode is None, "el hijo debia seguir vivo antes de cancelar"
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 15)
+
+        assert child.returncode is not None, "la cancelacion dejo el hijo vivo"
+    finally:
+        for process in spy.processes:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
