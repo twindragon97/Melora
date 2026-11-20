@@ -136,6 +136,12 @@ async def obtain_tombstone(
     return Tombstone(pseudonym=pseudonym)
 
 
+async def read_tombstone_key_versions_on(connection: AsyncConnection) -> frozenset[int]:
+    """Lo mismo que `read_tombstone_key_versions`, con la conexion (y la instantanea) de quien llama."""
+    result = await connection.execute(text("SELECT DISTINCT digest_key_version FROM user_tombstone"))
+    return frozenset(row[0] for row in result)
+
+
 async def read_tombstone_key_versions(database_url: str) -> frozenset[int]:
     """Las versiones de `k_tombstone` de las que ya depende algún tombstone.
 
@@ -153,10 +159,7 @@ async def read_tombstone_key_versions(database_url: str) -> frozenset[int]:
     )
     try:
         async with engine.connect() as connection:
-            result = await connection.execute(
-                text("SELECT DISTINCT digest_key_version FROM user_tombstone")
-            )
-            return frozenset(row[0] for row in result)
+            return await read_tombstone_key_versions_on(connection)
     finally:
         await engine.dispose()
 

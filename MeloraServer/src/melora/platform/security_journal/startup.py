@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.engine import create_app_engine
 from melora.platform.config import (
@@ -60,11 +60,21 @@ class MirrorState:
     has_journaled_entries: bool
 
 
+async def read_mirror_state_on(connection: AsyncConnection) -> MirrorState:
+    """Lee el espejo con la conexion dada, sin abrir ni cerrar transaccion.
+
+    La copia de seguridad la llama desde una transaccion `REPEATABLE READ` para que H_b describa la misma
+    instantanea que el volcado. Vive aqui porque solo este paquete puede nombrar las tablas del espejo.
+    """
+    row = (await connection.execute(_READ_MIRROR_SQL)).one()
+    return MirrorState(str(row.instance_id), int(row.journal_generation), bool(row.has_journaled))
+
+
 async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
     async with engine.connect() as connection:
-        row = (await connection.execute(_READ_MIRROR_SQL)).one()
+        state = await read_mirror_state_on(connection)
         await connection.rollback()
-    return MirrorState(str(row.instance_id), int(row.journal_generation), bool(row.has_journaled))
+    return state
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> None:

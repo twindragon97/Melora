@@ -12,7 +12,7 @@ puro y vive en `platform/keyring.py`, que no toca PostgreSQL a propósito (por e
 from __future__ import annotations
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.platform.errors import KeyringUnavailableError
@@ -89,6 +89,12 @@ _VERSIONS_IN_USE_SQL = text(
 )
 
 
+async def read_key_versions_in_use_on(connection: AsyncConnection) -> frozenset[int]:
+    """Lo mismo que `read_key_versions_in_use`, con la conexion (y la instantanea) de quien llama."""
+    result = await connection.execute(_VERSIONS_IN_USE_SQL)
+    return frozenset(row[0] for row in result)
+
+
 async def read_key_versions_in_use(database_url: str) -> frozenset[int]:
     """Las versiones de la clave maestra de las que depende ya algún dato guardado.
 
@@ -99,7 +105,6 @@ async def read_key_versions_in_use(database_url: str) -> frozenset[int]:
     engine = create_async_engine(database_url, poolclass=NullPool, hide_parameters=True)
     try:
         async with engine.connect() as connection:
-            result = await connection.execute(_VERSIONS_IN_USE_SQL)
-            return frozenset(row[0] for row in result)
+            return await read_key_versions_in_use_on(connection)
     finally:
         await engine.dispose()

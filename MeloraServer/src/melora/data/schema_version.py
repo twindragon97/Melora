@@ -11,6 +11,7 @@ from pathlib import Path
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.data.engine import create_worker_engine
 from melora.platform.config import Settings
@@ -29,6 +30,17 @@ def code_head_revision() -> str:
     return head
 
 
+async def read_schema_version_on(connection: AsyncConnection) -> str | None:
+    """Versión de `alembic_version` leída con la conexión dada (misma transacción que quien llama).
+
+    Devuelve `None` si la tabla todavía no existe (base de datos sin migrar).
+    """
+    table_exists = await connection.scalar(text("SELECT to_regclass('public.alembic_version') IS NOT NULL"))
+    if not table_exists:
+        return None
+    return await connection.scalar(text("SELECT version_num FROM alembic_version"))
+
+
 async def database_schema_version(settings: Settings) -> str | None:
     """Versión aplicada según `alembic_version`, leída con el rol `melora_worker`.
 
@@ -37,11 +49,6 @@ async def database_schema_version(settings: Settings) -> str | None:
     engine = create_worker_engine(settings)
     try:
         async with engine.connect() as connection:
-            table_exists = await connection.scalar(
-                text("SELECT to_regclass('public.alembic_version') IS NOT NULL")
-            )
-            if not table_exists:
-                return None
-            return await connection.scalar(text("SELECT version_num FROM alembic_version"))
+            return await read_schema_version_on(connection)
     finally:
         await engine.dispose()
