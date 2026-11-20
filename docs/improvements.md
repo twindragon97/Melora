@@ -3949,3 +3949,52 @@ Se dejan escritos porque el **diagnóstico** sigue valiendo:
     en esos dos campos libres.
 11. **`_fsync_directory` se importa siendo privada** de `manifest.py` (revisión NIT 7). Cosmético; se resuelve
     cuando haya un tercer usuario.
+
+## 69. El re-cierre de los arreglos de §68: las dos PASS otra vez (2026-11-20)
+
+La regla `milestone-gates.md` obliga a revisar el código escrito **después** del gate, así que los tres commits de
+arreglos (`334d5582`, `93875018`, `49742951`) volvieron a pasar por revisión y auditoría. **Las dos dieron PASS** y
+confirmaron que los siete arreglos están cerrados, no sólo en el camino que recorre la prueba. Lo útil fue, otra vez,
+donde **coincidieron** y donde **discreparon**.
+
+**Coincidieron por caminos distintos en dos cosas, y las dos se arreglan:**
+
+1. **Una aserción vacua**, que yo tenía delante al revisar el diff y no vi. `assert harness.calls[-1][0][-1] !=
+   "database.dump"` **no puede fallar nunca**: el `argv` del volcado termina siempre en un `--exclude-table-data=…`.
+   Comprobado por mí antes de aceptarlo.
+2. **El contrato de errores**, roto en **tres** sitios (la auditoría encontró dos que la revisión no): un `OSError`
+   crudo escapa donde debería salir un `BackupError`. Uno lo introduje yo al sustituir `is_file()` por la cabecera
+   mágica: ese caso **antes sí** daba `BackupError`. Latente, porque todavía no hay llamador.
+
+**Y una convergencia que no esperaba, que es la que decidió el arreglo:** mi aserción de la sonda **desinforma a quien
+venga a arreglarla** —el camino que su propio mensaje recomienda dispara el otro cable trampa, con un mensaje que dice
+lo contrario de lo que pasó— y la auditoría señaló, aparte, que una **rama** (una 0077 colgando de la 0075) pasaría
+las dos aserciones sin que nada avisara. **Los dos agujeros se cierran con el mismo remedio:** dejar de repetir el
+encadenado en constantes a mano y **leerlo** de las migraciones.
+
+**Donde discreparon, y por qué elegí a la auditoría.** La revisión pedía un límite de tiempo en la recogida del hijo,
+citando `background-tasks.md`. **No se añade**, y el motivo es técnico: `kill()` es `SIGKILL` en POSIX y
+`TerminateProcess` en Windows, **ninguno es ignorable**, y es la primera sentencia *síncrona* de `_kill_and_reap`,
+antes de cualquier `await` — así que incluso una segunda cancelación llega cuando la señal ya está dada. El único caso
+real sería un hijo en estado D, y poner un `timeout` ahí **crearía un camino de fallo nuevo** para cubrir uno que un
+`SIGKILL` no deja ocurrir. La regla de las tareas en segundo plano habla de procesos que *no pueden terminar*; éste
+siempre termina.
+
+**Aplazados con decisión escrita:**
+
+1. **Un volcado truncado con los 5 bytes buenos sigue pasando por bueno.** Aceptado **por diseño**: la guarda de
+   integridad real es el código de salida, y la cabecera sólo cierra el agujero «salió 0 y no escribió nada». La
+   verificación estructural (`pg_restore -l`) es **de P3**.
+2. **El `0700` de la raíz sólo actúa si la raíz no existe**, y `/backups` **siempre** existe (lo crea el `Dockerfile`
+   con `chmod 700`). Con un *bind* del anfitrión manda el modo del anfitrión: el contenido sigue protegido porque
+   `<instance_id>` nace `0700`, pero **el listado de la raíz revela qué instancias tienen copias**. Se documenta en
+   ADR-0044 §3; si hay que avisar al validar, se decide **en P3**, que es quien tendrá llamador.
+3. **Hueco de huérfano *durante* el lanzamiento**: medido en la biblioteca estándar, un `KeyboardInterrupt` que caiga
+   en la ventana entre el `fork` y el `_post_init` se relanza **sin matar al hijo**. **No es arreglable desde `_run`**
+   (todavía no hay referencia al proceso) y la ventana es de microsegundos. Queda escrito para que no se confunda con
+   el que `_kill_and_reap` sí cierra.
+4. **Cobertura ejecutada que falta**: la rama del tiempo agotado con proceso real, el brazo de `ProcessLookupError`, y
+   el `shield` ante una segunda cancelación. Hoy se podrían borrar y la batería seguiría verde. Y la prueba del modo
+   `0700` **nunca se ha ejecutado en esta máquina**: lleva `skipif` de Windows, así que ese punto está verificado por
+   lectura, no medido. Va a un encargo de pruebas aparte, **no al de los arreglos**, porque escribir pruebas de esas
+   tres ramas es una pieza entera por sí sola.

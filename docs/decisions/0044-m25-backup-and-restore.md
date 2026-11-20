@@ -284,6 +284,14 @@ Sólo las que discriminan; las descartadas van con su motivo en cada decisión.
   > pueden no aplicarse, lo que protege es el permiso de la carpeta. Eso hay que **decirlo en el paquete de
   > prueba** cuando se le ofrezca el disco externo, no dejarlo en letra pequeña.
   >
+  > **Añadido el 2026-11-20, de la auditoría del re-cierre:** el arreglo que hace `mkdir(mode=0o700, …)` sobre la
+  > raíz **no cambia el modo de un directorio que ya existe**, y `/backups` existe siempre (lo crea la imagen). O sea
+  > que ese arreglo sólo actúa cuando la raíz **no** existe, y no corrige nada del caso del *bind*: no hay que
+  > leerlo como si cerrase este párrafo. Lo que el *bind* expone, dicho con precisión: el **contenido** sigue
+  > protegido porque `<instance_id>` nace `0700`, pero **el listado de la raíz revela qué instancias tienen copias y
+  > con qué marcas de tiempo**. Si hace falta avisar al validar el destino, se decide **en P3**, que es la pieza que
+  > tendrá llamador.
+  >
   > Y el `0600` de los **ficheros** no lo da ninguna de las dos cosas: depende del modo con que los escriba el
   > código, así que es **requisito explícito de P2b** (modo explícito al crear, no confiar en el `umask`) y no algo
   > que el despliegue resuelva.
