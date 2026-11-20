@@ -13,9 +13,12 @@ revision `probe`; por eso el cambio y la restauracion se hacen en transacciones 
 
 from __future__ import annotations
 
+import ast
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
+import melora
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
@@ -37,24 +40,42 @@ pytestmark = pytest.mark.asyncio
 # sus sentencias (GRANT SELECT ON ALL..., ALTER DEFAULT PRIVILEGES) son idempotentes, asi que
 # se cura sola. No la cambies por un valor "bonito".
 _PROBE_REVISION = "0075_security_journal_hardening"
-# La autorreparacion de arriba solo es de un paso mientras la cabeza sea esta revision y la
-# sonda su inmediata anterior. Si la cabeza cambia, la prueba falla a proposito (ver
-# `_assert_probe_is_one_step_behind_head`) para obligar a revisar la sonda.
-_EXPECTED_HEAD_REVISION = "0076_backup_role_read_grants"
+_VERSIONS_DIR = Path(melora.__file__).resolve().parent / "migrations" / "versions"
+
+
+def _migration_links() -> dict[str, str | None]:
+    """`revision -> down_revision` de cada migracion, leido con `ast` (sin importarlas)."""
+    links: dict[str, str | None] = {}
+    for path in _VERSIONS_DIR.glob("*.py"):
+        values: dict[str, str | None] = {}
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+                if node.target.id in ("revision", "down_revision") and isinstance(node.value, ast.Constant):
+                    values[node.target.id] = node.value.value
+        if "revision" in values:
+            links[values["revision"]] = values.get("down_revision")
+    return links
 
 
 def _assert_probe_is_one_step_behind_head(original: str) -> None:
-    """Las dos condiciones se comprueban aparte: cada una se incumple por un motivo distinto."""
-    assert original == _EXPECTED_HEAD_REVISION, (
-        f"la cabeza aplicada es {original!r}, no {_EXPECTED_HEAD_REVISION!r}: la cabeza cambio. "
-        "Actualiza _PROBE_REVISION a la revision inmediatamente anterior a la nueva cabeza "
-        "(su down_revision), actualiza _EXPECTED_HEAD_REVISION, y comprueba que la "
-        "autorreparacion sigue siendo de un solo paso: si un kill dejara melora_ci dos "
-        "revisiones atras, apply_migrations() reaplicaria una migracion no garantizada idempotente."
+    """La sonda debe ser el `down_revision` de la cabeza aplicada y su unico hijo, leido de las migraciones.
+
+    Lo segundo cubre una rama (otra migracion colgando de la sonda): con ella la cabeza seguiria
+    teniendo la sonda por padre, pero la autorreparacion ya no seria de un paso.
+    """
+    links = _migration_links()
+    assert original in links, f"la cabeza aplicada {original!r} no esta en {_VERSIONS_DIR}"
+    parent = links[original]
+    assert parent == _PROBE_REVISION, (
+        f"la cabeza aplicada es {original!r} y su down_revision es {parent!r}, pero _PROBE_REVISION es "
+        f"{_PROBE_REVISION!r}. Pon _PROBE_REVISION = {parent!r}: con un kill a mitad, melora_ci debe "
+        "quedar a un solo paso de la cabeza, o apply_migrations() reaplicaria una migracion no "
+        "garantizada idempotente."
     )
-    assert _PROBE_REVISION == "0075_security_journal_hardening", (
-        f"alguien cambio _PROBE_REVISION a {_PROBE_REVISION!r} sin mover la cabeza esperada: "
-        "la sonda debe ser la revision inmediatamente anterior a _EXPECTED_HEAD_REVISION."
+    children = sorted(revision for revision, down in links.items() if down == _PROBE_REVISION)
+    assert children == [original], (
+        f"de {_PROBE_REVISION!r} cuelgan {children!r}: hay una rama y la autorreparacion deja de ser "
+        "de un paso. Linealiza las migraciones o revisa la sonda."
     )
 
 

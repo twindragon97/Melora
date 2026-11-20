@@ -201,7 +201,33 @@ async def test_an_existing_partial_directory_is_a_backup_error(harness, tmp_path
     with pytest.raises(BackupError, match="ya existe 20261120T103005Z.partial"):
         await _backup(harness, tmp_path)
 
-    assert harness.calls[-1][0][-1] != "database.dump"  # pg_dump no llego a lanzarse
+    # pg_dump no llego a lanzarse: la unica llamada es la de `--version`.
+    assert len(harness.calls) == 1
+    assert "--version" in harness.calls[0][0]
+
+
+async def test_an_instance_path_that_is_a_file_is_a_backup_error(harness, tmp_path: Path) -> None:
+    (tmp_path / INSTANCE_ID).write_bytes(b"no soy un directorio")
+
+    with pytest.raises(BackupError, match="directorio de la instancia") as raised:
+        await _backup(harness, tmp_path)
+
+    assert isinstance(raised.value.__cause__, OSError)
+    assert len(harness.calls) == 1
+
+
+def test_precreating_the_dump_file_in_a_missing_directory_is_a_backup_error(tmp_path: Path) -> None:
+    with pytest.raises(BackupError, match="precrear") as raised:
+        database_dump._precreate_private_file(tmp_path / "no-existe" / "database.dump")
+
+    assert isinstance(raised.value.__cause__, OSError)
+
+
+def test_an_unreadable_dump_file_is_a_backup_error(tmp_path: Path) -> None:
+    with pytest.raises(BackupError, match="no se pudo leer") as raised:
+        database_dump._require_dump_header(tmp_path / "database.dump", tmp_path / "x.partial")
+
+    assert isinstance(raised.value.__cause__, OSError)
 
 
 @pytest.mark.parametrize("name", [".", ".."])

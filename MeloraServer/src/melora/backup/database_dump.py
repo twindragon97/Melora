@@ -173,7 +173,12 @@ async def create_database_backup(
                 partial_dir = instance_dir / f"{started.astimezone(UTC).strftime(TIMESTAMP_FORMAT)}{PARTIAL_SUFFIX}"
                 # `parents=True` aplica `mode` solo al ultimo componente: `<instance_id>` se crea aparte para
                 # que no nazca 0755 (con un destino bind del anfitrion filtraria la existencia de las copias).
-                instance_dir.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
+                try:
+                    instance_dir.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
+                except OSError as error:
+                    raise BackupError(
+                        f"no se pudo crear el directorio de la instancia {instance_dir}: {error}"
+                    ) from error
                 try:
                     partial_dir.mkdir(mode=_DIRECTORY_MODE)
                 except FileExistsError as error:
@@ -263,7 +268,10 @@ def _precreate_private_file(path: Path) -> None:
     2. `os.umask` es global al proceso (fragil con hilos) y `subprocess(umask=...)` es solo POSIX;
     3. `O_EXCL` garantiza que nunca se sobrescribe un volcado viejo de un intento anterior en el `.partial`.
     """
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
+    except OSError as error:
+        raise BackupError(f"no se pudo precrear el fichero del volcado {path}: {error}") from error
     os.close(descriptor)
 
 
@@ -272,8 +280,13 @@ def _require_dump_header(dump_file: Path, partial_dir: Path) -> None:
 
     Un `pg_dump` que sale con 0 sin escribir dejaria un fichero vacio con sha256 y manifiesto validos.
     """
-    with dump_file.open("rb") as handle:
-        found = handle.read(len(_DUMP_MAGIC))
+    try:
+        with dump_file.open("rb") as handle:
+            found = handle.read(len(_DUMP_MAGIC))
+    except OSError as error:
+        raise BackupError(
+            f"pg_dump salio con 0 pero no se pudo leer {DUMP_FILE_NAME} en {partial_dir.name}: {error}"
+        ) from error
     if found != _DUMP_MAGIC:
         raise BackupError(
             f"pg_dump salio con 0 pero {DUMP_FILE_NAME} no empieza por {_DUMP_MAGIC!r} (hallado: {found!r}); "

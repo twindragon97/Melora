@@ -83,7 +83,10 @@ check_distinct_role_names MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER" "rol de
 # así que el error se registra pero ya no la sentencia. Ese ajuste cubre el
 # fallo; `log_statement = 'none'` y `log_min_duration_statement = -1` cubren un
 # clúster con registro verboso (`log_statement = 'all'` o duración 0), que
-# registraría el `CREATE ROLE` aunque no falle.
+# registraría el `CREATE ROLE` aunque no falle. El registro por muestreo tiene
+# umbral propio y no depende de `log_min_duration_statement`, de ahí también
+# `log_min_duration_sample = -1`, `log_statement_sample_rate = 0` y
+# `log_transaction_sample_rate = 0` (existen desde PostgreSQL 13).
 #
 # `create_role` recibe el NOMBRE de la variable de entorno con la contraseña
 # (que docker-compose ya exportó al contenedor), no su valor: así ni `bash -x`
@@ -125,6 +128,9 @@ SQL
         SET log_min_error_statement = 'panic';
         SET log_statement = 'none';
         SET log_min_duration_statement = -1;
+        SET log_min_duration_sample = -1;
+        SET log_statement_sample_rate = 0;
+        SET log_transaction_sample_rate = 0;
         SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role_name', :'role_password')
         \gexec
         \o
