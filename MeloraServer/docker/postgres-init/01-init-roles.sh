@@ -42,14 +42,26 @@ MELORA_DB_BACKUP_USER="${MELORA_DB_BACKUP_USER:-melora_backup}"
 # Tampoco pueden ir dentro de un bloque `DO $$ ... $$`: psql **no** sustituye
 # variables dentro de un entrecomillado por dólar, y la sentencia llega literal
 # con los dos puntos, que es un error de sintaxis.
+#
+# **`\o /dev/null` no es cosmética: sin ella la contraseña sale en claro.** El
+# comentario de arriba avisaba de la sentencia *rota*, pero `\gexec` imprime el
+# conjunto de resultados también cuando todo va bien, y ese resultado **es** la
+# sentencia completa. Medido el 2026-11-20 al crear `melora_backup`: la clave
+# apareció entera en el terminal. En un despliegue real eso dejaría las
+# contraseñas de producción en el log del arranque, que es lo que esto evita.
+# Comprobado que no impide la ejecución: con la salida desviada el rol se crea
+# igual (verificado en una transacción deshecha).
 create_role() {
     local role_name="$1" role_password="$2"
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
         -v role_name="$role_name" -v role_password="$role_password" <<-'SQL'
+        \o /dev/null
         SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role_name', :'role_password')
         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role_name');
         \gexec
+        \o
 SQL
+    echo "rol ${role_name}: creado si faltaba"
 }
 
 # `melora_owner` es el propietario del esquema (único con permiso de
