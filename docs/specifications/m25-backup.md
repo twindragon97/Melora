@@ -130,9 +130,9 @@ elegir el tipo según la presencia de una clave.
     "journal_generation": 0,               // H_b, de la misma instantanea
     "pg_dump_version": "…", "server_version": "…"   // el cliente puede ser mas nuevo que el servidor
   },
-  "keyring": {                             // nunca una clave: solo que version hace falta (§6.1 regla 5)
-    "key_version": 0,
-    "digest_key_version": 0
+  "keyring": {                             // nunca una clave: solo QUE VERSIONES hacen falta (ADR-0004 §6.1 regla 5)
+    "key_versions_required": [0],          // conjunto ordenado, NO escalar. Corregido el 2026-11-20, ver abajo
+    "digest_key_versions_required": [0]
   },
   "files": null,                           // P2C lo rellena: por conjunto (media, artwork, avatars),
                                            // con recuento, bytes y la raiz relativa de cada uno
@@ -143,10 +143,46 @@ elegir el tipo según la presencia de una clave.
 **Reglas que valen para los tres trozos:**
 - **El manifiesto se escribe el último**, a un temporal del mismo directorio, `fsync`, y `os.replace` sobre el
   nombre final — la mecánica ya probada de `checkpoint.py:110-117`. Es **la prueba de que la copia está completa**.
-- **Nunca una clave, ni un secreto, ni una contraseña.** Sólo **qué versión** del llavero haría falta.
+- **Nunca una clave, ni un secreto, ni una contraseña.** Sólo **qué versiones** del llavero harían falta.
 - **`manifest_version` es obligatorio y se comprueba antes que nada.** Un lector que no entiende la versión se
   niega en vez de adivinar.
 - Las **rutas son relativas** al directorio de la copia, para que mover la copia no la invalide.
+
+##### Corrección del esquema del manifiesto (2026-11-20, antes de encargar P2b)
+
+Las dos versiones del llavero estaban escritas como **escalares**, y es un defecto del esquema, no una
+simplificación. **ADR-0004 §6.1 regla 5** dice que el manifiesto registra *«qué `key_version` y qué
+`digest_key_version` necesita … para que el operador sepa qué **versiones** del llavero debe conservar»*, y la
+**regla 6** que *«ninguna versión del llavero se destruye mientras un backup retenido la necesite»*. La prueba que
+discrimina: en cuanto haya filas en **dos** versiones —que es exactamente lo que deja una rotación— un escalar no
+puede expresar lo que hay que conservar, y la regla 6 se incumple destruyendo una versión que la copia necesita.
+
+`manifest_version` **sigue siendo 1**: ningún manifiesto se ha escrito nunca, así que esto es fijar el formato
+antes del primer uso, no una migración de formato.
+
+De dónde sale cada conjunto, y **los dos tienen que leerse en la conexión de la instantánea**, no con un motor
+propio:
+- `key_versions_required`: la consulta de `read_key_versions_in_use` (`data/keyring_check.py:81`), que es una
+  `UNION` sobre las tablas con ciphertext y con digests.
+- `digest_key_versions_required`: las versiones de `k_tombstone` ya referenciadas,
+  `read_tombstone_key_versions` (`audit/tombstone.py:139`).
+
+**Las dos funciones existentes reciben un `database_url` y abren su propio motor**, o sea su propia transacción:
+llamarlas tal cual daría un manifiesto que **no describe el volcado**. P2b necesita variantes que reciban una
+`AsyncConnection`.
+
+##### Qué NO lleva el volcado (D-389, decidido por el owner el 2026-11-20)
+
+`pg_dump --exclude-table-data` para **`session`, `refresh_token`, `credential_reset` e `invitation`**: la
+estructura se mantiene, las filas no. Una restauración detectada ya revoca las sesiones (D-89) y las invitaciones
+(D-385), así que no se pierde nada que el diseño prometa, y se gana que una sesión revocada **no resucite si la
+restauración pasa inadvertida** (§8.3 admite que la detección tiene un límite honesto). Medido antes de preguntar:
+las cuatro tablas guardan **hashes** (`access_token_hash`, `token_hash`), no tokens usables, así que lo que se
+retira del artefacto son los **metadatos de dispositivo** (`device_name`, `platform`, `device_id`) y la posibilidad
+de resurrección, no credenciales en claro.
+
+Obliga a **enmendar ADR-0004 §8.1**, que dice «todo `UserPrivateState`» y nombra «invitaciones como hash» como
+contenido de la copia.
 
 **Y un aviso que sale de la revisión de P1, para P2b y P3:** una restauración de **sólo datos** sobre un esquema ya
 migrado **dispara R-2 en cada fila del diario que venga ya marcada** (`journaled_at` no nulo ⇒ `ME015`). Un

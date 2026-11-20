@@ -3843,7 +3843,11 @@ de método de esta pieza:
     `credential_reset` e `invitation` son **material de sesión que la restauración invalida de todos modos** (D-89
     revoca las sesiones, D-385 las invitaciones). Volcar sus datos no sirve para nada y **sólo engorda lo que se
     filtra**. `pg_dump --exclude-table-data=…` reduce la superficie sin perder nada que el diseño prometa. Se
-    decide al escribir P2b, no antes.
+    decide al escribir P2b, no antes. · **DECIDIDO el 2026-11-20 (D-389): se excluyen los datos de las cuatro.**
+    Medido antes de preguntar al owner, y matiza la observación: las cuatro guardan **hashes**, no tokens usables
+    (`identity/login.py:107-121`), así que lo que se retira del artefacto son los **metadatos de dispositivo** y la
+    posibilidad de que una sesión revocada **resucite si la restauración pasa inadvertida** (§8.3), no credenciales
+    en claro. Obliga a enmendar ADR-0004 §8.1.
 11. **Para P2b:** nunca pasar la contraseña a `pg_dump` por `argv` (mismo motivo que el punto 7, y ahí el proceso
     vive mucho más que un arranque): `PGPASSWORD` en un `env=` mínimo o `.pgpass` con modo `0600`.
 12. **Riesgo estructural que ninguna regla general vigila** (auditoría, apartado 2): la 0076 **no** concede

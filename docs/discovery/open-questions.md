@@ -4699,6 +4699,28 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-389 · El volcado no lleva los datos del material de sesión (2026-11-20, decidida)
+
+**Pregunta.** El punto 10 de `improvements.md` §67, que salió de la auditoría de P2a (O1), dejó explícitamente
+*«se decide al escribir P2b, no antes»* si `pg_dump` debe excluir los **datos** de `session`, `refresh_token`,
+`credential_reset` e `invitation`. No es una decisión libre: **ADR-0004 §8.1**, aprobado por el owner, dice que
+entra en la copia «todo `UserPrivateState`» y nombra «invitaciones como hash».
+
+**Medido antes de preguntar.** Las cuatro tablas guardan **hashes**, no tokens usables
+(`login.py:107-121`: `access_token_hash`, `token_hash`), así que un artefacto filtrado **no** entrega sesiones. Lo
+que sí entrega son **metadatos de dispositivo** (`device_name`, `platform`, `device_id`), que son identificables.
+
+**Decisión del owner: excluir los datos de las cuatro.** La estructura se mantiene, las filas no.
+
+**Por qué.** Una restauración detectada ya revoca las sesiones (D-89) y las invitaciones (D-385), así que no se
+pierde nada que el diseño prometa. Y cubre el caso que las dos fichas no cubren: §8.3 admite que la detección de
+una restauración tiene un **límite honesto**, y si pasa inadvertida, las sesiones y las invitaciones de ese momento
+**vuelven a estar vivas**. Se descartó la variante de mantener `invitation` por respetar §8.1 al pie de la letra:
+dejaba ese mismo fallo sin cubrir para las invitaciones, que es la misma clase de defecto.
+
+**Consecuencia.** Obliga a enmendar **ADR-0004 §8.1** (anotado en ADR-0044, «lo que este ADR reporta a ADR-0004»),
+y fija la lista de `--exclude-table-data` de P2b.
+
 ### D-388 · La contraseña de desarrollo de `melora_backup` no se rota (2026-11-20, decidida)
 
 **Pregunta.** Al crear el rol, el script imprimió `CREATE ROLE melora_backup LOGIN PASSWORD '<clave>'` **entera**

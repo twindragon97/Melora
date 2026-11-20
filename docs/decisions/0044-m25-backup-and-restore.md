@@ -550,6 +550,16 @@ esté cerrado:
 10. **§8.8 dice que la reconciliación no borra artwork.** Sigue valiendo para el artwork de la pool, pero los
     avatares son privados y la purga de un usuario **sí** debe eliminar su fichero de `artwork/avatars/`; conviene
     que §8.8 lo diga para que no se lea como una exención.
+11. **§8.1 dice que entra en la copia «todo `UserPrivateState`» y nombra «invitaciones como hash».** D-389
+    (2026-11-20) **excluye los datos** de `session`, `refresh_token`, `credential_reset` e `invitation`: la
+    estructura se mantiene, las filas no. §8.1 debe recoger la excepción, con su motivo — una restauración
+    detectada ya revoca sesiones (D-89) e invitaciones (D-385), y excluirlas cubre además el caso en que la
+    restauración pase **inadvertida** (límite honesto de §8.3), que ninguna de las dos fichas cubre.
+12. **§6.1 regla 5 se tradujo a un manifiesto con dos escalares, y tiene que ser dos conjuntos.** La regla habla de
+    *«qué versiones del llavero debe conservar»* el operador, y la regla 6 prohíbe destruir una versión que una
+    copia retenida necesite: en cuanto una rotación deja filas en **dos** versiones, un escalar no puede expresarlo.
+    Corregido en `m25-backup.md` antes de escribir P2b, con `manifest_version` **todavía en 1** porque no se ha
+    escrito ningún manifiesto. No es una incoherencia de ADR-0004: es que el esquema derivado de él estaba mal.
 
 ## Rationale
 

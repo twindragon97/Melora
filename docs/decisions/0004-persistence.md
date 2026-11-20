@@ -307,6 +307,13 @@ Las credenciales de `melora_owner` solo las recibe la fase de preparación de `a
 - **Tres artefactos más un manifiesto:** volcado lógico de Postgres, copia del árbol `/data/media` **más los originales persistentes del volumen `artwork`** (`/data/artwork/**/original.*`, sin los `<perfil>.webp`; D-253), y **exportación del Security Reconciliation Journal** (§8.2), acotados por la categoría de §2.1 y por D-79. El manifiesto registra la instancia (`instance_id`), la generación de borrado máxima contenida en el volcado y las `key_version` y `digest_key_version` requeridas (§6.1). **El llavero no forma parte de ningún artefacto** (§6.1).
 - **Entra en el backup:** todo `UserPrivateState`; el `DerivedMeloraData` que vive en PostgreSQL y no es regenerable; el `ExternalProviderData` promovido a contenido persistente (`external_identity`, audio de la pool y originales de artwork `persistent`, D-79); el **`InstanceState` que vive en PostgreSQL** (ajustes, configuración de proveedores, invitaciones como hash, `audit_event`, `user_tombstone`, `tombstone_journal_entry`). Los secretos van cifrados y el llavero se conserva por separado (§6.1, ADR-0006).
 - **No entra en el backup:** los datos de la tabla de caché de proveedor, el artwork `temporary_ttl`, los derivados por tamaño, los mosaicos regenerables **mientras sus componentes sean persistentes** (condición verificable de ADR-0007 §8.6), `/data/cache`, `/data/tmp`, `/data/toolchain` y el llavero.
+- > **Dos correcciones pendientes de enmienda, anotadas aquí para que nadie implemente desde este párrafo**
+  > (ADR-0044, «lo que este ADR reporta a ADR-0004», puntos 11 y 12; la enmienda formal va cuando M25 cierre):
+  > **(a)** los **datos** de `session`, `refresh_token`, `credential_reset` e `invitation` **no entran** en el
+  > volcado, sólo su estructura (**D-389**, 2026-11-20), así que «todo `UserPrivateState`» y «invitaciones como
+  > hash» tienen esa excepción. **(b)** el manifiesto registra **conjuntos** de versiones requeridas, no dos
+  > escalares: la regla 6 de §6.1 no se puede cumplir con un escalar en cuanto una rotación deja filas en dos
+  > versiones.
 - Se documenta que restaurar la BD sin los medios deja assets en `missing`, recuperable volviendo a adquirirlos; y que restaurar medios sin BD **no** reconstruye la identidad (los nombres son hashes del fichero publicado, no identidades de pista).
 - Restaurar un volcado anterior a la eliminación de un usuario **reintroduciría** su `UserPrivateState` y su identidad real en la auditoría. La versión anterior de este ADR lo dejaba abierto ("Qué queda abierto" 9); **D-86 lo cierra**: el restore normal **no resucita** cuentas, con el mecanismo de §8.2–§8.7.
 
