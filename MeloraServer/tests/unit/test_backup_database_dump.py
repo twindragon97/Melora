@@ -355,3 +355,88 @@ async def test_cancelling_run_kills_the_child_and_stays_a_cancellation(monkeypat
             if process.returncode is None:
                 process.kill()
                 await process.wait()
+
+
+async def test_run_timeout_raises_backup_error_and_kills_the_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    spy = _SpawnSpy(asyncio.create_subprocess_exec)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    try:
+        with pytest.raises(BackupError, match="se mato"):
+            await database_dump._run([sys.executable, "-c", "import time; time.sleep(60)"], dict(os.environ), 1)
+
+        assert spy.processes, "el proceso hijo no llego a lanzarse"
+        assert spy.processes[0].returncode is not None, "el tiempo agotado dejo el hijo vivo"
+    finally:
+        for process in spy.processes:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+
+
+class _ProcessThatAlreadyDied:
+    """Proceso real cuyo `kill()` pierde la carrera: lo mata y avisa como si ya no existiera.
+
+    No se puede provocar de forma portable con un proceso real (en Windows `kill()` sobre uno terminado no
+    siempre lanza), asi que este doble solo fuerza el `ProcessLookupError`; el `wait()` es el real.
+    """
+
+    def __init__(self, real: asyncio.subprocess.Process) -> None:
+        self.real = real
+
+    def kill(self) -> None:
+        self.real.kill()
+        raise ProcessLookupError
+
+    async def wait(self) -> int:
+        return await self.real.wait()
+
+
+async def test_kill_and_reap_tolerates_a_child_that_already_died() -> None:
+    real = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(60)")
+    try:
+        await asyncio.wait_for(database_dump._kill_and_reap(_ProcessThatAlreadyDied(real)), 15)  # type: ignore[arg-type]
+
+        assert real.returncode is not None
+    finally:
+        if real.returncode is None:
+            real.kill()
+            await real.wait()
+
+
+class _SlowToReap:
+    """Proceso real cuya recogida tarda, y que anota si `wait()` llego a completarse."""
+
+    def __init__(self, real: asyncio.subprocess.Process) -> None:
+        self.real = real
+        self.reaped = False
+
+    def kill(self) -> None:
+        self.real.kill()
+
+    async def wait(self) -> int:
+        await asyncio.sleep(0.5)
+        code = await self.real.wait()
+        self.reaped = True
+        return code
+
+
+async def test_a_second_cancellation_does_not_leave_the_reaping_half_done() -> None:
+    real = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(60)")
+    slow = _SlowToReap(real)
+    try:
+        task = asyncio.create_task(database_dump._kill_and_reap(slow))  # type: ignore[arg-type]
+        await asyncio.sleep(0.1)  # dentro de la recogida
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        for _ in range(100):
+            if slow.reaped:
+                break
+            await asyncio.sleep(0.05)
+        assert slow.reaped, "la segunda cancelacion dejo la recogida a medias"
+        assert real.returncode is not None
+    finally:
+        if real.returncode is None:
+            real.kill()
+            await real.wait()
