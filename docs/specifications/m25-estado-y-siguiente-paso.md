@@ -1,7 +1,8 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-20 — con la migración 0076 cerrada y su batería de integración en verde**.
+> Última actualización: **2026-11-20 — revisión y auditoría del cierre de P2a hechas (las dos PASS), y P2b
+> partido en tres piezas**.
 
 ## 1. Dónde estamos
 
@@ -131,6 +132,43 @@ cambiada respecto al fichero real.
 contenedor**, y la imagen no lo garantiza — su *entrypoint* lo asume sólo dentro de su propio proceso. Con el
 compose sí está (lo fija desde `MELORA_DB_SUPERUSER_USER`), así que el camino documentado funciona; pero un
 `docker run` pelado falla con `POSTGRES_USER: unbound variable`.
+
+### 3 ter. El gate: revisión y auditoría HECHAS el 2026-11-20, las dos PASS
+
+Las dos corrieron en paralelo (son read-only) sobre el diff acumulado `426e390b..HEAD`, **sin `docs/`**.
+**Veredicto de las dos: PASS, nada bloqueante.** Lo que importa no es el PASS sino en qué coincidieron:
+
+**Las dos encontraron el mismo agujero por caminos distintos** (revisión M1, auditoría B9): la prueba se llama
+«no puede escribir nada» y recorría sólo `pg_class`, cuando el camino de escritura canónico de este proyecto para
+un rol sin `INSERT`/`DELETE` es una función `SECURITY DEFINER` de `melora_owner`, y PostgreSQL concede `EXECUTE` a
+`PUBLIC` al crear una función. **Hoy no hay defecto en producción** —las migraciones hacen su `REVOKE ALL … FROM
+PUBLIC`—; lo que faltaba es que **nadie vigilaba ese invariante**.
+
+Lo medí yo antes de encargar el arreglo, y **corrige a los dos** (medición 26): la consulta del revisor estaría
+**roja hoy** (38 de 67 funciones), y la del auditor (`prosecdef`) da **0 de 23**, que es la correcta.
+
+**Dos hallazgos míos sobre sus hallazgos, los dos medidos:**
+- La auditoría dijo que el `melora_owner` literal de la 0076 «no falla, simplemente no hace nada». **Falla
+  ruidosamente** (medición 25). Eso baja la gravedad de alto a medio y, con la segunda mitad de esa medición
+  —`melora_app` también está literal en 0067/0068/0069—, **decide que la 0076 no se toca**.
+- La revisión señaló con razón que **la batería completa no se ha ejecutado sobre el árbol que se entrega**: el
+  3152 viene de un árbol anterior a `c6e140a8`, que cambió la recolección. Es exactamente lo que yo mismo escribí
+  en ese commit. Queda como deuda **antes del paquete de prueba**, con el recuento tomado fresco de
+  `--collect-only`, porque el 3150 que predije caduca en cuanto se añadan pruebas.
+
+**Lo que se arregla ahora** (encargado el 2026-11-20): la barrida de `EXECUTE` sobre `SECURITY DEFINER`, el
+**control positivo** contra `melora_app` —que demuestra que los predicados saben decir «sí» **sin mutar ningún
+rol**, que era la limitación de la batería anterior—, la ausencia de pertenencias en `pg_auth_members`, y tres
+arreglos pequeños del fichero de prueba.
+
+**Lo que se aplaza con decisión explícita:** parametrizar el nombre del owner en la 0076 (es coherente con el resto
+del proyecto; la incoherencia real es que `README.md` presenta tres variables como configurables cuando el SQL las
+fija, y es anterior a M25), y el endurecimiento del script de init que pidió la auditoría (`set +x`, `-X`,
+`log_min_error_statement`, validar que los nombres no colisionen) — que va en su propio encargo porque
+**la medición 23 caduca en cuanto el script cambia** y hay que reejecutar el clúster desechable.
+
+**Y los commits de estos arreglos NO abren otra ronda de revisión:** se añaden a la lista de arriba para el
+**único** re-cierre previo al paquete de prueba.
 
 ## 4. Lo que hace falta del owner
 
