@@ -86,7 +86,7 @@ def _settings(root: Path, password: str | None = PASSWORD) -> Settings:
 
 @pytest.fixture
 def harness(monkeypatch: pytest.MonkeyPatch):
-    state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine())
+    state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine(), dump_bytes=b"PGDMP-fake")
 
     async def fake_run(argv, environment, timeout_seconds):
         state.calls.append((list(argv), dict(environment)))
@@ -94,7 +94,8 @@ def harness(monkeypatch: pytest.MonkeyPatch):
             return 0, b"pg_dump (PostgreSQL) 17.12\n", b""
         state.calls_events_at_dump = list(state.engine.events)
         if state.exit_code == 0:
-            Path(argv[argv.index("-f") + 1]).write_bytes(b"PGDMP-fake")
+            if state.dump_bytes:
+                Path(argv[argv.index("-f") + 1]).write_bytes(state.dump_bytes)
         else:
             Path(argv[argv.index("-f") + 1]).write_bytes(b"a medias")
         return state.exit_code, b"", b"pg_dump: error: boom"
@@ -176,6 +177,42 @@ async def test_failed_pg_dump_leaves_the_copy_in_partial(harness, tmp_path: Path
     assert (instance_dir / "20261120T103005Z.partial").is_dir()
     assert not (instance_dir / "20261120T103005Z").exists()
     assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+@pytest.mark.parametrize("written", [b"", b"PGD", b"-- plain sql dump\n"])
+async def test_exit_zero_without_the_pgdmp_header_is_not_a_good_copy(harness, tmp_path: Path, written: bytes) -> None:
+    harness.dump_bytes = written
+
+    with pytest.raises(BackupError, match="PGDMP"):
+        await _backup(harness, tmp_path)
+
+    instance_dir = tmp_path / INSTANCE_ID
+    assert (instance_dir / "20261120T103005Z.partial").is_dir()
+    assert not (instance_dir / "20261120T103005Z").exists()
+    assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_an_existing_partial_directory_is_a_backup_error(harness, tmp_path: Path) -> None:
+    existing = tmp_path / INSTANCE_ID / "20261120T103005Z.partial"
+    existing.mkdir(parents=True)
+
+    with pytest.raises(BackupError, match="ya existe 20261120T103005Z.partial"):
+        await _backup(harness, tmp_path)
+
+    assert harness.calls[-1][0][-1] != "database.dump"  # pg_dump no llego a lanzarse
+
+
+@pytest.mark.parametrize("name", [".", ".."])
+def test_dot_names_are_not_safe_components(name: str) -> None:
+    assert database_dump._SAFE_COMPONENT.fullmatch(name) is None
+    assert database_dump._SAFE_COMPONENT.fullmatch("a.b-c_1") is not None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="los modos POSIX no se reflejan en Windows")
+def test_backup_root_is_created_with_mode_0700(tmp_path: Path) -> None:
+    root = validate_backup_root(tmp_path / "copias")
+
+    assert root.stat().st_mode & 0o777 == 0o700
 
 
 async def test_dump_file_is_precreated_exclusively_with_mode_0600_before_pg_dump(

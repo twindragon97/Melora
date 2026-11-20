@@ -58,7 +58,8 @@ EXCLUDED_TABLE_DATA = (
 _DATA_ROOT = PurePosixPath("/data")
 _STDERR_LIMIT = 2000
 _HASH_CHUNK = 1024 * 1024
-_SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
+_SAFE_COMPONENT = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]+$")
+_DUMP_MAGIC = b"PGDMP"
 _DIRECTORY_MODE = 0o700
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -84,7 +85,8 @@ def validate_backup_root(root: str | Path) -> Path:
         if candidate == _DATA_ROOT or _DATA_ROOT in candidate.parents:
             raise BackupError(f"el destino {raw!r} esta dentro de /data: una restauracion lo barreria")
     try:
-        path.mkdir(parents=True, exist_ok=True)
+        # `parents=True` aplica `mode` solo al ultimo componente: los intermedios que falten nacen con el umask.
+        path.mkdir(mode=_DIRECTORY_MODE, parents=True, exist_ok=True)
     except OSError as error:
         raise BackupError(f"no se puede crear el destino {raw!r}: {error}") from error
     if not os.access(path, os.W_OK | os.X_OK):
@@ -172,7 +174,10 @@ async def create_database_backup(
                 # `parents=True` aplica `mode` solo al ultimo componente: `<instance_id>` se crea aparte para
                 # que no nazca 0755 (con un destino bind del anfitrion filtraria la existencia de las copias).
                 instance_dir.mkdir(mode=_DIRECTORY_MODE, exist_ok=True)
-                partial_dir.mkdir(mode=_DIRECTORY_MODE)
+                try:
+                    partial_dir.mkdir(mode=_DIRECTORY_MODE)
+                except FileExistsError as error:
+                    raise BackupError(f"ya existe {partial_dir.name} en {instance_dir}; no se pisa") from error
                 dump_file = partial_dir / DUMP_FILE_NAME
                 _precreate_private_file(dump_file)
 
@@ -185,8 +190,7 @@ async def create_database_backup(
 
     if code != 0:
         raise BackupError(f"pg_dump salio con {code}; la copia se queda en {partial_dir.name}: {_clip(stderr)}")
-    if not dump_file.is_file():
-        raise BackupError(f"pg_dump salio con 0 pero no dejo {DUMP_FILE_NAME}")
+    _require_dump_header(dump_file, partial_dir)
 
     sha256, size = _hash_file(dump_file)
     manifest = BackupManifest(
@@ -249,6 +253,20 @@ def _precreate_private_file(path: Path) -> None:
     """
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
     os.close(descriptor)
+
+
+def _require_dump_header(dump_file: Path, partial_dir: Path) -> None:
+    """El fichero precreado siempre existe, asi que `is_file()` no prueba nada: se exige la cabecera real.
+
+    Un `pg_dump` que sale con 0 sin escribir dejaria un fichero vacio con sha256 y manifiesto validos.
+    """
+    with dump_file.open("rb") as handle:
+        found = handle.read(len(_DUMP_MAGIC))
+    if found != _DUMP_MAGIC:
+        raise BackupError(
+            f"pg_dump salio con 0 pero {DUMP_FILE_NAME} no empieza por {_DUMP_MAGIC!r} (hallado: {found!r}); "
+            f"la copia se queda en {partial_dir.name}"
+        )
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
