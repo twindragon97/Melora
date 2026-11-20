@@ -309,8 +309,9 @@ Las credenciales de `melora_owner` solo las recibe la fase de preparación de `a
 - **No entra en el backup:** los datos de la tabla de caché de proveedor, el artwork `temporary_ttl`, los derivados por tamaño, los mosaicos regenerables **mientras sus componentes sean persistentes** (condición verificable de ADR-0007 §8.6), `/data/cache`, `/data/tmp`, `/data/toolchain` y el llavero.
 - > **Dos correcciones pendientes de enmienda, anotadas aquí para que nadie implemente desde este párrafo**
   > (ADR-0044, «lo que este ADR reporta a ADR-0004», puntos 11 y 12; la enmienda formal va cuando M25 cierre):
-  > **(a)** los **datos** de `session`, `refresh_token`, `credential_reset` e `invitation` **no entran** en el
-  > volcado, sólo su estructura (**D-389**, 2026-11-20), así que «todo `UserPrivateState`» y «invitaciones como
+  > **(a)** los **datos** de `session`, `refresh_token`, `credential_reset`, `invitation` y `lastfm_link_pending`
+  > **no entran** en el volcado, sólo su estructura (**D-389**, 2026-11-20; la quinta, **D-390**; `lastfm_link` sí
+  > entra), así que «todo `UserPrivateState`» y «invitaciones como
   > hash» tienen esa excepción. **(b)** el manifiesto registra **conjuntos** de versiones requeridas, no dos
   > escalares: la regla 6 de §6.1 no se puede cumplir con un escalar en cuanto una rotación deja filas en dos
   > versiones.

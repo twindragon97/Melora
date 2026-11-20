@@ -47,12 +47,13 @@ TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 DEFAULT_PG_DUMP_TIMEOUT_SECONDS = 3600.0
 VERSION_PROBE_TIMEOUT_SECONDS = 30.0
 
-#: D-389: la estructura se conserva, las filas no (`m25-backup.md`, «Que NO lleva el volcado»).
+#: D-389 y D-390: la estructura se conserva, las filas no (`m25-backup.md`, «Que NO lleva el volcado»).
 EXCLUDED_TABLE_DATA = (
     "public.session",
     "public.refresh_token",
     "public.credential_reset",
     "public.invitation",
+    "public.lastfm_link_pending",
 )
 
 _DATA_ROOT = PurePosixPath("/data")

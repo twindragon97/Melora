@@ -171,13 +171,17 @@ propio:
 llamarlas tal cual daría un manifiesto que **no describe el volcado**. P2b necesita variantes que reciban una
 `AsyncConnection`.
 
-##### Qué NO lleva el volcado (D-389, decidido por el owner el 2026-11-20)
+##### Qué NO lleva el volcado (D-389, decidido por el owner el 2026-11-20; ampliado por D-390)
 
-`pg_dump --exclude-table-data` para **`session`, `refresh_token`, `credential_reset` e `invitation`**: la
-estructura se mantiene, las filas no. Una restauración detectada ya revoca las sesiones (D-89) y las invitaciones
+`pg_dump --exclude-table-data` para **`session`, `refresh_token`, `credential_reset`, `invitation` y
+`lastfm_link_pending`** (la quinta la añade **D-390**: guarda `token_hash` y `token_ciphertext` de un enlace de
+Last.fm a medias, de un solo uso): la estructura se mantiene, las filas no. **`lastfm_link` SÍ entra**: su
+`session_key_ciphertext` es una credencial duradera de una cuenta ya enlazada. La prueba
+`tests/integration/test_backup_table_classification.py` clasifica de forma cerrada todas las tablas de `public` y
+falla si aparece una sin clasificar, para que una tabla futura con material de sesión no entre sola. Una restauración detectada ya revoca las sesiones (D-89) y las invitaciones
 (D-385), así que no se pierde nada que el diseño prometa, y se gana que una sesión revocada **no resucite si la
 restauración pasa inadvertida** (§8.3 admite que la detección tiene un límite honesto). Medido antes de preguntar:
-las cuatro tablas guardan **hashes** (`access_token_hash`, `token_hash`), no tokens usables, así que lo que se
+las cuatro tablas de D-389 guardan **hashes** (`access_token_hash`, `token_hash`), no tokens usables, así que lo que se
 retira del artefacto son los **metadatos de dispositivo** (`device_name`, `platform`, `device_id`) y la posibilidad
 de resurrección, no credenciales en claro.
 

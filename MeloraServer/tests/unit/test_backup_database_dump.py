@@ -160,11 +160,19 @@ async def test_password_is_in_the_environment_and_never_in_argv(harness, tmp_pat
     assert "PGPASSWORD" not in harness.calls[0][1]
 
 
-def test_argv_excludes_the_data_of_the_four_tables(tmp_path: Path) -> None:
+def test_argv_excludes_the_data_of_the_five_tables(tmp_path: Path) -> None:
     argv = build_pg_dump_argv("pg_dump", _settings(tmp_path), "snap", tmp_path / "x")
 
-    excluded = {a.split("=", 1)[1] for a in argv if a.startswith("--exclude-table-data=")}
-    assert excluded == {"public.session", "public.refresh_token", "public.credential_reset", "public.invitation"}
+    flags = [a for a in argv if a.startswith("--exclude-table-data=")]
+    assert len(flags) == 5
+    excluded = {a.split("=", 1)[1] for a in flags}
+    assert excluded == {
+        "public.session",
+        "public.refresh_token",
+        "public.credential_reset",
+        "public.invitation",
+        "public.lastfm_link_pending",
+    }
     assert set(EXCLUDED_TABLE_DATA) == excluded
     assert "-Fc" in argv
 
