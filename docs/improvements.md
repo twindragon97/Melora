@@ -3772,12 +3772,15 @@ mía en el ADR**. Lo que ya está arreglado no aparece aquí: está en los commi
    arreglo coherente es **quitar `MELORA_DB_BACKUP_USER`** y hacer el nombre canónico, no enseñar a la migración a
    leerlo. Toca `config.py`, el compose, el script y las pruebas de arquitectura que yo añadí, así que es una pieza,
    no una línea; pero **no arrastra batería de integración**, porque no hay migración nueva.
-6. **El `echo "creado si faltaba"` es incondicional y tapa la señal que hace falta** (revisión D7, auditoría O2).
+> **Los puntos 6 y 7 se cerraron el mismo día** (ver más abajo cómo). Se dejan escritos porque el *por qué* sigue
+> valiendo, y porque la medición 18 del ADR sale de ahí.
+
+6. ~~**El `echo "creado si faltaba"` es incondicional y tapa la señal que hace falta**~~ · **CERRADO** (revisión D7, auditoría O2).
    La medición 13 dice que un rol que ya existe **conserva su contraseña vieja para siempre**; el operador que
    cambie la contraseña y vea esa línea la dará por aplicada, y la copia fallará mucho después con
    *password authentication failed*. Arreglo: decidir el texto con un `SELECT` previo a `pg_roles`, que no imprime
    nada secreto. Va junto con el punto 7.
-7. **La contraseña sigue viajando en el `argv` de `psql`** (auditoría O3) y, si el `CREATE ROLE` **fallara**,
+7. ~~**La contraseña sigue viajando en el `argv` de `psql`**~~ · **CERRADO con `\getenv`.** (auditoría O3) y, si el `CREATE ROLE` **fallara**,
    PostgreSQL registraría la sentencia fallida —con la clave— en el log del servidor (auditoría H2, **no medida**).
    `\o` no cubre ninguno de los dos: el primero lo ve cualquiera con `ps`/`docker top`, el segundo lo escribe el
    servidor. Lo cierra `\getenv` (psql ≥ 15; el contenedor es `postgres:16-alpine`, así que está) leyendo la
