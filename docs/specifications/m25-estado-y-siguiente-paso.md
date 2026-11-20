@@ -35,29 +35,52 @@ Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con
 
 ## 3. El siguiente paso, en orden estricto
 
-1. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza). Sustituye `pg_read_all_data` por
-   `GRANT SELECT ON ALL TABLES IN SCHEMA public TO melora_backup` + `GRANT SELECT ON ALL SEQUENCES` +
-   `ALTER DEFAULT PRIVILEGES FOR ROLE melora_owner GRANT SELECT ON TABLES/SEQUENCES TO melora_backup`, y **quita
-   el `GRANT pg_read_all_data` del script de inicialización**. Razón completa en ADR-0044 §1 y en mejoras §66.
-   **Es una migración, así que arrastra otra batería completa de 2 h 09 min**, y eso se le dice al agente en el
+> **El orden cambió el 2026-11-20, y el motivo importa.** La versión anterior ponía la migración primero y la
+> creación del rol en el paso 4. Es imposible: `GRANT ... TO melora_backup` **falla con «role does not exist»**, y
+> como el arranque migra, fallarían a la vez el servidor del owner y los 3142 tests, que usan ese mismo clúster.
+> Además, una migración tolerante («concede si el rol existe») haría la batería de 2 h **vacua**: 3142 verdes con
+> la rama del `GRANT` sin ejecutar ni una vez. **El rol va antes.**
+
+0. ~~Quitar `GRANT pg_read_all_data` del script de inicialización~~ · **HECHO** (`547fa868`). Era urgente y no se
+   veía: el paso siguiente es ejecutar ese script en el clúster del owner, así que tal como estaba habría
+   **instalado** el camino al superusuario que el ADR acababa de descartar.
+1. ~~Hornear la imagen de `api` y comprobar dentro~~ · **HECHO** (2026-11-20). `pg_dump` **17.12**,
+   `uid=999(melora) gid=999(melora)`, `/backups` → `melora:melora 700`. Se comprobó con
+   `docker compose run --rm --no-deps --entrypoint bash api`, que **no recrea el contenedor en marcha** y por tanto
+   **no migra** — importante, porque `restart: unless-stopped` + arranque que migra es la combinación que metería
+   la 0075 en la base del owner sin querer.
+2. **Crear el rol.** Bloqueado en el owner: necesita `MELORA_DB_BACKUP_PASSWORD` en su `.env`. **No vale crearlo
+   con una contraseña temporal**: `create_role` usa `WHERE NOT EXISTS` y **no rota contraseñas** (medición 13), así
+   que el valor temporal se quedaría para siempre y el fallo saldría después como error de autenticación.
+   **Y no hace falta recrear `postgres`**: `docker compose exec -e MELORA_DB_BACKUP_PASSWORD=… postgres bash
+   /docker-entrypoint-initdb.d/01-init-roles.sh` inyecta la variable sólo para esa ejecución. Recrear `postgres`
+   reiniciaría `api` y le haría migrar.
+   Luego comprobar que el rol **lee**, **no escribe** y **no** tiene `pg_read_all_data`.
+3. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza), **estricta**: `GRANT SELECT ON ALL
+   TABLES IN SCHEMA public TO melora_backup` + `ON ALL SEQUENCES` + `ALTER DEFAULT PRIVILEGES FOR ROLE
+   melora_owner`, con rol escrito a mano como hace la 0069, **sin rama de tolerancia**, y un `downgrade` que revoque
+   también los privilegios por omisión. La superficie está medida (medición 12): **78 tablas, 3 secuencias, todas
+   de `melora_owner`, ninguna vista, ningún RLS**, así que esa lista cubre todo lo que hay.
+   **Es una migración, así que arrastra otra batería completa de 2 h 12 min**, y eso se le dice al agente en el
    encargo (lección de P1).
-2. **Hornear la imagen de `api`** (`docker compose build api`) y **comprobar dentro**: `pg_dump --version` (debe
-   ser 17.x), `id` (debe decir `uid=999(melora)`), y `stat -c "%U:%G %a" /backups` (debe decir `melora:melora 700`).
-3. **Avisar al owner antes de aplicar la 0075 a su base**, con medición antes/después estilo D-379. Su base está
-   en **0074** y la migración entra **al recrear el contenedor `api`**, porque `api_entrypoint.py:220` migra al
+4. **Antes de la batería, probar un `pg_dump` de verdad como `melora_backup`** desde dentro del contenedor de
+   `postgres`. `has_table_privilege` no prueba que la lista de `GRANT` baste; un hueco descubierto después cuesta
+   otras 2 h 12.
+5. **Avisar al owner antes de aplicar la 0075 a su base**, con medición antes/después estilo D-379. Su base está
+   en **0074** y las migraciones entran **al recrear el contenedor `api`**, porque `api_entrypoint.py:220` migra al
    arrancar.
-4. **Crear el rol**: `docker compose up -d postgres` **primero** —`exec` usa el entorno fijado al crear el
-   contenedor, así que añadir la variable al `.env` no basta— y después
-   `docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`, que es idempotente.
-   Luego comprobar que el rol **lee** y **no escribe**.
-5. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
+6. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
    para que P2b, P2c y P2d no inventen tres formatos.
 
 ## 4. Lo que hace falta del owner
 
 - **Una línea en su `.env`:** `MELORA_DB_BACKUP_PASSWORD`. Se le dio una orden de PowerShell idempotente que
-  genera la contraseña en su máquina y **no la imprime**; no sé si la ejecutó. **Sin esa línea el paso 4 no se
-  puede dar**, pero los pasos 1 a 3 sí.
+  genera la contraseña en su máquina y **no la imprime**. **Medido el 2026-11-20: no está puesta** (compose avisa
+  «variable is not set» en cada orden). **Es ahora el único bloqueo de M25**: sin ella no hay rol, sin rol la
+  migración no se puede verificar, y sin eso no empieza P2b.
+- **El 2026-11-20 pidió que lo hiciera yo por él** y lo intenté: el clasificador del sistema **denegó** escribir en
+  su `.env`, y la frontera es correcta — ese fichero guarda sus secretos. No se rodea. Si vuelve a pedirlo, hay que
+  **decirle que la orden la tiene que lanzar él**, no buscar otra vía.
 - **Nada más hasta el paquete de prueba final.**
 
 ## 5. Avisos que siguen en vigor

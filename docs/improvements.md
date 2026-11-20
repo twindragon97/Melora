@@ -3709,3 +3709,15 @@ Perl. **Se decide, y se mide con `dpkg -L`, antes de hornear la imagen**, que es
 - Mientras la contraseña no esté en el `.env`, **cada orden de `docker compose` imprime un aviso** de variable no
   definida. Ruido, no defecto, pero es ruido que el owner ve.
 - `ruff` **no está instalado** en el entorno virtual, así que ninguna de las dos revisiones pudo comprobar formato.
+
+### Añadido el 2026-11-20: el script crea roles pero no rota contraseñas
+`create_role` del script de inicialización usa `CREATE ROLE … WHERE NOT EXISTS`, así que es idempotente **para la
+existencia del rol y nada más**. Si la contraseña de un rol cambia en el `.env`, volver a ejecutar el script **no la
+actualiza** y nadie avisa: el síntoma aparece después, como un error de autenticación, lejos de la causa.
+
+Hoy esto no es un defecto —los cuatro roles se crean una vez con el valor bueno—, y de hecho **evitó un error**: era
+la razón por la que no se podía crear `melora_backup` con una contraseña temporal mientras el owner ponía la suya.
+Pero **rotar la contraseña de un rol de base es una operación que M25 va a necesitar de verdad**: si una copia se
+filtra, lo que hay que cambiar son exactamente estas credenciales. **Candidato natural a P9** (qué hace el operador),
+junto con la recuperación del hueco permanente del diario. Cuando se haga, el script debería usar
+`ALTER ROLE … PASSWORD` cuando el rol ya exista, o decir en voz alta que no lo toca.
