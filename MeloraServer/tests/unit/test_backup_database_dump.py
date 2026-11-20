@@ -1,0 +1,203 @@
+"""Pruebas unitarias del volcado (M25 P2b-3). Sin base de datos ni `pg_dump`: se sustituye `_run`."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from melora.backup import database_dump
+from melora.backup.database_dump import (
+    EXCLUDED_TABLE_DATA,
+    BackupError,
+    build_pg_dump_argv,
+    create_database_backup,
+    validate_backup_root,
+)
+from melora.backup.manifest import read_manifest
+from melora.platform.config import DatabaseRoleCredentials, Settings
+
+PASSWORD = "s3cr3t-backup-password"
+INSTANCE_ID = "0123456789abcdef"
+NOW = datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC)
+
+
+class _Transaction:
+    def __init__(self, events: list[str]) -> None:
+        self._events = events
+
+    async def __aenter__(self) -> None:
+        self._events.append("begin")
+
+    async def __aexit__(self, *exc: object) -> None:
+        self._events.append("end")
+
+
+class _Connection:
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    async def execution_options(self, **options: str) -> None:
+        self.events.append(f"isolation={options['isolation_level']}")
+
+    def begin(self) -> _Transaction:
+        return _Transaction(self.events)
+
+    async def scalar(self, statement: object) -> str:
+        sql = str(statement)
+        return "00000003-1" if "pg_export_snapshot" in sql else "17.2"
+
+
+class _Engine:
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def connect(self) -> _Engine:
+        return self
+
+    async def __aenter__(self) -> _Connection:
+        return _Connection(self.events)
+
+    async def __aexit__(self, *exc: object) -> None:
+        self.events.append("closed")
+
+
+def _settings(root: Path, password: str | None = PASSWORD) -> Settings:
+    unused = DatabaseRoleCredentials(user="unused", password=None)
+    return Settings(
+        db_host="db.internal",
+        db_port=5432,
+        db_name="melora_ci",
+        db_owner=unused,
+        db_app=unused,
+        db_worker=unused,
+        api_host="127.0.0.1",
+        api_port=8000,
+        log_level="INFO",
+        migration_lock_timeout_ms=5000,
+        worker_heartbeat_interval_seconds=30.0,
+        db_backup=DatabaseRoleCredentials(user="melora_backup", password=password),
+        backup_dir=str(root),
+    )
+
+
+@pytest.fixture
+def harness(monkeypatch: pytest.MonkeyPatch):
+    state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine())
+
+    async def fake_run(argv, environment, timeout_seconds):
+        state.calls.append((list(argv), dict(environment)))
+        if "--version" in argv:
+            return 0, b"pg_dump (PostgreSQL) 17.12\n", b""
+        state.calls_events_at_dump = list(state.engine.events)
+        if state.exit_code == 0:
+            Path(argv[argv.index("-f") + 1]).write_bytes(b"PGDMP-fake")
+        else:
+            Path(argv[argv.index("-f") + 1]).write_bytes(b"a medias")
+        return state.exit_code, b"", b"pg_dump: error: boom"
+
+    async def mirror(connection):
+        return SimpleNamespace(instance_id=INSTANCE_ID, generation=3, has_journaled_entries=True)
+
+    async def schema(connection):
+        return "0076"
+
+    async def key_versions(connection):
+        return frozenset({2, 1})
+
+    async def tombstone_versions(connection):
+        return frozenset({1})
+
+    monkeypatch.setattr(database_dump, "_run", fake_run)
+    monkeypatch.setattr(database_dump, "read_mirror_state_on", mirror)
+    monkeypatch.setattr(database_dump, "read_schema_version_on", schema)
+    monkeypatch.setattr(database_dump, "read_key_versions_in_use_on", key_versions)
+    monkeypatch.setattr(database_dump, "read_tombstone_key_versions_on", tombstone_versions)
+    return state
+
+
+async def _backup(harness, root: Path):
+    return await create_database_backup(_settings(root), engine=harness.engine, clock=lambda: NOW)
+
+
+async def test_a_good_backup_is_renamed_and_the_manifest_validates(harness, tmp_path: Path) -> None:
+    result = await _backup(harness, tmp_path)
+
+    assert result.directory == tmp_path / INSTANCE_ID / "20261120T103005Z"
+    assert not (tmp_path / INSTANCE_ID / "20261120T103005Z.partial").exists()
+    manifest = read_manifest(result.directory / "manifest.json")
+    assert manifest.database.bytes == len(b"PGDMP-fake")
+    assert manifest.database.journal_generation == 3
+    assert manifest.database.server_version == "17.2"
+    assert manifest.database.pg_dump_version == "pg_dump (PostgreSQL) 17.12"
+    assert manifest.keyring.key_versions_required == (1, 2)
+    assert manifest.keyring.digest_key_versions_required == (1,)
+
+
+async def test_pg_dump_runs_inside_the_open_repeatable_read_transaction(harness, tmp_path: Path) -> None:
+    await _backup(harness, tmp_path)
+
+    assert harness.calls_events_at_dump == ["isolation=REPEATABLE READ", "begin"]
+    assert harness.engine.events[-2:] == ["end", "closed"]
+    dump_argv = harness.calls[-1][0]
+    assert "--snapshot=00000003-1" in dump_argv
+
+
+async def test_password_is_in_the_environment_and_never_in_argv(harness, tmp_path: Path) -> None:
+    await _backup(harness, tmp_path)
+
+    for argv, _ in harness.calls:
+        assert not any(PASSWORD in argument for argument in argv)
+    dump_environment = harness.calls[-1][1]
+    assert dump_environment["PGPASSWORD"] == PASSWORD
+    assert set(dump_environment) <= {"PGPASSWORD", "PATH", "SYSTEMROOT"}
+    assert "PGPASSWORD" not in harness.calls[0][1]
+
+
+def test_argv_excludes_the_data_of_the_four_tables(tmp_path: Path) -> None:
+    argv = build_pg_dump_argv("pg_dump", _settings(tmp_path), "snap", tmp_path / "x")
+
+    excluded = {a.split("=", 1)[1] for a in argv if a.startswith("--exclude-table-data=")}
+    assert excluded == {"public.session", "public.refresh_token", "public.credential_reset", "public.invitation"}
+    assert set(EXCLUDED_TABLE_DATA) == excluded
+    assert "-Fc" in argv
+
+
+async def test_failed_pg_dump_leaves_the_copy_in_partial(harness, tmp_path: Path) -> None:
+    harness.exit_code = 1
+
+    with pytest.raises(BackupError, match="se queda en 20261120T103005Z.partial"):
+        await _backup(harness, tmp_path)
+
+    instance_dir = tmp_path / INSTANCE_ID
+    assert (instance_dir / "20261120T103005Z.partial").is_dir()
+    assert not (instance_dir / "20261120T103005Z").exists()
+    assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_missing_password_fails_before_touching_anything(harness, tmp_path: Path) -> None:
+    with pytest.raises(BackupError, match="contrasena"):
+        await create_database_backup(_settings(tmp_path, password=None), engine=harness.engine)
+
+    assert harness.calls == []
+
+
+def test_destination_must_be_absolute() -> None:
+    with pytest.raises(BackupError, match="absoluta"):
+        validate_backup_root("relativo/backups")
+
+
+@pytest.mark.parametrize("path", ["/data", "/data/backups", "/data/x/../backups"])
+def test_destination_inside_data_is_refused(path: str) -> None:
+    with pytest.raises(BackupError, match="/data"):
+        validate_backup_root(path)
+
+
+def test_destination_must_be_writable(tmp_path: Path) -> None:
+    blocker = tmp_path / "es-un-fichero"
+    blocker.write_text("x")
+
+    with pytest.raises(BackupError):
+        validate_backup_root(blocker / "dentro")
