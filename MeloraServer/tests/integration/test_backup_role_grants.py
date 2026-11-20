@@ -8,6 +8,11 @@ cuando llegue la tabla siguiente.
 La excepción es `test_default_privileges_reach_future_table_and_sequence`, que
 sí ejecuta DDL (crea una tabla y una secuencia), pero dentro de una transacción
 que se deshace: no deja objetos ni ante un `SIGKILL`.
+
+`test_no_user_object_lacks_select` exige `SELECT` en TODO esquema que no sea de
+sistema, mientras la 0076 sólo concede en `public`. Es deliberado: no verifica la
+migración, verifica un invariante más amplio (que un esquema nuevo con tablas no
+deje fuera de la copia de seguridad a ninguna).
 """
 
 from __future__ import annotations
@@ -80,22 +85,38 @@ async def test_backup_role_can_use_schema_public(test_db_env: Settings):
     )
 
 
+# `has_any_column_privilege` ve las concesiones por columna, que
+# `has_table_privilege` no ve. Las secuencias necesitan su propia función.
+_WRITABLE_OBJECTS_SQL = (
+    "SELECT n.nspname::text AS esquema, c.relname::text AS nombre, "
+    "c.relkind::text AS kind "
+    + _USER_OBJECTS_FROM_WHERE
+    + "AND CASE WHEN c.relkind = 'S' "
+    "THEN has_sequence_privilege(:role, c.oid, 'USAGE,UPDATE') "
+    "ELSE has_table_privilege(:role, c.oid, "
+    "'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') "
+    "OR has_any_column_privilege(:role, c.oid, 'INSERT,UPDATE,REFERENCES') "
+    "END ORDER BY 1, 2"
+)
+
+# Sólo `SECURITY DEFINER`, y no «ninguna función ejecutable»: PostgreSQL concede
+# `EXECUTE` a `PUBLIC` al crear una función, así que `melora_backup` ejecuta 38 de 67
+# (medido en `melora_ci`, 2026-11-20) sin que eso le dé escritura; las de disparador e
+# `IMMUTABLE` lo conservan. Lo que sí sería escritura es una `SECURITY DEFINER` propiedad
+# de `melora_owner`, el camino canónico de escritura de este proyecto para un rol sin
+# `INSERT`/`DELETE`. Medido: 0 de 23 para `melora_backup`.
+_EXECUTABLE_DEFINER_FUNCTIONS_SQL = (
+    "SELECT n.nspname::text AS esquema, p.proname::text AS nombre, "
+    "pg_get_function_identity_arguments(p.oid) AS firma "
+    "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+    "WHERE n.nspname NOT IN ('pg_catalog','information_schema') "
+    "AND p.prosecdef "
+    "AND has_function_privilege(:role, p.oid, 'EXECUTE') ORDER BY 1, 2, 3"
+)
+
+
 async def test_backup_role_cannot_write_anything(test_db_env: Settings):
-    # `has_any_column_privilege` ve las concesiones por columna, que
-    # `has_table_privilege` no ve. Las secuencias necesitan su propia función.
-    rows = await _owner_rows(
-        test_db_env,
-        "SELECT n.nspname::text AS esquema, c.relname::text AS nombre, "
-        "c.relkind::text AS kind "
-        + _USER_OBJECTS_FROM_WHERE
-        + "AND CASE WHEN c.relkind = 'S' "
-        "THEN has_sequence_privilege(:role, c.oid, 'USAGE,UPDATE') "
-        "ELSE has_table_privilege(:role, c.oid, "
-        "'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES') "
-        "OR has_any_column_privilege(:role, c.oid, 'INSERT,UPDATE,REFERENCES') "
-        "END ORDER BY 1, 2",
-        {"role": _BACKUP_ROLE},
-    )
+    rows = await _owner_rows(test_db_env, _WRITABLE_OBJECTS_SQL, {"role": _BACKUP_ROLE})
     assert rows == [], (
         f"{_BACKUP_ROLE} puede escribir en: "
         f"{[(r['esquema'], r['nombre'], r['kind']) for r in rows]}"
@@ -103,6 +124,50 @@ async def test_backup_role_cannot_write_anything(test_db_env: Settings):
 
     total = await _owner_scalar(test_db_env, "SELECT count(*) " + _USER_OBJECTS_FROM_WHERE)
     assert total > 0, "la consulta no vio ningún objeto: la prueba sería vacua"
+
+
+async def test_backup_role_cannot_execute_security_definer_functions(test_db_env: Settings):
+    rows = await _owner_rows(
+        test_db_env, _EXECUTABLE_DEFINER_FUNCTIONS_SQL, {"role": _BACKUP_ROLE}
+    )
+    assert rows == [], (
+        f"{_BACKUP_ROLE} puede ejecutar SECURITY DEFINER: "
+        f"{[(r['esquema'], r['nombre'], r['firma']) for r in rows]}"
+    )
+
+    total = await _owner_scalar(
+        test_db_env,
+        "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+        "WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosecdef",
+    )
+    assert total > 0, "la consulta no vio ninguna función SECURITY DEFINER: la prueba sería vacua"
+
+
+async def test_los_predicados_saben_decir_si(test_db_env: Settings):
+    # Control positivo: `melora_app` ya tiene estos privilegios, así que las dos consultas
+    # de «no puede» deben devolver filas contra él. Sin esto, un nombre de privilegio mal
+    # escrito daría un `false` constante y las pruebas pasarían siendo vacuas. Medido en
+    # `melora_ci` el 2026-11-20: 59 objetos escribibles y 7 funciones SECURITY DEFINER
+    # ejecutables; un cero futuro es un defecto de la consulta, no del clúster.
+    app_role = test_db_env.db_app.user
+    writable = await _owner_rows(test_db_env, _WRITABLE_OBJECTS_SQL, {"role": app_role})
+    assert len(writable) > 0, f"{app_role} debería poder escribir en algún objeto"
+    definers = await _owner_rows(
+        test_db_env, _EXECUTABLE_DEFINER_FUNCTIONS_SQL, {"role": app_role}
+    )
+    assert len(definers) > 0, f"{app_role} debería poder ejecutar alguna SECURITY DEFINER"
+
+
+async def test_backup_role_has_no_role_memberships(test_db_env: Settings):
+    # Subsume a `test_backup_role_is_not_member_of_pg_read_all_data`; ésta se conserva
+    # porque documenta el motivo medido: `pg_read_all_data` alcanza `pg_authid.rolpassword`.
+    rows = await _owner_rows(
+        test_db_env,
+        "SELECT pg_get_userbyid(roleid)::text AS rol FROM pg_auth_members "
+        "WHERE member = (SELECT oid FROM pg_roles WHERE rolname = :role)",
+        {"role": _BACKUP_ROLE},
+    )
+    assert rows == [], f"{_BACKUP_ROLE} es miembro de: {[r['rol'] for r in rows]}"
 
 
 async def test_backup_role_is_not_member_of_pg_read_all_data(test_db_env: Settings):
@@ -122,6 +187,8 @@ async def test_default_privileges_reach_future_table_and_sequence(test_db_env: S
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
+            # Descarta el `begin` implícito de SQLAlchemy; sin esto `connection.begin()`
+            # lanza `InvalidRequestError`.
             await connection.rollback()
             async with connection.begin() as transaction:
                 await connection.execute(text(f"CREATE TABLE public.{table} (id integer)"))
@@ -140,8 +207,8 @@ async def test_default_privileges_reach_future_table_and_sequence(test_db_env: S
                 await transaction.rollback()
             leftovers = (
                 await connection.execute(
-                    text("SELECT count(*) FROM pg_class WHERE relname LIKE :pattern"),
-                    {"pattern": f"{prefix}%"},
+                    text("SELECT count(*) FROM pg_class WHERE relname IN (:t, :s)"),
+                    {"t": table, "s": sequence},
                 )
             ).scalar_one()
     finally:
