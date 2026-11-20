@@ -123,8 +123,8 @@ elegir el tipo según la presencia de una clave.
   "instance_id": "…",               // UUID de la instancia (ADR-0044 §4)
   "started_at": "…", "finished_at": "…",   // ISO-8601 UTC
   "database": {                            // P2b
-    "file": "dump.pgcustom",
-    "format": "pgcustom",
+    "file": "database.dump",          // corregido 2026-11-20: decia `dump.pgcustom`; manda lo que P2b escribe
+    "format": "custom",               // corregido 2026-11-20: decia `pgcustom`
     "sha256": "…", "bytes": 0,
     "alembic_revision": "…",               // leida de LA MISMA instantanea que el volcado
     "journal_generation": 0,               // H_b, de la misma instantanea

@@ -3993,7 +3993,20 @@ siempre termina.
    en la ventana entre el `fork` y el `_post_init` se relanza **sin matar al hijo**. **No es arreglable desde `_run`**
    (todavía no hay referencia al proceso) y la ventana es de microsegundos. Queda escrito para que no se confunda con
    el que `_kill_and_reap` sí cierra.
-4. **Cobertura ejecutada que falta**: la rama del tiempo agotado con proceso real, el brazo de `ProcessLookupError`, y
+### Error de alcance del gate, corregido el mismo día (2026-11-20)
+
+**Dije que la revisión y la auditoría habían pasado «sobre el árbol que se entrega», y era falso.** El segundo gate
+leyó `59e91008..49742951`. Después entraron **`37416515`** —que mete tres `try/except` en **producción**, los tres
+`SET` del muestreo y el lector `ast` de las migraciones— y **`8d42507a`**, y **nadie los ha revisado**. Es la forma
+exacta del fallo de M17 que `milestone-gates.md` existe para evitar: el gate dado por cumplido **por haberlo cumplido
+una vez**, no sobre el árbol que se entrega.
+
+No bloquea empezar P2c. **Sí bloquea cualquier paquete de prueba**, y obliga a dos cosas:
+
+1. El gate de P2c lleva en su alcance **`49742951..HEAD -- MeloraServer/`**, no sólo el diff de P2c.
+2. La frase queda corregida aquí, porque lo que hace peligroso este fallo es precisamente **contarlo como cerrado**.
+
+4. **Cobertura ejecutada que falta** (CERRADO el 2026-11-20 en `8d42507a`, con las tres mutaciones vistas en rojo): la rama del tiempo agotado con proceso real, el brazo de `ProcessLookupError`, y
    el `shield` ante una segunda cancelación. Hoy se podrían borrar y la batería seguiría verde. Y la prueba del modo
    `0700` **nunca se ha ejecutado en esta máquina**: lleva `skipif` de Windows, así que ese punto está verificado por
    lectura, no medido. Va a un encargo de pruebas aparte, **no al de los arreglos**, porque escribir pruebas de esas
