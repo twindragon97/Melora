@@ -184,6 +184,36 @@ de resurrección, no credenciales en claro.
 Obliga a **enmendar ADR-0004 §8.1**, que dice «todo `UserPrivateState`» y nombra «invitaciones como hash» como
 contenido de la copia.
 
+##### P2b se encarga en TRES piezas (2026-11-20)
+
+La tabla de arriba partió P2 en cuatro para no repetir el error de M17 y M18, y **P2b sigue siendo demasiado para
+un encargo**: lleva el modelo del manifiesto, la escritura atómica, dos lectores nuevos, un subproceso externo y la
+disciplina de `.partial`. Se parte así, en este orden:
+
+| pieza | qué | por qué va sola |
+|---|---|---|
+| **P2b-1** | el modelo del manifiesto y su escritor atómico, con pruebas **unitarias** | es **puro**: no toca la base ni `pg_dump`, así que se prueba entero sin infraestructura |
+| **P2b-2** | los lectores que reciben una `AsyncConnection`: H_b, revisión de Alembic y los dos conjuntos de versiones | el trabajo está en **dónde** pueden vivir, no en la consulta (ver la restricción de abajo) |
+| **P2b-3** | la orquestación: `REPEATABLE READ` + `pg_export_snapshot()`, `pg_dump -Fc --snapshot=`, `.partial`, `fsync` del directorio y renombrado | es el único trozo con un proceso externo y rutas del sistema de ficheros |
+
+Las pruebas de **integración** de las tres van a `test-verifier` después, con el código ya puesto.
+
+###### La restricción que decide dónde vive P2b-2
+
+`tests/architecture/test_security_journal_single_writer.py` falla si **cualquier** fichero de `src/melora/` fuera
+de `platform/security_journal/` contiene la cadena `security_journal_state`, `security_journal_entry` o
+`journal.jsonl`. La lista de migraciones exentas es explícita y cerrada. O sea: **el módulo de copia no puede leer
+H_b por su cuenta**; la función que lo lea tiene que vivir dentro del paquete del diario.
+
+Y `read_mirror_state` (`security_journal/startup.py:63`) **recibe un `engine`**, no una conexión: abre su propia
+transacción, así que tal cual daría un valor de **fuera** de la instantánea. Hace falta una variante que reciba la
+`AsyncConnection` de la instantánea. Lo mismo vale para `read_key_versions_in_use` y
+`read_tombstone_key_versions`, que también abren su propio motor.
+
+**Dato ya medido que ahorra una duda:** `melora_backup` **sí** tiene `SELECT` sobre `alembic_version` y sobre las
+tablas del espejo — lo demuestra `test_no_user_object_lacks_select`, que recorre `pg_class` y exige que **ningún**
+objeto de usuario le falte, y pasó en la batería del 2026-11-20.
+
 **Y un aviso que sale de la revisión de P1, para P2b y P3:** una restauración de **sólo datos** sobre un esquema ya
 migrado **dispara R-2 en cada fila del diario que venga ya marcada** (`journaled_at` no nulo ⇒ `ME015`). Un
 `pg_restore` completo no tiene el problema, porque crea los disparadores **después** de los datos. Hay que elegir
