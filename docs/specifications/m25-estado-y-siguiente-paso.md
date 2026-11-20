@@ -118,12 +118,19 @@ de la 0076 se cerraron **antes** de estos commits, así que éstos entran en el 
 | `c6e140a8` | endurecimiento de la prueba de integración + docstring de la 0076 | cambia lo que la batería demuestra |
 | (el de retirar `MELORA_DB_BACKUP_USER`) | `config.py`, compose, script y README | toca la forma pública de `Settings` |
 
-**Lo que todavía falta y es lo más delgado del conjunto:** el script `01-init-roles.sh` **no lo ejecuta ninguna
-prueba**, y desde `d8405cba` no se ha ejecutado **entero** ni una vez — lo que se verificó fue una **réplica** de
-su bloque `psql`, no el fichero. Hay que correrlo de punta a punta sobre un clúster **desechable** (contenedor
-aparte del compose, sin puerto publicado, valores de pega), comprobando en el primer arranque las cuatro líneas
-«creado», que **no aparezca ninguna contraseña en `docker logs`**, los cuatro verificadores `SCRAM-SHA-256$` y el
-`CONNECT`; y después reejecutarlo por `exec` para ver las cuatro líneas «ya existía». Luego `docker rm -f -v`.
+~~**Lo que todavía falta y es lo más delgado del conjunto:** el script `01-init-roles.sh` no lo ejecuta ninguna
+prueba~~ · **HECHO el 2026-11-20** (ADR-0044 medición 23). El script **sigue sin tener prueba automática** —eso no
+cambia—, pero se ha ejecutado **entero** sobre un clúster **desechable**, fuera del compose y borrado después:
+primer arranque con las cuatro líneas «creado», **cero contraseñas en `docker logs`**, cuatro verificadores
+`SCRAM-SHA-256$`, base creada, `CONNECT` y los dos `timeout` del worker; y reejecución **con contraseñas
+distintas** dando las cuatro líneas «ya existía (contraseña sin cambios)» y **cero** apariciones de las claves
+nuevas. Importaba porque lo verificado por la mañana era una **réplica** del bloque `psql`, con la indentación
+cambiada respecto al fichero real.
+
+**Fragilidad que salió de ahí, no urgente:** la reejecución depende de que **`POSTGRES_USER` esté en el entorno del
+contenedor**, y la imagen no lo garantiza — su *entrypoint* lo asume sólo dentro de su propio proceso. Con el
+compose sí está (lo fija desde `MELORA_DB_SUPERUSER_USER`), así que el camino documentado funciona; pero un
+`docker run` pelado falla con `POSTGRES_USER: unbound variable`.
 
 ## 4. Lo que hace falta del owner
 
