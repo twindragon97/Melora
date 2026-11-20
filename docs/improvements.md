@@ -3887,3 +3887,61 @@ de método de esta pieza:
   ni *user-agent*.
 - El único material cuya filtración amplía el daño es el ya asumido en §1: los `password_hash` de Argon2id y los
   correos. Las sesiones de Last.fm van cifradas y **el llavero no viaja con la copia** (D-383).
+
+## 68. Lo que dejan la revisión y la auditoría del re-cierre de P2b (2026-11-20)
+
+Las dos dieron **PASS** sobre `4dd15872..HEAD` (los ocho commits que el primer gate no había visto). Coincidieron
+por caminos distintos en tres cosas, que es la señal más fuerte que puede dar una revisión doble, y cada una
+encontró algo que la otra no vio.
+
+**Se arreglan ahora** (en cuanto la batería de integración termine, para no invalidarla):
+
+1. **Un volcado vacío pasaría por bueno, y lo causó MI arreglo.** Al pedir que el fichero del volcado se
+   **precreara** con `0600` dejé muerta la única guarda que había: `if not dump_file.is_file()` ya no puede fallar
+   nunca. Un `pg_dump` que salga con **código 0 sin escribir nada** daría un fichero de 0 bytes con su `sha256`, su
+   manifiesto válido y su directorio renombrado: **una copia vacía anunciada como buena**, que es exactamente lo
+   que el manifiesto promete que no puede pasar. Las unitarias no lo ven porque su doble siempre escribe bytes. El
+   arreglo no es «tamaño > 0» sino comprobar la **cabecera mágica `PGDMP`** del formato *custom*.
+2. **Al cancelar la tarea, `pg_dump` queda huérfano** (revisión MEDIO 2 y auditoría B-2, las dos). `_run` sólo mata
+   al hijo ante un `TimeoutError`; un `CancelledError` —Ctrl-C, el apagado de `api`, un `wait_for` exterior— sale
+   sin `kill()`. El proceso sigue vivo escribiendo datos de usuario en el `.partial` **después** de cerrarse la
+   transacción, y choca de frente con `.claude/rules/background-tasks.md`. La auditoría añade el agravante: ese
+   proceso conserva **`PGPASSWORD` en su entorno**, legible en `/proc/<pid>/environ`. Y la revisión añade que la
+   rama real de `_run` **no la ejecuta ninguna prueba**, porque el *harness* sustituye `_run` entero: hace falta una
+   unitaria con un proceso real corto.
+3. **La raíz del destino nace sin modo** (revisión BAJO 4 y auditoría B-1): `validate_backup_root` hace
+   `mkdir(parents=True, exist_ok=True)` sin `mode`. Es la misma clase de defecto que el `0755` ya cerrado en
+   `<instance_id>`. Mi cadena medida `700/700/700/600/600` parte de una raíz que **ya existía** (la crea la imagen
+   con `0700`), así que hoy no se manifiesta; con un destino del anfitrión cuyo subdirectorio no exista, sí.
+4. **`_SAFE_COMPONENT` acepta `.` y `..`** (revisión BAJO 3 y auditoría H-3). **Inexplotable hoy**, y la auditoría
+   dice por qué: `instance_id` es un `UUID` creado por la 0056 e inmutable por disparador. Es higiene.
+5. **`FileExistsError` crudo** si dos copias caen en el mismo segundo o queda un `.partial` con el mismo sello:
+   debería ser un `BackupError`.
+6. **La sonda autorreparable sólo se autorrepara mientras la cabeza sea la 0076** (revisión BAJO 6, y es fina). Yo
+   pedí usar la 0075 para que el peor caso se curara solo; cuando llegue la 0077, un *kill* a mitad dejaría
+   `melora_ci` **dos** revisiones atrás y reaplicaría una migración que nadie ha garantizado idempotente. Se cierra
+   con una aserción de la revisión esperada que **obligue a revisar la sonda** cuando cambie.
+7. **El log del servidor sólo está tapado en la rama de error** (auditoría H-1): `SET log_min_error_statement =
+   'panic'` no cubre un operador que active `log_statement='all'` o `log_min_duration_statement=0`, que registraría
+   `CREATE ROLE … PASSWORD '<clave>'` **aunque no falle**. Hoy no se configura en ningún sitio de `MeloraServer`,
+   así que no aplica; el cierre son dos `SET` más en la misma sesión.
+
+**Se aplazan con decisión explícita:**
+
+8. **Los `.partial` no se barren nunca** (auditoría B-3, y es el hallazgo operativo con más valor). Un volcado
+   fallido o agotado deja datos **completos o parciales de los usuarios** indefinidamente, fuera de toda política
+   de retención — lo cual toca lo que Melora promete tras borrar una cuenta. **Va a P7**, que es la pieza de
+   retención, y queda anotado aquí para que no se pierda: no es una mejora opcional, es una promesa del producto.
+9. **`EXCLUDED_TABLE_DATA` es una lista NEGRA** (auditoría H-4, hallazgo estructural). El rol de copia tiene
+   `SELECT` sobre **todas** las tablas más privilegios por omisión, así que **una tabla futura con material de
+   sesión entraría en el volcado con datos y nadie se enteraría**. Es la misma forma que el riesgo del §67.12: una
+   disciplina que hoy se cumple y que ninguna regla vigila. El cierre propuesto —una prueba de arquitectura que
+   obligue a **clasificar cada tabla nueva**— necesita antes una lista canónica de qué cuenta como material de
+   sesión, que es una decisión de diseño. **Se decide al escribir P2c o P2d**, no antes.
+10. **Endurecer `manifest.py` como entrada de la restauración** (auditoría H-2): hoy no valida que `sha256` sean 64
+    hex, ni que `format` sea `custom`, ni aplica a `instance_id` la regla de nombre seguro, y `files`/`journal_export`
+    son de forma libre. **Hoy no tiene consumidor**; el sitio donde importa es P3, que construirá rutas y el `argv`
+    de `pg_restore` a partir de esos campos. Anotado para P3, y un aviso para P2c y P2d: cuidado con meter secretos
+    en esos dos campos libres.
+11. **`_fsync_directory` se importa siendo privada** de `manifest.py` (revisión NIT 7). Cosmético; se resuelve
+    cuando haya un tercer usuario.
