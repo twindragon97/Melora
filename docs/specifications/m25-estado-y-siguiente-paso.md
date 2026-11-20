@@ -49,13 +49,14 @@ Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con
    `docker compose run --rm --no-deps --entrypoint bash api`, que **no recrea el contenedor en marcha** y por tanto
    **no migra** — importante, porque `restart: unless-stopped` + arranque que migra es la combinación que metería
    la 0075 en la base del owner sin querer.
-2. **Crear el rol.** Bloqueado en el owner: necesita `MELORA_DB_BACKUP_PASSWORD` en su `.env`. **No vale crearlo
-   con una contraseña temporal**: `create_role` usa `WHERE NOT EXISTS` y **no rota contraseñas** (medición 13), así
-   que el valor temporal se quedaría para siempre y el fallo saldría después como error de autenticación.
-   **Y no hace falta recrear `postgres`**: `docker compose exec -e MELORA_DB_BACKUP_PASSWORD=… postgres bash
-   /docker-entrypoint-initdb.d/01-init-roles.sh` inyecta la variable sólo para esa ejecución. Recrear `postgres`
-   reiniciaría `api` y le haría migrar.
-   Luego comprobar que el rol **lee**, **no escribe** y **no** tiene `pg_read_all_data`.
+2. ~~Crear el rol~~ · **HECHO** (2026-11-20, lo ejecutó el owner). Se hizo con `docker compose exec -e …`, **sin
+   recrear `postgres`**, porque recrearlo reiniciaría `api` y le haría migrar. **Medido después:** el rol existe,
+   `login=true`, `super=false`, `createrole=false`, `bypassrls=false`, **no es miembro de `pg_read_all_data`**,
+   tiene `CONNECT` sobre `melora`, y **ningún `SELECT` todavía** — que es el estado correcto, porque eso lo
+   concede el paso 3.
+   Dos cosas que salieron de aquí: el script **imprimía la contraseña en claro** (arreglado en `ef858665`), y la
+   de desarrollo **no se rota** por decisión del owner (D-388). **No vale crear el rol con una contraseña
+   temporal**: `create_role` usa `WHERE NOT EXISTS` y **no rota contraseñas** (medición 13).
 3. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza), **estricta**: `GRANT SELECT ON ALL
    TABLES IN SCHEMA public TO melora_backup` + `ON ALL SEQUENCES` + `ALTER DEFAULT PRIVILEGES FOR ROLE
    melora_owner`, con rol escrito a mano como hace la 0069, **sin rama de tolerancia**, y un `downgrade` que revoque
@@ -74,13 +75,11 @@ Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con
 
 ## 4. Lo que hace falta del owner
 
-- **Una línea en su `.env`:** `MELORA_DB_BACKUP_PASSWORD`. Se le dio una orden de PowerShell idempotente que
-  genera la contraseña en su máquina y **no la imprime**. **Medido el 2026-11-20: no está puesta** (compose avisa
-  «variable is not set» en cada orden). **Es ahora el único bloqueo de M25**: sin ella no hay rol, sin rol la
-  migración no se puede verificar, y sin eso no empieza P2b.
-- **El 2026-11-20 pidió que lo hiciera yo por él** y lo intenté: el clasificador del sistema **denegó** escribir en
-  su `.env`, y la frontera es correcta — ese fichero guarda sus secretos. No se rodea. Si vuelve a pedirlo, hay que
-  **decirle que la orden la tiene que lanzar él**, no buscar otra vía.
+- ~~La línea del `.env` y la creación del rol~~ · **HECHAS por él el 2026-11-20.** Ya no bloquean nada.
+- **Lección que conviene no repetir:** pidió *«haz las pruebas por mí, yo ahora mismo no puedo»*, y aun así **el
+  sistema deniega tocar su `.env` y deniega ejecutar órdenes que extraigan la contraseña de ahí**. La frontera es
+  correcta: ese fichero guarda sus secretos. Lo que funciona es **darle una sola orden pegable** que lea el valor
+  por interpolación, no buscar otra vía ni insistir con la misma orden disfrazada.
 - **Nada más hasta el paquete de prueba final.**
 
 ## 5. Avisos que siguen en vigor

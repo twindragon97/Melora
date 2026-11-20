@@ -4699,6 +4699,28 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-388 · La contraseña de desarrollo de `melora_backup` no se rota (2026-11-20, decidida)
+
+**Pregunta.** Al crear el rol, el script imprimió `CREATE ROLE melora_backup LOGIN PASSWORD '<clave>'` **entera**
+en el terminal del owner y, con ello, en el transcript de la sesión: `\gexec` muestra el conjunto de resultados
+también cuando todo va bien, y ese resultado **es** la sentencia. Yo le había dicho lo contrario, así que el
+error de pronóstico fue mío. Como nada usaba el rol todavía, rotarla costaba una sola orden; más adelante
+costaría coordinarlo con los servicios que ya la usen.
+
+**Decisión del owner: no se rota.** *«Esto es para el desarrollo da igual, el día que lo despliegue de verdad
+tendrá otras claves.»* Queda anotado como **riesgo aceptado** —clúster local de desarrollo, rol que sólo lee— para
+que nadie lo encuentre después y lo tome por un descuido.
+
+**Lo que esta decisión NO cierra, y es la parte que importaba.** Que la clave de hoy sea desechable no arregla el
+script: tal como estaba, **el día del despliegue real habría dejado las contraseñas de producción en el log del
+arranque**. Eso se arregló aparte (`ef858665`, `\o /dev/null` alrededor del `\gexec`, comprobado por ejecución).
+La respuesta del owner, de hecho, es el argumento para arreglarlo: su plan es precisamente tener otras claves ese
+día, y son las que no deben imprimirse.
+
+**Pendiente relacionado:** rotar la contraseña de un rol no está resuelto en ninguna parte — `create_role` crea
+con `WHERE NOT EXISTS` y **no actualiza contraseñas** (ADR-0044, medición 13). Es trabajo de P9, y hace falta de
+verdad: si una copia se filtra, lo que hay que cambiar son exactamente estas credenciales.
+
 ### D-387 · El rol `melora_backup` se crea ya en el clúster del owner (2026-11-19, decidida)
 
 **Pregunta.** La pieza P2b (el volcado de la base) no se puede **verificar** sin que exista el rol de sólo lectura
