@@ -57,20 +57,25 @@ Ensanchar el disparador de `BEFORE UPDATE OF journaled_at` a `BEFORE UPDATE` con
    Dos cosas que salieron de aquí: el script **imprimía la contraseña en claro** (arreglado en `ef858665`), y la
    de desarrollo **no se rota** por decisión del owner (D-388). **No vale crear el rol con una contraseña
    temporal**: `create_role` usa `WHERE NOT EXISTS` y **no rota contraseñas** (medición 13).
-3. **La migración de los `GRANT`** (encargo de `server-engineer`, una pieza), **estricta**: `GRANT SELECT ON ALL
-   TABLES IN SCHEMA public TO melora_backup` + `ON ALL SEQUENCES` + `ALTER DEFAULT PRIVILEGES FOR ROLE
-   melora_owner`, con rol escrito a mano como hace la 0069, **sin rama de tolerancia**, y un `downgrade` que revoque
-   también los privilegios por omisión. La superficie está medida (medición 12): **78 tablas, 3 secuencias, todas
-   de `melora_owner`, ninguna vista, ningún RLS**, así que esa lista cubre todo lo que hay.
-   **Es una migración, así que arrastra otra batería completa de 2 h 12 min**, y eso se le dice al agente en el
-   encargo (lección de P1).
-4. **Antes de la batería, probar un `pg_dump` de verdad como `melora_backup`** desde dentro del contenedor de
-   `postgres`. `has_table_privilege` no prueba que la lista de `GRANT` baste; un hueco descubierto después cuesta
-   otras 2 h 12.
-5. **Avisar al owner antes de aplicar la 0075 a su base**, con medición antes/después estilo D-379. Su base está
-   en **0074** y las migraciones entran **al recrear el contenedor `api`**, porque `api_entrypoint.py:220` migra al
-   arrancar.
-6. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
+3. ~~La migración de los `GRANT`~~ · **HECHA y comitada** (`26ca206d`, migración **0076**, escrita por
+   `server-engineer`). Estricta, sin rama de tolerancia, con los dos `ALTER DEFAULT PRIVILEGES` y un `downgrade`
+   que también los revoca. Verificado por mí además del agente: `melora_ci` en 0076, **0 de 78 tablas y 0 de 3
+   secuencias sin `SELECT`**, ninguna escritura, y los privilegios por omisión **probados sobre una tabla creada
+   nueva** en una transacción deshecha (mediciones 14 y 15).
+4. ~~Probar un `pg_dump` de verdad como `melora_backup`~~ · **HECHO**: salida 0, 475 983 bytes, cero avisos. Era
+   obligatorio antes de gastar la batería, porque `has_table_privilege` no demuestra que la lista **baste**.
+5. **La prueba de integración de la 0076** (encargo de `test-verifier`, pieza aparte a propósito). Lo que debe
+   probar, por orden: que **ninguna** tabla ni secuencia de `public` se queda sin `SELECT` —contadas con una
+   consulta al catálogo, **nunca con una lista escrita a mano**, que envejece—; que no hay escritura; que una
+   tabla futura queda legible; y que el rol **sigue fuera de `pg_read_all_data`**, para que ponerlo otra vez salte
+   en rojo.
+6. **Entonces sí, la batería de integración completa** (**2 h 12 min**), que cubre la migración y su prueba de una
+   vez. La lanzo yo: no cabe en el presupuesto de ningún agente.
+7. **Avisar al owner antes de que su base se mueva**, con medición antes/después estilo D-379. Su base está en
+   **0074** y ahora le esperan **dos** migraciones, la 0075 y la 0076; las dos entran **a la vez, al recrear el
+   contenedor `api`**, porque `api_entrypoint.py:220` migra al arrancar. La imagen ya está horneada con las dos,
+   así que recrear `api` es lo único que falta — y es justo lo que no se hace sin avisarle.
+8. **P2b**, el volcado y el manifiesto. El **manifiesto ya está fijado entero** en `m25-backup.md` §1 (trozo P2),
    para que P2b, P2c y P2d no inventen tres formatos.
 
 ## 4. Lo que hace falta del owner
