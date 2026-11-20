@@ -60,9 +60,17 @@ SQL
 create_role "$MELORA_DB_OWNER_USER" "$MELORA_DB_OWNER_PASSWORD"
 create_role "$MELORA_DB_APP_USER" "$MELORA_DB_APP_PASSWORD"
 create_role "$MELORA_DB_WORKER_USER" "$MELORA_DB_WORKER_PASSWORD"
-# `melora_backup` solo lee (ADR-0044): `pg_read_all_data` le da SELECT sobre todo
-# sin ser superusuario ni poder escribir. No puede ir en una migración
-# (`melora_owner` no tiene CREATEROLE) y no hay tablas con RLS, así que basta.
+# `melora_backup` solo lee (ADR-0044). Aquí se **crea** y se le da CONNECT, y nada
+# más: su SELECT lo conceden las migraciones tabla a tabla, igual que a los otros
+# dos. Crearlo no puede ir en una migración (`melora_owner` no tiene CREATEROLE),
+# pero conceder SELECT sobre objetos de `melora_owner` sí.
+#
+# Aquí tuvo `GRANT pg_read_all_data` y se retiró el 2026-11-19 (ADR-0044 §1): ese
+# rol predefinido es **global al clúster** y alcanza `pg_authid.rolpassword` y
+# `pg_shadow`, o sea los verificadores SCRAM de todos los roles, el superusuario
+# incluido. Medido, no supuesto. Un rol que existe para leer datos de la copia no
+# debe poder leer credenciales, y revocar CONNECT no lo cierra porque `pg_authid`
+# no pertenece a ninguna base.
 create_role "$MELORA_DB_BACKUP_USER" "$MELORA_DB_BACKUP_PASSWORD"
 
 # `CREATE DATABASE` no admite `IF NOT EXISTS`, de ahí el `WHERE NOT EXISTS`.
@@ -82,8 +90,6 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'worker_user');
     \gexec
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'backup_user');
-    \gexec
-    SELECT format('GRANT pg_read_all_data TO %I', :'backup_user');
     \gexec
 SQL
 
