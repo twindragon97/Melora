@@ -160,6 +160,52 @@ puede expresar lo que hay que conservar, y la regla 6 se incumple destruyendo un
 `manifest_version` **sigue siendo 1**: ningún manifiesto se ha escrito nunca, así que esto es fijar el formato
 antes del primer uso, no una migración de formato.
 
+##### El orden entre el volcado y los ficheros, y el bloque `files` (2026-11-21, antes de encargar P2c)
+
+Ni el ADR ni esta especificación lo fijaban. Se fija aquí, porque si no cada trozo de P2c lo inventaría distinto.
+
+**1. La copia de ficheros va FUERA de la transacción de la instantánea, y DESPUÉS del volcado.**
+
+*Fuera*, porque los ficheros no están en la instantánea de PostgreSQL de ninguna manera: mantener abierta una
+transacción `REPEATABLE READ` mientras se copian **~972 MB** —cuyo tiempo real sigue **sin medir**— sólo serviría
+para frenar el `vacuum` del clúster sin ganar ninguna coherencia.
+
+*Después*, y este es el argumento que decide, porque **las dos direcciones de incoherencia no son simétricas**:
+
+- un **fichero en la copia sin su fila** es basura inocua, que una restauración puede ignorar;
+- una **fila `audio_asset.state = 'available'` sin su fichero** rompe un invariante **documentado** del proyecto
+  (`acquisition/publication.py:33`) y del que depende qué se considera reproducible
+  (`media/playable_assets.py:21`).
+
+Con *copiar primero*, **toda descarga** de la ventana cae en la dirección mala, y el worker descarga continuamente.
+Con *volcar primero*, sólo caen los **borrados** de la ventana, que son mucho más raros. Se elige la que minimiza la
+dirección dañina, y se dice que **no es atomicidad**: es una ventana acotada y una dirección preferida.
+
+**2. La ventana que queda no se tapa: se registra.** Un borrado durante la copia aún puede dejar una fila
+`available` sin fichero, así que la copia **anota lo que copió** y cualquier activo que el volcado dé por
+disponible y cuyo fichero no se copió. **Qué hace la restauración con esa lista es trabajo de P3**, no de P2c. Para
+poder compararlo hace falta leer los activos disponibles **dentro de la misma instantánea** que el volcado, o sea
+un **quinto lector** junto a los cuatro de P2b; va en su propio trozo.
+
+**3. Esquema concreto del bloque `files`**, para que P2c no lo invente:
+
+```jsonc
+"files": {
+  "sets": {                      // una entrada por conjunto; las claves son fijas
+    "media":   { "root": "media",   "files": 0, "bytes": 0 },
+    "artwork": { "root": "artwork", "files": 0, "bytes": 0 },
+    "avatars": { "root": "avatars", "files": 0, "bytes": 0 }
+  },
+  "missing_available_assets": []  // claves de activos que el volcado da por 'available' y no se copiaron
+}
+```
+
+- `root` es **relativo al directorio de la copia**, como el resto de rutas del manifiesto.
+- `files` y `bytes` son recuentos de lo **realmente copiado**, no de lo que se esperaba.
+- Los tres conjuntos van **siempre presentes**, aunque estén vacíos — `avatars` hoy lo está (medido: 0 ficheros
+  frente a 409 `original.*`), y una clave ausente volvería a ser el defecto del discriminador por presencia.
+- `missing_available_assets` va **siempre presente**, y vacío es lo normal.
+
 De dónde sale cada conjunto, y **los dos tienen que leerse en la conexión de la instantánea**, no con un motor
 propio:
 - `key_versions_required`: la consulta de `read_key_versions_in_use` (`data/keyring_check.py:81`), que es una
