@@ -18,10 +18,11 @@ import asyncio
 import hashlib
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -137,6 +138,24 @@ async def read_pg_dump_version(executable: str) -> str:
     return version
 
 
+@dataclass(frozen=True, slots=True)
+class DumpedDatabase:
+    """Lo que la finalizacion necesita del volcado: el directorio sigue en `.partial` y sin manifiesto."""
+
+    partial_dir: Path
+    instance_dir: Path
+    started: datetime
+    instance_id: str
+    alembic_revision: str
+    journal_generation: int
+    key_versions: tuple[int, ...]
+    digest_key_versions: tuple[int, ...]
+    server_version: str
+    pg_dump_version: str
+    dump_sha256: str
+    dump_bytes: int
+
+
 async def create_database_backup(
     settings: Settings,
     *,
@@ -145,6 +164,30 @@ async def create_database_backup(
     pg_dump_timeout_seconds: float = DEFAULT_PG_DUMP_TIMEOUT_SECONDS,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> DatabaseBackupResult:
+    dumped = await dump_database(
+        settings,
+        engine=engine,
+        pg_dump_executable=pg_dump_executable,
+        pg_dump_timeout_seconds=pg_dump_timeout_seconds,
+        clock=clock,
+    )
+    return finalize_backup(dumped, clock=clock)
+
+
+async def dump_database(
+    settings: Settings,
+    *,
+    engine: AsyncEngine | None = None,
+    pg_dump_executable: str = "pg_dump",
+    pg_dump_timeout_seconds: float = DEFAULT_PG_DUMP_TIMEOUT_SECONDS,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> DumpedDatabase:
+    """Primera fase: todo lo que necesita la instantanea, hasta validar la cabecera del volcado.
+
+    La costura esta aqui y no mas tarde porque la copia de ficheros y la exportacion del diario van entre las
+    dos fases, fuera de la transaccion y ANTES del manifiesto: este se escribe el ultimo y su existencia es la
+    prueba de que la copia esta completa, asi que no puede haber un segundo manifiesto ni copias tras el renombrado.
+    """
     backup_root = validate_backup_root(settings.backup_dir)
     environment = build_pg_dump_env(settings)  # falla antes de abrir nada si no hay contrasena
     pg_dump_version = await read_pg_dump_version(pg_dump_executable)
@@ -199,32 +242,58 @@ async def create_database_backup(
     _require_dump_header(dump_file, partial_dir)
 
     sha256, size = _hash_file(dump_file)
-    manifest = BackupManifest(
+    return DumpedDatabase(
+        partial_dir=partial_dir,
+        instance_dir=instance_dir,
+        started=started,
         instance_id=mirror.instance_id,
-        started_at=_iso(started),
+        alembic_revision=alembic_revision,
+        journal_generation=mirror.generation,
+        key_versions=tuple(sorted(key_versions)),
+        digest_key_versions=tuple(sorted(digest_versions)),
+        server_version=str(server_version),
+        pg_dump_version=pg_dump_version,
+        dump_sha256=sha256,
+        dump_bytes=size,
+    )
+
+
+def finalize_backup(
+    dumped: DumpedDatabase,
+    *,
+    files: Mapping[str, Any] | None = None,
+    journal_export: Mapping[str, Any] | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> DatabaseBackupResult:
+    """Segunda fase: manifiesto (el ultimo en escribirse), renombrado y `fsync`. `finished_at` se toma aqui."""
+    manifest = BackupManifest(
+        instance_id=dumped.instance_id,
+        started_at=_iso(dumped.started),
         finished_at=_iso(clock()),
         database=DatabaseSection(
             file=DUMP_FILE_NAME,
             format=DUMP_FORMAT,
-            sha256=sha256,
-            bytes=size,
-            alembic_revision=alembic_revision,
-            journal_generation=mirror.generation,
-            pg_dump_version=pg_dump_version,
-            server_version=str(server_version),
+            sha256=dumped.dump_sha256,
+            bytes=dumped.dump_bytes,
+            alembic_revision=dumped.alembic_revision,
+            journal_generation=dumped.journal_generation,
+            pg_dump_version=dumped.pg_dump_version,
+            server_version=dumped.server_version,
         ),
         keyring=KeyringSection(
-            key_versions_required=tuple(sorted(key_versions)),
-            digest_key_versions_required=tuple(sorted(digest_versions)),
+            key_versions_required=dumped.key_versions,
+            digest_key_versions_required=dumped.digest_key_versions,
         ),
+        files=files,
+        journal_export=journal_export,
     )
-    write_manifest_atomically(partial_dir, manifest)
+    write_manifest_atomically(dumped.partial_dir, manifest)
 
-    final_dir = partial_dir.with_name(partial_dir.name.removesuffix(PARTIAL_SUFFIX))
+    final_dir = dumped.partial_dir.with_name(dumped.partial_dir.name.removesuffix(PARTIAL_SUFFIX))
     if final_dir.exists():
-        raise BackupError(f"ya existe {final_dir.name}; la copia se queda en {partial_dir.name}")
-    os.rename(partial_dir, final_dir)
-    _fsync_directory(instance_dir)
+        raise BackupError(f"ya existe {final_dir.name}; la copia se queda en {dumped.partial_dir.name}")
+    os.rename(dumped.partial_dir, final_dir)
+    _fsync_directory(dumped.instance_dir)
     return DatabaseBackupResult(directory=final_dir, manifest=manifest)
 
 
