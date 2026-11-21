@@ -255,14 +255,25 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
         mirror_rows = await read_mirror_rows(conn, state.journal_generation)
-        existing_users = (await conn.execute(text("SELECT count(*) FROM app_user"))).scalar_one()
     assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
-    assert existing_users == 0, "melora_ci deberia estar sin usuarios: el escenario necesita ser el unico Owner"
 
-    await _insert_user_with_role(owner, outgoing_id, f"rs-old-owner-{outgoing_id.hex[:8]}", "owner", keyring, 1)
-    await _insert_user_with_role(owner, incoming_id, f"rs-new-owner-{incoming_id.hex[:8]}", "admin", keyring,
-                                 incoming_key_version)
+    # La trampa solo salta si A es el **unico** Owner, asi que el Owner que haya dejado otra prueba se
+    # degrada mientras dura esta y se restaura en el `finally`. Los demas usuarios heredados son
+    # inofensivos. Antes se exigia `app_user` vacia, y eso ponia en rojo en la bateria completa una
+    # prueba que aislada pasaba: medido el 2026-11-21, la bateria deja entre 55 y 179 filas segun el
+    # orden. La precondicion real es la que impone `ux_app_user_single_owner`, no la tabla vacia.
+    async with owner.begin() as conn:
+        displaced_owner_id = (
+            await conn.execute(text("SELECT id FROM app_user WHERE role = 'owner'"))
+        ).scalar_one_or_none()
+        if displaced_owner_id is not None:
+            await conn.execute(
+                text("UPDATE app_user SET role = 'admin' WHERE id = :id"), {"id": displaced_owner_id}
+            )
     try:
+        await _insert_user_with_role(owner, outgoing_id, f"rs-old-owner-{outgoing_id.hex[:8]}", "owner", keyring, 1)
+        await _insert_user_with_role(owner, incoming_id, f"rs-new-owner-{incoming_id.hex[:8]}", "admin", keyring,
+                                     incoming_key_version)
         _write_journal_transfer_then_delete(
             journal_path(tmp_path), state.instance_id, mirror_rows, state.journal_generation, outgoing_digest,
             incoming_digest, tombstone,
@@ -310,3 +321,9 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
                      "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)"),
                 {"d": outgoing_digest},
             )
+            # Va despues de los borrados a proposito: con A y B fuera ya no queda Owner, asi que
+            # devolver el rol no choca con `ux_app_user_single_owner`.
+            if displaced_owner_id is not None:
+                await conn.execute(
+                    text("UPDATE app_user SET role = 'owner' WHERE id = :id"), {"id": displaced_owner_id}
+                )

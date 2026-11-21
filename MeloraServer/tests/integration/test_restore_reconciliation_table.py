@@ -152,7 +152,14 @@ async def test_running_exige_reclamacion(test_db_env: Settings):
     assert "ck_restore_reconciliation_running_claimed" in str(raised.value)
 
 
-async def test_app_lee_pero_no_escribe_y_nadie_mas_escribe(test_db_env: Settings):
+async def test_ni_app_ni_worker_escriben_y_los_dos_leen(test_db_env: Settings):
+    """Los dos roles de servicio leen la fila y **ninguno** la escribe: solo el propietario reconcilia.
+
+    El `SELECT` del worker lo concede la 0084, y lo necesita para evaluar S3 (ADR-0010 §3.3.2): sin
+    leer `restore_reconciliation` no puede saber que hay una reconciliacion pendiente y no debe drenar.
+    Antes de la 0084 esta prueba afirmaba que el worker no tenia **ningun** privilegio; se afina en vez
+    de relajarse, porque lo que importa no es que no lea, sino que no escriba.
+    """
     app_role = test_db_env.db_app.user
     worker_role = test_db_env.db_worker.user
     rows = await _owner_rows(
@@ -160,12 +167,13 @@ async def test_app_lee_pero_no_escribe_y_nadie_mas_escribe(test_db_env: Settings
         "SELECT has_table_privilege(:app, 'restore_reconciliation', 'SELECT') AS app_select, "
         "has_table_privilege(:app, 'restore_reconciliation', 'UPDATE') AS app_update, "
         "has_table_privilege(:app, 'restore_reconciliation', 'INSERT,DELETE') AS app_other, "
-        "has_table_privilege(:worker, 'restore_reconciliation', 'SELECT,INSERT,UPDATE,DELETE') "
-        "AS worker_any",
+        "has_table_privilege(:worker, 'restore_reconciliation', 'SELECT') AS worker_select, "
+        "has_table_privilege(:worker, 'restore_reconciliation', 'INSERT,UPDATE,DELETE') AS worker_write",
         {"app": app_role, "worker": worker_role},
     )
     assert rows == [
-        {"app_select": True, "app_update": False, "app_other": False, "worker_any": False}
+        {"app_select": True, "app_update": False, "app_other": False,
+         "worker_select": True, "worker_write": False}
     ]
 
 
