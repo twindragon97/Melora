@@ -98,7 +98,8 @@ async def test_con_la_fila_en_idle_la_funcion_falla(owner_connection: AsyncConne
 
 
 async def test_melora_app_sigue_sin_poder_insertar_directamente(app_connection: AsyncConnection) -> None:
-    await app_connection.execute(_CLAIM)
+    # Ya no puede ni reclamar la reconciliacion (0082), asi que el INSERT se prueba sin ella: el permiso de tabla
+    # es lo que se comprueba, no el estado.
     privileges = (
         await app_connection.execute(
             text(
@@ -120,7 +121,7 @@ async def test_melora_app_sigue_sin_poder_insertar_directamente(app_connection: 
         )
 
 
-async def test_la_funcion_fija_el_search_path_y_solo_melora_app_ejecuta(app_connection: AsyncConnection) -> None:
+async def test_la_funcion_fija_el_search_path_y_ningun_rol_de_servicio_ejecuta(app_connection: AsyncConnection) -> None:
     row = (
         await app_connection.execute(
             text(
@@ -135,4 +136,4 @@ async def test_la_funcion_fija_el_search_path_y_solo_melora_app_ejecuta(app_conn
     assert row.proconfig == ["search_path=pg_catalog, pg_temp"]
     assert row.prosecdef is True
     assert row.owner == "melora_owner"
-    assert (row.app_can, row.worker_can, row.backup_can) == (True, False, False)
+    assert (row.app_can, row.worker_can, row.backup_can) == (False, False, False)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -152,7 +152,7 @@ async def test_running_exige_reclamacion(test_db_env: Settings):
     assert "ck_restore_reconciliation_running_claimed" in str(raised.value)
 
 
-async def test_app_puede_leer_y_actualizar_y_nadie_mas_escribe(test_db_env: Settings):
+async def test_app_lee_pero_no_escribe_y_nadie_mas_escribe(test_db_env: Settings):
     app_role = test_db_env.db_app.user
     worker_role = test_db_env.db_worker.user
     rows = await _owner_rows(
@@ -165,8 +165,32 @@ async def test_app_puede_leer_y_actualizar_y_nadie_mas_escribe(test_db_env: Sett
         {"app": app_role, "worker": worker_role},
     )
     assert rows == [
-        {"app_select": True, "app_update": True, "app_other": False, "worker_any": False}
+        {"app_select": True, "app_update": False, "app_other": False, "worker_any": False}
     ]
+
+
+async def test_melora_app_no_puede_ponerse_en_running_para_llamar_a_las_funciones(test_db_env: Settings):
+    """El agujero que motivo el 0082: reclamarse a si misma y llamar a la funcion en la misma transaccion.
+
+    Las funciones leen la fila sin confirmar, asi que con `UPDATE` la guarda `ME020` no imponia nada.
+    Se comprueba el SQLSTATE, no el texto: 42501 es `insufficient_privilege`.
+    """
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            assert (await connection.execute(text("SELECT session_user"))).scalar_one() == test_db_env.db_app.user
+            assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+            with pytest.raises(DBAPIError) as raised:
+                await connection.execute(
+                    text(
+                        "UPDATE restore_reconciliation SET state = 'running', claimed_by = 'attacker', "
+                        "lease_expires_at = now() + interval '1 hour' WHERE id = 1"
+                    )
+                )
+            await connection.rollback()
+    finally:
+        await engine.dispose()
+    assert raised.value.orig.sqlstate == "42501"
 
 
 async def test_no_referencia_app_user(test_db_env: Settings):

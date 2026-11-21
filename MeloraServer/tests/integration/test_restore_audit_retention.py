@@ -119,7 +119,8 @@ async def test_privilegios_de_melora_app(engines) -> None:
         ).one()
     assert row.can_insert is True
     assert row.batch is False
-    assert row.restore is True
+    # 0082: la purga de la reconciliacion ya no es de `melora_app` (corre como propietario).
+    assert row.restore is False
     assert (row.worker_restore, row.backup_restore) == (False, False)
 
 
@@ -127,13 +128,18 @@ async def test_melora_app_no_puede_ejecutar_la_purga_directa_ni_con_la_reconcili
     engines, test_db_env: Settings
 ) -> None:
     # A proposito con `melora_app` de verdad: el fixture `engines` usa el rol de la reconciliacion.
-    # Esta prueba comprueba un permiso que la siguiente pieza (revoke) decidira si se mantiene.
+    # Desde 0082 tampoco puede ejecutar `restore_purge_expired_audit`, ni siquiera con la fila en running.
     owner, _ = engines
     await _claim(owner)
     app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     try:
-        async with app.connect() as conn:
-            with pytest.raises(DBAPIError, match="permission denied"):
-                await conn.execute(text("SELECT * FROM public.audit_purge_expired_batch(10)"))
+        for call in (
+            "SELECT * FROM public.audit_purge_expired_batch(10)",
+            "SELECT * FROM public.restore_purge_expired_audit(10)",
+        ):
+            async with app.connect() as conn:
+                with pytest.raises(DBAPIError) as raised:
+                    await conn.execute(text(call))
+                assert raised.value.orig.sqlstate == "42501", call
     finally:
         await app.dispose()
