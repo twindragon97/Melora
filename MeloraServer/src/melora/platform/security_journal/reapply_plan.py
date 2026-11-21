@@ -37,8 +37,6 @@ _NOT_THIS_PIECE_KINDS = frozenset(
 
 # Valores de `identity.permissions.Role`; se repiten aqui porque `platform` no importa de `identity`.
 _VALID_ROLES = frozenset({"owner", "admin", "listener"})
-_OWNER_ROLE = "owner"
-_ADMIN_ROLE = "admin"
 _DIGEST_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -72,7 +70,21 @@ class ApplyPermissionDiff:
     generation: int
 
 
-ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff
+@dataclass(frozen=True, slots=True)
+class TransferOwnership:
+    """Un traspaso de propiedad es UNA operacion: el aplicador lo resuelve y lo aplica entero o no lo aplica.
+
+    Media transferencia es peor que ninguna (deja cero Owner), asi que la atomicidad es estructural: no hay dos
+    operaciones que puedan resolverse por separado. `subject` es el saliente (el de la linea); la version de clave del
+    entrante no esta en la linea y la resolucion prueba todas las del llavero.
+    """
+
+    subject: SubjectRef
+    incoming: SubjectRef
+    generation: int
+
+
+ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff | TransferOwnership
 
 
 def plan_security_reapply(
@@ -121,8 +133,7 @@ def _owner_transfer(
     # La linea no trae la version del destino. `owner_transfer.py` lee `subject_digest` del destino sin su
     # `digest_key_version`; se asume la del sujeto de la linea (la activa en ese momento).
     incoming = SubjectRef(bytes.fromhex(to_digest), outgoing.digest_key_version)
-    # Degradar antes de promover: el indice unico de Owner no admite dos filas ni un instante.
-    return [SetRole(outgoing, _ADMIN_ROLE, generation), SetRole(incoming, _OWNER_ROLE, generation)]
+    return [TransferOwnership(outgoing, incoming, generation)]
 
 
 def _subject_of(fields: Mapping[str, Any], where: str) -> SubjectRef:

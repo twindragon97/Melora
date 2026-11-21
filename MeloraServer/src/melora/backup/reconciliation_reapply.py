@@ -22,6 +22,10 @@ Reglas de este modulo:
   contencion) ni se las promueve (se van a purgar). Las DEGRADACIONES si se aplican: si el saliente de un traspaso fue
   borrado despues, es lo que deja libre el Owner para el destino y permite que la purga no choque con `LAST_OWNER`.
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
+* **El traspaso de propiedad es atomico** (`TransferOwnership`): si el saliente o el entrante no se resuelven (el
+  entrante pudo darse de alta despues de la copia, o su digest usar una version de clave que el llavero no tiene), no se
+  aplica NINGUNA mitad, se cuenta como sujeto inexistente y se avisa con un `warning`. Un entrante resucitado tambien
+  omite el traspaso entero.
 * Al terminar, debe haber al menos un Owner; si no, `ReapplyError` (el indice unico ya impide que haya dos).
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
   `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
@@ -51,12 +55,14 @@ from melora.platform.security_journal.reapply_plan import (
     ReapplyOperation,
     SetAccountStatus,
     SetRole,
+    TransferOwnership,
     plan_security_reapply,
 )
 
 logger = logging.getLogger(__name__)
 
 _OWNER_ROLE = "owner"
+_ADMIN_ROLE = "admin"
 _SELECT_USER_IDS_SQL = text("SELECT id FROM app_user")
 _COUNT_OWNERS_SQL = text("SELECT count(*) FROM app_user WHERE role = 'owner'")
 
@@ -107,6 +113,29 @@ async def reapply_security_state(
                 f"la generacion {operation.generation} del diario usa una version de clave que el llavero no tiene"
             )
         user_id = user_by_digest.get(operation.subject.subject_digest)
+        if isinstance(operation, TransferOwnership):
+            incoming_id = user_by_digest.get(operation.incoming.subject_digest)
+            if user_id is None or incoming_id is None:
+                # Atomico: media transferencia dejaria cero Owner (el saliente degradado y nadie promovido) y cada
+                # arranque fallaria. Omitida entera, el saliente sigue siendo Owner y la instancia arranca; el operador
+                # rehace el traspaso. Si el saliente se borro despues, la purga choca con LAST_OWNER, que es el fallo
+                # ruidoso y especifico que si necesita al operador.
+                unknown += 1
+                logger.warning(
+                    "reaplicacion de seguridad: se omitio un traspaso de propiedad entero (generacion %d) porque "
+                    "uno de sus dos sujetos no se resuelve en la base restaurada",
+                    operation.generation,
+                )
+                continue
+            if incoming_id in resurrected_user_ids:
+                # Se va a purgar: promoverlo no tiene sentido, y degradar solo al saliente dejaria cero Owner.
+                resurrected_skipped += 1
+                continue
+            # Degradar antes de promover: el indice unico de Owner no admite dos filas ni un instante.
+            await write_role(connection, user_id, _ADMIN_ROLE, now)
+            await write_role(connection, incoming_id, _OWNER_ROLE, now)
+            roles += 2
+            continue
         if user_id is None:
             unknown += 1
             continue
@@ -166,7 +195,9 @@ def _demotions_first_within_generation(operations: list[ReapplyOperation]) -> li
     """Mantiene el orden de generacion y, dentro de cada una, pone antes lo que no promueve a Owner."""
 
     def promotes(operation: ReapplyOperation) -> bool:
-        return isinstance(operation, SetRole) and operation.role == _OWNER_ROLE
+        return isinstance(operation, TransferOwnership) or (
+            isinstance(operation, SetRole) and operation.role == _OWNER_ROLE
+        )
 
     # `sorted` es estable: el orden relativo del plan se conserva dentro de cada grupo.
     return sorted(operations, key=lambda operation: (operation.generation, promotes(operation)))

@@ -169,6 +169,43 @@ async def test_el_destino_con_otra_version_de_clave_que_la_del_sujeto_se_resuelv
     assert (await _role_and_status(connection, outgoing))[0] == "admin"
 
 
+async def test_un_traspaso_cuyo_destino_no_existe_se_omite_entero_y_el_saliente_sigue_siendo_owner(
+    connection: AsyncConnection,
+) -> None:
+    """Restaurar una copia anterior al alta del destino: media transferencia dejaria cero Owner en cada arranque."""
+    await _clear_owners(connection)
+    outgoing = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    to_digest = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [_line(base + 1, "owner_transferred", outgoing, 2, {"to_digest": to_digest})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, outgoing))[0] == "owner"
+    assert result.roles_applied == 0
+    assert result.skipped_unknown_subject == 1
+
+
+async def test_un_traspaso_cuyo_destino_usa_una_version_de_clave_ausente_del_llavero_se_omite_entero(
+    connection: AsyncConnection,
+) -> None:
+    """El destino existe, pero su digest no se puede resolver: tampoco se aplica la mitad que si se resolveria."""
+    await _clear_owners(connection)
+    outgoing = await _insert_user(connection, role="owner")
+    incoming = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    other_keyring = Keyring(active_version=3, keys_by_version={3: bytes(range(64, 96))})
+    to_digest = compute_subject_digest(other_keyring, incoming, key_version=3).hex()
+    lines = [_line(base + 1, "owner_transferred", outgoing, 2, {"to_digest": to_digest})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, outgoing))[0] == "owner"
+    assert (await _role_and_status(connection, incoming))[0] == "admin"
+    assert result.roles_applied == 0
+    assert result.skipped_unknown_subject == 1
+
+
 async def test_un_sujeto_inexistente_se_omite_y_se_cuenta(connection: AsyncConnection) -> None:
     await _seed_owner(connection)
     survivor = await _insert_user(connection, role="admin")

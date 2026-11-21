@@ -9,6 +9,7 @@ from melora.platform.security_journal.reapply_plan import (
     SetAccountStatus,
     SetRole,
     SubjectRef,
+    TransferOwnership,
     plan_security_reapply,
 )
 from melora.platform.security_journal.reconcile import JournalReconciliationError
@@ -60,12 +61,9 @@ def test_two_permission_diffs_of_the_same_subject_give_two_operations_in_order()
     ]
 
 
-def test_owner_transferred_demotes_the_outgoing_and_promotes_the_incoming() -> None:
+def test_owner_transferred_is_one_atomic_operation_with_the_outgoing_as_subject() -> None:
     plan = plan_security_reapply([_line(7, "owner_transferred", {"to_digest": BOB}, subject=ALICE, version=2)], 0)
-    assert plan == [
-        SetRole(_ref(ALICE, 2), "admin", 7),
-        SetRole(_ref(BOB, 2), "owner", 7),
-    ]
+    assert plan == [TransferOwnership(_ref(ALICE, 2), _ref(BOB, 2), 7)]
 
 
 def test_entries_are_ordered_by_generation_and_other_kinds_are_skipped() -> None:
