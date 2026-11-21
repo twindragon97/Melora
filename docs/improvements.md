@@ -4100,6 +4100,69 @@ Dos formas de encontrar lo mismo son exactamente lo que §8.5 prohíbe.
 - **L3.** La prueba de integración sólo pasa si `melora_ci` no tiene pendientes en el espejo: frágil frente a lo
   que dejen otras pruebas.
 
+### La auditoría también dice BLOCK, y uno de sus dos hallazgos es una REGRESIÓN de este diff
+
+**F2 — ALTA, y es de una línea.** `delete_user_account(uuid, text, boolean)` **no es `STRICT`** (medido en el
+catálogo: `proisstrict = f`) y su cuerpo no comprueba `p_reconciling IS NULL`. Con `NULL`:
+
+- `IF p_reconciling THEN` **no entra** ⇒ no se comprueba el guarda de `running`;
+- `IF NOT p_reconciling AND NOT EXISTS(...)` vale `NULL` ⇒ **tampoco se exige la entrada `users.delete`**.
+
+O sea que `SELECT delete_user_account('<víctima>', 'deleted-user:<26>', NULL)` como `melora_app`, **con la
+instancia sirviendo y sin tocar ninguna otra fila**, borra una cuenta **sin dejar rastro en la auditoría**. Eso
+anula entera la protección A2/N1 que la 0064 puso justo contra una aplicación comprometida — y **la regresión la
+introduce este diff**, que yo revisé y aprobé.
+
+**F1 — ALTA. La premisa por la que acepté las tres funciones `SECURITY DEFINER` es falsa, y la pregunta la hice yo.**
+Se la puse a la auditoría como lo más importante a comprobar, y la respuesta es **sí**: `melora_app` tiene `UPDATE`
+sobre `restore_reconciliation.state` (lo concede la 0077, y `has_column_privilege` lo confirma), así que puede
+
+```sql
+BEGIN;  UPDATE … SET state='running', claimed_by='x', lease_expires_at=now();
+        SELECT delete_user_account(…, true);   -- o restore_journal_tombstone(…)
+        UPDATE … SET state='idle', claimed_by=NULL, lease_expires_at=NULL;  COMMIT;
+```
+
+y **las funciones leen la fila no comitida de su propia transacción**, así que la ven en `running`. Ninguna otra
+réplica llega a verla, y la compuerta sólo se evalúa al arrancar. **La condición «sólo mientras la instancia no
+sirve» no la impone nada: es algo que la aplicación se declara a sí misma.**
+
+Lo que gana con eso, y por qué importa: un borrado **completamente silencioso** (antes el camino de dos argumentos
+obligaba a dejar al menos una entrada de auditoría, aunque fuese falsificada), y **el `INSERT` arbitrario en
+`user_tombstone` que la 0009 le había quitado** — con lo que se puede fabricar un tombstone con el digest de una
+cuenta viva y **obstruir el derecho de borrado de esa persona**, u ocupar seudónimos que una reconciliación futura
+necesitará.
+
+**La decisión que esto fuerza, y la tomo ahora:** la salida **no** es un guarda mejor ni una cuarta función. Es que
+**la reconciliación no corra como `melora_app`**. Los pasos 3, 5 y 6 se ejecutarán con la **conexión del
+propietario**, que `_prepare` todavía tiene en memoria cuando la compuerta se evalúa (las credenciales se descartan
+**después**, en `api_entrypoint.py:125`, medido por la auditoría). Con eso:
+
+- **no se añade NINGUNA capacidad a `melora_app`** — que es estrictamente mejor que «menos privilegio más tres
+  puertas de escape permanentes», que es lo que hay hoy;
+- las tres funciones `SECURITY DEFINER` dejan de ser necesarias para la aplicación, y su `GRANT` a `melora_app` se
+  retira;
+- y `melora_app` pierde el `UPDATE` sobre `restore_reconciliation`: le basta `SELECT` para la compuerta.
+
+Eso **enmienda** la frase de ADR-0004 §8.4 *«con el rol `melora_app`»*, y el motivo queda escrito: esa frase se
+eligió por mínimo privilegio, y lo medido demuestra que con las puertas de escape el resultado es **más**
+privilegio, no menos.
+
+**F3 — MEDIA, latente.** El `DETAIL` de PostgreSQL puede acabar en el log de arranque con un seudónimo o **la fila
+entera** (`Failing row contains (…)`): `hide_parameters=True` oculta los parámetros pero **no** el `DETAIL`, y sólo
+el paso 5 sanea sus errores. Cierre: envolver cada paso como hace el 5 (clase y SQLSTATE, `from None`).
+
+**F4 — BAJA**, y coincide con el L1 de la revisión: la ficha no cubre las escrituras de los pasos 5, 6 y 8, y ni
+`assert_claim_held` ni el latido miran `lease_expires_at`.
+
+**Y una hipótesis suya que coincide con el B2 de la revisión por otro camino** (las dos la encontraron
+independientemente): el **último Owner resucitado** deja el paso 5 fallando en cada arranque. Que dos lecturas
+distintas lleguen al mismo sitio es la señal más fuerte de que es real.
+
+**Hipótesis que hay que comprobar y no está en el diff:** que **el worker no evalúa la compuerta**. Lo único que lo
+retiene es `depends_on` del compose, que sólo actúa en `compose up`; un worker reiniciado por separado trabajaría
+**durante** la reconciliación. Si se confirma, es un agujero del tamaño de B1.
+
 ### Y lo que la revisión NO cubrió, dicho por ella misma
 
 No abrió el paso 6, el paso 7, las migraciones 0077 y 0078 ni el cuerpo de varias pruebas. **Eso también es
