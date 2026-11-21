@@ -414,6 +414,35 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### Pasos 6 y 7: dos decisiones más, con lo medido delante (2026-11-21)
+
+**1. El paso 6 necesita una tercera función `SECURITY DEFINER` con el mismo guarda.** Medido con
+`has_function_privilege`: `melora_app` **no** puede ejecutar `audit_purge_expired_batch` y `melora_worker` **sí**
+(la migración 0008 se la concedió a él). Y no hay salida más barata: `api` **descarta las credenciales del
+propietario** tras migrar (ADR-0010 §3.3.1 paso 1) y **no recibe la contraseña del worker**; y el worker **no
+puede hacerlo después**, porque no reclama nada hasta que la compuerta abre. O sea que, o la reconciliación lo
+hace, o no se hace antes de servir.
+
+Así que: función `SECURITY DEFINER` propiedad de `melora_owner`, con `EXECUTE` sólo para `melora_app` y **el mismo
+guarda que las otras dos** (`restore_reconciliation.state = 'running'`). Es la tercera, y eso **no** es un patrón
+que se nos escape: las tres existen por la misma razón —la reconciliación necesita, y sólo mientras dura, tres
+capacidades que la aplicación no debe tener el resto del tiempo— y el guarda las ata a la única ventana en que la
+instancia no sirve.
+
+**2. `catalog_merge_moved_row` NO se recorre en la verificación, y es correcto.** §8.4 paso 7 dice «la unión de
+sus dos listas», y el registro tiene dos: `USER_SCOPED_TABLES` y `CASCADE_DELETED_USER_TABLES`, y la segunda
+contiene sólo esa tabla. Pero:
+
+- `melora_app` tiene **cero privilegios** sobre ella por decisión expresa (ADR-0043, D-363), así que leerla exigiría
+  **una cuarta** función privilegiada;
+- y la comprobación sería **estructuralmente redundante**: su clave foránea es `ON DELETE CASCADE` hacia
+  `app_user`, así que **no puede existir una fila suya sin su fila de usuario**, y `app_user.id` **sí** se verifica.
+
+**El invariante no es una creencia: lo vigila una prueba.** `tests/integration/test_user_scoped_tables_registry.py`
+exige que la **unión** de las dos listas cubra todas las tablas con columna de usuario (línea 34) y recorre la
+segunda comprobando su cascada (línea 49). Si algún día esa cascada deja de ser `CASCADE`, esa prueba se pone roja
+**y entonces** hay que revisar esta decisión. Queda dicho aquí para que ese día se sepa por qué.
+
 #### El paso 5 no puede llamar la rutina de borrado tal cual: vuelve a escribir en el diario (2026-11-21)
 
 §8.5 insiste en que la purga use **la misma rutina** que el borrado normal, y con razón: dos rutinas que deban
