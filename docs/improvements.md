@@ -4102,6 +4102,16 @@ guardados) ⇒ usuario desactivado y paso 5 fallando **de forma permanente**.
 casó con qué `user_id`; la purga debe recibir **ese emparejamiento** en vez de volver a buscarlo por otro camino.
 Dos formas de encontrar lo mismo son exactamente lo que §8.5 prohíbe.
 
+> **Las dos mitades, verificadas literalmente (2026-11-21).** La contención: *«calcula el digest de cada `user_id`
+> de `app_user` con cada versión de clave presente en los registros vigentes»* — no lee `app_user.subject_digest`
+> **en absoluto**. La purga: `JOIN user_tombstone AS t ON t.subject_digest = u.subject_digest`, o sea **digests
+> guardados**. Así que la divergencia es exactamente la que describí, y de paso queda claro que el emparejador de
+> la contención es **el bueno**: es inmune al valor que el relleno dejara en la columna.
+>
+> **Consecuencia para B2**, que es lo que me interesaba al comprobarlo: el reaplicador de los cinco tipos de
+> registro tiene que emparejar **como la contención** —recalculando por versión de clave—, no leyendo
+> `app_user.subject_digest`. Si lo hiciera por la columna heredaría el mismo defecto que M1 cierra.
+
 ### Lo demás, con su severidad
 
 - **M2.** `claim_reconciliation` acepta `idle` —hace falta, porque una base restaurada llega en `idle`— pero no
