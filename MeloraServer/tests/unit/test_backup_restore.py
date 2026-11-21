@@ -1,0 +1,208 @@
+"""Pruebas unitarias de la ejecucion de una restauracion (M25 P3-2). Sin base ni `pg_restore`: lanzador falso."""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from melora.backup import restore
+from melora.backup.errors import BackupError
+from melora.backup.restore import build_pg_restore_argv, restore_backup
+from melora.backup.restore_plan import RESTORE_MARKER_NAME
+from melora.platform.config import DatabaseRoleCredentials, Settings
+
+OWNER_PASSWORD = "s3cr3t-owner-password"
+POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="los modos POSIX no existen en Windows")
+
+
+def _settings(owner_password: str | None = OWNER_PASSWORD) -> Settings:
+    unused = DatabaseRoleCredentials(user="unused", password=None)
+    return Settings(
+        db_host="db.internal",
+        db_port=5432,
+        db_name="melora_ci",
+        db_owner=DatabaseRoleCredentials(user="melora_owner", password=owner_password),
+        db_app=unused,
+        db_worker=unused,
+        api_host="127.0.0.1",
+        api_port=8000,
+        log_level="INFO",
+        migration_lock_timeout_ms=5000,
+        worker_heartbeat_interval_seconds=30.0,
+    )
+
+
+class _Harness:
+    def __init__(self, tmp_path: Path) -> None:
+        self.events: list[str] = []
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+        self.exit_code = 0
+        self.stderr = b""
+        self.instance = tmp_path / "instance"
+        self.instance.mkdir()
+        self.backup = tmp_path / "backups" / "0123456789abcdef" / "20261120T103005Z"
+        self.backup.mkdir(parents=True)
+        (self.backup / "database.dump").write_bytes(b"PGDMPxx")
+        self.media_root = tmp_path / "media"
+        self.artwork_root = tmp_path / "artwork"
+        self.plan = SimpleNamespace(
+            backup_directory=self.backup,
+            manifest=SimpleNamespace(instance_id="0123456789abcdef"),
+            dump_file=self.backup / "database.dump",
+            media_directory=self.backup / "media",
+            artwork_directory=self.backup / "artwork",
+            avatars_directory=self.backup / "avatars",
+        )
+
+    async def run(self, argv, environment, timeout_seconds):
+        self.events.append("pg_restore")
+        self.calls.append((argv, environment))
+        return self.exit_code, b"", self.stderr
+
+    async def go(self):
+        return await restore_backup(
+            self.backup,
+            _settings(),
+            media_root=self.media_root,
+            artwork_root=self.artwork_root,
+            run=self.run,
+            instance_directory=self.instance,
+        )
+
+    @property
+    def marker(self) -> Path:
+        return self.instance / RESTORE_MARKER_NAME
+
+
+@pytest.fixture
+def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Harness:
+    h = _Harness(tmp_path)
+    real_marker = restore.write_restore_marker
+
+    def validate(directory):
+        h.events.append("validate")
+        return h.plan
+
+    def marker(instance_directory, plan):
+        h.events.append("S1")
+        return real_marker(instance_directory, plan)
+
+    real_files = restore.restore_files
+
+    def files(plan, **roots):
+        h.events.append("files")
+        return real_files(plan, **roots)
+
+    monkeypatch.setattr(restore, "validate_backup", validate)
+    monkeypatch.setattr(restore, "write_restore_marker", marker)
+    monkeypatch.setattr(restore, "restore_files", files)
+    return h
+
+
+def _write(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+def test_argv_is_complete_and_has_no_data_only_jobs_or_password() -> None:
+    argv = build_pg_restore_argv("pg_restore", _settings(), Path("/b/database.dump"))
+    for required in ("--clean", "--if-exists", "--single-transaction", "--no-password", "db.internal", "5432",
+                     "melora_owner", "melora_ci"):
+        assert required in argv
+    assert "--data-only" not in argv and "--jobs" not in argv and not any(a.startswith("-j") for a in argv)
+    assert all(OWNER_PASSWORD not in argument for argument in argv)
+
+
+async def test_password_is_in_the_environment_and_never_in_argv(harness: _Harness) -> None:
+    await harness.go()
+    argv, environment = harness.calls[0]
+    assert environment["PGPASSWORD"] == OWNER_PASSWORD
+    assert all(OWNER_PASSWORD not in argument for argument in argv)
+
+
+async def test_missing_owner_password_fails_before_touching_anything(harness: _Harness) -> None:
+    with pytest.raises(BackupError):
+        await restore_backup(harness.backup, _settings(owner_password=None), run=harness.run)
+    assert harness.events == [] and not harness.marker.exists()
+
+
+async def test_steps_run_in_order_validate_s1_database_files(harness: _Harness) -> None:
+    await harness.go()
+    assert harness.events == ["validate", "S1", "pg_restore", "files"]
+
+
+async def test_a_failing_pg_restore_is_a_backup_error_and_keeps_the_s1_marker(harness: _Harness) -> None:
+    _write(harness.backup / "media" / "a.mp3", b"new")
+    harness.exit_code = 1
+    harness.stderr = b"boom"
+    with pytest.raises(BackupError, match="boom"):
+        await harness.go()
+    assert harness.marker.exists()
+    assert "files" not in harness.events and not harness.media_root.exists()
+
+
+async def test_s1_marker_is_in_the_instance_directory_and_not_in_the_backup_volume(harness: _Harness) -> None:
+    await harness.go()
+    assert (harness.instance / RESTORE_MARKER_NAME).is_file()
+    assert not (harness.backup / RESTORE_MARKER_NAME).exists()
+    assert not (harness.backup.parent / RESTORE_MARKER_NAME).exists()
+
+
+async def test_a_successful_restore_does_not_delete_the_s1_marker(harness: _Harness) -> None:
+    await harness.go()
+    assert harness.marker.exists()
+
+
+async def test_files_are_overwritten_and_extra_files_are_kept(harness: _Harness) -> None:
+    _write(harness.backup / "media" / "ab" / "a.mp3", b"from-backup")
+    _write(harness.media_root / "ab" / "a.mp3", b"old-content-longer")
+    _write(harness.media_root / "ab" / "extra.mp3", b"stays")
+    result = await harness.go()
+    assert (harness.media_root / "ab" / "a.mp3").read_bytes() == b"from-backup"
+    assert (harness.media_root / "ab" / "extra.mp3").read_bytes() == b"stays"
+    assert result.files.media == 1
+
+
+async def test_the_three_sets_go_to_their_roots_and_are_counted(harness: _Harness) -> None:
+    _write(harness.backup / "media" / "m.mp3", b"m")
+    _write(harness.backup / "artwork" / "x" / "original.jpg", b"a")
+    _write(harness.backup / "avatars" / "u" / "original.png", b"v")
+    result = await harness.go()
+    assert (harness.media_root / "m.mp3").read_bytes() == b"m"
+    assert (harness.artwork_root / "x" / "original.jpg").read_bytes() == b"a"
+    assert (harness.artwork_root / "avatars" / "u" / "original.png").read_bytes() == b"v"
+    assert (result.files.media, result.files.artwork, result.files.avatars) == (1, 1, 1)
+
+
+async def test_an_absent_set_is_zero_files_and_no_error(harness: _Harness) -> None:
+    _write(harness.backup / "media" / "m.mp3", b"m")
+    result = await harness.go()
+    assert (result.files.artwork, result.files.avatars) == (0, 0)
+
+
+@POSIX_ONLY
+async def test_modes_are_0600_for_files_and_0700_for_directories_including_intermediates(harness: _Harness) -> None:
+    _write(harness.backup / "media" / "a" / "b" / "c.mp3", b"new")
+    _write(harness.media_root / "a" / "b" / "c.mp3", b"old")
+    (harness.media_root / "a" / "b" / "c.mp3").chmod(0o644)
+    _write(harness.backup / "avatars" / "u" / "original.png", b"v")
+    await harness.go()
+    assert stat.S_IMODE((harness.media_root / "a" / "b" / "c.mp3").stat().st_mode) == 0o600
+    # Los directorios nuevos: `avatars` y `avatars/u` los crea la restauracion, nivel a nivel.
+    for directory in (harness.artwork_root / "avatars", harness.artwork_root / "avatars" / "u"):
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE((harness.artwork_root / "avatars" / "u" / "original.png").stat().st_mode) == 0o600
+
+
+async def test_a_symlink_in_the_backup_is_a_backup_error(harness: _Harness, tmp_path: Path) -> None:
+    (harness.backup / "media").mkdir()
+    try:
+        (harness.backup / "media" / "link").symlink_to(tmp_path)
+    except OSError:
+        pytest.skip("no se pueden crear enlaces simbolicos aqui")
+    with pytest.raises(BackupError):
+        await harness.go()

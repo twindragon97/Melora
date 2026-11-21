@@ -477,6 +477,10 @@ async def _run(argv: list[str], environment: dict[str, str], timeout_seconds: fl
     return process.returncode if process.returncode is not None else -1, stdout, stderr
 
 
+#: Nombre publico de `_run` para la restauracion. Alias y no renombrado: las pruebas del volcado parchean `_run`.
+run_subprocess = _run
+
+
 async def _kill_and_reap(process: asyncio.subprocess.Process) -> None:
     try:
         process.kill()

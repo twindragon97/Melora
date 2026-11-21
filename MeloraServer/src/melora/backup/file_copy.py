@@ -61,7 +61,7 @@ def _open_source(path: Path) -> int:
     return os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
 
 
-def _make_directories(base: Path, relative_parts: tuple[str, ...]) -> Path:
+def make_directories(base: Path, relative_parts: tuple[str, ...]) -> Path:
     """Crea cada nivel con modo explícito: `parents=True` dejaría 0755 los intermedios."""
     current = base
     for part in relative_parts:
@@ -125,7 +125,7 @@ def _copy_tree(
             f"el directorio de origen {source_root} no existe o no es un directorio: "
             "la copia no puede continuar sin él"
         )
-    _make_directories(target_root.parent, (target_root.name,))
+    make_directories(target_root.parent, (target_root.name,))
     if not source_root.is_dir():
         return _EMPTY, False
 
@@ -159,7 +159,7 @@ def _copy_tree(
                 )
             source = directory / file_name
             relative_parts = (*relative_directory.parts, file_name)
-            target_directory = _make_directories(target_root, relative_directory.parts)
+            target_directory = make_directories(target_root, relative_directory.parts)
             copied = _copy_one(source, target_directory / file_name)
             if copied is None:
                 vanished.append("/".join(relative_parts))
