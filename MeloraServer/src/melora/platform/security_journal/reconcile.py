@@ -12,11 +12,15 @@ y necesita la mecanica de importar. No es un olvido.
 
 from __future__ import annotations
 
+import re
+import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
@@ -110,3 +114,97 @@ async def append_missing_tombstones(
     Es el vaciado de siempre; `engine` debe poder escribir (marca `journaled_at`).
     """
     return await flush_and_checkpoint(engine, journal_file, keyring, checkpoint_file)
+
+
+# Misma forma que `ck_user_tombstone_pseudonym_format` (0007).
+_PSEUDONYM_FORMAT = re.compile(r"^deleted-user:[0-9A-HJKMNP-TV-Z]{26}$")
+_SUBJECT_DIGEST_BYTES = 32
+
+_INSERT_TOMBSTONE_SQL = text(
+    "INSERT INTO user_tombstone (id, subject_digest, digest_key_version, pseudonym, deleted_at) "
+    "VALUES (:id, :subject_digest, :digest_key_version, :pseudonym, :deleted_at) "
+    "ON CONFLICT (subject_digest) DO NOTHING RETURNING id"
+)
+_SELECT_TOMBSTONE_SQL = text(
+    "SELECT id, digest_key_version, pseudonym FROM user_tombstone WHERE subject_digest = :subject_digest"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TombstoneRestoreResult:
+    inserted: int
+    already_present: int
+
+
+@dataclass(frozen=True, slots=True)
+class _TombstoneValues:
+    id: uuid.UUID
+    subject_digest: bytes
+    digest_key_version: int
+    pseudonym: str
+    deleted_at: datetime
+
+
+def _tombstone_values(record: EffectiveRecord) -> _TombstoneValues:
+    """Los valores de `user_tombstone` salen del `payload["tombstone"]` del diario (0064), contrastados con la linea.
+
+    Los mensajes no llevan digests ni seudonimos: solo la generacion y el motivo.
+    """
+    where = f"registro user_deleted de la generacion {record.generation}"
+    tombstone = record.payload.get("tombstone")
+    if not isinstance(tombstone, dict):
+        raise JournalReconciliationError(f"{where}: el payload no trae `tombstone`")
+    try:
+        values = _TombstoneValues(
+            id=uuid.UUID(tombstone["id"]),
+            subject_digest=bytes.fromhex(tombstone["subject_digest"]),
+            digest_key_version=tombstone["digest_key_version"],
+            pseudonym=tombstone["pseudonym"],
+            deleted_at=datetime.fromisoformat(tombstone["deleted_at"]),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise JournalReconciliationError(
+            f"{where}: el tombstone del payload esta incompleto o mal formado ({type(error).__name__})"
+        ) from error
+    if len(values.subject_digest) != _SUBJECT_DIGEST_BYTES:
+        raise JournalReconciliationError(f"{where}: el subject_digest no mide {_SUBJECT_DIGEST_BYTES} bytes")
+    if values.subject_digest != record.subject_digest or values.digest_key_version != record.digest_key_version:
+        raise JournalReconciliationError(f"{where}: el tombstone del payload no coincide con la linea")
+    if isinstance(values.digest_key_version, bool) or not isinstance(values.digest_key_version, int):
+        raise JournalReconciliationError(f"{where}: digest_key_version no es un entero")
+    if not isinstance(values.pseudonym, str) or not _PSEUDONYM_FORMAT.fullmatch(values.pseudonym):
+        raise JournalReconciliationError(f"{where}: el seudonimo no tiene la forma esperada")
+    if values.deleted_at.tzinfo is None:
+        raise JournalReconciliationError(f"{where}: deleted_at no lleva zona horaria")
+    return values
+
+
+async def restore_tombstones(connection: AsyncConnection, records: list[EffectiveRecord]) -> TombstoneRestoreResult:
+    """Paso 3: devuelve a `user_tombstone` los tombstones vigentes del diario, con los valores del diario.
+
+    El llamante abre la transaccion (`engine.begin()`) con un rol que pueda insertar en `user_tombstone`
+    (`melora_app` no puede, 0009): todo o nada. `ON CONFLICT (subject_digest) DO NOTHING` deja la fila de la base
+    cuando ya existe, asi que despues se comprueba que coincide con el diario en `id`, `pseudonym` y
+    `digest_key_version`; si no, fallo cerrado (el borrado original y la re-seudonimizacion usarian seudonimos
+    distintos para la misma persona). Un `id` o `pseudonym` ya usado por OTRO sujeto lo rechaza la base (UNIQUE).
+    """
+    values = [_tombstone_values(record) for record in records]
+    inserted = 0
+    mismatched = 0
+    for item in values:
+        parameters = {
+            "id": item.id, "subject_digest": item.subject_digest,
+            "digest_key_version": item.digest_key_version, "pseudonym": item.pseudonym,
+            "deleted_at": item.deleted_at,
+        }
+        if (await connection.execute(_INSERT_TOMBSTONE_SQL, parameters)).first() is not None:
+            inserted += 1
+            continue
+        row = (await connection.execute(_SELECT_TOMBSTONE_SQL, {"subject_digest": item.subject_digest})).one()
+        if (row.id, row.pseudonym, row.digest_key_version) != (item.id, item.pseudonym, item.digest_key_version):
+            mismatched += 1
+    if mismatched:
+        raise JournalReconciliationError(
+            f"{mismatched} tombstone(s) de la base no coinciden con el diario (id, seudonimo o version de clave)"
+        )
+    return TombstoneRestoreResult(inserted=inserted, already_present=len(values) - inserted)
