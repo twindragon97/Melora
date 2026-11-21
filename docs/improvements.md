@@ -4358,3 +4358,83 @@ interno, y me quedo con el 5→30 s que el ADR propone.
 `melora_worker`». Así que esa pieza necesita una migración de permisos, no sólo código. Y
 `test_restore_reconciliation_table.py::test_app_puede_leer_y_actualizar_y_nadie_mas_escribe` afirma hoy
 `worker_any: False` y `app_update: True`: **las dos aserciones cambian**, cada una en una pieza distinta.
+
+## 72. La revisión de la ronda dos: APROBADO CON RESERVAS, y lo que verificó limpio importa tanto como lo que halló (2026-11-21)
+
+Los cuatro bloqueantes de la ronda uno (F1, F2, B1, B2) quedan cerrados. Y **las dos preguntas que puse por delante
+en el encargo, que eran las que me quitaban el sueño, salen limpias con el trazado hecho**:
+
+- **`ReconciliationFlush` NO es alcanzable desde el camino de servicio.** Único sitio que la construye:
+  `append_missing_tombstones`, cuyo único llamador es el paso 2. Los nueve caminos de servicio usan la política
+  estricta por omisión. Y el paso 2 sólo corre con la compuerta cerrada **y reevaluada bajo el cerrojo**. Además
+  conserva `_require_same_instance`, así que no pierde H1/B2.
+- **El rol de propietario no deja capacidad nueva en servicio.** `create_reconciliation_engine` sólo se instancia en
+  la preparación y se cierra en su `finally`; `app.state.restore_gate_engine` es el motor de **aplicación**. Y la
+  vida de la credencial de propietario en `settings` **no es nueva**: ya la usaban dos llamadas antes de este diff
+  (comprobado contra `8d95edf3`). Lo que cambió es que el docstring dejó de mentir.
+
+### Tres hallazgos medios, y el primero tiene camino de fallo irrecuperable
+
+**MEDIA-1.** El paso 4b **confunde «el sujeto ya no existe» con «no puedo evaluar al sujeto»**. El índice de digests
+se construye sólo con las versiones del llavero, así que una línea con una `digest_key_version` **ausente** del
+llavero no casa nunca y se cuenta como sujeto inexistente, que es un resultado *benigno*. Camino concreto: en un
+traspaso, la **degradación** del saliente se omite así, la **promoción** del destino sí se aplica si su digest usa
+otra versión que sí está, y entonces se viola el índice único de Owner ⇒ `failed` ⇒ **la compuerta queda cerrada y
+cada arranque repite el mismo fallo**, sin salida sin intervención manual. Y **S5 no protege esto**: sólo compara
+las versiones de `user_tombstone` contra el llavero, no las de las líneas de rol y estado.
+
+**MEDIA-2.** `role_changed` con `to = "owner"` se acepta en el plan, y el servicio **nunca** puede escribirlo
+(`ASSIGNABLE_ROLES` excluye `owner`, «ni desde ni hacia owner»). O sea que sólo puede venir de un diario manipulado
+o de un error futuro — y el plan lo aplicaría **sin la degradación emparejada**, con el mismo final permanente que
+MEDIA-1. Rechazarlo convierte un error de integridad opaco en un fallo cerrado legible.
+
+**MEDIA-3, y esta es mía.** Las guardas **sí se conservan todas** en la cadena 0079 → 0081 → 0083 (lo verificó paso
+por paso), y los `count(ancla) != 1` hacen que editar un anclaje falle ruidosamente. Pero la fragilidad real es
+otra: la plantilla se importa **en tiempo de ejecución de la migración**, así que cualquier edición de la 0079 que
+**no toque los anclajes** se propaga en silencio. Una instalación nueva que corra 0079→0084 obtendría un cuerpo
+**distinto** del de una base ya en 0084, con la misma cabeza de Alembic y sin ninguna migración que lo registre. Es
+exactamente el fallo que la inmutabilidad de migraciones evita.
+
+> **Y lo digo entero porque la decisión fue mía:** este diff **edita cuatro migraciones ya escritas** (0077-0080,
+> `CREATE FUNCTION` → `CREATE OR REPLACE`). Hoy es inocuo porque la base del owner está en 0074 y sólo `melora_ci`
+> las había aplicado, y lo medí antes de hacerlo. Pero la regla de inmutabilidad es la que ha protegido 0033/0034,
+> 0040/0041, 0045, 0051-0054 y 0067-0069, y conviene que quede escrito que la salté con un motivo, no por descuido.
+
+### Lo que dijo de las pruebas, que es la parte más afilada del informe
+
+- **Las dos pruebas de la excepción del `lifespan` usan un doble**, así que demuestran que la rama hace lo que dice,
+  **no** que una base realmente inalcanzable produzca `OSError` y no `SQLAlchemyError`. La cobertura del
+  comportamiento real es **incidental y vive en un fichero de M19** (`test_realtime_lifespan`, motor real con
+  `db_port=1`). Si alguien lo cambia, el estrechamiento queda sin red.
+- **El primer caso del escenario no ejercita el 4b**: todas sus líneas sintéticas son `user_disabled` de sujetos
+  inexistentes, así que `roles == 0` y la comprobación de Owner se salta. La única cobertura real del 4b es el caso
+  del traspaso. No es un verde falso, pero **cubre menos de lo que su nombre sugiere**.
+- **Efecto no documentado sobre la base compartida:** la contención **revoca TODAS** las sesiones, refrescos e
+  invitaciones de `melora_ci`, no sólo las del escenario. La fuga de `user_tombstone` sí estaba medida y anotada;
+  ésta no estaba dicha en ninguna parte, y explica rojos raros en una batería completa.
+
+### Menores, con dos que valen más de lo que su etiqueta dice
+
+- **BAJA-1:** el comentario del paso 5 de la 0079 **no entra** en el bloque que la 0083 sustituye, así que sobrevive
+  en la función instalada diciendo «si por lo que fuera no estuviera, se inserta» justo encima del `RAISE` que hace
+  lo contrario. Quien lea `\sf public.delete_user_account` en producción **lee lo falso**.
+- **BAJA-2:** el docstring enumera `external_account_unlinked` como de P6 pero el conjunto no lo contiene. Hoy no es
+  defecto porque el tipo no existe; el día que P6 lo cree, un diario que lo traiga deja a `api` sin arrancar. El
+  remedio que propone es el bueno: una prueba que exija que **todo** valor de `JOURNAL_KINDS` esté clasificado.
+- **BAJA-3:** la rama `not_needed` del bucle de la compuerta es la única que **no espera**; si las dos evaluaciones
+  discreparan de forma persistente, giraría a toda velocidad tomando el `flock` del diario.
+- **BAJA-4:** `read_journal_fields` lee con `read_bytes()`, sin el `flock` que H2 exige y que `read_journal_tail` sí
+  toma. El fallo es cerrado, así que el coste es un **diagnóstico equivocado** («cadena inválida» cuando la causa
+  fue un anexado concurrente).
+- **BAJA-5:** contención del `flock` entre el worker (cada 5-30 s) y el paso 2 (que lo retiene todo el vaciado). Los
+  dos topan a 10 s y tratan el tiempo agotado como «cerrado», así que es benigno.
+- **BAJA-6:** deriva documental concreta y en el sitio que más daño hace: ADR-0004 §7.2 y ADR-0010 §3.3.2 siguen
+  diciendo que el worker lee `deletion_generation`, y lo que la 0084 concede es **`security_journal_state`**. Es la
+  tabla que la próxima persona usará para decidir un `GRANT`.
+
+### Y lo que declaró NO haber abierto, que es lo que hace su veredicto utilizable
+
+No ejecutó nada (se lo prohibí yo, por la batería en paralelo), así que todo «verificado» es lectura. Y no abrió
+**la cobertura principal del 4b** (`test_restore_reapply.py`), ni `test_reconciliation_run.py`, ni las pruebas de
+concurrencia, ni comprobó si la mutación de B2-d demuestra lo que dice. Lo dice él mismo: **ahí puede quedar el
+verde falso**. Eso acota mi confianza con precisión, que es exactamente para lo que pido esa sección.
