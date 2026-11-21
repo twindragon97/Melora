@@ -414,6 +414,27 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### El paso 3 no puede correr como `melora_app`, y la salida NO es concederle el permiso (2026-11-21)
+
+**Medido:** `melora_app` tiene **sólo `SELECT`** sobre `user_tombstone` (`has_table_privilege`: INSERT, UPDATE y
+DELETE en `false`; la migración **0009** le quitó el INSERT), y el borrado normal inserta el tombstone desde una
+función **`SECURITY DEFINER`** propiedad de `melora_owner` que la migración **0064** describe como *«la única
+vía»*. Pero §8.4 dice que la reconciliación corre **con `melora_app`**. O sea que el paso 3, tal como está
+especificado, **no se puede ejecutar**.
+
+**Decisión: el paso 3 escribe por una función `SECURITY DEFINER`, como el borrado.** No se le concede `INSERT` a
+`melora_app`, porque eso abriría a **toda la aplicación** una capacidad que la 0009 retiró a propósito y que la
+0064 canaliza por un único camino auditado. Es el mismo razonamiento por el que P1 decidió no tener **ninguna
+rama por rol**.
+
+**Y la función sólo funciona mientras una reconciliación está reclamada.** Comprueba
+`restore_reconciliation.state = 'running'` y se niega si no lo está. Esa condición no es decoración: es la que
+hace que la capacidad privilegiada exista **únicamente cuando la compuerta está cerrada y la instancia no sirve**.
+Fuera de una reconciliación, `melora_app` sigue sin poder escribir tombstones por ninguna vía nueva.
+
+Coste aceptado: una migración más (la 0078). Se paga una sola batería de integración completa al cerrar P4, con
+todos los trozos puestos.
+
 #### El vocabulario de ADR-0004 §8.2/§8.4 está DESFASADO: las dos tablas que nombra no existen (2026-11-21)
 
 **Medido en el esquema real** antes de encargar el paso 3, y hay que decirlo porque un agente que lea el ADR al
