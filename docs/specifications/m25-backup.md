@@ -596,8 +596,8 @@ diferencia, para que reaplicar sea idempotente y gane el más reciente por sujet
 | `journal_initialized` | `{}` | nada; marca el origen de la cadena | — |
 | `user_deleted` | el tombstone entero | fase A y fase B de §8.4-§8.5 (contención por digest, purga, re-seudonimización) | se omite y se registra |
 | `user_disabled` / `user_enabled` | `{}` | el tipo **es** el estado: desactivar o reactivar | se omite y se registra |
-| `role_changed` | `{"role": …}` | fijar ese rol | se omite y se registra |
-| `permissions_changed` | `{"revoked": [...]}` — el conjunto completo tras el cambio | fijar ese conjunto | se omite y se registra |
+| `role_changed` | **medido: `{"from": …, "to": …}`**, no `{"role": …}` | fijar el rol de `to` | se omite y se registra |
+| `permissions_changed` | **medido: `{"revoked": [...], "restored": [...]}`, que es la DIFERENCIA de esa operación**, no el conjunto completo | retirar `revoked` y restituir `restored`, aplicando **todas** las entradas posteriores al contador **en orden**: una sola no determina el estado | se omite y se registra |
 | `owner_transferred` | `{"to_digest": …}`, sujeto = Owner saliente | **cuidado**: el paso 7 de D-94 exige **exactamente un Owner**, así que esto no se reaplica por entrada aislada sino resolviendo el estado final | se omite y se registra; si queda sin Owner, fallo cerrado |
 | `credential_changed` | `{"via": "self" \| "admin_reset" \| "break_glass"}` | **el `payload` no basta para restaurar la credencial, y no debe bastar** (D-88 prohíbe hashes en el diario). La única reaplicación segura es **exigir un cambio de credencial**, que es exactamente `CREDENTIAL_RESET_REQUIRED` (P6) | se omite y se registra |
 | `tombstones_overridden` | lista de `subject_digest` | supera los `user_deleted` anteriores para esos digests hasta esa generación | — |

@@ -426,6 +426,28 @@ seudonimización puede tocar el fichero. La reconciliación (M25) ya calcula dig
 **Tipos de M24a.** Cada entrada lleva el estado completo y no la diferencia, para que reaplicar sea idempotente y gane
 el más reciente por sujeto y dimensión (ADR-0004):
 
+> **Enmienda (M25 P4, 2026-11-21): la frase de arriba NO describe lo implementado, y la tabla de abajo tampoco en dos
+> filas.** Esta sección pedía en su lista de revisiones *«revisar §6 si M25, al implementar la lectura, encuentra que
+> algún `payload` no basta para reaplicar»*. Encontrados **dos**. El primero, `credential_changed`, ya estaba
+> anotado en la especificación de M25 y no es un defecto: D-88 prohíbe hashes en el diario, así que su única
+> reaplicación segura es exigir un cambio de credencial. El segundo sí corrige esta sección:
+>
+> | `kind` | lo que esta tabla dice | lo que el código **escribe**, medido |
+> |---|---|---|
+> | `role_changed` | `{"role": …}` | `{"from": …, "to": …}` (`user_access_change.py`). **Sirve igual**: `to` es el estado completo. Sólo cambia la forma |
+> | `permissions_changed` | `{"revoked": […]}`, «el conjunto completo tras el cambio» | `{"revoked": […], "restored": […]}` con `to_revoke = revoked - current` y `to_restore = current - revoked`, o sea **la DIFERENCIA de esa operación**. El conjunto completo (`revoked`) existe en la función y **no es** lo que se escribe |
+>
+> **Consecuencia, y es de diseño, no de redacción:** para `permissions_changed` **no se puede** «ganar el más
+> reciente por sujeto y dimensión». Una sola entrada no determina el estado. Lo que sí funciona es aplicar **todas
+> las entradas con `generation > journal_generation` de la base restaurada, en orden de generación**: el volcado ya
+> refleja el estado hasta `journal_generation` (el contador y la fila se confirman en la misma transacción), y las
+> posteriores son exactamente las que falta aplicar. Sigue siendo idempotente, porque «retira este conjunto y
+> restituye ese otro» es una operación de conjuntos.
+>
+> Esa regla —**generación posterior al contador, en orden**— es además correcta para los otros cuatro tipos, así que
+> la reaplicación de M25 usa una sola regla y no una por dimensión. **No se cambia el formato de escritura**: cambiar
+> el `payload` ahora invalidaría los diarios ya escritos, y la regla de orden no lo necesita.
+
 | `kind` | Operación | `payload` |
 |---|---|---|
 | `journal_initialized` | primera escritura de la instancia | `{}` |
