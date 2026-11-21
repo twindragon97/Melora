@@ -242,6 +242,23 @@ def test_tuplas_de_mixes_son_literales_con_los_valores_de_m23c() -> None:
     assert _literal_tuple("_RADIO_ENTRY_KINDS") == ("track", "album", "artist")
 
 
+def test_estados_de_restore_reconciliation_son_tupla_literal_atada_al_check() -> None:
+    """M25 P4-0 (`0077`, ADR-0004 §8.3): los cuatro estados de la reconciliacion.
+
+    Todavia no hay enum de dominio (llega con la logica de reconciliacion): hasta
+    entonces se fija el valor exacto y se exige que el `CHECK` se construya con esa
+    tupla y no con una lista escrita aparte.
+    """
+    assert _literal_tuple("_RESTORE_RECONCILIATION_STATES") == (
+        "idle",
+        "pending",
+        "running",
+        "failed",
+    )
+    fuente = (MIGRATIONS_ROOT / "0077_restore_reconciliation.py").read_text(encoding="utf-8")
+    assert '_in_list("state", _RESTORE_RECONCILIATION_STATES)' in fuente
+
+
 def test_tuplas_de_descarga_masiva_son_literales_con_los_valores_de_m14() -> None:
     """M14 S1 (`0032`, m14-download-all §2 y §13.1).
 
