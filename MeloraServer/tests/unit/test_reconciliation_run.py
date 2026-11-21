@@ -41,11 +41,12 @@ class _Recorder:
         self.fail_at: str | None = None
         self.claim = ClaimResult(claimed=True)
         self.lose_claim_at: str | None = None
+        self.error: Exception | None = None
 
     def _hit(self, name: str) -> None:
         self.calls.append(name)
         if self.fail_at == name:
-            raise RuntimeError("secreto: ana@example.com /ruta/privada")
+            raise self.error or RuntimeError("secreto: ana@example.com /ruta/privada")
         if self.lose_claim_at == name:
             raise ReconciliationClaimLost("perdida")
 
@@ -170,6 +171,58 @@ async def test_step_4b_fails_as_step_4_with_its_own_code(steps: _Recorder) -> No
     with pytest.raises(RuntimeError):
         await _run()
     assert steps.failed == [(4, "security_reapply_failed")]
+
+
+_LEAK_MARK = "PSEUDONYM-MARK-7f3a9"
+
+
+class _DriverError(Exception):
+    """Lo que `error.orig` es en la vida real: lleva el DETAIL del servidor y el SQLSTATE."""
+
+    sqlstate = "23514"
+
+
+def _database_error_with_detail() -> Exception:
+    from sqlalchemy.exc import IntegrityError
+
+    detail = f'new row for relation "app_user" violates check constraint\nDETAIL:  Failing row contains ({_LEAK_MARK}, ana)'
+    return IntegrityError("INSERT ...", {}, _DriverError(detail))
+
+
+@pytest.mark.parametrize("step_name", ["1", "2", "3", "4", "4b", "5", "6", "7", "8-replay", "8-close"])
+@pytest.mark.parametrize("make_error", [_database_error_with_detail, lambda: OSError(_LEAK_MARK), lambda: KeyError(_LEAK_MARK)])
+async def test_no_step_can_leak_its_error_content_into_the_message_or_the_traceback(
+    steps: _Recorder, caplog: pytest.LogCaptureFixture, step_name: str, make_error
+) -> None:
+    import traceback
+
+    steps.fail_at, steps.error = step_name, make_error()
+
+    with pytest.raises(run_module.ReconciliationStepError) as raised:
+        await _run()
+
+    # El traceback COMPLETO, no solo `str`: ahi es donde se ve si falta `from None`.
+    full = "".join(traceback.format_exception(raised.value))
+    assert _LEAK_MARK not in full
+    assert "ana@example.com" not in full
+    assert _LEAK_MARK not in caplog.text
+    assert "en el paso" in str(raised.value)
+
+
+async def test_the_sanitized_message_carries_only_step_class_and_sqlstate(steps: _Recorder) -> None:
+    steps.fail_at, steps.error = "5", _database_error_with_detail()
+    with pytest.raises(run_module.ReconciliationStepError) as raised:
+        await _run()
+    assert str(raised.value) == "la reconciliacion fallo en el paso 5 (IntegrityError, sqlstate=23514)"
+
+
+async def test_subsystem_errors_pass_through_untouched_and_are_marked_failed(steps: _Recorder) -> None:
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+    steps.fail_at, steps.error = "3", JournalReconciliationError("mensaje propio")
+    with pytest.raises(JournalReconciliationError, match="mensaje propio"):
+        await _run()
+    assert [s for s, _ in steps.failed] == [3]
 
 
 async def test_no_error_code_the_orchestrator_can_emit_violates_the_check() -> None:

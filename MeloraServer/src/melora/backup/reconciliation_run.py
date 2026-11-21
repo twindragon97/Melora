@@ -37,11 +37,12 @@ from melora.backup.reconciliation_claim import (
     new_claimant_id,
 )
 from melora.backup.reconciliation_close import ReconciliationCounts, close_reconciliation
-from melora.backup.reconciliation_reapply import reapply_security_state
+from melora.backup.reconciliation_reapply import ReapplyError, reapply_security_state
 from melora.backup.reconciliation_purge import purge_resurrected_identities
 from melora.backup.reconciliation_verify import verify_no_residue
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import (
+    JournalReconciliationError,
     append_missing_tombstones,
     contain_resurrected_identities,
     read_effective_records,
@@ -69,6 +70,21 @@ STEP_ERROR_CODES: dict[int | str, str] = {
     7: "verification_failed",
     8: "close_failed",
 }
+
+
+class ReconciliationStepError(RuntimeError):
+    """Un paso fallo con una excepcion no saneada. Lleva SOLO paso, clase original y SQLSTATE."""
+
+
+#: Pasan tal cual por ser del subsistema y estar escritas sin datos personales. `ReconciliationClaimLost` no
+#: esta aqui porque se trata aparte (no marca `failed`).
+_SANITIZED_ERRORS = (JournalReconciliationError, ReapplyError, ReconciliationStepError)
+
+
+def _sanitize_step_error(error: Exception, code_key: int | str) -> ReconciliationStepError:
+    sqlstate = getattr(getattr(error, "orig", None), "sqlstate", None)
+    detail = f"{type(error).__name__}, sqlstate={sqlstate}" if sqlstate else type(error).__name__
+    return ReconciliationStepError(f"la reconciliacion fallo en el paso {code_key} ({detail})")
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,10 +134,18 @@ async def run_reconciliation(
                 engine, keyring, claimant, instance_directory, claim_lost, progress
             )
         except ReconciliationClaimLost:
+            # La reclamacion ya no es nuestra: no se marca `failed` (marcaria la de otra replica).
             raise
-        except Exception:
+        except _SANITIZED_ERRORS:
+            # Tipos propios del subsistema, cuyos mensajes ya se escriben sin user_id, digest ni seudonimo.
             await _mark_failed_or_log(engine, claimant, progress.step, progress.code_key)
             raise
+        except Exception as error:
+            await _mark_failed_or_log(engine, claimant, progress.step, progress.code_key)
+            # `from None` NO es opcional: sin el, la excepcion original viaja en `__cause__`/`__context__` y el
+            # arranque la vuelca en el traceback, con el `DETAIL` de PostgreSQL (la fila entera o un seudonimo)
+            # que `hide_parameters=True` no oculta. Es lo unico que impide que vuelva a aparecer.
+            raise _sanitize_step_error(error, progress.code_key) from None
     logger.info(
         "reconciliacion completada: %d generacion(es) reproducida(s), %d tombstone(s) restaurado(s), "
         "%d usuario(s) desactivado(s)",
