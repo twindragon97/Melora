@@ -1,21 +1,33 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-20 — revisión y auditoría del cierre de P2a hechas (las dos PASS), y P2b
-> partido en tres piezas**.
+> Última actualización: **2026-11-21 — P2b, P2c, P2d, P3 y P4 entregadas; P4 en su ronda dos, cerrando los
+> hallazgos de las dos puertas**.
+>
+> **Aviso de método, aprendido hoy:** este documento estuvo **día y medio desfasado** (decía que P2b no había
+> empezado cuando ya estaban hechas P2b, P2c, P2d, P3 y P4: **92 commits** por medio). Un documento de relevo que
+> no se actualiza es peor que no tenerlo, porque se lee con confianza. Las secciones 2, 3 bis y 7 de abajo
+> describen la jornada del 2026-11-20 y **no** se han reescrito: valen como historia, no como estado.
 
 ## 1. Dónde estamos
 
 **M25 (copias de seguridad, restauración y recuperación)** tiene el descubrimiento, las decisiones de alcance y el
-ADR **cerrados**. De las nueve piezas, **una y media están entregadas**:
+ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 
 | pieza | estado |
 |---|---|
 | **P1** · migración 0075, endurecimiento del diario | **entregada y enmendada.** Revisada, auditada, y las dos revisiones cerradas |
 | **P2a** · fontanería (imagen, volumen, rol, ajustes) | **entregada.** Revisada y auditada; **los seis hallazgos, cerrados** |
-| P2b · el volcado y el manifiesto | **no empezada.** Es el siguiente trozo de código |
-| P2c · copia de ficheros · P2d · exportación del diario | no empezadas |
-| P3 … P9 | no empezadas |
+| **P2b** · volcado y manifiesto | **entregada y cerrada** (2026-11-20). Dos puertas completas, los cuatro informes PASS |
+| **P2c** · copia de ficheros · **P2d** · exportación del diario | **entregadas** |
+| **P3** · validar y ejecutar una restauración, `melora restore` | **entregada** |
+| **P4** · compuerta de restauración y reconciliación | **entregada, en ronda dos.** Las dos puertas dieron **APROBADO CON RESERVAS**; se están cerrando sus hallazgos |
+| P5 … P9 | no empezadas |
+
+**Migraciones en juego:** la cabeza es la **0084**. La base del owner sigue en **0074**, así que entrarían **diez
+de golpe** (0075–0084) y le debo una medición antes/después estilo D-379 antes de moverla. La imagen de `api`
+sólo lleva hasta la 0076: **hay que rehornear `api` y `worker` juntos** antes de cualquier prueba del owner que
+dependa de un cambio de servidor.
 
 **Decisiones del owner vigentes:** D-381 (M25 es el milestone) · D-382 (las copias las gestiona Melora) ·
 D-383 (el llavero nunca viaja con las copias) · D-384 (**un solo paquete de prueba al final**; sobre el paquete, no
@@ -45,7 +57,38 @@ salida 0** en 2 h 12 min 43 s, con recuento idéntico al de antes de la enmienda
 
 **No queda nada corriendo.** El siguiente que retome esto empieza por el **paso 7** de abajo, con el árbol limpio.
 
-## 3. El siguiente paso, en orden estricto
+## 2 bis. EL SIGUIENTE PASO DE VERDAD (2026-11-21) — manda sobre la sección 3
+
+La sección 3 describe el orden del 2026-11-20 y está **cumplida entera**. Lo que queda hoy:
+
+**A. Cerrar los hallazgos de las dos puertas de la ronda dos de P4.** Las dos dieron **APROBADO CON RESERVAS**
+sobre `8d95edf3..HEAD`. Cerrados ya: **H2** (la 0082 revocaba al rol literal mientras la 0079 concedía al
+configurado — *fail-open* para un `REVOKE`; cerrado con la migración **y una prueba del estado final en la
+cabeza**), **H1/MEDIA-1** (el 4b fallaba abierto si al llavero le faltaba la versión de clave de una línea),
+**H6** (mi comentario circular del `lifespan`), **H7** (la frase de decisión sobre el diario como canal que
+concede rol) y **BAJA-6** (vocabulario obsoleto; era duplicado del punto 7 del catálogo de ADR-0044).
+
+Pendientes, por orden: la **atomicidad del traspaso de propiedad** (media transferencia deja cero Owner y la
+instancia no arranca nunca; es la imagen espejo de `LAST_OWNER`) · **MEDIA-2** (rechazar `role_changed → owner`) ·
+la **0078 y la 0080 al rol configurado** y la prueba de H2 recorriendo **las tres** firmas, no una ·
+**MEDIA-3** (congelar la plantilla heredada con un `sha256`) · **L1/F4** (el *lease*: medido, `_HEARTBEAT_SQL` y
+`_ASSERT_HELD_SQL` **no** comprueban `lease_expires_at > now()`, así que el docstring «un caducado no revive su
+reclamación» es **falso**) · **L2** · **H4** (`credential_reset` en la contención) · **H8** (`claim_reconciliation`
+fuera del envoltorio que sanea) · **BAJA-1 a BAJA-4**.
+
+**B. Lo que falta de P4 y no es un hallazgo:** la defensa `LISTEN` de ADR-0010 §3.3.1 y la defensa en profundidad
+del worker de §3.3.2 punto 4 (reclamación y exclusión del planificador exigiendo `state = 'idle'`).
+
+**C. Volver a pasar las dos puertas sobre el árbol final** —regla del repositorio: lo escrito después de un gate
+se vuelve a revisar— y **una batería de integración completa**. La última dio **3280 pasan, 1 saltada, 3 rojas en
+2 h 13**, y las tres rojas eran mías y están arregladas (`176f9337`).
+
+**D. Sólo entonces, P5–P9:** validación del checkpoint al arrancar, incluida la comprobación **simétrica** de que
+el espejo va por delante del fichero (P5) · los dos restos de estado de seguridad, `credential_state` /
+`CREDENTIAL_RESET_REQUIRED` y `external_account_unlinked` (P6) · copia nocturna, retención y API de administración
+(P7) · la pantalla de Almacenamiento en el cliente Flutter (P8) · caminos de pérdida y restauración histórica (P9).
+
+## 3. El siguiente paso, en orden estricto · HISTÓRICO (2026-11-20), cumplido entero
 
 > **El orden cambió el 2026-11-20, y el motivo importa.** La versión anterior ponía la migración primero y la
 > creación del rol en el paso 4. Es imposible: `GRANT ... TO melora_backup` **falla con «role does not exist»**, y
