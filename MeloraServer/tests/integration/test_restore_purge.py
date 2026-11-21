@@ -235,17 +235,27 @@ async def test_el_seudonimo_es_el_del_tombstone_restaurado_y_no_se_crea_otro(eng
 
 
 async def test_la_purga_usa_el_seudonimo_recibido_y_no_lo_busca_por_el_digest_guardado(engines) -> None:
-    """Regresion de M1: la purga ya no busca el tombstone por `app_user.subject_digest` (que el relleno deja con la
-    version activa de hoy). Aqui el usuario no tiene en la base NINGUN tombstone enlazable por ese digest: antes
-    fallaba con «no tiene tombstone restaurado»; ahora usa el seudonimo que le da la contencion.
-
-    Limite conocido: `delete_user_account` (0079) tambien lee el digest guardado; con un tombstone del diario de
-    OTRA version de clave ya presente intentaria insertar un segundo tombstone con el mismo seudonimo (UNIQUE).
-    Eso es de la funcion SQL, no de este modulo, y necesita migracion."""
+    """Regresion de M1 y cierre de M1-c (0083): el tombstone del diario lleva un digest DISTINTO del guardado en
+    `app_user` (el relleno deja la version activa de hoy; el tombstone lleva la de entonces). Antes de la 0083 el
+    `INSERT` del paso 5 chocaba con el UNIQUE del seudonimo (23505); ahora la funcion no inserta y conserva el del
+    diario intacto (id, digest y fecha)."""
     owner, app = engines
-    user_id, _ = await _seed(owner, with_tombstone=False)
-    pseudonym = generate_pseudonym()
-    _SEEDED_PSEUDONYMS.append(pseudonym)
+    user_id, pseudonym = await _seed(owner, with_tombstone=False)
+    async with owner.begin() as conn:
+        journal_row = (
+            await conn.execute(
+                text(
+                    "INSERT INTO user_tombstone (id, subject_digest, digest_key_version, pseudonym, deleted_at) "
+                    "VALUES (gen_random_uuid(), sha256(convert_to(:other, 'UTF8')), 2, :pseudonym, "
+                    "now() - interval '3 days') RETURNING id, subject_digest, deleted_at"
+                ),
+                {"other": "otra-version-" + str(user_id), "pseudonym": pseudonym},
+            )
+        ).one()
+        stored_digest = (
+            await conn.execute(text("SELECT subject_digest FROM app_user WHERE id = :u"), {"u": user_id})
+        ).scalar_one()
+    assert stored_digest != journal_row.subject_digest
     await _claim(owner)
 
     result = await purge_resurrected_identities(app, {user_id: pseudonym})
@@ -253,6 +263,32 @@ async def test_la_purga_usa_el_seudonimo_recibido_y_no_lo_busca_por_el_digest_gu
     assert (result.identities_purged, result.already_absent) == (1, 0)
     assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 0
     assert await _count(owner, "SELECT count(*) FROM audit_event WHERE actor_pseudonym = :p", p=pseudonym) == 1
+    async with owner.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("SELECT id, subject_digest, deleted_at FROM user_tombstone WHERE pseudonym = :p"),
+                {"p": pseudonym},
+            )
+        ).all()
+    assert len(rows) == 1
+    assert (rows[0].id, rows[0].subject_digest, rows[0].deleted_at) == (
+        journal_row.id, journal_row.subject_digest, journal_row.deleted_at
+    )
+
+
+async def test_en_reconciliacion_sin_tombstone_del_diario_falla_cerrado_y_no_borra_nada(engines) -> None:
+    """M1 retiro del lado Python la comprobacion «no hay tombstone restaurado» porque el `INSERT` de la funcion la
+    hacia inutil; la 0083 la recupera en SQL (ME022): la funcion ya no fabrica tombstones."""
+    owner, app = engines
+    user_id, pseudonym = await _seed(owner, with_tombstone=False)
+    await _claim(owner)
+
+    with pytest.raises(JournalReconciliationError) as excinfo:
+        await purge_resurrected_identities(app, {user_id: pseudonym})
+
+    assert "ME022" in str(excinfo.value)
+    assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 1
+    assert await _count(owner, "SELECT count(*) FROM user_tombstone WHERE pseudonym = :p", p=pseudonym) == 0
 
 
 async def test_el_modo_reconciliacion_exige_la_reconciliacion_reclamada(engines) -> None:
