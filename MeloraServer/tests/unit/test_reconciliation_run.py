@@ -77,7 +77,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
     async def contain(connection, keyring, records):
         rec._hit("4")
-        return types.SimpleNamespace(resurrected_user_ids=frozenset(), users_disabled=1)
+        return types.SimpleNamespace(pseudonyms_by_user_id={}, users_disabled=1)
 
     async def purge(engine, user_ids):
         rec._hit("5")

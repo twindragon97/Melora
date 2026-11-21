@@ -8,6 +8,7 @@ la misma rutina, porque dos que deban hacer lo mismo divergen).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -18,12 +19,6 @@ from melora.identity.user_deletion import delete_private_state, mark_scheduler_p
 from melora.platform.security_journal.reconcile import JournalReconciliationError
 
 _USER_EXISTS_SQL = text("SELECT 1 FROM app_user WHERE id = :user_id")
-# El seudonimo es el del tombstone que el paso 3 restauro del diario, enlazado por el digest que la propia fila de
-# `app_user` lleva (el mismo que lee la funcion). Nunca se genera uno nuevo.
-_TOMBSTONE_PSEUDONYM_SQL = text(
-    "SELECT t.pseudonym FROM app_user AS u JOIN user_tombstone AS t ON t.subject_digest = u.subject_digest "
-    "WHERE u.id = :user_id"
-)
 # Modo reconciliacion de la misma rutina que el borrado normal (0079): no sube el contador ni escribe en el espejo.
 _PURGE_USER_SQL = text(
     "SELECT result_actor_rows, result_target_rows FROM public.delete_user_account(:user_id, :pseudonym, true)"
@@ -40,8 +35,13 @@ class PurgeResult:
     audit_rows_as_target: int
 
 
-async def purge_resurrected_identities(engine: AsyncEngine, user_ids: frozenset[uuid.UUID]) -> PurgeResult:
+async def purge_resurrected_identities(engine: AsyncEngine, pseudonyms_by_user_id: Mapping[uuid.UUID, str]) -> PurgeResult:
     """Purga cada identidad resucitada, UNA transaccion por identidad.
+
+    `pseudonyms_by_user_id` es el emparejamiento que ya hizo la contencion (paso 4): el seudonimo es el del tombstone
+    del diario que casó con la identidad. Aqui NO se vuelve a buscar por `app_user.subject_digest`: ese valor lo
+    deja el relleno una sola vez y puede llevar otra version de clave que el tombstone (§8.5: una sola forma de
+    encontrarlo). Nunca se genera un seudonimo nuevo.
 
     Como el borrado normal, y en su orden: marca la pausa de cola de la cuenta y avisa al planificador, borra el
     estado privado y llama a `public.delete_user_account` en modo reconciliacion (0079), que seudonimiza la
@@ -54,15 +54,12 @@ async def purge_resurrected_identities(engine: AsyncEngine, user_ids: frozenset[
     ni digest ni seudonimo.
     """
     purged = absent = actor_rows = target_rows = 0
-    for user_id in sorted(user_ids):
+    for user_id, pseudonym in sorted(pseudonyms_by_user_id.items()):
         try:
             async with engine.begin() as connection:
                 if (await connection.execute(_USER_EXISTS_SQL, {"user_id": user_id})).first() is None:
                     absent += 1
                     continue
-                pseudonym = (await connection.execute(_TOMBSTONE_PSEUDONYM_SQL, {"user_id": user_id})).scalar()
-                if pseudonym is None:
-                    raise JournalReconciliationError("una identidad resucitada no tiene tombstone restaurado")
                 await mark_scheduler_pause_author_deleted(connection, user_id)
                 await delete_private_state(connection, user_id)
                 row = (await connection.execute(_PURGE_USER_SQL, {"user_id": user_id, "pseudonym": pseudonym})).one()

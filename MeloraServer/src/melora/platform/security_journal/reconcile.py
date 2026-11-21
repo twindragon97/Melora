@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -261,13 +261,19 @@ _REVOKE_PENDING_INVITATIONS_SQL = text(
 
 @dataclass(frozen=True, slots=True)
 class ContainmentResult:
-    """Lo que dejo la fase A. Los `user_id` resucitados solo viven aqui, en memoria: ni `repr` ni logs."""
+    """Lo que dejo la fase A. Los `user_id` y los seudonimos solo viven aqui, en memoria: ni `repr` ni logs."""
 
-    resurrected_user_ids: frozenset[uuid.UUID] = field(repr=False)
+    #: `user_id` resucitado -> seudonimo de SU tombstone, tal como lo emparejo la contencion con el diario. El paso 5
+    #: consume esto en vez de volver a buscar el tombstone por otro camino (§8.5: dos formas de encontrar lo mismo).
+    pseudonyms_by_user_id: Mapping[uuid.UUID, str] = field(repr=False)
     users_disabled: int
     sessions_revoked: int
     refresh_tokens_revoked: int
     invitations_revoked: int
+
+    @property
+    def resurrected_user_ids(self) -> frozenset[uuid.UUID]:
+        return frozenset(self.pseudonyms_by_user_id)
 
 
 _LOCK_COUNTER_SQL = text("SELECT journal_generation FROM security_journal_state FOR UPDATE")
@@ -367,24 +373,41 @@ async def contain_resurrected_identities(
     """Paso 4, fase A (ADR-0004 §8.4, D-89, D-385): contiene antes de purgar, en la transaccion de quien llama.
 
     1. Busca POR DIGEST, nunca por `user_id`: calcula el digest de cada `user_id` de `app_user` con cada version de
-       clave presente en los registros vigentes y lo compara con sus `subject_digest`. Las coincidencias son las
-       identidades resucitadas y pasan a `disabled`.
+       clave presente en los registros vigentes y lo compara con el de cada registro (NO lee
+       `app_user.subject_digest`, que el relleno deja con la version activa de hoy y no se recalcula). Las
+       coincidencias son las identidades resucitadas y pasan a `disabled`. De cada una se guarda el seudonimo del
+       tombstone del registro que casó: es el emparejamiento que consume la purga.
+
+       Si dos registros vigentes casan con el MISMO `user_id` y traen seudonimos distintos, fallo cerrado: es la
+       misma clase de incoherencia que §8.5 trata como no recuperable, y elegir uno en silencio seria inventarse
+       cual es el de la persona.
     2. Revoca TODAS las sesiones y refresh tokens de la instancia y todas las invitaciones pendientes, de todo el
        mundo: el volcado resucita sesiones cerradas e invitaciones revocadas despues del backup.
 
     Si el llamante hace rollback no queda nada a medias; si la ejecucion falla despues, queda en el lado seguro.
     Ningun mensaje ni log lleva `user_id` ni digests, solo recuentos.
     """
-    digests_by_version: dict[int, set[bytes]] = {}
+    pseudonyms_by_digest: dict[tuple[int, bytes], set[str]] = {}
     for record in records:
-        digests_by_version.setdefault(record.digest_key_version, set()).add(record.subject_digest)
+        key = (record.digest_key_version, record.subject_digest)
+        pseudonyms_by_digest.setdefault(key, set()).add(_tombstone_values(record).pseudonym)
+    key_versions = {version for version, _ in pseudonyms_by_digest}
 
-    resurrected: set[uuid.UUID] = set()
+    resurrected: dict[uuid.UUID, str] = {}
     user_ids = [row.id for row in (await connection.execute(_SELECT_USER_IDS_SQL)).all()]
-    for key_version, digests in digests_by_version.items():
+    for key_version in key_versions:
         for user_id in user_ids:
-            if compute_subject_digest(keyring, user_id, key_version=key_version) in digests:
-                resurrected.add(user_id)
+            pseudonyms = pseudonyms_by_digest.get(
+                (key_version, compute_subject_digest(keyring, user_id, key_version=key_version))
+            )
+            if pseudonyms is None:
+                continue
+            candidates = pseudonyms | ({resurrected[user_id]} if user_id in resurrected else set())
+            if len(candidates) != 1:
+                raise JournalReconciliationError(
+                    "una identidad resucitada casa con registros vigentes de seudonimos distintos"
+                )
+            resurrected[user_id] = next(iter(candidates))
 
     now = datetime.now(timezone.utc)
     users_disabled = 0
@@ -397,7 +420,7 @@ async def contain_resurrected_identities(
     refresh_tokens_revoked = (await connection.execute(_REVOKE_ALL_REFRESH_TOKENS_SQL, reason)).rowcount
     invitations_revoked = (await connection.execute(_REVOKE_PENDING_INVITATIONS_SQL, {"now": now})).rowcount
     return ContainmentResult(
-        resurrected_user_ids=frozenset(resurrected),
+        pseudonyms_by_user_id=resurrected,
         users_disabled=users_disabled,
         sessions_revoked=sessions_revoked,
         refresh_tokens_revoked=refresh_tokens_revoked,

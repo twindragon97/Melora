@@ -15,13 +15,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from melora.audit.tombstone import compute_subject_digest
+from melora.audit.tombstone import compute_subject_digest, generate_pseudonym
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import (
     REVOKE_REASON_RESTORE_CONTAINMENT,
     EffectiveRecord,
+    JournalReconciliationError,
     contain_resurrected_identities,
 )
 
@@ -50,13 +51,22 @@ async def connection(test_db_env: Settings):
     await engine.dispose()
 
 
-def _record(user_id: uuid.UUID, version: int) -> EffectiveRecord:
+def _record(user_id: uuid.UUID, version: int, pseudonym: str | None = None) -> EffectiveRecord:
+    digest = compute_subject_digest(_ROTATED_KEYRING, user_id, key_version=version)
     return EffectiveRecord(
         generation=2,
-        subject_digest=compute_subject_digest(_ROTATED_KEYRING, user_id, key_version=version),
+        subject_digest=digest,
         digest_key_version=version,
         at="2026-11-01T10:20:30.123456Z",
-        payload={},
+        payload={
+            "tombstone": {
+                "id": str(uuid.uuid4()),
+                "subject_digest": digest.hex(),
+                "digest_key_version": version,
+                "pseudonym": pseudonym or generate_pseudonym(),
+                "deleted_at": "2026-11-01T10:20:30+00:00",
+            }
+        },
     )
 
 
@@ -139,6 +149,36 @@ async def test_encuentra_al_de_la_version_no_activa(connection: AsyncConnection)
     assert result.resurrected_user_ids == frozenset({old_version_user, active_version_user})
     assert await _status(connection, old_version_user) == "disabled"
     assert await _status(connection, bystander) == "active"
+
+
+async def test_devuelve_el_seudonimo_del_registro_que_casó_con_cada_usuario(connection: AsyncConnection) -> None:
+    user_a = await _insert_user(connection)
+    user_b = await _insert_user(connection)
+    pseudonym_a, pseudonym_b = generate_pseudonym(), generate_pseudonym()
+    records = [_record(user_a, 1, pseudonym_a), _record(user_b, 2, pseudonym_b)]
+    result = await contain_resurrected_identities(connection, _ROTATED_KEYRING, records)
+    assert dict(result.pseudonyms_by_user_id) == {user_a: pseudonym_a, user_b: pseudonym_b}
+
+
+async def test_dos_registros_del_mismo_usuario_con_seudonimos_distintos_fallan_cerrado(
+    connection: AsyncConnection,
+) -> None:
+    user = await _insert_user(connection)
+    records = [_record(user, 1), _record(user, 2)]
+    with pytest.raises(JournalReconciliationError) as excinfo:
+        await contain_resurrected_identities(connection, _ROTATED_KEYRING, records)
+    assert str(user) not in str(excinfo.value) and user.hex not in str(excinfo.value)
+
+
+async def test_dos_registros_del_mismo_usuario_con_el_mismo_seudonimo_no_fallan(
+    connection: AsyncConnection,
+) -> None:
+    user = await _insert_user(connection)
+    pseudonym = generate_pseudonym()
+    result = await contain_resurrected_identities(
+        connection, _ROTATED_KEYRING, [_record(user, 1, pseudonym), _record(user, 2, pseudonym)]
+    )
+    assert dict(result.pseudonyms_by_user_id) == {user: pseudonym}
 
 
 async def test_revoca_todas_las_sesiones_tokens_e_invitaciones_de_todos(connection: AsyncConnection) -> None:

@@ -122,11 +122,11 @@ async def _count(owner: AsyncEngine, sql: str, **params) -> int:
 
 async def test_la_purga_no_sube_el_contador_ni_anade_entradas_al_espejo(engines) -> None:
     owner, app = engines
-    user_id, _ = await _seed(owner)
+    user_id, pseudonym = await _seed(owner)
     await _claim(owner)
     before = await _mirror(owner)
 
-    result = await purge_resurrected_identities(app, frozenset({user_id}))
+    result = await purge_resurrected_identities(app, {user_id: pseudonym})
 
     after = await _mirror(owner)
     assert result.identities_purged == 1
@@ -168,7 +168,7 @@ async def test_la_purga_borra_el_estado_privado_y_reseudonimiza_la_auditoria(eng
     user_id, pseudonym = await _seed(owner)
     await _claim(owner)
 
-    result = await purge_resurrected_identities(app, frozenset({user_id}))
+    result = await purge_resurrected_identities(app, {user_id: pseudonym})
 
     assert (result.audit_rows_as_actor, result.audit_rows_as_target) == (1, 1)
     assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 0
@@ -186,7 +186,7 @@ async def test_la_purga_borra_el_estado_privado_y_reseudonimiza_la_auditoria(eng
 
 async def test_marca_la_pausa_de_la_cola_y_avisa_al_planificador_como_el_borrado_normal(engines, test_db_env) -> None:
     owner, app = engines
-    user_id, _ = await _seed(owner)
+    user_id, pseudonym = await _seed(owner)
     async with owner.begin() as conn:
         await conn.execute(
             text("UPDATE acquisition_scheduler SET admin_paused_at = now(), admin_paused_by = :u WHERE id = 1"),
@@ -197,7 +197,7 @@ async def test_marca_la_pausa_de_la_cola_y_avisa_al_planificador_como_el_borrado
     listener = await asyncpg.connect(test_db_env.owner_database_url.replace("+asyncpg", "", 1))
     try:
         await listener.add_listener("melora_scheduler", lambda *_: notified.set())
-        await purge_resurrected_identities(app, frozenset({user_id}))
+        await purge_resurrected_identities(app, {user_id: pseudonym})
         await asyncio.wait_for(notified.wait(), timeout=5)
     finally:
         await listener.close()
@@ -208,13 +208,13 @@ async def test_marca_la_pausa_de_la_cola_y_avisa_al_planificador_como_el_borrado
 
 async def test_es_idempotente(engines) -> None:
     owner, app = engines
-    user_id, _ = await _seed(owner)
+    user_id, pseudonym = await _seed(owner)
     await _claim(owner)
-    await purge_resurrected_identities(app, frozenset({user_id}))
+    await purge_resurrected_identities(app, {user_id: pseudonym})
     mirror = await _mirror(owner)
     tombstones = await _count(owner, "SELECT count(*) FROM user_tombstone")
 
-    again = await purge_resurrected_identities(app, frozenset({user_id}))
+    again = await purge_resurrected_identities(app, {user_id: pseudonym})
 
     assert (again.identities_purged, again.already_absent) == (0, 1)
     assert tombstones == await _count(owner, "SELECT count(*) FROM user_tombstone")
@@ -227,28 +227,39 @@ async def test_el_seudonimo_es_el_del_tombstone_restaurado_y_no_se_crea_otro(eng
     await _claim(owner)
     tombstones_before = await _count(owner, "SELECT count(*) FROM user_tombstone")
 
-    await purge_resurrected_identities(app, frozenset({user_id}))
+    await purge_resurrected_identities(app, {user_id: pseudonym})
 
     assert await _count(owner, "SELECT count(*) FROM user_tombstone") == tombstones_before
     assert await _count(owner, "SELECT count(*) FROM user_tombstone WHERE pseudonym = :p", p=pseudonym) == 1
     assert await _count(owner, "SELECT count(*) FROM audit_event WHERE target_pseudonym = :p", p=pseudonym) == 1
 
 
-async def test_sin_tombstone_restaurado_falla_y_no_borra_nada(engines) -> None:
+async def test_la_purga_usa_el_seudonimo_recibido_y_no_lo_busca_por_el_digest_guardado(engines) -> None:
+    """Regresion de M1: la purga ya no busca el tombstone por `app_user.subject_digest` (que el relleno deja con la
+    version activa de hoy). Aqui el usuario no tiene en la base NINGUN tombstone enlazable por ese digest: antes
+    fallaba con «no tiene tombstone restaurado»; ahora usa el seudonimo que le da la contencion.
+
+    Limite conocido: `delete_user_account` (0079) tambien lee el digest guardado; con un tombstone del diario de
+    OTRA version de clave ya presente intentaria insertar un segundo tombstone con el mismo seudonimo (UNIQUE).
+    Eso es de la funcion SQL, no de este modulo, y necesita migracion."""
     owner, app = engines
     user_id, _ = await _seed(owner, with_tombstone=False)
+    pseudonym = generate_pseudonym()
+    _SEEDED_PSEUDONYMS.append(pseudonym)
     await _claim(owner)
-    with pytest.raises(JournalReconciliationError):
-        await purge_resurrected_identities(app, frozenset({user_id}))
-    assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 1
-    assert await _count(owner, "SELECT count(*) FROM playlist WHERE user_id = :u", u=user_id) == 1
+
+    result = await purge_resurrected_identities(app, {user_id: pseudonym})
+
+    assert (result.identities_purged, result.already_absent) == (1, 0)
+    assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 0
+    assert await _count(owner, "SELECT count(*) FROM audit_event WHERE actor_pseudonym = :p", p=pseudonym) == 1
 
 
 async def test_el_modo_reconciliacion_exige_la_reconciliacion_reclamada(engines) -> None:
     owner, app = engines
-    user_id, _ = await _seed(owner)  # restore_reconciliation sigue en `idle`
+    user_id, pseudonym = await _seed(owner)  # restore_reconciliation sigue en `idle`
     with pytest.raises(JournalReconciliationError) as excinfo:
-        await purge_resurrected_identities(app, frozenset({user_id}))
+        await purge_resurrected_identities(app, {user_id: pseudonym})
     assert "ME019" in str(excinfo.value)
     assert await _count(owner, "SELECT count(*) FROM app_user WHERE id = :u", u=user_id) == 1
 
@@ -258,7 +269,7 @@ async def test_ni_los_mensajes_ni_los_logs_llevan_user_id_ni_seudonimo(engines, 
     user_id, pseudonym = await _seed(owner)  # sin reclamar: falla
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(JournalReconciliationError) as excinfo:
-            await purge_resurrected_identities(app, frozenset({user_id}))
+            await purge_resurrected_identities(app, {user_id: pseudonym})
     visible = caplog.text + str(excinfo.value)
     assert str(user_id) not in visible and user_id.hex not in visible and pseudonym not in visible
     assert excinfo.value.__cause__ is None and excinfo.value.__suppress_context__

@@ -157,7 +157,7 @@ async def _run_steps(
 
     enter(5)
     await _assert_held(engine, claimant)
-    await purge_resurrected_identities(engine, containment.resurrected_user_ids)
+    await purge_resurrected_identities(engine, containment.pseudonyms_by_user_id)
 
     enter(6)
     await _assert_held(engine, claimant)

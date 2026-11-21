@@ -124,7 +124,17 @@ async def test_tras_una_purga_completa_la_verificacion_pasa(engines) -> None:
         await conn.execute(
             text("UPDATE restore_reconciliation SET state = 'running', claimed_by = 'test', lease_expires_at = now() + interval '1 hour' WHERE id = 1")
         )
-    await purge_resurrected_identities(app, frozenset({user_id}))
+    async with owner.connect() as conn:
+        pseudonym = (
+            await conn.execute(
+                text(
+                    "SELECT t.pseudonym FROM app_user u JOIN user_tombstone t ON t.subject_digest = u.subject_digest "
+                    "WHERE u.id = :id"
+                ),
+                {"id": user_id},
+            )
+        ).scalar_one()
+    await purge_resurrected_identities(app, {user_id: pseudonym})
 
     result = await _verify(app, _records(user_id))
 
