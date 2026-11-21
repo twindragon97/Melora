@@ -27,7 +27,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -373,8 +373,39 @@ _MARK_JOURNALED_SQL = text(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ServiceFlush:
+    """Politica del vaciado de SERVICIO (arranque y vaciado periodico): la estricta.
+
+    Fuera de una restauracion el fichero NUNCA va por delante del espejo, asi que verlo asi es `JournalCorrupt`,
+    y una pendiente que ya esta en el fichero solo puede ser la ULTIMA linea (`_require_row_is_file_tail`).
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class ReconciliationFlush:
+    """Politica del paso 2 de la reconciliacion (ADR-0004 §8.4): admite el fichero por delante del espejo.
+
+    Es la condicion que DEFINE una base restaurada de una copia anterior (`J_max > H_db`), asi que aqui no es
+    corrupcion. No es una validacion mas debil, es otra y mas especifica: una pendiente que ya esta en el fichero
+    se compara con la linea de SU PROPIA generacion (`file_fields[generacion - 1]`, ya leidas y validadas por el
+    paso 1), no con la cola. Lo que no coincida sigue siendo fallo cerrado. La instancia sigue verificandose.
+    Si el fichero va por detras (disparada por S1/S3, ventana de ADR-0004 §8.2) las filas que faltan se anexan
+    igual que en el servicio.
+    """
+
+    file_fields: Sequence[Mapping[str, Any]]
+
+
+FlushPolicy = ServiceFlush | ReconciliationFlush
+SERVICE_FLUSH = ServiceFlush()
+
+
 async def flush(
-    engine: AsyncEngine, journal_file: Path, on_appended: Callable[[_FileTail], None] | None = None
+    engine: AsyncEngine,
+    journal_file: Path,
+    on_appended: Callable[[_FileTail], None] | None = None,
+    policy: FlushPolicy = SERVICE_FLUSH,
 ) -> int:
     """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
 
@@ -389,7 +420,7 @@ async def flush(
     try:
         await asyncio.to_thread(lock.acquire)
         try:
-            appended = await _append_pending(engine, descriptor)
+            appended = await _append_pending(engine, descriptor, policy)
             if on_appended is not None:
                 on_appended(_read_tail(descriptor))
             return appended
@@ -400,14 +431,29 @@ async def flush(
         os.close(descriptor)
 
 
-def _require_tail_matches_mirror(tail: _FileTail, instance_id: object, mirror_generation: int) -> None:
+def _require_same_instance(tail: _FileTail, instance_id: object) -> None:
     """H1/B2: el fichero solo vale si es el de esta base. Sin datos en el mensaje."""
     if tail.instance_id is not None and tail.instance_id != str(instance_id):
         raise JournalCorrupt("el diario pertenece a otra instancia que el espejo; no se marca nada")
+
+
+def _require_tail_matches_mirror(tail: _FileTail, instance_id: object, mirror_generation: int) -> None:
+    _require_same_instance(tail, instance_id)
     # El contador y la fila se confirman juntos, asi que el fichero nunca puede ir por delante del espejo
     # salvo base restaurada de una copia anterior.
     if tail.last_generation > mirror_generation:
         raise JournalCorrupt("el diario va por delante del espejo (base restaurada?); no se marca nada")
+
+
+def _require_row_is_in_file(row: Any, file_fields: Sequence[Mapping[str, Any]], instance_id: object) -> None:
+    """Reconciliacion: la pendiente tiene que ser, byte a byte, la linea de su generacion; si no, no se marca."""
+    generation = int(row.generation)
+    if generation > len(file_fields):
+        raise JournalCorrupt("una pendiente no figura en el diario leido; no se marca nada")
+    previous_hash = GENESIS_PREV if generation == 1 else str(file_fields[generation - 2]["sha256"])
+    _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
+    if expected_hash != str(file_fields[generation - 1]["sha256"]):
+        raise JournalCorrupt("la linea del diario de una pendiente no coincide con la fila; no se marca nada")
 
 
 def _build_pending_line(row: Any, instance_id: object, previous_hash: str) -> tuple[str, str]:
@@ -450,20 +496,26 @@ def _write_fully(descriptor: int, data: bytes) -> None:
         view = view[written:]
 
 
-async def _append_pending(engine: AsyncEngine, descriptor: int) -> int:
+async def _append_pending(engine: AsyncEngine, descriptor: int, policy: FlushPolicy = SERVICE_FLUSH) -> int:
     tail = _read_tail(descriptor)
     appended = 0
     async with engine.connect() as connection:
         mirror = (await connection.execute(_READ_MIRROR_SQL)).one()
         instance_id = mirror.instance_id
-        _require_tail_matches_mirror(tail, instance_id, int(mirror.journal_generation))
+        if isinstance(policy, ReconciliationFlush):
+            _require_same_instance(tail, instance_id)
+        else:
+            _require_tail_matches_mirror(tail, instance_id, int(mirror.journal_generation))
         pending = (await connection.execute(_READ_PENDING_SQL)).all()
         await connection.rollback()  # cierra la lectura; el marcado va en transacciones cortas
         last_generation, previous_hash = tail.last_generation, tail.last_sha256
         for row in pending:
             if row.generation <= last_generation:
                 # Ya esta en el fichero (vaciado interrumpido antes de marcar): solo se marca, si es la misma.
-                _require_row_is_file_tail(row, tail, instance_id)
+                if isinstance(policy, ReconciliationFlush):
+                    _require_row_is_in_file(row, policy.file_fields, instance_id)
+                else:
+                    _require_row_is_file_tail(row, tail, instance_id)
                 await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})
                 await connection.commit()
                 continue

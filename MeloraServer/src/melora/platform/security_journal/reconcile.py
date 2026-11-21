@@ -12,6 +12,7 @@ y necesita la mecanica de importar. No es un olvido.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -26,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.audit.tombstone import compute_subject_digest
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
-from melora.platform.security_journal.startup import flush_and_checkpoint
+from melora.platform.security_journal.writer import JournalCorrupt, ReconciliationFlush, flush
 
 USER_DELETED_KIND = "user_deleted"
 TOMBSTONES_OVERRIDDEN_KIND = "tombstones_overridden"
@@ -116,14 +117,24 @@ def _overridden_digests(fields: dict[str, Any]) -> set[str]:
     return digests
 
 
-async def append_missing_tombstones(
-    engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
-) -> int:
-    """Paso 2: anexa al diario lo que la base tiene y el fichero no (filas del espejo con `journaled_at` nulo).
+async def append_missing_tombstones(engine: AsyncEngine, journal_file: Path) -> int:
+    """Paso 2: anexa lo que el fichero no tiene y marca lo que ya tiene (filas del espejo con `journaled_at` nulo).
 
-    Es el vaciado de siempre; `engine` debe poder escribir (marca `journaled_at`).
+    Es el vaciado del escritor unico (cerrojo del diario incluido) con la politica `ReconciliationFlush`, que admite
+    el fichero por delante del espejo (base restaurada) y valida cada pendiente contra la linea de su generacion.
+    Las lineas salen de `read_journal_fields` (cadena ya validada); se leen aqui, antes de que este paso anexe nada.
+    `engine` debe poder escribir (marca `journaled_at`). Fallo cerrado: `JournalReconciliationError`.
+
+    Checkpoint: este camino NO lo toca. En una restauracion no se anexa nada, asi que no hay cola nueva que
+    apuntar y el checkpoint vino con el volumen de instancia, igual que el fichero; reescribirlo aqui podria tapar
+    justo la discrepancia que la validacion de arranque (P5) debe ver. Si el fichero iba por detras y se anexo,
+    el siguiente vaciado de servicio lo pone al dia (N2: tambien sin anexar).
     """
-    return await flush_and_checkpoint(engine, journal_file, keyring, checkpoint_file)
+    file_fields = await asyncio.to_thread(read_journal_fields, journal_file)
+    try:
+        return await flush(engine, journal_file, policy=ReconciliationFlush(file_fields))
+    except JournalCorrupt as error:
+        raise JournalReconciliationError(f"paso 2: {error}") from error
 
 
 # Misma forma que `ck_user_tombstone_pseudonym_format` (0007).

@@ -85,7 +85,6 @@ async def run_reconciliation(
     keyring: Keyring,
     *,
     instance_directory: Path,
-    checkpoint_file: Path,
     claimant: str | None = None,
     lease_seconds: float = DEFAULT_LEASE_SECONDS,
     heartbeat_period_seconds: float = DEFAULT_HEARTBEAT_PERIOD_SECONDS,
@@ -108,7 +107,7 @@ async def run_reconciliation(
     ) as claim_lost:
         try:
             counts = await _run_steps(
-                engine, keyring, claimant, instance_directory, checkpoint_file, claim_lost, progress
+                engine, keyring, claimant, instance_directory, claim_lost, progress
             )
         except ReconciliationClaimLost:
             raise
@@ -130,7 +129,6 @@ async def _run_steps(
     keyring: Keyring,
     claimant: str,
     instance_directory: Path,
-    checkpoint_file: Path,
     claim_lost: asyncio.Event,
     progress: _Progress,
 ) -> ReconciliationCounts:
@@ -145,7 +143,7 @@ async def _run_steps(
     records = await asyncio.to_thread(read_effective_records, journal_file, keyring)
 
     enter(2)
-    await append_missing_tombstones(engine, journal_file, keyring, checkpoint_file)
+    await append_missing_tombstones(engine, journal_file)
 
     enter(3)
     async with engine.begin() as connection:

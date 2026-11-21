@@ -52,7 +52,6 @@ from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.security_journal.startup import (
-    default_checkpoint_file,
     initialize_security_journal,
     verify_security_journal,
 )
@@ -289,7 +288,6 @@ async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> No
                 reconciliation_engine,
                 keyring,
                 instance_directory=security_journal_directory(),
-                checkpoint_file=default_checkpoint_file(),
             )
             if not outcome.completed:
                 logger.info("la reconciliacion de restauracion la ejecuta otra replica; se espera sin servir")

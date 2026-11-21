@@ -89,7 +89,7 @@ async def test_a_full_reconciliation_leaves_the_gate_open(engines, tmp_path: Pat
     assert before.status is RestoreGateStatus.RECONCILIATION_PENDING, "la prueba no parte de una compuerta cerrada"
 
     outcome = await run_reconciliation(
-        owner, _KEYRING, instance_directory=tmp_path, checkpoint_file=tmp_path / "journal.checkpoint",
+        owner, _KEYRING, instance_directory=tmp_path,
         claimant="integration-test", heartbeat_period_seconds=0.05,
     )
 

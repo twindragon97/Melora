@@ -38,7 +38,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.backup.restore_gate import RestoreGateStatus, RestoreSignal, evaluate_restore_gate
 from melora.platform.config import Settings
-from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
+from melora.platform.security_journal.format import GENESIS_PREV, build_line, parse_line, validate_chain
 from melora.platform.security_journal.startup import (
     JournalStartupRefused,
     initialize_journal,
@@ -46,7 +46,13 @@ from melora.platform.security_journal.startup import (
     verify_journal,
     verify_journal_against_mirror,
 )
-from melora.platform.security_journal.writer import flush, journal_path, stage
+from melora.platform.security_journal.writer import (
+    JournalCorrupt,
+    ReconciliationFlush,
+    flush,
+    journal_path,
+    stage,
+)
 from tests.integration.test_owner_bootstrap import _truncate_identity_tables
 from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_KEYRING
 
@@ -306,4 +312,72 @@ async def test_diario_por_delante_del_espejo_la_verificacion_pasa_y_la_compuerta
         await connection.rollback()
     assert result.status is RestoreGateStatus.RECONCILIATION_PENDING
     assert RestoreSignal.S2_DATABASE_BEHIND_JOURNAL in result.signals
+
+
+def _synthetic_chain(env: JournalEnv, last_generation: int) -> list[str]:
+    """Cadena valida de la generacion 1 a `last_generation`, de esta instancia, con `user_disabled` ajenos."""
+    previous = GENESIS_PREV
+    lines: list[str] = []
+    for generation in range(1, last_generation + 1):
+        kind, digest = ("journal_initialized", None) if generation == 1 else ("user_disabled", bytes([generation % 256]) * 32)
+        line, previous = build_line(
+            kind=kind, instance_id=uuid.UUID(env.instance_id), generation=generation, at=datetime.now(UTC),
+            subject_digest=digest, digest_key_version=None if digest is None else 1, payload={}, prev=previous,
+        )
+        lines.append(line)
+    return lines
+
+
+async def test_el_aflojamiento_de_la_reconciliacion_no_llega_al_vaciado_de_servicio(journal_env: JournalEnv) -> None:
+    """Fichero POR DELANTE del espejo: el servicio lanza `JournalCorrupt`; solo la politica de reconciliacion lo admite."""
+    env = journal_env
+    lines = _synthetic_chain(env, env.base + 1)
+    env.journal_file.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    before = env.journal_file.read_bytes()
+
+    with pytest.raises(JournalCorrupt, match="por delante del espejo"):
+        await asyncio.wait_for(flush(env.app_engine, env.journal_file), WAIT_SECONDS)
+
+    # Contraste: sin pendientes, la reconciliacion admite exactamente esa misma condicion y no toca el fichero.
+    policy = ReconciliationFlush([parse_line(line) for line in lines])
+    assert await asyncio.wait_for(flush(env.app_engine, env.journal_file, policy=policy), WAIT_SECONDS) == 0
+    assert env.journal_file.read_bytes() == before
+
+
+async def test_la_reconciliacion_anexa_las_pendientes_si_el_fichero_va_por_detras(journal_env: JournalEnv) -> None:
+    env = journal_env
+    user_id = await _insert_user(env)
+    generation = await _stage_and_commit(env, user_id)
+    assert _file_chain(env) == [env.base], "precondicion: el fichero va por detras del espejo"
+
+    appended = await asyncio.wait_for(
+        flush(env.app_engine, env.journal_file, policy=ReconciliationFlush([])), WAIT_SECONDS
+    )
+
+    assert appended == 1
+    assert _file_chain(env) == [env.base, generation]
+
+
+async def test_la_reconciliacion_no_marca_una_pendiente_cuya_linea_del_fichero_es_otra(
+    journal_env: JournalEnv,
+) -> None:
+    """Fallo cerrado: la pendiente esta en el fichero por generacion pero con otro contenido; no se marca nada."""
+    env = journal_env
+    user_id = await _insert_user(env)
+    generation = await _stage_and_commit(env, user_id)
+    lines = _synthetic_chain(env, generation + 1)  # la linea de `generation` es un user_disabled, no la fila
+    env.journal_file.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+    policy = ReconciliationFlush([parse_line(line) for line in lines])
+    with pytest.raises(JournalCorrupt, match="no coincide con la fila"):
+        await asyncio.wait_for(flush(env.app_engine, env.journal_file, policy=policy), WAIT_SECONDS)
+
+    async with env.owner_engine.connect() as connection:
+        pending = (
+            await connection.execute(
+                text("SELECT count(*) FROM security_journal_entry WHERE generation = :g AND journaled_at IS NULL"),
+                {"g": generation},
+            )
+        ).scalar_one()
+    assert pending == 1, "la fila no debe marcarse"
 

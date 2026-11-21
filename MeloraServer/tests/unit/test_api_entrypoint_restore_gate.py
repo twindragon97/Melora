@@ -44,7 +44,7 @@ def wire(monkeypatch: pytest.MonkeyPatch):
             state.evaluation_count += 1
             return state.evaluations.pop(0)
 
-        async def reconcile(engine, keyring, *, instance_directory, checkpoint_file):
+        async def reconcile(engine, keyring, *, instance_directory):
             state.reconciliation_count += 1
             return state.outcomes.pop(0)
 

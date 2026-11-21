@@ -37,7 +37,7 @@ async def test_the_reconciliation_runs_as_owner_and_the_gate_is_evaluated_as_app
         gate_roles.append(await _role_of(engine))
         return pending if len(gate_roles) == 1 else open_gate
 
-    async def reconcile(engine, keyring, *, instance_directory, checkpoint_file):
+    async def reconcile(engine, keyring, *, instance_directory):
         reconciliation_roles.append(await _role_of(engine))
         return ReconciliationOutcome(completed=True)
 

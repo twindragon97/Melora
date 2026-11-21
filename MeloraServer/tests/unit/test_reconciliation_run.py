@@ -67,7 +67,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     async def heartbeat(engine, *, claimant, lease_seconds):
         rec.calls.append("heartbeat")
 
-    async def append(engine, journal_file, keyring, checkpoint_file):
+    async def append(engine, journal_file):
         rec._hit("2")
         return 0
 
@@ -118,7 +118,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
 async def _run(**overrides):
     return await run_module.run_reconciliation(
-        _Engine(), object(), instance_directory=Path("/x"), checkpoint_file=Path("/y"),
+        _Engine(), object(), instance_directory=Path("/x"),
         claimant="test", heartbeat_period_seconds=3600, **overrides,
     )
 
@@ -192,7 +192,7 @@ async def test_the_heartbeat_renews_while_running_and_then_stops_for_good(
     monkeypatch.setattr(run_module, "purge_resurrected_identities", slow_purge)
 
     await run_module.run_reconciliation(
-        _Engine(), object(), instance_directory=Path("/x"), checkpoint_file=Path("/y"),
+        _Engine(), object(), instance_directory=Path("/x"),
         claimant="test", heartbeat_period_seconds=0.02,
     )
 
@@ -208,7 +208,7 @@ async def test_the_heartbeat_stops_for_good_when_a_step_fails(steps: _Recorder) 
 
     with pytest.raises(RuntimeError):
         await run_module.run_reconciliation(
-            _Engine(), object(), instance_directory=Path("/x"), checkpoint_file=Path("/y"),
+            _Engine(), object(), instance_directory=Path("/x"),
             claimant="test", heartbeat_period_seconds=0.01,
         )
 
@@ -228,7 +228,7 @@ async def test_the_heartbeat_stops_for_good_when_the_run_is_cancelled(
 
     task = asyncio.ensure_future(
         run_module.run_reconciliation(
-            _Engine(), object(), instance_directory=Path("/x"), checkpoint_file=Path("/y"),
+            _Engine(), object(), instance_directory=Path("/x"),
             claimant="test", heartbeat_period_seconds=0.01,
         )
     )

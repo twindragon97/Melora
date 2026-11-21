@@ -102,18 +102,6 @@ def _write_journal_ahead(path: Path, instance_id: uuid.UUID, mirror_generation: 
     return total
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Bloqueador 1 ARREGLADO (B1-a): la verificacion del diario ya no trata 'va por delante' como fallo "
-        "cerrado y el orden del arranque es verificar -> compuerta -> inicializar, asi que la compuerta SI se "
-        "evalua y arranca la reconciliacion. "
-        "Bloqueador 2, el que queda y el que esta prueba exhibe hoy: el paso 2 es `flush_and_checkpoint`, cuyo "
-        "`_require_tail_matches_mirror` (writer.py) lanza JournalCorrupt en esa misma condicion. Medido: muere en "
-        "writer.py:410 pasando por reconciliation_run.py:148. Lo quita B1-b; entonces esta prueba pasara y el "
-        "xfail estricto obligara a quitar la marca."
-    ),
-)
 async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
     owner_engine: AsyncEngine, test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -137,7 +125,10 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
         _write_journal_ahead(journal_path(tmp_path), state.instance_id, state.journal_generation, deleted_id, tombstone)
         for module in (startup, api_entrypoint):
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
-            monkeypatch.setattr(module, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
+        # Solo en `startup`: el checkpoint lo usa el vaciado del paso de inicializacion, y `api_entrypoint` ya no
+        # importa `default_checkpoint_file` (la reconciliacion NO toca el checkpoint, B1-b). Se parchea donde el
+        # atributo existe y no con `raising=False`, para que si manana desaparece de aqui tambien, salte.
+        monkeypatch.setattr(startup, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
 
         await startup.verify_security_journal(test_db_env)
         await api_entrypoint._require_open_restore_gate(test_db_env, _KEYRING)
@@ -162,4 +153,22 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
     finally:
         async with owner.begin() as conn:
             await conn.execute(text("DELETE FROM app_user WHERE id = ANY(:ids)"), {"ids": [survivor_id, deleted_id]})
-            await conn.execute(text("DELETE FROM user_tombstone WHERE subject_digest = :d"), {"d": deleted_digest})
+            # El paso 8 reproduce el `user_deleted` en el espejo (append-only) y esa fila referencia al tombstone
+            # por FK, asi que este borrado NO se lo lleva: cada ejecucion deja UNA fila en `user_tombstone` de
+            # `melora_ci`, con un digest aleatorio.
+            #
+            # Medido (2026-11-21) antes de dejarlo asi, porque "es inocuo" sin comprobarlo es lo que produce una
+            # prueba que se rompe meses despues: `test_delete_user_account_function` exige recuentos EXACTOS de
+            # `user_tombstone` (== 0 dos veces y == 1 una), y en el peor orden --este escenario primero-- los 24
+            # casos pasan, porque su propio fixture hace `TRUNCATE audit_event, user_tombstone,
+            # security_journal_entry` (las dos tablas del par con FK a la vez, que es la forma que funciona). O sea
+            # que la fuga esta ACOTADA: la reclama esa prueba, no crece sin limite.
+            #
+            # Deliberadamente NO se copia aqui ese TRUNCATE, aunque quitaria la fila: vaciaria el espejo en un
+            # segundo punto del recorrido alfabetico y podria dejar sin contenido a una prueba intermedia que hoy
+            # no esta expuesta a eso. Si la bateria completa demuestra lo contrario, se cambia entonces.
+            await conn.execute(
+                text("DELETE FROM user_tombstone t WHERE t.subject_digest = :d "
+                     "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)"),
+                {"d": deleted_digest},
+            )
