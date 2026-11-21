@@ -4112,6 +4112,29 @@ Dos formas de encontrar lo mismo son exactamente lo que §8.5 prohíbe.
 > registro tiene que emparejar **como la contención** —recalculando por versión de clave—, no leyendo
 > `app_user.subject_digest`. Si lo hiciera por la columna heredaría el mismo defecto que M1 cierra.
 
+#### La divergencia estaba en TRES capas, no en dos (hallazgo del agente de M1, verificado por mí)
+
+Arreglar los pasos 4 y 5 en Python **no cerró M1**: `delete_user_account` en modo reconciliación **también** lee
+`app_user.subject_digest` e inserta el tombstone con ese valor y `ON CONFLICT (subject_digest) DO NOTHING`.
+Verificado en el cuerpo (líneas 92 y 145) y con los índices: `user_tombstone` tiene `UNIQUE` **en `subject_digest`
+y en `pseudonym`**. Con el digest guardado **distinto** no hay conflicto por digest y el `INSERT` choca con el
+único del seudónimo → **23505** en cada arranque.
+
+**Y un segundo efecto, más silencioso:** ese `INSERT` **fabrica** un tombstone con `id` nuevo y `now()` cuando no
+hay ninguno, en vez de fallar. Por eso M1 pudo retirar del lado Python la comprobación «no tiene tombstone
+restaurado» sin que nada se pusiera rojo — y por eso la prueba nueva de la purga **pasaba gracias a la
+fabricación**: siembra el usuario sin tombstone. Ese es el aviso que me hizo mirarla: *una prueba verde por el
+defecto que vas a quitar*.
+
+**El barrido, que acota el arreglo:** la 0079 es el **único** sitio del camino de reconciliación que lee la columna
+guardada. `reconciliation_verify.py` **recalcula** (emparejador bueno, igual que la contención) y la **0078 recibe
+el digest como parámetro**. O sea que el patrón correcto ya existe en el proyecto, y eso decide el arreglo: no es
+pasarle el digest a la 0079, es que **la 0079 no inserte**. El paso 3, vía 0078, ya puso el tombstone del diario;
+que el paso 5 lo ponga otra vez **es** la duplicación. El seudónimo basta como llave porque es único.
+
+**Lección de método:** la primera versión de M1 parecía cerrada —la prueba pasaba, la batería estrecha en verde— y
+no lo estaba. Lo que la delató no fue una prueba roja: fue preguntarse **por qué** una prueba estaba verde.
+
 ### Lo demás, con su severidad
 
 - **M2.** `claim_reconciliation` acepta `idle` —hace falta, porque una base restaurada llega en `idle`— pero no
