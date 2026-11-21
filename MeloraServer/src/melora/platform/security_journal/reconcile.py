@@ -287,3 +287,4 @@ async def contain_resurrected_identities(
         refresh_tokens_revoked=refresh_tokens_revoked,
         invitations_revoked=invitations_revoked,
     )
+

@@ -112,7 +112,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
 }
 
 # Tablas con columna `user_id` que **no** entran en `USER_SCOPED_TABLES` porque su borrado llega
-# por la cascada de la FK hacia `app_user` (`ON DELETE CASCADE`) y no por `_delete_private_state`.
+# por la cascada de la FK hacia `app_user` (`ON DELETE CASCADE`) y no por `delete_private_state`.
 #
 # `catalog_merge_moved_row` (M24d, 0070, ADR-0043) es el diario de deshacer un merge: guarda
 # filas privadas de **varias** cuentas y `melora_app` tiene cero privilegios sobre ella (sólo la

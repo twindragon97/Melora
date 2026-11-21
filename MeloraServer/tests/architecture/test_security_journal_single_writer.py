@@ -18,6 +18,7 @@ ALLOWED_MIGRATIONS = {
     "0057_security_journal_grants.py": "endurece los permisos y el disparador del contador",
     "0064_delete_user_account.py": "segundo escritor: delete_user_account inserta el espejo user_deleted (M24a-5)",
     "0075_security_journal_hardening.py": "disparadores +1, INSERT pendiente y NULL->valor del espejo (M25 P1)",
+    "0079_delete_user_reconciling.py": "delete_user_account con modo reconciliacion: mismo cuerpo que la 0064 (M25 P4-7)",
 }
 
 

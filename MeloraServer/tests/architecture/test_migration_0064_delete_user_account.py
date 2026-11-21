@@ -13,7 +13,10 @@ _MIGRATION = _VERSIONS / "0064_delete_user_account.py"
 _TABLES = ("app_user", "audit_event", "user_tombstone", "security_journal_state", "security_journal_entry")
 
 #: Segundo escritor del espejo del diario, admitido de forma NOMBRADA (el primero es `platform/security_journal`).
-_JOURNAL_MIRROR_WRITER_MIGRATIONS = frozenset({"0064_delete_user_account.py"})
+#: La 0079 repite el cuerpo de la 0064 con el modo reconciliacion (M25 P4-7); en ese modo no inserta en el espejo.
+_JOURNAL_MIRROR_WRITER_MIGRATIONS = frozenset(
+    {"0064_delete_user_account.py", "0079_delete_user_reconciling.py"}
+)
 
 
 def _code() -> str:
@@ -151,7 +154,7 @@ def test_revoke_temporary_y_su_downgrade() -> None:
     assert downgrade.index("_GRANT_TEMPORARY") < downgrade.index("DROP FUNCTION")
 
 
-def test_solo_la_0064_es_segundo_escritor_del_espejo_en_las_migraciones() -> None:
+def test_solo_la_0064_y_la_0079_insertan_en_el_espejo_desde_las_migraciones() -> None:
     writers = {
         path.name
         for path in _VERSIONS.glob("*.py")

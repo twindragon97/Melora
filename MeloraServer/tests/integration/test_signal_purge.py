@@ -23,7 +23,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
-from melora.identity.user_deletion import _delete_private_state
+from melora.identity.user_deletion import delete_private_state
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore
 from melora.lastfm.personalization_notify import PERSONALIZATION_MIXES_CHANNEL
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
@@ -615,7 +615,7 @@ async def test_eliminar_usuario_se_lleva_lo_suyo_ajustes_incluidos_y_la_cache_si
 
     async with p.owner.begin() as connection:
         if path == "registry":
-            await _delete_private_state(connection, guard.user_id)
+            await delete_private_state(connection, guard.user_id)
         await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": guard.user_id})
 
     assert await p.shape(guard) == (0, 0, 0, 0)

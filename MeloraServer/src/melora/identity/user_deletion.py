@@ -140,7 +140,21 @@ _LAST_OWNER_MESSAGE = (
 )
 
 
-async def _delete_private_state(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+async def mark_scheduler_pause_author_deleted(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Marca como borrada la pausa de la cola que hizo la cuenta y avisa al planificador si tocó filas.
+
+    Va ANTES de `delete_private_state`, que borra `user_scheduler_state` y `job_requester`: el worker
+    bloquea `acquisition_scheduler` y luego esas tablas, y el orden inverso arriesga un interbloqueo.
+    Lo usan el borrado normal y la purga de la reconciliacion (M25 P4-7): una sola rutina.
+    """
+    marked = await connection.execute(
+        _MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER}
+    )
+    if marked.rowcount > 0:
+        await connection.execute(_NOTIFY_SCHEDULER_SQL, {"channel": _SCHEDULER_CHANNEL, "payload": ""})
+
+
+async def delete_private_state(connection: AsyncConnection, user_id: uuid.UUID) -> None:
     """Borra lo que hoy cuenta como estado privado del usuario.
 
     Es lo que declara `USER_SCOPED_TABLES`: sesiones, excepciones de permisos,
@@ -206,14 +220,9 @@ async def delete_user_in_transaction(
             change_summary=ChangeSummary.empty(),
         ),
     )
-    # Antes de `_delete_private_state`, que borra `user_scheduler_state` y `job_requester`: el worker
-    # bloquea `acquisition_scheduler` y luego esas tablas, y el orden inverso arriesga un interbloqueo.
-    marked = await connection.execute(
-        _MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER}
-    )
-    if marked.rowcount > 0:
-        await connection.execute(_NOTIFY_SCHEDULER_SQL, {"channel": _SCHEDULER_CHANNEL, "payload": ""})
-    await _delete_private_state(connection, user_id)
+    # El orden (marcador y aviso, luego estado privado) lo explica `mark_scheduler_pause_author_deleted`.
+    await mark_scheduler_pause_author_deleted(connection, user_id)
+    await delete_private_state(connection, user_id)
     try:
         row = (
             await connection.execute(
