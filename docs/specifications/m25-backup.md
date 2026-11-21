@@ -399,6 +399,21 @@ sobre una restauración es de quien controla el anfitrión, el `.env` y el llave
 
 ### P4 · La compuerta S1-S5 y la reconciliación
 
+#### Reparto del paso 1 entre P4 y P9 (decidido el 2026-11-21, antes de implementarlo)
+
+El paso 1 de §8.4 dice dos cosas en una frase: *«leer y validar el diario (S4) y comprobar el llavero (S5)»* y
+*«fusionar con cualquier exportación aportada por el operador: unión por `generation`…»*.
+
+**Lo primero es de P4. Lo segundo es de P9.** Motivo: una exportación **aportada por el operador** sólo existe en
+los caminos de pérdida —el diario se perdió y el operador trae el de una copia—, que es precisamente el enunciado
+de P9 (*«los caminos de pérdida y la restauración histórica»*), y necesita la mecánica de **importar** una
+exportación, que P4 no tiene. Implementar media fusión en P4 sería peor que no tenerla: parecería que el caso está
+cubierto.
+
+P4 deja por tanto la reconciliación completa **para el caso normal** —el diario está y es el de esta instancia— y
+P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
+distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
+
 El cuerpo del milestone, y lo que hoy **no existe**: `api_entrypoint.py:14` lo dice («los pasos 3-5 no existen
 todavía: son M25»), y no hay ninguna tabla `restore_reconciliation`. Se implementa tal como está especificado en
 §8.3-§8.5 y D-94, con la fase A de contención **por digest** antes de la fase B de purga, y con las sesiones y las
