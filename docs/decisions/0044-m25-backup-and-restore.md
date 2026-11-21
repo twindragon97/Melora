@@ -452,12 +452,28 @@ el fichero). La reconciliación cierra así: por cada generación `g` de `H_db+1
 2. `INSERT` de la fila espejo con `generation = g` y `journaled_at = NULL`, con los valores **de la línea del
    diario** (y `ON CONFLICT DO NOTHING` si ya está);
 
-   > **A decidir en P4 antes de implementar (anotado el 2026-11-19 por la revisión de P1).** Ese
-   > `ON CONFLICT DO NOTHING` **parece inalcanzable**: si la fila de la generación `g` ya existe, el contador ya es
-   > ≥ `g`, con lo que el paso 1 (`journal_generation := g`) es un **descenso** y `ME005` lo rechaza antes de
-   > llegar al `INSERT`; y si esa fila ya tenía `journaled_at`, el paso 3 daría `ME016`. **Inferido por lectura, no
-   > ejecutado.** Hay que resolverlo explícitamente —o el reconciliador detecta «ya está» **antes** de tocar el
-   > contador, o el `ON CONFLICT` sobra— en vez de descubrirlo implementando.
+   > ~~**A decidir en P4 antes de implementar**~~ — **DECIDIDO el 2026-11-21, antes de encargar P4: el
+   > `ON CONFLICT DO NOTHING` se QUITA.** La revisión de P1 lo marcó como «parece inalcanzable», y razonado hasta
+   > el final lo es: una fila con `generation = g` sólo pudo insertarse cuando el contador valía `g` (lo exige R-2)
+   > y el contador **nunca baja** (lo exige R-1), así que si el bucle empieza en `H_db+1` no puede haber filas por
+   > encima. Un volcado es además **autoconsistente**: sus filas y su contador salen de la misma instantánea.
+   >
+   > **Y por eso quitarlo es mejor que dejarlo, no sólo más limpio: si esa colisión ocurriera alguna vez,
+   > significaría que R-1 o R-2 están roto, y `DO NOTHING` lo taparía.** Una violación de unicidad aquí es
+   > **fallo cerrado**. Se añade además una **aserción previa**: antes de tocar el contador, la reconciliación
+   > comprueba que no existe ninguna fila del espejo con `generation > H_db`, y si existe, para con un mensaje que
+   > lo diga. Es la misma disciplina que el resto de M25: lo que no se puede explicar, no se continúa en silencio.
+   >
+   > Los tres pasos de cada generación van **en una sola transacción**, que es lo que evita la tercera colisión
+   > (una fila con `journaled_at` nulo sobreviviendo a un fallo entre el paso 2 y el 3).
+
+   > **Y la otra pregunta abierta de P4 queda resuelta en el mismo sitio: el disparador R-1 NO necesita ninguna
+   > excepción.** La especificación avisaba de que «hay que decidir si el disparador admite una excepción acotada
+   > para la reconciliación (por ejemplo una función con `SECURITY DEFINER` o un rol propio)». No hace falta:
+   > **este bucle avanza el contador exactamente `+1` por generación**, así que R-1 se cumple **literalmente** y el
+   > paso 8 de §8.4 pasa de asignación a aserción. Conviene decirlo porque la alternativa —abrir una excepción en
+   > un disparador de seguridad— habría debilitado P1 para resolver un problema que el diseño ya no tiene, y
+   > además contradice la decisión de P1 de no tener **ninguna rama por rol** (ADR-0044 §6.3).
 3. **`UPDATE journaled_at` de NULL a valor en la misma transacción**, porque la línea **ya está en el fichero**: así
    el vaciado nunca la ve como pendiente ni la reescribe.
 
