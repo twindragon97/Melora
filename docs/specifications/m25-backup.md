@@ -334,6 +334,38 @@ parar el servidor; al revés, la base restaurada apunta a ficheros que la copia 
 
 ### P3 · La orden de restauración en el anfitrión y el marcador S1
 
+#### El modo de restauración, decidido antes de encargarlo (2026-11-21)
+
+La propia especificación avisaba de esto sin resolverlo: **una restauración de sólo datos sobre un esquema ya
+migrado dispara R-2 en cada fila del diario que venga ya marcada** (`journaled_at` no nulo ⇒ `ME015`). Hay que
+elegir a sabiendas, no descubrirlo con un fallo.
+
+**Decisión: restauración completa con `pg_restore --clean --if-exists`, nunca `--data-only`.** Los motivos, en
+orden de peso:
+
+1. Un volcado *custom* completo **crea los disparadores después de los datos**, así que R-2 no ve ninguna de las
+   filas restauradas. Con `--data-only` los disparadores ya existen y la restauración muere a mitad.
+2. El volcado lleva **el esquema de su propia revisión de Alembic**, así que restaurarlo completo deja la base
+   exactamente en el estado del volcado — que es lo que una restauración promete. Con sólo datos, el esquema
+   sería el de hoy y los datos de ayer: una mezcla que nadie ha probado.
+3. `--clean --if-exists` no necesita borrar la base, que `melora_owner` **no puede** hacer (no es superusuario ni
+   tiene `CREATEDB`, medido en P2a) y que además no se puede hacer estando conectado a ella.
+
+**Y la restauración se niega si el volcado es más nuevo que el código**, que ya estaba decidido (punto 9 de las
+decisiones de ADR-0044): si la revisión de Alembic del manifiesto **no está** en el historial que la imagen
+conoce, se para **antes de tocar nada**. El arranque sólo migra hacia delante, así que una base más nueva que el
+código no es recuperable, y descubrirlo después de haber sobrescrito los volúmenes sería lo peor posible.
+
+**El orden de la restauración, que es el inverso del de la copia:**
+
+> escribir el marcador **S1** → validar el manifiesto → restaurar la base → restaurar los ficheros → dejar el
+> diario en su sitio
+
+**S1 va primero y antes de tocar la base** porque es lo único que hace detectable una restauración de un volcado
+**sin** borrados posteriores (ADR-0004 §8.3, «límite honesto de la detección»). Si el proceso muere a mitad, el
+marcador ya está puesto y la compuerta sigue cerrada: el fallo seguro es «reconciliación pendiente», no «todo en
+orden».
+
 `melora restore`, con `api` y `worker` **parados**. Escribe `/data/instance/restore-pending` (señal **S1**) como
 primer paso, **antes** de tocar la base: es lo que hace detectable una restauración de un volcado sin borrados
 posteriores (§8.3, «límite honesto de la detección»).
