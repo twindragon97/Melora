@@ -77,7 +77,9 @@ _DATA_ROOT = PurePosixPath("/data")
 _STDERR_LIMIT = 2000
 _HASH_CHUNK = 1024 * 1024
 _SAFE_COMPONENT = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]+$")
-_DUMP_MAGIC = b"PGDMP"
+#: Cabecera del formato *custom* de `pg_dump`, verificada con el binario real. Publica: la usan el volcado y la
+#: validacion previa a una restauracion, que son dos modulos.
+DUMP_MAGIC = b"PGDMP"
 _DIRECTORY_MODE = 0o700
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -506,14 +508,14 @@ def _require_dump_header(dump_file: Path, partial_dir: Path) -> None:
     """
     try:
         with dump_file.open("rb") as handle:
-            found = handle.read(len(_DUMP_MAGIC))
+            found = handle.read(len(DUMP_MAGIC))
     except OSError as error:
         raise BackupError(
             f"pg_dump salio con 0 pero no se pudo leer {DUMP_FILE_NAME} en {partial_dir.name}: {error}"
         ) from error
-    if found != _DUMP_MAGIC:
+    if found != DUMP_MAGIC:
         raise BackupError(
-            f"pg_dump salio con 0 pero {DUMP_FILE_NAME} no empieza por {_DUMP_MAGIC!r} (hallado: {found!r}); "
+            f"pg_dump salio con 0 pero {DUMP_FILE_NAME} no empieza por {DUMP_MAGIC!r} (hallado: {found!r}); "
             f"la copia se queda en {partial_dir.name}"
         )
 

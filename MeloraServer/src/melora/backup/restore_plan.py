@@ -1,0 +1,212 @@
+"""Leer y validar una copia de seguridad antes de restaurarla, y el marcador S1 (M25 P3-1).
+
+Orden de la restauracion (`docs/specifications/m25-backup.md`): S1 -> validar -> restaurar base -> restaurar
+ficheros. Este modulo es S1 y validar; no ejecuta `pg_restore` ni copia ficheros.
+
+Lo que NO se valida aqui: el MAC del diario (necesita el llavero) ni su cadena (es trabajo de la reconciliacion,
+P4). Solo la integridad de bytes, que es barata y detecta una copia corrupta antes de empezar.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import os
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import melora
+
+from melora.backup.database_dump import DUMP_MAGIC, MEDIA_SET_NAME
+from melora.backup.errors import BackupError
+from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
+
+ARTWORK_SET_NAME = "artwork"
+AVATARS_SET_NAME = "avatars"
+RESTORE_MARKER_NAME = "restore-pending"
+
+_HASH_CHUNK = 1024 * 1024
+_FILE_MODE = 0o600
+_O_BINARY = getattr(os, "O_BINARY", 0)
+_MIGRATIONS_DIRECTORY = Path(melora.__file__).resolve().parent / "migrations" / "versions"
+
+
+@dataclass(frozen=True, slots=True)
+class RestorePlan:
+    """Una copia ya validada: el manifiesto leido y la ruta de cada artefacto."""
+
+    backup_directory: Path
+    manifest: BackupManifest
+    dump_file: Path
+    media_directory: Path
+    artwork_directory: Path
+    avatars_directory: Path
+    journal_file: Path
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreMarkerResult:
+    path: Path
+    #: `False` si ya existia: hay una restauracion o reconciliacion pendiente de antes y se deja intacta.
+    created: bool
+
+
+def known_alembic_revisions() -> frozenset[str]:
+    """Todas las revisiones que el codigo conoce, leidas con `ast` sin importar las migraciones."""
+    revisions: set[str] = set()
+    for path in _MIGRATIONS_DIRECTORY.glob("*.py"):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "revision"
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, str)
+            ):
+                revisions.add(node.value.value)
+    return frozenset(revisions)
+
+
+def validate_backup(backup_directory: Path) -> RestorePlan:
+    """Valida una copia sin tocar nada. Cada rechazo es un `BackupError` con su propio mensaje."""
+    manifest = _read_manifest(backup_directory)
+    dump_file = _check_dump(backup_directory, manifest)
+    _check_alembic_revision(manifest)
+    journal_file = _check_journal_export(backup_directory, manifest)
+    return RestorePlan(
+        backup_directory=backup_directory,
+        manifest=manifest,
+        dump_file=dump_file,
+        media_directory=backup_directory / MEDIA_SET_NAME,
+        artwork_directory=backup_directory / ARTWORK_SET_NAME,
+        avatars_directory=backup_directory / AVATARS_SET_NAME,
+        journal_file=journal_file,
+    )
+
+
+def write_restore_marker(
+    instance_directory: Path,
+    plan: RestorePlan,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> RestoreMarkerResult:
+    """S1: escribe `restore-pending` de forma atomica, modo 0600, sin sobrescribir uno existente.
+
+    Si ya existe NO se sobrescribe ni se falla: significa que hay una restauracion o reconciliacion pendiente de
+    antes, y perder esa informacion seria peor que no registrar esta. El llamador lo ve en `created=False`.
+    """
+    marker = instance_directory / RESTORE_MARKER_NAME
+    if marker.exists():
+        return RestoreMarkerResult(path=marker, created=False)
+
+    content = (
+        f"Restauracion en curso desde la copia {plan.backup_directory.name}\n"
+        f"instance_id de la copia: {plan.manifest.instance_id}\n"
+        f"escrito: {clock().isoformat()}\n"
+        "\n"
+        "Mientras este fichero exista, la compuerta de restauracion esta cerrada. Lo borra la reconciliacion\n"
+        "al terminar (ADR-0004 8.4, paso 8). No lo borres a mano.\n"
+    )
+    temporary = marker.with_name(f".{marker.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        # `os.replace` sobrescribiria un marcador creado entre la comprobacion y aqui; `link` falla si existe.
+        try:
+            os.link(temporary, marker)
+        except FileExistsError:
+            return RestoreMarkerResult(path=marker, created=False)
+        _fsync_directory(instance_directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return RestoreMarkerResult(path=marker, created=True)
+
+
+def _read_manifest(backup_directory: Path) -> BackupManifest:
+    path = backup_directory / MANIFEST_FILE_NAME
+    if not path.is_file():
+        raise BackupError(f"la copia no tiene {MANIFEST_FILE_NAME}: esta incompleta o no es una copia")
+    try:
+        return read_manifest(path)
+    except (ManifestError, OSError, UnicodeDecodeError) as error:
+        raise BackupError(f"no se puede leer {MANIFEST_FILE_NAME} de la copia: {error}") from error
+
+
+def _check_dump(backup_directory: Path, manifest: BackupManifest) -> Path:
+    database = manifest.database
+    dump_file = backup_directory / database.file
+    if not dump_file.is_file():
+        raise BackupError(f"falta el volcado {database.file} que el manifiesto declara")
+    sha256, size = _hash_file(dump_file)
+    if size != database.bytes:
+        raise BackupError(f"el volcado {database.file} mide {size} bytes y el manifiesto dice {database.bytes}")
+    if sha256 != database.sha256:
+        raise BackupError(f"el sha256 del volcado {database.file} no coincide con el del manifiesto")
+    with dump_file.open("rb") as handle:
+        found = handle.read(len(DUMP_MAGIC))
+    if found != DUMP_MAGIC:
+        raise BackupError(
+            f"el volcado {database.file} no empieza por {DUMP_MAGIC!r} (hallado: {found!r}): "
+            "no es un volcado en formato custom"
+        )
+    return dump_file
+
+
+def _check_alembic_revision(manifest: BackupManifest) -> None:
+    """El arranque solo migra hacia delante (ADR-0044, decision 9): un volcado mas nuevo que el codigo no se
+    recupera, y descubrirlo despues de sobrescribir los volumenes seria lo peor posible."""
+    revision = manifest.database.alembic_revision
+    if revision not in known_alembic_revisions():
+        raise BackupError(
+            f"la copia esta en la revision de Alembic {revision!r}, que este codigo no conoce: es mas nueva que "
+            "la imagen. Hace falta una imagen igual o posterior"
+        )
+
+
+def _check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Path:
+    block = manifest.journal_export
+    if block is None:
+        raise BackupError("el manifiesto no tiene el bloque journal_export: la copia no lleva el diario")
+    file_name = block.get("file")
+    expected_sha256 = block.get("sha256")
+    if not isinstance(file_name, str) or not file_name or not isinstance(expected_sha256, str):
+        raise BackupError("journal_export no declara 'file' y 'sha256' como cadenas")
+    if (
+        PurePosixPath(file_name).is_absolute()
+        or PureWindowsPath(file_name).is_absolute()
+        or ".." in PurePosixPath(file_name.replace("\\", "/")).parts
+    ):
+        raise BackupError(f"journal_export.file {file_name!r} debe ser relativo al directorio de la copia")
+    journal_file = backup_directory / file_name
+    if not journal_file.is_file():
+        raise BackupError(f"falta el fichero del diario {file_name} que journal_export declara")
+    sha256, _ = _hash_file(journal_file)
+    if sha256 != expected_sha256:
+        raise BackupError(f"el sha256 del diario {file_name} no coincide con el de journal_export")
+    return journal_file
+
+
+def _hash_file(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(_HASH_CHUNK):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Solo se omite en Windows (no se puede abrir un directorio); en Linux un fallo real se propaga."""
+    if os.name == "nt":
+        return
+    descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
