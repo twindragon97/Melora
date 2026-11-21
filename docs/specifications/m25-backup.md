@@ -414,6 +414,57 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### Tres decisiones de la ronda dos de P4 (2026-11-21, antes de implementarlas)
+
+Las tres salen de las dos puertas de cierre, que bloquearon P4, y de lo medido al verificar sus hallazgos. Están
+aquí y no sólo en `improvements.md` porque condicionan **cómo** se implementa lo que queda.
+
+**1. El rol: la reconciliación corre como `melora_owner`.** Enmienda a ADR-0004 §8.4, ya aplicada (commit
+`e6e72f25`). El motivo es que la guarda «sólo con la reconciliación reclamada» no impone nada mientras `melora_app`
+tenga `UPDATE` sobre la reclamación: puede ponerse en `running` y llamar a las tres funciones privilegiadas en la
+misma transacción, que leen la fila sin confirmar.
+
+**2. El orden del arranque, no una bandera.** La preparación del diario se parte en
+**verificar (sólo S4) → compuerta → reconciliar → inicializar y vaciar**. Dos razones, y la segunda es la que
+descarta la alternativa:
+
+- El rechazo de hoy convierte **S2 en fallo cerrado**, y la tabla de señales de ADR-0010 §3.3.3 dice que S2 es
+  «pendiente». El mensaje del rechazo **nombra el escenario de la restauración**, así que el código identifica el
+  caso para el que P4 existe y aborta antes de que la compuerta lo vea.
+- Y condicionar el arreglo a la señal «el diario va por delante» **no basta**: con `J_max == H_db` y filas
+  pendientes de un vaciado interrumpido, el vaciado se ejecuta, la fila pendiente no es la última línea y el
+  arranque la declara corrupta. La compuerta tampoco se evalúa. Con el orden partido, da igual qué señal cerró la
+  compuerta.
+
+`_require_tail_matches_mirror` **se queda intacta** para el vaciado de servicio: ahí la guarda sí debe ser
+estricta, porque fuera de una restauración el fichero no puede ir por delante del espejo.
+
+**3. El paso 2 en una restauración no anexa: marca.** `append_missing_tombstones` es hoy una llamada directa a
+`flush_and_checkpoint`, cuya guarda lanza `JournalCorrupt` justo en la condición del escenario. El acotado viene de
+las generaciones: el contador y la fila se confirman en la misma transacción, así que `H_db` es la generación máxima
+del espejo y toda fila pendiente cumple `generación ≤ H_db ≤ J_max`. O sea que **todas están ya en el fichero**. El
+paso 2 debe contrastar cada pendiente **con la línea de su propia generación** —`read_journal_fields` ya las entrega
+indexadas así— y marcar `journaled_at`, con fallo cerrado si la línea no coincide. Que *falten* líneas del fichero
+es el caso simétrico, y es el que **P5** convierte en fallo cerrado.
+
+La función vive en `platform/security_journal/` (lo exige la prueba de arquitectura de escritor único) y toma el
+cerrojo del diario.
+
+**4. Dónde van las reaplicaciones de estado de seguridad: paso 4b, sin renumerar.** La tabla por `kind` de más
+abajo necesita un paso propio, y tiene que ir **antes de la purga**, porque si el Owner A transfirió a B y luego se
+borró a A, la base restaurada tiene a A como único Owner y la purga fallaría con `LAST_OWNER` en cada arranque.
+
+Se numera **4b** y **no se renumera la secuencia**, aunque hoy sería barato: los números del 0 al 8 ya están
+congelados en sitios que no se pueden editar —los mensajes de commit, el cuerpo SQL de la 0079 («se audita una vez
+en el paso 8»), que la 0081 reutiliza, y la propia acta de la revisión—. Tras renumerar, «paso 6» significaría dos
+cosas según la fecha. `failed_step` registra **4** con un `error_code` propio, que es lo que esa columna necesita
+distinguir.
+
+**Y una advertencia sobre el alcance de la tabla por `kind`:** de los nueve tipos, dos no reaplican nada, uno ya
+está, **dos son de P6** —`credential_changed`, cuyo `payload` no basta ni debe bastar (D-88), y
+`external_account_unlinked`, **cuyo tipo todavía no existe** y que una prueba de arquitectura afirma hoy que no
+existe— y **cinco son el hueco de P4**.
+
 #### Pasos 6 y 7: dos decisiones más, con lo medido delante (2026-11-21)
 
 **1. El paso 6 necesita una tercera función `SECURITY DEFINER` con el mismo guarda.** Medido con
