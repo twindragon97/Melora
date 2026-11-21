@@ -414,6 +414,29 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### El paso 5 no puede llamar la rutina de borrado tal cual: vuelve a escribir en el diario (2026-11-21)
+
+§8.5 insiste en que la purga use **la misma rutina** que el borrado normal, y con razón: dos rutinas que deban
+hacer lo mismo divergen. Pero la rutina que existe —`public.delete_user_account(uuid, text)`, `SECURITY DEFINER`
+de la migración 0064— **sube `journal_generation` e inserta una entrada `user_deleted` en el espejo** (líneas
+226-243 de esa migración). En una reconciliación esos borrados **ya están en el diario**: llamarla por cada
+identidad resucitada **duplicaría entradas y subiría el contador**, y eso rompe de frente la aserción del paso 8
+(`journal_generation = max(H_db, J_max)`).
+
+**Decisión: se añade un modo reconciliación a la MISMA rutina** (migración 0079), que **omite el apunte en el
+diario y la subida del contador**. Todo lo demás es idéntico, que es lo que §8.5 pide. No se escribe una segunda
+rutina «parecida»: el riesgo que §8.5 señala es exactamente ése.
+
+Dos cosas que **ya están bien** y no hay que tocar:
+- **La entrada de auditoría `users.delete` la escribe el llamador en Python**, no la función SQL (medido:
+  `identity/user_deletion.py` paso 1). Así que en reconciliación basta con **no escribirla**, que es justo lo que
+  §8.4 paso 5 pide (*«la reconciliación se audita una sola vez en el paso 8»*).
+- **El tombstone ya es idempotente**: la función inserta con `ON CONFLICT DO NOTHING`, así que con el tombstone ya
+  restaurado por el paso 3 **se queda el del diario** y no genera un seudónimo nuevo.
+
+Y para no romper a quien ya la llama: la firma de dos argumentos **se conserva** como envoltorio que pasa el modo
+normal, de modo que el resto del servidor y la prueba de arquitectura que fija esa firma siguen valiendo.
+
 #### El paso 3 no puede correr como `melora_app`, y la salida NO es concederle el permiso (2026-11-21)
 
 **Medido:** `melora_app` tiene **sólo `SELECT`** sobre `user_tombstone` (`has_table_privilege`: INSERT, UPDATE y
