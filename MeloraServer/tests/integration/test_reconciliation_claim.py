@@ -155,6 +155,32 @@ async def test_un_latido_del_caducado_no_revive_su_reclamacion(engines):
     await heartbeat(app, claimant="b")  # y el vigente sí renueva
 
 
+async def test_la_ficha_falla_con_el_lease_caducado_aunque_el_reclamante_sea_el_mio(engines):
+    app, owner = engines
+    await claim_reconciliation(app, claimant="a")
+    async with owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE restore_reconciliation SET lease_expires_at = now() - interval '1 minute' WHERE id = 1")
+        )
+    async with app.begin() as connection:
+        with pytest.raises(ReconciliationClaimLost):
+            await assert_claim_held(connection, claimant="a")
+    assert (await _row(owner))["claimed_by"] == "a"
+
+
+async def test_un_latido_con_el_lease_caducado_no_lo_revive(engines):
+    app, owner = engines
+    await claim_reconciliation(app, claimant="a")
+    async with owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE restore_reconciliation SET lease_expires_at = now() - interval '1 minute' WHERE id = 1")
+        )
+    before = (await _row(owner))["lease_expires_at"]
+    with pytest.raises(ReconciliationClaimLost):
+        await heartbeat(app, claimant="a")
+    assert (await _row(owner))["lease_expires_at"] == before
+
+
 async def test_cerrar_deja_idle_con_last_reconciled_y_sin_reclamacion(engines):
     app, owner = engines
     await claim_reconciliation(app, claimant="a")
@@ -213,9 +239,13 @@ async def test_reclamos_simultaneos_los_gana_uno_solo(engines):
 async def test_la_ficha_bloquea_a_quien_quiere_retomar(engines):
     """Mientras A escribe con la ficha, B no puede retomar aunque el lease de A haya caducado."""
     app, owner = engines
-    await claim_reconciliation(app, claimant="a", lease_seconds=-1)
+    await claim_reconciliation(app, claimant="a", lease_seconds=60)
     async with app.connect() as connection:
         await assert_claim_held(connection, claimant="a")  # transaccion abierta con el bloqueo
+        # El lease caduca durante la escritura de A (misma transaccion, así que B sigue bloqueado).
+        await connection.execute(
+            text("UPDATE restore_reconciliation SET lease_expires_at = now() - interval '1 minute' WHERE id = 1")
+        )
         retake = asyncio.create_task(claim_reconciliation(app, claimant="b"))
         await asyncio.sleep(0.5)
         assert not retake.done()

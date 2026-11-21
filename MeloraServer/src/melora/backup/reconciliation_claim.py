@@ -29,9 +29,11 @@ DEFAULT_HEARTBEAT_PERIOD_SECONDS = 20.0
 # Misma forma que `ck_restore_reconciliation_error_code_shape` (migración 0077).
 ERROR_CODE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
+# Una sola forma de preguntar si el lease vive: la comparten el reclamo y la ficha de exclusión.
+_LEASE_ALIVE_EXPRESSION = "coalesce(lease_expires_at > now(), false)"
+
 _LOCK_ROW_SQL = text(
-    "SELECT state, claimed_by, "
-    "coalesce(lease_expires_at > now(), false) AS lease_alive "
+    f"SELECT state, claimed_by, {_LEASE_ALIVE_EXPRESSION} AS lease_alive "
     "FROM restore_reconciliation WHERE id = 1 FOR UPDATE"
 )
 _CLAIM_SQL = text(
@@ -42,7 +44,7 @@ _CLAIM_SQL = text(
 _HEARTBEAT_SQL = text(
     "UPDATE restore_reconciliation SET "
     "lease_expires_at = now() + make_interval(secs => :lease_seconds), heartbeat_at = now() "
-    "WHERE id = 1 AND state = 'running' AND claimed_by = :claimant"
+    f"WHERE id = 1 AND state = 'running' AND claimed_by = :claimant AND {_LEASE_ALIVE_EXPRESSION}"
 )
 _RELEASE_SQL = text(
     "UPDATE restore_reconciliation SET state = 'idle', last_reconciled_at = now(), "
@@ -54,9 +56,7 @@ _FAIL_SQL = text(
     "claimed_by = NULL, lease_expires_at = NULL, heartbeat_at = NULL "
     "WHERE id = 1 AND state = 'running' AND claimed_by = :claimant"
 )
-_ASSERT_HELD_SQL = text(
-    "SELECT state, claimed_by FROM restore_reconciliation WHERE id = 1 FOR UPDATE"
-)
+_ASSERT_HELD_SQL = _LOCK_ROW_SQL
 
 
 class ReconciliationClaimLost(BackupError):
@@ -115,18 +115,23 @@ async def claim_reconciliation(
 async def assert_claim_held(connection: AsyncConnection, *, claimant: str) -> None:
     """Ficha de exclusión: bloquea la fila en la transacción del llamador y exige ser el reclamante.
 
+    Exige además un lease vivo: un reclamante cuyo lease caducó se niega a escribir aunque nadie
+    haya retomado todavía, porque su bucle de latido ha muerto y ya no hay garantía de exclusión.
     El bloqueo dura hasta el fin de esa transacción, así que nadie puede retomar la reclamación
     mientras el llamador escribe.
     """
     row = (await connection.execute(_ASSERT_HELD_SQL)).one()
-    if row.state != "running" or row.claimed_by != claimant:
+    if row.state != "running" or row.claimed_by != claimant or not row.lease_alive:
         raise ReconciliationClaimLost("la reclamacion de la reconciliacion ya no es de este proceso")
 
 
 async def heartbeat(
     engine: AsyncEngine, *, claimant: str, lease_seconds: float = DEFAULT_LEASE_SECONDS
 ) -> None:
-    """Renueva el lease sólo si la ficha sigue siendo mía; un caducado no revive su reclamación."""
+    """Renueva el lease sólo si la ficha sigue siendo mía Y su lease vive; uno caducado no revive.
+
+    Aunque nadie más haya reclamado, un lease caducado no se renueva: lanza `ReconciliationClaimLost`.
+    """
     async with engine.begin() as connection:
         result = await connection.execute(
             _HEARTBEAT_SQL, {"claimant": claimant, "lease_seconds": lease_seconds}
