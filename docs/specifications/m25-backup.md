@@ -211,6 +211,49 @@ un **quinto lector** junto a los cuatro de P2b; va en su propio trozo.
   volcado da por disponibles, que es una comprobación más fuerte y necesita el quinto lector.
 - `missing_available_assets` va **siempre presente**, y vacío es lo normal.
 
+##### El bloque `journal_export` y dónde cae el vaciado (2026-11-21, antes de encargar P2d)
+
+**1. El vaciado va ANTES del volcado, y necesita otro motor.** `flush_and_checkpoint` **escribe** (marca
+`journaled_at`), y el rol de la copia, `melora_backup`, es de **sólo lectura**: no puede vaciar. Así que P2d
+recibe un motor con permiso de escritura, aparte del de la copia, y el orden completo de una copia queda:
+
+> vaciar el diario → volcar (en la instantánea) → copiar ficheros → exportar el diario → manifiesto
+
+*Antes* del volcado, para que el volcado contenga el espejo **ya marcado** y no filas pendientes que el fichero
+exportado sí tiene. No se finge atomicidad: entre el vaciado y la exportación pueden anexarse líneas nuevas, así
+que el manifiesto registra **las dos** generaciones —la que el volcado vio (`database.journal_generation`, leída
+de la instantánea) y la punta del fichero exportado (`journal_export.last_generation`)— y reconciliarlas es
+trabajo de P4.
+
+**2. Un vaciado que falla hace fallar la copia.** Es *fail closed*, y el motivo es que una copia que omite en
+silencio entradas del diario de seguridad es peor que una copia que no existe: el diario es el registro
+inviolable, y su valor entero está en que no le falte nada sin avisar.
+
+**3. Sin diario no hay copia.** Una instancia en marcha **siempre** tiene diario con al menos una línea
+(`initialize_journal` escribe `journal_initialized` al arrancar), así que un `journal.jsonl` ausente o vacío
+significa que algo va mal: **fallo cerrado**, no un bloque con campos nulos. Eso evita además volver a meter
+campos anulables en el manifiesto.
+
+**4. Esquema concreto:**
+
+```jsonc
+"journal_export": {
+  "file": "journal.jsonl",   // relativo al directorio de la copia
+  "sha256": "…",             // del FICHERO exportado, integridad de bytes
+  "lines": 0,                // numero de lineas; con la cadena, detecta truncamiento
+  "last_generation": 0,      // punta del fichero exportado
+  "last_sha256": "…",        // hash de la ultima linea: punta de la CADENA
+  "key_version": 1,          // version del llavero con la que se calculo el MAC
+  "mac": "…"                 // `checkpoint_mac` sobre {instance_id, key_version, last_generation, last_sha256}
+}
+```
+
+El MAC **reutiliza `checkpoint_mac`** en vez de inventar otro: es la misma primitiva ya verificada que firma el
+checkpoint, con la misma semántica (la punta de la cadena, atada a la instancia), y así una restauración puede
+comprobar que la exportación es íntegra **y de esta instancia**. `key_version` entra en el manifiesto y por tanto
+en `keyring.key_versions_required`, que es lo que la regla 6 de ADR-0004 §6.1 necesita para no destruir una
+versión que una copia retenida aún usa.
+
 De dónde sale cada conjunto, y **los dos tienen que leerse en la conexión de la instantánea**, no con un motor
 propio:
 - `key_versions_required`: la consulta de `read_key_versions_in_use` (`data/keyring_check.py:81`), que es una
