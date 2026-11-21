@@ -22,6 +22,7 @@ from melora.audit.tombstone import read_tombstone_key_versions_on
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.platform.errors import ConfigurationError
 from melora.platform.keyring import Keyring
+from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.startup import read_mirror_state_on
 from melora.platform.security_journal.writer import journal_path, read_journal_tail
 
@@ -91,20 +92,46 @@ async def read_restore_gate_readings(
     mirror = await read_mirror_state_on(connection)
     state = (await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()
     tombstone_versions = await read_tombstone_key_versions_on(connection)
-    # Un fichero ausente cuenta como cola 0: si el espejo ya había anexado algo, S4 lo rechazó antes.
-    try:
-        journal_tail = await asyncio.to_thread(read_journal_tail, journal_path(instance_directory))
-        journal_last_generation = journal_tail.last_generation
-    except FileNotFoundError:
-        journal_last_generation = 0
     return RestoreGateReadings(
         marker_present=marker_present,
         mirror_generation=mirror.generation,
-        journal_last_generation=journal_last_generation,
+        journal_last_generation=await _read_journal_last_generation(instance_directory),
         reconciliation_state=str(state),
         tombstone_key_versions=tombstone_versions,
         keyring_versions=keyring.versions,
     )
+
+
+async def _read_journal_last_generation(instance_directory: Path) -> int:
+    # Un fichero ausente cuenta como cola 0: si el espejo ya había anexado algo, S4 lo rechazó antes.
+    try:
+        journal_tail = await asyncio.to_thread(read_journal_tail, journal_path(instance_directory))
+    except FileNotFoundError:
+        return 0
+    return journal_tail.last_generation
+
+
+async def evaluate_worker_restore_gate(
+    connection: AsyncConnection, *, instance_directory: Path
+) -> RestoreGateResult:
+    """La compuerta tal como la ve el worker (ADR-0010 3.3.2): sólo S1, S2 y S3, en solo lectura.
+
+    S4 y S5 no son del worker, y no es un descuido: S5 necesita las versiones de clave de los
+    tombstones y el llavero, y el worker no tiene `k_tombstone` (ADR-0010 2.3); S4 ya impide que
+    `api` abra la compuerta (3.3.3). Con S1, S2 o S3 el resultado es el mismo que daría `api`,
+    porque la decisión sigue siendo `evaluate_restore_gate_readings`: las dos lecturas que el worker
+    no hace se pasan vacías, y con ellas S5 no puede añadirse. Sólo importa si la compuerta está
+    abierta, no cuál de los dos cierres es.
+    """
+    readings = RestoreGateReadings(
+        marker_present=(instance_directory / RESTORE_MARKER_NAME).exists(),
+        mirror_generation=await read_journal_generation(connection),
+        journal_last_generation=await _read_journal_last_generation(instance_directory),
+        reconciliation_state=str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()),
+        tombstone_key_versions=frozenset(),
+        keyring_versions=frozenset(),
+    )
+    return evaluate_restore_gate_readings(readings)
 
 
 class RestoreGateClosed(ConfigurationError):

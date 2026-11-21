@@ -76,6 +76,7 @@ from melora.platform.config import (
     load_signal_calls_per_turn,
     load_signal_idle_seconds,
     load_worker_settings,
+    security_journal_directory,
 )
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
 from melora.platform.keyring import lazy_keyring
@@ -85,6 +86,7 @@ from melora.worker.generation_loop import build_generation_loop_parts, run_gener
 from melora.worker.cache_usage import run_cache_usage_loop
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.worker.invitation_purge import purge_old_terminal_invitations, run_invitation_purge_loop
+from melora.worker.restore_gate_wait import wait_for_open_restore_gate
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
 from melora.worker.signal_reader import SignalReader
@@ -347,6 +349,19 @@ async def run(settings: Settings) -> None:
     _register_shutdown_handlers(asyncio.get_running_loop(), stop_event)
 
     engine = create_worker_engine(settings)
+    # Antes de construir nada que pueda trabajar: con la compuerta cerrada el worker no arranca
+    # ni la cola, ni el scheduler, ni las purgas (ADR-0010 3.3.2).
+    try:
+        gate_opened = await wait_for_open_restore_gate(
+            engine, stop_event, instance_directory=security_journal_directory()
+        )
+    except BaseException:
+        await engine.dispose()
+        raise
+    if not gate_opened:
+        await engine.dispose()
+        logger.info("Apagado durante la espera de la compuerta de restauracion")
+        return
     acquisition_worker = AcquisitionWorker(
         engine=engine,
         audio_source=YouTubeMusicAudioSource(
