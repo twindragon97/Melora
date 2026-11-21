@@ -83,14 +83,18 @@ def generate_pseudonym() -> str:
     return PSEUDONYM_PREFIX + "".join(reversed(characters))
 
 
-def compute_subject_digest(keyring: Keyring, user_id: uuid.UUID) -> bytes:
-    """`HMAC-SHA256(k_tombstone, user_id)` con la versión activa del llavero.
+def compute_subject_digest(keyring: Keyring, user_id: uuid.UUID, *, key_version: int | None = None) -> bytes:
+    """`HMAC-SHA256(k_tombstone, user_id)`, con la versión activa del llavero salvo que se pida otra.
 
     Se firma el UUID en su forma canónica de texto (minúsculas con guiones): es
     la misma representación para quien calcula hoy y para quien recalcule
     desde un backup, y no depende de cómo cada driver serialice un UUID.
+
+    `key_version` existe para la contención tras restaurar (ADR-0004 §8.4 paso 4):
+    un tombstone se escribió con la versión que estaba activa entonces, y
+    comparar solo con la activa de hoy no encontraría los anteriores a una rotación.
     """
-    tombstone_key = keyring.derive(KeyPurpose.TOMBSTONE)
+    tombstone_key = keyring.derive(KeyPurpose.TOMBSTONE, key_version=key_version)
     return hmac.new(tombstone_key, str(user_id).encode("ascii"), hashlib.sha256).digest()
 
 

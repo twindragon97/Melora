@@ -14,14 +14,15 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.audit.tombstone import compute_subject_digest
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
 from melora.platform.security_journal.startup import flush_and_checkpoint
@@ -208,3 +209,81 @@ async def restore_tombstones(connection: AsyncConnection, records: list[Effectiv
             f"{mismatched} tombstone(s) de la base no coinciden con el diario (id, seudonimo o version de clave)"
         )
     return TombstoneRestoreResult(inserted=inserted, already_present=len(values) - inserted)
+
+
+#: `revoke_reason` de lo que cierra la contencion; no es un codigo de `session.revoked` (no se notifica a nadie:
+#: la instancia esta reconciliandose y ninguna sesion esta viva para recibirlo).
+REVOKE_REASON_RESTORE_CONTAINMENT = "restore_containment"
+
+_SELECT_USER_IDS_SQL = text("SELECT id FROM app_user")
+_DISABLE_USERS_SQL = text(
+    "UPDATE app_user SET status = 'disabled', permissions_version = permissions_version + 1, updated_at = :now "
+    "WHERE id = ANY(CAST(:user_ids AS uuid[])) AND status != 'disabled'"
+)
+_REVOKE_ALL_SESSIONS_SQL = text(
+    "UPDATE session SET revoked_at = :now, revoke_reason = :reason WHERE revoked_at IS NULL"
+)
+_REVOKE_ALL_REFRESH_TOKENS_SQL = text(
+    "UPDATE refresh_token SET status = 'revoked', revoked_at = :now, revoke_reason = :reason "
+    "WHERE status != 'revoked'"
+)
+# Misma definicion de «pendiente» que `invitation_manage._PENDING`.
+_REVOKE_PENDING_INVITATIONS_SQL = text(
+    "UPDATE invitation SET revoked_at = :now "
+    "WHERE revoked_at IS NULL AND uses < max_uses AND expires_at > :now"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ContainmentResult:
+    """Lo que dejo la fase A. Los `user_id` resucitados solo viven aqui, en memoria: ni `repr` ni logs."""
+
+    resurrected_user_ids: frozenset[uuid.UUID] = field(repr=False)
+    users_disabled: int
+    sessions_revoked: int
+    refresh_tokens_revoked: int
+    invitations_revoked: int
+
+
+async def contain_resurrected_identities(
+    connection: AsyncConnection, keyring: Keyring, records: list[EffectiveRecord]
+) -> ContainmentResult:
+    """Paso 4, fase A (ADR-0004 §8.4, D-89, D-385): contiene antes de purgar, en la transaccion de quien llama.
+
+    1. Busca POR DIGEST, nunca por `user_id`: calcula el digest de cada `user_id` de `app_user` con cada version de
+       clave presente en los registros vigentes y lo compara con sus `subject_digest`. Las coincidencias son las
+       identidades resucitadas y pasan a `disabled`.
+    2. Revoca TODAS las sesiones y refresh tokens de la instancia y todas las invitaciones pendientes, de todo el
+       mundo: el volcado resucita sesiones cerradas e invitaciones revocadas despues del backup.
+
+    Si el llamante hace rollback no queda nada a medias; si la ejecucion falla despues, queda en el lado seguro.
+    Ningun mensaje ni log lleva `user_id` ni digests, solo recuentos.
+    """
+    digests_by_version: dict[int, set[bytes]] = {}
+    for record in records:
+        digests_by_version.setdefault(record.digest_key_version, set()).add(record.subject_digest)
+
+    resurrected: set[uuid.UUID] = set()
+    user_ids = [row.id for row in (await connection.execute(_SELECT_USER_IDS_SQL)).all()]
+    for key_version, digests in digests_by_version.items():
+        for user_id in user_ids:
+            if compute_subject_digest(keyring, user_id, key_version=key_version) in digests:
+                resurrected.add(user_id)
+
+    now = datetime.now(timezone.utc)
+    users_disabled = 0
+    if resurrected:
+        users_disabled = (
+            await connection.execute(_DISABLE_USERS_SQL, {"user_ids": [str(user_id) for user_id in resurrected], "now": now})
+        ).rowcount
+    reason = {"now": now, "reason": REVOKE_REASON_RESTORE_CONTAINMENT}
+    sessions_revoked = (await connection.execute(_REVOKE_ALL_SESSIONS_SQL, reason)).rowcount
+    refresh_tokens_revoked = (await connection.execute(_REVOKE_ALL_REFRESH_TOKENS_SQL, reason)).rowcount
+    invitations_revoked = (await connection.execute(_REVOKE_PENDING_INVITATIONS_SQL, {"now": now})).rowcount
+    return ContainmentResult(
+        resurrected_user_ids=frozenset(resurrected),
+        users_disabled=users_disabled,
+        sessions_revoked=sessions_revoked,
+        refresh_tokens_revoked=refresh_tokens_revoked,
+        invitations_revoked=invitations_revoked,
+    )
