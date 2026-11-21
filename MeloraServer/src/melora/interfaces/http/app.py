@@ -215,6 +215,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_realtime_enabled,
+    load_restore_gate_lifespan_check,
     load_credential_reset_ttl_hours,
     load_credential_reset_max_failed_attempts,
     load_invitation_max_failed_attempts,
@@ -306,6 +307,7 @@ from melora.providers.lastfm_client import (
 )
 from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
+from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
 from melora.platform.security_journal.health import read_journal_health
 from melora.platform.security_journal.startup import (
     default_checkpoint_file,
@@ -595,6 +597,31 @@ async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
         logging.getLogger(__name__).error("lastfm.gate.startup_clear_failed (%s)", type(error).__name__)
 
 
+async def _require_open_restore_gate(app: FastAPI) -> None:
+    """ADR-0010 §3.3.1 punto 6: si la compuerta no esta abierta, el `lifespan` falla y no se sirve.
+
+    Reutiliza `evaluate_restore_gate`, la misma evaluacion que la preparacion (ADR-0004 §8.5).
+    Una excepcion en el `lifespan` hace que Uvicorn no sirva y que `server.started` quede en falso,
+    asi que `api_entrypoint.run` sale con `STARTUP_FAILURE` (R13-M1) y el contenedor lo nota.
+
+    El despliegue es monoproceso (`uvicorn.Config` sin `workers=`), asi que NO es el arreglo del
+    peligro multiproceso del ADR: es defensa en profundidad para la ventana entre que `_prepare`
+    termina y el puerto se abre (otra replica podria iniciar una restauracion) y para el dia que
+    alguien anada `workers=`.
+    """
+    engine = getattr(app.state, "restore_gate_engine", None)
+    keyring_provider = getattr(app.state, "restore_gate_keyring_provider", None)
+    if engine is None or keyring_provider is None or not load_restore_gate_lifespan_check():
+        return
+    async with engine.connect() as connection:
+        result = await evaluate_restore_gate(
+            connection, instance_directory=security_journal_directory(), keyring=keyring_provider()
+        )
+        await connection.rollback()
+    if not result.is_open:
+        raise RestoreGateClosed(refusal_message(result))
+
+
 @asynccontextmanager
 async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """Cierra al apagar lo que tiene hilos propios que haya que parar.
@@ -613,6 +640,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     Un fallo al cerrar **no** tumba el apagado: un proceso que no puede morir
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
+    await _require_open_restore_gate(app)
     await _clear_lastfm_startup_stops(app)
     drain_task = _start_bulk_drainer(app)
     import_runner_task = _start_playlist_import_runner(app)
@@ -1595,6 +1623,9 @@ def create_app(
         )
     )
     app.state.avatar_sweeper = AvatarOrphanSweeper(engine=app_engine, artwork_root=artwork_root)
+    # M25 P4. Lo que el `lifespan` necesita para comprobar la compuerta de restauracion.
+    app.state.restore_gate_engine = app_engine
+    app.state.restore_gate_keyring_provider = keyring_provider
     # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
     app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
     app.state.artwork_fetcher = ArtworkFetcher(

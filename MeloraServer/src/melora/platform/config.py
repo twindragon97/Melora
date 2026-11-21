@@ -1493,6 +1493,19 @@ def load_realtime_enabled() -> bool:
     return _flag(REALTIME_ENABLED_ENV, default=True)
 
 
+# --- Comprobacion de la compuerta de restauracion en el lifespan (M25 P4) -------
+RESTORE_GATE_LIFESPAN_CHECK_ENV = f"{_ENV_PREFIX}RESTORE_GATE_LIFESPAN_CHECK"
+
+
+def load_restore_gate_lifespan_check() -> bool:
+    """Si el `lifespan` de `api` comprueba la compuerta de restauracion; activada por defecto.
+
+    Solo existe para que la bateria de integracion, que monta la app sobre bases y diarios
+    de prueba sin llavero real, pueda apagarla (mismo criterio que `REALTIME_ENABLED`).
+    """
+    return _flag(RESTORE_GATE_LIFESPAN_CHECK_ENV, default=True)
+
+
 # --- Tope diario de Downloads sobre resultados externos (M7 S16, ADR-0020 §6.2) --
 SEARCH_RESULT_DAILY_CAP_ENV = f"{_ENV_PREFIX}SEARCH_RESULT_DAILY_CAP"
 
