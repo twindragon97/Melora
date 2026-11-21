@@ -12,6 +12,7 @@ y necesita la mecanica de importar. No es un olvido.
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -46,11 +47,10 @@ class EffectiveRecord:
     payload: dict[str, Any]
 
 
-def read_effective_records(journal_file: Path, keyring: Keyring) -> list[EffectiveRecord]:
-    """Paso 1: valida la cadena, comprueba el llavero y devuelve los registros vigentes por generacion.
+def read_journal_fields(journal_file: Path) -> list[dict[str, Any]]:
+    """Lee y valida la cadena entera y devuelve las lineas parseadas, de la generacion 1 a la ultima.
 
-    Fallo cerrado (`JournalReconciliationError`) si el fichero falta o esta vacio, la cadena esta rota, o algun
-    registro vigente usa una `digest_key_version` que el llavero no tiene (S5).
+    Fallo cerrado (`JournalReconciliationError`) si el fichero falta, esta vacio o la cadena esta rota.
     """
     try:
         lines = journal_file.read_bytes().decode("utf-8").splitlines()
@@ -62,9 +62,18 @@ def read_effective_records(journal_file: Path, keyring: Keyring) -> list[Effecti
         raise JournalReconciliationError("el diario de seguridad esta vacio")
     try:
         validate_chain(lines)
-        parsed = [parse_line(line) for line in lines]
+        return [parse_line(line) for line in lines]
     except JournalFormatError as error:
         raise JournalReconciliationError(f"la cadena del diario de seguridad no es valida: {error}") from error
+
+
+def read_effective_records(journal_file: Path, keyring: Keyring) -> list[EffectiveRecord]:
+    """Paso 1: valida la cadena, comprueba el llavero y devuelve los registros vigentes por generacion.
+
+    Fallo cerrado (`JournalReconciliationError`) si el fichero falta o esta vacio, la cadena esta rota, o algun
+    registro vigente usa una `digest_key_version` que el llavero no tiene (S5).
+    """
+    parsed = read_journal_fields(journal_file)
 
     last_override_generation: dict[str, int] = {}
     for fields in parsed:
@@ -243,6 +252,97 @@ class ContainmentResult:
     sessions_revoked: int
     refresh_tokens_revoked: int
     invitations_revoked: int
+
+
+_LOCK_COUNTER_SQL = text("SELECT journal_generation FROM security_journal_state FOR UPDATE")
+_READ_COUNTER_SQL = text("SELECT journal_generation FROM security_journal_state")
+_COUNT_MIRROR_ABOVE_SQL = text("SELECT count(*) FROM security_journal_entry WHERE generation > :generation")
+_BUMP_COUNTER_SQL = text("UPDATE security_journal_state SET journal_generation = :generation")
+# Sin `ON CONFLICT`: una fila por encima del contador significaria que R-1 o R-2 estan rotos, y `DO NOTHING` lo
+# taparia. `tombstone_id` sale de la subconsulta para quedar nulo cuando el `user_deleted` fue superado por un
+# `tombstones_overridden` y el paso 3 no restauro su tombstone (la FK lo rechazaria).
+_REPLAY_INSERT_SQL = text(
+    "INSERT INTO security_journal_entry "
+    "(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at, journaled_at) "
+    "VALUES (:generation, :kind, :subject_digest, :digest_key_version, "
+    "(SELECT id FROM user_tombstone WHERE id = :tombstone_id), CAST(:payload AS jsonb), :at, NULL)"
+)
+# La linea YA esta en el fichero: sin esto el vaciado la veria pendiente y la anexaria otra vez.
+_REPLAY_MARK_JOURNALED_SQL = text(
+    "UPDATE security_journal_entry SET journaled_at = now() WHERE generation = :generation AND journaled_at IS NULL"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class JournalReplayResult:
+    replayed: int
+    final_generation: int
+
+
+def _replayed_tombstone_id(fields: dict[str, Any]) -> uuid.UUID | None:
+    tombstone = fields["payload"].get("tombstone") if fields["kind"] == USER_DELETED_KIND else None
+    if not isinstance(tombstone, dict):
+        return None
+    try:
+        return uuid.UUID(tombstone["id"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
+async def replay_journal_into_mirror(engine: AsyncEngine, journal_fields: list[dict[str, Any]]) -> JournalReplayResult:
+    """Paso 8: reproduce en el espejo las generaciones del fichero que la base no tiene, de una en una.
+
+    Por cada `g` de `H_db + 1` a `J_max`, en orden y cada una en UNA transaccion: contador a `g` (exactamente +1, asi
+    R-1 se cumple tal cual), `INSERT` de la fila con los valores de la linea y `journaled_at` de NULL a valor (R-3),
+    porque la linea ya esta en el fichero. Los disparadores de la 0075 no necesitan excepcion alguna.
+
+    `journal_fields` es la salida de `read_journal_fields`. `engine` conecta como `melora_app`. Fallo cerrado
+    (`JournalReconciliationError`) si hay filas del espejo por encima de `H_db`, si el contador cambia bajo los pies
+    del bucle o si al terminar no vale `max(H_db, J_max)`.
+    """
+    journal_max = journal_fields[-1]["generation"]
+    async with engine.connect() as connection:
+        database_generation = (await connection.execute(_READ_COUNTER_SQL)).scalar_one()
+        above = (await connection.execute(_COUNT_MIRROR_ABOVE_SQL, {"generation": database_generation})).scalar_one()
+    if above:
+        raise JournalReconciliationError(
+            f"el espejo tiene {above} fila(s) por encima de la generacion {database_generation}: R-1 o R-2 rotos"
+        )
+
+    replayed = 0
+    for generation in range(database_generation + 1, journal_max + 1):
+        fields = journal_fields[generation - 1]
+        if fields["generation"] != generation:
+            raise JournalReconciliationError(f"la linea {generation - 1} del diario no es la generacion {generation}")
+        subject_digest = fields["subject_digest"]
+        async with engine.begin() as connection:
+            current = (await connection.execute(_LOCK_COUNTER_SQL)).scalar_one()
+            if current != generation - 1:
+                raise JournalReconciliationError(
+                    f"el contador del diario cambio durante la reconciliacion (esperaba {generation - 1}, hay {current})"
+                )
+            await connection.execute(_BUMP_COUNTER_SQL, {"generation": generation})
+            await connection.execute(
+                _REPLAY_INSERT_SQL,
+                {
+                    "generation": generation,
+                    "kind": fields["kind"],
+                    "subject_digest": None if subject_digest is None else bytes.fromhex(subject_digest),
+                    "digest_key_version": fields["digest_key_version"],
+                    "tombstone_id": _replayed_tombstone_id(fields),
+                    "payload": json.dumps(fields["payload"], sort_keys=True, ensure_ascii=False),
+                    "at": datetime.fromisoformat(fields["at"]),
+                },
+            )
+            await connection.execute(_REPLAY_MARK_JOURNALED_SQL, {"generation": generation})
+        replayed += 1
+
+    expected = max(database_generation, journal_max)
+    async with engine.connect() as connection:
+        final = (await connection.execute(_READ_COUNTER_SQL)).scalar_one()
+    if final != expected:
+        raise JournalReconciliationError(f"el contador del diario vale {final} y deberia valer {expected}")
+    return JournalReplayResult(replayed=replayed, final_generation=final)
 
 
 async def contain_resurrected_identities(

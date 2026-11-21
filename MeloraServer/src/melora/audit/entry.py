@@ -151,6 +151,9 @@ class AuditAction(StrEnum):
     #: Un admin deshace un merge de artistas. La exige `catalog_undo_merge`, y el recurso es el `catalog_merge`
     #: (`resource_id` = `merge_id`), porque la funcion localiza la fila por ahi. Mismo resumen que el merge.
     CATALOG_ARTIST_MERGE_UNDONE = "catalog.artist.merge_undone"
+    #: Cierra la reconciliacion tras restaurar (M25 P4-9, ADR-0004 §8.4 paso 8). Actor `system`, sin recurso ni
+    #: objetivo, y un resumen de solo recuentos.
+    RESTORE_RECONCILED = "restore.reconciled"
 
 
 class AuditOutcome(StrEnum):
@@ -325,6 +328,9 @@ class SummaryKey(StrEnum):
     KIND = "kind"
     ABSORBED_ID = "absorbed_id"
     SURVIVOR_ID = "survivor_id"
+    GENERATIONS_REPLAYED = "generations_replayed"
+    TOMBSTONES_RESTORED = "tombstones_restored"
+    USERS_DISABLED_COUNT = "users_disabled_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -528,6 +534,17 @@ class ChangeSummary:
                 (SummaryKey.KIND, kind),
                 (SummaryKey.ABSORBED_ID, CatalogRowId(absorbed_id)),
                 (SummaryKey.SURVIVOR_ID, CatalogRowId(survivor_id)),
+            )
+        )
+
+    @classmethod
+    def restore_reconciled(cls, generations_replayed: int, tombstones_restored: int, users_disabled: int) -> ChangeSummary:
+        """Recuentos de la reconciliacion tras restaurar: cuantas generaciones, tombstones e identidades, nunca cuales."""
+        return cls(
+            facts=(
+                (SummaryKey.GENERATIONS_REPLAYED, generations_replayed),
+                (SummaryKey.TOMBSTONES_RESTORED, tombstones_restored),
+                (SummaryKey.USERS_DISABLED_COUNT, users_disabled),
             )
         )
 

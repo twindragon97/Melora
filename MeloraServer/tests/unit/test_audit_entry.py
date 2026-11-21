@@ -231,6 +231,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "matching.resolution.chosen",
         "owner.break_glass",
         "personalization.radio_on_demand.created",
+        "restore.reconciled",
         "security.refresh_reuse_detected",
         "settings.audit_retention.changed",
         "toolchain.ytdlp.update",
