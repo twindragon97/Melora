@@ -414,6 +414,28 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### El vocabulario de ADR-0004 §8.2/§8.4 está DESFASADO: las dos tablas que nombra no existen (2026-11-21)
+
+**Medido en el esquema real** antes de encargar el paso 3, y hay que decirlo porque un agente que lea el ADR al
+pie de la letra **crearía una tabla duplicada**:
+
+| ADR-0004 dice | Lo que existe de verdad |
+|---|---|
+| `tombstone_journal_entry(generation PK, tombstone_id, journaled_at)` | **`security_journal_entry`**`(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at, journaled_at)` |
+| contador `deletion_generation` en una fila única | **`security_journal_state`**`(id, instance_id, journal_generation)` |
+
+`deletion_generation` **no existe en ninguna columna de la base** (comprobado: 0 coincidencias en
+`information_schema`). M24a **generalizó** el espejo de tombstones al diario de seguridad con sus nueve tipos, y
+el ADR se quedó con los nombres de antes. Así que:
+
+- *«insertar … y su `tombstone_journal_entry`»* (paso 3) significa **la fila del espejo en
+  `security_journal_entry`**, y ésa la pone el bucle de reproducción de ADR-0044 §6.3, generación por generación.
+  El paso 3 sólo tiene que devolver la fila de **`user_tombstone`**.
+- *«`deletion_generation := max(H_db, J_max)`»* (paso 8) significa **`security_journal_state.journal_generation`**,
+  y con el bucle de §6.3 pasa de asignación a **aserción**.
+
+Esto **no reabre ninguna decisión**: es la misma cosa con el nombre que de verdad tiene.
+
 #### AVISO para quien escriba `tombstones_overridden`: la forma del `payload` la fijó el LECTOR (2026-11-21)
 
 **Nadie escribe ese tipo todavía** (medido: aparece en la tupla de 0056, en `format.py` y con su `KindClass` en
