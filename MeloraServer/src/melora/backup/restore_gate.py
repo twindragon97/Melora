@@ -4,7 +4,7 @@ Sólo evalúa; no decide qué hacer. La decisión (fallar el arranque hoy, recon
 exista) es del llamador. Evalúa S1, S2, S3 y S5.
 
 S4 (diario ausente, ajeno o corrupto con el espejo ya inicializado) **no** está aquí a
-propósito: `prepare_security_journal` la cubre antes de que esta compuerta corra, y
+propósito: `verify_security_journal` la cubre antes de que esta compuerta corra, y
 duplicarla daría dos criterios para lo mismo.
 """
 

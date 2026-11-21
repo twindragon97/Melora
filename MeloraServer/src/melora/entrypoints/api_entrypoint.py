@@ -3,8 +3,10 @@
 Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
 
 1. Conectar como `melora_owner`, tomar el advisory lock de la clave 1,
-   aplicar migraciones, liberar el lock y descartar las credenciales de
-   `melora_owner`.
+   aplicar migraciones, cerrar la conexión y liberar el lock. Las credenciales
+   de `melora_owner` siguen en `settings` (`owner_database_url`: versiones de
+   clave, valor de comprobación y motor de la reconciliación); se descartan
+   justo antes de servir.
 2. Bootstrap del Owner (ADR-0006 §7), con el rol `melora_app`, bajo el
    advisory lock de la clave 2. Si no hay Owner activo y faltan o son
    inválidas las variables `MELORA_OWNER_*`, la preparación falla y el
@@ -49,7 +51,11 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
-from melora.platform.security_journal.startup import default_checkpoint_file, prepare_security_journal
+from melora.platform.security_journal.startup import (
+    default_checkpoint_file,
+    initialize_security_journal,
+    verify_security_journal,
+)
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
@@ -227,7 +233,8 @@ def _without_owner_credentials(settings: Settings) -> Settings:
 
 
 async def _prepare(settings: Settings) -> None:
-    """Preparacion de `api`: migrar, llavero, relleno, diario, compuerta de restauracion y Owner.
+    """Preparacion de `api`: migrar, llavero, relleno, verificar diario, compuerta de restauracion,
+    inicializar diario y Owner.
 
     Con una reconciliacion pendiente la ejecuta (§8.4); si la compuerta sigue cerrada despues,
     la preparacion falla con `RestoreGateClosed` y el puerto no se abre.
@@ -247,11 +254,16 @@ async def _prepare(settings: Settings) -> None:
     # `_load_keyring_or_fail` ya ha detenido el arranque (B1 de ADR-0039 §6).
     try:
         await backfill_subject_digests(settings, keyring)
-        # Antes del bootstrap: `journal_initialized` debe ser la generacion 1, y si la senal S4 se niega
-        # (diario perdido o ajeno) no conviene haber creado ya un Owner.
-        await prepare_security_journal(settings, keyring)
-        # Despues del diario (S2 y S5 lo leen) y antes del Owner (ADR-0004 §8.4).
+        # Verificar -> compuerta -> inicializar. La verificacion solo aplica S4 (diario ilegible, perdido o
+        # ajeno); un diario POR DELANTE del espejo es S2 y lo resuelve la compuerta, asi que verificar no
+        # puede rechazarlo ni inicializar/vaciar puede ir antes (con filas pendientes de un vaciado
+        # interrumpido el vaciado convertiria la cola en «corrupto» y la compuerta nunca se evaluaria).
+        # Si S4 se niega no se ha creado aun un Owner.
+        await verify_security_journal(settings)
+        # Despues de verificar (S2 y S5 leen el diario) y antes del Owner (ADR-0004 §8.4).
         await _require_open_restore_gate(settings, keyring)
+        # Antes del bootstrap: `journal_initialized` debe ser la generacion 1.
+        await initialize_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc

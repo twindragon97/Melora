@@ -36,13 +36,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.backup.restore_gate import RestoreGateStatus, RestoreSignal, evaluate_restore_gate
 from melora.platform.config import Settings
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.startup import (
     JournalStartupRefused,
     initialize_journal,
-    prepare_journal,
     read_mirror_state,
+    verify_journal,
     verify_journal_against_mirror,
 )
 from melora.platform.security_journal.writer import flush, journal_path, stage
@@ -254,10 +255,7 @@ async def test_s4_espejo_con_contenido_anexado_y_sin_fichero_el_arranque_se_nieg
     with pytest.raises(JournalStartupRefused):
         verify_journal_against_mirror(state, env.journal_file)
     with pytest.raises(JournalStartupRefused):
-        await asyncio.wait_for(
-            prepare_journal(env.app_engine, env.directory, TEST_KEYRING, env.directory / "checkpoint.json"),
-            WAIT_SECONDS,
-        )
+        await asyncio.wait_for(verify_journal(env.app_engine, env.directory), WAIT_SECONDS)
     assert not env.journal_file.exists(), "el arranque rechazado no debe crear un diario nuevo"
 
 
@@ -279,9 +277,33 @@ async def test_s4_fichero_de_otra_instancia_el_arranque_se_niega(journal_env: Jo
     with pytest.raises(JournalStartupRefused):
         verify_journal_against_mirror(state, env.journal_file)
     with pytest.raises(JournalStartupRefused):
-        await asyncio.wait_for(
-            prepare_journal(env.app_engine, env.directory, TEST_KEYRING, env.directory / "checkpoint.json"),
-            WAIT_SECONDS,
-        )
+        await asyncio.wait_for(verify_journal(env.app_engine, env.directory), WAIT_SECONDS)
     assert env.journal_file.read_bytes() == (foreign + "\n").encode("utf-8")
+
+
+async def test_diario_por_delante_del_espejo_la_verificacion_pasa_y_la_compuerta_ve_s2(
+    journal_env: JournalEnv,
+) -> None:
+    """El orden verificar -> compuerta: un diario por delante (base restaurada) no es S4; la compuerta lo evalua
+    y devuelve RECONCILIATION_PENDING con S2."""
+    env = journal_env
+    instance = uuid.UUID(env.instance_id)
+    previous = GENESIS_PREV
+    lines: list[str] = []
+    for generation in range(1, env.base + 2):  # una linea mas que el espejo
+        kind, digest = ("journal_initialized", None) if generation == 1 else ("user_disabled", bytes([generation % 256]) * 32)
+        line, previous = build_line(
+            kind=kind, instance_id=instance, generation=generation, at=datetime.now(UTC),
+            subject_digest=digest, digest_key_version=None if digest is None else 1, payload={}, prev=previous,
+        )
+        lines.append(line)
+    env.journal_file.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+    await asyncio.wait_for(verify_journal(env.app_engine, env.directory), WAIT_SECONDS)
+
+    async with env.app_engine.connect() as connection:
+        result = await evaluate_restore_gate(connection, instance_directory=env.directory, keyring=TEST_KEYRING)
+        await connection.rollback()
+    assert result.status is RestoreGateStatus.RECONCILIATION_PENDING
+    assert RestoreSignal.S2_DATABASE_BEHIND_JOURNAL in result.signals
 

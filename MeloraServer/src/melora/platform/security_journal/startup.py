@@ -1,7 +1,8 @@
 """Arranque del diario de seguridad en `api` (M24a-1a S5, ADR-0039 §6, spec m24a-users §1.3).
 
-Orden en la preparacion de `api`: relleno del digest -> senal S4 -> `journal_initialized` si
-`journal_generation = 0` -> vaciado de pendientes (con checkpoint). Despues, un vaciado periodico.
+Orden en la preparacion de `api`: relleno del digest -> verificacion S4 (`verify_journal`) -> compuerta de
+restauracion (y reconciliacion) -> `journal_initialized` si `journal_generation = 0` -> vaciado de pendientes
+(con checkpoint) (`initialize_and_flush_journal`). Despues, un vaciado periodico.
 
 Los mensajes de error no llevan datos de usuario: solo rutas de instancia y la causa.
 """
@@ -78,11 +79,16 @@ async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> None:
-    """Senal S4. Lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
+    """Senal S4 (ADR-0010 §3.3.3): lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
 
     Un fichero con contenido debe llevar siempre el `instance_id` del espejo. Un fichero ausente o vacio solo
     se tolera si nunca se anexo nada (ninguna fila con `journaled_at`): un fallo entre el primer `stage` y el
     primer vaciado no pierde nada y el vaciado lo repone. Si el espejo ya anexo algo, la ausencia es perdida.
+
+    NO rechaza el diario por delante del espejo (`tail.last_generation > state.generation`): eso no es S4 sino
+    S2 (base restaurada de una copia anterior), y lo detecta la compuerta de restauracion
+    (`backup/restore_gate.py`, `mirror_generation < journal_last_generation`), que dispara la reconciliacion.
+    Rechazarlo aqui impedia que la compuerta llegara a evaluarse. No volver a meter ese rechazo.
     """
     try:
         tail = read_journal_tail(journal_file)
@@ -103,12 +109,6 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file} pertenece a otra instancia; no se arranca."
         )
-    if tail.last_generation > state.generation:
-        raise JournalStartupRefused(
-            f"El diario de seguridad {journal_file} va por delante del espejo (base restaurada de una copia "
-            "anterior); no se arranca."
-        )
-
 
 async def initialize_journal(engine: AsyncEngine) -> bool:
     """Escribe `journal_initialized` si `journal_generation = 0`; devuelve si lo escribio.
@@ -146,13 +146,19 @@ def default_checkpoint_file() -> Path:
     return security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
 
 
-async def prepare_journal(
-    engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
-) -> None:
+async def verify_journal(engine: AsyncEngine, journal_directory: Path) -> None:
+    """Primera fase del arranque: solo S4. No escribe nada."""
     journal_file = journal_path(journal_directory)
     state = await read_mirror_state(engine)
     # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
     await asyncio.to_thread(verify_journal_against_mirror, state, journal_file)
+
+
+async def initialize_and_flush_journal(
+    engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
+) -> None:
+    """Tercera fase del arranque, DESPUES de la compuerta: inicializa y vacia pendientes."""
+    journal_file = journal_path(journal_directory)
     if await initialize_journal(engine):
         logger.info("security_journal.initialized")
     try:
@@ -163,11 +169,20 @@ async def prepare_journal(
         ) from error
 
 
-async def prepare_security_journal(settings: Settings, keyring: Keyring) -> None:
-    """Punto de entrada de la preparacion de `api`: abre su conexion como `melora_app`."""
+async def verify_security_journal(settings: Settings) -> None:
+    """Fase 1 de `api` (antes de la compuerta): abre su conexion como `melora_app`."""
     engine = create_app_engine(settings)
     try:
-        await prepare_journal(engine, security_journal_directory(), keyring, default_checkpoint_file())
+        await verify_journal(engine, security_journal_directory())
+    finally:
+        await engine.dispose()
+
+
+async def initialize_security_journal(settings: Settings, keyring: Keyring) -> None:
+    """Fase 3 de `api` (despues de la compuerta): abre su conexion como `melora_app`."""
+    engine = create_app_engine(settings)
+    try:
+        await initialize_and_flush_journal(engine, security_journal_directory(), keyring, default_checkpoint_file())
     finally:
         await engine.dispose()
 

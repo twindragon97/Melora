@@ -8,7 +8,8 @@ una copia anterior al borrado.
 Los disparadores de 0075 impiden bajar `journal_generation` (R-1: solo +1), asi que el desfase se crea por el lado
 del fichero: se extiende la cadena del espejo con lineas nuevas y validas.
 
-Se conduce por `prepare_security_journal` + `_require_open_restore_gate` (los dos pasos de `_prepare` que importan)
+Se conduce por `verify_security_journal` + `_require_open_restore_gate` + `initialize_security_journal`, que son los
+pasos de `_prepare` que importan aqui y **en su orden real** (B1-a partio la preparacion del diario en dos),
 y no por `_prepare` entero: este ultimo ademas migra, carga/crea el llavero de la instancia, rellena digests y crea al
 Owner, y nada de eso interviene aqui. Con el llavero de pruebas fijo `_prepare` obligaria a vaciar tablas compartidas.
 """
@@ -104,11 +105,13 @@ def _write_journal_ahead(path: Path, instance_id: uuid.UUID, mirror_generation: 
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Bloqueador 1: `verify_journal_against_mirror` lanza JournalStartupRefused cuando el diario va por delante "
-        "del espejo (S2 deberia ser 'pendiente', ADR-0010 §3.3.3) y la preparacion corre antes de la compuerta. "
-        "Bloqueador 2 (tapado por el 1): el paso 2 es `flush_and_checkpoint`, cuyo `_require_tail_matches_mirror` "
-        "lanza JournalCorrupt en esa misma condicion. Lo quita la pieza que los arregle; entonces esta prueba "
-        "pasara y el xfail estricto obligara a quitar la marca."
+        "Bloqueador 1 ARREGLADO (B1-a): la verificacion del diario ya no trata 'va por delante' como fallo "
+        "cerrado y el orden del arranque es verificar -> compuerta -> inicializar, asi que la compuerta SI se "
+        "evalua y arranca la reconciliacion. "
+        "Bloqueador 2, el que queda y el que esta prueba exhibe hoy: el paso 2 es `flush_and_checkpoint`, cuyo "
+        "`_require_tail_matches_mirror` (writer.py) lanza JournalCorrupt en esa misma condicion. Medido: muere en "
+        "writer.py:410 pasando por reconciliation_run.py:148. Lo quita B1-b; entonces esta prueba pasara y el "
+        "xfail estricto obligara a quitar la marca."
     ),
 )
 async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
@@ -136,8 +139,9 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
             monkeypatch.setattr(module, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
 
-        await startup.prepare_security_journal(test_db_env, _KEYRING)
+        await startup.verify_security_journal(test_db_env)
         await api_entrypoint._require_open_restore_gate(test_db_env, _KEYRING)
+        await startup.initialize_security_journal(test_db_env, _KEYRING)
 
         async with owner.connect() as conn:
             remaining = {row.id for row in await conn.execute(
