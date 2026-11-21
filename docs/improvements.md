@@ -4195,3 +4195,49 @@ Y §3.3.1 añade **dos defensas más que tampoco existen**:
 
 No abrió el paso 6, el paso 7, las migraciones 0077 y 0078 ni el cuerpo de varias pruebas. **Eso también es
 información**: el veredicto es parcial, así que no vale como gate completo de P4 aunque se arreglen B1 y B2.
+
+### Ronda dos: lo cerrado y lo medido (2026-11-21)
+
+**La batería completa de integración sobre P4: 2 rojas, 3230 verdes, 2 h 08.** Las dos las produjo una prueba
+escrita en P2 **para fallar a propósito con la instrucción puesta**, y las dos eran consecuencia real de las cuatro
+migraciones nuevas. Vale la pena anotar que el mecanismo funcionó: ninguna de las dos la habría encontrado leyendo.
+
+1. `restore_reconciliation` sin clasificar → `DATA_IN_DUMP`. Excluir sus filas sería **peor**: `pg_restore --clean`
+   dejaría la tabla con cero filas, que es lo que la fila única sembrada existe para evitar.
+2. La sonda del lector de instantáneas apuntaba a la 0075 con la cabeza ya en la 0080. **Y arreglarla como pedía el
+   mensaje no bastaba:** la autorreparación de esa prueba **reaplica la cabeza**, y la 0080 creaba su función con
+   `CREATE FUNCTION` a secas. Medido contra `melora_ci`: la forma antigua falla con `DuplicateFunctionError`, la
+   nueva pasa. La 0078, la 0079 y la 0080 pasan a `CREATE OR REPLACE`, que ya era la forma de las otras **13**
+   migraciones con funciones del proyecto; las de P4 eran las únicas que se desviaban.
+
+   *Lección transferible:* una prueba que dice exactamente qué valor poner invita a ponerlo sin leer la premisa que
+   el propio comentario declara. Aquí la premisa era «la cabeza es idempotente» y había dejado de ser cierta.
+
+**F2 cerrada (`b2424264`).** El rojo que la justifica no es una aserción que cambia: es un **`DID NOT RAISE`** en el
+caso de la cuenta real, o sea que con `p_reconciling = NULL` la cuenta **se borraba**. La 0081 pone la guarda sin
+copiar el cuerpo: lo importa de la 0079 e inserta la guarda sobre un ancla que exige ser única, con `RuntimeError`
+si la 0079 cambia.
+
+**F1: decidido que la reconciliación corra como `melora_owner`** (enmienda a ADR-0004 §8.4, con el motivo escrito).
+Cuatro premisas medidas antes de encargarla, y **dos cambiaron el encargo**:
+
+| premisa | lo medido |
+|---|---|
+| ¿Revocar `EXECUTE` a `melora_app` rompe el borrado en servicio? | **No.** La envoltura de dos argumentos es `SECURITY DEFINER` y de `melora_owner`, así que dentro de ella `current_user` ya es el propietario |
+| ¿`PUBLIC` conserva `EXECUTE`? | **No** en ninguna de las cuatro: las tres migraciones lo revocaron. Medido con `has_function_privilege`, no leyendo `GRANT`s |
+| ¿Alguna guarda depende del rol que conecta? | **Sí, y sale a favor:** A2/N1 acepta `actor_kind = 'system' AND session_user = '<propietario>'`, y `session_user` **no** cambia dentro de una `SECURITY DEFINER`. La rama de actor `system` estaba escrita desde la 0064 pensando en una conexión de propietario |
+| ¿Hay una conexión de propietario viva en la compuerta? | **No.** `apply_migrations()` toma el cerrojo, migra y **lo libera**. Lo que queda son las credenciales. Esto **corrigió una frase falsa** que yo ya había escrito en la enmienda del ADR, y además es bueno: sin el cerrojo de migración, una segunda réplica contiende por el *lease* en vez de morir por `migration_lock_timeout_ms` |
+
+Y un efecto que no buscaba y conviene dejar escrito: **el disparador que sella `occurred_at` y
+`retention_days_at_insert` exime al propietario de `audit_event`** (0009, por ADR-0006 §13.6), y `audit/store.py`
+omite esas dos columnas **a propósito** «porque las sella la base». Medido: las dos tienen `DEFAULT now()` y
+`DEFAULT audit_retention_days()`, **idénticos a lo que pone el disparador**, y son `NOT NULL`. O sea que escribir
+auditoría desde la conexión del propietario deja los mismos valores y no hay que tocar `store.py`. **Queda anotado
+porque la coincidencia no es evidente**: un cambio futuro en el disparador o en los `DEFAULT` la rompería en
+silencio, y nadie lo notaría.
+
+**Dato duro para la pieza del worker**, medido hoy: `melora_worker` **no tiene `SELECT`** sobre
+`restore_reconciliation`, y ADR-0010 §3.3.2 le exige evaluar S1, S2 y S3 «desde la base de datos con
+`melora_worker`». Así que esa pieza necesita una migración de permisos, no sólo código. Y
+`test_restore_reconciliation_table.py::test_app_puede_leer_y_actualizar_y_nadie_mas_escribe` afirma hoy
+`worker_any: False` y `app_update: True`: **las dos aserciones cambian**, cada una en una pieza distinta.
