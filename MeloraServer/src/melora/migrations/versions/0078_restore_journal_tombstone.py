@@ -3,10 +3,15 @@
 Revision ID: 0078_restore_journal_tombstone
 Revises: 0077_restore_reconciliation
 
-ADR-0004 §8.4 manda que la reconciliacion corra con `melora_app`, pero `melora_app` solo tiene `SELECT` sobre
-`user_tombstone` (0009 le quito el `INSERT`). La salida NO es concederle el permiso: es una funcion
-`SECURITY DEFINER`, propiedad de `melora_owner`, como el borrado de 0064 (docs/specifications/m25-backup.md,
-«El paso 3 no puede correr como `melora_app`...»).
+Cuando se escribio esta migracion, ADR-0004 §8.4 mandaba que la reconciliacion corriera con `melora_app`, que
+solo tiene `SELECT` sobre `user_tombstone` (0009 le quito el `INSERT`). La salida NO fue concederle el permiso:
+es una funcion `SECURITY DEFINER`, propiedad de `melora_owner`, como el borrado de 0064
+(docs/specifications/m25-backup.md, «El paso 3 no puede correr como `melora_app`...»).
+
+**La enmienda de ADR-0004 §8.4 (M25 P4, ronda dos) cambio esa premisa:** la reconciliacion corre con
+`melora_owner`, y la 0082 revoca el `EXECUTE` que esta migracion concede. La funcion **sigue haciendo falta**,
+pero por el **guarda de estado** del punto 3, no por el privilegio: es lo que impide escribir tombstones con la
+instancia sirviendo.
 
 ### Los tres guardas
 
@@ -19,8 +24,11 @@ ADR-0004 §8.4 manda que la reconciliacion corra con `melora_app`, pero `melora_
    unicamente cuando la compuerta (S3) esta cerrada y la instancia no sirve. Con la instancia en `idle` no
    existe ninguna via para que `melora_app` fabrique un tombstone.
 
-`EXECUTE` solo para `melora_app`, con el nombre literal (norma del proyecto, ADR-0044). Esta migracion no crea
-tablas ni concede `INSERT`.
+`EXECUTE` solo para el rol **configurado** de la aplicacion, resuelto con `validate_role_name(... db_app.user)`
+igual que en las otras 56 migraciones. La version anterior usaba el nombre **literal** `melora_app` diciendo que
+era «norma del proyecto»; era una cita mia aplanada y **la norma no existia** (medido el 2026-11-21: 56
+migraciones usan el rol configurado y 3 el literal, y las 3 eran de P4). Esta migracion no crea tablas ni concede
+`INSERT`.
 """
 
 from __future__ import annotations
@@ -28,6 +36,9 @@ from __future__ import annotations
 from typing import Sequence, Union
 
 from alembic import op
+
+from melora.data.migrate import validate_role_name
+from melora.platform.config import load_settings
 
 revision: str = "0078_restore_journal_tombstone"
 down_revision: Union[str, None] = "0077_restore_reconciliation"
@@ -78,7 +89,8 @@ $body$
 def upgrade() -> None:
     op.execute(_FUNCTION_SQL)
     op.execute(f"REVOKE ALL ON FUNCTION {_FUNCTION_SIGNATURE} FROM PUBLIC")
-    op.execute(f'GRANT EXECUTE ON FUNCTION {_FUNCTION_SIGNATURE} TO "melora_app"')
+    app_role = validate_role_name(load_settings().db_app.user)
+    op.execute(f'GRANT EXECUTE ON FUNCTION {_FUNCTION_SIGNATURE} TO "{app_role}"')
 
 
 def downgrade() -> None:

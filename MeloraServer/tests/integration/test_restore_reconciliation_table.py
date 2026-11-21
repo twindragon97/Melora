@@ -185,11 +185,18 @@ async def test_el_rol_configurado_no_conserva_los_privilegios_que_revoca_el_0082
     """
     rows = await _owner_rows(
         test_db_env,
-        "SELECT has_function_privilege(:app, 'public.delete_user_account(uuid,text,boolean)', 'EXECUTE') AS fn, "
+        "SELECT has_function_privilege(:app, 'public.delete_user_account(uuid,text,boolean)', 'EXECUTE') AS delete_three, "
+        "has_function_privilege(:app, 'public.restore_journal_tombstone(uuid,bytea,integer,text,timestamptz)', "
+        "'EXECUTE') AS tombstone, "
+        "has_function_privilege(:app, 'public.restore_purge_expired_audit(integer)', 'EXECUTE') AS purge, "
+        "has_function_privilege(:app, 'public.delete_user_account(uuid,text)', 'EXECUTE') AS delete_two, "
         "has_table_privilege(:app, 'restore_reconciliation', 'UPDATE') AS upd",
         {"app": test_db_env.db_app.user},
     )
-    assert rows == [{"fn": False, "upd": False}]
+    # La cuarta (`delete_two`, el borrado normal) debe conservarse: prueba que la revocacion fue quirurgica.
+    assert rows == [
+        {"delete_three": False, "tombstone": False, "purge": False, "delete_two": True, "upd": False}
+    ]
 
 
 async def test_melora_app_no_puede_ponerse_en_running_para_llamar_a_las_funciones(test_db_env: Settings):
