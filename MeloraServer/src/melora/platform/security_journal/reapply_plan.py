@@ -114,7 +114,15 @@ def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> li
     if kind == USER_ENABLED_KIND:
         return [SetAccountStatus(subject, "active", generation)]
     if kind == ROLE_CHANGED_KIND:
-        return [SetRole(subject, _role(payload, "to", where), generation)]
+        role = _role(payload, "to", where)
+        # La unica via legitima a Owner es `owner_transferred`, que respeta degradar->promover y es atomica. Un
+        # `role_changed` hacia owner seria una via alternativa que se salta esa atomicidad y puede chocar con
+        # `ux_app_user_single_owner`; se rechaza en vez de interpretarla.
+        if role == "owner":
+            raise JournalReconciliationError(
+                f"{where}: un cambio de rol hacia owner solo es valido como owner_transferred"
+            )
+        return [SetRole(subject, role, generation)]
     if kind == PERMISSIONS_CHANGED_KIND:
         revoke = _string_set(payload, "revoked", where)
         restore = _string_set(payload, "restored", where)

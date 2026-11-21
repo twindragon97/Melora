@@ -64,6 +64,7 @@ logger = logging.getLogger(__name__)
 _OWNER_ROLE = "owner"
 _ADMIN_ROLE = "admin"
 _SELECT_USER_IDS_SQL = text("SELECT id FROM app_user")
+_SELECT_KEY_VERSIONS_SQL = text("SELECT DISTINCT digest_key_version FROM app_user")
 _COUNT_OWNERS_SQL = text("SELECT count(*) FROM app_user WHERE role = 'owner'")
 
 
@@ -90,6 +91,13 @@ async def reapply_security_state(
 
     Corre en la transaccion de quien llama. `journal_fields` es la salida de `read_journal_fields`.
     """
+    # La resolucion de sujetos recalcula digests con las claves del llavero, asi que un usuario cuya version de clave
+    # almacenada no esta en el llavero no puede casar nunca y "no se resuelve" dejaria de significar "no esta en la
+    # base". El entrante de un traspaso es el unico sujeto cuya version no viene en la linea, asi que la guarda por
+    # linea no lo protege. Misma politica que la senal S5 con los tombstones (ADR-0010 §3.3.3).
+    stored_versions = {row.digest_key_version for row in (await connection.execute(_SELECT_KEY_VERSIONS_SQL)).all()}
+    if not stored_versions <= set(keyring.versions):
+        raise ReapplyError("algun usuario de la base usa una version de clave que el llavero no tiene")
     journal_generation = await read_journal_generation(connection)
     operations = plan_security_reapply(journal_fields, journal_generation)
     user_ids = [row.id for row in (await connection.execute(_SELECT_USER_IDS_SQL)).all()]

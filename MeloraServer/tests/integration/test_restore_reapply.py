@@ -41,7 +41,9 @@ async def connection(test_db_env: Settings):
     await engine.dispose()
 
 
-async def _insert_user(connection: AsyncConnection, role: str = "listener", status: str = "active") -> uuid.UUID:
+async def _insert_user(
+    connection: AsyncConnection, role: str = "listener", status: str = "active", key_version: int = 1
+) -> uuid.UUID:
     user_id = uuid.uuid4()
     suffix = user_id.hex[:12]
     await connection.execute(
@@ -50,10 +52,10 @@ async def _insert_user(connection: AsyncConnection, role: str = "listener", stat
             "role, status, created_at, updated_at, subject_digest, digest_key_version) "
             "VALUES (:id, :username, :email, 'Reaplicar', "
             "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-            ":role, :status, now(), now(), sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)"
+            ":role, :status, now(), now(), sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), :key_version)"
         ),
         {"id": user_id, "username": f"reaplicar-{suffix}", "email": f"reaplicar-{suffix}@example.test",
-         "role": role, "status": status},
+         "role": role, "status": status, "key_version": key_version},
     )
     return user_id
 
@@ -206,6 +208,24 @@ async def test_un_traspaso_cuyo_destino_usa_una_version_de_clave_ausente_del_lla
     assert result.skipped_unknown_subject == 1
 
 
+async def test_un_usuario_con_version_de_clave_ausente_del_llavero_hace_fallar_el_paso_aunque_la_linea_sea_impecable(
+    connection: AsyncConnection,
+) -> None:
+    """Ese usuario no puede casar nunca: "no se resuelve" seria ambiguo y las omisiones, silenciosas."""
+    await _seed_owner(connection)
+    stranger = await _insert_user(connection, key_version=3)
+    survivor = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "role_changed", survivor, 2, {"from": "admin", "to": "listener"})]
+
+    with pytest.raises(ReapplyError) as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert str(stranger) not in str(raised.value)
+    assert stranger.hex not in str(raised.value)
+    assert await _role_and_status(connection, survivor) == ("admin", "active")
+
+
 async def test_un_sujeto_inexistente_se_omite_y_se_cuenta(connection: AsyncConnection) -> None:
     await _seed_owner(connection)
     survivor = await _insert_user(connection, role="admin")
@@ -251,7 +271,8 @@ async def test_una_identidad_resucitada_no_recibe_estado_pero_si_se_la_degrada(
         _line(base + 2, "role_changed", resurrected, 2, {"from": "owner", "to": "admin"}),
     ]
     bystander = await _insert_user(connection, role="admin")
-    lines.append(_line(base + 3, "role_changed", bystander, 2, {"from": "admin", "to": "owner"}))
+    to_digest = compute_subject_digest(_KEYRING, bystander, key_version=2).hex()
+    lines.append(_line(base + 3, "owner_transferred", resurrected, 2, {"to_digest": to_digest}))
 
     result = await reapply_security_state(connection, _KEYRING, lines, frozenset({resurrected}))
 
@@ -378,7 +399,7 @@ async def test_no_escribe_en_el_diario(connection: AsyncConnection) -> None:
     lines = [
         _line(base + 1, "user_disabled", other, 2, {"via": "admin"}),
         _line(base + 2, "role_changed", other, 2, {"from": "admin", "to": "listener"}),
-        _line(base + 3, "role_changed", owner, 2, {"from": "owner", "to": "owner"}),
+        _line(base + 3, "user_enabled", owner, 2, {"via": "admin"}),
     ]
 
     result = await reapply_security_state(connection, _KEYRING, lines, frozenset())

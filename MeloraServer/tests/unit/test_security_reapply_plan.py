@@ -49,6 +49,16 @@ def test_role_changed_takes_to_not_from() -> None:
     assert plan == [SetRole(_ref(ALICE), "listener", 5)]
 
 
+def test_role_changed_to_owner_fails_closed_without_personal_data() -> None:
+    """La via legitima a Owner es `owner_transferred`; esta se salta la atomicidad del traspaso."""
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "role_changed", {"from": "admin", "to": "owner"})], 0)
+    message = str(error.value)
+    assert ALICE not in message
+    assert "generacion 5" in message
+    assert "owner_transferred" in message
+
+
 def test_two_permission_diffs_of_the_same_subject_give_two_operations_in_order() -> None:
     journal = [
         _line(5, "permissions_changed", {"revoked": ["a", "b"], "restored": []}),
