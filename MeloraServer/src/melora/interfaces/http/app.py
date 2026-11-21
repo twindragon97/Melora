@@ -215,7 +215,6 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_realtime_enabled,
-    load_restore_gate_lifespan_check,
     load_credential_reset_ttl_hours,
     load_credential_reset_max_failed_attempts,
     load_invitation_max_failed_attempts,
@@ -608,16 +607,36 @@ async def _require_open_restore_gate(app: FastAPI) -> None:
     peligro multiproceso del ADR: es defensa en profundidad para la ventana entre que `_prepare`
     termina y el puerto se abre (otra replica podria iniciar una restauracion) y para el dia que
     alguien anada `workers=`.
+
+    Unica excepcion: si la base NO SE PUEDE ALCANZAR (`OSError` al abrir la conexion: rechazada,
+    sin ruta, DNS, tiempo agotado) la comprobacion no opina y deja seguir. No debilita nada: en
+    produccion `_prepare` corre antes de Uvicorn y ya se niega a lanzarlo sin base
+    (`DatabaseUnavailableError`), asi que el `lifespan` nunca se alcanza con la base caida; solo
+    llega asi una app construida a mano (la resiliencia que fija `test_realtime_lifespan`). La
+    excepcion es SOLO esa: un `SQLAlchemyError` (credencial rechazada, tabla ausente, permiso,
+    `CHECK`) o cualquier fallo al evaluar con la conexion ya abierta es una anomalia que una
+    compuerta de seguridad no debe ignorar, y sigue propagando.
     """
     engine = getattr(app.state, "restore_gate_engine", None)
     keyring_provider = getattr(app.state, "restore_gate_keyring_provider", None)
-    if engine is None or keyring_provider is None or not load_restore_gate_lifespan_check():
+    if engine is None or keyring_provider is None:
         return
-    async with engine.connect() as connection:
+    connection = engine.connect()
+    try:
+        await connection.start()
+    except OSError as error:
+        # Solo el tipo: el mensaje puede arrastrar configuracion (hallazgo F3).
+        logging.getLogger(__name__).warning(
+            "restore.gate.lifespan_check_skipped_database_unreachable (%s)", type(error).__name__
+        )
+        return
+    try:
         result = await evaluate_restore_gate(
             connection, instance_directory=security_journal_directory(), keyring=keyring_provider()
         )
         await connection.rollback()
+    finally:
+        await connection.close()
     if not result.is_open:
         raise RestoreGateClosed(refusal_message(result))
 

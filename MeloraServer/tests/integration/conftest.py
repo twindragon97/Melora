@@ -185,17 +185,6 @@ def _realtime_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _restore_gate_lifespan_check_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Las pruebas que montan `create_app` no comprueban la compuerta de restauracion en el `lifespan`.
-
-    Esa comprobacion (M25 P4, ADR-0010 §3.3.1 punto 6) lee el diario del volumen de instancia y
-    el llavero; la bateria monta la app sobre diarios de prueba. Por entorno y no por parametro
-    de `create_app`, como `_realtime_off`; `test_restore_gate_lifespan.py` la activa a proposito.
-    """
-    monkeypatch.setenv("MELORA_RESTORE_GATE_LIFESPAN_CHECK", "false")
-
-
-@pytest.fixture(autouse=True)
 async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
     """Cierra al terminar cada prueba los motores que `create_app_engine` creó.
 
