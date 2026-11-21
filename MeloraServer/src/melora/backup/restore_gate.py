@@ -120,7 +120,7 @@ def refusal_message(result: RestoreGateResult) -> str:
     )
     return (
         f"compuerta de restauracion cerrada: {kind}; senales activas: {signals}. "
-        "La reconciliacion llegara en M25; hasta entonces `api` no sirve."
+        "`api` no sirve hasta que la compuerta este abierta."
     )
 
 

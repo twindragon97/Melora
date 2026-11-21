@@ -75,8 +75,8 @@ def test_sin_pendiente_una_version_ausente_no_cierra_nada():
     assert result.signals == ()
 
 
-def test_el_mensaje_nombra_las_senales_y_m25():
+def test_el_mensaje_nombra_las_senales_y_que_api_no_sirve():
     result = evaluate_restore_gate_readings(_readings(marker_present=True, reconciliation_state="failed"))
     message = refusal_message(result)
     assert "S1" in message and "S3" in message
-    assert "M25" in message
+    assert "`api` no sirve" in message

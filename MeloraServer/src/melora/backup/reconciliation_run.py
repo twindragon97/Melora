@@ -1,0 +1,246 @@
+"""El orquestador de la reconciliacion de restauracion: pasos 0 a 8 en orden (ADR-0004 §8.4, M25 P4).
+
+Cada paso vive en su modulo; aqui solo esta el orden, la ficha de exclusion, el latido y el fallo marcado.
+
+Reglas que este modulo sostiene:
+
+* **El orden no es una preferencia.** Las funciones privilegiadas de los pasos 3, 5 y 6 exigen
+  `restore_reconciliation.state = 'running'`, asi que primero se reclama.
+* **Un fallo se marca y se relanza.** `mark_failed` recibe el numero de paso y un codigo FIJO por paso: jamas
+  el mensaje de una excepcion, que puede llevar un correo o una ruta. La compuerta nunca se abre por tiempo
+  agotado ni por reintentos: el arranque termina con codigo distinto de cero.
+* **El latido siempre termina.** Es una tarea propia de este modulo y `_heartbeat_running` la cierra en el
+  camino bueno, en el de error y si cancelan.
+* Ningun `user_id`, digest ni seudonimo en logs ni en mensajes: solo recuentos.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.backup.reconciliation_audit_retention import apply_audit_retention
+from melora.backup.reconciliation_claim import (
+    DEFAULT_HEARTBEAT_PERIOD_SECONDS,
+    DEFAULT_LEASE_SECONDS,
+    ReconciliationClaimLost,
+    assert_claim_held,
+    claim_reconciliation,
+    heartbeat,
+    mark_failed,
+    new_claimant_id,
+)
+from melora.backup.reconciliation_close import ReconciliationCounts, close_reconciliation
+from melora.backup.reconciliation_purge import purge_resurrected_identities
+from melora.backup.reconciliation_verify import verify_no_residue
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.reconcile import (
+    append_missing_tombstones,
+    contain_resurrected_identities,
+    read_effective_records,
+    read_journal_fields,
+    replay_journal_into_mirror,
+    restore_tombstones,
+)
+from melora.platform.security_journal.writer import journal_path
+
+logger = logging.getLogger(__name__)
+
+#: Un codigo fijo por paso; cumplen `ERROR_CODE_PATTERN` (lo comprueba una prueba).
+STEP_ERROR_CODES: dict[int, str] = {
+    1: "journal_read_failed",
+    2: "journal_append_failed",
+    3: "tombstone_restore_failed",
+    4: "containment_failed",
+    5: "purge_failed",
+    6: "audit_retention_failed",
+    7: "verification_failed",
+    8: "close_failed",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ReconciliationOutcome:
+    """`completed` si esta replica la ejecuto entera; si no, `held_by` dice quien la tiene (lease vivo)."""
+
+    completed: bool
+    held_by: str | None = None
+
+
+@dataclass(slots=True)
+class _Progress:
+    """El paso en curso: es lo que `mark_failed` necesita saber cuando algo lanza."""
+
+    step: int = 1
+
+
+async def run_reconciliation(
+    engine: AsyncEngine,
+    keyring: Keyring,
+    *,
+    instance_directory: Path,
+    checkpoint_file: Path,
+    claimant: str | None = None,
+    lease_seconds: float = DEFAULT_LEASE_SECONDS,
+    heartbeat_period_seconds: float = DEFAULT_HEARTBEAT_PERIOD_SECONDS,
+) -> ReconciliationOutcome:
+    """Reclama y ejecuta los pasos 1 a 8. `engine` conecta como `melora_app`.
+
+    Si otra replica tiene la reclamacion con el lease vivo, NO es un error: devuelve
+    `ReconciliationOutcome(completed=False, held_by=...)` sin tocar nada y el llamador decide como esperar.
+    Si un paso falla, marca `failed` con su numero y relanza la excepcion original. Si la reclamacion se
+    pierde, no se marca nada (ya no es nuestra) y `ReconciliationClaimLost` sale.
+    """
+    claimant = claimant or new_claimant_id()
+    claim = await claim_reconciliation(engine, claimant=claimant, lease_seconds=lease_seconds)
+    if not claim.claimed:
+        return ReconciliationOutcome(completed=False, held_by=claim.held_by)
+
+    progress = _Progress()
+    async with _heartbeat_running(
+        engine, claimant, lease_seconds=lease_seconds, period_seconds=heartbeat_period_seconds
+    ) as claim_lost:
+        try:
+            counts = await _run_steps(
+                engine, keyring, claimant, instance_directory, checkpoint_file, claim_lost, progress
+            )
+        except ReconciliationClaimLost:
+            raise
+        except Exception:
+            await _mark_failed_or_log(engine, claimant, progress.step)
+            raise
+    logger.info(
+        "reconciliacion completada: %d generacion(es) reproducida(s), %d tombstone(s) restaurado(s), "
+        "%d usuario(s) desactivado(s)",
+        counts.generations_replayed,
+        counts.tombstones_restored,
+        counts.users_disabled,
+    )
+    return ReconciliationOutcome(completed=True)
+
+
+async def _run_steps(
+    engine: AsyncEngine,
+    keyring: Keyring,
+    claimant: str,
+    instance_directory: Path,
+    checkpoint_file: Path,
+    claim_lost: asyncio.Event,
+    progress: _Progress,
+) -> ReconciliationCounts:
+    journal_file = journal_path(instance_directory)
+
+    def enter(step: int) -> None:
+        progress.step = step
+        if claim_lost.is_set():
+            raise ReconciliationClaimLost("el latido perdio la reclamacion de la reconciliacion")
+
+    enter(1)
+    records = await asyncio.to_thread(read_effective_records, journal_file, keyring)
+
+    enter(2)
+    await append_missing_tombstones(engine, journal_file, keyring, checkpoint_file)
+
+    enter(3)
+    async with engine.begin() as connection:
+        await assert_claim_held(connection, claimant=claimant)
+        restored = await restore_tombstones(connection, records)
+
+    enter(4)
+    async with engine.begin() as connection:
+        await assert_claim_held(connection, claimant=claimant)
+        containment = await contain_resurrected_identities(connection, keyring, records)
+
+    enter(5)
+    await _assert_held(engine, claimant)
+    await purge_resurrected_identities(engine, containment.resurrected_user_ids)
+
+    enter(6)
+    await _assert_held(engine, claimant)
+    await apply_audit_retention(engine)
+
+    enter(7)
+    async with engine.connect() as connection:
+        await verify_no_residue(connection, keyring, records)
+        await connection.rollback()
+
+    enter(8)
+    # Se lee despues del paso 2: el vaciado puede haber anexado lineas al fichero.
+    journal_fields = await asyncio.to_thread(read_journal_fields, journal_file)
+    replay = await replay_journal_into_mirror(engine, journal_fields)
+    counts = ReconciliationCounts(
+        generations_replayed=replay.replayed,
+        tombstones_restored=restored.inserted,
+        users_disabled=containment.users_disabled,
+    )
+    await close_reconciliation(
+        engine, claimant=claimant, instance_directory=instance_directory, counts=counts
+    )
+    return counts
+
+
+async def _assert_held(engine: AsyncEngine, claimant: str) -> None:
+    """La ficha de exclusion para los pasos cuyas transacciones abre otro modulo."""
+    async with engine.begin() as connection:
+        await assert_claim_held(connection, claimant=claimant)
+
+
+async def _mark_failed_or_log(engine: AsyncEngine, claimant: str, step: int) -> None:
+    try:
+        await mark_failed(engine, claimant=claimant, step=step, error_code=STEP_ERROR_CODES[step])
+    except Exception as marking_error:  # noqa: BLE001 - el fallo original es el que importa y se relanza
+        logger.error(
+            "no se pudo marcar el fallo de la reconciliacion en el paso %d (%s)", step, type(marking_error).__name__
+        )
+
+
+@asynccontextmanager
+async def _heartbeat_running(
+    engine: AsyncEngine, claimant: str, *, lease_seconds: float, period_seconds: float
+) -> AsyncIterator[asyncio.Event]:
+    """Renueva el lease mientras dura el bloque y GARANTIZA que la tarea ha terminado al salir.
+
+    Entrega un evento que se activa si el latido descubre que la reclamacion ya no es nuestra. Se sale con
+    `finally`: camino bueno, excepcion y cancelacion pasan por el mismo cierre, que relanza lo que llegue intacto.
+    """
+    claim_lost = asyncio.Event()
+    task = asyncio.ensure_future(_heartbeat_loop(engine, claimant, lease_seconds, period_seconds, claim_lost))
+    try:
+        yield claim_lost
+    finally:
+        await _stop_task(task)
+
+
+async def _heartbeat_loop(
+    engine: AsyncEngine, claimant: str, lease_seconds: float, period_seconds: float, claim_lost: asyncio.Event
+) -> None:
+    while True:
+        await asyncio.sleep(period_seconds)
+        try:
+            await heartbeat(engine, claimant=claimant, lease_seconds=lease_seconds)
+        except ReconciliationClaimLost:
+            claim_lost.set()
+            return
+        except Exception as error:  # noqa: BLE001 - un latido perdido se tolera: el lease aguanta dos
+            logger.warning("latido de la reconciliacion fallido (%s); se reintenta", type(error).__name__)
+
+
+async def _stop_task(task: asyncio.Future[None]) -> None:
+    """Cancela y ESPERA a la tarea; si cancelan al que espera, termina de esperar y relanza la cancelacion."""
+    task.cancel()
+    waiter_cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            waiter_cancelled = True
+    if not task.cancelled():
+        task.exception()  # marcada como recuperada: ya se registro lo que hacia falta
+    if waiter_cancelled:
+        raise asyncio.CancelledError

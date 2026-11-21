@@ -11,9 +11,10 @@ Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
    puerto no se abre.
 6. Solo entonces lanzar Uvicorn, que sirve como `melora_app`.
 
-Entre los pasos 1 y 2 corre la compuerta de restauración (D-86, ADR-0004 §8.3): existe y,
-si está cerrada, la preparación falla. La reconciliación que la abriría (§8.4) no existe
-todavía: es M25.
+Entre los pasos 1 y 2 corre la compuerta de restauración (D-86, ADR-0004 §8.3). Con una
+reconciliación pendiente la ejecuta (§8.4, `backup/reconciliation_run.py`) y vuelve a
+evaluar la compuerta: si sigue cerrada, la preparación falla. Un fallo cerrado por S5 falla
+sin intentar reconciliar.
 """
 
 from __future__ import annotations
@@ -29,7 +30,16 @@ import uvicorn
 import uvicorn.config
 from sqlalchemy.exc import SQLAlchemyError
 
-from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.backup.reconciliation_run import run_reconciliation
+from melora.backup.restore_gate import (
+    RestoreGateClosed,
+    RestoreGateResult,
+    RestoreGateStatus,
+    evaluate_restore_gate,
+    refusal_message,
+)
 from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
@@ -39,7 +49,7 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
-from melora.platform.security_journal.startup import prepare_security_journal
+from melora.platform.security_journal.startup import default_checkpoint_file, prepare_security_journal
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
@@ -55,6 +65,8 @@ logger = logging.getLogger(__name__)
 #: eventos) antes de cancelarlas. Spec m19 §1.6, «Apagado».
 GRACEFUL_SHUTDOWN_SECONDS = 10
 STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
+#: Cada cuanto reevalua la compuerta una replica que espera a la que reconcilia (no abre nada por tiempo).
+RECONCILIATION_WAIT_POLL_SECONDS = 5.0
 
 
 class ShutdownAwareServer(uvicorn.Server):
@@ -217,8 +229,8 @@ def _without_owner_credentials(settings: Settings) -> Settings:
 async def _prepare(settings: Settings) -> None:
     """Preparacion de `api`: migrar, llavero, relleno, diario, compuerta de restauracion y Owner.
 
-    La compuerta (ADR-0004 §8.3) existe; la reconciliacion (§8.4) todavia no. Con la
-    compuerta cerrada la preparacion falla con `RestoreGateClosed` y el puerto no se abre.
+    Con una reconciliacion pendiente la ejecuta (§8.4); si la compuerta sigue cerrada despues,
+    la preparacion falla con `RestoreGateClosed` y el puerto no se abre.
 
     `ConfigurationError` del bootstrap (variables ausentes o inválidas) se
     deja propagar tal cual hasta `run()`, que la trata como arranque fallido
@@ -246,22 +258,45 @@ async def _prepare(settings: Settings) -> None:
 
 
 async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> None:
-    """Evalua la compuerta de restauracion; cerrada, la preparacion falla.
+    """Evalua la compuerta de restauracion y, si hay reconciliacion pendiente, la ejecuta.
 
-    La reconciliacion (ADR-0004 §8.4) todavia no existe, y §8.4 prohibe abrir la compuerta por
-    tiempo agotado o reintentos: sin ella, una compuerta cerrada solo puede impedir el arranque.
+    * abierta: sigue;
+    * fallo cerrado por S5 (falta una version de clave): falla sin intentar reconciliar;
+    * reconciliacion pendiente: la ejecuta (`run_reconciliation`) y VUELVE A EVALUAR; si sigue cerrada, falla.
+      Si otra replica tiene la reclamacion con el lease vivo, esta espera sin servir y reevalua.
+
+    ADR-0004 §8.4 prohibe abrir la compuerta por tiempo agotado o reintentos: la espera no tiene tope
+    porque no abre nada, solo vuelve a mirar; el unico camino a servir es una compuerta abierta.
     """
     engine = create_app_engine(settings)
     try:
-        async with engine.connect() as connection:
-            result = await evaluate_restore_gate(
-                connection, instance_directory=security_journal_directory(), keyring=keyring
+        result = await _evaluate_gate(engine, keyring)
+        while result.status is RestoreGateStatus.RECONCILIATION_PENDING:
+            outcome = await run_reconciliation(
+                engine,
+                keyring,
+                instance_directory=security_journal_directory(),
+                checkpoint_file=default_checkpoint_file(),
             )
-            await connection.rollback()
+            if not outcome.completed:
+                logger.info("la reconciliacion de restauracion la ejecuta otra replica; se espera sin servir")
+                await asyncio.sleep(RECONCILIATION_WAIT_POLL_SECONDS)
+            result = await _evaluate_gate(engine, keyring)
+            if outcome.completed:
+                break
     finally:
         await engine.dispose()
     if not result.is_open:
         raise RestoreGateClosed(refusal_message(result))
+
+
+async def _evaluate_gate(engine: AsyncEngine, keyring: Keyring) -> RestoreGateResult:
+    async with engine.connect() as connection:
+        result = await evaluate_restore_gate(
+            connection, instance_directory=security_journal_directory(), keyring=keyring
+        )
+        await connection.rollback()
+    return result
 
 
 async def _load_keyring_or_fail(settings: Settings) -> Keyring:
