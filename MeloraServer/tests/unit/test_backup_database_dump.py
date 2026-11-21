@@ -92,9 +92,15 @@ def _settings(root: Path, password: str | None = PASSWORD) -> Settings:
 @pytest.fixture
 def harness(monkeypatch: pytest.MonkeyPatch):
     state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine(), dump_bytes=b"PGDMP-fake", copy_calls=[])
+    state.available_refs = []
+    state.copied_refs = []
 
     def fake_copy(**kwargs):
         state.copy_calls.append(kwargs)
+        for storage_ref in state.copied_refs:
+            copied_file = kwargs["destination"] / "media" / storage_ref
+            copied_file.parent.mkdir(parents=True, exist_ok=True)
+            copied_file.write_bytes(b"audio")
         return CopiedFiles(
             media=CopiedSet(files=3, bytes=300, vanished=("media/ab/gone.opus",)),
             artwork=CopiedSet(files=2, bytes=20, vanished=()),
@@ -127,6 +133,10 @@ def harness(monkeypatch: pytest.MonkeyPatch):
     async def tombstone_versions(connection):
         return frozenset({1})
 
+    async def available_refs(connection):
+        return tuple(state.available_refs)
+
+    monkeypatch.setattr(database_dump, "read_available_storage_refs_on", available_refs)
     monkeypatch.setattr(database_dump, "_run", fake_run)
     monkeypatch.setattr(database_dump, "read_mirror_state_on", mirror)
     monkeypatch.setattr(database_dump, "read_schema_version_on", schema)
@@ -162,6 +172,50 @@ async def test_manifest_carries_the_files_block_with_the_three_sets(harness, tmp
     assert call["destination"] == tmp_path / INSTANCE_ID / "20261120T103005Z.partial"
     assert call["media_root"] == tmp_path / "src-media"
     assert call["artwork_root"] == tmp_path / "src-artwork"
+
+
+REF_A = "audio/aa/a.opus"
+REF_B = "audio/bb/b.opus"
+
+
+async def _manifest_missing(harness, root: Path) -> list[str]:
+    result = await _backup(harness, root)
+    return read_manifest(result.directory / "manifest.json").files["missing_available_assets"]
+
+
+async def test_no_asset_is_missing_when_every_available_file_was_copied(harness, tmp_path: Path) -> None:
+    harness.available_refs = [REF_A, REF_B]
+    harness.copied_refs = [REF_A, REF_B]
+
+    assert await _manifest_missing(harness, tmp_path) == []
+
+
+async def test_an_available_asset_whose_file_was_not_copied_is_listed_alone(harness, tmp_path: Path) -> None:
+    harness.available_refs = [REF_A, REF_B]
+    harness.copied_refs = [REF_A]
+
+    assert await _manifest_missing(harness, tmp_path) == [REF_B]
+    # No es un fallo: la copia se completo y se renombro.
+    assert (tmp_path / INSTANCE_ID / "20261120T103005Z").is_dir()
+
+
+@pytest.mark.parametrize(
+    "escaping_ref", ["../fuera.ogg", "..\\fuera.ogg", "audio/../../fuera.ogg", "/etc/passwd", "C:\\Windows\\x.ogg", ""]
+)
+async def test_a_storage_ref_that_escapes_counts_as_missing_and_is_not_looked_at(
+    harness, tmp_path: Path, escaping_ref: str
+) -> None:
+    # Un fichero real justo donde el ref escapado apuntaria: si se mirara fuera, se daria por presente.
+    (tmp_path / INSTANCE_ID).mkdir()
+    (tmp_path / INSTANCE_ID / "fuera.ogg").write_bytes(b"fuera")
+    (tmp_path / "fuera.ogg").write_bytes(b"fuera")
+    harness.available_refs = [escaping_ref]
+
+    assert await _manifest_missing(harness, tmp_path) == [escaping_ref]
+
+
+def test_missing_assets_are_sorted_and_deduplicated(tmp_path: Path) -> None:
+    assert database_dump.find_missing_available_assets([REF_B, REF_A, REF_B], tmp_path) == [REF_A, REF_B]
 
 
 async def test_a_failing_file_copy_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:

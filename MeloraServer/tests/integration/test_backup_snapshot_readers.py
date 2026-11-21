@@ -28,6 +28,7 @@ from melora.audit.tombstone import read_tombstone_key_versions, read_tombstone_k
 from melora.data.keyring_check import read_key_versions_in_use, read_key_versions_in_use_on
 from melora.data.migrate import apply_migrations
 from melora.data.schema_version import read_schema_version_on
+from melora.media.playable_assets import read_available_storage_refs_on
 from melora.platform.config import Settings
 from melora.platform.security_journal.startup import read_mirror_state_on
 
@@ -179,6 +180,16 @@ async def test_backup_role_can_export_snapshot_and_read(test_db_env: Settings):
         assert snapshot_id
         assert schema
         assert mirror.instance_id
+
+
+async def test_available_storage_refs_reader_matches_a_direct_read_inside_the_snapshot(test_db_env: Settings):
+    expected = sorted(
+        {row[0] for row in await _owner_execute(test_db_env, "SELECT storage_ref FROM audio_asset WHERE state = 'available'")}
+    )
+    async with _snapshot(test_db_env.owner_database_url) as (connection, _snapshot_id):
+        inside = await read_available_storage_refs_on(connection)
+        assert connection.in_transaction()
+    assert inside == tuple(expected)
 
 
 async def test_schema_reader_matches_wrapper_and_applied_revision(test_db_env: Settings):

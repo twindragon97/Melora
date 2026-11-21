@@ -13,13 +13,27 @@ from uuid import UUID
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.errors import DatabaseUnavailableError
 
 _SELECT_PLAYABLE_SQL = text(
     "SELECT id FROM audio_asset WHERE id IN :asset_ids AND state = 'available'"
 ).bindparams(bindparam("asset_ids", expanding=True))
+
+
+_SELECT_AVAILABLE_STORAGE_REFS_SQL = text("SELECT storage_ref FROM audio_asset WHERE state = 'available'")
+
+
+async def read_available_storage_refs_on(connection: AsyncConnection) -> tuple[str, ...]:
+    """Los `storage_ref` de todos los assets `available`, ordenados y sin repetidos.
+
+    Recibe la conexion de quien llama (la de la instantanea de la copia de seguridad): un lector que abriera
+    su propio motor leeria fuera de la instantanea. Los lee la copia para comprobar el invariante «`available`
+    implica fichero en su ruta» (`acquisition/publication.py`) contra lo que de verdad copio.
+    """
+    result = await connection.execute(_SELECT_AVAILABLE_STORAGE_REFS_SQL)
+    return tuple(sorted({row[0] for row in result}))
 
 
 class PlayableAssets:

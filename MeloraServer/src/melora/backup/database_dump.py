@@ -19,7 +19,7 @@ import hashlib
 import os
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -42,12 +42,16 @@ from melora.backup.manifest import (
 )
 from melora.data.keyring_check import read_key_versions_in_use_on
 from melora.data.schema_version import read_schema_version_on
+from melora.media.playable_assets import read_available_storage_refs_on
+from melora.media.servable_audio import resolve_storage_path
 from melora.platform.config import Settings
 from melora.platform.security_journal.startup import read_mirror_state_on
 
 DUMP_FILE_NAME = "database.dump"
 DUMP_FORMAT = "custom"
 PARTIAL_SUFFIX = ".partial"
+#: Subdirectorio de la copia donde `file_copy` deja los medios, con la misma estructura que `storage_ref`.
+MEDIA_SET_NAME = "media"
 TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 DEFAULT_PG_DUMP_TIMEOUT_SECONDS = 3600.0
 VERSION_PROBE_TIMEOUT_SECONDS = 30.0
@@ -156,6 +160,8 @@ class DumpedDatabase:
     pg_dump_version: str
     dump_sha256: str
     dump_bytes: int
+    #: `storage_ref` de los `audio_asset` `available` EN la instantanea, para compararlos con la copia de ficheros.
+    available_storage_refs: tuple[str, ...] = ()
 
 
 async def create_database_backup(
@@ -191,14 +197,32 @@ async def create_database_backup(
         artwork_root=artwork_root or load_artwork_root(),
         destination=dumped.partial_dir,
     )
-    return finalize_backup(dumped, files=build_files_block(copied), clock=clock)
+    missing = await asyncio.to_thread(
+        find_missing_available_assets, dumped.available_storage_refs, dumped.partial_dir / MEDIA_SET_NAME
+    )
+    return finalize_backup(dumped, files=build_files_block(copied, missing), clock=clock)
 
 
-def build_files_block(copied: CopiedFiles) -> dict[str, Any]:
+def find_missing_available_assets(storage_refs: Iterable[str], copied_media_dir: Path) -> list[str]:
+    """Los `storage_ref` de la base cuyo fichero NO esta en la copia. Es informacion, no un fallo.
+
+    Un `storage_ref` que no resuelve dentro de `copied_media_dir` (absoluto, con `..`, con `\\`, vacio) cuenta
+    como que falta y no se mira: `resolve_storage_path` conserva las comprobaciones de las auditorias M17,
+    incluida la final sobre la ruta resuelta, que es la que cubre Windows.
+    """
+    missing = []
+    for storage_ref in storage_refs:
+        path = resolve_storage_path(copied_media_dir, storage_ref)
+        if path is None or not path.is_file():
+            missing.append(storage_ref)
+    return sorted(set(missing))
+
+
+def build_files_block(copied: CopiedFiles, missing_available_assets: Iterable[str] = ()) -> dict[str, Any]:
     """Bloque `files` del manifiesto (`m25-backup.md`): los tres conjuntos siempre presentes, aunque vacios.
 
-    `missing_available_assets` va siempre presente; lo rellena el lector de la instantanea, no `vanished`
-    (que son ficheros que desaparecieron durante la copia, otra cosa).
+    `missing_available_assets` sale de comparar la base con la copia; no es `vanished` (ficheros que se vieron
+    desaparecer al abrirlos): es mas fuerte y pilla tambien los que ya no estaban al empezar.
     """
     return {
         "sets": {
@@ -210,7 +234,7 @@ def build_files_block(copied: CopiedFiles) -> dict[str, Any]:
             }
             for name, counted in (("media", copied.media), ("artwork", copied.artwork), ("avatars", copied.avatars))
         },
-        "missing_available_assets": [],
+        "missing_available_assets": sorted(missing_available_assets),
     }
 
 
@@ -275,6 +299,7 @@ async def dump_database(
                 alembic_revision = await read_schema_version_on(connection)
                 key_versions = await read_key_versions_in_use_on(connection)
                 digest_versions = await read_tombstone_key_versions_on(connection)
+                available_storage_refs = await read_available_storage_refs_on(connection)
                 server_version = await connection.scalar(text("SHOW server_version"))
                 if alembic_revision is None:
                     raise BackupError("la base no tiene alembic_version: no hay nada que copiar")
@@ -323,6 +348,7 @@ async def dump_database(
         pg_dump_version=pg_dump_version,
         dump_sha256=sha256,
         dump_bytes=size,
+        available_storage_refs=available_storage_refs,
     )
 
 
