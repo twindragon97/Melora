@@ -4298,6 +4298,28 @@ del 3 al 7 mueve el contador antes del 8. El cuerpo de la 0079 con `p_reconcilin
 («en una reconciliación esos borrados YA están en el diario: llamarla tal cual duplicaría entradas y rompería la
 aserción del paso 8»). Y `stage(` no aparece en `backup/` ni en `reconcile.py`. Eso sí se diseñó bien.
 
+### La pieza del worker, dimensionada antes de encargarla (2026-11-21)
+
+Lo medido, para que el encargo no lo re-derive:
+
+| hecho | estado |
+|---|---|
+| El montaje de solo lectura que §3.3.2 exige | **ya existe**: `instance:/data/instance:ro` en el servicio `worker` |
+| `melora_worker` puede leer `restore_reconciliation` | **No** |
+| …`security_journal_state` | **No** |
+| …`security_journal_entry`, `user_tombstone` | No, **y no las necesita**: S5 no es del worker y no tiene `k_tombstone` (§3.3.2) |
+| Paso 1 de §3.3.2 (versión de esquema) | **ya está**: `worker/main.py:98`, `check_schema_or_raise` |
+| El latido de `worker.py` | es el **lease de un job**, no un latido de instancia con estado. El «heartbeat con estado `gated`» de §3.3.2 paso 3 hay que ubicarlo antes de encargarlo |
+
+Así que la migración de permisos de esa pieza son **exactamente dos** `GRANT SELECT`, no cuatro. Y como las dos
+tablas del diario están bajo la prueba de arquitectura de escritor único, la lectura de S2 por parte del worker
+**tiene que entrar por `platform/security_journal/`**, no por una consulta suelta en el worker.
+
+**Y una decisión que es mía, dicha como mía:** el ADR propone reevaluar «con backoff (de 5 a 30 s [PROPUESTA])».
+Busqué ficha D-NN y **no hay ninguna**, así que la marca sólo prueba que nadie tocó la línea. No la subo al owner
+porque con la compuerta cerrada **`api` tampoco sirve**: el usuario no ve un worker lento, no ve nada. Es un valor
+interno, y me quedo con el 5→30 s que el ADR propone.
+
 **Dato duro para la pieza del worker**, medido hoy: `melora_worker` **no tiene `SELECT`** sobre
 `restore_reconciliation`, y ADR-0010 §3.3.2 le exige evaluar S1, S2 y S3 «desde la base de datos con
 `melora_worker`». Así que esa pieza necesita una migración de permisos, no sólo código. Y
