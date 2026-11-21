@@ -1,0 +1,149 @@
+"""Planificador de la reaplicacion de cambios de seguridad tras restaurar (M25 P4 ronda 2, pieza B2-a).
+
+Funcion PURA: lee lineas ya parseadas del diario y devuelve que reaplicar y en que orden. No toca la base, no
+necesita el llavero y no decide que sujetos estan borrados (el aplicador los omite: ya tiene los `user_id`).
+
+Regla unica para los cinco tipos (enmienda a ADR-0039 §6): se aplican, EN ORDEN DE GENERACION, las entradas con
+`generation > journal_generation` de la base restaurada. No vale «gana la mas reciente por sujeto»: un
+`permissions_changed` es una DIFERENCIA (`revoked`, `restored`), asi que una sola entrada no determina el estado.
+Sigue siendo idempotente porque cada operacion es de conjuntos.
+
+Lo que el codigo escribe de verdad en el `payload` (no lo que dice la prosa de ADR-0039):
+`role_changed` -> `{"from", "to"}`; `permissions_changed` -> `{"revoked", "restored"}` (diferencia);
+`owner_transferred` -> `{"to_digest"}` y el sujeto de la linea es el Owner SALIENTE.
+
+Los mensajes de error llevan la generacion y el motivo, nunca digests ni seudonimos.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
+
+from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+USER_DISABLED_KIND = "user_disabled"
+USER_ENABLED_KIND = "user_enabled"
+ROLE_CHANGED_KIND = "role_changed"
+PERMISSIONS_CHANGED_KIND = "permissions_changed"
+OWNER_TRANSFERRED_KIND = "owner_transferred"
+
+#: Tipos que el planificador ignora a proposito. `user_deleted` lo reaplican los pasos 3 a 5; `credential_changed`
+#: y `external_account_unlinked` son de P6 (D-88 prohibe hashes en el diario).
+_NOT_THIS_PIECE_KINDS = frozenset(
+    {"journal_initialized", "tombstones_overridden", "user_deleted", "credential_changed"}
+)
+
+# Valores de `identity.permissions.Role`; se repiten aqui porque `platform` no importa de `identity`.
+_VALID_ROLES = frozenset({"owner", "admin", "listener"})
+_OWNER_ROLE = "owner"
+_ADMIN_ROLE = "admin"
+_DIGEST_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True, slots=True)
+class SubjectRef:
+    """Un digest solo no significa nada: va siempre con la version de clave con la que se calculo."""
+
+    subject_digest: bytes = field(repr=False)
+    digest_key_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class SetAccountStatus:
+    subject: SubjectRef
+    status: str  # "disabled" | "active"
+    generation: int
+
+
+@dataclass(frozen=True, slots=True)
+class SetRole:
+    subject: SubjectRef
+    role: str
+    generation: int
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyPermissionDiff:
+    subject: SubjectRef
+    revoke: frozenset[str] = field(repr=False)
+    restore: frozenset[str] = field(repr=False)
+    generation: int
+
+
+ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff
+
+
+def plan_security_reapply(
+    journal_fields: Sequence[Mapping[str, Any]], journal_generation: int
+) -> list[ReapplyOperation]:
+    """Operaciones a reaplicar, en orden de generacion (y, dentro de una linea, en el orden en que importan)."""
+    operations: list[ReapplyOperation] = []
+    for fields in sorted(journal_fields, key=lambda line: line["generation"]):
+        generation = fields["generation"]
+        if generation <= journal_generation:
+            continue
+        kind = fields["kind"]
+        if kind in _NOT_THIS_PIECE_KINDS:
+            continue
+        operations.extend(_operations_for(kind, fields, generation))
+    return operations
+
+
+def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> list[ReapplyOperation]:
+    where = f"registro {kind} de la generacion {generation}"
+    subject = _subject_of(fields, where)
+    payload = fields.get("payload")
+    if not isinstance(payload, dict):
+        raise JournalReconciliationError(f"{where}: el payload no es un objeto")
+    if kind == USER_DISABLED_KIND:
+        return [SetAccountStatus(subject, "disabled", generation)]
+    if kind == USER_ENABLED_KIND:
+        return [SetAccountStatus(subject, "active", generation)]
+    if kind == ROLE_CHANGED_KIND:
+        return [SetRole(subject, _role(payload, "to", where), generation)]
+    if kind == PERMISSIONS_CHANGED_KIND:
+        revoke = _string_set(payload, "revoked", where)
+        restore = _string_set(payload, "restored", where)
+        return [ApplyPermissionDiff(subject, revoke, restore, generation)]
+    if kind == OWNER_TRANSFERRED_KIND:
+        return _owner_transfer(subject, payload, where, generation)
+    raise JournalReconciliationError(f"{where}: tipo sin reaplicacion definida")
+
+
+def _owner_transfer(
+    outgoing: SubjectRef, payload: dict[str, Any], where: str, generation: int
+) -> list[ReapplyOperation]:
+    to_digest = payload.get("to_digest")
+    if not isinstance(to_digest, str) or not _DIGEST_HEX.fullmatch(to_digest):
+        raise JournalReconciliationError(f"{where}: to_digest ausente o no es hexadecimal de 32 bytes")
+    # La linea no trae la version del destino. `owner_transfer.py` lee `subject_digest` del destino sin su
+    # `digest_key_version`; se asume la del sujeto de la linea (la activa en ese momento).
+    incoming = SubjectRef(bytes.fromhex(to_digest), outgoing.digest_key_version)
+    # Degradar antes de promover: el indice unico de Owner no admite dos filas ni un instante.
+    return [SetRole(outgoing, _ADMIN_ROLE, generation), SetRole(incoming, _OWNER_ROLE, generation)]
+
+
+def _subject_of(fields: Mapping[str, Any], where: str) -> SubjectRef:
+    digest_hex = fields.get("subject_digest")
+    version = fields.get("digest_key_version")
+    if not isinstance(digest_hex, str) or not _DIGEST_HEX.fullmatch(digest_hex):
+        raise JournalReconciliationError(f"{where}: subject_digest ausente o mal formado")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise JournalReconciliationError(f"{where}: digest_key_version no es un entero")
+    return SubjectRef(bytes.fromhex(digest_hex), version)
+
+
+def _role(payload: dict[str, Any], key: str, where: str) -> str:
+    role = payload.get(key)
+    if not isinstance(role, str) or role not in _VALID_ROLES:
+        raise JournalReconciliationError(f"{where}: `{key}` ausente o no es un rol conocido")
+    return role
+
+
+def _string_set(payload: dict[str, Any], key: str, where: str) -> frozenset[str]:
+    value = payload.get(key)
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise JournalReconciliationError(f"{where}: `{key}` no es una lista de cadenas")
+    return frozenset(value)
