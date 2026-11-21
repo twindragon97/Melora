@@ -4309,7 +4309,7 @@ Lo medido, para que el encargo no lo re-derive:
 | …`security_journal_state` | **No** |
 | …`security_journal_entry`, `user_tombstone` | No, **y no las necesita**: S5 no es del worker y no tiene `k_tombstone` (§3.3.2) |
 | Paso 1 de §3.3.2 (versión de esquema) | **ya está**: `worker/main.py:98`, `check_schema_or_raise` |
-| El latido de `worker.py` | es el **lease de un job**, no un latido de instancia con estado. El «heartbeat con estado `gated`» de §3.3.2 paso 3 hay que ubicarlo antes de encargarlo |
+| El «heartbeat con estado `gated`» de §3.3.2 paso 3 | **localizado, y es más barato de lo que temía**: el latido del worker es una **línea de registro** en `run_idle_loop` (`logger.info("heartbeat: mantenimiento en marcha")`), no una tabla ni un estado persistido. El de `worker.py` es otra cosa: el *lease* de un job. Así que «con estado `gated`» **no necesita ninguna migración de vocabulario** ni toca la prueba de arquitectura de enums |
 
 Así que la migración de permisos de esa pieza son **exactamente dos** `GRANT SELECT`, no cuatro. Y como las dos
 tablas del diario están bajo la prueba de arquitectura de escritor único, la lectura de S2 por parte del worker
