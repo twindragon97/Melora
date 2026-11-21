@@ -36,8 +36,12 @@ async def _migrated(test_db_env: Settings):
 
 @pytest.fixture
 async def engines(test_db_env: Settings):
-    """(app, owner): el reclamo corre como `melora_app`; el dueño siembra y restaura la fila."""
-    app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    """(reconciliation, owner): el reclamo corre como `melora_owner` (ADR-0004 §8.4); el segundo motor siembra y restaura.
+
+    Los dos son de propietario pero van separados a proposito: el primero es el que recibe el codigo de
+    produccion, y las pruebas lo llaman `app` por historia.
+    """
+    app = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with owner.connect() as connection:
         assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"

@@ -26,9 +26,14 @@ Campos:
   correos, rutas de usuario ni ningun dato personal. **Y lo impone un `CHECK` de forma**, no un comentario: el
   camino natural de un `except` es guardar `str(error)`, y eso aqui no entra.
 
-Permisos: `melora_app` (quien reconcilia, ADR-0004 §8.4) lee y actualiza; el nombre del rol va literal, norma del
-proyecto (ADR-0044, medicion 25). `melora_worker` no reconcilia y no recibe nada. `melora_backup` la lee por los
-privilegios por omision de 0076.
+Permisos **tal como los dejo esta migracion**: `melora_app` lee y actualiza; el nombre del rol va literal, norma del
+proyecto (ADR-0044, medicion 25). `melora_worker` no recibe nada. `melora_backup` la lee por los privilegios por
+omision de 0076.
+
+OJO, esto ya no es el estado final y la migracion no se edita: la enmienda de ADR-0004 §8.4 (M25 P4) decidio que la
+reconciliacion la ejecuta el **propietario** y no `melora_app`, porque con este `UPDATE` la propia aplicacion podia
+ponerse en `running` y saltarse la guarda de las funciones privilegiadas. El `UPDATE` de `melora_app` se revoca en
+una migracion posterior; el `SELECT` se queda, porque la compuerta de ADR-0010 §3.3 se evalua en servicio.
 """
 
 from __future__ import annotations

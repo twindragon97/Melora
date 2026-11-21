@@ -75,6 +75,37 @@ def create_worker_engine(settings: Settings) -> AsyncEngine:
     )
 
 
+def create_reconciliation_engine(settings: Settings) -> AsyncEngine:
+    """Crea el motor con el que `api` ejecuta la reconciliación de restauración (ADR-0004 §8.4).
+
+    Conecta como `melora_owner` y SOLO sirve para eso: la reconciliación llama a funciones
+    `SECURITY DEFINER` (`delete_user_account`, `restore_journal_tombstone`,
+    `restore_purge_expired_audit`) y escribe `restore_reconciliation`. Si la ejecutara
+    `melora_app` habría que darle `EXECUTE` permanente sobre ellas y `UPDATE` sobre la
+    reclamación, y con ese `UPDATE` la propia aplicación podría poner `state = 'running'` y
+    saltarse la guarda. No lo uses para nada más.
+
+    * `NullPool`: es una actividad de arranque de una sola vez, no de servicio.
+    * `hide_parameters`: los parámetros llevan datos personales y SQLAlchemy los pega al
+      `str()` de cualquier fallo.
+    * Sin `statement_timeout`: la reconciliación puede ser larga, y un tiempo agotado a
+      mitad la dejaría marcada como fallida sin motivo.
+    * `READ COMMITTED` **explícito**, por el mismo motivo que en `create_app_engine` y no por
+      copiarlo: la reclamación y el bucle del paso 8 toman la fila o el contador con
+      `FOR UPDATE` y **exigen releer el valor al desbloquearse** (el bucle falla cerrado si el
+      contador se movió, con un mensaje que dice cuál esperaba). Bajo `REPEATABLE READ` la
+      réplica que pierde la carrera recibiría un fallo de serialización de PostgreSQL, que este
+      código no clasifica, en vez de su propio diagnóstico. Heredarlo del servidor dejaría eso
+      a merced de un `default_transaction_isolation` que nadie de este proyecto controla.
+    """
+    return create_async_engine(
+        settings.owner_database_url,
+        poolclass=NullPool,
+        isolation_level="READ COMMITTED",
+        hide_parameters=True,
+    )
+
+
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
 

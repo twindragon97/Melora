@@ -40,7 +40,7 @@ from melora.backup.restore_gate import (
     evaluate_restore_gate,
     refusal_message,
 )
-from melora.data.engine import create_app_engine
+from melora.data.engine import create_app_engine, create_reconciliation_engine
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
 from melora.identity.bootstrap import bootstrap_owner
@@ -269,11 +269,12 @@ async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> No
     porque no abre nada, solo vuelve a mirar; el unico camino a servir es una compuerta abierta.
     """
     engine = create_app_engine(settings)
+    reconciliation_engine = create_reconciliation_engine(settings)
     try:
         result = await _evaluate_gate(engine, keyring)
         while result.status is RestoreGateStatus.RECONCILIATION_PENDING:
             outcome = await run_reconciliation(
-                engine,
+                reconciliation_engine,
                 keyring,
                 instance_directory=security_journal_directory(),
                 checkpoint_file=default_checkpoint_file(),
@@ -285,6 +286,7 @@ async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> No
             if outcome.completed:
                 break
     finally:
+        await reconciliation_engine.dispose()
         await engine.dispose()
     if not result.is_open:
         raise RestoreGateClosed(refusal_message(result))

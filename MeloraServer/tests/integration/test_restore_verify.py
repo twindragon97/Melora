@@ -43,7 +43,8 @@ _INSERT_TOMBSTONE = text(
 async def engines(test_db_env: Settings):
     await apply_migrations()
     owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
-    app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    # Con el rol con que la reconciliacion corre en produccion (ADR-0004 §8.4); el nombre es historico.
+    app = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with owner.connect() as conn:
         assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
     await _cleanup(owner)

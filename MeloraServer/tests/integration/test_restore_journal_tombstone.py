@@ -49,6 +49,20 @@ async def app_connection(test_db_env: Settings):
     await engine.dispose()
 
 
+@pytest.fixture
+async def owner_connection(test_db_env: Settings):
+    """La conexion con la que la reconciliacion corre en produccion (ADR-0004 §8.4)."""
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    async with engine.connect() as conn:
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT session_user"))).scalar_one() == "melora_owner"
+        try:
+            yield conn
+        finally:
+            await conn.rollback()
+    await engine.dispose()
+
+
 def _args() -> dict:
     return {
         "id": uuid.uuid4(), "d": secrets.token_bytes(32), "p": generate_pseudonym(),
@@ -56,9 +70,10 @@ def _args() -> dict:
     }
 
 
-async def test_con_la_reconciliacion_running_melora_app_restaura_por_la_funcion(
-    app_connection: AsyncConnection,
+async def test_con_la_reconciliacion_running_el_propietario_restaura_por_la_funcion(
+    owner_connection: AsyncConnection,
 ) -> None:
+    app_connection = owner_connection
     await app_connection.execute(_CLAIM)
     digest = secrets.token_bytes(32)
     record = EffectiveRecord(
@@ -74,7 +89,8 @@ async def test_con_la_reconciliacion_running_melora_app_restaura_por_la_funcion(
     assert (again.inserted, again.already_present) == (0, 1)
 
 
-async def test_con_la_fila_en_idle_la_funcion_falla(app_connection: AsyncConnection) -> None:
+async def test_con_la_fila_en_idle_la_funcion_falla(owner_connection: AsyncConnection) -> None:
+    app_connection = owner_connection
     state = (await app_connection.execute(text("SELECT state FROM restore_reconciliation WHERE id = 1"))).scalar_one()
     assert state == "idle"
     with pytest.raises(DBAPIError, match="no hay una reconciliacion reclamada"):

@@ -50,7 +50,7 @@ async def purge_resurrected_identities(engine: AsyncEngine, user_ids: frozenset[
 
     Idempotente: una identidad que ya no esta cuenta como `already_absent`. Si una falla, falla la reconciliacion
     (las ya purgadas quedan purgadas: cada transaccion es independiente y repetir es seguro). `engine` debe ser el
-    de `melora_app` con la reconciliacion reclamada. Los fallos solo llevan la clase y el SQLSTATE: ni `user_id`
+    de `melora_owner` con la reconciliacion reclamada. Los fallos solo llevan la clase y el SQLSTATE: ni `user_id`
     ni digest ni seudonimo.
     """
     purged = absent = actor_rows = target_rows = 0

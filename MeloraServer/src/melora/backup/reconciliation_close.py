@@ -36,7 +36,7 @@ async def close_reconciliation(
 ) -> None:
     """Audita, borra el marcador S1 (si existe: la entrada por S2 no lo tiene) y deja la instancia en `idle`.
 
-    `engine` conecta como `melora_app`. Si la reclamacion ya no es nuestra, `ReconciliationClaimLost` se lanza antes
+    `engine` conecta como `melora_owner`. Si la reclamacion ya no es nuestra, `ReconciliationClaimLost` se lanza antes
     de tocar el marcador.
     """
     async with engine.begin() as connection:

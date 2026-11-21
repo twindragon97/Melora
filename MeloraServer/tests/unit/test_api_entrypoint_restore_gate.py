@@ -52,6 +52,7 @@ def wire(monkeypatch: pytest.MonkeyPatch):
             state.sleeps.append(seconds)
 
         monkeypatch.setattr(api_entrypoint, "create_app_engine", lambda settings: _Engine())
+        monkeypatch.setattr(api_entrypoint, "create_reconciliation_engine", lambda settings: _Engine())
         monkeypatch.setattr(api_entrypoint, "_evaluate_gate", evaluate)
         monkeypatch.setattr(api_entrypoint, "run_reconciliation", reconcile)
         # La espera se inyecta parcheando `asyncio.sleep` del modulo: la firma de produccion no cambia.

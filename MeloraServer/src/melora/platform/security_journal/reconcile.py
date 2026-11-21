@@ -130,8 +130,13 @@ async def append_missing_tombstones(
 _PSEUDONYM_FORMAT = re.compile(r"^deleted-user:[0-9A-HJKMNP-TV-Z]{26}$")
 _SUBJECT_DIGEST_BYTES = 32
 
-# `melora_app` no puede insertar en `user_tombstone` (0009): el paso 3 lo hace por esta funcion `SECURITY DEFINER`
-# (0078), que solo funciona con la reconciliacion reclamada (`restore_reconciliation.state = 'running'`).
+# El paso 3 inserta en `user_tombstone` por esta funcion `SECURITY DEFINER` (0078), que solo funciona con la
+# reconciliacion reclamada (`restore_reconciliation.state = 'running'`).
+#
+# Ojo con el motivo, porque cambio: se eligio porque `melora_app` no puede insertar ahi (0009). Desde la enmienda de
+# ADR-0004 §8.4 la reconciliacion corre como propietario, que SI podria insertar directamente, asi que la funcion ya
+# no esta por el privilegio: esta por la GUARDA de estado y por concentrar en un sitio el `ON CONFLICT` y el formato
+# del seudonimo. No es redundante; lo que seria un error es quitarla pensando que solo servia para el privilegio.
 _INSERT_TOMBSTONE_SQL = text(
     "SELECT public.restore_journal_tombstone(:id, :subject_digest, :digest_key_version, :pseudonym, :deleted_at)"
 )
@@ -193,7 +198,7 @@ async def restore_tombstones(connection: AsyncConnection, records: list[Effectiv
     """Paso 3: devuelve a `user_tombstone` los tombstones vigentes del diario, con los valores del diario.
 
     El llamante abre la transaccion (`engine.begin()`) con la reconciliacion reclamada (`state = 'running'`; si no,
-    la funcion falla): todo o nada. Corre con `melora_app`. La funcion deja la fila de la base (`ON CONFLICT
+    la funcion falla): todo o nada. Corre con `melora_owner`. La funcion deja la fila de la base (`ON CONFLICT
     (subject_digest) DO NOTHING`) cuando ya existe, asi que despues se comprueba que coincide con el diario en `id`, `pseudonym` y
     `digest_key_version`; si no, fallo cerrado (el borrado original y la re-seudonimizacion usarian seudonimos
     distintos para la misma persona). Un `id` o `pseudonym` ya usado por OTRO sujeto lo rechaza la base (UNIQUE).
@@ -296,7 +301,7 @@ async def replay_journal_into_mirror(engine: AsyncEngine, journal_fields: list[d
     R-1 se cumple tal cual), `INSERT` de la fila con los valores de la linea y `journaled_at` de NULL a valor (R-3),
     porque la linea ya esta en el fichero. Los disparadores de la 0075 no necesitan excepcion alguna.
 
-    `journal_fields` es la salida de `read_journal_fields`. `engine` conecta como `melora_app`. Fallo cerrado
+    `journal_fields` es la salida de `read_journal_fields`. `engine` conecta como `melora_owner`. Fallo cerrado
     (`JournalReconciliationError`) si hay filas del espejo por encima de `H_db`, si el contador cambia bajo los pies
     del bucle o si al terminar no vale `max(H_db, J_max)`.
     """
