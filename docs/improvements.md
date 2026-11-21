@@ -4163,6 +4163,34 @@ distintas lleguen al mismo sitio es la señal más fuerte de que es real.
 retiene es `depends_on` del compose, que sólo actúa en `compose up`; un worker reiniciado por separado trabajaría
 **durante** la reconciliación. Si se confirma, es un agujero del tamaño de B1.
 
+### Y lo que falta de P4 que ninguna de las dos buscó, porque no está en el diff: el worker y las dos defensas
+
+Verificado por mí tras la hipótesis H2 de la auditoría: **sólo `api_entrypoint.py` evalúa la compuerta. El worker
+no la mira en absoluto** (`grep` de `restore_gate` en `src/`: ninguna coincidencia fuera de `api`).
+
+Y ADR-0010 **§3.3.2 lo exige con todo detalle**, así que no es una mejora: es alcance de P4 sin hacer.
+
+> *«2. Evaluar la compuerta en solo lectura: marcador S1 y `J_max` del diario, desde el montaje de solo lectura de
+> `/data/instance`; y … `restore_reconciliation.state`, desde la base de datos con `melora_worker`. El worker nunca
+> reconcilia. 3. Con la compuerta cerrada: no reclama jobs, no ejecuta el scheduler …, no escribe en `/data/media` y
+> no llama a proveedores. Mantiene el heartbeat con estado `gated` … 4. Con la compuerta abierta: … la consulta de
+> reclamación de jobs y la transacción de exclusión del scheduler exigen `restore_reconciliation.state = 'idle'`.»*
+
+**Lo que eso significa hoy:** un worker reiniciado por su cuenta —`depends_on` sólo actúa en `compose up`—
+trabajaría **durante** la reconciliación, con las identidades resucitadas todavía activas y antes de que el paso 4
+las desactive. Es un agujero del tamaño de B1.
+
+Y §3.3.1 añade **dos defensas más que tampoco existen**:
+
+- *«Cada proceso de Uvicorn comprueba en su `lifespan` que la compuerta sigue abierta y **termina** si no lo
+  está.»*
+- *«Los procesos `api` en servicio escuchan con `LISTEN` los cambios de `restore_reconciliation`. Si su estado deja
+  de ser `idle` … **dejan de aceptar peticiones y terminan**.»*
+
+**Y el mismo ADR confirma el fondo de B1:** su tabla de señales pone «el diario va por delante» como **S2**, que es
+«pendiente», mientras S4 es «diario ausente, ilegible, de otra instancia o corrupto». O sea que `startup.py:106`
+**confunde una señal de pendiente con un fallo cerrado**, y §3.3.1 paso 3 reserva el fallo cerrado para S4 y S5.
+
 ### Y lo que la revisión NO cubrió, dicho por ella misma
 
 No abrió el paso 6, el paso 7, las migraciones 0077 y 0078 ni el cuerpo de varias pruebas. **Eso también es
