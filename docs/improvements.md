@@ -4438,3 +4438,93 @@ No ejecutó nada (se lo prohibí yo, por la batería en paralelo), así que todo
 **la cobertura principal del 4b** (`test_restore_reapply.py`), ni `test_reconciliation_run.py`, ni las pruebas de
 concurrencia, ni comprobó si la mutación de B2-d demuestra lo que dice. Lo dice él mismo: **ahí puede quedar el
 verde falso**. Eso acota mi confianza con precisión, que es exactamente para lo que pido esa sección.
+
+## 73. La auditoría de la ronda dos: APROBADO CON RESERVAS, y el mejor hallazgo del día es de ella (2026-11-21)
+
+**Ninguna regresión en código de servicio, y F1 y F2 cerradas de verdad**, verificado por camino y no por la prosa
+de los docstrings. Y dos cosas que persiguió como regresión **y resultaron falsas**, documentadas por ella misma
+para que nadie las reabra: el sello de la auditoría escrita como propietario (los `DEFAULT` coinciden con el
+disparador, que es justo el aviso que yo había anotado) y la retirada del rechazo S4 del arranque (la condición es
+**literalmente** la de S2, y el vaciado de servicio conserva la política estricta).
+
+### H2 — El hallazgo que ni yo ni la revisión vimos, y deja F1 abierta en silencio
+
+**La 0082 revoca al rol LITERAL `melora_app`; la 0079 concedió al rol CONFIGURADO**
+(`validate_role_name(load_settings().db_app.user)`). Si un despliegue usa otro nombre **y** existe un rol llamado
+`melora_app`, los cuatro `REVOKE` son **no-ops** y el rol real **conserva** `EXECUTE` sobre las tres funciones y
+`UPDATE` sobre `restore_reconciliation`: **F1 sigue abierta exactamente como se encontró en la ronda uno, y sin
+ninguna señal**.
+
+Y lo que lo remata: **ninguna prueba afirma hoy que esos dos privilegios sean falsos**. O sea que la pieza que
+convierte la decisión de F1 en un límite real **no está cubierta por el único aserto que la mediría**. Mi propia
+medición con `has_function_privilege` no podía distinguirlo, porque en mi entorno el rol configurado **es**
+`melora_app`.
+
+> **Y aquí hay un error mío que propagué a varios encargos.** Yo escribí «el nombre del rol va literal, norma del
+> proyecto (ADR-0044, medición 25)» y los agentes me siguieron. La cita es real pero **la aplané**: lo que la
+> medición 25 estableció es que un literal **falla ruidosamente** si el rol no existe —*fail-closed*— y que
+> `melora_app` ya aparece literal en las 0067-0069. No estableció una norma general. Medido ahora: **56 migraciones
+> usan el rol configurado y sólo 3 el literal**, y las tres son de P4 (0078, 0080, 0082).
+>
+> **El hallazgo de la auditoría es más fino que la medición 25 y la complementa:** el literal es *fail-closed* para
+> un `GRANT` o un `ALTER DEFAULT PRIVILEGES` —que es lo único que la 25 examinó— y **_fail-open_ para un `REVOKE`**,
+> porque ahí el no-op silencioso deja el privilegio puesto. Esa asimetría es nueva y es la que importa.
+
+**Arreglo decidido, y cierra dos cosas a la vez:** (1) la 0082 resuelve el rol como lo hizo la 0079 para el `GRANT`
+emparejado —concesión y revocación por la misma resolución es lo obvio—, y (2) **una prueba en la cabeza** que
+afirme los dos privilegios en falso. Lo segundo es lo que de verdad garantiza el estado final, y además cierra la
+trampa de re-ejecución del punto siguiente, que es mía.
+
+### La salvedad del punto 1, y es consecuencia directa de un cambio mío
+
+Pasar `CREATE FUNCTION` a `CREATE OR REPLACE` en la 0078, la 0079 y la 0080 —que hice esta mañana para que la sonda
+del lector de instantáneas pudiera autorrepararse— volvió sus `upgrade()` **re-ejecutables**, y esos `upgrade()`
+**siguen conteniendo `GRANT EXECUTE … TO <app>`**. Antes, una reejecución moría en «la función ya existe». Ahora un
+`alembic upgrade 0080` explícito, o que una de las tres vuelva a ser cabeza en una reparación, **devolvería el
+`EXECUTE`** que la 0082 revoca. Es exactamente la trampa que la propia 0082 documenta en su docstring, y vive
+dentro del repositorio **por mi cambio**. La prueba en la cabeza la caza.
+
+### H1 — El paso 4b FALLA ABIERTO, y es el mismo defecto que la revisión halló por otro camino
+
+Las dos lecturas llegaron a él independientemente, que es la señal más fuerte de que es real. La auditoría lo
+enmarca mejor: **todo el subsistema falla cerrado ante un llavero que no cubre el diario, y el 4b es el único sitio
+que falla abierto.** El `missing` del paso 1 se calcula **sólo sobre las líneas `user_deleted`**, y S5 sólo compara
+las versiones de `user_tombstone`; ninguno mira las líneas de rol y estado.
+
+Camino concreto suyo, distinto del de la revisión y más fácil de creer: copia en T0 → un admin **desactiva** la
+cuenta X en T1 → el llavero rota en T2 y esa versión deja de estar → se restaura en T3. La contención sólo desactiva
+**identidades resucitadas**, así que X no entra; el 4b no la encuentra; **X queda activa con la desactivación
+perdida**, y la auditoría del cierre lo registra como «1 sujeto inexistente omitido». Igual para una degradación.
+
+### Lo demás
+
+- **H4, un hueco real pero anterior a este diff:** la contención no revoca `credential_reset`, y la tabla **está en
+  el volcado**. Así que un reset que un admin revocó a mano después de la copia **vuelve vivo y utilizable**. El
+  canje revalida al emisor, así que el de un emisor degradado por el 4b se rechaza; el revocado a mano, no. Y la
+  lista de revocaciones de la contención se justifica en su docstring con «el volcado resucita lo revocado
+  después», que es **exactamente** este caso. Omisión en esa lista.
+- **H6, y es una corrección a mi razonamiento:** mi argumento para la excepción del `lifespan` es **circular**. La
+  comprobación existe por la ventana *entre* `_prepare` y el puerto, y la exención asume que el resultado de
+  `_prepare` sigue valiendo **en esa misma ventana**. El comentario debe decir «asumo que `_prepare` sigue siendo
+  válido», no «`_prepare` lo impide». Verificó además que no hay ningún camino que monte la app y sirva sin pasar
+  por `_prepare` (ni fábrica de uvicorn, ni app a nivel de módulo).
+- **H8, el único hueco de F3 que queda:** `claim_reconciliation` evalúa ahora la compuerta **fuera** del envoltorio
+  saneador, así que un `SQLAlchemyError` de ese tramo sube hasta `DatabaseUnavailableError(str(exc))` y se registra
+  crudo. Consecuencia directa del arreglo de M2. Estrecho —esas sentencias son lecturas sin parámetros de usuario—
+  pero real.
+- **H7, informativo y merece una frase de decisión en el ADR:** la cadena del diario es SHA-256 **sin autenticar**,
+  y con el 4b el diario pasa a ser una entrada que **concede rol**. Lo modera que quien lo escribe es `api`, que ya
+  puede escribir `app_user.role`, y que el operador está fuera del modelo de amenaza. Lo que **no** se modera es la
+  **persistencia**: unas líneas plantadas sobreviven a una restauración desde una copia anterior al compromiso y se
+  reaplican **como `melora_owner`** en ese arranque. O sea que el diario se vuelve un canal por el que un
+  compromiso pasado se reaplica sobre una base limpia.
+- **H9:** el worker no gana nada más que la compuerta. `journal_generation` es un contador global y no recibe las
+  tablas con sujetos. Correcto y mínimo.
+- **H3 y H5** coinciden con la revisión (emparejar ignorando la versión; la rama sin espera).
+
+### Qué NO auditó
+
+No ejecutó nada: **ninguna de sus afirmaciones está respaldada por una ejecución**. Y **no abrió las ~1700 líneas
+de pruebas del diff**, así que no ha comprobado si alguna es vacua ni si alguien vio su rojo. Tampoco ADR-0010
+§3.3.1, ADR-0039 §6 ni las especificaciones, así que **no puede decir si el código y los documentos se
+contradicen** más allá de la enmienda que sí leyó.
