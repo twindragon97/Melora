@@ -4029,3 +4029,78 @@ a veces falla» es cómo se cuela un fallo real.
 
 **Cierre propuesto:** que la espera sea **por evento** y no por sondeo con plazo, o subir el tope lo bastante para
 que no dependa de la carga de la máquina. Es trabajo de un encargo de pruebas, no de M25.
+
+## 71. La revisión de P4 dice BLOCK, y tiene razón en lo gordo (2026-11-21)
+
+Entregué P4 en diez trozos, cada uno con su mutación en rojo y su batería verde, y la revisión **bloqueó**. Lo
+importante no es que encontrara defectos: es **qué clase** de defectos, porque son los que ninguna de mis
+verificaciones por trozo podía ver. Cada pieza hacía bien su trabajo; lo que falla es **la entrada al conjunto**.
+
+### B1 — La reconciliación NO SE PUEDE ALCANZAR en el caso para el que existe. Verificado por mí leyendo el código.
+
+`platform/security_journal/startup.py:106` se niega a arrancar cuando la cola del diario va **por delante** del
+espejo, y su mensaje nombra el caso con todas las letras: *«va por delante del espejo (base restaurada de una
+copia anterior); no se arranca»*. Y `writer.py:409` hace lo mismo en el vaciado: *«el diario va por delante del
+espejo (base restaurada?); no se marca nada»*.
+
+Como **la preparación del diario corre ANTES de la compuerta** —y eso lo cablee yo, razonando que S2 y S5
+necesitan el diario leído—, el escenario real es:
+
+> se hace una copia → se borra un usuario → se restaura → `api` arranca → **falla en la preparación del diario**,
+> y la compuerta nunca se evalúa.
+
+O sea que **la señal S2 acaba tratada como S4**, fallo cerrado, cuando ADR-0010 §3.3.3 dice que S2 es «pendiente».
+La instancia queda en el lado seguro —no sirve— pero **no hay salida**: la reconciliación de nueve pasos que acabo
+de construir no llega a ejecutarse nunca.
+
+**Y lo que lo hace peor es cómo se me pasó.** La prueba de integración que «completa una reconciliación» escribe un
+diario con **J_max == H_db**, sin ningún `user_deleted`: el bucle reproduce 0 generaciones y los pasos 3 a 5 no
+hacen nada. **Seguiría verde si se borraran los pasos 3 a 7.** Es exactamente el patrón de falsa seguridad que
+encontré en P3 —una prueba escrita contra lo que el código hace y no contra lo que promete— y esta vez lo acepté
+yo. Las unitarias del cableado tampoco lo ven, porque sustituyen la compuerta y la reconciliación por dobles.
+
+### B2 — Los otros siete tipos de registro no se reaplican. Omisión mía en el encargo.
+
+La especificación asigna a P4 una tabla con **los nueve tipos** y cómo se reaplica cada uno. El código sólo
+interpreta `user_deleted` y `tombstones_overridden`. Yo troceé P4 alrededor del borrado y **nunca encargué** la
+reaplicación de `user_disabled`/`user_enabled`, `role_changed`, `permissions_changed` ni `owner_transferred`.
+
+Dos consecuencias, y la segunda es una trampa:
+
+1. Un usuario degradado o desactivado después de la copia **vuelve con el estado de la copia**. La contención le
+   revoca las sesiones, pero puede volver a entrar **con su rol anterior**.
+2. Si el Owner A transfirió la propiedad a B y luego se borró a A, la base restaurada tiene a **A como único
+   Owner**. El paso 5 llama al borrado, y **la guarda del último Owner no se salta en modo reconciliación**: falla
+   con `LAST_OWNER` en **cada arranque**, sin salida sin intervención manual.
+
+### M1 — La purga y la contención buscan el tombstone de forma distinta, y mi verificación afina el motivo
+
+La revisión lo atribuyó a una rotación de clave. **Medido, el mecanismo es otro y es más alcanzable:**
+`app_user.subject_digest` se rellena **una sola vez** (`subject_digest_backfill.py:33`, con `AND subject_digest IS
+NULL`) y **no se recalcula nunca**. El relleno corre **antes** de la compuerta, así que una fila restaurada que
+venga con el digest a nulo recibe el de la **versión activa de hoy**, mientras su tombstone lleva la de entonces.
+
+Resultado: la **contención** lo encuentra (recalcula con cada versión del diario) y la **purga** no (une digests
+guardados) ⇒ usuario desactivado y paso 5 fallando **de forma permanente**.
+
+**El cierre correcto no es parchear la consulta: es quitar la divergencia.** La contención ya sabe qué tombstone
+casó con qué `user_id`; la purga debe recibir **ese emparejamiento** en vez de volver a buscarlo por otro camino.
+Dos formas de encontrar lo mismo son exactamente lo que §8.5 prohíbe.
+
+### Lo demás, con su severidad
+
+- **M2.** `claim_reconciliation` acepta `idle` —hace falta, porque una base restaurada llega en `idle`— pero no
+  vuelve a comprobar S1/S2 **con la fila bloqueada**. Carrera estrecha: dos réplicas pueden reconciliar dos veces,
+  y la segunda **revoca todas las sesiones de una instancia que ya está sirviendo**.
+- **L1.** La ficha de exclusión abre y cierra **su propia** transacción, así que el bloqueo de la fila **no se
+  mantiene** mientras los pasos 5, 6 y 8 escriben; y las funciones privilegiadas comprueban **el estado**, no
+  **quién** la tiene. Hoy queda en el lado seguro por otras comprobaciones, pero la exclusión no es la que el
+  docstring promete.
+- **L2.** Si el último `mark_reconciled` falla, se reintenta todo y queda un segundo `restore.reconciled`.
+- **L3.** La prueba de integración sólo pasa si `melora_ci` no tiene pendientes en el espejo: frágil frente a lo
+  que dejen otras pruebas.
+
+### Y lo que la revisión NO cubrió, dicho por ella misma
+
+No abrió el paso 6, el paso 7, las migraciones 0077 y 0078 ni el cuerpo de varias pruebas. **Eso también es
+información**: el veredicto es parcial, así que no vale como gate completo de P4 aunque se arreglen B1 y B2.
