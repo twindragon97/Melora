@@ -4565,3 +4565,27 @@ las recorre.
 
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
+
+## 76. Las revocaciones de la contención son no-ops en el camino de Melora (2026-11-21)
+
+Medido hoy al comprobar el hallazgo H4, y **cambia lo que esas tres líneas significan**.
+
+La contención (fase A, paso 4 de ADR-0004 §8.4) revoca **globalmente** sesiones, refresh tokens e invitaciones
+pendientes. Pero `backup/database_dump.py` tiene `EXCLUDED_TABLE_DATA` con `public.session`,
+`public.refresh_token`, `public.credential_reset`, `public.invitation` y `public.lastfm_link_pending` (D-389 y
+D-390: **se conserva la estructura, no las filas**). O sea que **tras restaurar una copia hecha por Melora esas
+tablas están vacías**, y las tres revocaciones no tocan ni una fila.
+
+**Dónde sí sirven:** ADR-0004 §8.4 contempla que **el operador** escriba el marcador S1 tras restaurar un volcado
+**propio y completo**, hecho con `pg_dump` por su cuenta. Ahí las tablas vienen pobladas y las revocaciones son la
+defensa que corresponde. Así que no son código muerto: son una capa que sólo se activa en el camino ajeno.
+
+**Dos consecuencias que conviene no perder:**
+
+1. **D-385 («una restauración invalida también las invitaciones») quedó en gran parte absorbido por D-389.** Para
+   una copia de Melora no hay invitaciones que invalidar, porque no se restauran. La decisión no está mal, pero su
+   motivación ya no es la que se escribió.
+2. **Riesgo de vacuidad que nombrar antes del re-cierre:** una prueba que siembre filas a mano y compruebe que la
+   contención las revoca **no refleja el camino real** de una copia de Melora, donde no hay filas. Mide la capa de
+   defensa del volcado ajeno, que es legítimo, pero **no** debe leerse como que el camino principal esté cubierto.
+   Si alguien borrara esas tres revocaciones, **ninguna restauración de Melora lo notaría**.
