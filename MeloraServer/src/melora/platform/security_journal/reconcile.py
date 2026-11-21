@@ -257,6 +257,18 @@ _REVOKE_PENDING_INVITATIONS_SQL = text(
     "UPDATE invitation SET revoked_at = :now "
     "WHERE revoked_at IS NULL AND uses < max_uses AND expires_at > :now"
 )
+# Capa de defensa, no el hueco principal: una copia hecha por Melora EXCLUYE las filas de `credential_reset` (y de
+# session, refresh_token, invitation; `EXCLUDED_TABLE_DATA`, D-389/D-390), asi que tras restaurarla esto no toca nada.
+# Vale para el camino de ADR-0004 §8.4 en que el operador restaura un volcado propio y completo (`pg_dump` con todas
+# las filas): ahi un vale pendiente seguiria vivo y permitiria fijar la contrasena de una identidad que el diario
+# da por borrada. Misma definicion de «pendiente» que `credential_reset_access_revocation` (vivo = ni revocado, ni
+# consumido, ni caducado). No usa `CredentialResetRevokeCause`: esa causa va en una entrada de auditoria por fila
+# con actor, y la contencion corre sin actor y sin notificar a nadie, igual que las invitaciones (que tampoco
+# auditan); la tabla no tiene columna de motivo.
+_REVOKE_PENDING_CREDENTIAL_RESETS_SQL = text(
+    "UPDATE credential_reset SET revoked_at = :now "
+    "WHERE revoked_at IS NULL AND used_at IS NULL AND expires_at > :now"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,6 +282,7 @@ class ContainmentResult:
     sessions_revoked: int
     refresh_tokens_revoked: int
     invitations_revoked: int
+    credential_resets_revoked: int
 
     @property
     def resurrected_user_ids(self) -> frozenset[uuid.UUID]:
@@ -386,8 +399,10 @@ async def contain_resurrected_identities(
        Si dos registros vigentes casan con el MISMO `user_id` y traen seudonimos distintos, fallo cerrado: es la
        misma clase de incoherencia que §8.5 trata como no recuperable, y elegir uno en silencio seria inventarse
        cual es el de la persona.
-    2. Revoca TODAS las sesiones y refresh tokens de la instancia y todas las invitaciones pendientes, de todo el
-       mundo: el volcado resucita sesiones cerradas e invitaciones revocadas despues del backup.
+    2. Revoca TODAS las sesiones y refresh tokens de la instancia y todas las invitaciones y vales de
+       restablecimiento de credenciales pendientes, de todo el mundo: el volcado resucita sesiones cerradas e
+       invitaciones revocadas despues del backup. Con una copia de Melora estas tablas vienen vacias y es un no-op;
+       importa con un volcado propio y completo del operador.
 
     Si el llamante hace rollback no queda nada a medias; si la ejecucion falla despues, queda en el lado seguro.
     Ningun mensaje ni log lleva `user_id` ni digests, solo recuentos.
@@ -424,11 +439,15 @@ async def contain_resurrected_identities(
     sessions_revoked = (await connection.execute(_REVOKE_ALL_SESSIONS_SQL, reason)).rowcount
     refresh_tokens_revoked = (await connection.execute(_REVOKE_ALL_REFRESH_TOKENS_SQL, reason)).rowcount
     invitations_revoked = (await connection.execute(_REVOKE_PENDING_INVITATIONS_SQL, {"now": now})).rowcount
+    credential_resets_revoked = (
+        await connection.execute(_REVOKE_PENDING_CREDENTIAL_RESETS_SQL, {"now": now})
+    ).rowcount
     return ContainmentResult(
         pseudonyms_by_user_id=resurrected,
         users_disabled=users_disabled,
         sessions_revoked=sessions_revoked,
         refresh_tokens_revoked=refresh_tokens_revoked,
         invitations_revoked=invitations_revoked,
+        credential_resets_revoked=credential_resets_revoked,
     )
 

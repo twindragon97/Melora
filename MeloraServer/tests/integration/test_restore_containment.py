@@ -120,6 +120,21 @@ async def _insert_pending_invitation(connection: AsyncConnection, creator_id: uu
     return invitation_id
 
 
+async def _insert_credential_reset(
+    connection: AsyncConnection, target_id: uuid.UUID, issuer_id: uuid.UUID, *, used: bool = False
+) -> uuid.UUID:
+    reset_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO credential_reset (id, user_id, token_hash, created_by_user_id, created_at, expires_at, "
+            "used_at, link_base_url) VALUES (:id, :user, :hash, :issuer, now() - interval '1 minute', "
+            "now() + interval '1 day', CASE WHEN :used THEN now() ELSE NULL END, 'https://example.test')"
+        ),
+        {"id": reset_id, "user": target_id, "hash": secrets.token_bytes(32), "issuer": issuer_id, "used": used},
+    )
+    return reset_id
+
+
 async def _status(connection: AsyncConnection, user_id: uuid.UUID) -> str:
     return (await connection.execute(text("SELECT status FROM app_user WHERE id = :id"), {"id": user_id})).scalar_one()
 
@@ -212,6 +227,38 @@ async def test_revoca_todas_las_sesiones_tokens_e_invitaciones_de_todos(connecti
     assert invitation
 
 
+async def test_revoca_los_vales_de_restablecimiento_pendientes_y_no_toca_los_ya_consumidos(
+    connection: AsyncConnection,
+) -> None:
+    """Capa de defensa para el volcado propio y completo del operador (con una copia de Melora la tabla viene vacia)."""
+    resurrected = await _insert_user(connection)
+    bystander = await _insert_user(connection)
+    pending_on_resurrected = await _insert_credential_reset(connection, resurrected, bystander)
+    pending_on_bystander = await _insert_credential_reset(connection, bystander, bystander)
+    already_used = await _insert_credential_reset(connection, bystander, bystander, used=True)
+
+    result = await contain_resurrected_identities(connection, _ROTATED_KEYRING, [_record(resurrected, 2)])
+
+    assert result.credential_resets_revoked >= 2
+    rows = (
+        await connection.execute(
+            text("SELECT id, revoked_at IS NOT NULL AS revoked FROM credential_reset WHERE id = ANY(:ids)"),
+            {"ids": [pending_on_resurrected, pending_on_bystander, already_used]},
+        )
+    ).all()
+    assert {row.id: row.revoked for row in rows} == {
+        pending_on_resurrected: True,
+        pending_on_bystander: True,
+        already_used: False,
+    }
+    live = (
+        await connection.execute(
+            text("SELECT count(*) FROM credential_reset WHERE revoked_at IS NULL AND used_at IS NULL AND expires_at > now()")
+        )
+    ).scalar_one()
+    assert live == 0
+
+
 async def test_ni_los_logs_ni_el_repr_llevan_user_id_ni_digest(
     connection: AsyncConnection, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -261,13 +308,29 @@ async def test_la_contencion_corre_con_el_rol_melora_app(test_db_env: Settings) 
         await app_engine.dispose()
 
 
-async def test_melora_app_puede_hacer_todas_las_escrituras(connection: AsyncConnection, test_db_env: Settings) -> None:
+async def test_melora_app_conserva_las_escrituras_de_su_propio_servicio(
+    connection: AsyncConnection, test_db_env: Settings
+) -> None:
+    """Las cinco escrituras que `melora_app` necesita **para sus propias funciones**, no para la contención.
+
+    Esta prueba nació cuando la contención corría como `melora_app`, y la enmienda de ADR-0004 §8.4 (M25 P4,
+    ronda dos) la movió a `melora_owner`: la contención ya **no** depende de estos privilegios. Se conserva con
+    otro sentido, que es el que de verdad hace falta vigilar: que el endurecimiento de F1 —la 0082 revocando lo
+    que `api` no debe tener— **no se haya llevado por delante** lo que `api` sí necesita en servicio (desactivar
+    una cuenta, revocar sesiones y refresh tokens, retirar una invitación, revocar un vale de restablecimiento
+    desde `identity/credential_reset_access_revocation.py`).
+
+    O sea que es la contrapartida de `test_el_rol_configurado_no_conserva_los_privilegios_que_revoca_el_0082`:
+    una dice lo que debe faltar, ésta lo que debe seguir estando. Las dos juntas son las que impiden que una
+    revocación se quede corta o se pase.
+    """
     app_role = test_db_env.db_app.user
     for table, privilege in (
         ("app_user", "UPDATE"),
         ("session", "UPDATE"),
         ("refresh_token", "UPDATE"),
         ("invitation", "UPDATE"),
+        ("credential_reset", "UPDATE"),
         ("app_user", "SELECT"),
     ):
         granted = (
