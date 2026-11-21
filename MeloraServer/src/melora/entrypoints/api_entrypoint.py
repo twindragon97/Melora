@@ -11,7 +11,9 @@ Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
    puerto no se abre.
 6. Solo entonces lanzar Uvicorn, que sirve como `melora_app`.
 
-Los pasos 3-5 (compuerta de restauración D-86) no existen todavía: son M25.
+Entre los pasos 1 y 2 corre la compuerta de restauración (D-86, ADR-0004 §8.3): existe y,
+si está cerrada, la preparación falla. La reconciliación que la abriría (§8.4) no existe
+todavía: es M25.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ import uvicorn
 import uvicorn.config
 from sqlalchemy.exc import SQLAlchemyError
 
+from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
+from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
 from melora.identity.bootstrap import bootstrap_owner
@@ -41,6 +45,7 @@ from melora.platform.config import (
     DatabaseRoleCredentials,
     Settings,
     discard_env_variable,
+    security_journal_directory,
 )
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError, MigrationLockTimeoutError
 
@@ -210,7 +215,10 @@ def _without_owner_credentials(settings: Settings) -> Settings:
 
 
 async def _prepare(settings: Settings) -> None:
-    """Pasos 1 y 2 de ADR-0010 §3.3.1: migrar y arrancar el bootstrap del Owner.
+    """Preparacion de `api`: migrar, llavero, relleno, diario, compuerta de restauracion y Owner.
+
+    La compuerta (ADR-0004 §8.3) existe; la reconciliacion (§8.4) todavia no. Con la
+    compuerta cerrada la preparacion falla con `RestoreGateClosed` y el puerto no se abre.
 
     `ConfigurationError` del bootstrap (variables ausentes o inválidas) se
     deja propagar tal cual hasta `run()`, que la trata como arranque fallido
@@ -230,9 +238,30 @@ async def _prepare(settings: Settings) -> None:
         # Antes del bootstrap: `journal_initialized` debe ser la generacion 1, y si la senal S4 se niega
         # (diario perdido o ajeno) no conviene haber creado ya un Owner.
         await prepare_security_journal(settings, keyring)
+        # Despues del diario (S2 y S5 lo leen) y antes del Owner (ADR-0004 §8.4).
+        await _require_open_restore_gate(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
+
+
+async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> None:
+    """Evalua la compuerta de restauracion; cerrada, la preparacion falla.
+
+    La reconciliacion (ADR-0004 §8.4) todavia no existe, y §8.4 prohibe abrir la compuerta por
+    tiempo agotado o reintentos: sin ella, una compuerta cerrada solo puede impedir el arranque.
+    """
+    engine = create_app_engine(settings)
+    try:
+        async with engine.connect() as connection:
+            result = await evaluate_restore_gate(
+                connection, instance_directory=security_journal_directory(), keyring=keyring
+            )
+            await connection.rollback()
+    finally:
+        await engine.dispose()
+    if not result.is_open:
+        raise RestoreGateClosed(refusal_message(result))
 
 
 async def _load_keyring_or_fail(settings: Settings) -> Keyring:
