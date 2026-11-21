@@ -36,6 +36,13 @@ async def connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
         assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        # La funcion 0078 solo escribe con la reconciliacion reclamada; se deshace con el rollback de abajo.
+        await conn.execute(
+            text(
+                "UPDATE restore_reconciliation SET state = 'running', claimed_by = 'test', "
+                "lease_expires_at = now() + interval '1 hour' WHERE id = 1"
+            )
+        )
         try:
             yield conn
         finally:

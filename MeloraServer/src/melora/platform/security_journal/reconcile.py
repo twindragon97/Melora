@@ -120,10 +120,10 @@ async def append_missing_tombstones(
 _PSEUDONYM_FORMAT = re.compile(r"^deleted-user:[0-9A-HJKMNP-TV-Z]{26}$")
 _SUBJECT_DIGEST_BYTES = 32
 
+# `melora_app` no puede insertar en `user_tombstone` (0009): el paso 3 lo hace por esta funcion `SECURITY DEFINER`
+# (0078), que solo funciona con la reconciliacion reclamada (`restore_reconciliation.state = 'running'`).
 _INSERT_TOMBSTONE_SQL = text(
-    "INSERT INTO user_tombstone (id, subject_digest, digest_key_version, pseudonym, deleted_at) "
-    "VALUES (:id, :subject_digest, :digest_key_version, :pseudonym, :deleted_at) "
-    "ON CONFLICT (subject_digest) DO NOTHING RETURNING id"
+    "SELECT public.restore_journal_tombstone(:id, :subject_digest, :digest_key_version, :pseudonym, :deleted_at)"
 )
 _SELECT_TOMBSTONE_SQL = text(
     "SELECT id, digest_key_version, pseudonym FROM user_tombstone WHERE subject_digest = :subject_digest"
@@ -182,9 +182,9 @@ def _tombstone_values(record: EffectiveRecord) -> _TombstoneValues:
 async def restore_tombstones(connection: AsyncConnection, records: list[EffectiveRecord]) -> TombstoneRestoreResult:
     """Paso 3: devuelve a `user_tombstone` los tombstones vigentes del diario, con los valores del diario.
 
-    El llamante abre la transaccion (`engine.begin()`) con un rol que pueda insertar en `user_tombstone`
-    (`melora_app` no puede, 0009): todo o nada. `ON CONFLICT (subject_digest) DO NOTHING` deja la fila de la base
-    cuando ya existe, asi que despues se comprueba que coincide con el diario en `id`, `pseudonym` y
+    El llamante abre la transaccion (`engine.begin()`) con la reconciliacion reclamada (`state = 'running'`; si no,
+    la funcion falla): todo o nada. Corre con `melora_app`. La funcion deja la fila de la base (`ON CONFLICT
+    (subject_digest) DO NOTHING`) cuando ya existe, asi que despues se comprueba que coincide con el diario en `id`, `pseudonym` y
     `digest_key_version`; si no, fallo cerrado (el borrado original y la re-seudonimizacion usarian seudonimos
     distintos para la misma persona). Un `id` o `pseudonym` ya usado por OTRO sujeto lo rechaza la base (UNIQUE).
     """
@@ -197,7 +197,7 @@ async def restore_tombstones(connection: AsyncConnection, records: list[Effectiv
             "digest_key_version": item.digest_key_version, "pseudonym": item.pseudonym,
             "deleted_at": item.deleted_at,
         }
-        if (await connection.execute(_INSERT_TOMBSTONE_SQL, parameters)).first() is not None:
+        if (await connection.execute(_INSERT_TOMBSTONE_SQL, parameters)).scalar_one():
             inserted += 1
             continue
         row = (await connection.execute(_SELECT_TOMBSTONE_SQL, {"subject_digest": item.subject_digest})).one()
