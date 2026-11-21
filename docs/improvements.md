@@ -4547,3 +4547,21 @@ esa ventana, vuelta con restauración pendiente, y ningún reinicio.
 **Lo que lo cerraría:** reevaluar la compuerta en la **primera conexión que funcione** después de una abstención, en
 vez de dar por buena la abstención para toda la vida del proceso. Es más trabajo de lo que vale hoy (el despliegue es
 monoproceso y `_prepare` corre antes), así que queda anotado, no hecho.
+
+## 75. Dos ramas del paso 4b sin prueba propia (2026-11-21)
+
+Las anoto porque son justo el tipo de hueco que un verde tapa: el código las tiene, se razonaron, y ninguna prueba
+las recorre.
+
+1. **El entrante de un traspaso es una identidad resucitada.** Se omite el traspaso entero y se cuenta en
+   `skipped_resurrected`. Es coherente con la atomicidad —promover a quien el paso 5 va a purgar es la trampa
+   `LAST_OWNER`, y degradar sólo al saliente es media transferencia otra vez—, pero **no hay prueba**. La rama
+   simétrica, el **saliente** resucitado, sí está cubierta de punta a punta por
+   `test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_owners_deletion`.
+
+2. **La ventana del `lifespan` con la base inalcanzable** (§74) no tiene prueba con un motor **real** y un puerto
+   inalcanzable. La cobertura de hoy es **incidental** y vive en un fichero de M19, así que un cambio en esa prueba
+   podría llevarse la única comprobación de esta rama sin que nadie lo note.
+
+También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
+(`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
