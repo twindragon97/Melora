@@ -176,3 +176,128 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
                      "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)"),
                 {"d": deleted_digest},
             )
+
+
+_TWO_VERSION_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32)), 2: bytes(range(32, 64))})
+
+
+async def _insert_user_with_role(
+    owner: AsyncEngine, user_id: uuid.UUID, name: str, role: str, keyring: Keyring, key_version: int
+) -> None:
+    async with owner.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
+                "created_at, updated_at, subject_digest, digest_key_version) "
+                "VALUES (:id, :name, :email, :name, :hash, :role, 'active', now(), now(), :digest, :version)"
+            ),
+            {"id": user_id, "name": name, "email": f"{name}@example.test", "hash": _PASSWORD_HASH, "role": role,
+             "digest": compute_subject_digest(keyring, user_id, key_version=key_version), "version": key_version},
+        )
+
+
+def _write_journal_transfer_then_delete(
+    path: Path, instance_id: uuid.UUID, mirror_generation: int, outgoing_digest: bytes, incoming_digest: bytes,
+    tombstone: dict[str, object],
+) -> None:
+    """Cadena valida hasta el espejo, y despues, en este orden, `owner_transferred` (A -> B) y `user_deleted` (A)."""
+    previous = GENESIS_PREV
+    lines: list[str] = []
+    total = mirror_generation + 2
+    for generation in range(1, total + 1):
+        if generation == 1:
+            kind, subject, version, payload = "journal_initialized", None, None, {}
+        elif generation == total - 1:
+            kind, subject, version, payload = "owner_transferred", outgoing_digest, 1, {"to_digest": incoming_digest.hex()}
+        elif generation == total:
+            kind, subject, version, payload = "user_deleted", outgoing_digest, 1, {"tombstone": tombstone}
+        else:
+            kind, subject, version, payload = "user_disabled", bytes([generation % 256]) * 32, 1, {}
+        line, previous = build_line(
+            kind=kind, instance_id=instance_id, generation=generation,
+            at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=generation),
+            subject_digest=subject, digest_key_version=version, payload=payload, prev=previous,
+        )
+        lines.append(line)
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+@pytest.mark.parametrize("incoming_key_version", [1, 2])
+async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_owners_deletion(
+    owner_engine: AsyncEngine, test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    incoming_key_version: int,
+) -> None:
+    """La trampa: la copia tiene a A de Owner y a B de admin, y el diario dice que A traspaso a B y luego se borro.
+
+    Sin el paso 4b la purga de A falla con LAST_OWNER en cada arranque. `incoming_key_version=2` estresa que el 4b
+    resuelva la version de clave de `to_digest` (no esta en el diario) probando todas las del llavero.
+    """
+    owner = owner_engine
+    keyring = _TWO_VERSION_KEYRING
+    outgoing_id, incoming_id = uuid.uuid4(), uuid.uuid4()
+    outgoing_digest = compute_subject_digest(keyring, outgoing_id, key_version=1)
+    incoming_digest = compute_subject_digest(keyring, incoming_id, key_version=incoming_key_version)
+    tombstone = {
+        "id": str(uuid.uuid4()),
+        "subject_digest": outgoing_digest.hex(),
+        "digest_key_version": 1,
+        "pseudonym": generate_pseudonym(),
+        "deleted_at": _DELETED_AT,
+    }
+    async with owner.connect() as conn:
+        state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
+        existing_users = (await conn.execute(text("SELECT count(*) FROM app_user"))).scalar_one()
+    assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
+    assert existing_users == 0, "melora_ci deberia estar sin usuarios: el escenario necesita ser el unico Owner"
+
+    await _insert_user_with_role(owner, outgoing_id, f"rs-old-owner-{outgoing_id.hex[:8]}", "owner", keyring, 1)
+    await _insert_user_with_role(owner, incoming_id, f"rs-new-owner-{incoming_id.hex[:8]}", "admin", keyring,
+                                 incoming_key_version)
+    try:
+        _write_journal_transfer_then_delete(
+            journal_path(tmp_path), state.instance_id, state.journal_generation, outgoing_digest, incoming_digest,
+            tombstone,
+        )
+        for module in (startup, api_entrypoint):
+            monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
+        monkeypatch.setattr(startup, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
+
+        await startup.verify_security_journal(test_db_env)
+        await api_entrypoint._require_open_restore_gate(test_db_env, keyring)
+        await startup.initialize_security_journal(test_db_env, keyring)
+
+        async with owner.connect() as conn:
+            users = {row.id: row.role for row in await conn.execute(
+                text("SELECT id, role FROM app_user WHERE id = ANY(:ids)"), {"ids": [outgoing_id, incoming_id]})}
+            tombstone_row = (await conn.execute(
+                text("SELECT id, pseudonym, digest_key_version, deleted_at FROM user_tombstone "
+                     "WHERE subject_digest = :digest"), {"digest": outgoing_digest})).one_or_none()
+            reconciliation = (await conn.execute(
+                text("SELECT state, last_reconciled_at FROM restore_reconciliation WHERE id = 1"))).one()
+            audit = (await conn.execute(
+                text("SELECT change_summary FROM audit_event WHERE action = 'restore.reconciled'"))).all()
+        assert outgoing_id not in users, "el Owner saliente, borrado en el diario, sigue en app_user"
+        assert users == {incoming_id: "owner"}, "el destino del traspaso no quedo como owner"
+        assert tombstone_row is not None, "el tombstone del diario no esta en user_tombstone"
+        assert str(tombstone_row.id) == tombstone["id"]
+        assert tombstone_row.pseudonym == tombstone["pseudonym"]
+        assert tombstone_row.digest_key_version == 1
+        assert tombstone_row.deleted_at == datetime.fromisoformat(_DELETED_AT)
+        assert reconciliation.state == "idle"
+        assert reconciliation.last_reconciled_at is not None
+        assert len(audit) == 1
+        summary = audit[0].change_summary
+        assert all(isinstance(value, int) for value in summary.values()), "el resumen debe ser solo recuentos"
+        assert summary["roles_reapplied_count"] >= 1
+        rendered = str(summary)
+        for identifier in (str(outgoing_id), str(incoming_id), outgoing_digest.hex(), incoming_digest.hex(),
+                           str(tombstone["pseudonym"])):
+            assert identifier not in rendered
+    finally:
+        async with owner.begin() as conn:
+            await conn.execute(text("DELETE FROM app_user WHERE id = ANY(:ids)"), {"ids": [outgoing_id, incoming_id]})
+            await conn.execute(
+                text("DELETE FROM user_tombstone t WHERE t.subject_digest = :d "
+                     "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)"),
+                {"d": outgoing_digest},
+            )
