@@ -7,8 +7,9 @@ completa tiene que dejar la compuerta ABIERTA al reevaluarla, que es lo unico qu
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -21,8 +22,8 @@ from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.writer import journal_path
+from tests.support.mirror_journal import build_chain_lines, read_mirror_rows, seed_pending_row
 
 pytestmark = pytest.mark.asyncio
 
@@ -76,32 +77,22 @@ async def _reset(owner: AsyncEngine) -> None:
         await conn.execute(text("TRUNCATE audit_event"))
 
 
-def _write_journal(path: Path, instance_id: uuid.UUID, total: int) -> None:
-    previous = GENESIS_PREV
-    lines: list[str] = []
-    for generation in range(1, total + 1):
-        subjectless = generation == 1
-        line, previous = build_line(
-            kind="journal_initialized" if subjectless else "user_disabled",
-            instance_id=instance_id,
-            generation=generation,
-            at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=generation),
-            subject_digest=None if subjectless else bytes([generation % 256]) * 32,
-            digest_key_version=None if subjectless else 1,
-            payload={},
-            prev=previous,
-        )
-        lines.append(line)
+def _write_journal(path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int, Any], total: int) -> None:
+    """Autentico hasta el contador (L3): las pendientes que otras pruebas dejen tienen que coincidir con su linea."""
+    lines = build_chain_lines(instance_id, mirror_rows, total)
     # `write_bytes`: `write_text` traduce el salto a CRLF en Windows y el diario exige `\n` exacto.
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
-async def test_a_full_reconciliation_leaves_the_gate_open(engines, tmp_path: Path) -> None:
+@pytest.mark.parametrize("with_pending_row", [False, True])
+async def test_a_full_reconciliation_leaves_the_gate_open(engines, tmp_path: Path, with_pending_row: bool) -> None:
     owner, app = engines
+    pending_generation = await seed_pending_row(owner) if with_pending_row else None
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
+        mirror_rows = await read_mirror_rows(conn, state.journal_generation)
     assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
-    _write_journal(journal_path(tmp_path), state.instance_id, state.journal_generation)
+    _write_journal(journal_path(tmp_path), state.instance_id, mirror_rows, state.journal_generation)
     (tmp_path / RESTORE_MARKER_NAME).write_text("{}", encoding="utf-8")
     async with owner.begin() as conn:
         await conn.execute(text("UPDATE restore_reconciliation SET state = 'pending' WHERE id = 1"))
@@ -128,6 +119,12 @@ async def test_a_full_reconciliation_leaves_the_gate_open(engines, tmp_path: Pat
     assert row.last_reconciled_at is not None
     assert (row.claimed_by, row.lease_expires_at, row.failed_step) == (None, None, None)
     assert audited == 1
+    if pending_generation is not None:
+        async with owner.connect() as conn:
+            journaled_at = (await conn.execute(
+                text("SELECT journaled_at FROM security_journal_entry WHERE generation = :g"),
+                {"g": pending_generation})).scalar_one()
+        assert journaled_at is not None, "el paso 2 no marco la pendiente que ya estaba en el fichero"
     assert not (tmp_path / RESTORE_MARKER_NAME).exists()
     async with app.connect() as conn:
         after = await evaluate_restore_gate(conn, instance_directory=tmp_path, keyring=_KEYRING)

@@ -17,8 +17,10 @@ Owner, y nada de eso interviene aqui. Con el llavero de pruebas fijo `_prepare` 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -31,8 +33,14 @@ from melora.entrypoints import api_entrypoint
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal import startup
-from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.writer import journal_path
+from tests.support.mirror_journal import (
+    SyntheticEntry,
+    build_chain_lines,
+    default_synthetic_entry,
+    read_mirror_rows,
+    seed_pending_row,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -81,35 +89,35 @@ async def _insert_user(owner: AsyncEngine, user_id: uuid.UUID, name: str, *, mak
         )
 
 
-def _write_journal_ahead(path: Path, instance_id: uuid.UUID, mirror_generation: int, deleted: uuid.UUID,
-                         tombstone: dict[str, object]) -> int:
-    """Cadena valida hasta el espejo, mas dos lineas que el espejo no tiene; la ultima es el `user_deleted`."""
-    previous = GENESIS_PREV
-    lines: list[str] = []
+def _write_journal_ahead(path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int, Any], mirror_generation: int,
+                         deleted: uuid.UUID, tombstone: dict[str, object]) -> int:
+    """Cadena valida hasta el espejo, mas dos lineas que el espejo no tiene; la ultima es el `user_deleted`.
+
+    Hasta el contador las lineas salen de las filas REALES del espejo (L3): una pendiente que dejara otra prueba
+    tiene que coincidir con su linea, y solo lo posterior se inventa.
+    """
     digest = compute_subject_digest(_KEYRING, deleted)
     total = mirror_generation + 2
-    for generation in range(1, total + 1):
-        if generation == 1:
-            kind, subject, version, payload = "journal_initialized", None, None, {}
-        elif generation == total:
-            kind, subject, version, payload = "user_deleted", digest, 1, {"tombstone": tombstone}
-        else:
-            kind, subject, version, payload = "user_disabled", bytes([generation % 256]) * 32, 1, {}
-        line, previous = build_line(
-            kind=kind, instance_id=instance_id, generation=generation,
-            at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=generation),
-            subject_digest=subject, digest_key_version=version, payload=payload, prev=previous,
-        )
-        lines.append(line)
+
+    def synthetic(generation: int) -> SyntheticEntry:
+        if generation == total:
+            return "user_deleted", digest, 1, {"tombstone": tombstone}
+        return default_synthetic_entry(generation)
+
+    lines = build_chain_lines(instance_id, mirror_rows, total, synthetic)
     # `write_bytes`: `write_text` traduce el salto a CRLF en Windows y el diario exige `\n` exacto.
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     return total
 
 
+@pytest.mark.parametrize("with_pending_row", [False, True])
 async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
-    owner_engine: AsyncEngine, test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    owner_engine: AsyncEngine, test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    with_pending_row: bool,
 ) -> None:
+    """`with_pending_row`: el estado que otras pruebas dejan en `melora_ci`; el paso 2 la tiene que MARCAR (L3)."""
     owner = owner_engine
+    pending_generation = await seed_pending_row(owner) if with_pending_row else None
     survivor_id, deleted_id = uuid.uuid4(), uuid.uuid4()
     deleted_digest = compute_subject_digest(_KEYRING, deleted_id)
     tombstone = {
@@ -121,12 +129,14 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
     }
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
+        mirror_rows = await read_mirror_rows(conn, state.journal_generation)
     assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
 
     await _insert_user(owner, survivor_id, f"rs-survivor-{survivor_id.hex[:8]}", make_owner_if_none=True)
     await _insert_user(owner, deleted_id, f"rs-deleted-{deleted_id.hex[:8]}")
     try:
-        _write_journal_ahead(journal_path(tmp_path), state.instance_id, state.journal_generation, deleted_id, tombstone)
+        _write_journal_ahead(journal_path(tmp_path), state.instance_id, mirror_rows, state.journal_generation,
+                             deleted_id, tombstone)
         for module in (startup, api_entrypoint):
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
         # Solo en `startup`: el checkpoint lo usa el vaciado del paso de inicializacion, y `api_entrypoint` ya no
@@ -154,6 +164,12 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
         assert tombstone_row.deleted_at == datetime.fromisoformat(_DELETED_AT)
         assert reconciliation.state == "idle"
         assert reconciliation.last_reconciled_at is not None
+        if pending_generation is not None:
+            async with owner.connect() as conn:
+                journaled_at = (await conn.execute(
+                    text("SELECT journaled_at FROM security_journal_entry WHERE generation = :g"),
+                    {"g": pending_generation})).scalar_one()
+            assert journaled_at is not None, "el paso 2 no marco la pendiente que ya estaba en el fichero"
     finally:
         async with owner.begin() as conn:
             await conn.execute(text("DELETE FROM app_user WHERE id = ANY(:ids)"), {"ids": [survivor_id, deleted_id]})
@@ -197,28 +213,20 @@ async def _insert_user_with_role(
 
 
 def _write_journal_transfer_then_delete(
-    path: Path, instance_id: uuid.UUID, mirror_generation: int, outgoing_digest: bytes, incoming_digest: bytes,
-    tombstone: dict[str, object],
+    path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int, Any], mirror_generation: int,
+    outgoing_digest: bytes, incoming_digest: bytes, tombstone: dict[str, object],
 ) -> None:
     """Cadena valida hasta el espejo, y despues, en este orden, `owner_transferred` (A -> B) y `user_deleted` (A)."""
-    previous = GENESIS_PREV
-    lines: list[str] = []
     total = mirror_generation + 2
-    for generation in range(1, total + 1):
-        if generation == 1:
-            kind, subject, version, payload = "journal_initialized", None, None, {}
-        elif generation == total - 1:
-            kind, subject, version, payload = "owner_transferred", outgoing_digest, 1, {"to_digest": incoming_digest.hex()}
-        elif generation == total:
-            kind, subject, version, payload = "user_deleted", outgoing_digest, 1, {"tombstone": tombstone}
-        else:
-            kind, subject, version, payload = "user_disabled", bytes([generation % 256]) * 32, 1, {}
-        line, previous = build_line(
-            kind=kind, instance_id=instance_id, generation=generation,
-            at=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=generation),
-            subject_digest=subject, digest_key_version=version, payload=payload, prev=previous,
-        )
-        lines.append(line)
+
+    def synthetic(generation: int) -> SyntheticEntry:
+        if generation == total - 1:
+            return "owner_transferred", outgoing_digest, 1, {"to_digest": incoming_digest.hex()}
+        if generation == total:
+            return "user_deleted", outgoing_digest, 1, {"tombstone": tombstone}
+        return default_synthetic_entry(generation)
+
+    lines = build_chain_lines(instance_id, mirror_rows, total, synthetic)
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
@@ -246,6 +254,7 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
     }
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
+        mirror_rows = await read_mirror_rows(conn, state.journal_generation)
         existing_users = (await conn.execute(text("SELECT count(*) FROM app_user"))).scalar_one()
     assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
     assert existing_users == 0, "melora_ci deberia estar sin usuarios: el escenario necesita ser el unico Owner"
@@ -255,8 +264,8 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
                                  incoming_key_version)
     try:
         _write_journal_transfer_then_delete(
-            journal_path(tmp_path), state.instance_id, state.journal_generation, outgoing_digest, incoming_digest,
-            tombstone,
+            journal_path(tmp_path), state.instance_id, mirror_rows, state.journal_generation, outgoing_digest,
+            incoming_digest, tombstone,
         )
         for module in (startup, api_entrypoint):
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
