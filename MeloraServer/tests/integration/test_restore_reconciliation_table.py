@@ -177,6 +177,21 @@ async def test_ni_app_ni_worker_escriben_y_los_dos_leen(test_db_env: Settings):
     ]
 
 
+async def test_el_rol_configurado_no_conserva_los_privilegios_que_revoca_el_0082(test_db_env: Settings):
+    """Estado final en la cabeza para el rol **configurado**, no para un literal.
+
+    Caza un REVOKE que apunte a otro rol y la trampa de reejecutar 0078/0079/0080, que llevan
+    `GRANT EXECUTE ... TO app`.
+    """
+    rows = await _owner_rows(
+        test_db_env,
+        "SELECT has_function_privilege(:app, 'public.delete_user_account(uuid,text,boolean)', 'EXECUTE') AS fn, "
+        "has_table_privilege(:app, 'restore_reconciliation', 'UPDATE') AS upd",
+        {"app": test_db_env.db_app.user},
+    )
+    assert rows == [{"fn": False, "upd": False}]
+
+
 async def test_melora_app_no_puede_ponerse_en_running_para_llamar_a_las_funciones(test_db_env: Settings):
     """El agujero que motivo el 0082: reclamarse a si misma y llamar a la funcion en la misma transaccion.
 

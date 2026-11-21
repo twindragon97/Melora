@@ -26,6 +26,9 @@ from typing import Sequence, Union
 
 from alembic import op
 
+from melora.data.migrate import validate_role_name
+from melora.platform.config import load_settings
+
 revision: str = "0082_revoke_app_reconcile"
 down_revision: Union[str, None] = "0081_delete_user_not_null"
 branch_labels: Union[str, Sequence[str], None] = None
@@ -39,12 +42,16 @@ _REVOKED_FUNCTIONS = (
 
 
 def upgrade() -> None:
+    # Rol configurado, no literal: un REVOKE sobre un rol que no es el de la app seria un no-op silencioso
+    # (fail-open), a diferencia de un GRANT, que revienta si el rol no existe.
+    app_role = validate_role_name(load_settings().db_app.user)
     for signature in _REVOKED_FUNCTIONS:
-        op.execute(f'REVOKE EXECUTE ON FUNCTION {signature} FROM "melora_app"')
-    op.execute('REVOKE UPDATE ON TABLE public.restore_reconciliation FROM "melora_app"')
+        op.execute(f'REVOKE EXECUTE ON FUNCTION {signature} FROM "{app_role}"')
+    op.execute(f'REVOKE UPDATE ON TABLE public.restore_reconciliation FROM "{app_role}"')
 
 
 def downgrade() -> None:
-    op.execute('GRANT UPDATE ON TABLE public.restore_reconciliation TO "melora_app"')
+    app_role = validate_role_name(load_settings().db_app.user)
+    op.execute(f'GRANT UPDATE ON TABLE public.restore_reconciliation TO "{app_role}"')
     for signature in _REVOKED_FUNCTIONS:
-        op.execute(f'GRANT EXECUTE ON FUNCTION {signature} TO "melora_app"')
+        op.execute(f'GRANT EXECUTE ON FUNCTION {signature} TO "{app_role}"')
