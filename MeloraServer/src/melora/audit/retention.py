@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import text
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.audit.entry import (
@@ -66,12 +67,18 @@ class PurgeResult:
 
 
 async def purge_expired_entries(
-    engine: AsyncEngine, *, batch_size: int = DEFAULT_PURGE_BATCH_SIZE
+    engine: AsyncEngine,
+    *,
+    batch_size: int = DEFAULT_PURGE_BATCH_SIZE,
+    batch_sql: TextClause = _PURGE_BATCH_SQL,
 ) -> PurgeResult:
     """Borra las entradas caducadas y devuelve cuántas y de qué fechas.
 
     `engine` debe conectar como `melora_worker`: la purga existe para ese rol y
-    las pruebas la ejecutan con él. Un fallo de base de datos se propaga tal
+    las pruebas la ejecutan con él. La única excepción es el paso 6 de la
+    reconciliación (`backup/reconciliation_audit_retention.py`), que corre como
+    `melora_app` y pasa `batch_sql` con su función guardada (migración 0080);
+    la lógica de lotes y la entrada resumen son las mismas. Un fallo de base de datos se propaga tal
     cual (no se traduce a `DatabaseUnavailableError`, que es un error de
     petición HTTP): quien la ejecuta es un trabajo de mantenimiento que debe ver
     el error real.
@@ -84,7 +91,7 @@ async def purge_expired_entries(
         async with connection.begin():
             while True:
                 batch = (
-                    await connection.execute(_PURGE_BATCH_SQL, {"batch_size": batch_size})
+                    await connection.execute(batch_sql, {"batch_size": batch_size})
                 ).one()
                 if batch.deleted_count == 0:
                     break
