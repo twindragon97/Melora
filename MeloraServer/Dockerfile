@@ -96,16 +96,34 @@ USER melora
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-api
 USER root
-# Cliente de PostgreSQL para `pg_dump` (copias de seguridad, ADR-0044). Solo en
-# `api`; el worker no lo recibe. Se fija el major (17) a proposito, no el
-# metapaquete `postgresql-client`: `pg_dump` debe ser >= que el servidor (16.15)
-# y Debian trixie no tiene el 16. Con el metapaquete, una reconstruccion futura
-# podria cambiar el major sin que nadie lo decida. Si el servidor sube a 18 hay
-# que tocar este fichero, y es lo que se quiere: visible, no silencioso. Esto no
-# evita lo que arrastra (psql y demas binarios, y Perl por
-# `postgresql-client-common`); se acepta, ADR-0044 §1.
+# Cliente de PostgreSQL para `pg_dump` y `pg_restore` (ADR-0044). Solo en `api`;
+# el worker no lo recibe. El major se fija a proposito, no el metapaquete: una
+# reconstruccion futura no debe cambiarlo sin que nadie lo decida.
+#
+# **El major es el 16, el MISMO que el servidor, y viene del repositorio PGDG.**
+# Esto era el 17 de Debian trixie, razonando que para VOLCAR vale «cliente >=
+# servidor», que es cierto. Pero medido el 2026-11-21 (ADR-0044, medicion 39),
+# RESTAURAR no funcionaba en ninguna direccion: `pg_dump` 17 escribe el archivo
+# en formato 1.16, que el cliente 16 no sabe leer, y al restaurar el propio 17
+# emite `SET transaction_timeout = 0` --del preambulo del cliente, no del
+# volcado-- que el servidor 16 rechaza, matando la restauracion entera. O sea
+# que la copia era irrestaurable. Debian trixie no trae el 16, pero
+# apt.postgresql.org si (16.16-1.pgdg13+1, medido), asi que se anade el
+# repositorio oficial del proyecto PostgreSQL con su clave.
+#
+# Si el servidor sube de major, hay que tocar este fichero Y el `postgres:` del
+# compose a la vez: desajustarlos es justo el fallo que esto arregla.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && curl -fsS https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get purge -y curl gnupg \
+    && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 # Destino de las copias (ADR-0044 §3): raiz 0700 y propiedad de `melora`. Sin
 # esto, un volumen con nombre montado en una ruta inexistente en la imagen queda
