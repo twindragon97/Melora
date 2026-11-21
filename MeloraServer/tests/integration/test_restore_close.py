@@ -143,7 +143,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     await _claim(owner)
 
     await close_reconciliation(
-        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1)
+        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1, 4, 5, 6, 7)
     )
 
     assert not (tmp_path / RESTORE_MARKER_NAME).exists()
@@ -167,7 +167,16 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     assert (entry.actor_user_id, entry.actor_session_id, entry.target_user_id, entry.resource_type, entry.resource_id) == (
         None, None, None, None, None,
     )
-    assert entry.change_summary == {"generations_replayed": 3, "tombstones_restored": 2, "users_disabled_count": 1}
+    # Solo recuentos: ningun identificador, digest ni nombre de permiso (los siete valores son escalares).
+    assert entry.change_summary == {
+        "generations_replayed": 3,
+        "tombstones_restored": 2,
+        "users_disabled_count": 1,
+        "statuses_reapplied_count": 4,
+        "roles_reapplied_count": 5,
+        "permission_diffs_reapplied_count": 6,
+        "reapply_skipped_count": 7,
+    }
     assert state.state == "idle"
     assert state.last_reconciled_at is not None
     assert (state.claimed_by, state.lease_expires_at) == (None, None)
@@ -178,7 +187,7 @@ async def test_close_without_a_marker_does_not_fail(engines, tmp_path: Path) -> 
     await _claim(owner)
 
     await close_reconciliation(
-        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0)
+        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0)
     )
 
     async with owner.connect() as conn:

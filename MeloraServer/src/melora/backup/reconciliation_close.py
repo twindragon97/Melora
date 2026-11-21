@@ -29,6 +29,11 @@ class ReconciliationCounts:
     generations_replayed: int
     tombstones_restored: int
     users_disabled: int
+    statuses_reapplied: int
+    roles_reapplied: int
+    permission_diffs_reapplied: int
+    #: Sujetos inexistentes mas identidades resucitadas que el 4b dejo sin tocar.
+    reapply_skipped: int
 
 
 async def close_reconciliation(
@@ -48,7 +53,13 @@ async def close_reconciliation(
                 outcome=AuditOutcome.SUCCEEDED,
                 actor=AuditActor.system(),
                 change_summary=ChangeSummary.restore_reconciled(
-                    counts.generations_replayed, counts.tombstones_restored, counts.users_disabled
+                    counts.generations_replayed,
+                    counts.tombstones_restored,
+                    counts.users_disabled,
+                    counts.statuses_reapplied,
+                    counts.roles_reapplied,
+                    counts.permission_diffs_reapplied,
+                    counts.reapply_skipped,
                 ),
             ),
         )

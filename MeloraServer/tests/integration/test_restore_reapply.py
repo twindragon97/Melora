@@ -208,6 +208,104 @@ async def test_falla_cerrado_si_no_queda_ningun_owner(connection: AsyncConnectio
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
 
+_PERM_A = "library.read"
+_PERM_B = "playback.use"
+
+
+async def _revoked(connection: AsyncConnection, user_id: uuid.UUID) -> set[str]:
+    rows = await connection.execute(
+        text("SELECT permission FROM user_permission_grant WHERE user_id = :id AND granted = false"),
+        {"id": user_id},
+    )
+    return {row.permission for row in rows}
+
+
+async def _revoke_in_db(connection: AsyncConnection, user_id: uuid.UUID, *permissions: str) -> None:
+    for permission in permissions:
+        await connection.execute(
+            text("INSERT INTO user_permission_grant (user_id, permission, created_at) VALUES (:id, :p, now())"),
+            {"id": user_id, "p": permission},
+        )
+
+
+async def test_un_permissions_changed_posterior_restituye_un_permiso_retirado(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    await _revoke_in_db(connection, user, _PERM_A)
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": [], "restored": [_PERM_A]})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _revoked(connection, user) == set()
+    assert result.permission_diffs_applied == 1
+
+
+async def test_un_permissions_changed_posterior_retira_un_permiso(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", user, 1, {"revoked": [_PERM_A], "restored": []})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _revoked(connection, user) == {_PERM_A}
+
+
+async def test_dos_diferencias_se_aplican_las_dos_en_orden_no_solo_la_ultima(connection: AsyncConnection) -> None:
+    """La primera retira A y restituye B; la segunda retira B. Aplicar solo la ultima dejaria A sin retirar."""
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    await _revoke_in_db(connection, user, _PERM_B)
+    base = await _counter(connection)
+    lines = [
+        _line(base + 1, "permissions_changed", user, 2, {"revoked": [_PERM_A], "restored": [_PERM_B]}),
+        _line(base + 2, "permissions_changed", user, 2, {"revoked": [_PERM_B], "restored": []}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _revoked(connection, user) == {_PERM_A, _PERM_B}
+
+
+async def test_un_permiso_desconocido_falla_cerrado_sin_datos_personales(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": ["no.existe.nunca"], "restored": []})]
+
+    with pytest.raises(ReapplyError) as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    message = str(raised.value)
+    assert "no.existe.nunca" not in message and str(user) not in message
+
+
+async def test_una_identidad_resucitada_no_recibe_permisos(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    resurrected = await _insert_user(connection)
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", resurrected, 2, {"revoked": [_PERM_A], "restored": []})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset({resurrected}))
+
+    assert await _revoked(connection, resurrected) == set()
+    assert result.skipped_resurrected == 1 and result.permission_diffs_applied == 0
+
+
+async def test_las_diferencias_de_permisos_no_escriben_en_el_diario(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    base = await _counter(connection)
+    mirror_before = await _mirror_rows(connection)
+    lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": [_PERM_A], "restored": []})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _counter(connection) == base
+    assert await _mirror_rows(connection) == mirror_before
+
+
 async def test_no_escribe_en_el_diario(connection: AsyncConnection) -> None:
     """Reutilizar el servicio completo movería el espejo y el paso 8 fallaria cerrado."""
     await _clear_owners(connection)

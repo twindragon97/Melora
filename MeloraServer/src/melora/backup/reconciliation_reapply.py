@@ -23,7 +23,9 @@ Reglas de este modulo:
   borrado despues, es lo que deja libre el Owner para el destino y permite que la purga no choque con `LAST_OWNER`.
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
 * Al terminar, debe haber al menos un Owner; si no, `ReapplyError` (el indice unico ya impide que haya dos).
-* Los `ApplyPermissionDiff` del plan los reaplica B2-c: aqui se cuentan y se dejan pasar.
+* Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
+  `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
+  contra `Permission` y uno desconocido es `ReapplyError`. A una identidad resucitada no se le reaplican.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
 """
 
@@ -40,7 +42,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.audit.tombstone import compute_subject_digest
-from melora.identity.account_state_write import write_account_status, write_role
+from melora.identity.account_state_write import write_account_status, write_permission_diff, write_role
+from melora.identity.permissions import Permission
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
@@ -66,9 +69,9 @@ class ReapplyError(RuntimeError):
 class ReapplyResult:
     statuses_applied: int
     roles_applied: int
+    permission_diffs_applied: int
     skipped_unknown_subject: int
     skipped_resurrected: int
-    permission_diffs_deferred: int
 
 
 async def reapply_security_state(
@@ -91,16 +94,22 @@ async def reapply_security_state(
     }
 
     now = datetime.now(timezone.utc)
-    statuses = roles = unknown = resurrected_skipped = deferred = 0
+    statuses = roles = permission_diffs = unknown = resurrected_skipped = 0
     for operation in _demotions_first_within_generation(operations):
-        if isinstance(operation, ApplyPermissionDiff):
-            deferred += 1
-            continue
+        # Se valida antes de resolver el sujeto: un nombre desconocido es un diario que no se entiende, y eso falla
+        # cerrado aunque el usuario ya no exista.
+        permission_diff = _catalogued(operation) if isinstance(operation, ApplyPermissionDiff) else None
         user_id = user_by_digest.get(operation.subject.subject_digest)
         if user_id is None:
             unknown += 1
             continue
-        if isinstance(operation, SetAccountStatus):
+        if permission_diff is not None:
+            if user_id in resurrected_user_ids:
+                resurrected_skipped += 1
+                continue
+            await write_permission_diff(connection, user_id, *permission_diff, now)
+            permission_diffs += 1
+        elif isinstance(operation, SetAccountStatus):
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
                 continue
@@ -120,17 +129,30 @@ async def reapply_security_state(
     # ajenas: un fallo falso que ademas ensuciaba estado compartido.
     if roles and (await connection.execute(_COUNT_OWNERS_SQL)).scalar_one() < 1:
         raise ReapplyError("tras reaplicar el diario no queda ningun Owner")
-    result = ReapplyResult(statuses, roles, unknown, resurrected_skipped, deferred)
+    result = ReapplyResult(statuses, roles, permission_diffs, unknown, resurrected_skipped)
     logger.info(
-        "reaplicacion de seguridad: %d estado(s), %d rol(es), %d sujeto(s) inexistente(s) omitido(s), "
-        "%d resucitada(s) omitida(s), %d diferencia(s) de permisos pendiente(s)",
+        "reaplicacion de seguridad: %d estado(s), %d rol(es), %d diferencia(s) de permisos, "
+        "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s)",
         statuses,
         roles,
+        permission_diffs,
         unknown,
         resurrected_skipped,
-        deferred,
     )
     return result
+
+
+def _catalogued(operation: ApplyPermissionDiff) -> tuple[frozenset[Permission], frozenset[Permission]]:
+    """Los nombres del diario contra el catalogo cerrado de `Permission`; uno desconocido no se ignora."""
+    try:
+        return (
+            frozenset(Permission(name) for name in operation.revoke),
+            frozenset(Permission(name) for name in operation.restore),
+        )
+    except ValueError:
+        raise ReapplyError(
+            f"la generacion {operation.generation} del diario nombra un permiso que no esta en el catalogo"
+        ) from None
 
 
 def _demotions_first_within_generation(operations: list[ReapplyOperation]) -> list[ReapplyOperation]:

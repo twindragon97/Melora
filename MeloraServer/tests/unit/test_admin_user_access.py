@@ -374,7 +374,7 @@ async def test_owner_demotes_an_admin_as_restrictive(owner: _Harness) -> None:
     ]
     assert owner.staged == [("role_changed", {"from": "admin", "to": "listener"}, PEER_ADMIN_ID)]
     assert owner.journal.classes == [KindClass.RESTRICTIVE]
-    assert owner.engine.ran(module._DELETE_GRANT_SQL) == []  # las retiradas no se tocan
+    assert owner.engine.ran(account_state_write.DELETE_GRANT_SQL) == []  # las retiradas no se tocan
 
 
 async def test_demoting_with_the_journal_down_proceeds_and_promoting_is_503_without_writes(
@@ -545,16 +545,16 @@ async def test_revoking_downloads_request_inserts_a_false_row_and_is_restrictive
     response = await owner.put(LISTENER_ID, "permissions", {"revoked": [DOWNLOADS]})
 
     assert response.status_code == 204
-    assert owner.engine.ran(module._DELETE_GRANT_SQL) == [
+    assert owner.engine.ran(account_state_write.DELETE_GRANT_SQL) == [
         {"user_id": LISTENER_ID, "permission": DOWNLOADS}
     ]
-    assert owner.engine.ran(module._INSERT_REVOCATION_SQL) == [
+    assert owner.engine.ran(account_state_write.INSERT_REVOCATION_SQL) == [
         {"user_id": LISTENER_ID, "permission": DOWNLOADS, "now": NOW}
     ]
     # 0061: el INSERT no nombra `granted` (solo hay INSERT por columnas); la fila nace false por el DEFAULT.
-    assert "granted" not in str(module._INSERT_REVOCATION_SQL)
-    assert owner.engine.ran(module._BUMP_VERSION_SQL) == [{"now": NOW, "user_id": LISTENER_ID}]
-    assert "permissions_version = permissions_version + 1" in str(module._BUMP_VERSION_SQL)
+    assert "granted" not in str(account_state_write.INSERT_REVOCATION_SQL)
+    assert owner.engine.ran(account_state_write.BUMP_VERSION_SQL) == [{"now": NOW, "user_id": LISTENER_ID}]
+    assert "permissions_version = permissions_version + 1" in str(account_state_write.BUMP_VERSION_SQL)
     (entry,) = owner.recorded
     assert entry.action is AuditAction.USERS_PERMISSIONS_CHANGE  # type: ignore[attr-defined]
     assert entry.change_summary.as_json() == {  # type: ignore[attr-defined]
@@ -575,10 +575,10 @@ async def test_restoring_deletes_the_row_without_inserting_and_is_expansive(owne
     response = await owner.put(LISTENER_ID, "permissions", {"revoked": []})
 
     assert response.status_code == 204
-    assert owner.engine.ran(module._DELETE_GRANT_SQL) == [
+    assert owner.engine.ran(account_state_write.DELETE_GRANT_SQL) == [
         {"user_id": LISTENER_ID, "permission": DOWNLOADS}
     ]
-    assert owner.engine.ran(module._INSERT_REVOCATION_SQL) == []
+    assert owner.engine.ran(account_state_write.INSERT_REVOCATION_SQL) == []
     assert owner.staged == [
         ("permissions_changed", {"revoked": [], "restored": [DOWNLOADS]}, LISTENER_ID)
     ]

@@ -8,7 +8,7 @@ from pathlib import Path
 
 _VERSIONS = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
 _MIGRATION = _VERSIONS / "0061_grant_column_privileges.py"
-_SERVICE = Path(__file__).resolve().parents[2] / "src" / "melora" / "identity" / "user_access_change.py"
+_SERVICE = Path(__file__).resolve().parents[2] / "src" / "melora" / "identity" / "account_state_write.py"
 
 
 def _executed_sql() -> dict[str, list[str]]:

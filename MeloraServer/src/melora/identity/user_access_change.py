@@ -59,28 +59,15 @@ from melora.identity.permissions import (
     check_permission_changes,
 )
 from melora.identity.user_status_change import ActionDenied, TargetNotVisible
-from melora.identity.account_state_write import write_role
+from melora.identity.account_state_write import write_permission_diff, write_role
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import KindClass, stage
 
 logger = logging.getLogger(__name__)
 
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
-_BUMP_VERSION_SQL = text(
-    "UPDATE app_user SET permissions_version = permissions_version + 1, updated_at = :now WHERE id = :user_id"
-)
 _SELECT_REVOKED_SQL = text(
     "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
-)
-# Sin `ON CONFLICT DO UPDATE`: la 0060 sólo concede INSERT y DELETE. Retirar = borrar la fila previa y poner la
-# retirada; devolver = borrar. Seguro porque la fila del objetivo está bloqueada. El INSERT no nombra `granted`:
-# la 0061 sólo concede INSERT sobre (user_id, permission, created_at) y la columna vale false por defecto.
-_DELETE_GRANT_SQL = text(
-    "DELETE FROM user_permission_grant WHERE user_id = :user_id AND permission = :permission"
-)
-_INSERT_REVOCATION_SQL = text(
-    "INSERT INTO user_permission_grant (user_id, permission, created_at) "
-    "VALUES (:user_id, :permission, :now)"
 )
 
 
@@ -254,16 +241,7 @@ class UserAccessService:
         if journal_failure is not None and klass is KindClass.EXPANSIVE:
             return JournalUnavailableForExpansion()
 
-        for permission in sorted(to_restore | to_revoke):
-            await connection.execute(
-                _DELETE_GRANT_SQL, {"user_id": target_id, "permission": permission.value}
-            )
-        for permission in sorted(to_revoke):
-            await connection.execute(
-                _INSERT_REVOCATION_SQL,
-                {"user_id": target_id, "permission": permission.value, "now": now},
-            )
-        await connection.execute(_BUMP_VERSION_SQL, {"now": now, "user_id": target_id})
+        await write_permission_diff(connection, target_id, to_revoke, to_restore, now)
         await self._revoke_lost_invitations(
             connection,
             now,

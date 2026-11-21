@@ -81,6 +81,10 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
     async def reapply(connection, keyring, fields, resurrected):
         rec._hit("4b")
+        return types.SimpleNamespace(
+            statuses_applied=0, roles_applied=0, permission_diffs_applied=0,
+            skipped_unknown_subject=0, skipped_resurrected=0,
+        )
 
     async def purge(engine, user_ids):
         rec._hit("5")

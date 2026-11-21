@@ -331,6 +331,10 @@ class SummaryKey(StrEnum):
     GENERATIONS_REPLAYED = "generations_replayed"
     TOMBSTONES_RESTORED = "tombstones_restored"
     USERS_DISABLED_COUNT = "users_disabled_count"
+    STATUSES_REAPPLIED_COUNT = "statuses_reapplied_count"
+    ROLES_REAPPLIED_COUNT = "roles_reapplied_count"
+    PERMISSION_DIFFS_REAPPLIED_COUNT = "permission_diffs_reapplied_count"
+    REAPPLY_SKIPPED_COUNT = "reapply_skipped_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -538,13 +542,27 @@ class ChangeSummary:
         )
 
     @classmethod
-    def restore_reconciled(cls, generations_replayed: int, tombstones_restored: int, users_disabled: int) -> ChangeSummary:
-        """Recuentos de la reconciliacion tras restaurar: cuantas generaciones, tombstones e identidades, nunca cuales."""
+    def restore_reconciled(
+        cls,
+        generations_replayed: int,
+        tombstones_restored: int,
+        users_disabled: int,
+        statuses_reapplied: int,
+        roles_reapplied: int,
+        permission_diffs_reapplied: int,
+        reapply_skipped: int,
+    ) -> ChangeSummary:
+        """Recuentos de la reconciliacion tras restaurar: cuantas generaciones, tombstones, identidades y cambios
+        de estado, rol y permisos reaplicados (y omitidos), nunca cuales ni de quien."""
         return cls(
             facts=(
                 (SummaryKey.GENERATIONS_REPLAYED, generations_replayed),
                 (SummaryKey.TOMBSTONES_RESTORED, tombstones_restored),
                 (SummaryKey.USERS_DISABLED_COUNT, users_disabled),
+                (SummaryKey.STATUSES_REAPPLIED_COUNT, statuses_reapplied),
+                (SummaryKey.ROLES_REAPPLIED_COUNT, roles_reapplied),
+                (SummaryKey.PERMISSION_DIFFS_REAPPLIED_COUNT, permission_diffs_reapplied),
+                (SummaryKey.REAPPLY_SKIPPED_COUNT, reapply_skipped),
             )
         )
 

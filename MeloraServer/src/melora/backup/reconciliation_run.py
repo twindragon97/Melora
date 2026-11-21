@@ -169,7 +169,7 @@ async def _run_steps(
     journal_fields = await asyncio.to_thread(read_journal_fields, journal_file)
     async with engine.begin() as connection:
         await assert_claim_held(connection, claimant=claimant)
-        await reapply_security_state(
+        reapplied = await reapply_security_state(
             connection, keyring, journal_fields, frozenset(containment.pseudonyms_by_user_id)
         )
 
@@ -192,6 +192,10 @@ async def _run_steps(
         generations_replayed=replay.replayed,
         tombstones_restored=restored.inserted,
         users_disabled=containment.users_disabled,
+        statuses_reapplied=reapplied.statuses_applied,
+        roles_reapplied=reapplied.roles_applied,
+        permission_diffs_reapplied=reapplied.permission_diffs_applied,
+        reapply_skipped=reapplied.skipped_unknown_subject + reapplied.skipped_resurrected,
     )
     await close_reconciliation(
         engine, claimant=claimant, instance_directory=instance_directory, counts=counts
