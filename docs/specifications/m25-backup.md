@@ -414,6 +414,22 @@ P4 deja por tanto la reconciliación completa **para el caso normal** —el diar
 P9 añade la fusión con sus dos fallos cerrados (dos registros distintos con la misma generación, o dos seudónimos
 distintos para el mismo `subject_digest`). Queda escrito aquí para que no se lea como un olvido.
 
+#### AVISO para quien escriba `tombstones_overridden`: la forma del `payload` la fijó el LECTOR (2026-11-21)
+
+**Nadie escribe ese tipo todavía** (medido: aparece en la tupla de 0056, en `format.py` y con su `KindClass` en
+`writer.py`, pero no hay ningún escritor), y ADR-0004 lo describe sólo como *«lista de `subject_digest`»*, mientras
+el formato v:1 obliga además a que **cada línea** lleve un `subject_digest`. Al implementar el paso 1 hubo que
+elegir, y la elección es:
+
+> **superados = el `subject_digest` de la línea ∪ `payload["subject_digests"]`** (lista de hex, opcional). Un
+> `subject_digests` mal formado es **fallo cerrado**.
+
+**Por qué importa decirlo en voz alta y no dejarlo en el código:** si el escritor futuro —la restauración
+histórica de §8.6, o P9— usa otra forma (por ejemplo sólo `payload["digests"]`), el lector **no vería los
+superados** y la reconciliación trataría como vigentes borrados que alguien decidió anular: **resucitaría
+identidades en silencio**, que es el peor fallo posible de este subsistema. Quien escriba el tipo tiene que
+**usar esta forma o cambiar el lector a la vez**, y añadir una prueba que ate las dos mitades.
+
 El cuerpo del milestone, y lo que hoy **no existe**: `api_entrypoint.py:14` lo dice («los pasos 3-5 no existen
 todavía: son M25»), y no hay ninguna tabla `restore_reconciliation`. Se implementa tal como está especificado en
 §8.3-§8.5 y D-94, con la fase A de contención **por digest** antes de la fase B de purga, y con las sesiones y las
