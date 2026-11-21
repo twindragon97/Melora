@@ -4280,6 +4280,24 @@ pendientes están ya en el fichero. Su trabajo es **contrastarlas con la línea 
 `read_journal_fields` ya entrega las líneas indexadas por generación —el paso 8 las usa así—, así que la
 comparación está disponible sin leer el fichero otra vez.
 
+**Y el arreglo no puede colgarse de la señal «va por delante», que es lo que yo iba a hacer.** Hay un caso con
+`J_max == H_db` —el diario **no** va por delante— en el que el volcado trae filas pendientes de un vaciado
+interrumpido. Entonces `verify_journal_against_mirror` pasa, `prepare_journal` vacía, la fila pendiente **no es la
+última línea** y `startup.py:160` convierte eso en *«está corrupto; no se arranca»*. La compuerta tampoco se evalúa,
+y un retorno anticipado condicionado a «va por delante» **no lo cubre**.
+
+Así que la forma correcta es el **orden**, no una excepción: partir la preparación del diario en
+**verificar (sólo S4) → compuerta → reconciliar → inicializar y vaciar**. Con eso no hace falta ninguna segunda
+llamada ni ninguna bandera, y el paso 2 marca toda fila pendiente `≤ J_max` contra la línea de su propia generación
+**sea cual sea la señal que cerró la compuerta**. `_require_tail_matches_mirror` se queda intacta para el vaciado
+de servicio, que es donde la guarda sí debe seguir siendo estricta.
+
+**Un tercer bloqueador que busqué y NO existe**, y conviene dejarlo escrito para no volver a buscarlo: ningún paso
+del 3 al 7 mueve el contador antes del 8. El cuerpo de la 0079 con `p_reconciling = true` **lee**
+`journal_generation` y retorna **sin incrementarlo ni insertar en el espejo**, y su propio docstring da el motivo
+(«en una reconciliación esos borrados YA están en el diario: llamarla tal cual duplicaría entradas y rompería la
+aserción del paso 8»). Y `stage(` no aparece en `backup/` ni en `reconcile.py`. Eso sí se diseñó bien.
+
 **Dato duro para la pieza del worker**, medido hoy: `melora_worker` **no tiene `SELECT`** sobre
 `restore_reconciliation`, y ADR-0010 §3.3.2 le exige evaluar S1, S2 y S3 «desde la base de datos con
 `melora_worker`». Así que esa pieza necesita una migración de permisos, no sólo código. Y
