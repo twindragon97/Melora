@@ -4059,11 +4059,26 @@ hacen nada. **Seguiría verde si se borraran los pasos 3 a 7.** Es exactamente e
 encontré en P3 —una prueba escrita contra lo que el código hace y no contra lo que promete— y esta vez lo acepté
 yo. Las unitarias del cableado tampoco lo ven, porque sustituyen la compuerta y la reconciliación por dobles.
 
-### B2 — Los otros siete tipos de registro no se reaplican. Omisión mía en el encargo.
+### B2 — Cinco tipos de registro no se reaplican. Omisión mía en el encargo.
 
 La especificación asigna a P4 una tabla con **los nueve tipos** y cómo se reaplica cada uno. El código sólo
 interpreta `user_deleted` y `tombstones_overridden`. Yo troceé P4 alrededor del borrado y **nunca encargué** la
 reaplicación de `user_disabled`/`user_enabled`, `role_changed`, `permissions_changed` ni `owner_transferred`.
+
+> **Corrección de mi propia cifra (2026-11-21).** Primero escribí «los otros siete tipos», y es más de lo que P4
+> debe. Releída la tabla de la especificación, el reparto es: dos no reaplican nada (`journal_initialized` y, en
+> cuanto a efecto propio, `tombstones_overridden`, que sólo supera registros anteriores), **uno ya está**
+> (`user_deleted`, pasos 3 a 5), **dos son explícitamente de P6** —`credential_changed`, cuyo `payload` **no basta
+> ni debe bastar** para restaurar la credencial (D-88 prohíbe hashes en el diario), así que su única reaplicación
+> segura es `CREDENTIAL_RESET_REQUIRED`; y `external_account_unlinked`, **cuyo tipo todavía no existe**— y
+> **cinco son el hueco real de P4**. Lo digo porque la cifra alta hacía parecer que P4 estaba mucho más lejos de
+> cerrarse de lo que está, y porque una prueba de arquitectura afirma hoy que `external_account_unlinked` **no**
+> existe: reaplicarlo en P4 rompería esa prueba a propósito y fuera de sitio.
+
+**Nota importante del mismo repaso:** `replay_journal_into_mirror` (paso 8) **sí** reproduce las nueve clases en el
+espejo, de una en una. Lo que no se reaplica es su **efecto en las tablas vivas**. O sea que el diario no se pierde
+y la cadena queda íntegra; el defecto es de estado, no de trazabilidad. Importa para la severidad: nada es
+irrecuperable, porque el registro sigue ahí para reaplicarlo después.
 
 Dos consecuencias, y la segunda es una trampa:
 
