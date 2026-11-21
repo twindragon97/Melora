@@ -85,10 +85,16 @@ async def _role_and_status(connection: AsyncConnection, user_id: uuid.UUID) -> t
 
 
 def _line(generation: int, kind: str, user_id: uuid.UUID, version: int, payload: dict) -> dict:
+    return _line_with(_KEYRING, generation, kind, user_id, version, payload)
+
+
+def _line_with(
+    keyring: Keyring, generation: int, kind: str, user_id: uuid.UUID, version: int, payload: dict
+) -> dict:
     return {
         "generation": generation,
         "kind": kind,
-        "subject_digest": compute_subject_digest(_KEYRING, user_id, key_version=version).hex(),
+        "subject_digest": compute_subject_digest(keyring, user_id, key_version=version).hex(),
         "digest_key_version": version,
         "payload": payload,
     }
@@ -176,6 +182,25 @@ async def test_un_sujeto_inexistente_se_omite_y_se_cuenta(connection: AsyncConne
 
     assert result.skipped_unknown_subject == 1
     assert (await _role_and_status(connection, survivor))[0] == "listener"
+
+
+async def test_una_version_de_clave_que_el_llavero_no_tiene_falla_cerrado_y_no_se_omite(
+    connection: AsyncConnection,
+) -> None:
+    """Sin la clave no se distingue un usuario borrado de uno vivo: omitirla lo dejaria activo en silencio."""
+    await _seed_owner(connection)
+    victim = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    # Un llavero de otro dia, con una version 3 que el de la restauracion no tiene.
+    other_keyring = Keyring(active_version=3, keys_by_version={3: bytes(range(64, 96))})
+    lines = [_line_with(other_keyring, base + 1, "user_disabled", victim, 3, {"via": "admin"})]
+
+    with pytest.raises(ReapplyError) as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert str(victim) not in str(raised.value)
+    assert victim.hex not in str(raised.value)
+    assert await _role_and_status(connection, victim) == ("admin", "active")
 
 
 async def test_una_identidad_resucitada_no_recibe_estado_pero_si_se_la_degrada(

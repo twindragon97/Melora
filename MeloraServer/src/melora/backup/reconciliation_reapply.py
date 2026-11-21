@@ -99,6 +99,13 @@ async def reapply_security_state(
         # Se valida antes de resolver el sujeto: un nombre desconocido es un diario que no se entiende, y eso falla
         # cerrado aunque el usuario ya no exista.
         permission_diff = _catalogued(operation) if isinstance(operation, ApplyPermissionDiff) else None
+        # Antes de resolver el sujeto, y no despues: "el sujeto ya no existe" solo es una conclusion valida si la clave
+        # con la que se calculo su digest estaba disponible. Sin ella no se puede distinguir un usuario borrado de uno
+        # vivo, y omitir la linea dejaria a un usuario desactivado o degradado activo y con su rol antiguo, en silencio.
+        if operation.subject.digest_key_version not in keyring.versions:
+            raise ReapplyError(
+                f"la generacion {operation.generation} del diario usa una version de clave que el llavero no tiene"
+            )
         user_id = user_by_digest.get(operation.subject.subject_digest)
         if user_id is None:
             unknown += 1
