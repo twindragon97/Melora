@@ -304,8 +304,40 @@ services:
       start_period: 60s  # [SUPOSICIÓN, ADR-0010 §3.3.4: calibrar con arranques reales]
       retries: 5
 
+  # Restauración de una copia (M25 P3-3, ADR-0044). NUNCA arranca con `docker compose up`: el perfil
+  # `restore` la deja fuera (primer uso de `profiles:` en este fichero). Se ejecuta a mano, con `api` y
+  # `worker` parados:
+  #   docker compose run --rm restore /backups/<copia> --yes
+  # Es un servicio propio y no `exec` en `api` porque `api` monta `media` en solo lectura y restaurar
+  # escribe. Misma imagen. Recibe la contraseña del propietario (pg_restore hace DDL) y no la de app,
+  # worker ni copia: no las usa. Las guardas de `melora restore` consultan las conexiones de esos roles
+  # sin necesitar sus contraseñas.
+  restore:
+    build:
+      context: .
+      target: melora-api
+    image: melora-api
+    profiles: ["restore"]
+    entrypoint: ["melora", "restore"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
+    volumes:
+      - media:/data/media
+      - artwork:/data/artwork
+      - instance:/data/instance
+      - keyring:/keyring:ro
+      # Solo lectura: una restauración no debe poder estropear la copia de la que lee.
+      - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups:ro
+
   worker:
     build:
+      context: .
       context: .
       target: melora-worker
     image: melora-worker

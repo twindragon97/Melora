@@ -75,6 +75,13 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     # contraseña ni `--yes` por las mismas razones que en `create-user` y
     # `delete-user`. Tampoco hay ruta HTTP equivalente, y no debe haberla.
 
+    restore = subparsers.add_parser(
+        "restore",
+        help="Restaura una copia de seguridad (M25 P3). Sobrescribe base y ficheros; con `api` y `worker` parados",
+    )
+    restore.add_argument("backup_directory", help="Directorio de la copia (dentro de /backups)")
+    restore.add_argument("--yes", action="store_true", help="Confirma la restauración; sin él no se hace nada")
+
     artists = subparsers.add_parser("artists", help="Operaciones sobre la identidad de artistas")
     artists_commands = artists.add_subparsers(dest="artists_command", required=True)
     backfill = artists_commands.add_parser(
@@ -186,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
         return _break_glass(settings)
     if args.command == "seed":
         return _seed(settings, args)
+    if args.command == "restore":
+        return _restore(settings, args)
     if args.command == "artists":
         return _artists_backfill(settings, args)
     if args.command == "lastfm":
@@ -251,6 +260,80 @@ def _personalization(settings: Settings, args: argparse.Namespace) -> int:
     except ConfigurationError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+
+
+def _restore(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora restore <copia> --yes` (M25 P3-3, ADR-0044 P3). Rol propietario.
+
+    Corre en el servicio `restore` de compose, no en `api` (que monta `media` en solo lectura). Orden de
+    las guardas: copia válida -> confirmación -> servicios parados. La validación va primero para que una
+    copia inválida se rechace sin pedir nada, y la comprobación de conexiones va tras `--yes` porque es
+    la única que abre conexión con la base.
+    """
+    from pathlib import Path
+
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.backup.errors import BackupError
+    from melora.backup.restore import restore_backup
+    from melora.backup.restore_guard import application_role_names, count_application_connections
+    from melora.backup.restore_plan import validate_backup
+
+    backup_directory = Path(args.backup_directory)
+    try:
+        plan = validate_backup(backup_directory)
+    except (BackupError, OSError) as exc:
+        print(f"Copia no válida; no se ha hecho nada: {exc}", file=sys.stderr)
+        return 2
+
+    manifest = plan.manifest
+    if not args.yes:
+        print(
+            f"Se iba a restaurar la copia {backup_directory}\n"
+            f"  instance_id: {manifest.instance_id}\n"
+            f"  revisión de Alembic: {manifest.database.alembic_revision}\n"
+            f"  fecha del manifiesto: {manifest.finished_at}\n"
+            "Una restauración SOBRESCRIBE la base de datos entera y los ficheros de todos los usuarios, y no "
+            "se puede deshacer. No se ha hecho nada: repite la orden con --yes para ejecutarla."
+        )
+        return 0
+
+    async def count_connections() -> int:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            return await count_application_connections(engine, settings)
+        finally:
+            await engine.dispose()
+
+    try:
+        connections = asyncio.run(count_connections())
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
+        return 2
+    if connections:
+        print(
+            f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
+            "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
+            "no se ha hecho nada.",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        result = asyncio.run(restore_backup(backup_directory, settings))
+    except (BackupError, ConfigurationError) as exc:
+        print(f"Restauración fallida: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Restaurada la copia {backup_directory} (revisión de Alembic {result.plan.manifest.database.alembic_revision}). "
+        f"Ficheros devueltos: media {result.files.media}, carátulas {result.files.artwork}, "
+        f"avatares {result.files.avatars}.\n"
+        "El marcador S1 (restore-pending) está puesto y la instancia NO está lista todavía: la reconciliación "
+        "se hará al arrancar `api`. No uses la instancia hasta que termine."
+    )
+    return 0
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:

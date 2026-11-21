@@ -117,6 +117,26 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build api
 - `worker`: construida desde el target `melora-worker` (con ffmpeg y un
   runtime de JavaScript fijado, ADR-0010 §4.3). Espera a `postgres` y a que
   `api` esté `healthy`.
+- `restore` (perfil `restore`, **no arranca con `docker compose up`**): misma
+  imagen que `api`, con `media`, `artwork` e `instance` en escritura y las
+  copias (`/backups`) en solo lectura. Ver el apartado siguiente.
+
+### Restaurar una copia de seguridad
+
+Una restauración **sobrescribe la base de datos entera y los ficheros de
+todos los usuarios**, y no se puede deshacer.
+
+1. Para los servicios: `docker compose stop api worker`. `melora restore` se
+   niega si ve conexiones abiertas de `melora_app` o `melora_worker`.
+2. Sin `--yes` la orden no hace nada y sólo muestra qué copia iba a
+   restaurar (directorio, `instance_id`, revisión de Alembic, fecha):
+   `docker compose run --rm restore /backups/<copia>`.
+3. Para ejecutarla: `docker compose run --rm restore /backups/<copia> --yes`.
+4. Arranca de nuevo: `docker compose up -d api worker`.
+
+Al terminar la orden deja puesto el marcador S1 (`restore-pending`) y la
+instancia **no está lista**: la reconciliación ocurre **al arrancar `api`**, y
+hasta que termine no debe usarse.
 
 ## Variables de entorno
 

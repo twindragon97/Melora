@@ -4011,3 +4011,21 @@ No bloquea empezar P2c. **Sí bloquea cualquier paquete de prueba**, y obliga a 
    `0700` **nunca se ha ejecutado en esta máquina**: lleva `skipif` de Windows, así que ese punto está verificado por
    lectura, no medido. Va a un encargo de pruebas aparte, **no al de los arreglos**, porque escribir pruebas de esas
    tres ramas es una pieza entera por sí sola.
+
+## 70. Una prueba intermitente, encontrada sin buscarla (2026-11-21)
+
+`tests/unit/test_artwork_fetch_step2.py::TestClaimSql::test_two_workers_process_each_claimed_row_exactly_once`
+**falló una vez** en una tanda completa durante M25 P3-3, y **no tiene nada que ver con M25**. Medido antes de
+decir nada: pasa **3 de 3** en solitario, y la siguiente tanda completa dio los **7850** esperados.
+
+**Mecanismo, que está a la vista en la prueba:** espera con un **tope de reloj de 5 s** (`asyncio.timeout(5)`)
+sondeando cada 10 ms, con dos trabajadores y `idle_seconds=0.01`. En una tanda de 7850 pruebas compitiendo por CPU
+ese tope se puede agotar **sin que nada esté roto**. O sea que no es un defecto del código de producción: es un
+plazo de reloj dentro de una prueba, que es la receta clásica de una intermitente.
+
+**Por qué no se ignora:** una prueba así algún día pondrá roja una batería en el peor momento —antes de un cierre—
+y costará media hora averiguar que no era nada. Y lo contrario también: acostumbrarse a repetir la batería «porque
+a veces falla» es cómo se cuela un fallo real.
+
+**Cierre propuesto:** que la espera sea **por evento** y no por sondeo con plazo, o subir el tope lo bastante para
+que no dependa de la carga de la máquina. Es trabajo de un encargo de pruebas, no de M25.
