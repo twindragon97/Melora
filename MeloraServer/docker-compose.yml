@@ -338,7 +338,6 @@ services:
   worker:
     build:
       context: .
-      context: .
       target: melora-worker
     image: melora-worker
     restart: unless-stopped
