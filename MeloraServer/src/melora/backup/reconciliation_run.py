@@ -93,6 +93,8 @@ class ReconciliationOutcome:
 
     completed: bool
     held_by: str | None = None
+    #: No hacia falta: la compuerta ya estaba abierta al reclamar. El llamador sigue, no espera.
+    not_needed: bool = False
 
 
 @dataclass(slots=True)
@@ -121,9 +123,17 @@ async def run_reconciliation(
     pierde, no se marca nada (ya no es nuestra) y `ReconciliationClaimLost` sale.
     """
     claimant = claimant or new_claimant_id()
-    claim = await claim_reconciliation(engine, claimant=claimant, lease_seconds=lease_seconds)
+    claim = await claim_reconciliation(
+        engine,
+        claimant=claimant,
+        instance_directory=instance_directory,
+        keyring=keyring,
+        lease_seconds=lease_seconds,
+    )
     if not claim.claimed:
-        return ReconciliationOutcome(completed=False, held_by=claim.held_by)
+        return ReconciliationOutcome(
+            completed=False, held_by=claim.held_by, not_needed=claim.not_needed
+        )
 
     progress = _Progress()
     async with _heartbeat_running(

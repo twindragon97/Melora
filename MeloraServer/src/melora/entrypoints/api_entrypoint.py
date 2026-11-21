@@ -289,7 +289,8 @@ async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> No
                 keyring,
                 instance_directory=security_journal_directory(),
             )
-            if not outcome.completed:
+            # `not_needed` es «sigue» (otra replica ya cerro y la compuerta esta abierta), no «espera».
+            if not outcome.completed and not outcome.not_needed:
                 logger.info("la reconciliacion de restauracion la ejecuta otra replica; se espera sin servir")
                 await asyncio.sleep(RECONCILIATION_WAIT_POLL_SECONDS)
             result = await _evaluate_gate(engine, keyring)

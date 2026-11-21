@@ -102,6 +102,17 @@ async def test_s5_closed_failure_raises_without_reconciling(wire) -> None:
     assert state.reconciliation_count == 0
 
 
+async def test_a_reconciliation_that_is_no_longer_needed_continues_without_waiting(wire) -> None:
+    """«No la reclame porque ya no hace falta» es seguir, no esperar: otra replica cerro la compuerta."""
+    state = wire([_PENDING, _OPEN], [ReconciliationOutcome(completed=False, not_needed=True)])
+
+    await _require()
+
+    assert state.reconciliation_count == 1
+    assert state.evaluation_count == 2
+    assert state.sleeps == []
+
+
 async def test_a_claim_held_by_another_replica_waits_and_reevaluates_without_serving(wire) -> None:
     state = wire([_PENDING, _OPEN], [ReconciliationOutcome(completed=False, held_by="api-1-abcd")])
 

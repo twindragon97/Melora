@@ -13,11 +13,14 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.backup.errors import BackupError
+from melora.backup.restore_gate import evaluate_restore_gate
+from melora.platform.keyring import Keyring
 
 DEFAULT_LEASE_SECONDS = 60.0
 # Un tercio del lease: tolera dos latidos perdidos antes de que otra réplica retome.
@@ -65,6 +68,9 @@ class ClaimResult:
     claimed: bool
     # Quién la tiene cuando no es mía; nulo si la reclamé.
     held_by: str | None = None
+    # No la reclamé porque, con la fila bloqueada, la compuerta ya estaba abierta: otra réplica
+    # terminó. Distinto de `held_by`: aquello significa «espera», esto significa «sigue».
+    not_needed: bool = False
 
 
 def new_claimant_id() -> str:
@@ -80,13 +86,28 @@ async def claim_reconciliation(
     engine: AsyncEngine,
     *,
     claimant: str,
+    instance_directory: Path,
+    keyring: Keyring,
     lease_seconds: float = DEFAULT_LEASE_SECONDS,
 ) -> ClaimResult:
-    """Reclama la fila si está libre: no `running`, o `running` con el lease caducado."""
+    """Reclama la fila si está libre y si todavía hay motivo para reconciliar.
+
+    Libre es: no `running`, o `running` con el lease caducado. Y el motivo se reevalúa AQUÍ, con la
+    fila bloqueada, con la misma compuerta que decide el arranque (ADR-0004 §8.5: una sola forma de
+    decidirlo). Sin eso, dos réplicas que vieron la compuerta cerrada reconciliarían una detrás de
+    otra, y la segunda revocaría todas las sesiones de una instancia que ya sirve. Una base
+    restaurada llega en `idle`, así que el estado de la fila no basta: lo que obliga son S1/S2, y
+    un reclamante caducado (`running`/`failed`) sigue cerrando por S3, así que se retoma.
+    """
     async with engine.begin() as connection:
         row = (await connection.execute(_LOCK_ROW_SQL)).one()
         if row.state == "running" and row.lease_alive:
             return ClaimResult(claimed=False, held_by=row.claimed_by)
+        gate = await evaluate_restore_gate(
+            connection, instance_directory=instance_directory, keyring=keyring
+        )
+        if gate.is_open:
+            return ClaimResult(claimed=False, not_needed=True)
         await connection.execute(_CLAIM_SQL, {"claimant": claimant, "lease_seconds": lease_seconds})
     return ClaimResult(claimed=True)
 

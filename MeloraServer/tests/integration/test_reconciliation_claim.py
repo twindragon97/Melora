@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -13,25 +14,45 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.backup.reconciliation_claim import (
+    ClaimResult,
     ReconciliationClaimLost,
     assert_claim_held,
-    claim_reconciliation,
     heartbeat,
     mark_failed,
     mark_reconciled,
     new_claimant_id,
 )
+from melora.backup.reconciliation_claim import claim_reconciliation as _claim_with_gate
+from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from melora.platform.keyring import Keyring
 
 pytestmark = pytest.mark.asyncio
 
 _COLUMNS = "state, claimed_by, lease_expires_at, heartbeat_at, last_reconciled_at, failed_step, error_code"
+_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+# La instancia que usan las pruebas de la maquina de estados: la fija `_closed_instance` y es una
+# base restaurada (marcador S1 presente), que es lo que hace que reclamar tenga motivo.
+_instance: dict[str, Path] = {}
+
+
+async def claim_reconciliation(engine: AsyncEngine, **kwargs) -> ClaimResult:
+    return await _claim_with_gate(
+        engine, instance_directory=kwargs.pop("instance_directory", _instance["closed"]),
+        keyring=_KEYRING, **kwargs,
+    )
 
 
 @pytest.fixture(autouse=True)
 async def _migrated(test_db_env: Settings):
     await apply_migrations()
+
+
+@pytest.fixture(autouse=True)
+def _closed_instance(tmp_path: Path):
+    (tmp_path / RESTORE_MARKER_NAME).write_text("{}", encoding="utf-8")
+    _instance["closed"] = tmp_path
 
 
 @pytest.fixture
@@ -200,6 +221,37 @@ async def test_la_ficha_bloquea_a_quien_quiere_retomar(engines):
         assert not retake.done()
         await connection.commit()
     assert (await asyncio.wait_for(retake, 5)).claimed is True
+    assert (await _row(owner))["claimed_by"] == "b"
+
+
+async def test_con_la_compuerta_abierta_no_se_reclama_y_no_es_esperar(engines, tmp_path: Path):
+    """Otra replica ya cerro (sin marcador, espejo al dia, `idle`): no hay nada que reconciliar."""
+    app, owner = engines
+    open_instance = tmp_path / "abierta"
+    open_instance.mkdir()
+    result = await claim_reconciliation(app, claimant="b", instance_directory=open_instance)
+    assert (result.claimed, result.held_by, result.not_needed) == (False, None, True)
+    assert (await _row(owner))["state"] == "idle"
+
+
+@pytest.mark.parametrize("state", ["running", "failed"])
+async def test_un_reclamante_caducado_se_retoma_aunque_no_haya_marcador(engines, tmp_path: Path, state: str):
+    """S3 mantiene la compuerta cerrada: la reevaluacion no puede impedir retomar una reconciliacion abandonada."""
+    app, owner = engines
+    open_instance = tmp_path / "sin-marcador"
+    open_instance.mkdir()
+    async with owner.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE restore_reconciliation SET state = :state, claimed_by = :who, "
+                "lease_expires_at = CASE WHEN :state = 'running' THEN now() - interval '1 minute' END, "
+                "failed_step = CASE WHEN :state = 'failed' THEN 3 END, "
+                "error_code = CASE WHEN :state = 'failed' THEN 'media_missing' END WHERE id = 1"
+            ),
+            {"state": state, "who": "a" if state == "running" else None},
+        )
+    result = await claim_reconciliation(app, claimant="b", instance_directory=open_instance)
+    assert result.claimed is True
     assert (await _row(owner))["claimed_by"] == "b"
 
 

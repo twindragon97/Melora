@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.backup.reconciliation_claim import claim_reconciliation
 from melora.backup.reconciliation_run import run_reconciliation
 from melora.backup.restore_gate import RestoreGateStatus, evaluate_restore_gate
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
@@ -82,6 +83,67 @@ def _write_journal(path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int,
     lines = build_chain_lines(instance_id, mirror_rows, total)
     # `write_bytes`: `write_text` traduce el salto a CRLF en Windows y el diario exige `\n` exacto.
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+async def _closed_by_restore(owner: AsyncEngine, instance_directory: Path, *, marker: bool, journal_ahead: bool) -> None:
+    """Una base restaurada que llega en `idle`: la cierra el marcador (S1) o el diario por delante (S2)."""
+    async with owner.connect() as conn:
+        state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
+        mirror_rows = await read_mirror_rows(conn, state.journal_generation)
+    total = state.journal_generation + (1 if journal_ahead else 0)
+    _write_journal(journal_path(instance_directory), state.instance_id, mirror_rows, total)
+    if marker:
+        (instance_directory / RESTORE_MARKER_NAME).write_text("{}", encoding="utf-8")
+
+
+@pytest.mark.parametrize("marker,journal_ahead", [(True, False), (False, True)], ids=["marcador_S1", "desfase_S2"])
+async def test_el_primer_reclamo_de_una_base_restaurada_en_idle_sigue_funcionando(
+    engines, tmp_path: Path, marker: bool, journal_ahead: bool
+) -> None:
+    owner, _ = engines
+    await _closed_by_restore(owner, tmp_path, marker=marker, journal_ahead=journal_ahead)
+    claim = await claim_reconciliation(owner, claimant="primera", instance_directory=tmp_path, keyring=_KEYRING)
+    assert (claim.claimed, claim.not_needed) == (True, False)
+
+
+async def test_una_segunda_reconciliacion_sobre_una_instancia_ya_abierta_no_tira_las_sesiones(
+    engines, tmp_path: Path
+) -> None:
+    """La carrera de M2: A reconcilia y cierra; B, que vio la compuerta cerrada antes, reclama despues.
+
+    Se comprueba por el efecto: la sesion de un usuario sigue viva. El paso 4 revoca TODAS las de la instancia.
+    """
+    owner, _ = engines
+    await _closed_by_restore(owner, tmp_path, marker=True, journal_ahead=False)
+    first = await run_reconciliation(
+        owner, _KEYRING, instance_directory=tmp_path, claimant="replica-a", heartbeat_period_seconds=0.05
+    )
+    assert first.completed
+    session_id = uuid.uuid4()
+    async with owner.begin() as conn:
+        user_id = (await conn.execute(text("SELECT id FROM app_user LIMIT 1"))).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO session (id, user_id, access_token_hash, access_token_expires_at, device_name, "
+                "platform, device_id, remember_device, created_at, last_seen_at, expires_at, absolute_expires_at) "
+                "VALUES (:id, :user_id, :hash, now() + interval '1 hour', 'dispositivo', 'test', :device_id, "
+                "false, now(), now(), now() + interval '1 day', now() + interval '1 day')"
+            ),
+            {"id": session_id, "user_id": user_id, "hash": uuid.uuid4().bytes * 2, "device_id": str(uuid.uuid4())},
+        )
+    try:
+        second = await run_reconciliation(
+            owner, _KEYRING, instance_directory=tmp_path, claimant="replica-b", heartbeat_period_seconds=0.05
+        )
+        async with owner.connect() as conn:
+            revoked_at = (
+                await conn.execute(text("SELECT revoked_at FROM session WHERE id = :id"), {"id": session_id})
+            ).scalar_one()
+    finally:
+        async with owner.begin() as conn:
+            await conn.execute(text("DELETE FROM session WHERE id = :id"), {"id": session_id})
+    assert (second.completed, second.held_by, second.not_needed) == (False, None, True)
+    assert revoked_at is None, "la segunda reconciliacion revoco la sesion de una instancia que ya servia"
 
 
 @pytest.mark.parametrize("with_pending_row", [False, True])

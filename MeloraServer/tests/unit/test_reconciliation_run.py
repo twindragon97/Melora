@@ -55,7 +55,7 @@ class _Recorder:
 def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     rec = _Recorder()
 
-    async def claim(engine, *, claimant, lease_seconds):
+    async def claim(engine, *, claimant, instance_directory, keyring, lease_seconds):
         rec.calls.append("claim")
         return rec.claim
 
