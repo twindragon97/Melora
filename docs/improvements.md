@@ -4251,6 +4251,35 @@ auditoría desde la conexión del propietario deja los mismos valores y no hay q
 porque la coincidencia no es evidente**: un cambio futuro en el disparador o en los `DEFAULT` la rompería en
 silencio, y nadie lo notaría.
 
+### B1 tiene un SEGUNDO bloqueador, dentro de la propia reconciliación (hallado el 2026-11-21)
+
+Arreglar el rechazo del arranque **no basta**, y esto lo encontré yo siguiendo el aviso de que mi diseño de B1
+cubría la mitad de mi propia nota. El apunte de B1 ya nombraba dos sitios (`startup.py:106` y `writer.py:409`) y mi
+diseño sólo atacaba el primero. Lo medido al leer el segundo:
+
+**El paso 2 de la reconciliación *es* `flush_and_checkpoint`.** `append_missing_tombstones` no es más que una
+llamada a él. Y el vaciado pasa por `_require_tail_matches_mirror`, que lanza `JournalCorrupt` cuando
+`tail.last_generation > mirror_generation` — **exactamente la condición del escenario de restauración**. Así que,
+incluso con la compuerta alcanzable, la reconciliación **moriría en el paso 2** con `journal_append_failed`, la
+compuerta se quedaría cerrada y el arranque fallaría en cada intento.
+
+**Y explica por qué la prueba pasaba:** con `J_max == H_db` el diario no va por delante, así que la guarda **nunca
+se dispara**. La prueba vacua y este bloqueador son el mismo agujero visto por los dos lados.
+
+**El mecanismo que hace falta ya existe a medias, y eso es lo útil.** `_append_pending` ya distingue
+`row.generation <= last_generation` → *«ya está en el fichero (vaciado interrumpido antes de marcar): sólo se
+marca»*. Pero lo valida con `_require_row_is_file_tail`, **contra la última línea**, porque está pensado para un
+vaciado interrumpido. En una restauración las filas pendientes están **en medio** del fichero.
+
+Razonamiento sobre las generaciones, que acota el arreglo más de lo que parecía: el contador y la fila se confirman
+en la misma transacción, así que `H_db` es la generación máxima del espejo y toda fila pendiente tiene generación
+`≤ H_db ≤ J_max`. O sea que en el caso de restauración el paso 2 **no tiene nada que anexar**: todas sus filas
+pendientes están ya en el fichero. Su trabajo es **contrastarlas con la línea de su propia generación y marcarlas**.
+(Que falten líneas del fichero es otro caso, y es el que P5 convierte en fallo cerrado.)
+
+`read_journal_fields` ya entrega las líneas indexadas por generación —el paso 8 las usa así—, así que la
+comparación está disponible sin leer el fichero otra vez.
+
 **Dato duro para la pieza del worker**, medido hoy: `melora_worker` **no tiene `SELECT`** sobre
 `restore_reconciliation`, y ADR-0010 §3.3.2 le exige evaluar S1, S2 y S3 «desde la base de datos con
 `melora_worker`». Así que esa pieza necesita una migración de permisos, no sólo código. Y
