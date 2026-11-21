@@ -192,9 +192,9 @@ un **quinto lector** junto a los cuatro de P2b; va en su propio trozo.
 ```jsonc
 "files": {
   "sets": {                      // una entrada por conjunto; las claves son fijas
-    "media":   { "root": "media",   "files": 0, "bytes": 0 },
-    "artwork": { "root": "artwork", "files": 0, "bytes": 0 },
-    "avatars": { "root": "avatars", "files": 0, "bytes": 0 }
+    "media":   { "root": "media",   "files": 0, "bytes": 0, "vanished": [] },
+    "artwork": { "root": "artwork", "files": 0, "bytes": 0, "vanished": [] },
+    "avatars": { "root": "avatars", "files": 0, "bytes": 0, "vanished": [] }
   },
   "missing_available_assets": []  // claves de activos que el volcado da por 'available' y no se copiaron
 }
@@ -204,6 +204,11 @@ un **quinto lector** junto a los cuatro de P2b; va en su propio trozo.
 - `files` y `bytes` son recuentos de lo **realmente copiado**, no de lo que se esperaba.
 - Los tres conjuntos van **siempre presentes**, aunque estén vacíos — `avatars` hoy lo está (medido: 0 ficheros
   frente a 409 `original.*`), y una clave ausente volvería a ser el defecto del discriminador por presencia.
+- `vanished` (añadido el 2026-11-21, al implementar la copia) son las rutas **relativas al conjunto** de los
+  ficheros que **desaparecieron entre el recorrido y la apertura**: la ventana de borrado que se decidió registrar y
+  no tapar. Va siempre presente y vacío es lo normal. **No es lo mismo que `missing_available_assets`**: éste es la
+  evidencia directa de lo que la copia vio desaparecer, y aquél el resultado de **comparar** con los activos que el
+  volcado da por disponibles, que es una comprobación más fuerte y necesita el quinto lector.
 - `missing_available_assets` va **siempre presente**, y vacío es lo normal.
 
 De dónde sale cada conjunto, y **los dos tienen que leerse en la conexión de la instantánea**, no con un motor
