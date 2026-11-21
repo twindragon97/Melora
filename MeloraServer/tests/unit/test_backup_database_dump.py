@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +21,7 @@ from melora.backup.database_dump import (
     create_database_backup,
     validate_backup_root,
 )
+from melora.backup.file_copy import CopiedFiles, CopiedSet
 from melora.backup.manifest import read_manifest
 from melora.platform.config import DatabaseRoleCredentials, Settings
 
@@ -88,7 +91,17 @@ def _settings(root: Path, password: str | None = PASSWORD) -> Settings:
 
 @pytest.fixture
 def harness(monkeypatch: pytest.MonkeyPatch):
-    state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine(), dump_bytes=b"PGDMP-fake")
+    state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine(), dump_bytes=b"PGDMP-fake", copy_calls=[])
+
+    def fake_copy(**kwargs):
+        state.copy_calls.append(kwargs)
+        return CopiedFiles(
+            media=CopiedSet(files=3, bytes=300, vanished=("media/ab/gone.opus",)),
+            artwork=CopiedSet(files=2, bytes=20, vanished=()),
+            avatars=CopiedSet(files=0, bytes=0, vanished=()),
+        )
+
+    state.copy_files = fake_copy
 
     async def fake_run(argv, environment, timeout_seconds):
         state.calls.append((list(argv), dict(environment)))
@@ -123,7 +136,79 @@ def harness(monkeypatch: pytest.MonkeyPatch):
 
 
 async def _backup(harness, root: Path):
-    return await create_database_backup(_settings(root), engine=harness.engine, clock=lambda: NOW)
+    return await create_database_backup(
+        _settings(root),
+        engine=harness.engine,
+        clock=lambda: NOW,
+        media_root=root / "src-media",
+        artwork_root=root / "src-artwork",
+        copy_files=harness.copy_files,
+    )
+
+
+async def test_manifest_carries_the_files_block_with_the_three_sets(harness, tmp_path: Path) -> None:
+    result = await _backup(harness, tmp_path)
+
+    files = read_manifest(result.directory / "manifest.json").files
+    assert files == {
+        "sets": {
+            "media": {"root": "media", "files": 3, "bytes": 300, "vanished": ["media/ab/gone.opus"]},
+            "artwork": {"root": "artwork", "files": 2, "bytes": 20, "vanished": []},
+            "avatars": {"root": "avatars", "files": 0, "bytes": 0, "vanished": []},
+        },
+        "missing_available_assets": [],
+    }
+    call = harness.copy_calls[0]
+    assert call["destination"] == tmp_path / INSTANCE_ID / "20261120T103005Z.partial"
+    assert call["media_root"] == tmp_path / "src-media"
+    assert call["artwork_root"] == tmp_path / "src-artwork"
+
+
+async def test_a_failing_file_copy_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:
+    def failing_copy(**kwargs):
+        raise BackupError("disco lleno")
+
+    harness.copy_files = failing_copy
+    with pytest.raises(BackupError, match="disco lleno"):
+        await _backup(harness, tmp_path)
+
+    instance_dir = tmp_path / INSTANCE_ID
+    assert (instance_dir / "20261120T103005Z.partial").is_dir()
+    assert not (instance_dir / "20261120T103005Z").exists()
+    assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_cancelling_the_copy_stops_the_thread_before_the_cancellation_leaves() -> None:
+    started = threading.Event()
+    finished = threading.Event()
+    saw_stop = threading.Event()
+
+    def slow_copy(*, should_stop, **kwargs):
+        started.set()
+        deadline = time.monotonic() + 20
+        while not should_stop() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.2)  # el hilo tarda en notar el aviso: la espera es lo que se prueba
+        if should_stop():
+            saw_stop.set()
+        finished.set()
+
+    task = asyncio.create_task(database_dump.copy_files_in_thread(slow_copy))
+    try:
+        for _ in range(200):
+            if started.is_set():
+                break
+            await asyncio.sleep(0.05)
+        assert started.is_set(), "la copia no llego a arrancar"
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 15)
+
+        assert finished.is_set(), "la cancelacion salio con el hilo aun escribiendo"
+        assert saw_stop.is_set(), "el hilo no vio should_stop"
+    finally:
+        finished.wait(25)  # que ningun hilo quede vivo
 
 
 async def test_a_good_backup_is_renamed_and_the_manifest_validates(harness, tmp_path: Path) -> None:

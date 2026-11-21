@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from melora.backup.database_dump import BackupError
+from melora.backup.errors import BackupError
 
 DIRECTORY_MODE = 0o700
 FILE_MODE = 0o600

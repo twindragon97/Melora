@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import os
 import re
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,6 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.audit.tombstone import read_tombstone_key_versions_on
+# Reexportado a proposito: `BackupError` se importaba de aqui antes de mudarse a `errors.py`.
+from melora.backup.errors import BackupError
+from melora.backup.file_copy import CopiedFiles, copy_backup_files
 from melora.backup.manifest import (
     BackupManifest,
     DatabaseSection,
@@ -67,8 +71,6 @@ _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
 
-class BackupError(RuntimeError):
-    """La copia no se pudo completar; si llego a crearse, su directorio se queda en `.partial`."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +165,19 @@ async def create_database_backup(
     pg_dump_executable: str = "pg_dump",
     pg_dump_timeout_seconds: float = DEFAULT_PG_DUMP_TIMEOUT_SECONDS,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    media_root: Path | None = None,
+    artwork_root: Path | None = None,
+    copy_files: Callable[..., Any] | None = None,
 ) -> DatabaseBackupResult:
+    """Volcado -> copia de ficheros -> manifiesto, en ese orden: el manifiesto es lo ultimo que se escribe.
+
+    Si la copia de ficheros falla, la copia de seguridad falla y el directorio se queda en `.partial`.
+    `media_root`, `artwork_root` y `copy_files` existen para probar sin tocar los volumenes reales.
+    """
+    # Diferidos solo estos dos: traen configuracion y rutas del despliegue, no hay ciclo que romper.
+    from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+    from melora.platform.config import load_artwork_root
+
     dumped = await dump_database(
         settings,
         engine=engine,
@@ -171,7 +185,61 @@ async def create_database_backup(
         pg_dump_timeout_seconds=pg_dump_timeout_seconds,
         clock=clock,
     )
-    return finalize_backup(dumped, clock=clock)
+    copied = await copy_files_in_thread(
+        copy_files or copy_backup_files,
+        media_root=media_root or DEFAULT_MEDIA_ROOT,
+        artwork_root=artwork_root or load_artwork_root(),
+        destination=dumped.partial_dir,
+    )
+    return finalize_backup(dumped, files=build_files_block(copied), clock=clock)
+
+
+def build_files_block(copied: CopiedFiles) -> dict[str, Any]:
+    """Bloque `files` del manifiesto (`m25-backup.md`): los tres conjuntos siempre presentes, aunque vacios.
+
+    `missing_available_assets` va siempre presente; lo rellena el lector de la instantanea, no `vanished`
+    (que son ficheros que desaparecieron durante la copia, otra cosa).
+    """
+    return {
+        "sets": {
+            name: {
+                "root": name,
+                "files": counted.files,
+                "bytes": counted.bytes,
+                "vanished": list(counted.vanished),
+            }
+            for name, counted in (("media", copied.media), ("artwork", copied.artwork), ("avatars", copied.avatars))
+        },
+        "missing_available_assets": [],
+    }
+
+
+async def copy_files_in_thread(copy: Callable[..., Any], **arguments: Any) -> Any:
+    """Ejecuta la copia sincrona fuera del bucle de eventos y la detiene de verdad si la cancelan.
+
+    Un hilo no se cancela: sin el evento seguiria escribiendo en el `.partial` cuando nadie espera el resultado.
+    """
+    stop = threading.Event()
+    worker = asyncio.ensure_future(asyncio.to_thread(copy, should_stop=stop.is_set, **arguments))
+    try:
+        return await asyncio.shield(worker)
+    except BaseException:
+        # `CancelledError` no hereda de `Exception`. Se avisa al hilo, se espera a que acabe y se relanza intacta.
+        stop.set()
+        await _wait_for_thread(worker)
+        raise
+
+
+async def _wait_for_thread(worker: asyncio.Future[Any]) -> None:
+    while not worker.done():
+        try:
+            await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            if worker.done():
+                break
+            continue  # una segunda cancelacion no abandona la espera: el hilo sigue escribiendo
+        except Exception:
+            break  # el fallo del hilo no tapa la excepcion original, que se relanza fuera
 
 
 async def dump_database(
