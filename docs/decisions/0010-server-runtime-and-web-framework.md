@@ -305,6 +305,19 @@ Resumen de ADR-0004 §8.3, que es la definición canónica:
 
 La compuerta está abierta solo si no se da ninguna. `api` evalúa las cinco; `worker` evalúa S1, S2 y S3, porque S4 y S5 ya impiden que `api` abra la compuerta.
 
+> **Alcance exacto de S5, medido el 2026-11-21.** S5 compara el llavero contra las `digest_key_version` de las filas
+> de **`user_tombstone` de la base de datos**, no contra las que aparecen en **las líneas del diario**. O sea que una
+> línea de tipo `role_changed`, `owner_transferred`, `account_disabled` o `permissions_changed` cuya versión de clave
+> no esté en el llavero **pasa la compuerta**: su digest no se calculó sobre un tombstone, así que S5 no lo ve.
+>
+> Eso **no** es un hueco abierto, pero la defensa está en otro sitio y conviene que esté dicho: la cubre el **paso 4b
+> de ADR-0004 §8.4**, que falla cerrado si la versión de clave de una entrada no está en el llavero. Tiene que fallar
+> ahí y no omitir la entrada, porque sin la clave «el sujeto ya no existe» y «no se puede evaluar» son
+> indistinguibles, y tratarlos igual devolvería activo a un usuario desactivado después de la copia.
+>
+> No se amplía S5 para cubrirlo: exigiría leer y parsear el diario entero en cada evaluación de la compuerta —que
+> corre en servicio y en cada arranque del worker— para una comprobación que el 4b ya hace con el diario ya leído.
+
 #### 3.3.4 Healthcheck y disponibilidad durante la reconciliación
 
 - **`api`:** mientras dura la preparación **no hay socket**, así que el `HEALTHCHECK` sobre el endpoint de liveness falla. El contenedor aparece como `starting` durante `start_period` y después como `unhealthy`. **No se añade ningún endpoint público** (la lista cerrada de ADR-0006 §11 queda intacta) ni se sirve una API parcial.
