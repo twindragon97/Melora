@@ -583,7 +583,10 @@ esté cerrado:
    divergencia a resolver.
 6. **D-94 paso 7 exige «exactamente un Owner» dentro de la reconciliación**, y el punto 5.7 lo mueve a **después del
    bootstrap del Owner**, que es el único mecanismo capaz de restablecerlo.
-7. **Vocabulario y rutas obsoletas:** §8.x y §7.1 siguen hablando de `deletion_generation` y
+7. **RESUELTO (2026-11-21).** ADR-0004 §8 abre con una tabla de mapeo entre su vocabulario y el de la
+   implementación, en vez de reescribir el texto de la decisión. La auditoría de P4 volvió a encontrar esta misma
+   deriva por su cuenta (BAJA-6), lo que confirma que un catálogo de divergencias sin cerrar se vuelve a descubrir.
+   **Vocabulario y rutas obsoletas:** §8.x y §7.1 siguen hablando de `deletion_generation` y
    `tombstone_journal_entry`, renombrados por ADR-0039 §6 a `journal_generation` y `security_journal_entry`; y §8.2
    da la ruta `/data/instance/security-journal/journal.jsonl`, que **no existe**: la real es
    `/data/instance/journal.jsonl` (hecho 13).

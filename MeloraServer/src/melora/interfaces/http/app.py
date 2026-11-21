@@ -609,13 +609,25 @@ async def _require_open_restore_gate(app: FastAPI) -> None:
     alguien anada `workers=`.
 
     Unica excepcion: si la base NO SE PUEDE ALCANZAR (`OSError` al abrir la conexion: rechazada,
-    sin ruta, DNS, tiempo agotado) la comprobacion no opina y deja seguir. No debilita nada: en
-    produccion `_prepare` corre antes de Uvicorn y ya se niega a lanzarlo sin base
-    (`DatabaseUnavailableError`), asi que el `lifespan` nunca se alcanza con la base caida; solo
-    llega asi una app construida a mano (la resiliencia que fija `test_realtime_lifespan`). La
-    excepcion es SOLO esa: un `SQLAlchemyError` (credencial rechazada, tabla ausente, permiso,
-    `CHECK`) o cualquier fallo al evaluar con la conexion ya abierta es una anomalia que una
-    compuerta de seguridad no debe ignorar, y sigue propagando.
+    sin ruta, DNS, tiempo agotado) la comprobacion no opina y deja seguir. La excepcion es SOLO
+    esa: un `SQLAlchemyError` (credencial rechazada, tabla ausente, permiso, `CHECK`) o cualquier
+    fallo al evaluar con la conexion ya abierta es una anomalia que una compuerta de seguridad no
+    debe ignorar, y sigue propagando.
+
+    Lo que esa excepcion asume, dicho como supuesto y no como garantia: que el veredicto de
+    `_prepare` **sigue siendo valido**. En produccion `_prepare` corre antes de Uvicorn y ya se
+    niega a lanzarlo sin base (`DatabaseUnavailableError`), asi que no se llega aqui con la base
+    caida desde el principio; una app construida a mano si (la resiliencia que fija
+    `test_realtime_lifespan`).
+
+    Pero derivar la excepcion de `_prepare` seria circular, porque esta comprobacion existe
+    justamente para la ventana en la que la conclusion de `_prepare` puede haber dejado de valer.
+    El riesgo residual, dicho entero: si la base se vuelve inalcanzable **entre** que `_prepare`
+    termina y el puerto se abre, y vuelve con una restauracion pendiente, `api` queda sirviendo sin
+    que nadie haya evaluado la compuerta. Se acepta porque con la base inalcanzable en ese instante
+    ninguna peticion puede leer ni escribir nada, y el siguiente arranque vuelve a evaluar; cerrarlo
+    del todo exigiria reevaluar en la primera conexion que funcione, que esta anotado en
+    `docs/improvements.md`.
     """
     engine = getattr(app.state, "restore_gate_engine", None)
     keyring_provider = getattr(app.state, "restore_gate_keyring_provider", None)

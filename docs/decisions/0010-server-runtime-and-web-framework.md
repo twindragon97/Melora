@@ -287,7 +287,7 @@ volumes:
 #### 3.3.2 Secuencia de `worker`
 
 1. Comprobar la versión de esquema; si no coincide, **fallar ruidosamente** con un mensaje claro y no operar nunca contra un esquema desconocido (regla anterior, sin cambios).
-2. **Evaluar la compuerta en solo lectura:** marcador S1 y `J_max` del diario, desde el montaje de solo lectura de `/data/instance`; y `deletion_generation` y `restore_reconciliation.state`, desde la base de datos con `melora_worker`. **El worker nunca reconcilia** y no tiene `k_tombstone` (§2.3).
+2. **Evaluar la compuerta en solo lectura:** marcador S1 y `J_max` del diario, desde el montaje de solo lectura de `/data/instance`; y `security_journal_state.journal_generation` y `restore_reconciliation.state`, desde la base de datos con `melora_worker` (el `SELECT` sobre las dos lo concede la 0084). **El worker nunca reconcilia** y no tiene `k_tombstone` (§2.3).
 3. **Con la compuerta cerrada:** no reclama jobs, **no ejecuta el scheduler** (purgas por retención, outbox de scrobbles, readiness, reconciliación de medios), no escribe en `/data/media` y no llama a proveedores. Mantiene el heartbeat con estado `gated` y reevalúa con backoff (de 5 a 30 s; decidido por el owner-orquestador el 2026-11-21: con la compuerta cerrada `api` tampoco sirve, así que el usuario no ve un worker lento sino nada, y conviene reaccionar pronto a la apertura).
 4. **Con la compuerta abierta:** funcionamiento normal. Como defensa en profundidad, la consulta de reclamación de jobs y la transacción de exclusión del scheduler exigen `restore_reconciliation.state = 'idle'` (ADR-0004 §5). Una restauración que llegue a producirse con el worker en marcha lo deja sin trabajo que reclamar en lugar de trabajar sobre datos a medio reconciliar.
 
@@ -298,7 +298,7 @@ Resumen de ADR-0004 §8.3, que es la definición canónica:
 | Señal | Comprobación | Resultado |
 |---|---|---|
 | S1 | Existe `/data/instance/restore-pending` (lo escribe `melora restore` o el operador como primer paso del procedimiento) | Pendiente |
-| S2 | `deletion_generation` de la BD `<` generación máxima del diario | Pendiente |
+| S2 | `security_journal_state.journal_generation` de la BD `<` generación máxima del diario | Pendiente |
 | S3 | `restore_reconciliation.state` ∈ {`pending`, `running`, `failed`} | Pendiente |
 | S4 | Diario ausente, ilegible, de otra instancia o corrupto, con la BD indicando que ya existía | **Fallo cerrado** |
 | S5 | Con reconciliación pendiente, falta en el llavero alguna `digest_key_version` de los tombstones | **Fallo cerrado** |

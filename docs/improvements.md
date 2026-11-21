@@ -4528,3 +4528,22 @@ No ejecutó nada: **ninguna de sus afirmaciones está respaldada por una ejecuci
 de pruebas del diff**, así que no ha comprobado si alguna es vacua ni si alguien vio su rojo. Tampoco ADR-0010
 §3.3.1, ADR-0039 §6 ni las especificaciones, así que **no puede decir si el código y los documentos se
 contradicen** más allá de la enmienda que sí leyó.
+
+## 74. La compuerta del `lifespan` se abstiene si la base no responde, y eso deja una ventana (2026-11-21)
+
+`_require_open_restore_gate` del `lifespan` (`interfaces/http/app.py`) no opina cuando la base **no se puede
+alcanzar** (`OSError` al abrir la conexión) y deja servir. La excepción es correcta y estrecha —un `SQLAlchemyError`
+sí propaga—, pero **asume** que el veredicto de `_prepare` sigue valiendo, y esa comprobación existe justamente para
+la ventana en la que puede haber dejado de valer. Mi comentario original derivaba la excepción de `_prepare`, que es
+**circular**; lo encontró la auditoría (H6) y ya está reescrito como supuesto.
+
+**La ventana que queda, dicha entera:** si la base se vuelve inalcanzable entre que `_prepare` termina y el puerto se
+abre, y vuelve con una restauración pendiente, `api` queda sirviendo sin que nadie haya evaluado la compuerta.
+
+**Por qué se acepta por ahora:** con la base inalcanzable en ese instante ninguna petición puede leer ni escribir
+nada, y el arranque siguiente vuelve a evaluar. O sea que el daño exige una secuencia muy concreta: caída justo en
+esa ventana, vuelta con restauración pendiente, y ningún reinicio.
+
+**Lo que lo cerraría:** reevaluar la compuerta en la **primera conexión que funcione** después de una abstención, en
+vez de dar por buena la abstención para toda la vida del proceso. Es más trabajo de lo que vale hoy (el despliegue es
+monoproceso y `_prepare` corre antes), así que queda anotado, no hecho.

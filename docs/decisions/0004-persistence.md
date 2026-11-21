@@ -302,6 +302,20 @@ Las credenciales de `melora_owner` solo las recibe la fase de preparación de `a
 
 ### 8. Backup y recuperación
 
+> **Nombres reales de la implementación (enmienda, 2026-11-21).** Todo §8 y la fila de `melora_worker` en §7.2 usan
+> el vocabulario con el que se escribió la decisión. ADR-0039 §6 renombró dos piezas y la ruta cambió, así que lo que
+> hay implementado es esto, y es lo que vale al leer código:
+>
+> | En este ADR | En la implementación |
+> |---|---|
+> | contador `deletion_generation` | columna `journal_generation` de la fila única `security_journal_state` |
+> | `tombstone_journal_entry` | `security_journal_entry` |
+> | `/data/instance/security-journal/journal.jsonl` | `/data/instance/journal.jsonl` |
+>
+> No se reescribe el texto de abajo a propósito: un ADR es el registro de una decisión y conviene que se lea como se
+> tomó. Esta tabla es lo que evita que el lector busque una columna que no existe. Cierra el punto 7 del catálogo de
+> divergencias de ADR-0044 y el hallazgo BAJA-6 de la auditoría de M25 P4.
+
 #### 8.1 Qué entra en el backup
 
 - **Tres artefactos más un manifiesto:** volcado lógico de Postgres, copia del árbol `/data/media` **más los originales persistentes del volumen `artwork`** (`/data/artwork/**/original.*`, sin los `<perfil>.webp`; D-253), y **exportación del Security Reconciliation Journal** (§8.2), acotados por la categoría de §2.1 y por D-79. El manifiesto registra la instancia (`instance_id`), la generación de borrado máxima contenida en el volcado y las `key_version` y `digest_key_version` requeridas (§6.1). **El llavero no forma parte de ningún artefacto** (§6.1).
@@ -408,6 +422,18 @@ La ejecuta **solo la fase de preparación de `api`**, **después de las migracio
 2. **Espejo BD → diario:** anexar los tombstones de la base de datos que falten en el diario.
 3. **Restaurar los tombstones en la base de datos** (una transacción): por cada registro vigente (los `user_deleted` no superados por un `tombstones_overridden` posterior), `INSERT INTO user_tombstone (id, subject_digest, digest_key_version, pseudonym, deleted_at) … ON CONFLICT (subject_digest) DO NOTHING` con los valores **del diario**, y su `tombstone_journal_entry`. Así `pseudonymize_audit` lee el mismo seudónimo que se usó en el borrado original (ADR-0006 §13.3).
 4. **Fase A, contención por digest** (una transacción): calcular `HMAC-SHA256(k_tombstone[v], user_id)` para cada `user_id` de la tabla de usuarios restaurada y cada versión `v` presente en los tombstones vigentes, y compararlo con los `subject_digest`. **La búsqueda es por digest, nunca por `user_id`** (ADR-0006 §13.4). Las coincidencias son las **identidades resucitadas**: se marcan no autenticables y se **revocan sus sesiones y refresh tokens**. Los `user_id` resueltos solo viven en memoria. Si una ejecución falla después de este paso, la instancia queda en el lado seguro.
+4b. **Reaplicar el estado de seguridad del diario** (M25 P4, en la misma transacción que el paso 5). Por cada entrada con `generation` por encima del contador de la base, en **orden de generación**: estado de cuenta (`account_disabled`/`account_enabled`), rol (`role_changed`, `owner_transferred`) y diferencia de permisos (`permissions_changed`). Dentro de una misma generación las **degradaciones van antes que las promociones**, porque `ux_app_user_single_owner` no admite dos Owner a la vez. Las identidades resucitadas reciben sus **degradaciones** pero no sus promociones: promover a quien el paso 5 va a purgar reintroduciría la trampa `LAST_OWNER`. Falla cerrado si tras reaplicar no queda ningún Owner y hubo cambios de rol.
+
+   **Por qué existe:** sin este paso, restaurar una copia anterior a un traspaso de propiedad deja al Owner saliente como único Owner en `app_user` mientras el diario dice que fue borrado, y la purga del paso 5 falla con `LAST_OWNER` **en cada arranque**, dejando la instancia sin servir indefinidamente.
+
+   **La numeración `4b` es deliberada y no se renumera:** los pasos 0 a 8 están congelados en el cuerpo SQL de la 0079 que reutilizan la 0081 y la 0083, en los mensajes de commit y en el registro de revisión. Renumerar convertiría un número estable en una referencia ambigua.
+
+   > **Decisión sobre el modelo de amenaza (H7 de la auditoría de 2026-11-21).** Con este paso, el diario deja de ser sólo un registro de borrados y pasa a ser **una entrada que concede rol**. Su cadena es SHA-256 **sin autenticar**, así que se decide y se deja dicho: se acepta, porque quien lo escribe es `api`, que ya puede escribir `app_user.role` por sí misma, y porque quien controla el contenedor o el anfitrión está fuera del modelo de amenaza (§7.2, ADR-0006 §13.6).
+   >
+   > Lo que **no** queda cubierto por esa moderación, y es la parte que importa: la **persistencia**. Unas líneas plantadas en el fichero sobreviven a una restauración desde una copia anterior al compromiso y se reaplican **como `melora_owner`** en ese arranque. O sea que el diario se vuelve un canal por el que un compromiso pasado se reaplica sobre una base limpia, y la restauración —que es la herramienta de recuperación— es justo lo que lo activa.
+   >
+   > Se acepta **para M25** y no se cierra aquí porque autenticar la cadena exige una clave que no esté en el mismo volumen que el diario, lo que es una decisión de gestión de claves propia. Queda como requisito explícito para cuando el diario se use para algo más que rol y estado.
+
 5. **Fase B, purga** (una transacción por identidad resucitada): ejecutar la **misma rutina de borrado de D-24**, idempotente, sobre el alcance completo de §8.5, con el orden de ADR-0006 §13.3: `pseudonymize_audit(tombstone)` **antes** de borrar la fila del usuario (las referencias de auditoría usan `ON DELETE RESTRICT`, así que otro orden falla). En modo reconciliación no se escribe una entrada `users.delete` por identidad: la reconciliación se audita una sola vez en el paso 8. Los jobs que se quedan sin solicitantes se tratan según ADR-0005 §7.3 con cambios solo de base de datos; el worker los verá al abrir la compuerta.
 6. **Retención de la auditoría restaurada:** se aplica ADR-0006 §13.5 a las filas del volcado ya caducadas (ADR-0006 §13.4, requisito 4).
 7. **Verificación, en fallo cerrado:** repitiendo el cálculo de digests, ninguna fila de usuarios, ninguna tabla del registro de §7 (**la unión de sus dos listas**) y ninguna columna `actor_user_id` o `target_user_id` de `audit_event` conserva un `user_id` cuyo digest coincida con un tombstone vigente. Cualquier residuo ⇒ `failed`.
