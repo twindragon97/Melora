@@ -24,7 +24,10 @@ from melora.backup.database_dump import (
 from melora.backup.file_copy import CopiedFiles, CopiedSet
 from melora.backup.manifest import read_manifest
 from melora.platform.config import DatabaseRoleCredentials, Settings
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.export import JournalExport
 
+KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 PASSWORD = "s3cr3t-backup-password"
 INSTANCE_ID = "0123456789abcdef"
 NOW = datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC)
@@ -94,8 +97,29 @@ def harness(monkeypatch: pytest.MonkeyPatch):
     state = SimpleNamespace(calls=[], exit_code=0, engine=_Engine(), dump_bytes=b"PGDMP-fake", copy_calls=[])
     state.available_refs = []
     state.copied_refs = []
+    state.order = []
+    state.export_key_version = 1
+
+    async def fake_flush(settings, keyring):
+        state.order.append("flush")
+
+    def fake_export(journal_directory, partial_directory, keyring, instance_id):
+        state.order.append("export")
+        return JournalExport(
+            file="security_journal.jsonl",
+            sha256="a" * 64,
+            lines=5,
+            last_generation=5,
+            last_sha256="b" * 64,
+            key_version=state.export_key_version,
+            mac="c" * 64,
+        )
+
+    state.flush_journal = fake_flush
+    state.export_journal_file = fake_export
 
     def fake_copy(**kwargs):
+        state.order.append("copy")
         state.copy_calls.append(kwargs)
         for storage_ref in state.copied_refs:
             copied_file = kwargs["destination"] / "media" / storage_ref
@@ -113,6 +137,7 @@ def harness(monkeypatch: pytest.MonkeyPatch):
         state.calls.append((list(argv), dict(environment)))
         if "--version" in argv:
             return 0, b"pg_dump (PostgreSQL) 17.12\n", b""
+        state.order.append("dump")
         state.calls_events_at_dump = list(state.engine.events)
         if state.exit_code == 0:
             if state.dump_bytes:
@@ -148,12 +173,71 @@ def harness(monkeypatch: pytest.MonkeyPatch):
 async def _backup(harness, root: Path):
     return await create_database_backup(
         _settings(root),
+        KEYRING,
         engine=harness.engine,
         clock=lambda: NOW,
         media_root=root / "src-media",
         artwork_root=root / "src-artwork",
         copy_files=harness.copy_files,
+        flush_journal=harness.flush_journal,
+        export_journal_file=harness.export_journal_file,
     )
+
+
+async def test_manifest_carries_the_journal_export_block_with_its_seven_fields(harness, tmp_path: Path) -> None:
+    result = await _backup(harness, tmp_path)
+
+    assert read_manifest(result.directory / "manifest.json").journal_export == {
+        "file": "security_journal.jsonl",
+        "sha256": "a" * 64,
+        "lines": 5,
+        "last_generation": 5,
+        "last_sha256": "b" * 64,
+        "key_version": 1,
+        "mac": "c" * 64,
+    }
+
+
+async def test_the_five_steps_run_in_order(harness, tmp_path: Path) -> None:
+    await _backup(harness, tmp_path)
+
+    assert harness.order == ["flush", "dump", "copy", "export"]
+
+
+async def test_a_failing_flush_fails_the_backup_before_any_partial_exists(harness, tmp_path: Path) -> None:
+    async def failing_flush(settings, keyring):
+        raise BackupError("no se pudo vaciar")
+
+    harness.flush_journal = failing_flush
+    with pytest.raises(BackupError, match="no se pudo vaciar"):
+        await _backup(harness, tmp_path)
+
+    assert harness.order == []
+    assert not (tmp_path / INSTANCE_ID).exists()
+
+
+async def test_a_failing_journal_export_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:
+    def failing_export(*args):
+        raise BackupError("diario roto")
+
+    harness.export_journal_file = failing_export
+    with pytest.raises(BackupError, match="diario roto"):
+        await _backup(harness, tmp_path)
+
+    instance_dir = tmp_path / INSTANCE_ID
+    assert (instance_dir / "20261120T103005Z.partial").is_dir()
+    assert not (instance_dir / "20261120T103005Z").exists()
+    assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_the_mac_key_version_joins_key_versions_required_even_if_no_reader_had_it(
+    harness, tmp_path: Path
+) -> None:
+    harness.export_key_version = 7  # los lectores de la instantanea devuelven {1, 2}
+
+    result = await _backup(harness, tmp_path)
+
+    assert read_manifest(result.directory / "manifest.json").keyring.key_versions_required == (1, 2, 7)
 
 
 async def test_manifest_carries_the_files_block_with_the_three_sets(harness, tmp_path: Path) -> None:
@@ -432,7 +516,13 @@ async def test_instance_and_partial_directories_are_created_with_mode_0700(
 
 async def test_missing_password_fails_before_touching_anything(harness, tmp_path: Path) -> None:
     with pytest.raises(BackupError, match="contrasena"):
-        await create_database_backup(_settings(tmp_path, password=None), engine=harness.engine)
+        await create_database_backup(
+            _settings(tmp_path, password=None),
+            KEYRING,
+            engine=harness.engine,
+            flush_journal=harness.flush_journal,
+            export_journal_file=harness.export_journal_file,
+        )
 
     assert harness.calls == []
 

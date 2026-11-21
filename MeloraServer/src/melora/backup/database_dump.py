@@ -19,8 +19,8 @@ import hashlib
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -44,8 +44,16 @@ from melora.data.keyring_check import read_key_versions_in_use_on
 from melora.data.schema_version import read_schema_version_on
 from melora.media.playable_assets import read_available_storage_refs_on
 from melora.media.servable_audio import resolve_storage_path
-from melora.platform.config import Settings
-from melora.platform.security_journal.startup import read_mirror_state_on
+from melora.data.engine import create_app_engine
+from melora.platform.config import Settings, security_journal_directory
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.export import JournalExport, export_journal
+from melora.platform.security_journal.startup import (
+    default_checkpoint_file,
+    flush_and_checkpoint,
+    read_mirror_state_on,
+)
+from melora.platform.security_journal.writer import journal_path
 
 DUMP_FILE_NAME = "database.dump"
 DUMP_FORMAT = "custom"
@@ -166,6 +174,7 @@ class DumpedDatabase:
 
 async def create_database_backup(
     settings: Settings,
+    keyring: Keyring,
     *,
     engine: AsyncEngine | None = None,
     pg_dump_executable: str = "pg_dump",
@@ -174,16 +183,23 @@ async def create_database_backup(
     media_root: Path | None = None,
     artwork_root: Path | None = None,
     copy_files: Callable[..., Any] | None = None,
+    flush_journal: Callable[[Settings, Keyring], Awaitable[Any]] | None = None,
+    export_journal_file: Callable[..., JournalExport] | None = None,
 ) -> DatabaseBackupResult:
-    """Volcado -> copia de ficheros -> manifiesto, en ese orden: el manifiesto es lo ultimo que se escribe.
+    """Vaciar diario -> volcado -> copia de ficheros -> exportar diario -> manifiesto (m25-backup.md).
 
-    Si la copia de ficheros falla, la copia de seguridad falla y el directorio se queda en `.partial`.
-    `media_root`, `artwork_root` y `copy_files` existen para probar sin tocar los volumenes reales.
+    El manifiesto es lo ultimo que se escribe. El vaciado va ANTES del volcado para que este lleve el espejo ya
+    marcado; si falla, la copia falla sin crear ningun `.partial` (fail closed: una copia que omite entradas del
+    diario de seguridad es peor que no tenerla). Si la copia de ficheros o la exportacion fallan, el directorio
+    se queda en `.partial`. No se finge atomicidad: entre vaciado y exportacion pueden anexarse lineas, asi que
+    `database.journal_generation` y `journal_export.last_generation` pueden diferir (lo reconcilia P4).
+    `media_root`, `artwork_root`, `copy_files`, `flush_journal` y `export_journal_file` existen para probar.
     """
     # Diferidos solo estos dos: traen configuracion y rutas del despliegue, no hay ciclo que romper.
     from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
     from melora.platform.config import load_artwork_root
 
+    await (flush_journal or flush_journal_with_write_engine)(settings, keyring)
     dumped = await dump_database(
         settings,
         engine=engine,
@@ -200,7 +216,51 @@ async def create_database_backup(
     missing = await asyncio.to_thread(
         find_missing_available_assets, dumped.available_storage_refs, dumped.partial_dir / MEDIA_SET_NAME
     )
-    return finalize_backup(dumped, files=build_files_block(copied, missing), clock=clock)
+    exported = await asyncio.to_thread(
+        export_journal_file or export_journal, security_journal_directory(), dumped.partial_dir, keyring,
+        dumped.instance_id,
+    )
+    return finalize_backup(
+        with_journal_key_version(dumped, exported),
+        files=build_files_block(copied, missing),
+        journal_export=build_journal_export_block(exported),
+        clock=clock,
+    )
+
+
+async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) -> None:
+    """Vacia el diario con un motor que PUEDE escribir: `flush` marca `journaled_at` y el rol de copia es de lectura."""
+    write_engine = create_app_engine(settings)
+    try:
+        await flush_and_checkpoint(
+            write_engine, journal_path(security_journal_directory()), keyring, default_checkpoint_file()
+        )
+    except Exception as error:
+        raise BackupError(f"no se pudo vaciar el diario de seguridad antes de la copia: {type(error).__name__}") from error
+    finally:
+        await write_engine.dispose()
+
+
+def build_journal_export_block(exported: JournalExport) -> dict[str, Any]:
+    """Bloque `journal_export` del manifiesto: los siete campos de `JournalExport`, tal cual."""
+    return {
+        "file": exported.file,
+        "sha256": exported.sha256,
+        "lines": exported.lines,
+        "last_generation": exported.last_generation,
+        "last_sha256": exported.last_sha256,
+        "key_version": exported.key_version,
+        "mac": exported.mac,
+    }
+
+
+def with_journal_key_version(dumped: DumpedDatabase, exported: JournalExport) -> DumpedDatabase:
+    """Anade la version con que se firmo el MAC a `key_versions_required` (ADR-0004 §6.1, regla 6).
+
+    El conjunto es ordenado y sin repetidos: el lector del manifiesto rechaza lo contrario.
+    """
+    versions = tuple(sorted({*dumped.key_versions, exported.key_version}))
+    return replace(dumped, key_versions=versions)
 
 
 def find_missing_available_assets(storage_refs: Iterable[str], copied_media_dir: Path) -> list[str]:
