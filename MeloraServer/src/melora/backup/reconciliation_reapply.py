@@ -14,18 +14,18 @@ Reglas de este modulo:
   El diario no registra la version de clave del destino de un traspaso (`to_digest`), y cambiar el formato de
   escritura invalidaria los diarios ya escritos; por eso se prueban TODAS las versiones del llavero. Para un sujeto
   con version conocida el efecto es el mismo: un digest HMAC de 32 bytes no colisiona entre claves distintas.
-* **Orden**: el de generacion; dentro de una generacion, las degradaciones antes que las promociones (el indice
-  unico de Owner no admite dos filas ni un instante; el planificador ya emite la pareja de un traspaso asi). No se
-  agrupan degradaciones y promociones de TODO el diario: un usuario promovido en la generacion 5 y degradado en la 7
-  quedaria mal.
+* **Orden**: el de generacion.
+* **La propiedad se resuelve por el efecto NETO de toda la cadena de traspasos**, no salto a salto (es un valor
+  unico protegido por un indice que no admite dos Owner ni un instante): el Owner final es el ULTIMO destino que se
+  resuelve y no es resucitado; si ninguno lo es, se queda el Owner de la base. Se aplica una sola vez (degradar al
+  Owner de la base y despues promover al final); los intermedios no se promueven nunca. Un `SetRole` sobre el Owner
+  resultante se omite y se cuenta: presupone un traspaso que no ocurrio.
 * **Identidades resucitadas** (las que marco el paso 4): no se les reaplica estado (reactivarlas anularia la
   contencion) ni se las promueve (se van a purgar). Las DEGRADACIONES si se aplican: si el saliente de un traspaso fue
   borrado despues, es lo que deja libre el Owner para el destino y permite que la purga no choque con `LAST_OWNER`.
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
-* **El traspaso de propiedad es atomico** (`TransferOwnership`): si el saliente o el entrante no se resuelven (el
-  entrante pudo darse de alta despues de la copia, o su digest usar una version de clave que el llavero no tiene), no se
-  aplica NINGUNA mitad, se cuenta como sujeto inexistente y se avisa con un `warning`. Un entrante resucitado tambien
-  omite el traspaso entero.
+* Un traspaso cuyo destino no se resuelve (dado de alta despues de la copia, o con una version de clave que el
+  llavero no tiene) o es resucitado se cuenta como omitido; el destino no resuelto se avisa con un `warning`.
 * Al terminar, debe haber al menos un Owner; si no, `ReapplyError` (el indice unico ya impide que haya dos).
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
   `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
@@ -52,9 +52,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
     ApplyPermissionDiff,
-    ReapplyOperation,
     SetAccountStatus,
-    SetRole,
     TransferOwnership,
     plan_security_reapply,
 )
@@ -65,6 +63,7 @@ _OWNER_ROLE = "owner"
 _ADMIN_ROLE = "admin"
 _SELECT_USER_IDS_SQL = text("SELECT id FROM app_user")
 _SELECT_KEY_VERSIONS_SQL = text("SELECT DISTINCT digest_key_version FROM app_user")
+_SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
 _COUNT_OWNERS_SQL = text("SELECT count(*) FROM app_user WHERE role = 'owner'")
 
 
@@ -79,6 +78,10 @@ class ReapplyResult:
     permission_diffs_applied: int
     skipped_unknown_subject: int
     skipped_resurrected: int
+    #: Entradas de rol omitidas sobre el Owner protegido. **Campo propio a proposito**: el sujeto SI existe y se
+    #: omite por decision, mientras que `skipped_unknown_subject` significa exactamente «no esta en la base».
+    #: Confundir los dos fue la mitad del hallazgo H1/MEDIA-1 y no se vuelve a hacer.
+    skipped_protected_owner: int
 
 
 async def reapply_security_state(
@@ -108,8 +111,20 @@ async def reapply_security_state(
     }
 
     now = datetime.now(timezone.utc)
-    statuses = roles = permission_diffs = unknown = resurrected_skipped = 0
-    for operation in _demotions_first_within_generation(operations):
+    statuses = roles = permission_diffs = unknown = resurrected_skipped = protected_owner_skipped = 0
+    transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
+    first_transfer = transfers[0] if transfers else None
+    final_owner_id: uuid.UUID | None = None
+    protected_owner_id: uuid.UUID | None = None
+    if transfers:
+        final_owner_id, transfers_unknown, transfers_resurrected = _resolve_final_owner(
+            transfers, user_by_digest, resurrected_user_ids
+        )
+        unknown += transfers_unknown
+        resurrected_skipped += transfers_resurrected
+        # Sin traspaso aplicable el Owner de la base se queda, y es el que no se puede degradar.
+        protected_owner_id = final_owner_id or (await connection.execute(_SELECT_OWNER_IDS_SQL)).scalars().first()
+    for operation in operations:
         # Se valida antes de resolver el sujeto: un nombre desconocido es un diario que no se entiende, y eso falla
         # cerrado aunque el usuario ya no exista.
         permission_diff = _catalogued(operation) if isinstance(operation, ApplyPermissionDiff) else None
@@ -122,27 +137,18 @@ async def reapply_security_state(
             )
         user_id = user_by_digest.get(operation.subject.subject_digest)
         if isinstance(operation, TransferOwnership):
-            incoming_id = user_by_digest.get(operation.incoming.subject_digest)
-            if user_id is None or incoming_id is None:
-                # Atomico: media transferencia dejaria cero Owner (el saliente degradado y nadie promovido) y cada
-                # arranque fallaria. Omitida entera, el saliente sigue siendo Owner y la instancia arranca; el operador
-                # rehace el traspaso. Si el saliente se borro despues, la purga choca con LAST_OWNER, que es el fallo
-                # ruidoso y especifico que si necesita al operador.
-                unknown += 1
-                logger.warning(
-                    "reaplicacion de seguridad: se omitio un traspaso de propiedad entero (generacion %d) porque "
-                    "uno de sus dos sujetos no se resuelve en la base restaurada",
-                    operation.generation,
-                )
-                continue
-            if incoming_id in resurrected_user_ids:
-                # Se va a purgar: promoverlo no tiene sentido, y degradar solo al saliente dejaria cero Owner.
-                resurrected_skipped += 1
+            # La cadena entera ya se resolvio arriba: se aplica una sola vez, en el primer traspaso del plan.
+            if operation is not first_transfer or final_owner_id is None:
                 continue
             # Degradar antes de promover: el indice unico de Owner no admite dos filas ni un instante.
-            await write_role(connection, user_id, _ADMIN_ROLE, now)
-            await write_role(connection, incoming_id, _OWNER_ROLE, now)
-            roles += 2
+            current_owner_ids = [row.id for row in (await connection.execute(_SELECT_OWNER_IDS_SQL)).all()]
+            for current_owner_id in current_owner_ids:
+                if current_owner_id != final_owner_id:
+                    await write_role(connection, current_owner_id, _ADMIN_ROLE, now)
+                    roles += 1
+            if final_owner_id not in current_owner_ids:
+                await write_role(connection, final_owner_id, _OWNER_ROLE, now)
+                roles += 1
             continue
         if user_id is None:
             unknown += 1
@@ -160,6 +166,12 @@ async def reapply_security_state(
             await write_account_status(connection, user_id, operation.status, now)
             statuses += 1
         else:
+            if user_id == protected_owner_id:
+                # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar al
+                # que sigue siendo Owner deja la instancia sin Owner en cada arranque (y permissions.py ya prohibe
+                # actuar sobre un objetivo Owner).
+                protected_owner_skipped += 1
+                continue
             if user_id in resurrected_user_ids and operation.role == _OWNER_ROLE:
                 resurrected_skipped += 1
                 continue
@@ -173,15 +185,19 @@ async def reapply_security_state(
     # ajenas: un fallo falso que ademas ensuciaba estado compartido.
     if roles and (await connection.execute(_COUNT_OWNERS_SQL)).scalar_one() < 1:
         raise ReapplyError("tras reaplicar el diario no queda ningun Owner")
-    result = ReapplyResult(statuses, roles, permission_diffs, unknown, resurrected_skipped)
+    result = ReapplyResult(
+        statuses, roles, permission_diffs, unknown, resurrected_skipped, protected_owner_skipped
+    )
     logger.info(
         "reaplicacion de seguridad: %d estado(s), %d rol(es), %d diferencia(s) de permisos, "
-        "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s)",
+        "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s), "
+        "%d sobre el Owner protegido omitida(s)",
         statuses,
         roles,
         permission_diffs,
         unknown,
         resurrected_skipped,
+        protected_owner_skipped,
     )
     return result
 
@@ -199,13 +215,32 @@ def _catalogued(operation: ApplyPermissionDiff) -> tuple[frozenset[Permission], 
         ) from None
 
 
-def _demotions_first_within_generation(operations: list[ReapplyOperation]) -> list[ReapplyOperation]:
-    """Mantiene el orden de generacion y, dentro de cada una, pone antes lo que no promueve a Owner."""
+def _resolve_final_owner(
+    transfers: list[TransferOwnership],
+    user_by_digest: Mapping[bytes, uuid.UUID],
+    resurrected_user_ids: frozenset[uuid.UUID],
+) -> tuple[uuid.UUID | None, int, int]:
+    """Efecto NETO de la cadena de traspasos: (Owner final o None, omitidos por inexistentes, por resucitados).
 
-    def promotes(operation: ReapplyOperation) -> bool:
-        return isinstance(operation, TransferOwnership) or (
-            isinstance(operation, SetRole) and operation.role == _OWNER_ROLE
-        )
-
-    # `sorted` es estable: el orden relativo del plan se conserva dentro de cada grupo.
-    return sorted(operations, key=lambda operation: (operation.generation, promotes(operation)))
+    La propiedad es un valor unico, no una suma de deltas: reproducir los saltos uno a uno deja dos Owner (A->B->C con B
+    borrado despues) o ninguno. Basta el extremo: el ultimo destino que se resuelve y no es una identidad resucitada
+    (se va a purgar). Los intermedios no se promueven nunca. `None` = ningun destino aplicable: el Owner de la base
+    se queda.
+    """
+    final_owner_id: uuid.UUID | None = None
+    unknown = resurrected = 0
+    for transfer in transfers:
+        incoming_id = user_by_digest.get(transfer.incoming.subject_digest)
+        if incoming_id is None:
+            # El destino pudo darse de alta despues de la copia, o su digest usar una version de clave ausente.
+            unknown += 1
+            logger.warning(
+                "reaplicacion de seguridad: se omitio un traspaso de propiedad (generacion %d) porque su destino "
+                "no se resuelve en la base restaurada",
+                transfer.generation,
+            )
+        elif incoming_id in resurrected_user_ids:
+            resurrected += 1
+        else:
+            final_owner_id = incoming_id
+    return final_owner_id, unknown, resurrected

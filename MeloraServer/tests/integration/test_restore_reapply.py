@@ -291,6 +291,65 @@ async def test_falla_cerrado_si_no_queda_ningun_owner(connection: AsyncConnectio
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
 
+async def test_cadena_de_traspasos_con_el_intermedio_resucitado_deja_un_unico_owner_y_es_c(
+    connection: AsyncConnection,
+) -> None:
+    """A->B, B->C, borrado de B: el traspaso a B se omite; el de B->C no puede dejar a A como Owner a la vez."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_b = await _insert_user(connection, role="admin")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, user_b, key_version=2).hex()
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "owner_transferred", user_b, 2, {"to_digest": to_c}),
+        _line(base + 3, "user_deleted", user_b, 2, {}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset({user_b}))
+
+    assert (await _role_and_status(connection, user_c))[0] == "owner"
+    assert (await _role_and_status(connection, user_a))[0] != "owner"
+
+
+async def test_traspaso_omitido_y_despues_role_changed_del_saliente_no_deja_la_instancia_sin_owner(
+    connection: AsyncConnection,
+) -> None:
+    """B no existe en la copia: el traspaso se omite entero y A sigue siendo Owner; el diario no puede dejar cero."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "role_changed", user_a, 2, {"from": "owner", "to": "listener"}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, user_a))[0] == "owner"
+
+
+async def test_traspaso_omitido_y_despues_user_disabled_del_saliente_arranca(
+    connection: AsyncConnection,
+) -> None:
+    """Variante informativa: el tipo real del diario es `user_disabled` (no existe `account_disabled`)."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "user_disabled", user_a, 2, {"via": "admin"}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, user_a))[0] == "owner"
+
+
 _PERM_A = "library.read"
 _PERM_B = "playback.use"
 

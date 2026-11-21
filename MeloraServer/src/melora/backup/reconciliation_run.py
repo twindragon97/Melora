@@ -229,7 +229,11 @@ async def _run_steps(
         statuses_reapplied=reapplied.statuses_applied,
         roles_reapplied=reapplied.roles_applied,
         permission_diffs_reapplied=reapplied.permission_diffs_applied,
-        reapply_skipped=reapplied.skipped_unknown_subject + reapplied.skipped_resurrected,
+        reapply_skipped=(
+            reapplied.skipped_unknown_subject
+            + reapplied.skipped_resurrected
+            + reapplied.skipped_protected_owner
+        ),
     )
     await close_reconciliation(
         engine, claimant=claimant, instance_directory=instance_directory, counts=counts

@@ -15,6 +15,7 @@ import pytest
 
 from melora.backup import reconciliation_run as run_module
 from melora.backup.reconciliation_claim import ERROR_CODE_PATTERN, ClaimResult, ReconciliationClaimLost
+from melora.backup.reconciliation_reapply import ReapplyResult
 
 pytestmark = pytest.mark.asyncio
 
@@ -82,9 +83,12 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
     async def reapply(connection, keyring, fields, resurrected):
         rec._hit("4b")
-        return types.SimpleNamespace(
+        # La clase REAL y no un `SimpleNamespace`: un doble con la forma copiada a mano no falla cuando el
+        # resultado gana un campo, se limita a no tenerlo, y el fallo aparece lejos (paso 8, `AttributeError`).
+        # Con el dataclass, añadir un campo rompe aqui mismo y con el nombre delante.
+        return ReapplyResult(
             statuses_applied=0, roles_applied=0, permission_diffs_applied=0,
-            skipped_unknown_subject=0, skipped_resurrected=0,
+            skipped_unknown_subject=0, skipped_resurrected=0, skipped_protected_owner=0,
         )
 
     async def purge(engine, user_ids):
