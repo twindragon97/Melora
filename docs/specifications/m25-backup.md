@@ -366,6 +366,29 @@ código no es recuperable, y descubrirlo después de haber sobrescrito los volú
 marcador ya está puesto y la compuerta sigue cerrada: el fallo seguro es «reconciliación pendiente», no «todo en
 orden».
 
+#### Tres decisiones más de la restauración, con lo medido delante
+
+**1. La base se restaura en UNA transacción** (`--single-transaction`). Si falla a mitad, la base se queda **como
+estaba** en vez de medio restaurada, que es el peor estado posible: ni el de antes ni el del volcado. Se puede
+porque la restauración corre con los servicios **parados**, así que no hay nadie peleando por los bloqueos, y
+porque no se usa `--jobs` (incompatible con una sola transacción y sin sentido aquí: el volcado de esta instancia
+tarda segundos).
+
+**2. Los ficheros se sobrescriben, pero NO se borra nada.** Un fichero que sobre tras la restauración es
+**basura invisible**: el audio y las carátulas sólo se alcanzan desde filas de la base, así que un fichero sin
+fila no se sirve a nadie. Borrar, en cambio, es irreversible, y hacerlo a partir de un listado que acaba de
+restaurarse es exactamente el momento de menos confianza. **El barrido de huérfanos es trabajo de P7**, junto con
+la retención. Esto además deja intactos los derivados de carátulas (`<perfil>.webp`), que no viajan en la copia
+(D-253) y se regeneran.
+
+**3. Los ficheros restaurados quedan en `0600` y sus directorios en `0700`.** Esto **endurece** lo que hay hoy, y
+conviene decirlo en vez de que aparezca como sorpresa. Medido dentro del contenedor: los 184 ficheros de medios
+están en **644**, las 406 carátulas en **640**, y los 663 + 325 directorios en **755**, todo de `uid 999:999`.
+Como `api` y `worker` corren con **ese mismo uid**, restaurar en `0600/0700` no cambia nada funcional, y no hay
+ninguna razón para que los ficheros de los usuarios sean legibles por «otros» dentro del contenedor. Si algún día
+un despliegue necesita lectura por grupo —por ejemplo un *bind* del anfitrión leído por otro usuario—, eso es una
+decisión de despliegue que habrá que plantear entonces, no un supuesto que se arrastra.
+
 `melora restore`, con `api` y `worker` **parados**. Escribe `/data/instance/restore-pending` (señal **S1**) como
 primer paso, **antes** de tocar la base: es lo que hace detectable una restauración de un volcado sin borrados
 posteriores (§8.3, «límite honesto de la detección»).
