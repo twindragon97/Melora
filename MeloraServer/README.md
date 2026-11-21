@@ -138,6 +138,21 @@ Al terminar la orden deja puesto el marcador S1 (`restore-pending`) y la
 instancia **no está lista**: la reconciliación ocurre **al arrancar `api`**, y
 hasta que termine no debe usarse.
 
+**En una máquina limpia, los cuatro roles tienen que existir antes de
+restaurar.** El volcado concede privilegios **por nombre** (`melora_owner`,
+`melora_app`, `melora_worker`, `melora_backup`), así que sobre un clúster
+recién creado la restauración falla con `role "melora_app" does not exist`.
+Los crea el script de inicialización, que `postgres` ejecuta la primera vez
+que arranca con su volumen de datos vacío; si hiciera falta repetirlo a mano:
+
+```
+docker compose exec postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh
+```
+
+Esto se encontró restaurando de verdad (ADR-0044, medición 40). El mismo
+fallo demostró que la restauración va en **una sola transacción**: la base se
+queda **como estaba**, no a medias.
+
 ## Variables de entorno
 
 Todas con el prefijo `MELORA_`. Se leen del entorno del proceso y, si
