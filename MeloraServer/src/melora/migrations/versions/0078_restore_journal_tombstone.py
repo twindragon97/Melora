@@ -42,7 +42,7 @@ MESSAGE_RECONCILIATION_NOT_RUNNING = (
 _FUNCTION_SIGNATURE = "public.restore_journal_tombstone(uuid, bytea, integer, text, timestamptz)"
 
 _FUNCTION_SQL = f"""
-CREATE FUNCTION public.restore_journal_tombstone(
+CREATE OR REPLACE FUNCTION public.restore_journal_tombstone(
     p_id uuid,
     p_subject_digest bytea,
     p_digest_key_version integer,

@@ -34,13 +34,18 @@ from melora.platform.security_journal.startup import read_mirror_state_on
 
 pytestmark = pytest.mark.asyncio
 
-# La sonda es una revision REAL (el `down_revision` de la 0076) y no un texto inventado, a
-# proposito: si matan el proceso entre el UPDATE y la restauracion, `melora_ci` queda una
-# revision por detras y no en una inexistente (que haria fallar `apply_migrations()` con
-# "Can't locate revision"). El fixture autouse vuelve a aplicar la 0076 antes de cada prueba y
-# sus sentencias (GRANT SELECT ON ALL..., ALTER DEFAULT PRIVILEGES) son idempotentes, asi que
-# se cura sola. No la cambies por un valor "bonito".
-_PROBE_REVISION = "0075_security_journal_hardening"
+# La sonda es una revision REAL (el `down_revision` de la cabeza aplicada) y no un texto
+# inventado, a proposito: si matan el proceso entre el UPDATE y la restauracion, `melora_ci`
+# queda una revision por detras y no en una inexistente (que haria fallar `apply_migrations()`
+# con "Can't locate revision"). El fixture autouse vuelve a aplicar la cabeza antes de cada
+# prueba, asi que se cura sola. No la cambies por un valor "bonito".
+#
+# Y esto EXIGE que la cabeza sea idempotente al reaplicarse. Al mover la sonda a la 0079 (P4,
+# 2026-11-21) la cabeza paso a ser la 0080, que creaba su funcion con `CREATE FUNCTION` a secas:
+# un kill a mitad habria dejado `melora_ci` sin poder migrar ("function already exists"). Por eso
+# la 0078 y la 0080 usan `CREATE OR REPLACE`, que ya era la forma de las otras 13 migraciones con
+# funciones. Si mueves la sonda, comprueba la forma de la nueva cabeza.
+_PROBE_REVISION = "0079_delete_user_reconciling"
 _VERSIONS_DIR = Path(melora.__file__).resolve().parent / "migrations" / "versions"
 
 

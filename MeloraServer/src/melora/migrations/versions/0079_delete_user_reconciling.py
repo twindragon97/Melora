@@ -53,7 +53,7 @@ _SIGNATURE_THREE = "public.delete_user_account(uuid, text, boolean)"
 
 # `{owner_role}` ya validado con `validate_role_name` antes de interpolarlo. Las llaves literales van dobladas.
 _THREE_ARGUMENT_TEMPLATE = """
-CREATE FUNCTION public.delete_user_account(p_user_id uuid, p_pseudonym text, p_reconciling boolean)
+CREATE OR REPLACE FUNCTION public.delete_user_account(p_user_id uuid, p_pseudonym text, p_reconciling boolean)
 RETURNS TABLE (
     result_pseudonym text,
     result_generation bigint,

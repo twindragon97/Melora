@@ -39,7 +39,7 @@ MESSAGE_RECONCILIATION_NOT_RUNNING = (
 _FUNCTION_SIGNATURE = "public.restore_purge_expired_audit(integer)"
 
 _FUNCTION_SQL = f"""
-CREATE FUNCTION public.restore_purge_expired_audit(p_batch_size integer)
+CREATE OR REPLACE FUNCTION public.restore_purge_expired_audit(p_batch_size integer)
 RETURNS TABLE (
     deleted_count bigint,
     oldest_occurred_at timestamptz,

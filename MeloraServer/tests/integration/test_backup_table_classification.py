@@ -95,6 +95,13 @@ DATA_IN_DUMP = frozenset(
         "playlist_item",
         "recent_search",
         "recommendation_item",
+        # `restore_reconciliation` (0077) SÍ entra, y la alternativa sería peor: con sus filas
+        # excluidas, `pg_restore --clean` dejaría la tabla con CERO filas, que es justo lo que la
+        # fila única sembrada por la migración existe para evitar. Heredar un `running` de la
+        # instancia origen no es un problema: el lease se mide con el reloj de la base
+        # (`coalesce(lease_expires_at > now(), false)`), así que una reclamación muerta se retoma.
+        # No es material de sesión, así que no va en `EXCLUDED_TABLE_DATA`.
+        "restore_reconciliation",
         "recommendation_set",
         "saved_album",
         "scrobble_outbox",
