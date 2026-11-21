@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from melora.audit.entry import AuditAction, AuditActor
 from melora.identity import credential_reset_access_revocation as reset_revocation
 from melora.identity import invitation_issuer_revocation as revocation
+from melora.identity import account_state_write
 from melora.identity import user_status_change as module
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Role
@@ -318,7 +319,7 @@ async def test_owner_disables_listener_revokes_all_sessions_audits_and_stages_la
     response = await owner.post(LISTENER_ID, "disable")
 
     assert response.status_code == 204
-    update = owner.engine.ran(module._UPDATE_STATUS_SQL)
+    update = owner.engine.ran(account_state_write.UPDATE_STATUS_SQL)
     assert update == [{"status": "disabled", "now": NOW, "user_id": LISTENER_ID}]
     revocation = {"now": NOW, "reason": "account_disabled", "user_id": LISTENER_ID}
     assert owner.engine.ran(module._REVOKE_SESSIONS_SQL) == [revocation]
@@ -340,7 +341,7 @@ async def test_owner_disables_listener_revokes_all_sessions_audits_and_stages_la
 
 
 async def test_the_update_bumps_permissions_version(owner: _Harness) -> None:
-    assert "permissions_version = permissions_version + 1" in str(module._UPDATE_STATUS_SQL)
+    assert "permissions_version = permissions_version + 1" in str(account_state_write.UPDATE_STATUS_SQL)
 
 
 async def test_actor_and_target_rows_are_locked_in_id_order(owner: _Harness) -> None:
@@ -355,7 +356,7 @@ async def test_owner_enables_disabled_user(owner: _Harness) -> None:
     response = await owner.post(DISABLED_ID, "enable")
 
     assert response.status_code == 204
-    assert owner.engine.ran(module._UPDATE_STATUS_SQL) == [
+    assert owner.engine.ran(account_state_write.UPDATE_STATUS_SQL) == [
         {"status": "active", "now": NOW, "user_id": DISABLED_ID}
     ]
     assert owner.engine.ran(module._REVOKE_SESSIONS_SQL) == []

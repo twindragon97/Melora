@@ -40,6 +40,7 @@ from melora.audit.entry import (
     ChangeSummary,
 )
 from melora.audit.store import record
+from melora.identity.account_state_write import write_role
 from melora.identity.account_events_notify import notify_permissions_changed, notify_sessions_revoked
 from melora.identity.credential_reset_access_revocation import revoke_credential_resets_on_or_issued_by
 from melora.identity.invitation_issuer_revocation import revoke_invitations_issuer_cannot_offer
@@ -54,10 +55,6 @@ logger = logging.getLogger(__name__)
 REVOKE_REASON_OWNER_TRANSFERRED = "owner_transferred"
 
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
-_SET_ROLE_SQL = text(
-    "UPDATE app_user SET role = :role, permissions_version = permissions_version + 1, "
-    "updated_at = :now WHERE id = :user_id"
-)
 _READ_DIGEST_HEX_SQL = text("SELECT encode(subject_digest, 'hex') AS digest FROM app_user WHERE id = :user_id")
 _REVOKE_SESSIONS_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
@@ -156,12 +153,8 @@ class OwnerTransferService:
                 actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
 
                 # Degradar antes de promover: el índice único de Owner no admite dos filas ni un instante.
-                await connection.execute(
-                    _SET_ROLE_SQL, {"role": Role.ADMIN.value, "now": now, "user_id": actor_id}
-                )
-                await connection.execute(
-                    _SET_ROLE_SQL, {"role": Role.OWNER.value, "now": now, "user_id": target_id}
-                )
+                await write_role(connection, actor_id, Role.ADMIN.value, now)
+                await write_role(connection, target_id, Role.OWNER.value, now)
 
                 revocation = {"now": now, "reason": REVOKE_REASON_OWNER_TRANSFERRED, "user_id": target_id}
                 revoked = await connection.execute(_REVOKE_SESSIONS_SQL, revocation)

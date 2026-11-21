@@ -59,16 +59,13 @@ from melora.identity.permissions import (
     check_permission_changes,
 )
 from melora.identity.user_status_change import ActionDenied, TargetNotVisible
+from melora.identity.account_state_write import write_role
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import KindClass, stage
 
 logger = logging.getLogger(__name__)
 
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
-_UPDATE_ROLE_SQL = text(
-    "UPDATE app_user SET role = :role, permissions_version = permissions_version + 1, "
-    "updated_at = :now WHERE id = :user_id"
-)
 _BUMP_VERSION_SQL = text(
     "UPDATE app_user SET permissions_version = permissions_version + 1, updated_at = :now WHERE id = :user_id"
 )
@@ -201,9 +198,7 @@ class UserAccessService:
         if journal_failure is not None and klass is KindClass.EXPANSIVE:
             return JournalUnavailableForExpansion()
 
-        await connection.execute(
-            _UPDATE_ROLE_SQL, {"role": new_role.value, "now": now, "user_id": target_id}
-        )
+        await write_role(connection, target_id, new_role.value, now)
         await self._revoke_lost_invitations(
             connection, now, actor_id, session_id, target_id, target_row, new_role, role_changed=True
         )

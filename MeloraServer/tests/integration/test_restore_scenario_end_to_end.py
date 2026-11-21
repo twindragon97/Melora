@@ -64,16 +64,20 @@ async def _reset_reconciliation(owner: AsyncEngine) -> None:
         await conn.execute(text("TRUNCATE audit_event"))
 
 
-async def _insert_user(owner: AsyncEngine, user_id: uuid.UUID, name: str) -> None:
+async def _insert_user(owner: AsyncEngine, user_id: uuid.UUID, name: str, *, make_owner_if_none: bool = False) -> None:
+    """`make_owner_if_none`: una base restaurada siempre tiene Owner y el paso 4b falla cerrado si no queda ninguno."""
     async with owner.begin() as conn:
+        role = "listener"
+        if make_owner_if_none and (await conn.execute(text("SELECT count(*) FROM app_user WHERE role = 'owner'"))).scalar_one() == 0:
+            role = "owner"
         await conn.execute(
             text(
                 "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
                 "created_at, updated_at, subject_digest, digest_key_version) "
-                "VALUES (:id, :name, :email, :name, :hash, 'listener', 'active', now(), now(), :digest, 1)"
+                "VALUES (:id, :name, :email, :name, :hash, :role, 'active', now(), now(), :digest, 1)"
             ),
             {"id": user_id, "name": name, "email": f"{name}@example.test", "hash": _PASSWORD_HASH,
-             "digest": compute_subject_digest(_KEYRING, user_id)},
+             "digest": compute_subject_digest(_KEYRING, user_id), "role": role},
         )
 
 
@@ -119,7 +123,7 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
     assert state.journal_generation >= 1, "el diario de melora_ci no esta inicializado"
 
-    await _insert_user(owner, survivor_id, f"rs-survivor-{survivor_id.hex[:8]}")
+    await _insert_user(owner, survivor_id, f"rs-survivor-{survivor_id.hex[:8]}", make_owner_if_none=True)
     await _insert_user(owner, deleted_id, f"rs-deleted-{deleted_id.hex[:8]}")
     try:
         _write_journal_ahead(journal_path(tmp_path), state.instance_id, state.journal_generation, deleted_id, tombstone)

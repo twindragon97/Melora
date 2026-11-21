@@ -1,0 +1,228 @@
+"""Paso 4b de la reconciliacion: reaplicar estado y rol del diario (M25 P4 ronda 2, B2-b).
+
+`melora_ci` es compartida: cada prueba trabaja dentro de una transaccion del dueno que se deshace siempre. Los
+registros del diario se construyen a mano con la forma que emite `read_journal_fields`.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.audit.tombstone import compute_subject_digest
+from melora.backup.reconciliation_reapply import ReapplyError, reapply_security_state
+from melora.data.migrate import apply_migrations
+from melora.platform.config import Settings
+from melora.platform.keyring import Keyring
+
+pytestmark = pytest.mark.asyncio
+
+_KEYRING = Keyring(active_version=2, keys_by_version={1: bytes(range(32)), 2: bytes(range(32, 64))})
+
+
+@pytest.fixture(autouse=True)
+async def _migrated(test_db_env: Settings):
+    await apply_migrations()
+
+
+@pytest.fixture
+async def connection(test_db_env: Settings):
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    async with engine.connect() as conn:
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        try:
+            yield conn
+        finally:
+            await conn.rollback()
+    await engine.dispose()
+
+
+async def _insert_user(connection: AsyncConnection, role: str = "listener", status: str = "active") -> uuid.UUID:
+    user_id = uuid.uuid4()
+    suffix = user_id.hex[:12]
+    await connection.execute(
+        text(
+            "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+            "role, status, created_at, updated_at, subject_digest, digest_key_version) "
+            "VALUES (:id, :username, :email, 'Reaplicar', "
+            "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+            ":role, :status, now(), now(), sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)"
+        ),
+        {"id": user_id, "username": f"reaplicar-{suffix}", "email": f"reaplicar-{suffix}@example.test",
+         "role": role, "status": status},
+    )
+    return user_id
+
+
+async def _clear_owners(connection: AsyncConnection) -> None:
+    """La base compartida puede tener un Owner; el indice unico no admite dos."""
+    await connection.execute(text("UPDATE app_user SET role = 'admin' WHERE role = 'owner'"))
+
+
+async def _seed_owner(connection: AsyncConnection) -> None:
+    """Una base restaurada siempre tiene Owner; sin uno, el cierre del paso falla cerrado y no es lo que se prueba."""
+    await _clear_owners(connection)
+    await _insert_user(connection, role="owner")
+
+
+async def _counter(connection: AsyncConnection) -> int:
+    return (await connection.execute(text("SELECT journal_generation FROM security_journal_state"))).scalar_one()
+
+
+async def _mirror_rows(connection: AsyncConnection) -> int:
+    return (await connection.execute(text("SELECT count(*) FROM security_journal_entry"))).scalar_one()
+
+
+async def _role_and_status(connection: AsyncConnection, user_id: uuid.UUID) -> tuple[str, str]:
+    row = (await connection.execute(
+        text("SELECT role, status FROM app_user WHERE id = :id"), {"id": user_id}
+    )).one()
+    return row.role, row.status
+
+
+def _line(generation: int, kind: str, user_id: uuid.UUID, version: int, payload: dict) -> dict:
+    return {
+        "generation": generation,
+        "kind": kind,
+        "subject_digest": compute_subject_digest(_KEYRING, user_id, key_version=version).hex(),
+        "digest_key_version": version,
+        "payload": payload,
+    }
+
+
+async def test_un_role_changed_posterior_al_contador_se_reaplica(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "role_changed", user, 2, {"from": "admin", "to": "listener"})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user) == ("listener", "active")
+    assert result.roles_applied == 1
+
+
+async def test_un_user_disabled_posterior_deja_disabled(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    base = await _counter(connection)
+    lines = [_line(base + 1, "user_disabled", user, 1, {"via": "admin"})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user) == ("listener", "disabled")
+    assert result.statuses_applied == 1
+
+
+async def test_lo_anterior_al_contador_no_se_reaplica(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    user = await _insert_user(connection)
+    base = await _counter(connection)
+    lines = [_line(base, "user_disabled", user, 1, {"via": "admin"})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user) == ("listener", "active")
+
+
+async def test_el_traspaso_degrada_al_saliente_y_promueve_al_destino_sin_violar_el_indice(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    outgoing = await _insert_user(connection, role="owner")
+    incoming = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_digest = compute_subject_digest(_KEYRING, incoming, key_version=2).hex()
+    lines = [_line(base + 1, "owner_transferred", outgoing, 2, {"to_digest": to_digest})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, outgoing))[0] == "admin"
+    assert (await _role_and_status(connection, incoming))[0] == "owner"
+
+
+async def test_el_destino_con_otra_version_de_clave_que_la_del_sujeto_se_resuelve(
+    connection: AsyncConnection,
+) -> None:
+    """Tras una rotacion las versiones divergen por diseño: el diario no dice la del destino."""
+    await _clear_owners(connection)
+    outgoing = await _insert_user(connection, role="owner")
+    incoming = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    # Sujeto de la linea con la version 2; destino calculado con la 1.
+    to_digest = compute_subject_digest(_KEYRING, incoming, key_version=1).hex()
+    lines = [_line(base + 1, "owner_transferred", outgoing, 2, {"to_digest": to_digest})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, incoming))[0] == "owner"
+    assert (await _role_and_status(connection, outgoing))[0] == "admin"
+
+
+async def test_un_sujeto_inexistente_se_omite_y_se_cuenta(connection: AsyncConnection) -> None:
+    await _seed_owner(connection)
+    survivor = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    lines = [
+        _line(base + 1, "user_disabled", uuid.uuid4(), 2, {"via": "admin"}),
+        _line(base + 2, "role_changed", survivor, 2, {"from": "admin", "to": "listener"}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert result.skipped_unknown_subject == 1
+    assert (await _role_and_status(connection, survivor))[0] == "listener"
+
+
+async def test_una_identidad_resucitada_no_recibe_estado_pero_si_se_la_degrada(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    resurrected = await _insert_user(connection, role="owner", status="disabled")
+    base = await _counter(connection)
+    lines = [
+        _line(base + 1, "user_enabled", resurrected, 2, {"via": "admin"}),
+        _line(base + 2, "role_changed", resurrected, 2, {"from": "owner", "to": "admin"}),
+    ]
+    bystander = await _insert_user(connection, role="admin")
+    lines.append(_line(base + 3, "role_changed", bystander, 2, {"from": "admin", "to": "owner"}))
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset({resurrected}))
+
+    assert await _role_and_status(connection, resurrected) == ("admin", "disabled")
+    assert (await _role_and_status(connection, bystander))[0] == "owner"
+    assert result.skipped_resurrected == 1
+
+
+async def test_falla_cerrado_si_no_queda_ningun_owner(connection: AsyncConnection) -> None:
+    await _clear_owners(connection)
+    only_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "role_changed", only_owner, 2, {"from": "owner", "to": "listener"})]
+
+    with pytest.raises(ReapplyError):
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+
+async def test_no_escribe_en_el_diario(connection: AsyncConnection) -> None:
+    """Reutilizar el servicio completo movería el espejo y el paso 8 fallaria cerrado."""
+    await _clear_owners(connection)
+    owner = await _insert_user(connection, role="owner")
+    other = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    mirror_before = await _mirror_rows(connection)
+    lines = [
+        _line(base + 1, "user_disabled", other, 2, {"via": "admin"}),
+        _line(base + 2, "role_changed", other, 2, {"from": "admin", "to": "listener"}),
+        _line(base + 3, "role_changed", owner, 2, {"from": "owner", "to": "owner"}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert result.statuses_applied + result.roles_applied == 3
+    assert await _counter(connection) == base
+    assert await _mirror_rows(connection) == mirror_before

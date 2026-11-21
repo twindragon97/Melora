@@ -54,6 +54,7 @@ from melora.identity.permissions import (
     UserRef,
     compute_user_actions,
 )
+from melora.identity.account_state_write import write_account_status
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import KindClass, stage
 
@@ -65,10 +66,6 @@ REVOKE_REASON_ACCOUNT_DISABLED = "account_disabled"
 _JOURNAL_PAYLOAD = {"via": "admin"}
 
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
-_UPDATE_STATUS_SQL = text(
-    "UPDATE app_user SET status = :status, permissions_version = permissions_version + 1, "
-    "updated_at = :now WHERE id = :user_id"
-)
 _REVOKE_SESSIONS_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
     "WHERE user_id = :user_id AND revoked_at IS NULL RETURNING id"
@@ -193,14 +190,7 @@ class UserStatusService:
                 if denial is not None:
                     return denial
 
-                await connection.execute(
-                    _UPDATE_STATUS_SQL,
-                    {
-                        "status": "disabled" if disable else "active",
-                        "now": now,
-                        "user_id": target_id,
-                    },
-                )
+                await write_account_status(connection, target_id, "disabled" if disable else "active", now)
                 revoked_ids: list[UUID] = []
                 if disable:
                     revocation = {

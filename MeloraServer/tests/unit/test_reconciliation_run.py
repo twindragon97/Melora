@@ -79,6 +79,9 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         rec._hit("4")
         return types.SimpleNamespace(pseudonyms_by_user_id={}, users_disabled=1)
 
+    async def reapply(connection, keyring, fields, resurrected):
+        rec._hit("4b")
+
     async def purge(engine, user_ids):
         rec._hit("5")
 
@@ -101,13 +104,14 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         return []
 
     def read_fields(journal_file):
-        rec.calls.append("8-read")
+        rec.calls.append("read-fields")
         return []
 
     for name, value in {
         "claim_reconciliation": claim, "assert_claim_held": assert_held, "mark_failed": mark_failed,
         "heartbeat": heartbeat, "append_missing_tombstones": append, "restore_tombstones": restore,
-        "contain_resurrected_identities": contain, "purge_resurrected_identities": purge,
+        "contain_resurrected_identities": contain, "reapply_security_state": reapply,
+        "purge_resurrected_identities": purge,
         "apply_audit_retention": retention, "verify_no_residue": verify,
         "replay_journal_into_mirror": replay, "close_reconciliation": close,
         "read_effective_records": read_records, "read_journal_fields": read_fields,
@@ -128,7 +132,7 @@ async def test_the_steps_run_in_the_documented_order(steps: _Recorder) -> None:
 
     assert outcome.completed
     assert [c for c in steps.calls if c != "assert_held"] == [
-        "claim", "1", "2", "3", "4", "5", "6", "7", "8-read", "8-replay", "8-close",
+        "claim", "1", "2", "3", "4", "read-fields", "4b", "5", "6", "7", "8-replay", "8-close",
     ]
     assert (steps.counts.generations_replayed, steps.counts.tombstones_restored, steps.counts.users_disabled) == (3, 2, 1)
     assert steps.failed == []
@@ -149,18 +153,26 @@ async def test_a_step_5_failure_marks_failed_with_step_5_and_a_valid_code_and_ra
 
 
 async def test_every_step_failure_marks_its_own_step_and_never_closes(steps: _Recorder) -> None:
-    for name, expected_step in {"1": 1, "2": 2, "3": 3, "4": 4, "6": 6, "7": 7, "8-replay": 8, "8-close": 8}.items():
+    expected_steps = {"1": 1, "2": 2, "3": 3, "4": 4, "4b": 4, "6": 6, "7": 7, "8-replay": 8, "8-close": 8}
+    for name, expected_step in expected_steps.items():
         steps.fail_at, steps.failed, steps.calls = name, [], []
         with pytest.raises(RuntimeError):
             await _run()
         assert [s for s, _ in steps.failed] == [expected_step], name
 
 
+async def test_step_4b_fails_as_step_4_with_its_own_code(steps: _Recorder) -> None:
+    steps.fail_at = "4b"
+    with pytest.raises(RuntimeError):
+        await _run()
+    assert steps.failed == [(4, "security_reapply_failed")]
+
+
 async def test_no_error_code_the_orchestrator_can_emit_violates_the_check() -> None:
-    assert set(run_module.STEP_ERROR_CODES) == set(range(1, 9))
+    assert set(run_module.STEP_ERROR_CODES) == set(range(1, 9)) | {"4b"}
     for code in run_module.STEP_ERROR_CODES.values():
         assert ERROR_CODE_PATTERN.fullmatch(code), code
-    assert len(set(run_module.STEP_ERROR_CODES.values())) == 8
+    assert len(set(run_module.STEP_ERROR_CODES.values())) == 9
 
 
 async def test_a_claim_lost_midway_aborts_instead_of_writing_on_and_is_not_marked(steps: _Recorder) -> None:

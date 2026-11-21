@@ -37,12 +37,34 @@ async def engines(test_db_env: Settings):
     async with owner.connect() as conn:
         assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
     await _reset(owner)
+    seeded_owner = await _seed_owner_if_none(owner)
     try:
         yield owner, app
     finally:
+        if seeded_owner is not None:
+            async with owner.begin() as conn:
+                await conn.execute(text("DELETE FROM app_user WHERE id = :id"), {"id": seeded_owner})
         await _reset(owner)
         await owner.dispose()
         await app.dispose()
+
+
+async def _seed_owner_if_none(owner: AsyncEngine) -> uuid.UUID | None:
+    """Una base restaurada siempre tiene Owner; el paso 4b falla cerrado si tras reaplicar no queda ninguno."""
+    async with owner.begin() as conn:
+        if (await conn.execute(text("SELECT count(*) FROM app_user WHERE role = 'owner'"))).scalar_one():
+            return None
+        user_id = uuid.uuid4()
+        await conn.execute(
+            text(
+                "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
+                "created_at, updated_at, subject_digest, digest_key_version) "
+                "VALUES (:id, :name, :email, :name, '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+                "'owner', 'active', now(), now(), sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)"
+            ),
+            {"id": user_id, "name": f"rr-owner-{user_id.hex[:8]}", "email": f"rr-owner-{user_id.hex[:8]}@example.test"},
+        )
+        return user_id
 
 
 async def _reset(owner: AsyncEngine) -> None:

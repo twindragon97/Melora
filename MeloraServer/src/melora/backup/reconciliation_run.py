@@ -37,6 +37,7 @@ from melora.backup.reconciliation_claim import (
     new_claimant_id,
 )
 from melora.backup.reconciliation_close import ReconciliationCounts, close_reconciliation
+from melora.backup.reconciliation_reapply import reapply_security_state
 from melora.backup.reconciliation_purge import purge_resurrected_identities
 from melora.backup.reconciliation_verify import verify_no_residue
 from melora.platform.keyring import Keyring
@@ -52,12 +53,17 @@ from melora.platform.security_journal.writer import journal_path
 
 logger = logging.getLogger(__name__)
 
+#: El paso «4b» (reaplicar estado y rol): `failed_step` es entero y la secuencia 0-8 esta congelada (cuerpo SQL de la
+#: 0079, reutilizado por la 0081 y la 0083), asi que se registra como paso 4 con un codigo propio. No se renumera.
+REAPPLY_STEP_LABEL = "4b"
+
 #: Un codigo fijo por paso; cumplen `ERROR_CODE_PATTERN` (lo comprueba una prueba).
-STEP_ERROR_CODES: dict[int, str] = {
+STEP_ERROR_CODES: dict[int | str, str] = {
     1: "journal_read_failed",
     2: "journal_append_failed",
     3: "tombstone_restore_failed",
     4: "containment_failed",
+    REAPPLY_STEP_LABEL: "security_reapply_failed",
     5: "purge_failed",
     6: "audit_retention_failed",
     7: "verification_failed",
@@ -78,6 +84,8 @@ class _Progress:
     """El paso en curso: es lo que `mark_failed` necesita saber cuando algo lanza."""
 
     step: int = 1
+    #: Clave de `STEP_ERROR_CODES`; difiere de `step` solo en el paso 4b, que se registra como 4.
+    code_key: int | str = 1
 
 
 async def run_reconciliation(
@@ -112,7 +120,7 @@ async def run_reconciliation(
         except ReconciliationClaimLost:
             raise
         except Exception:
-            await _mark_failed_or_log(engine, claimant, progress.step)
+            await _mark_failed_or_log(engine, claimant, progress.step, progress.code_key)
             raise
     logger.info(
         "reconciliacion completada: %d generacion(es) reproducida(s), %d tombstone(s) restaurado(s), "
@@ -134,8 +142,9 @@ async def _run_steps(
 ) -> ReconciliationCounts:
     journal_file = journal_path(instance_directory)
 
-    def enter(step: int) -> None:
+    def enter(step: int, code_key: int | str | None = None) -> None:
         progress.step = step
+        progress.code_key = step if code_key is None else code_key
         if claim_lost.is_set():
             raise ReconciliationClaimLost("el latido perdio la reclamacion de la reconciliacion")
 
@@ -155,6 +164,15 @@ async def _run_steps(
         await assert_claim_held(connection, claimant=claimant)
         containment = await contain_resurrected_identities(connection, keyring, records)
 
+    enter(4, REAPPLY_STEP_LABEL)
+    # Se lee despues del paso 2 (el vaciado puede haber anexado lineas) y lo usan 4b y 8: nada anexa entre medias.
+    journal_fields = await asyncio.to_thread(read_journal_fields, journal_file)
+    async with engine.begin() as connection:
+        await assert_claim_held(connection, claimant=claimant)
+        await reapply_security_state(
+            connection, keyring, journal_fields, frozenset(containment.pseudonyms_by_user_id)
+        )
+
     enter(5)
     await _assert_held(engine, claimant)
     await purge_resurrected_identities(engine, containment.pseudonyms_by_user_id)
@@ -169,8 +187,6 @@ async def _run_steps(
         await connection.rollback()
 
     enter(8)
-    # Se lee despues del paso 2: el vaciado puede haber anexado lineas al fichero.
-    journal_fields = await asyncio.to_thread(read_journal_fields, journal_file)
     replay = await replay_journal_into_mirror(engine, journal_fields)
     counts = ReconciliationCounts(
         generations_replayed=replay.replayed,
@@ -189,9 +205,9 @@ async def _assert_held(engine: AsyncEngine, claimant: str) -> None:
         await assert_claim_held(connection, claimant=claimant)
 
 
-async def _mark_failed_or_log(engine: AsyncEngine, claimant: str, step: int) -> None:
+async def _mark_failed_or_log(engine: AsyncEngine, claimant: str, step: int, code_key: int | str) -> None:
     try:
-        await mark_failed(engine, claimant=claimant, step=step, error_code=STEP_ERROR_CODES[step])
+        await mark_failed(engine, claimant=claimant, step=step, error_code=STEP_ERROR_CODES[code_key])
     except Exception as marking_error:  # noqa: BLE001 - el fallo original es el que importa y se relanza
         logger.error(
             "no se pudo marcar el fallo de la reconciliacion en el paso %d (%s)", step, type(marking_error).__name__

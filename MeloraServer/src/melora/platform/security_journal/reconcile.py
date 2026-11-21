@@ -295,6 +295,11 @@ _REPLAY_MARK_JOURNALED_SQL = text(
 )
 
 
+async def read_journal_generation(connection: AsyncConnection) -> int:
+    """El contador `H_db` de la base restaurada, con la conexion (y la instantanea) de quien llama."""
+    return (await connection.execute(_READ_COUNTER_SQL)).scalar_one()
+
+
 @dataclass(frozen=True, slots=True)
 class JournalReplayResult:
     replayed: int

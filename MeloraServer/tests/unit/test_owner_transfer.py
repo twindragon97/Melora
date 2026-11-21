@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import account_state_write
 from melora.identity import owner_transfer as module
 from melora.identity.permission_store import EffectivePermissions, UnknownUserError
 from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
@@ -72,7 +73,7 @@ class _Connection:
             self._engine.order.append("lock")
             self._engine.locked.append(params["user_id"])
             return _Result(self._engine.rows.get(params["user_id"]))
-        if statement is module._SET_ROLE_SQL:
+        if statement is account_state_write.UPDATE_ROLE_SQL:
             self._engine.order.append(f"set_role:{params['role']}:{params['user_id'].int}")
             self._engine.rows[params["user_id"]]["role"] = params["role"]
             return _Result()

@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import account_state_write
 from melora.identity import credential_reset_access_revocation as reset_revocation
 from melora.identity import invitation_issuer_revocation as revocation
 from melora.identity import user_access_change as module
@@ -218,10 +219,10 @@ async def test_owner_promotes_a_listener_bumps_version_audits_and_stages_last(ow
     response = await owner.put(LISTENER_ID, "role", {"role": "admin"})
 
     assert response.status_code == 204
-    assert owner.engine.ran(module._UPDATE_ROLE_SQL) == [
+    assert owner.engine.ran(account_state_write.UPDATE_ROLE_SQL) == [
         {"role": "admin", "now": NOW, "user_id": LISTENER_ID}
     ]
-    assert "permissions_version = permissions_version + 1" in str(module._UPDATE_ROLE_SQL)
+    assert "permissions_version = permissions_version + 1" in str(account_state_write.UPDATE_ROLE_SQL)
     (entry,) = owner.recorded
     assert entry.action is AuditAction.USERS_ROLE_CHANGE  # type: ignore[attr-defined]
     assert entry.target_user.user_id == LISTENER_ID  # type: ignore[attr-defined]
@@ -368,7 +369,7 @@ async def test_owner_demotes_an_admin_as_restrictive(owner: _Harness) -> None:
     response = await owner.put(PEER_ADMIN_ID, "role", {"role": "listener"})
 
     assert response.status_code == 204
-    assert owner.engine.ran(module._UPDATE_ROLE_SQL) == [
+    assert owner.engine.ran(account_state_write.UPDATE_ROLE_SQL) == [
         {"role": "listener", "now": NOW, "user_id": PEER_ADMIN_ID}
     ]
     assert owner.staged == [("role_changed", {"from": "admin", "to": "listener"}, PEER_ADMIN_ID)]
