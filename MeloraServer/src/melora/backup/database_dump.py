@@ -50,7 +50,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport, export_journal
 from melora.platform.security_journal.startup import (
     default_checkpoint_file,
-    flush_and_checkpoint,
+    flush_and_checkpoint_outcome,
     read_mirror_state_on,
 )
 from melora.platform.security_journal.writer import journal_path
@@ -234,13 +234,19 @@ async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) 
     """Vacia el diario con un motor que PUEDE escribir: `flush` marca `journaled_at` y el rol de copia es de lectura."""
     write_engine = create_app_engine(settings)
     try:
-        await flush_and_checkpoint(
+        outcome = await flush_and_checkpoint_outcome(
             write_engine, journal_path(security_journal_directory()), keyring, default_checkpoint_file()
         )
     except Exception as error:
         raise BackupError(f"no se pudo vaciar el diario de seguridad antes de la copia: {type(error).__name__}") from error
     finally:
         await write_engine.dispose()
+    if not outcome.checkpoint_attests_tail:
+        # El MAC de la exportacion hace de checkpoint en una maquina limpia (ADR-0044 §7.8): firmar una cola que el
+        # checkpoint vigente acaba de rechazar envenenaria la propia copia. Se niega antes de exportar nada.
+        raise BackupError(
+            "el checkpoint del diario de seguridad no avala la cola actual del diario; no se exporta ni se firma"
+        )
 
 
 def build_journal_export_block(exported: JournalExport) -> dict[str, Any]:

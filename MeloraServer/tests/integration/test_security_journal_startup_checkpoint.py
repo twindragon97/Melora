@@ -40,10 +40,7 @@ _KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 _EXTRA_GENERATIONS = 3
 
 
-@pytest.fixture
-async def mirror(test_db_env: Settings):
-    """Estado del espejo de la base de pruebas: `(instance_id, journal_generation, filas)`."""
-    await apply_migrations()
+async def _read_mirror(test_db_env: Settings):
     engine: AsyncEngine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as conn:
@@ -55,6 +52,44 @@ async def mirror(test_db_env: Settings):
         await engine.dispose()
     assert state.journal_generation >= 1, "el diario de la base de pruebas no esta inicializado"
     return state.instance_id, int(state.journal_generation), rows
+
+
+@pytest.fixture
+async def mirror(test_db_env: Settings):
+    """Estado del espejo de la base de pruebas: `(instance_id, journal_generation, filas)`."""
+    await apply_migrations()
+    return await _read_mirror(test_db_env)
+
+
+async def _append_mirror_rows(test_db_env: Settings, journaled: list[bool]) -> list[int]:
+    """Anexa filas al espejo por el camino legal (contador +1, INSERT pendiente y, si se pide, marcarla).
+
+    Una fila `True` queda con `journaled_at`; una `False` queda PENDIENTE. El espejo es append-only: las filas
+    se quedan en la base de pruebas. Devuelve sus generaciones.
+    """
+    engine: AsyncEngine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    generations: list[int] = []
+    try:
+        for is_journaled in journaled:
+            async with engine.begin() as conn:
+                generation = (await conn.execute(text(
+                    "UPDATE security_journal_state SET journal_generation = journal_generation + 1 "
+                    "RETURNING journal_generation"))).scalar_one()
+                await conn.execute(
+                    text("INSERT INTO security_journal_entry "
+                         "(generation, kind, subject_digest, digest_key_version, payload, at) "
+                         "VALUES (:generation, 'user_disabled', :digest, 1, '{}'::jsonb, now())"),
+                    {"generation": generation, "digest": bytes([generation % 256]) * 32},
+                )
+                if is_journaled:
+                    await conn.execute(
+                        text("UPDATE security_journal_entry SET journaled_at = now() WHERE generation = :generation"),
+                        {"generation": generation},
+                    )
+                generations.append(int(generation))
+    finally:
+        await engine.dispose()
+    return generations
 
 
 def _chain(mirror_state, total: int, *, rewritten: bool = False) -> list[str]:
@@ -81,6 +116,15 @@ def _write_file(directory: Path, lines: list[str]) -> Path:
     # `write_bytes`: `write_text` traduce el salto a CRLF en Windows y el diario exige `\n` exacto.
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     return path
+
+
+def _write_checkpoint_at(checkpoint_file: Path, instance_id, lines: list[str], generation: int) -> None:
+    """Firma la generacion `generation` (por detras de la cola: lo que deja la ventana (G, cola] abierta)."""
+    shas = {int(parse_line(line)["generation"]): str(parse_line(line)["sha256"]) for line in lines}
+    write_checkpoint(
+        checkpoint_file, _KEYRING, generation, shas[generation], str(instance_id),
+        sha256_at_generation=shas.get,
+    )
 
 
 def _write_checkpoint_at_tail(checkpoint_file: Path, instance_id, lines: list[str]) -> None:
@@ -151,3 +195,97 @@ async def test_startup_refuses_when_the_content_was_rewritten_with_a_recomputed_
         await startup.verify_security_journal(test_db_env, _KEYRING, point_startup_at)
 
     _assert_no_user_data(str(refused.value), mirror)
+
+
+# --- La ventana (G, cola]: lo que el checkpoint no autentica y el espejo si (M25 P5, decision 8) -------------
+
+_ATTACKER_DIGEST = bytes([0xAB]) * 32
+
+
+def _chain_with_replaced(mirror_state, total: int, replaced: dict[int, SyntheticEntry]) -> list[str]:
+    """Cadena 1..`total` autentica, salvo las generaciones de `replaced`, que llevan OTRA linea (cadena recalculada).
+
+    Se quita la fila del diccionario para que `build_chain_lines` invente esa generacion; las posteriores se
+    construyen desde su fila con el `prev` de la linea sustituida, asi que la cadena sigue siendo valida.
+    """
+    instance_id, _, rows = mirror_state
+    kept = {generation: row for generation, row in rows.items() if generation not in replaced}
+    return build_chain_lines(
+        instance_id, kept, total, lambda generation: replaced.get(generation) or default_synthetic_entry(generation)
+    )
+
+
+async def test_startup_refuses_a_line_rewritten_inside_the_window_the_checkpoint_does_not_cover(
+    test_db_env: Settings, point_startup_at: Path, tmp_path: Path, mirror
+) -> None:
+    """El ataque: checkpoint en G, tres filas ANEXADAS tras G, y una linea de (G, cola] cambiada a un
+    `owner_transferred` ajeno con la cadena recalculada. G no cambia, asi que sin la comprobacion de la
+    ventana el arranque lo daria por bueno."""
+    checkpoint_generation = mirror[1]
+    first, forged_generation, last = await _append_mirror_rows(test_db_env, [True, True, True])
+    state = await _read_mirror(test_db_env)
+    honest = _chain_with_replaced(state, last, {})
+    forged = _chain_with_replaced(state, last, {
+        forged_generation: ("owner_transferred", _ATTACKER_DIGEST, 1, {}),
+    })
+    assert forged[checkpoint_generation - 1] == honest[checkpoint_generation - 1], "G debe quedar intacta"
+    assert parse_line(forged[-1])["sha256"] != parse_line(honest[-1])["sha256"], "la cadena no se recalculo"
+    _write_checkpoint_at(point_startup_at, state[0], honest, checkpoint_generation)
+
+    # Control: el fichero honesto, con las mismas filas anexadas, arranca (la consulta ve las filas y casan).
+    _write_file(tmp_path, honest)
+    await startup.verify_security_journal(test_db_env, _KEYRING, point_startup_at)
+
+    _write_file(tmp_path, forged)
+    with pytest.raises(JournalStartupRefused, match="no coincide con la fila del espejo") as refused:
+        await startup.verify_security_journal(test_db_env, _KEYRING, point_startup_at)
+
+    message = str(refused.value)
+    assert f"generacion {forged_generation}" in message
+    _assert_no_user_data(message, state)
+    assert _ATTACKER_DIGEST.hex() not in message and str(state[0]) not in message
+    assert first == forged_generation - 1
+
+
+async def test_startup_skips_a_pending_row_inside_the_window_even_when_its_line_differs(
+    test_db_env: Settings, point_startup_at: Path, tmp_path: Path, mirror
+) -> None:
+    """Fila PENDIENTE (`journaled_at` NULL) entre dos anexadas y dentro de (G, cola]: se omite.
+
+    Contrastarla es el paso 2 de la reconciliacion y adelantarlo en el arranque pasaria por encima de la
+    compuerta de restauracion. Para que la prueba discrimine, la linea del fichero en esa generacion NO es la
+    de la fila: si la consulta la incluyera, el arranque se negaria.
+    """
+    checkpoint_generation = mirror[1]
+    _, pending_generation, last = await _append_mirror_rows(test_db_env, [True, False, True])
+    state = await _read_mirror(test_db_env)
+    honest = _chain_with_replaced(state, last, {})
+    different = _chain_with_replaced(state, last, {
+        pending_generation: ("user_disabled", _ATTACKER_DIGEST, 1, {"not": "the pending row"}),
+    })
+    assert parse_line(different[pending_generation - 1])["sha256"] != parse_line(honest[pending_generation - 1])["sha256"]
+    _write_checkpoint_at(point_startup_at, state[0], different, checkpoint_generation)
+    _write_file(tmp_path, different)
+
+    await startup.verify_security_journal(test_db_env, _KEYRING, point_startup_at)
+
+
+@pytest.mark.parametrize("appended_rows", [0, 1], ids=["no_row_in_window", "row_then_restored_gap"])
+async def test_startup_does_not_refuse_window_generations_that_have_no_mirror_row(
+    appended_rows: int, test_db_env: Settings, point_startup_at: Path, tmp_path: Path, mirror
+) -> None:
+    """Base restaurada: el fichero va por delante del espejo y las generaciones sin fila se omiten.
+
+    Exigir fila por cada generacion de (G, cola] taparia la compuerta de restauracion con un falso positivo.
+    """
+    checkpoint_generation = mirror[1]
+    if appended_rows:
+        await _append_mirror_rows(test_db_env, [True] * appended_rows)
+    state = await _read_mirror(test_db_env)
+    total = state[1] + _EXTRA_GENERATIONS
+    lines = _chain_with_replaced(state, total, {})
+    assert all(generation not in state[2] for generation in range(state[1] + 1, total + 1))
+    _write_checkpoint_at(point_startup_at, state[0], lines, checkpoint_generation)
+    _write_file(tmp_path, lines)
+
+    await startup.verify_security_journal(test_db_env, _KEYRING, point_startup_at)

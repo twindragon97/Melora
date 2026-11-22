@@ -206,9 +206,10 @@ def verify_checkpoint_against_tail(
 
 _CHECKPOINT_REFUSALS = {
     CheckpointVerdict.TAIL_TRUNCATED: (
-        "Al diario de seguridad {journal} le falta la cola: el checkpoint {checkpoint} llega a la generacion "
-        "{checkpoint_generation} y el fichero a la {file_generation}; no se arranca. Reponga el fichero del "
-        "volumen de instancia."
+        "Al diario de seguridad {journal} le falta la cola: el checkpoint firmado {checkpoint} atestigua hasta "
+        "la generacion {checkpoint_generation} y el fichero solo llega a la {file_generation}; no se arranca. "
+        "Reponer el fichero del volumen de instancia solo sirve si existe uno mas nuevo. La orden de "
+        "recuperacion todavia esta pendiente."
     ),
     CheckpointVerdict.TAIL_REPLACED: (
         "El contenido del diario de seguridad {journal} se reescribio: la linea de la generacion "
@@ -257,14 +258,26 @@ async def initialize_journal(engine: AsyncEngine) -> bool:
     return True
 
 
-async def flush_and_checkpoint(
+@dataclass(frozen=True, slots=True)
+class FlushOutcome:
+    appended: int
+    #: `False` si, tras el vaciado, hay un checkpoint USABLE que no coincide con la cola: `write_checkpoint` se
+    #: nego a avanzar (o la cola va por detras de el). Ausente o fallo de escritura no cuentan: son los casos
+    #: tolerados. Solo la copia de seguridad lo convierte en fallo.
+    checkpoint_attests_tail: bool
+
+
+async def flush_and_checkpoint_outcome(
     engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
-) -> int:
-    """Vacia pendientes y deja el checkpoint al dia con la cola, anexe o no. Un fallo del checkpoint no tumba el vaciado."""
+) -> FlushOutcome:
+    """Como `flush_and_checkpoint`, pero comunica ademas si el checkpoint vigente avala la cola. No lanza por ello."""
+    attests_tail = True
+
     def write_under_lock(tail: _FileTail, sha256_at_generation: Callable[[int], str | None]) -> None:
         # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida.
         # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
         # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
+        nonlocal attests_tail
         if tail.instance_id is None:
             return
         try:
@@ -278,8 +291,25 @@ async def flush_and_checkpoint(
             )
         except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
+            return
+        # `write_checkpoint` se niega sin lanzar; la unica forma de saberlo es releer, aun bajo el bloqueo.
+        reading = read_checkpoint(checkpoint_file, keyring, tail.instance_id)
+        if reading.state is CheckpointState.USABLE:
+            attests_tail = (reading.generation, reading.sha256) == (tail.last_generation, tail.last_sha256)
 
-    return await flush(engine, journal_file, write_under_lock)
+    appended = await flush(engine, journal_file, write_under_lock)
+    return FlushOutcome(appended, attests_tail)
+
+
+async def flush_and_checkpoint(
+    engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
+) -> int:
+    """Vacia pendientes y deja el checkpoint al dia con la cola, anexe o no. Un fallo del checkpoint no tumba el vaciado.
+
+    Es la API de los llamadores de peticion y del vaciado periodico: su contrato (devuelve lo anexado, nunca lanza
+    por el checkpoint) no cambia. Quien necesite el veredicto del checkpoint usa `flush_and_checkpoint_outcome`.
+    """
+    return (await flush_and_checkpoint_outcome(engine, journal_file, keyring, checkpoint_file)).appended
 
 
 def default_checkpoint_file() -> Path:

@@ -26,7 +26,7 @@ from melora.backup.manifest import read_manifest
 from melora.platform.config import DatabaseRoleCredentials, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport
-from melora.platform.security_journal.startup import MirrorState
+from melora.platform.security_journal.startup import FlushOutcome, MirrorState
 
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 PASSWORD = "s3cr3t-backup-password"
@@ -215,6 +215,44 @@ async def test_a_failing_flush_fails_the_backup_before_any_partial_exists(harnes
 
     assert harness.order == []
     assert not (tmp_path / INSTANCE_ID).exists()
+
+
+def _patch_real_flush(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, attests_tail: bool) -> None:
+    async def outcome(engine, journal_file, keyring, checkpoint_file):
+        return FlushOutcome(appended=0, checkpoint_attests_tail=attests_tail)
+
+    class _WriteEngine:
+        async def dispose(self) -> None:
+            return None
+
+    monkeypatch.setattr(database_dump, "create_app_engine", lambda settings: _WriteEngine())
+    monkeypatch.setattr(database_dump, "security_journal_directory", lambda: tmp_path)
+    monkeypatch.setattr(database_dump, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
+    monkeypatch.setattr(database_dump, "flush_and_checkpoint_outcome", outcome)
+
+
+async def test_a_checkpoint_that_refuses_the_tail_fails_the_backup_and_exports_nothing(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_real_flush(monkeypatch, tmp_path, attests_tail=False)
+    harness.flush_journal = database_dump.flush_journal_with_write_engine
+
+    with pytest.raises(BackupError, match="no avala la cola"):
+        await _backup(harness, tmp_path)
+
+    assert harness.order == []  # ni volcado, ni copia, ni exportacion firmada
+    assert not (tmp_path / INSTANCE_ID).exists()
+
+
+async def test_a_checkpoint_that_attests_the_tail_lets_the_backup_run(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_real_flush(monkeypatch, tmp_path, attests_tail=True)
+    harness.flush_journal = database_dump.flush_journal_with_write_engine
+
+    await _backup(harness, tmp_path)
+
+    assert harness.order == ["dump", "copy", "export"]
 
 
 async def test_a_failing_journal_export_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:

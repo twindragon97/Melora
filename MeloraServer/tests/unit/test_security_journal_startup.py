@@ -169,8 +169,13 @@ def test_checkpoint_por_delante_de_la_cola_se_niega_con_su_mensaje(tmp_path: Pat
     _write_journal_up_to(journal, 3)
     checkpoint = tmp_path / "journal.checkpoint"
     write_checkpoint(checkpoint, KEYRING, 5, "a" * 64)
-    with pytest.raises(JournalStartupRefused, match="le falta la cola"):
+    with pytest.raises(JournalStartupRefused, match="le falta la cola") as raised:
         startup._verify_file(_state(3, 3), journal, KEYRING, checkpoint)
+    message = str(raised.value)
+    assert "atestigua hasta la generacion 5" in message
+    assert "solo sirve si existe uno mas nuevo" in message
+    assert "recuperacion todavia esta pendiente" in message
+    assert "Reponga" not in message
 
 
 def test_checkpoint_por_detras_con_el_sha_de_esa_generacion_arranca(tmp_path: Path) -> None:
@@ -193,12 +198,10 @@ def test_checkpoint_por_detras_con_cadena_rota_se_niega(tmp_path: Path) -> None:
     write_checkpoint(checkpoint, KEYRING, 2, _line_sha(journal, 2))
     lines = journal.read_text("utf-8").splitlines()
     lines[0] = lines[0].replace("journal_initialized", "journal_initializee")  # la cola sigue leyendose
-    journal.write_text("\n".join(lines) + "\n", "utf-8")
-    # La cola ya valida la cadena en `_verify_file` (S4 se niega antes); aqui se ejercita la rama defensiva.
-    reading = checkpoint_module.read_checkpoint(checkpoint, KEYRING, str(INSTANCE))
-    tail = writer._FileTail(5, "c" * 64, str(INSTANCE))
+    journal.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))  # bytes: write_text traduciria a CRLF en Windows
+    # Con la linea 1 alterada la cola (solo se parsea la ultima) pasa S4; la negativa llega al validar la cadena.
     with pytest.raises(JournalStartupRefused, match="no se puede leer o su cadena no es valida"):
-        startup.verify_checkpoint_against_tail(_state(5, 5), reading, tail, journal, checkpoint)
+        startup._verify_file(_state(5, 5), journal, KEYRING, checkpoint)
 
 
 def test_checkpoint_ausente_arranca_y_se_registra(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -728,6 +731,51 @@ def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
     content = json.loads(target.read_text(encoding="utf-8"))
     assert (content["last_generation"], content["last_sha256"]) == (5, "55" * 32)
     assert content["mac"] == checkpoint_mac(KEYRING, 5, "55" * 32, 1)
+
+
+def _flush_with_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tail: object, shas: dict[int, str]):
+    async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
+        on_appended(tail, shas.get)  # type: ignore[operator]
+        return 2
+
+    monkeypatch.setattr(startup, "flush", fake_flush)
+    return tmp_path / "journal.checkpoint"
+
+
+def test_el_vaciado_con_la_negativa_del_checkpoint_no_lanza_y_lo_comunica_solo_en_outcome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Cola recalculada: la linea 1 ya no tiene el sha que el checkpoint (gen 1) firmo.
+    target = _flush_with_tail(
+        monkeypatch, tmp_path, writer._FileTail(5, "55" * 32, str(INSTANCE)), {1: "ff" * 32, 5: "55" * 32}
+    )
+    checkpoint_module.write_checkpoint(
+        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get
+    )
+
+    appended =asyncio.run(startup.flush_and_checkpoint(object(), tmp_path / "j", KEYRING, target))  # type: ignore[arg-type]
+    outcome = asyncio.run(
+        startup.flush_and_checkpoint_outcome(object(), tmp_path / "j", KEYRING, target)  # type: ignore[arg-type]
+    )
+
+    assert appended == 2  # los nueve llamadores siguen recibiendo un int y ninguna excepcion
+    assert outcome == startup.FlushOutcome(appended=2, checkpoint_attests_tail=False)
+
+
+def test_el_vaciado_normal_avala_la_cola(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = _flush_with_tail(
+        monkeypatch, tmp_path, writer._FileTail(5, "55" * 32, str(INSTANCE)), {1: "aa" * 32, 5: "55" * 32}
+    )
+    checkpoint_module.write_checkpoint(
+        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get
+    )
+
+    outcome =asyncio.run(
+        startup.flush_and_checkpoint_outcome(object(), tmp_path / "j", KEYRING, target)  # type: ignore[arg-type]
+    )
+
+    assert outcome.checkpoint_attests_tail is True
+    assert _checkpoint_of(target) == (5, "55" * 32)
 
 
 def test_flush_and_checkpoint_con_cola_vacia_no_escribe_checkpoint(
