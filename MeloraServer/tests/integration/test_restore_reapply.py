@@ -464,7 +464,7 @@ async def test_traspaso_omitido_y_despues_diff_de_permisos_del_saliente_no_toca_
     assert result.permission_diffs_applied == 0
 
 
-async def test_alta1_user_enabled_anterior_al_traspaso_activa_al_destino_que_acaba_siendo_owner(
+async def test_alta1_una_activacion_nunca_se_omite_y_el_destino_desactivado_acaba_owner_activo(
     connection: AsyncConnection,
 ) -> None:
     """C esta desactivado en la copia; el diario lo activa (g+1) y despues le traspasa la propiedad (g+2)."""
@@ -800,6 +800,77 @@ async def test_las_diferencias_de_permisos_no_escriben_en_el_diario(connection: 
 
     assert await _counter(connection) == base
     assert await _mirror_rows(connection) == mirror_before
+
+
+async def test_un_permissions_changed_forjado_que_retira_lo_exclusivo_del_owner_falla_cerrado_sin_traspasos(
+    connection: AsyncConnection,
+) -> None:
+    """Sin traspasos no hay Owner protegido: la retirada se aplicaria y nadie podria devolverla (solo break-glass)."""
+    await _clear_owners(connection)
+    only_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", only_owner, 2, {"revoked": ["owner.transfer"], "restored": []})]
+
+    with pytest.raises(ReapplyError, match="exclusiv") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    message = str(raised.value)
+    assert "break-glass" in message
+    assert str(only_owner) not in message
+    assert "desactivado" not in message
+    assert "ningun Owner" not in message and "ningún Owner" not in message
+
+
+async def test_retirar_a_un_owner_un_permiso_no_exclusivo_se_aplica_y_no_bloquea(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    only_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "permissions_changed", only_owner, 2, {"revoked": [_PERM_A], "restored": []})]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert result.permission_diffs_applied == 1
+    assert await _revoked(connection, only_owner) == {_PERM_A}
+
+
+async def test_un_destino_que_recibe_la_retirada_de_lo_exclusivo_antes_del_traspaso_falla_cerrado(
+    connection: AsyncConnection,
+) -> None:
+    """La retirada anterior al traspaso se aplica (ventana), pero el destino acaba Owner sin lo exclusivo."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "permissions_changed", user_c, 2, {"revoked": ["owner.transfer"], "restored": []}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+    ]
+
+    with pytest.raises(ReapplyError, match="break-glass"):
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+
+async def test_frontera_de_la_ventana_una_entrada_en_la_generacion_inmediatamente_posterior_al_traspaso_se_omite(
+    connection: AsyncConnection,
+) -> None:
+    """`generation > protected_after_generation`: la entrada en g+1 del traspaso esta del lado que se omite."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+        _line(base + 2, "role_changed", user_c, 2, {"from": "owner", "to": "listener"}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_c) == ("owner", "active")
+    assert result.skipped_protected_owner == 1
 
 
 async def test_no_escribe_en_el_diario(connection: AsyncConnection) -> None:

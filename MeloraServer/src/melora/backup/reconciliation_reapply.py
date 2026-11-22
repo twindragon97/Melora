@@ -21,10 +21,12 @@ Reglas de este modulo:
   ultimo no sirve pero un destino anterior si, **falla cerrado** (no hay retroceso: el diario dice que ese anterior
   dejo de ser Owner). Con traspasos y sin Owner en la base tambien falla cerrado (el primer salto no se puede
   validar). Se aplica una sola vez (degradar al Owner de la base y despues promover al final); los intermedios no se
-  promueven nunca. Un `SetRole`, un estado distinto
-  de `active` o un diff de permisos sobre el Owner resultante se omite y se cuenta SOLO si es POSTERIOR al traspaso que
-  lo hizo Owner (presupone un traspaso que no ocurrio); sin traspaso aplicable, todas. Activar nunca se omite. Esto evita el cero-Owner en cada arranque
-  SOLO cuando hay un destino aplicable. Si no lo hay y el Owner de la copia es una identidad resucitada (el diario lo
+  promueven nunca. La promocion se escribe en la posicion del ULTIMO traspaso del plan. Un `SetRole`, un estado
+  distinto de `active` o un diff de permisos sobre el Owner protegido se omite y se cuenta SOLO si su generacion es
+  posterior a la de ese traspaso (presupone un traspaso que no ocurrio). Con traspasos pero ninguno aplicable se
+  protege al Owner de la base en TODAS sus entradas (ventana 0); SIN traspasos no se protege a nadie
+  (`protected_owner_id` queda en `None`), y de ahi el invariante final. Activar nunca se omite. Esto evita el
+  cero-Owner en cada arranque SOLO cuando hay un destino aplicable. Si no lo hay y el Owner de la copia es una identidad resucitada (el diario lo
   borro), nada puede degradarlo y la purga chocaria con `LAST_OWNER`/ME008 en cada arranque: **falla cerrado a
   proposito** con `ReapplyError`, y el operador sale con `melora break-glass`.
 * **Identidades resucitadas** (las que marco el paso 4): no se les reaplica estado (reactivarlas anularia la
@@ -33,7 +35,8 @@ Reglas de este modulo:
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
 * Un traspaso cuyo destino no se resuelve (dado de alta despues de la copia, o con una version de clave que el
   llavero no tiene) o es resucitado se cuenta como omitido; el destino no resuelto se avisa con un `warning`.
-* Al terminar, debe haber un Owner y estar `active`; si no, `ReapplyError` (el indice unico ya impide que haya dos).
+* Al terminar, debe haber un Owner, estar `active` y conservar `OWNER_ONLY_PERMISSIONS`; si no, `ReapplyError` (el
+  indice unico `ux_app_user_single_owner` ya impide que haya dos). Solo se juzga a quien este paso toco.
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
   `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
   contra `Permission` y uno desconocido es `ReapplyError`. A una identidad resucitada no se le reaplican.
@@ -54,7 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.audit.tombstone import compute_subject_digest
 from melora.identity.account_state_write import write_account_status, write_permission_diff, write_role
-from melora.identity.permissions import Permission
+from melora.identity.permissions import OWNER_ONLY_PERMISSIONS, Permission
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
@@ -75,6 +78,9 @@ _SELECT_KEY_VERSIONS_SQL = text(
 _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
 _SELECT_OWNER_STATUSES_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
+_SELECT_REVOKED_PERMISSIONS_SQL = text(
+    "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
+)
 
 
 class ReapplyError(RuntimeError):
@@ -88,7 +94,8 @@ class ReapplyResult:
     permission_diffs_applied: int
     skipped_unknown_subject: int
     skipped_resurrected: int
-    #: Entradas de rol omitidas sobre el Owner protegido. **Campo propio a proposito**: el sujeto SI existe y se
+    #: Entradas omitidas sobre el Owner protegido (las tres ramas con `retains_owner`: rol, estado y diff de permisos).
+    #: **Campo propio a proposito**: el sujeto SI existe y se
     #: omite por decision, mientras que `skipped_unknown_subject` significa exactamente «no esta en la base».
     #: Confundir los dos fue la mitad del hallazgo H1/MEDIA-1 y no se vuelve a hacer.
     skipped_protected_owner: int
@@ -128,9 +135,11 @@ async def reapply_security_state(
 
     now = datetime.now(timezone.utc)
     statuses = roles = permission_diffs = unknown = resurrected_skipped = protected_owner_skipped = 0
+    exclusive_revocations = 0
     transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
     last_transfer = transfers[-1] if transfers else None
-    # Usuarios cuyo rol o estado escribio ESTE paso: el invariante final solo juzga a un Owner que el paso toco.
+    # Usuarios cuyo rol, estado o retirada de un permiso de `OWNER_ONLY_PERMISSIONS` escribio ESTE paso: el invariante
+    # final solo juzga a un Owner que el paso toco. Un diff de permisos que no retira ninguno de esos NO los incluye.
     touched_user_ids: set[uuid.UUID] = set()
     final_owner_id: uuid.UUID | None = None
     protected_owner_id: uuid.UUID | None = None
@@ -209,6 +218,9 @@ async def reapply_security_state(
                 continue
             await write_permission_diff(connection, user_id, *permission_diff, now)
             permission_diffs += 1
+            if permission_diff[0] & OWNER_ONLY_PERMISSIONS:
+                touched_user_ids.add(user_id)
+                exclusive_revocations += 1
         elif isinstance(operation, SetAccountStatus):
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
@@ -230,11 +242,11 @@ async def reapply_security_state(
             touched_user_ids.add(user_id)
             roles += 1
 
-    # Solo se exige si ESTE paso toco el rol de alguien. La comprobacion existe para detectar que la
-    # reaplicacion dejo la instancia sin Owner, y si no se escribio ningun rol no puede haberlo causado. Sin este
-    # `roles` delante, el paso fallaba en cualquier base que aun no tenga Owner --`_prepare` evalua la compuerta
-    # ANTES del bootstrap, y la base de pruebas esta vacia--, lo que obligaba a sembrar un Owner en pruebas
-    # ajenas: un fallo falso que ademas ensuciaba estado compartido.
+    # Solo se exige si ESTE paso escribio algo que pueda dejar al Owner inservible: un rol, un estado o la retirada de
+    # un permiso de `OWNER_ONLY_PERMISSIONS` (la condicion del `if` de abajo es la fuente). ...Y "ningun Owner" solo se
+    # exige si ademas se escribio un rol. Sin esa guarda, el paso fallaba en cualquier base que aun no tenga Owner
+    # --`_prepare` evalua la compuerta ANTES del bootstrap, y la base de pruebas esta vacia--, lo que obligaba a
+    # sembrar un Owner en pruebas ajenas: un fallo falso que ademas ensuciaba estado compartido.
     #
     # El invariante final tiene dos mitades con garante distinto: "como mucho un Owner" lo garantiza el indice unico
     # parcial `ux_app_user_single_owner`, y aqui se exige la otra: que quede uno y que este `active`. Un Owner
@@ -243,11 +255,15 @@ async def reapply_security_state(
     # caer sobre el Owner). Lo de "estar activo" tambien se evalua si solo se escribio un estado, pero sin Owner en la
     # base no se exige nada a menos que se haya tocado un rol (mismo motivo que arriba).
     #
+    # Tercera mitad: que el Owner conserve `OWNER_ONLY_PERMISSIONS`. `resolve_permissions` descuenta las revocaciones
+    # tambien al Owner y `can_act_on` impide que nadie actue sobre el, asi que un Owner sin ellos no se recupera. Sin
+    # traspasos no hay Owner protegido (`protected_owner_id` es `None`) y un `permissions_changed` forjado se aplicaria.
+    #
     # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`, D-328.4) prohibe
     # desactivar al Owner y su rol solo cambia con `owner.transfer`, cuyo destino debe estar activo. Solo vendria de una
     # copia anterior a esa regla o de SQL manual. Ese estado heredado no lo causo este paso, asi que no se juzga: si
     # se juzgara, cualquier linea de estado sobre otro usuario bloquearia esa restauracion en cada arranque.
-    if roles or statuses:
+    if roles or statuses or exclusive_revocations:
         owner_rows = (await connection.execute(_SELECT_OWNER_STATUSES_SQL)).all()
         if not owner_rows and roles:
             raise ReapplyError(
@@ -259,6 +275,13 @@ async def reapply_security_state(
                 "tras reaplicar el diario el Owner que queda esta desactivado y no podria autenticarse ni ser "
                 "reactivado por nadie: el operador debe recuperar el acceso con `melora break-glass`"
             )
+        for row in owner_rows:
+            if row.id in touched_user_ids and await _lacks_owner_only_permissions(connection, row.id):
+                raise ReapplyError(
+                    "tras reaplicar el diario el Owner que queda no conserva los permisos "
+                    "exclusivos del Owner y nadie podria devolverselos: el operador debe recuperar el acceso con "
+                    "`melora break-glass`"
+                )
     result = ReapplyResult(
         statuses, roles, permission_diffs, unknown, resurrected_skipped, protected_owner_skipped
     )
@@ -276,11 +299,24 @@ async def reapply_security_state(
     return result
 
 
+async def _lacks_owner_only_permissions(connection: AsyncConnection, owner_id: uuid.UUID) -> bool:
+    """Si al Owner le queda retirado algo de `OWNER_ONLY_PERMISSIONS`.
+
+    `resolve_permissions` (identity/permissions.py) descuenta toda revocacion individual del paquete del rol, tambien
+    al Owner; por eso la fila `granted = false` es la que decide, no el rol.
+    """
+    revoked = {row.permission for row in (await connection.execute(
+        _SELECT_REVOKED_PERMISSIONS_SQL, {"user_id": owner_id}
+    )).all()}
+    return bool(revoked & {permission.value for permission in OWNER_ONLY_PERMISSIONS})
+
+
 def _warn_protected_owner_skipped(entry_kind: str, generation: int) -> None:
     """Deja rastro de una retencion de propiedad contraria al diario.
 
     El recuento ya tiene clave propia en la entrada de auditoria; el `warning` deja ademas la generacion y el tipo.
-    Solo se llama cuando se retuvo algo de verdad: entradas posteriores al traspaso que hizo Owner al final.
+    Solo se llama cuando se retuvo algo de verdad: lo que decide la ventana de `reapply_security_state`
+    (`protected_after_generation`), que con ventana 0 tambien alcanza a entradas anteriores a un traspaso no aplicable.
     """
     logger.warning(
         "reaplicacion de seguridad: se omitio una entrada de %s (generacion %d) porque afecta al Owner protegido",
