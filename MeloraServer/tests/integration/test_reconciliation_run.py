@@ -37,7 +37,7 @@ async def engines(test_db_env: Settings):
     owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     async with owner.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
     await _reset(owner)
     seeded_owner = await _seed_owner_if_none(owner)
     try:
