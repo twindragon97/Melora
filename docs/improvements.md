@@ -4566,6 +4566,25 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 78. Seis runners del worker no miran la compuerta de restauración (2026-11-22)
+
+Medido al implementar la defensa de ADR-0010 §3.3.2 punto 4. La compuerta está ahora **en la reclamación de jobs**
+(migración 0086, dentro de `melora_claim_jobs`), pero los demás runners del worker **no consultan
+`restore_reconciliation` en absoluto**: purgas por retención, outbox de scrobbles, readiness, reconciliación de
+medios, MusicBrainz y el actualizador de yt-dlp.
+
+Para ellos la única defensa es la compuerta del **arranque**. Una restauración iniciada con el worker **ya en
+marcha** los dejaría operando sobre datos a medio reconciliar hasta el siguiente arranque.
+
+**Por qué se acepta hoy:** ADR-0010 dice que restaurar con procesos en marcha **no está soportado**, y lo que esa
+sección promete es sólo que el sistema *falle cerrado* si ocurre. En `api` eso ya se cumple del todo con el
+vigilante `LISTEN` (§3.3.1), que **termina el proceso**; en el worker se cumple a medias.
+
+**Lo que lo cerraría:** una comprobación compartida en el punto donde el worker decide ejecutar un turno de
+cualquier runner, no seis comprobaciones repetidas. Es una pieza propia y no cabía en P4 sin inventarle el diseño.
+Y hay una forma más barata que vale la pena evaluar antes: el worker ya recibe el `NOTIFY` del canal de la 0085 si
+se suscribe, igual que `api`, así que podría parar el proceso entero en vez de filtrar runner por runner.
+
 ## 77. Las dos puertas adelantadas: **BLOCK** las dos, y lo que enseñan (2026-11-22)
 
 Novedad de método: esta vez revisión y auditoría se lanzaron **sobre lo ya comitado** (`f3a75878..HEAD`) **mientras

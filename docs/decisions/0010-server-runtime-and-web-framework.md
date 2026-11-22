@@ -284,12 +284,53 @@ volumes:
 
 **Defensa mientras se sirve:** los procesos `api` en servicio escuchan con `LISTEN` los cambios de `restore_reconciliation`. Si su estado deja de ser `idle` (otra réplica detectó una restauración al arrancar), **dejan de aceptar peticiones y terminan**. Restaurar con procesos en marcha no está soportado; esta regla solo garantiza que, si ocurre, el sistema falle cerrado.
 
+> **IMPLEMENTADO (M25 P4, 2026-11-22).** Hasta entonces esta línea describía algo que no existía. Cómo quedó:
+>
+> - La migración **0085** instala un disparador `AFTER UPDATE OF state` sobre `restore_reconciliation` que emite
+>   `pg_notify('restore_reconciliation_state', NEW.state)`. **La carga útil es sólo el estado**, sin ningún dato
+>   personal.
+> - `realtime/restore_state_watch.py` escucha ese canal en una conexión dedicada. Un `idle` no hace nada;
+>   **cualquier otro valor pide la parada, incluido uno desconocido** (fallo cerrado). Si la conexión se cae,
+>   reintenta con espera creciente de 1 a 30 s.
+> - La parada es **ordenada y no una excepción**: una excepción en una tarea de fondo no detiene a Uvicorn, así que
+>   el vigilante activa un `asyncio.Event` que el servidor espera, y éste pone `should_exit = True` y cierra
+>   también los *streams* SSE (sin eso agotarían el margen de cierre). `api` sale con el **código 4**, distinto del
+>   0 y del 3 de `STARTUP_FAILURE`, de modo que el contenedor reinicia y **el arranque vuelve a pasar por la
+>   compuerta**, que es la garantía real.
+> - Interruptor propio `MELORA_RESTORE_WATCH_ENABLED`, activado por omisión, **y deliberadamente separado del de
+>   tiempo real**: las pruebas apagan el de tiempo real para no dejar conexiones `LISTEN` vivas, así que colgar
+>   esta defensa de esa capa la habría dejado apagada en toda la batería y nunca ejercitada.
+>
+> **Límite conocido:** las notificaciones emitidas mientras la conexión está caída **no se recuperan**, porque el
+> vigilante no vuelve a leer el estado al reconectar. No se considera un hueco porque la corrección **nunca**
+> depende de `NOTIFY`: la garantía es la comprobación de la compuerta en el arranque, y ésta es defensa en
+> profundidad.
+
 #### 3.3.2 Secuencia de `worker`
 
 1. Comprobar la versión de esquema; si no coincide, **fallar ruidosamente** con un mensaje claro y no operar nunca contra un esquema desconocido (regla anterior, sin cambios).
 2. **Evaluar la compuerta en solo lectura:** marcador S1 y `J_max` del diario, desde el montaje de solo lectura de `/data/instance`; y `security_journal_state.journal_generation` y `restore_reconciliation.state`, desde la base de datos con `melora_worker` (el `SELECT` sobre las dos lo concede la 0084). **El worker nunca reconcilia** y no tiene `k_tombstone` (§2.3).
 3. **Con la compuerta cerrada:** no reclama jobs, **no ejecuta el scheduler** (purgas por retención, outbox de scrobbles, readiness, reconciliación de medios), no escribe en `/data/media` y no llama a proveedores. Mantiene el heartbeat con estado `gated` y reevalúa con backoff (de 5 a 30 s; decidido por el owner-orquestador el 2026-11-21: con la compuerta cerrada `api` tampoco sirve, así que el usuario no ve un worker lento sino nada, y conviene reaccionar pronto a la apertura).
-4. **Con la compuerta abierta:** funcionamiento normal. Como defensa en profundidad, la consulta de reclamación de jobs y la transacción de exclusión del scheduler exigen `restore_reconciliation.state = 'idle'` (ADR-0004 §5). Una restauración que llegue a producirse con el worker en marcha lo deja sin trabajo que reclamar en lugar de trabajar sobre datos a medio reconciliar.
+4. **Con la compuerta abierta:** funcionamiento normal. Como defensa en profundidad, la consulta de reclamación de jobs exige `restore_reconciliation.state = 'idle'` (ADR-0004 §5). Una restauración que llegue a producirse con el worker en marcha lo deja sin trabajo que reclamar en lugar de trabajar sobre datos a medio reconciliar.
+
+   > **Corrección medida (M25 P4, 2026-11-22).** Este punto decía además «y la transacción de exclusión del
+   > scheduler», y **eso era falso por dos lados**:
+   >
+   > 1. La compuerta en la reclamación **no estaba implementada**: la función instalada `melora_claim_jobs` no
+   >    mencionaba `restore_reconciliation`. La añade la migración **0086**, dentro de la propia función, después de
+   >    tomar la clave 4 y **antes** de leer o bloquear `acquisition_scheduler`: si no hay ninguna fila en `idle`
+   >    devuelve la centinela y no escribe nada, y si la fila **no existe** cierra la compuerta (fallo cerrado).
+   > 2. **No existe ninguna «transacción de exclusión del scheduler»** aparte de ésa. No hay clave de aviso de
+   >    clase 3 ni ningún runner que haga de planificador; la única exclusión real es la clave 4 **dentro** de
+   >    `melora_claim_jobs`. Así que la frase nombraba dos mecanismos donde hay uno.
+   >
+   > **Lo que queda sin cubrir, dicho sin maquillar:** los demás runners del worker —purgas por retención, outbox
+   > de scrobbles, readiness, reconciliación de medios, MusicBrainz, el actualizador de yt-dlp— **no consultan
+   > `restore_reconciliation` en absoluto**. Para ellos la única defensa es la compuerta del **arranque** (punto 2).
+   > Una restauración iniciada con el worker ya en marcha los dejaría operando sobre datos a medio reconciliar
+   > hasta el siguiente arranque. Se acepta porque este mismo ADR dice que restaurar con procesos en marcha **no
+   > está soportado**, y porque añadir la comprobación a seis runners es una pieza propia; queda anotado en
+   > `docs/improvements.md` en vez de fingir que está hecho.
 
 #### 3.3.3 Cómo se sabe que hay reconciliación pendiente
 
