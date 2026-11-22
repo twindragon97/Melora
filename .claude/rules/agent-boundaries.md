@@ -6,7 +6,46 @@
 - `downtify/` es read-only.
 - Los agentes de código trabajan **solo en su subtree asignado**.
 - El aislamiento en worktree es **obligatorio cuando se lanzan varios agentes de código en paralelo**, y opcional cuando se ejecutan en secuencia.
-  Nota (2026-09-16, M0): en esta máquina la creación de worktrees está rota — Git escribe dentro del worktree un `gitdir:` con ruta POSIX inexistente en Windows — así que `isolation: worktree` se retiró de `flutter-client-engineer`, `server-engineer` y `test-verifier`, que se ejecutan en secuencia sobre el árbol principal. Si se arregla el entorno y hace falta paralelismo, hay que volver a activarlo.
+  ~~Nota (2026-09-16, M0): en esta máquina la creación de worktrees está rota — Git escribe dentro del worktree un `gitdir:` con ruta POSIX inexistente en Windows.~~
+  **CADUCADA (2026-11-22). Medido: los worktrees funcionan.** Con Git **2.54.0.windows.1**, `git worktree add` crea el árbol y escribe un `gitdir:` con ruta **Windows válida**; dentro funcionan `status`, `log` y `checkout`. Comprobado creando uno, escribiendo en él, revirtiendo y retirándolo.
+
+## Paralelismo de agentes de código: lo que de verdad lo limita (2026-11-22)
+
+El owner pidió explícitamente lanzar en paralelo *«siempre que puedas lanzar agentes que trabajen en paralelo sin
+romper el flujo de trabajo […], los que no se puede pues ejecútalos uno a uno»*. Con los worktrees arreglados, el
+cuello **no es git**: son dos cosas, y las dos tienen solución.
+
+1. **Colisión de ficheros.** Se evita **repartiendo ficheros, no temas**, y diciéndolo en el encargo con una lista
+   explícita de «tus ficheros» y otra de «no toques». Y hay que añadir la frase que evita el ruido: *si `git status`
+   te muestra cambios que no son tuyos, son de otro agente — no los toques, no los comites y no los reportes como
+   defecto*. Sin esa frase, un agente honesto gasta turnos avisando de trabajo ajeno.
+
+2. **La base de pruebas compartida, que es la trampa de verdad.** Las pruebas de integración hacen `TRUNCATE`
+   globales sobre `MELORA_TEST_DB_NAME`, así que **dos agentes contra la misma base se pisan y producen rojas
+   falsas** — y depurar una roja falsa cuesta más que el paralelismo que ganas.
+
+   **Resuelto:** existen **tres** bases de pruebas en el clúster, las tres propiedad de `melora_owner` y migradas a
+   la cabeza: `melora_ci`, `melora_b_ci` y `melora_c_ci`. Se asigna **una por agente** en el encargo:
+
+   ```
+   MELORA_TEST_DB_NAME=melora_b_ci ./.venv/Scripts/python.exe -m pytest <rutas> -q
+   ```
+
+   Funciona porque `load_dotenv_into_environ` usa `os.environ.setdefault`, así que **la variable exportada gana
+   sobre `.env`** y no hay que tocar el `.env` del owner. El sufijo importa: `conftest.py` **exige** que el nombre
+   acabe en `_ci` o `_test`, así que `melora_ci2` sería **rechazado** y `melora_b_ci` vale.
+
+   Al lanzar **pytest** se pone sólo `MELORA_TEST_DB_NAME`; `MELORA_DB_NAME` explícito es para los comandos que
+   abren la base **fuera** de pytest (alembic a mano), y ahí sigue siendo obligatorio.
+
+**Lo que sigue yendo en secuencia**, porque no se arregla con bases ni con worktrees: dos agentes sobre **el mismo
+fichero**. Y conviene no pasar de tres agentes de código a la vez, porque hay tres bases.
+
+**Lo que se puede solapar con cualquier cosa, siempre:** `code-reviewer` y `security-auditor`, que son read-only.
+Y conviene **adelantarlos**: revisar el diff ya comitado mientras se sigue escribiendo sale más barato que una
+sola pasada enorme al final, y encuentra los defectos antes. A un read-only hay que decirle que revise el **diff
+comitado** (`<base>..HEAD`) y que **ignore el árbol de trabajo**, o reportará como defecto el trabajo a medias de
+otro agente.
 - Reviewer y security auditor son read-only.
 - Los outputs de subagentes deben ser compactos: resultado, evidencias, archivos, riesgos y siguiente handoff.
 - No lanzar varios agentes si uno puede resolver la tarea sin perder aislamiento de contexto.
