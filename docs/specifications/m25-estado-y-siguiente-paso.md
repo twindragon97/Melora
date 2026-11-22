@@ -22,8 +22,69 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P2c** · copia de ficheros · **P2d** · exportación del diario | **entregadas** |
 | **P3** · validar y ejecutar una restauración, `melora restore` | **entregada** |
 | **P4** · compuerta de restauración y reconciliación | **entregada, en ronda cuatro.** Tres pasadas de las dos puertas dieron **BLOCK** y todos los hallazgos graves eran de diseño del orquestador; la cuarta dio **APROBADO** en las dos, con un hallazgo medio en el que **convergieron solas** y que se está cerrando (ver mejoras §80) |
-| **P5** · validación del checkpoint al arrancar | **empezada.** Pieza 1 (lector tipado y clasificador puro en `checkpoint.py`) en marcha |
-| P6 … P9 | no empezadas |
+| **P5** · validación del checkpoint al arrancar | **completa en código** (2026-11-22, seis commits). Dos puertas y batería completa en marcha sobre el árbol final |
+| P6 … P9 | no empezadas. **P6 ya medida**: ver más abajo |
+
+### P5, lo que quedó hecho y lo que quedó decidido que NO se hace
+
+Cinco cosas, y la mitad salieron de que la auditoría atacara el diseño en vez de revisarlo:
+
+1. **La comprobación simétrica contra el espejo.** Si el mayor `generation` ya anexado según el espejo supera la
+   cola del fichero, al diario le faltan líneas que se dieron por escritas ⇒ no se arranca. **Nadie** comprobaba
+   esa dirección. Con la demostración **en el código** de que no puede tapar la compuerta de restauración:
+   la compuerta salta con `contador < última_del_fichero` y esto con `max_anexado > última_del_fichero`, y las dos
+   juntas serían `contador < última < max_anexado ≤ contador`, imposible porque `stage()` confirma la fila y el
+   contador en la misma transacción.
+2. **El cableado del checkpoint en la fase 1**, con cuatro negativas distintas y diagnosticables. Parámetros
+   **obligatorios**, sin valor por omisión: un llavero opcional que se saltara la validación al olvidarlo sería un
+   fallo abierto silencioso.
+3. **El blanqueo, que era el hallazgo ALTA y el más valioso del milestone.** `write_checkpoint` sólo se negaba si
+   el checkpoint iba *por delante*, así que el vaciado periódico **re-firmaba una cola falsificada en menos de
+   60 s**: P5 estaba construyendo un detector que se desactivaba solo.
+4. **El checkpoint inverificable se aparta en vez de pisarse**, porque un subsistema que existe para conservar
+   pruebas no puede borrar la suya en un minuto.
+5. **Decidido que NO se implementa** (ADR-0044 decisión 8): detectar la cola añadida **por encima** de la
+   generación firmada. El discriminador tiene un falso positivo **sin salida** —base restaurada con el checkpoint
+   legítimamente atrasado— que saltaría en la fase 1 **tapando la compuerta**. Revisión obligada al cerrar P9.
+
+**Y una trampa de plataforma que conviene no volver a pisar:** el arreglo del punto 3 necesita el sha de una línea
+**dentro** del callback del vaciado, que corre con el cerrojo exclusivo puesto. Reutilizar `read_journal_fields`
+abre un **segundo descriptor** y pide otro cerrojo. Medido en Linux: **choca** (`BlockingIOError`). En Windows no,
+así que habría pasado toda la batería local y se habría colgado dentro del contenedor.
+
+### P6, medida por adelantado (2026-11-22) para no gastar turnos de agente en re-descubrirla
+
+Son **dos piezas distintas** que comparten milestone, y las dos necesitan **migración**, así que cada una obliga a
+la batería completa (`.claude/rules/server.md`).
+
+**a) `credential_state` / `CREDENTIAL_RESET_REQUIRED`.**
+
+- **Medido: la columna `app_user.credential_state` NO existe.** El docstring de la 0007 **no** se equivoca al
+  nombrarla: dice que queda fuera de alcance **a propósito** por D-104, porque en M5b no tenía escritor y «una
+  tabla sin escritor es un esquema que nadie ha probado contra un uso real». Hay que crearla.
+- **Para qué, según D-105:** hoy `melora break-glass` sólo **avisa** de que la contraseña que pone debe cambiarse
+  en cuanto el Owner entre; no lo obliga. Obligarlo es esto, y el propio docstring del comando lo dice como
+  consejo, no como garantía.
+- **El segundo escritor es la reconciliación**, y el motivo es sólido: una base restaurada tiene hashes
+  **antiguos**, así que una contraseña vieja volvería a funcionar. El diario registra `credential_changed` pero
+  **no** el hash (D-88 prohíbe hashes en el diario), así que la reconciliación sabe *que* alguien la cambió
+  después de la copia y no *a qué*. Lo único seguro es marcar a esos usuarios para restablecimiento forzoso.
+- **Medido que no es un callejón sin salida** —la pregunta que había que hacerse antes de forzar nada—: existe un
+  flujo completo de restablecimiento desde la migración **0063** (tabla `credential_reset`, con emisión, canje y
+  revocación auditados, y `credential_reset_redeem` en el canje). Así que forzar el restablecimiento tiene salida.
+  No hace falta preguntar nada al owner.
+- ADR-0039 §306 sitúa en M25 añadirlo **al canje**.
+
+**b) El tipo `external_account_unlinked`.**
+
+- **Medido:** el `CHECK` `ck_security_journal_entry_kind` tiene hoy **nueve** tipos, y `JOURNAL_KINDS` en
+  `format.py` los repite (lo vigila una prueba de arquitectura). La 0056 lo excluyó **a propósito** —«lo añade M25
+  con su lector, en una migración propia que ampliará el CHECK»—.
+- **Hay una prueba que hoy afirma que NO existe:** `tests/architecture/test_security_journal_migration.py:33`
+  (`assert "external_account_unlinked" not in kinds`). Esa línea **tiene que invertirse** en la misma pieza, y es
+  la señal de que la pieza está completa.
+- Reaplicarlo es *fail safe* (ADR-0012): se vuelve a eliminar la credencial restaurada y el usuario vuelve a
+  enlazar. Hoy el tipo está en `_NOT_THIS_PIECE_KINDS` de `reapply_plan.py`.
 
 **Migraciones en juego:** la cabeza es la **0086** (`0086_claim_jobs_restore_gate`). La base del owner sigue en
 **0074**, así que entrarían **doce de golpe** (0075–0086) y le debo una medición antes/después estilo D-379 antes de
