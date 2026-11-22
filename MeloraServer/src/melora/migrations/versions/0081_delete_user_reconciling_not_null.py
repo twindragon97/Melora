@@ -21,6 +21,7 @@ con la guarda insertada sobre su texto. La envoltura de dos argumentos no se toc
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 from typing import Sequence, Union
 
@@ -42,9 +43,22 @@ _GUARD = """BEGIN
 _GUARD_ANCHOR = "BEGIN\n    -- 0. Modo reconciliacion"
 
 
+# sha256 (UTF-8) de `_THREE_ARGUMENT_TEMPLATE` de la 0079, que esta migracion hereda por importacion. Congelarlo evita que
+# editar la 0079 cambie en silencio lo que instalan la 0081 y la 0083.
+_EXPECTED_0079_TEMPLATE_SHA256 = "9c5df922927e2ac86af3ef9f69c853e633896566835b5e9781358c20f4beb024"
+
+
 def _previous() -> object:
     # El nombre del modulo empieza por un digito: no se puede escribir en un `import`.
-    return importlib.import_module("melora.migrations.versions.0079_delete_user_reconciling")
+    module = importlib.import_module("melora.migrations.versions.0079_delete_user_reconciling")
+    actual = hashlib.sha256(module._THREE_ARGUMENT_TEMPLATE.encode("utf-8")).hexdigest()
+    if actual != _EXPECTED_0079_TEMPLATE_SHA256:
+        raise RuntimeError(
+            f"0081: el cuerpo heredado de la 0079 ha cambiado (sha256 {actual}, esperado {_EXPECTED_0079_TEMPLATE_SHA256}). "
+            "Revisa el cambio en la 0079; si es intencionado, actualiza _EXPECTED_0079_TEMPLATE_SHA256 aqui y "
+            "_EXPECTED_0081_BODY_SHA256 en la 0083."
+        )
+    return module
 
 
 def _function_sql(*, guarded: bool) -> str:

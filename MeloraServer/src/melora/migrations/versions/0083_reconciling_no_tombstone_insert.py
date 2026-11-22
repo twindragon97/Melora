@@ -30,6 +30,7 @@ Se parte del cuerpo de la 0081 (que lleva la guarda de `p_reconciling IS NULL`, 
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 from typing import Sequence, Union
 
@@ -43,12 +44,22 @@ depends_on: Union[str, Sequence[str], None] = None
 SQLSTATE_TOMBSTONE_NOT_RESTORED = "ME022"
 MESSAGE_TOMBSTONE_NOT_RESTORED = "delete_user_account: la reconciliacion exige el tombstone del diario ya restaurado (M25 P4)"
 
-_RECONCILING_BRANCH_ANCHOR = """    IF p_reconciling THEN
+# sha256 (UTF-8) del cuerpo de la 0081: plantilla de la 0079 con la guarda de la 0081 ya insertada, antes del arreglo
+# de esta migracion. Congelado para que editar la 0079 o la 0081 no cambie en silencio lo que se instala aqui.
+_EXPECTED_0081_BODY_SHA256 = "54317edf05ca6ffa6f4691c219d94733bef4e16b4955222b98d639e5a685802b"
+
+_RECONCILING_BRANCH_ANCHOR = """    -- 5. Tombstone. Normal: nuevo, y falla si ya existe. Reconciliacion: el del diario ya esta restaurado y se
+    -- conserva (con su seudonimo original); si por lo que fuera no estuviera, se inserta.
+    IF p_reconciling THEN
         INSERT INTO public.user_tombstone (id, subject_digest, digest_key_version, pseudonym, deleted_at)
         VALUES (v_tombstone_id, v_digest, v_digest_key_version, p_pseudonym, pg_catalog.now())
         ON CONFLICT (subject_digest) DO NOTHING;
     ELSE"""
-_RECONCILING_BRANCH = """    IF p_reconciling THEN
+# El comentario se corrige junto con el codigo: en la 0079 y la 0081 la rama si inserta, y alli el texto es cierto.
+_RECONCILING_BRANCH = """    -- 5. Tombstone. Normal: nuevo, y falla si ya existe. Reconciliacion: el del diario ya esta restaurado y se
+    -- conserva (con su seudonimo original); la funcion no inserta nada y, si no existe uno con p_pseudonym,
+    -- falla cerrado con ME022.
+    IF p_reconciling THEN
         IF NOT EXISTS (SELECT 1 FROM public.user_tombstone AS t WHERE t.pseudonym = p_pseudonym) THEN
             RAISE EXCEPTION '{MESSAGE_TOMBSTONE_NOT_RESTORED}' USING ERRCODE = '{SQLSTATE_TOMBSTONE_NOT_RESTORED}';
         END IF;
@@ -64,6 +75,12 @@ def _function_sql(*, fixed: bool) -> str:
     if template.count(guard) != 1:
         raise RuntimeError("0083: el cuerpo de la 0079 ya no empieza como se esperaba; la guarda de la 0081 no tiene donde ir")
     template = template.replace(guard, base._GUARD)
+    actual = hashlib.sha256(template.encode("utf-8")).hexdigest()
+    if actual != _EXPECTED_0081_BODY_SHA256:
+        raise RuntimeError(
+            f"0083: el cuerpo heredado de la 0081 ha cambiado (sha256 {actual}, esperado {_EXPECTED_0081_BODY_SHA256}). "
+            "Revisa el cambio en la 0079 o la 0081; si es intencionado, actualiza _EXPECTED_0081_BODY_SHA256 aqui."
+        )
     if fixed:
         if template.count(_RECONCILING_BRANCH_ANCHOR) != 1:
             raise RuntimeError("0083: el paso 5 de la 0079 ya no es como se esperaba; el arreglo no tiene donde ir")
