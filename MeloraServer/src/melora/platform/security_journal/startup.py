@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -35,11 +36,13 @@ from melora.platform.security_journal.checkpoint import (
     read_checkpoint,
     write_checkpoint,
 )
+from melora.platform.security_journal.format import GENESIS_PREV
 from melora.platform.security_journal.reconcile import JournalReconciliationError, read_journal_fields
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
     JournalUnavailable,
     _FileTail,
+    _build_pending_line,
     flush,
     journal_path,
     read_journal_tail,
@@ -152,8 +155,11 @@ def verify_checkpoint_against_tail(
     tail: _FileTail | None,
     journal_file: Path,
     checkpoint_file: Path,
-) -> None:
+) -> int | None:
     """Valida un checkpoint contra la cola ya leida; `JournalStartupRefused` si lo contradice.
+
+    Devuelve la generacion G del checkpoint cuando es correcto y la cola va por delante (el rango (G, cola] queda
+    sin autenticar por el checkpoint y lo contrasta `verify_window_against_rows`), o `None` si no hay rango.
 
     Un checkpoint ausente o inverificable NO niega el arranque: si se pierde el volumen del llavero y la clave
     viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria fallando
@@ -175,7 +181,7 @@ def verify_checkpoint_against_tail(
             "security_journal.checkpoint_not_usable state=%s reason=%s; %s",
             reading.state.value, reason, mirror_content,
         )
-        return
+        return None
     assert reading.generation is not None and reading.sha256 is not None
     last_generation = 0 if tail is None or tail.instance_id is None else tail.last_generation
     if reading.generation > last_generation:
@@ -191,7 +197,7 @@ def verify_checkpoint_against_tail(
         sha256_at_checkpoint_generation=sha_at_generation,
     )
     if verdict is CheckpointVerdict.CORRECT:
-        return
+        return reading.generation if reading.generation < last_generation else None
     raise JournalStartupRefused(_CHECKPOINT_REFUSALS[verdict].format(
         journal=journal_file, checkpoint=checkpoint_file, checkpoint_generation=reading.generation,
         file_generation=last_generation,
@@ -280,12 +286,74 @@ def default_checkpoint_file() -> Path:
     return security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
 
 
-def _verify_file(state: MirrorState, journal_file: Path, keyring: Keyring, checkpoint_file: Path) -> None:
+def _verify_file(
+    state: MirrorState, journal_file: Path, keyring: Keyring, checkpoint_file: Path
+) -> tuple[int, int] | None:
+    """Devuelve `(G, cola)` si queda un rango (G, cola] por contrastar con el espejo; `None` en el caso normal."""
     # El checkpoint se lee ANTES que la cola: se escribe bajo el cerrojo del diario y despues de la cola que
     # firma, asi que leido antes nunca puede ir por delante de una cola leida despues (otra replica anexando).
     reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
     tail = verify_journal_against_mirror(state, journal_file)
-    verify_checkpoint_against_tail(state, reading, tail, journal_file, checkpoint_file)
+    checkpoint_generation = verify_checkpoint_against_tail(state, reading, tail, journal_file, checkpoint_file)
+    if checkpoint_generation is None or tail is None:
+        return None
+    return checkpoint_generation, tail.last_generation
+
+
+# Comprobacion del rango (G, cola] (M25, ADR-0044 §7.8 y la decision 8). El checkpoint solo autentica el diario
+# hasta G; `break_glass` y `user_deletion` vacian sin callback, asi que la ventana se abre de forma rutinaria y,
+# sin esto, reescribir ahi una linea (recalculando la cadena desde G, SHA-256 sin clave) la daria por buena.
+# Por que NO hay falso positivo:
+#  1. Base restaurada: las generaciones por encima del contador restaurado no tienen fila y se omiten; las filas
+#     del espejo nunca se borran (no hay `DELETE FROM security_journal_entry` en `src`).
+#  2. Retraso legitimo del checkpoint (break-glass): las filas existen y coinciden con el fichero.
+#  3. No tapa la compuerta de restauracion: salta con `contador < ultima_del_fichero`; entonces las generaciones
+#     por encima del contador no tienen fila (se omiten) y las de debajo coinciden.
+#  4. Solo filas con `journaled_at` NO NULO: una pendiente con generacion <= cola existe de verdad tras una
+#     restauracion y contrastarla es el paso 2 de la reconciliacion; hacerlo aqui lo duplicaria ANTES de la
+#     compuerta.
+# El mensaje lleva generaciones y rutas, nunca un `subject_digest`.
+_READ_JOURNALED_WINDOW_SQL = text(
+    "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
+    "FROM security_journal_entry "
+    "WHERE journaled_at IS NOT NULL AND generation > :after AND generation <= :until "
+    "ORDER BY generation ASC"
+)
+
+
+async def _read_journaled_window_rows(engine: AsyncEngine, after: int, until: int) -> list[Any]:
+    async with engine.connect() as connection:
+        rows = (await connection.execute(_READ_JOURNALED_WINDOW_SQL, {"after": after, "until": until})).all()
+        await connection.rollback()
+    return list(rows)
+
+
+def verify_window_against_rows(
+    rows: Sequence[Any], journal_file: Path, instance_id: str, after: int, until: int
+) -> None:
+    """Cada fila anexada de (after, until] debe reconstruir exactamente la linea de su generacion en el fichero."""
+    if not rows:
+        return
+    try:
+        fields = read_journal_fields(journal_file)
+    except JournalReconciliationError as error:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} no se puede leer o su cadena no es valida "
+            f"({type(error).__name__}); no se arranca. Reponga el fichero del volumen de instancia."
+        ) from error
+    for row in rows:
+        generation = int(row.generation)
+        matches = False
+        if generation <= len(fields):
+            previous_hash = GENESIS_PREV if generation == 1 else str(fields[generation - 2]["sha256"])
+            _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
+            matches = expected_hash == str(fields[generation - 1]["sha256"])
+        if not matches:
+            raise JournalStartupRefused(
+                f"Una linea del diario de seguridad {journal_file} entre la generacion {after + 1} y la "
+                f"{until} no coincide con la fila del espejo de la generacion {generation}; no se arranca. "
+                "Reponga el fichero del volumen de instancia."
+            )
 
 
 async def verify_journal(
@@ -302,7 +370,13 @@ async def verify_journal(
     # las dos lecturas). Al reves, el fichero solo puede ir por delante, que se tolera.
     state = await read_mirror_state(engine)
     # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
-    await asyncio.to_thread(_verify_file, state, journal_file, keyring, checkpoint_file)
+    window = await asyncio.to_thread(_verify_file, state, journal_file, keyring, checkpoint_file)
+    if window is None:
+        return  # caso normal (G == cola): ni se leen filas ni se valida la cadena entera
+    after, until = window
+    # Filas ANTES que el fichero: una fila anexada implica linea ya escrita, asi que el fichero leido despues la contiene.
+    rows = await _read_journaled_window_rows(engine, after, until)
+    await asyncio.to_thread(verify_window_against_rows, rows, journal_file, state.instance_id, after, until)
 
 
 async def initialize_and_flush_journal(

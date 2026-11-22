@@ -250,6 +250,126 @@ def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> Non
     verify_journal_against_mirror(_state(generation=1, max_journaled=None), tmp_path / "journal.jsonl")
 
 
+# --- Rango (G, cola] contra el espejo (M25, ADR-0044 §7.8) ------------------------------------------------------
+
+_DIGEST_OF_ATTACKER = b"\xab" * 32
+
+
+def _row(generation: int, at_day: int = 6, digest: bytes | None = None, kind: str = "journal_initialized"):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        generation=generation, kind=kind, subject_digest=digest,
+        digest_key_version=None if digest is None else 1, payload={},
+        at=datetime(2026, 11, at_day, tzinfo=UTC),
+    )
+
+
+def _write_chain(path: Path, rows: list) -> None:
+    """Diario encadenado con exactamente el contenido de `rows` (las del atacante recalculan la cadena)."""
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for row in rows:
+        line, previous = build_line(
+            kind=row.kind, instance_id=INSTANCE, generation=row.generation, at=row.at,
+            subject_digest=row.subject_digest, digest_key_version=row.digest_key_version,
+            payload=row.payload, prev=previous,
+        )
+        lines.append(line + "\n")
+    path.write_bytes("".join(lines).encode("utf-8"))
+
+
+def test_ventana_linea_reescrita_con_cadena_recalculada_se_niega_sin_datos_de_usuario(tmp_path: Path) -> None:
+    truth = [_row(g) for g in range(1, 7)]
+    forged = list(truth)
+    forged[4] = _row(5, digest=_DIGEST_OF_ATTACKER, kind="owner_transferred")  # la reescribe el atacante y recalcula desde G
+    journal = tmp_path / "journal.jsonl"
+    _write_chain(journal, forged)
+    with pytest.raises(JournalStartupRefused, match="entre la generacion 4 y la 6") as raised:
+        startup.verify_window_against_rows(truth[3:], journal, str(INSTANCE), 3, 6)
+    assert _DIGEST_OF_ATTACKER.hex() not in str(raised.value)
+    assert str(INSTANCE) not in str(raised.value)
+
+
+def test_ventana_con_retraso_legitimo_del_checkpoint_arranca(tmp_path: Path) -> None:
+    truth = [_row(g) for g in range(1, 7)]
+    journal = tmp_path / "journal.jsonl"
+    _write_chain(journal, truth)
+    startup.verify_window_against_rows(truth[3:], journal, str(INSTANCE), 3, 6)
+
+
+def test_ventana_tras_restauracion_las_generaciones_sin_fila_se_omiten(tmp_path: Path) -> None:
+    """Base restaurada con contador 3 y fichero hasta 6: no hay filas por encima del 3, y la compuerta se evalua."""
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 6)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 3, _line_sha(journal, 3))
+    window = startup._verify_file(_state(3, 3), journal, KEYRING, checkpoint)
+    assert window == (3, 6)
+    startup.verify_window_against_rows([], journal, str(INSTANCE), 3, 6)
+
+
+def test_ventana_la_consulta_solo_pide_filas_anexadas_dentro_del_rango() -> None:
+    sql = str(startup._READ_JOURNALED_WINDOW_SQL)
+    assert "journaled_at IS NOT NULL" in sql
+    assert "generation > :after" in sql and "generation <= :until" in sql
+
+
+def test_ventana_vacia_en_el_caso_normal_no_lee_ni_filas_ni_fichero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal_dir = tmp_path
+    journal = writer.journal_path(journal_dir)
+    _write_journal_up_to(journal, 5)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 5, _line_sha(journal, 5))
+    calls: list[str] = []
+
+    async def fake_mirror(_engine):
+        return _state(5, 5)
+
+    async def fake_rows(*_args):
+        calls.append("rows")
+        return []
+
+    def fake_fields(*_args):
+        calls.append("fields")
+        raise AssertionError("no debe leerse el fichero entero")
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
+    monkeypatch.setattr(startup, "read_journal_fields", fake_fields)
+    asyncio.run(startup.verify_journal(None, journal_dir, KEYRING, checkpoint))  # type: ignore[arg-type]
+    assert calls == []
+
+
+def test_ventana_no_vacia_pide_las_filas_del_rango_y_las_contrasta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    truth = [_row(g) for g in range(1, 7)]
+    forged = list(truth)
+    forged[5] = _row(6, at_day=9)
+    journal = writer.journal_path(tmp_path)
+    _write_chain(journal, forged)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 3, _line_sha(journal, 3))
+    asked: list[tuple[int, int]] = []
+
+    async def fake_mirror(_engine):
+        return _state(6, 6)
+
+    async def fake_rows(_engine, after, until):
+        asked.append((after, until))
+        return truth[after:until]
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
+    with pytest.raises(JournalStartupRefused, match="no coincide con la fila del espejo de la generacion 6"):
+        asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
+    assert asked == [(3, 6)]
+
+
 def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """H2: con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
     journal = tmp_path / "journal.jsonl"
