@@ -434,7 +434,8 @@ class LockedLineReader:
     def __init__(self, descriptor: int, tail: _FileTail) -> None:
         self._descriptor = descriptor
         self._tail = tail
-        self._in_use = threading.Lock()
+        # Reentrante: `run_in_use` envuelve una escritura que a su vez lee por este mismo lector, en el mismo hilo.
+        self._in_use = threading.RLock()
         self._closed = False
 
     def __call__(self, generation: int) -> str | None:
@@ -446,12 +447,26 @@ class LockedLineReader:
                 raise JournalUnavailable("lectura del diario sobre un descriptor ya cerrado")
             return _read_line_hashes(self._descriptor, self._tail, first, last)
 
+    def run_in_use(self, work: Callable[[], None]) -> None:
+        """Ejecuta `work` (en el hilo que llama) ocupando el testigo de uso: `close` espera a que termine.
+
+        Es lo que impide que `flush` suelte el cerrojo mientras un hilo que sobrevivio a una cancelacion escribe
+        el checkpoint: si el lector ya esta cerrado, `work` no llega a ejecutarse.
+        """
+        with self._in_use:
+            if self._closed:
+                raise JournalUnavailable("escritura del checkpoint sobre un diario ya soltado")
+            work()
+
     def close(self) -> None:
         with self._in_use:
             self._closed = True
 
 
 _READ_MIRROR_SQL = text("SELECT instance_id, journal_generation FROM security_journal_state")
+_READ_MAX_APPENDED_SQL = text(
+    "SELECT MAX(generation) FROM security_journal_entry WHERE journaled_at IS NOT NULL"
+)
 _READ_PENDING_SQL = text(
     "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
     "FROM security_journal_entry WHERE journaled_at IS NULL ORDER BY generation ASC"
@@ -685,6 +700,11 @@ async def _append_pending(engine: AsyncEngine, descriptor: int, policy: FlushPol
             _require_same_instance(tail, instance_id)
         else:
             _require_tail_matches_mirror(tail, instance_id, int(mirror.journal_generation))
+        max_appended = (await connection.execute(_READ_MAX_APPENDED_SQL)).scalar_one()
+        if max_appended is not None and int(max_appended) > tail.last_generation:
+            # Al fichero le faltan lineas que el espejo dio por anexadas (truncado). Sin esto la pendiente
+            # siguiente no es contigua a la cola y el bucle de abajo pararia en silencio, sin anexar nada mas.
+            raise JournalCorrupt("el diario va por detras de lo que el espejo dio por anexado; no se marca nada")
         pending = (await connection.execute(_READ_PENDING_SQL)).all()
         await connection.rollback()  # cierra la lectura; el marcado va en transacciones cortas
         last_generation, previous_hash = tail.last_generation, tail.last_sha256

@@ -26,6 +26,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -53,6 +54,7 @@ from melora.platform.security_journal.startup import (
     JournalWindowMismatch,
     default_checkpoint_file,
     flush_and_checkpoint_outcome,
+    read_mirror_state,
     read_mirror_state_on,
     verify_window_against_mirror,
 )
@@ -226,6 +228,8 @@ async def create_database_backup(
     missing = await asyncio.to_thread(
         find_missing_available_assets, dumped.available_storage_refs, dumped.partial_dir / MEDIA_SET_NAME
     )
+    # Se lee ANTES de exportar: un anexo concurrente posterior a la exportacion no es una linea perdida.
+    appended_before_export = await read_appended_ceiling(settings, engine)
     exported = await asyncio.to_thread(
         export_journal_file or export_journal, security_journal_directory(), dumped.partial_dir, keyring,
         dumped.instance_id,
@@ -234,7 +238,8 @@ async def create_database_backup(
     # (minutos de volcado y copia) el fichero pudo reescribirse con la cadena recalculada. Se vuelve a comprobar
     # sobre la COPIA, que es lo que el MAC avala, antes de dar la copia por buena.
     await verify_exported_journal(
-        settings, engine, dumped.partial_dir / exported.file, exported, outcome.attested, dumped.instance_id
+        settings, engine, dumped.partial_dir / exported.file, exported, outcome.attested, dumped.instance_id,
+        appended_before_export=appended_before_export,
     )
     return finalize_backup(
         with_journal_key_version(dumped, exported),
@@ -244,6 +249,20 @@ async def create_database_backup(
     )
 
 
+async def read_appended_ceiling(settings: Settings, engine: AsyncEngine | None) -> int | None:
+    """Mayor `generation` que el espejo da por anexada ahora mismo (`None` si nunca se anexo nada)."""
+    owned_engine = engine is None
+    if engine is None:
+        engine = create_async_engine(settings.backup_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return (await read_mirror_state(engine)).max_journaled_generation
+    except (OSError, SQLAlchemyError) as error:
+        raise BackupError(f"no se pudo leer el espejo del diario antes de exportar ({type(error).__name__})") from error
+    finally:
+        if owned_engine:
+            await engine.dispose()
+
+
 async def verify_exported_journal(
     settings: Settings,
     engine: AsyncEngine | None,
@@ -251,6 +270,7 @@ async def verify_exported_journal(
     exported: JournalExport,
     attested: tuple[int, str] | None,
     instance_id: str,
+    appended_before_export: int | None = None,
 ) -> None:
     """Contrasta el diario YA copiado con lo que el vaciado avalo. `BackupError` si algo no cuadra.
 
@@ -263,6 +283,13 @@ async def verify_exported_journal(
     after = 0 if attested is None else attested[0]
     if exported.last_generation < after:
         raise BackupError("el diario exportado llega por debajo de la generacion que el checkpoint avalo")
+    if appended_before_export is not None and exported.last_generation < appended_before_export:
+        # Mismo contraste que el arranque y el vaciado: al diario le faltan lineas que el espejo ya daba por
+        # anexadas cuando empezo la exportacion. Cubre el truncado entre G y esa generacion, que la ventana no ve.
+        raise BackupError(
+            f"el diario exportado llega a la generacion {exported.last_generation} y el espejo ya daba por "
+            f"anexada la {appended_before_export}; no se firma"
+        )
     if attested is not None:
         try:
             hashes = await asyncio.to_thread(read_journal_line_hashes, exported_file, after, after)

@@ -10,6 +10,7 @@ Los mensajes de error no llevan datos de usuario: solo rutas de instancia y la c
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -303,19 +304,27 @@ async def flush_and_checkpoint_outcome(
         nonlocal attests_tail, attested
         if tail.instance_id is None:
             return
-        if not await _window_is_attested(engine, checkpoint_file, keyring, tail, sha256_at_generation):
+        contrasted_after = await _window_is_attested(engine, checkpoint_file, keyring, tail, sha256_at_generation)
+        if contrasted_after is None:
             attests_tail = False
             return  # no se avanza: firmar la cola daria por buena una falsificacion de la ventana
+        sign = functools.partial(
+            write_checkpoint,
+            checkpoint_file,
+            keyring,
+            tail.last_generation,
+            tail.last_sha256,
+            tail.instance_id,
+            sha256_at_generation=sha256_at_generation,
+            contrasted_after=contrasted_after,
+        )
         try:
-            await asyncio.to_thread(
-                write_checkpoint,
-                checkpoint_file,
-                keyring,
-                tail.last_generation,
-                tail.last_sha256,
-                tail.instance_id,
-                sha256_at_generation=sha256_at_generation,
-            )
+            if isinstance(sha256_at_generation, LockedLineReader):
+                # P2: la escritura ocupa el testigo de uso del lector, asi `flush` no suelta el cerrojo mientras
+                # un hilo huerfano (tras una cancelacion) sigue firmando.
+                await asyncio.to_thread(sha256_at_generation.run_in_use, sign)
+            else:
+                await asyncio.to_thread(sign)
         except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
         # `write_checkpoint` se niega sin lanzar; la unica forma de saberlo es releer, aun bajo el bloqueo. Tambien
@@ -336,8 +345,12 @@ async def _window_is_attested(
     keyring: Keyring,
     tail: _FileTail,
     sha256_at_generation: Callable[[int], str | None],
-) -> bool:
-    """`False` si la ventana que el checkpoint no autentica contradice las filas del espejo. Se llama con el cerrojo.
+) -> int | None:
+    """Generacion DESDE la que se contrasto la ventana, o `None` si no se puede avanzar. Se llama con el cerrojo.
+
+    `None` si la ventana que el checkpoint no autentica contradice las filas del espejo, o si la cola esta por
+    debajo del mayor anexado del espejo. El numero devuelto es el checkpoint que se leyo (0 si no habia): quien
+    firma lo pasa a `write_checkpoint` para que se niegue si el checkpoint cambio en el hueco de la consulta.
 
     Con checkpoint usable la ventana es (G, cola]. SIN checkpoint usable es el diario entero (0, cola], y se
     contrasta ANTES de dejar escribir el primero: si no, el vaciado periodico firmaria en menos de un minuto una
@@ -354,29 +367,49 @@ async def _window_is_attested(
     espera a todos los demas escritores).
     """
     assert tail.instance_id is not None
+    try:
+        max_appended = await _read_max_appended(engine)
+    except Exception as error:  # noqa: BLE001 - no se avanza sin comprobar; la causa es solo el tipo
+        logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
+        return None
+    if max_appended is not None and max_appended > tail.last_generation:
+        # Mismo contraste que el arranque (`verify_journal_against_mirror`): al fichero le faltan lineas que el
+        # espejo dio por anexadas, asi que la cola ya no es la que se escribio. Bajo el cerrojo nadie anexa, luego
+        # el espejo no puede ir legitimamente por delante del fichero.
+        logger.error(
+            "security_journal.checkpoint_tail_below_appended (mirror=%d file=%d); the checkpoint does not advance",
+            max_appended, tail.last_generation,
+        )
+        return None
     signed = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
     after = 0
     if signed.state is CheckpointState.USABLE and signed.generation is not None:
         if signed.generation >= tail.last_generation:
-            return True
+            return signed.generation
         after = signed.generation
     if tail.last_generation - after > MAX_ATTESTED_WINDOW_LINES:
         logger.error(
             "security_journal.checkpoint_window_too_large (%d lines > %d); the checkpoint does not advance",
             tail.last_generation - after, MAX_ATTESTED_WINDOW_LINES,
         )
-        return False
+        return None
     try:
         await verify_window_against_mirror(
             engine, tail.instance_id, after, tail.last_generation, _line_hash_reader(sha256_at_generation),
         )
     except JournalWindowMismatch as error:
         logger.error("security_journal.checkpoint_window_mismatch (%s)", error)
-        return False
+        return None
     except Exception as error:  # noqa: BLE001 - no se avanza sin comprobar; la causa es solo el tipo
         logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
-        return False
-    return True
+        return None
+    return after
+
+
+async def _read_max_appended(engine: AsyncEngine) -> int | None:
+    """Mayor `generation` que el espejo da por anexada, con el mismo limite de tiempo que el resto del contraste."""
+    async with asyncio.timeout(_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS):
+        return (await read_mirror_state(engine)).max_journaled_generation
 
 
 def _line_hash_reader(

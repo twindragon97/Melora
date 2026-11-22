@@ -138,6 +138,14 @@ def harness(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(database_dump, "verify_window_against_mirror", fake_window)
 
+    #: lo que el espejo daba por anexado antes de exportar; por defecto, la cola exportada (5).
+    state.appended_ceiling = 5
+
+    async def fake_ceiling(settings, engine):
+        return state.appended_ceiling
+
+    monkeypatch.setattr(database_dump, "read_appended_ceiling", fake_ceiling)
+
     def fake_export(journal_directory, partial_directory, keyring, instance_id):
         state.order.append("export")
         # `write_bytes`: `write_text` en Windows traduce `\n` a `\r\n` y la linea deja de ser canonica.
@@ -364,6 +372,18 @@ async def test_an_exported_journal_shorter_than_the_attested_generation_fails_th
 
     with pytest.raises(BackupError, match="por debajo"):
         await _backup(harness, tmp_path)
+
+
+async def test_an_exported_journal_below_what_the_mirror_already_appended_fails_the_backup(
+    harness, tmp_path: Path
+) -> None:
+    """P1: truncado entre G y lo anexado; la ventana (G, 5] cuadra, asi que solo lo ve el techo del espejo."""
+    harness.appended_ceiling = 7  # el espejo daba por anexada la 7 y la copia llega a la 5
+
+    with pytest.raises(BackupError, match="no se firma"):
+        await _backup(harness, tmp_path)
+
+    assert not (tmp_path / INSTANCE_ID / "20261120T103005Z").exists()
 
 
 async def test_a_failing_journal_export_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:

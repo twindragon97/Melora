@@ -103,6 +103,9 @@ class FakeConnection:
             return FakeResult(
                 [SimpleNamespace(instance_id=INSTANCE_ID, journal_generation=self._db.generation)]
             )
+        if "SELECT MAX(generation) FROM security_journal_entry WHERE journaled_at IS NOT NULL" in sql:
+            appended = [g for g, entry in self._db.entries.items() if entry["journaled_at"] is not None]
+            return FakeResult([SimpleNamespace(max=max(appended) if appended else None)])
         if "FROM security_journal_entry WHERE journaled_at IS NULL" in sql:
             rows = [
                 SimpleNamespace(
@@ -304,6 +307,18 @@ def test_flush_no_marca_si_la_cola_va_por_delante_del_espejo(tmp_path: Path) -> 
     assert len(_lines(journal_file)) == 2
 
 
+def test_flush_se_queja_si_el_fichero_va_por_detras_de_lo_que_el_espejo_dio_por_anexado(tmp_path: Path) -> None:
+    """P1: truncado a la generacion 1 con la 2 ya anexada. Antes el bucle paraba en silencio y devolvia 0."""
+    database, journal_file = _flushed_two(tmp_path)
+    journal_file.write_bytes((_lines(journal_file)[0] + "\n").encode("utf-8"))  # write_text traduciria \n a \r\n
+    _stage(database)  # pendiente 3: no es contigua a la cola 1
+
+    with pytest.raises(JournalCorrupt):
+        asyncio.run(flush(database.engine(), journal_file))
+    assert database.entries[3]["journaled_at"] is None
+    assert len(_lines(journal_file)) == 1
+
+
 def test_flush_no_marca_si_la_linea_de_la_cola_difiere_de_la_pendiente(tmp_path: Path) -> None:
     database, journal_file = _flushed_two(tmp_path)
     database.entries[2]["journaled_at"] = None
@@ -403,6 +418,54 @@ def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_un_hilo_lee_el_desc
 
     assert lock_state == "bloqueado"  # el hilo seguia leyendo y el cerrojo, puesto
     assert cancelled is True  # y se relanza la cancelacion
+
+
+def test_cancelar_durante_la_escritura_del_checkpoint_no_suelta_el_cerrojo_antes_de_que_acabe(
+    tmp_path: Path,
+) -> None:
+    """P2: el hilo que firma el checkpoint ocupa el testigo de uso; si `flush` soltara el cerrojo con el hilo
+    huerfano vivo, ese hilo podria retroceder un checkpoint que otra replica ya avanzo."""
+    database, journal_file = _flushed_two(tmp_path)
+    writing, release = threading.Event(), threading.Event()
+
+    def slow_write() -> None:
+        writing.set()
+        release.wait(timeout=10)
+
+    async def scenario() -> str:
+        async def signing(tail: object, lookup: object) -> None:
+            await asyncio.to_thread(lookup.run_in_use, slow_write)  # type: ignore[attr-defined]
+
+        task = asyncio.ensure_future(flush(database.engine(), journal_file, signing))
+        while not writing.is_set():
+            await asyncio.sleep(0.005)
+        task.cancel()
+        await asyncio.sleep(0.05)
+        other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
+        try:
+            try:
+                _ExclusiveFileLock(other).acquire(timeout_seconds=0)
+                lock_state = "libre"
+            except JournalLockTimeout:
+                lock_state = "bloqueado"
+        finally:
+            os.close(other)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return lock_state
+
+    assert asyncio.run(scenario()) == "bloqueado"
+
+
+def test_run_in_use_no_ejecuta_nada_sobre_un_lector_ya_cerrado(tmp_path: Path) -> None:
+    reader = writer_module.LockedLineReader(0, writer_module._FileTail(0, GENESIS_PREV, None))
+    reader.close()
+    ran: list[bool] = []
+
+    with pytest.raises(writer_module.JournalUnavailable):
+        reader.run_in_use(lambda: ran.append(True))
+    assert ran == []
 
 
 def test_la_cancelacion_no_espera_a_un_callback_colgado_en_la_base_de_datos(tmp_path: Path) -> None:

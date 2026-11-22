@@ -217,6 +217,7 @@ def write_checkpoint(
     instance_id: str,
     *,
     sha256_at_generation: Callable[[int], str | None],
+    contrasted_after: int | None = None,
 ) -> None:
     """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino.
 
@@ -232,6 +233,11 @@ def write_checkpoint(
     diario (ver `writer.flush`).
     """
     current = _read_valid_checkpoint(path, keyring, instance_id)
+    if contrasted_after is not None and (0 if current is None else current[0]) < contrasted_after:
+        # El llamante contrasto (contrasted_after, cola] con el checkpoint que leyo; si ahora hay uno mas bajo o
+        # ninguno (desaparecio o lo reemplazaron en el hueco de la consulta), el tramo hasta el nuevo no se vio.
+        logger.error("security_journal.checkpoint_changed_during_contrast")
+        return
     if current is not None:
         if current[0] > last_generation:
             logger.warning("security_journal.checkpoint_ahead")

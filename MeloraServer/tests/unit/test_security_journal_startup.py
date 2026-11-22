@@ -34,6 +34,16 @@ KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 _PLANTED_LINES: dict[int, str] = {}
 
 
+@pytest.fixture(autouse=True)
+def _no_appended_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Por defecto el espejo no da nada por anexado: los motores de estas pruebas son `object()`."""
+
+    async def nothing_appended(_engine: object) -> int | None:
+        return None
+
+    monkeypatch.setattr(startup, "_read_max_appended", nothing_appended)
+
+
 def write_checkpoint(
     path: Path, keyring: Keyring, generation: int, sha256: str, instance_id: str = str(INSTANCE)
 ) -> None:
@@ -834,6 +844,57 @@ def test_vaciado_en_caliente_con_la_ventana_falsificada_no_avanza_el_checkpoint_
 
     assert outcome.checkpoint_attests_tail is False
     assert _checkpoint_of(target) == (3, shas[3])  # no avanzo
+
+
+def test_vaciado_con_la_cola_por_debajo_de_lo_anexado_no_firma_aunque_la_ventana_cuadre(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1: fichero truncado a la 4 con la 6 ya anexada. La ventana (3, 4] cuadra; solo lo ve el techo del espejo."""
+    truth = [_row(g) for g in range(1, 5)]
+
+    async def mirror_reached_six(_engine: object) -> int | None:
+        return 6
+
+    monkeypatch.setattr(startup, "_read_max_appended", mirror_reached_six)
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3)
+
+    assert outcome.checkpoint_attests_tail is False
+    assert _checkpoint_of(target) == (3, shas[3])  # no avanzo hasta la 4
+
+
+def test_vaciado_con_el_techo_del_espejo_en_la_cola_si_avanza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sin falso positivo: techo == cola (lo normal) no niega nada. Lo pone rojo un `>=` en vez de `>`."""
+    truth = [_row(g) for g in range(1, 5)]
+
+    async def mirror_reached_four(_engine: object) -> int | None:
+        return 4
+
+    monkeypatch.setattr(startup, "_read_max_appended", mirror_reached_four)
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3)
+
+    assert outcome.checkpoint_attests_tail is True
+    assert _checkpoint_of(target) == (4, shas[4])
+
+
+def test_si_el_checkpoint_desaparece_entre_la_decision_de_la_ventana_y_la_firma_no_se_firma(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P3: se contrasto (3, 6] con el checkpoint en la 3; si se borra durante la consulta, el tramo (0, 3] no se vio."""
+    truth = [_row(g) for g in range(1, 7)]
+    target = tmp_path / "journal.checkpoint"
+
+    async def rows_then_delete_checkpoint(_engine, after, until):
+        target.unlink()
+        return [row for row in truth if after < row.generation <= until]
+
+    outcome, _, _ = _flush_over_journal(
+        monkeypatch, tmp_path, truth, truth, 3, rows_reader=rows_then_delete_checkpoint
+    )
+
+    assert not target.exists()  # no se escribio un checkpoint nuevo en la 6 sobre una ventana a medias
+    assert outcome.attested is None  # y la copia no recibe una pareja que nadie contrasto entera
 
 
 def test_vaciado_normal_con_la_ventana_integra_avanza_el_checkpoint(
