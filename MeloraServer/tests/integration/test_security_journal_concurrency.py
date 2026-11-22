@@ -252,7 +252,7 @@ async def test_s4_espejo_con_contenido_anexado_y_sin_fichero_el_arranque_se_nieg
     await _insert_raw_entry(env, env.base, journaled=True)
     state = await read_mirror_state(env.app_engine)
     assert state.generation > 0
-    assert state.has_journaled_entries
+    assert state.max_journaled_generation == env.base
 
     # Control: con el fichero sembrado y de esta instancia, el arranque acepta.
     verify_journal_against_mirror(state, env.journal_file)

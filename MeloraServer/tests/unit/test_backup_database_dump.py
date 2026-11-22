@@ -26,6 +26,7 @@ from melora.backup.manifest import read_manifest
 from melora.platform.config import DatabaseRoleCredentials, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport
+from melora.platform.security_journal.startup import MirrorState
 
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 PASSWORD = "s3cr3t-backup-password"
@@ -147,7 +148,7 @@ def harness(monkeypatch: pytest.MonkeyPatch):
         return state.exit_code, b"", b"pg_dump: error: boom"
 
     async def mirror(connection):
-        return SimpleNamespace(instance_id=INSTANCE_ID, generation=3, has_journaled_entries=True)
+        return MirrorState(INSTANCE_ID, 3, 3)
 
     async def schema(connection):
         return "0076"

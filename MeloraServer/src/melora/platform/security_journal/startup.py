@@ -44,7 +44,8 @@ FLUSH_INTERVAL_SECONDS = 60.0
 
 _READ_MIRROR_SQL = text(
     "SELECT instance_id, journal_generation, "
-    "EXISTS (SELECT 1 FROM security_journal_entry WHERE journaled_at IS NOT NULL) AS has_journaled "
+    "(SELECT MAX(generation) FROM security_journal_entry WHERE journaled_at IS NOT NULL) "
+    "AS max_journaled_generation "
     "FROM security_journal_state"
 )
 _LOCK_GENERATION_SQL = text("SELECT journal_generation FROM security_journal_state FOR UPDATE")
@@ -58,7 +59,9 @@ class JournalStartupRefused(ConfigurationError):
 class MirrorState:
     instance_id: str
     generation: int
-    has_journaled_entries: bool
+    #: Mayor `generation` con `journaled_at`; `None` si nunca se anexo nada. Sustituye al booleano "hay algo
+    #: anexado" (derivable: `is not None`) para que no haya dos campos que puedan contradecirse.
+    max_journaled_generation: int | None
 
 
 async def read_mirror_state_on(connection: AsyncConnection) -> MirrorState:
@@ -68,7 +71,12 @@ async def read_mirror_state_on(connection: AsyncConnection) -> MirrorState:
     instantanea que el volcado. Vive aqui porque solo este paquete puede nombrar las tablas del espejo.
     """
     row = (await connection.execute(_READ_MIRROR_SQL)).one()
-    return MirrorState(str(row.instance_id), int(row.journal_generation), bool(row.has_journaled))
+    max_journaled = row.max_journaled_generation
+    return MirrorState(
+        str(row.instance_id),
+        int(row.journal_generation),
+        None if max_journaled is None else int(max_journaled),
+    )
 
 
 async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
@@ -89,6 +97,13 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
     S2 (base restaurada de una copia anterior), y lo detecta la compuerta de restauracion
     (`backup/restore_gate.py`, `mirror_generation < journal_last_generation`), que dispara la reconciliacion.
     Rechazarlo aqui impedia que la compuerta llegara a evaluarse. No volver a meter ese rechazo.
+
+    La direccion contraria SI se rechaza: si el mayor `generation` ya anexado segun el espejo supera la cola del
+    fichero, al diario le faltan lineas que se dieron por escritas (huella de suprimir una linea). No tapa a la
+    compuerta porque son excluyentes: la compuerta salta con `contador < ultima_del_fichero` y esta con
+    `max_anexado > ultima_del_fichero`; juntas darian `contador < ultima < max_anexado <= contador`, imposible
+    porque `stage()` (`writer.py`) inserta la fila y sube el contador en la misma transaccion, asi que toda
+    fila tiene `generation <= contador`.
     """
     try:
         tail = read_journal_tail(journal_file)
@@ -99,7 +114,7 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
             f"El diario de seguridad {journal_file} no se puede leer ({type(error).__name__}); no se arranca."
         ) from error
     if tail is None or tail.instance_id is None:
-        if state.generation > 0 and state.has_journaled_entries:
+        if state.generation > 0 and state.max_journaled_generation is not None:
             raise JournalStartupRefused(
                 f"Falta el diario de seguridad {journal_file} y el espejo dice que ya se anexo contenido; "
                 "no se arranca. Restaure el fichero del volumen de instancia."
@@ -109,6 +124,14 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file} pertenece a otra instancia; no se arranca."
         )
+    if state.max_journaled_generation is not None and state.max_journaled_generation > tail.last_generation:
+        raise JournalStartupRefused(
+            f"Al diario de seguridad {journal_file} le faltan lineas que el espejo dice que ya se anexaron "
+            f"(el espejo llega a la generacion {state.max_journaled_generation} y el fichero a la "
+            f"{tail.last_generation}); no se arranca. Reponga el fichero del volumen de instancia; "
+            "restaurar la base no lo arregla."
+        )
+
 
 async def initialize_journal(engine: AsyncEngine) -> bool:
     """Escribe `journal_initialized` si `journal_generation = 0`; devuelve si lo escribio.
@@ -149,6 +172,9 @@ def default_checkpoint_file() -> Path:
 async def verify_journal(engine: AsyncEngine, journal_directory: Path) -> None:
     """Primera fase del arranque: solo S4. No escribe nada."""
     journal_file = journal_path(journal_directory)
+    # Orden obligatorio: PRIMERO el espejo y DESPUES el fichero. Con otra replica de `api` vaciando a la vez,
+    # leer el fichero primero y el espejo despues puede dar un falso "perdio lineas" (el espejo avanzo entre
+    # las dos lecturas). Al reves, el fichero solo puede ir por delante, que se tolera.
     state = await read_mirror_state(engine)
     # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
     await asyncio.to_thread(verify_journal_against_mirror, state, journal_file)

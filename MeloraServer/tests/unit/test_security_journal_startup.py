@@ -56,8 +56,29 @@ def _write_journal(path: Path, instance_id: UUID) -> None:
     path.write_bytes((line + "\n").encode("utf-8"))
 
 
-def _state(generation: int = 1, journaled: bool = True) -> MirrorState:
-    return MirrorState(str(INSTANCE), generation, journaled)
+def _state(generation: int = 1, max_journaled: int | None = 1) -> MirrorState:
+    return MirrorState(str(INSTANCE), generation, max_journaled)
+
+
+def _write_journal_up_to(path: Path, last_generation: int) -> None:
+    """Un diario valido de la instancia con las generaciones 1..last_generation encadenadas."""
+    from datetime import UTC, datetime
+
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for generation in range(1, last_generation + 1):
+        line, previous = build_line(
+            kind="journal_initialized",
+            instance_id=INSTANCE,
+            generation=generation,
+            at=datetime(2026, 11, 6, tzinfo=UTC),
+            subject_digest=None,
+            digest_key_version=None,
+            payload={},
+            prev=previous,
+        )
+        lines.append(line + "\n")
+    path.write_bytes("".join(lines).encode("utf-8"))
 
 
 # --- Senal S4 -----------------------------------------------------------------------------------------------
@@ -93,11 +114,41 @@ def test_el_fichero_por_delante_del_espejo_no_es_s4_lo_detecta_la_compuerta_como
     la compuerta (`restore_gate`, `mirror_generation < journal_last_generation`) lo ve y dispara la reconciliacion."""
     journal = tmp_path / "journal.jsonl"
     _write_journal(journal, INSTANCE)  # termina en la generacion 1
-    verify_journal_against_mirror(_state(generation=0), journal)
+    verify_journal_against_mirror(_state(generation=0, max_journaled=None), journal)
+
+
+def test_s2_con_el_espejo_atrasado_pero_sin_perdida_no_lo_tapa_la_comprobacion_simetrica(tmp_path: Path) -> None:
+    """P4: la nueva comprobacion (`max_anexado > ultima_del_fichero`) no puede tapar a la compuerta de
+    restauracion (`contador < ultima_del_fichero`). Juntas darian `contador < ultima < max_anexado <= contador`,
+    imposible: `stage()` (`writer.py`) inserta la fila y sube el contador en la misma transaccion, asi que toda
+    fila tiene `generation <= contador`. Son excluyentes; el escenario S2 sigue pasando por esta fase."""
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 5)
+    verify_journal_against_mirror(_state(generation=3, max_journaled=3), journal)
+
+
+def test_s4_instancia_del_owner_con_todo_en_45_no_se_niega(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 45)
+    verify_journal_against_mirror(_state(generation=45, max_journaled=45), journal)
+
+
+def test_s4_se_niega_si_el_espejo_anexo_mas_de_lo_que_tiene_el_fichero(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 4)
+    with pytest.raises(JournalStartupRefused, match="le faltan lineas") as raised:
+        verify_journal_against_mirror(_state(generation=5, max_journaled=5), journal)
+    assert "Reponga el fichero" in str(raised.value)
+    assert str(INSTANCE) not in str(raised.value)
+
+
+def test_s4_fichero_ausente_con_espejo_ya_anexado_sigue_negandose_con_el_mensaje_de_antes(tmp_path: Path) -> None:
+    with pytest.raises(JournalStartupRefused, match="Falta el diario"):
+        verify_journal_against_mirror(_state(generation=3, max_journaled=3), tmp_path / "journal.jsonl")
 
 
 def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> None:
-    verify_journal_against_mirror(_state(generation=1, journaled=False), tmp_path / "journal.jsonl")
+    verify_journal_against_mirror(_state(generation=1, max_journaled=None), tmp_path / "journal.jsonl")
 
 
 def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
