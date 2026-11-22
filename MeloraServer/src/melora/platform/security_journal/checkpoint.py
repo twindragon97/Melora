@@ -1,7 +1,7 @@
 """Checkpoint del diario de seguridad con MAC (D-90, spec m24a-users §1.3).
 
-`{last_generation, last_sha256, mac}` en un fichero propio del volumen `keyring`. Aqui solo se ESCRIBE; su
-validacion completa al arrancar es de M25.
+`{last_generation, last_sha256, mac}` en un fichero propio del volumen `keyring`. `write_checkpoint` lo escribe;
+`read_checkpoint` y `classify_checkpoint` lo validan al arrancar (M25 P5).
 
 La clave del MAC es la subclave de `MISC` con una etiqueta propia y congelada, como hace `check_value` del
 llavero: asi no se anade un sexto proposito congelado a `KeyPurpose` (que `test_keyring` fija con vectores) y el
@@ -16,6 +16,8 @@ import json
 import logging
 import os
 import secrets
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 from melora.platform.keyring import KeyPurpose, Keyring
@@ -49,34 +51,122 @@ def checkpoint_mac(
     return hmac.new(key, _MAC_LABEL + b"\n" + message, hashlib.sha256).hexdigest()
 
 
-def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tuple[int, str] | None:
-    """`(generacion, sha256)` del checkpoint actual si es legible Y su MAC verifica; si no, `None`.
+class CheckpointState(Enum):
+    USABLE = "usable"
+    ABSENT = "absent"
+    UNVERIFIABLE = "unverifiable"
 
-    L-A/N1: antes bastaba con que el JSON se leyera, y un fichero con una generacion enorme y MAC basura
-    bloqueaba para siempre los checkpoints legitimos. Cuenta como ilegible (y se reemplaza) el de otro `v`, el
-    de una `key_version` que el llavero no tiene, el de otra instancia y el de MAC invalida.
+
+class UnverifiableReason(Enum):
+    """Por que un checkpoint existente no se puede verificar. Es para el REGISTRO, no para decidir."""
+
+    UNREADABLE = "unreadable"  # existe pero no es JSON legible o le faltan campos
+    UNKNOWN_FORMAT_VERSION = "unknown_format_version"
+    UNKNOWN_KEY_VERSION = "unknown_key_version"
+    OTHER_INSTANCE = "other_instance"
+    INVALID_MAC = "invalid_mac"
+
+
+@dataclass(frozen=True)
+class CheckpointReading:
+    """Resultado de `read_checkpoint`. `generation`/`sha256` solo con `USABLE`; `reason` solo con `UNVERIFIABLE`.
+
+    Politica de los casos no usables (decision de diseno de esta pieza, M25 P5; sin ficha D-NN): ausente e inverificable NO niegan el
+    arranque, solo se registran. El checkpoint vive en el volumen `keyring`, junto a la clave maestra, asi que
+    quien pueda plantar uno inverificable ya tiene la clave y podria plantar uno valido: negar el arranque no
+    le quitaria nada a un atacante y en cambio tumbaria la instancia por un error del operador o por una
+    rotacion de clave futura (hoy el llavero tiene una sola version). Lo que SI niega el arranque es un
+    checkpoint USABLE que contradiga al fichero (`classify_checkpoint` distinto de `CORRECT`).
     """
+
+    state: CheckpointState
+    generation: int | None = None
+    sha256: str | None = None
+    reason: UnverifiableReason | None = None
+
+
+_ABSENT = CheckpointReading(CheckpointState.ABSENT)
+
+
+def _unverifiable(reason: UnverifiableReason) -> CheckpointReading:
+    return CheckpointReading(CheckpointState.UNVERIFIABLE, reason=reason)
+
+
+def read_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> CheckpointReading:
+    """Lee el checkpoint sin mezclar casos: usable (MAC valida), ausente o inverificable con su razon."""
     try:
-        stored = json.loads(path.read_bytes())
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return _ABSENT
+    except OSError:
+        return _unverifiable(UnverifiableReason.UNREADABLE)
+    try:
+        stored = json.loads(raw)
+        if not isinstance(stored, dict):
+            return _unverifiable(UnverifiableReason.UNREADABLE)
+        if stored["v"] != CHECKPOINT_FORMAT_VERSION:
+            return _unverifiable(UnverifiableReason.UNKNOWN_FORMAT_VERSION)
         key_version = stored["key_version"]
-        if (
-            stored["v"] != CHECKPOINT_FORMAT_VERSION
-            or not isinstance(key_version, int)
-            or isinstance(key_version, bool)
-            or key_version not in keyring.versions
-            or stored["instance_id"] != instance_id
-        ):
-            return None
+        if not isinstance(key_version, int) or isinstance(key_version, bool):
+            return _unverifiable(UnverifiableReason.UNREADABLE)
+        if key_version not in keyring.versions:
+            return _unverifiable(UnverifiableReason.UNKNOWN_KEY_VERSION)
+        if stored["instance_id"] != instance_id:
+            return _unverifiable(UnverifiableReason.OTHER_INSTANCE)
         generation = stored["last_generation"]
         sha256 = stored["last_sha256"]
         if not isinstance(generation, int) or isinstance(generation, bool) or not isinstance(sha256, str):
-            return None
+            return _unverifiable(UnverifiableReason.UNREADABLE)
         expected = checkpoint_mac(keyring, generation, sha256, key_version, instance_id)
         if not isinstance(stored["mac"], str) or not hmac.compare_digest(expected, stored["mac"]):
-            return None
-        return generation, sha256
-    except (OSError, ValueError, KeyError, TypeError):
+            return _unverifiable(UnverifiableReason.INVALID_MAC)
+    except (ValueError, KeyError, TypeError):
+        return _unverifiable(UnverifiableReason.UNREADABLE)
+    return CheckpointReading(CheckpointState.USABLE, generation=generation, sha256=sha256)
+
+
+class CheckpointVerdict(Enum):
+    CORRECT = "correct"
+    TAIL_TRUNCATED = "tail_truncated"
+    TAIL_REPLACED = "tail_replaced"
+    LINE_MISSING = "line_missing"
+
+
+def classify_checkpoint(
+    *,
+    checkpoint_generation: int,
+    checkpoint_sha256: str,
+    last_file_generation: int,
+    sha256_at_checkpoint_generation: str | None,
+) -> CheckpointVerdict:
+    """Compara un checkpoint USABLE con la cola del fichero. Pura.
+
+    El checkpoint puede ir legitimamente por detras del fichero (volumen `keyring` de solo lectura, o fallo
+    de escritura tragado), nunca por delante. Se compara el sha de la generacion del checkpoint y no solo las
+    generaciones: asi se detecta «trunco por debajo de G y reescribo hasta mas de G».
+    `sha256_at_checkpoint_generation` es el de la linea de esa generacion, o `None` si el fichero no la tiene.
+    """
+    if checkpoint_generation > last_file_generation:
+        return CheckpointVerdict.TAIL_TRUNCATED
+    if sha256_at_checkpoint_generation is None:
+        return CheckpointVerdict.LINE_MISSING
+    if not hmac.compare_digest(sha256_at_checkpoint_generation, checkpoint_sha256):
+        return CheckpointVerdict.TAIL_REPLACED
+    return CheckpointVerdict.CORRECT
+
+
+def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tuple[int, str] | None:
+    """`(generacion, sha256)` del checkpoint actual si es USABLE; si no, `None`.
+
+    Para escribir los casos no usables significan lo mismo («reemplazalo»); para validar al arrancar no, y ahi
+    se usa `read_checkpoint`. L-A/N1: un fichero con generacion enorme y MAC basura no debe bloquear los
+    checkpoints legitimos.
+    """
+    reading = read_checkpoint(path, keyring, instance_id)
+    if reading.state is not CheckpointState.USABLE:
         return None
+    assert reading.generation is not None and reading.sha256 is not None
+    return reading.generation, reading.sha256
 
 
 def write_checkpoint(

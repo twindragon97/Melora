@@ -1,0 +1,149 @@
+"""Lector tipado y clasificador del checkpoint del diario de seguridad (M25 P5)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.checkpoint import (
+    CheckpointState,
+    CheckpointVerdict,
+    UnverifiableReason,
+    classify_checkpoint,
+    read_checkpoint,
+    write_checkpoint,
+)
+
+INSTANCE = "instance-a"
+OWNER_SHA = "7e5908" + "0" * 52 + "962d"
+
+
+def _keyring() -> Keyring:
+    return Keyring(active_version=1, keys_by_version={1: b"\x01" * 32})
+
+
+def _written(tmp_path: Path) -> Path:
+    path = tmp_path / "journal.checkpoint"
+    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE)
+    return path
+
+
+def _tampered(path: Path, **changes: object) -> None:
+    stored = json.loads(path.read_bytes())
+    stored.update(changes)
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+
+# --- clasificador ---
+
+
+def _classify(
+    checkpoint_generation: int, checkpoint_sha256: str, last_file_generation: int, file_sha256: str | None
+) -> CheckpointVerdict:
+    return classify_checkpoint(
+        checkpoint_generation=checkpoint_generation,
+        checkpoint_sha256=checkpoint_sha256,
+        last_file_generation=last_file_generation,
+        sha256_at_checkpoint_generation=file_sha256,
+    )
+
+
+def test_owner_real_case_equal_tail_is_correct() -> None:
+    verdict = classify_checkpoint(
+        checkpoint_generation=45,
+        checkpoint_sha256=OWNER_SHA,
+        last_file_generation=45,
+        sha256_at_checkpoint_generation=OWNER_SHA,
+    )
+    assert verdict is CheckpointVerdict.CORRECT
+
+
+def test_checkpoint_legitimately_behind_with_matching_sha_is_correct() -> None:
+    verdict = _classify(40, "aa", 45, "aa")
+    assert verdict is CheckpointVerdict.CORRECT
+
+
+def test_checkpoint_ahead_of_file_is_truncated_tail() -> None:
+    assert _classify(46, "aa", 45, None) is CheckpointVerdict.TAIL_TRUNCATED
+
+
+def test_same_generation_other_sha_is_replaced_tail() -> None:
+    assert _classify(45, "aa", 45, "bb") is CheckpointVerdict.TAIL_REPLACED
+
+
+def test_lower_generation_other_sha_is_replaced_tail() -> None:
+    # Trunco por debajo de G y reescribo hasta una generacion mayor: solo el sha lo delata.
+    assert _classify(40, "aa", 60, "bb") is CheckpointVerdict.TAIL_REPLACED
+
+
+def test_missing_line_inside_range() -> None:
+    assert _classify(40, "aa", 45, None) is CheckpointVerdict.LINE_MISSING
+
+
+def test_classifier_rejects_positional_arguments() -> None:
+    # Los dos enteros intercambiados invertirian en silencio la comprobacion de truncamiento.
+    with pytest.raises(TypeError):
+        classify_checkpoint(45, "aa", 45, "aa")  # type: ignore[misc]
+
+
+# --- lector ---
+
+
+def test_read_usable(tmp_path: Path) -> None:
+    reading = read_checkpoint(_written(tmp_path), _keyring(), INSTANCE)
+    assert reading.state is CheckpointState.USABLE
+    assert (reading.generation, reading.sha256, reading.reason) == (45, OWNER_SHA, None)
+
+
+def test_read_absent(tmp_path: Path) -> None:
+    reading = read_checkpoint(tmp_path / "nope", _keyring(), INSTANCE)
+    assert reading.state is CheckpointState.ABSENT
+    assert reading.generation is None
+
+
+def test_read_invalid_mac(tmp_path: Path) -> None:
+    path = _written(tmp_path)
+    _tampered(path, last_generation=999)
+    reading = read_checkpoint(path, _keyring(), INSTANCE)
+    assert reading.state is CheckpointState.UNVERIFIABLE
+    assert reading.reason is UnverifiableReason.INVALID_MAC
+    assert reading.generation is None
+
+
+def test_read_other_instance(tmp_path: Path) -> None:
+    reading = read_checkpoint(_written(tmp_path), _keyring(), "instance-b")
+    assert reading.state is CheckpointState.UNVERIFIABLE
+    assert reading.reason is UnverifiableReason.OTHER_INSTANCE
+
+
+def test_read_unknown_key_version(tmp_path: Path) -> None:
+    path = _written(tmp_path)
+    _tampered(path, key_version=2)
+    reading = read_checkpoint(path, _keyring(), INSTANCE)
+    assert reading.reason is UnverifiableReason.UNKNOWN_KEY_VERSION
+
+
+@pytest.mark.parametrize("key_version", ["1", True])
+def test_read_non_integer_key_version_is_unreadable(tmp_path: Path, key_version: object) -> None:
+    path = _written(tmp_path)
+    _tampered(path, key_version=key_version)
+    assert read_checkpoint(path, _keyring(), INSTANCE).reason is UnverifiableReason.UNREADABLE
+
+
+def test_read_unknown_format_version(tmp_path: Path) -> None:
+    path = _written(tmp_path)
+    _tampered(path, v=99)
+    reading = read_checkpoint(path, _keyring(), INSTANCE)
+    assert reading.reason is UnverifiableReason.UNKNOWN_FORMAT_VERSION
+
+
+@pytest.mark.parametrize("content", [b"not json", b"[1]", b'{"v": 1}'])
+def test_read_garbage_is_unreadable(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "journal.checkpoint"
+    path.write_bytes(content)
+    reading = read_checkpoint(path, _keyring(), INSTANCE)
+    assert reading.state is CheckpointState.UNVERIFIABLE
+    assert reading.reason is UnverifiableReason.UNREADABLE
