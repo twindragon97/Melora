@@ -40,6 +40,38 @@ _VALID_ROLES = frozenset({"owner", "admin", "listener"})
 # Valores de cadena de `identity.permissions.REVOCABLE_PERMISSIONS`; se repiten aqui por la misma razon.
 # `tests/architecture/test_security_journal_reapply_classification.py` comprueba que no se desincronicen.
 _REVOCABLE_PERMISSION_NAMES = frozenset({"downloads.request"})
+# Valores de cadena de `identity.permissions.Permission`; se repiten aqui por la misma razon. Es la PERTENENCIA al
+# catalogo lo que decide si un nombre de la linea se puede nombrar en un error: la forma no distingue un permiso de un
+# nombre propio. `tests/architecture/test_security_journal_reapply_classification.py` comprueba que no se desincronicen.
+_CATALOGUED_PERMISSION_NAMES = frozenset(
+    {
+        "library.read",
+        "library.manage.own",
+        "playlists.manage.own",
+        "playback.use",
+        "profile.manage.own",
+        "downloads.request",
+        "downloads.manage.own",
+        "downloads.queue.read",
+        "downloads.queue.manage",
+        "downloads.settings.manage",
+        "catalog.correct",
+        "media.delete",
+        "users.read",
+        "users.manage",
+        "users.delete",
+        "users.roles.assign",
+        "users.roles.assign.admin",
+        "invitations.manage",
+        "server.settings.read",
+        "server.settings.manage",
+        "server.status.read",
+        "providers.credentials.manage",
+        "server.maintenance.run",
+        "audit.read",
+        "owner.transfer",
+    }
+)
 _DIGEST_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -131,12 +163,22 @@ def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> li
         restore = _string_set(payload, "restored", where)
         # Propiedad de la LINEA, no del estado resultante: Melora solo escribe esta linea tras
         # `check_permission_changes`, asi que lo que no sea subconjunto de REVOCABLE_PERMISSIONS no lo escribio ella
-        # (a ningun usuario). Un nombre desconocido tampoco esta en el conjunto, y falla igual. Se nombra el permiso
-        # (identificador del catalogo), nunca el sujeto.
-        offending = sorted((revoke | restore) - _REVOCABLE_PERMISSION_NAMES)
+        # (a ningun usuario). Un nombre desconocido tampoco esta en el conjunto, y falla igual.
+        # El nombre viene de la LINEA, que puede estar forjada: `JournalReconciliationError` se relanza tal cual
+        # (`_SANITIZED_ERRORS`, backup/reconciliation_run.py) prometiendo que no lleva datos controlados por el
+        # atacante. Por eso solo se nombra lo que PERTENECE al catalogo (`_CATALOGUED_PERMISSION_NAMES`); lo demas se
+        # cuenta, nunca se copia. Nunca el sujeto.
+        offending = (revoke | restore) - _REVOCABLE_PERMISSION_NAMES
         if offending:
+            nameable = sorted(offending & _CATALOGUED_PERMISSION_NAMES)
+            unrecognized = len(offending) - len(nameable)
+            detail = []
+            if nameable:
+                detail.append(", ".join(nameable))
+            if unrecognized:
+                detail.append(f"{unrecognized} nombre(s) no reconocido(s)")
             raise JournalReconciliationError(
-                f"{where}: permiso no retirable en el diario ({', '.join(offending)}); linea forjada o corrupta"
+                f"{where}: permiso no retirable en el diario ({'; '.join(detail)}); linea forjada o corrupta"
             )
         return [ApplyPermissionDiff(subject, revoke, restore, generation)]
     if kind == OWNER_TRANSFERRED_KIND:

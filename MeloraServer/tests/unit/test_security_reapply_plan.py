@@ -98,6 +98,38 @@ def test_permissions_changed_message_names_the_permission_but_no_subject() -> No
     assert ALICE not in message
 
 
+_FORGED_NAMES = [
+    pytest.param("x\n[2026-11-22] FALSE ENTRY " + "ab" * 32, id="newline-and-hex"),
+    pytest.param("a" * 5_000_000, id="five-megabytes"),
+    pytest.param("ab" * 32, id="bare-digest"),
+    pytest.param("pseudonym-0123", id="pseudonym"),
+    pytest.param("juan.perez", id="well-shaped-but-not-in-catalogue"),
+    pytest.param("no.existe.nunca", id="well-shaped-unknown-permission"),
+    pytest.param("users.manage\ninjected.line", id="catalogued-prefix-with-newline"),
+]
+
+
+@pytest.mark.parametrize("forged", _FORGED_NAMES)
+def test_a_forged_permission_name_is_counted_never_copied(forged: str) -> None:
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "permissions_changed", {"revoked": [forged], "restored": []})], 0)
+    message = str(error.value)
+    assert forged not in message
+    assert "\n" not in message
+    assert len(message) < 300
+    assert "1 nombre(s) no reconocido(s)" in message
+
+
+def test_a_catalogued_but_not_revocable_permission_is_named_next_to_the_count() -> None:
+    payload = {"revoked": ["users.manage", "bad\nname"], "restored": []}
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "permissions_changed", payload)], 0)
+    message = str(error.value)
+    assert "users.manage" in message
+    assert "1 nombre(s) no reconocido(s)" in message
+    assert "bad" not in message
+
+
 def test_owner_transferred_is_one_atomic_operation_with_the_outgoing_as_subject() -> None:
     plan = plan_security_reapply([_line(7, "owner_transferred", {"to_digest": BOB}, subject=ALICE, version=2)], 0)
     assert plan == [TransferOwnership(_ref(ALICE, 2), _ref(BOB, 2), 7)]

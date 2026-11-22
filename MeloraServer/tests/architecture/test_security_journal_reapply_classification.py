@@ -7,7 +7,7 @@ obliga a decidir la categoria dos veces, una en cada sitio.
 
 from __future__ import annotations
 
-from melora.identity.permissions import REVOCABLE_PERMISSIONS, Role
+from melora.identity.permissions import REVOCABLE_PERMISSIONS, Permission, Role
 from melora.platform.security_journal import reapply_plan
 from melora.platform.security_journal.format import JOURNAL_KINDS
 
@@ -60,6 +60,10 @@ def test_la_clasificacion_coincide_con_el_plan() -> None:
 def test_los_roles_duplicados_en_el_plan_coinciden_con_el_enum_role() -> None:
     # `platform` no importa de `identity`, asi que el plan repite los valores; una prueba si puede importar de ambos.
     assert reapply_plan._VALID_ROLES == {str(role) for role in Role}
+
+
+def test_los_permisos_nombrables_duplicados_en_el_plan_coinciden_con_el_enum_permission() -> None:
+    assert reapply_plan._CATALOGUED_PERMISSION_NAMES == {str(permission) for permission in Permission}
 
 
 def test_los_permisos_revocables_duplicados_en_el_plan_coinciden_con_el_original() -> None:

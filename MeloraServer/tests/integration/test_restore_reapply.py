@@ -771,12 +771,15 @@ async def test_un_permiso_desconocido_falla_cerrado_sin_datos_personales(connect
     await _seed_owner(connection)
     user = await _insert_user(connection)
     base = await _counter(connection)
-    lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": ["no.existe.nunca"], "restored": []})]
+    forged = "no.existe.nunca\n" + "ab" * 32
+    lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": [forged], "restored": []})]
 
     with pytest.raises(JournalReconciliationError) as raised:
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
     assert str(user) not in str(raised.value)
+    assert "no.existe.nunca" not in str(raised.value)
+    assert "ab" * 32 not in str(raised.value)
 
 
 async def test_una_identidad_resucitada_no_recibe_permisos(connection: AsyncConnection) -> None:

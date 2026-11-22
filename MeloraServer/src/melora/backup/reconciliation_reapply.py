@@ -40,8 +40,8 @@ Reglas de este modulo:
   codigo: "debe haber un Owner" solo si se escribio un rol, y "activo" y "con sus permisos exclusivos" solo para
   quien este paso toco.
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
-  `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
-  contra `Permission` y uno desconocido es `ReapplyError`. A una identidad resucitada no se le reaplican.
+  `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres ya llegan
+  validados: los rechaza el plan (`reapply_plan`) con `JournalReconciliationError`, no este modulo. A una identidad resucitada no se le reaplican.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
 """
 
@@ -141,7 +141,9 @@ async def reapply_security_state(
     transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
     last_transfer = transfers[-1] if transfers else None
     # Usuarios cuyo rol, estado o retirada de un permiso de `OWNER_ONLY_PERMISSIONS` escribio ESTE paso: el invariante
-    # final solo juzga a un Owner que el paso toco. Un diff de permisos que no retira ninguno de esos NO los incluye.
+    # final solo juzga a un Owner que el paso toco. Hoy una linea del diario no puede retirar uno de esos (el plan
+    # solo deja pasar lo revocable, ver `reapply_plan`); la rama se conserva como defensa en profundidad, y por si el
+    # conjunto revocable crece.
     touched_user_ids: set[uuid.UUID] = set()
     final_owner_id: uuid.UUID | None = None
     protected_owner_id: uuid.UUID | None = None
@@ -256,9 +258,9 @@ async def reapply_security_state(
     #   2. Que quede un Owner y este `active` (`permissions.py`, `can_act_on`, dice por que uno desactivado no se
     #      recupera). La de "queda uno" solo se exige si se escribio un rol (motivo arriba); la de "activo", solo
     #      a quien este paso toco.
-    #   3. Que el Owner conserve `OWNER_ONLY_PERMISSIONS`, tambien solo para quien este paso toco. No es redundante
-    #      con la validacion de `reapply_plan`: cubre ademas una fila `granted = false` heredada de la copia
-    #      restaurada, que no viene de ninguna linea del diario.
+    #   3. Que el Owner conserve `OWNER_ONLY_PERMISSIONS`, tambien solo para quien este paso toco. Desde una linea
+    #      del diario hoy no se alcanza (lo impide `reapply_plan`); se queda porque cubre ademas una fila
+    #      `granted = false` heredada de la copia restaurada, que no viene de ninguna linea del diario.
     #
     # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`, D-328.4) prohibe
     # desactivar al Owner y su rol solo cambia con `owner.transfer`, cuyo destino debe estar activo. Solo vendria de una
