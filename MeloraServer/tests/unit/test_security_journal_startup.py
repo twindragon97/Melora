@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal import startup, writer
@@ -49,7 +50,7 @@ def write_checkpoint(
 ) -> None:
     _PLANTED_LINES[generation] = sha256
     checkpoint_module.write_checkpoint(
-        path, keyring, generation, sha256, instance_id, sha256_at_generation=_PLANTED_LINES.get
+        path, keyring, generation, sha256, instance_id, sha256_at_generation=_PLANTED_LINES.get, contrasted_after=0
     )
 
 
@@ -424,6 +425,39 @@ def test_ventana_no_vacia_pide_las_filas_del_rango_y_las_contrasta(
     assert asked == [(3, 6)]
 
 
+@pytest.mark.parametrize(
+    "database_failure",
+    [
+        DBAPIError("SELECT 1", None, Exception("canceling statement due to statement timeout")),
+        TimeoutError(),
+    ],
+    ids=["server_statement_timeout", "client_timeout"],
+)
+def test_un_fallo_de_la_base_al_arrancar_no_manda_a_reponer_el_fichero(
+    database_failure: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P3: el vencimiento del servidor (`DBAPIError`, no `OSError`) y el del cliente (`TimeoutError`, que SI es
+    `OSError`) culpan a la base, no al fichero: el operador no debe reponer un diario que esta bien."""
+    truth = [_row(g) for g in range(1, 7)]
+    journal = writer.journal_path(tmp_path)
+    _write_chain(journal, truth)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 3, _line_sha(journal, 3))
+
+    async def fake_mirror(_engine):
+        return _state(6, 6)
+
+    async def failing_rows(_engine, _after, _until):
+        raise database_failure
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    monkeypatch.setattr(startup, "_read_journaled_window_rows", failing_rows)
+    with pytest.raises(JournalStartupRefused, match="contra la base de datos") as refused:
+        asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
+    assert "Reponga el fichero" not in str(refused.value)
+    assert refused.value.__cause__ is database_failure
+
+
 def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """H2: con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
     journal = tmp_path / "journal.jsonl"
@@ -676,7 +710,8 @@ def test_checkpoint_con_key_version_ausente_del_llavero_se_reemplaza(tmp_path: P
     target = tmp_path / "journal.checkpoint"
     other_keyring = Keyring(active_version=7, keys_by_version={7: bytes(range(32))})
     checkpoint_module.write_checkpoint(
-        target, other_keyring, 50, "ee" * 32, str(INSTANCE), sha256_at_generation=lambda generation: None
+        target, other_keyring, 50, "ee" * 32, str(INSTANCE), sha256_at_generation=lambda generation: None,
+        contrasted_after=0,
     )
     write_checkpoint(target, KEYRING, 3, "cc" * 32)
     content = json.loads(target.read_text(encoding="utf-8"))
@@ -706,7 +741,7 @@ def test_checkpoint_valido_y_mayor_no_se_reemplaza_y_deja_aviso(
 
 def _advance(target: Path, generation: int, sha256: str, file_lines: dict[int, str]) -> None:
     checkpoint_module.write_checkpoint(
-        target, KEYRING, generation, sha256, str(INSTANCE), sha256_at_generation=file_lines.get
+        target, KEYRING, generation, sha256, str(INSTANCE), sha256_at_generation=file_lines.get, contrasted_after=0
     )
 
 
@@ -1126,7 +1161,7 @@ def test_el_vaciado_con_la_negativa_del_checkpoint_no_lanza_y_lo_comunica_solo_e
         monkeypatch, tmp_path, writer._FileTail(5, "55" * 32, str(INSTANCE)), {1: "ff" * 32, 5: "55" * 32}
     )
     checkpoint_module.write_checkpoint(
-        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get
+        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get, contrasted_after=0
     )
 
     appended =asyncio.run(startup.flush_and_checkpoint(object(), tmp_path / "j", KEYRING, target))  # type: ignore[arg-type]
@@ -1143,7 +1178,7 @@ def test_el_vaciado_normal_avala_la_cola(tmp_path: Path, monkeypatch: pytest.Mon
         monkeypatch, tmp_path, writer._FileTail(5, "55" * 32, str(INSTANCE)), {1: "aa" * 32, 5: "55" * 32}
     )
     checkpoint_module.write_checkpoint(
-        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get
+        target, KEYRING, 1, "aa" * 32, str(INSTANCE), sha256_at_generation={1: "aa" * 32}.get, contrasted_after=0
     )
 
     outcome =asyncio.run(

@@ -123,7 +123,7 @@ def _write_checkpoint_at(checkpoint_file: Path, instance_id, lines: list[str], g
     shas = {int(parse_line(line)["generation"]): str(parse_line(line)["sha256"]) for line in lines}
     write_checkpoint(
         checkpoint_file, _KEYRING, generation, shas[generation], str(instance_id),
-        sha256_at_generation=shas.get,
+        sha256_at_generation=shas.get, contrasted_after=0,
     )
 
 
@@ -132,7 +132,7 @@ def _write_checkpoint_at_tail(checkpoint_file: Path, instance_id, lines: list[st
     last_generation = max(shas)
     write_checkpoint(
         checkpoint_file, _KEYRING, last_generation, shas[last_generation], str(instance_id),
-        sha256_at_generation=shas.get,
+        sha256_at_generation=shas.get, contrasted_after=0,
     )
 
 

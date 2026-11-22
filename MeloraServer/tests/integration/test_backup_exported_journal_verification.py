@@ -117,7 +117,7 @@ async def test_honest_exported_journal_passes_the_real_mirror_contrast(
     try:
         await verify_exported_journal(
             test_db_env, owner, exported_file, _export_of(lines), attested if has_attestation else None,
-            str(instance_id),
+            str(instance_id), appended_before_export=_export_of(lines).last_generation,
         )
     finally:
         await owner.dispose()
@@ -133,7 +133,7 @@ async def test_line_rewritten_after_the_attested_generation_is_refused_by_the_re
         with pytest.raises(BackupError, match="contradice el espejo") as refused:
             await verify_exported_journal(
                 test_db_env, owner, exported_file, _export_of(lines), attested if has_attestation else None,
-                str(instance_id),
+                str(instance_id), appended_before_export=_export_of(lines).last_generation,
             )
     finally:
         await owner.dispose()

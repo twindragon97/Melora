@@ -28,7 +28,9 @@ def _keyring() -> Keyring:
 
 def _written(tmp_path: Path) -> Path:
     path = tmp_path / "journal.checkpoint"
-    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda generation: None)
+    write_checkpoint(
+        path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda generation: None, contrasted_after=0
+    )
     return path
 
 
@@ -154,7 +156,9 @@ def test_read_garbage_is_unreadable(tmp_path: Path, content: bytes) -> None:
 
 
 def _rewrite(path: Path, generation: int = 46, sha256: str = "b" * 64) -> None:
-    write_checkpoint(path, _keyring(), generation, sha256, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA)
+    write_checkpoint(
+        path, _keyring(), generation, sha256, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA, contrasted_after=0
+    )
 
 
 def _rejected(tmp_path: Path) -> list[Path]:
@@ -184,7 +188,9 @@ def test_absent_checkpoint_sets_nothing_aside(tmp_path: Path) -> None:
 def test_usable_up_to_date_checkpoint_is_untouched(tmp_path: Path) -> None:
     path = _written(tmp_path)
     before = path.read_bytes()
-    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA)
+    write_checkpoint(
+        path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA, contrasted_after=0
+    )
     assert path.read_bytes() == before
     assert _rejected(tmp_path) == []
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.engine import create_app_engine
@@ -58,12 +59,21 @@ logger = logging.getLogger(__name__)
 FLUSH_INTERVAL_SECONDS = 60.0
 
 #: Tope de la ventana que el vaciado contrasta CON EL CERROJO puesto. Un diario legitimo son eventos de seguridad
-#: (altas, contrasenas, traspasos): decenas de miles de lineas serian anos de uso. Una pasada de 50 000 lineas
-#: cuesta decenas de ms y la lectura de filas esta acotada por `_WINDOW_QUERY_TIMEOUT_SECONDS`; por encima de eso
-#: el checkpoint se queda quieto y se registra, en vez de retener el cerrojo.
+#: (altas, contrasenas, traspasos): decenas de miles de lineas serian anos de uso. Estimacion, NO medida: una
+#: pasada de 50 000 lineas costaria del orden de centenares de ms hasta ~2 s (hash y lectura de fichero), y la
+#: lectura de filas esta acotada por `_WINDOW_QUERY_TIMEOUT_MS`; por encima del tope el checkpoint se queda quieto
+#: y se registra, en vez de retener el cerrojo.
+#:
+#: DECISION ACEPTADA, estado sin salida: si se pierde el checkpoint y el diario ya tiene mas de este tope de
+#: lineas, la ventana (0, cola] lo supera, nunca se escribe un checkpoint y `FlushOutcome.checkpoint_attests_tail`
+#: queda en `False`, de modo que TODAS las copias de seguridad se niegan. Se acepta porque 50 000 eventos de
+#: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario. La
+#: salida es la orden de recuperacion de P9 (ADR-0044), que reconstruye el diario/checkpoint desde el espejo; hasta
+#: que exista, el estado es irrecuperable sin intervencion manual.
 MAX_ATTESTED_WINDOW_LINES = 50_000
 
-#: Limite de la consulta de filas del contraste, que corre con el cerrojo del diario puesto. El motor de `api` no
+#: Limite de la consulta de filas del contraste. Corre con el cerrojo del diario puesto en el vaciado, pero se
+#: aplica igual en el arranque y en la copia de seguridad, que no lo tienen. El motor de `api` no
 #: pone `statement_timeout` (reconciliacion larga), asi que se pone LOCAL a esta transaccion: 5 s es holgado para
 #: leer <= 50 000 filas, y queda POR DEBAJO de `LOCK_TIMEOUT_SECONDS` (10 s) para que los demas escritores no
 #: caigan por tiempo de espera antes de que el vaciado suelte: un PostgreSQL colgado (red, o un `ALTER` con
@@ -279,9 +289,11 @@ async def initialize_journal(engine: AsyncEngine) -> bool:
 @dataclass(frozen=True, slots=True)
 class FlushOutcome:
     appended: int
-    #: `False` si, tras el vaciado, hay un checkpoint USABLE que no coincide con la cola: `write_checkpoint` se
-    #: nego a avanzar (o la cola va por detras de el). Ausente o fallo de escritura no cuentan: son los casos
-    #: tolerados. Solo la copia de seguridad lo convierte en fallo.
+    #: `False` si, tras el vaciado, el checkpoint vigente no avala la cola. Fuente: `attest_under_lock` en
+    #: `flush_and_checkpoint_outcome`, que lo deja en `False` cuando `_window_is_attested` no deja avanzar (ventana
+    #: contradicha por el espejo, por encima de `MAX_ATTESTED_WINDOW_LINES`, cola por debajo del espejo, o fallo
+    #: al leer filas) y cuando el checkpoint releido es USABLE pero no coincide con la cola. Solo la copia de
+    #: seguridad lo convierte en fallo; el arranque y el vaciado periodico no lanzan por ello.
     checkpoint_attests_tail: bool
     #: `(generacion, sha256)` que el checkpoint vigente avalaba al terminar el vaciado, releido bajo el cerrojo.
     #: `None` si no habia nada avalado (checkpoint ausente o inverificable, cola vacia o fallo de lectura). Es lo
@@ -559,6 +571,14 @@ async def verify_journal(
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file}: {error}; no se arranca. "
             "Reponga el fichero del volumen de instancia."
+        ) from error
+    except (DBAPIError, TimeoutError) as error:
+        # Antes que `OSError`: `TimeoutError` lo es, y el fichero no tiene la culpa. Lo que fallo fue la consulta
+        # de filas del espejo (vencimiento del servidor = `DBAPIError`, del cliente = `TimeoutError`).
+        raise JournalStartupRefused(
+            f"No se pudo comprobar el diario de seguridad {journal_file} contra la base de datos "
+            f"({type(error).__name__}); no se arranca. El fichero no se ha dado por malo: compruebe que la base "
+            "responde y vuelva a arrancar."
         ) from error
     except (OSError, JournalCorrupt, JournalUnavailable) as error:
         raise JournalStartupRefused(

@@ -270,7 +270,7 @@ async def verify_exported_journal(
     exported: JournalExport,
     attested: tuple[int, str] | None,
     instance_id: str,
-    appended_before_export: int | None = None,
+    appended_before_export: int | None,
 ) -> None:
     """Contrasta el diario YA copiado con lo que el vaciado avalo. `BackupError` si algo no cuadra.
 
@@ -279,6 +279,9 @@ async def verify_exported_journal(
     - Sin pareja (checkpoint ausente: instancia nueva, o inverificable) no se exige lo que no existe, pero tampoco
       se firma sin contraste: se contrasta TODO el diario `(0, ultima]` contra las filas del espejo. Es mas caro
       y mas estricto, y evita que «no hay checkpoint» sea la puerta por la que se firma una cadena recalculada.
+
+    `appended_before_export` es obligatorio a proposito: `None` significa «el espejo nunca anexo nada», no «sin
+    comprobacion», y que no tenga valor por omision hace que un llamador que lo olvide rompa en la llamada.
     """
     after = 0 if attested is None else attested[0]
     if exported.last_generation < after:

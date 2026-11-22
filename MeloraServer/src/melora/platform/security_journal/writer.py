@@ -594,7 +594,8 @@ async def flush(
     `asyncio.to_thread` las lecturas de fichero. Es valido porque el bloqueo pertenece al descriptor, no al hilo.
     El bucle de eventos NO se detiene mientras el hilo usa el descriptor: lo que espera es esta corrutina. La
     seguridad depende de que el descriptor sea LOCAL a `flush`: nadie mas lo ve, y `flush` no lo cierra hasta
-    que el callback ha terminado.
+    que el lector queda libre (`_wait_until_reader_idle`). Eso NO exige que el callback haya terminado: con una
+    cancelacion, `_cancel_and_unwind` lo espera como mucho `_CANCEL_UNWIND_SECONDS` y puede seguir vivo despues.
     Si `flush` se cancela, se cancela el callback y se espera (con limite) a que se deshaga; el descriptor no se
     cierra mientras un hilo lo lea (`LockedLineReader.close`). Se relanza una cancelacion.
     """

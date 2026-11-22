@@ -217,7 +217,7 @@ def write_checkpoint(
     instance_id: str,
     *,
     sha256_at_generation: Callable[[int], str | None],
-    contrasted_after: int | None = None,
+    contrasted_after: int,
 ) -> None:
     """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino.
 
@@ -230,10 +230,11 @@ def write_checkpoint(
     (`classify_checkpoint`). Si no, se registra como error y no se escribe nada; si no, un atacante que reescribe
     el fichero y recalcula la cadena (SHA-256 sin clave) haria firmar la falsificacion al vaciado periodico.
     `sha256_at_generation` es obligatorio a proposito y debe leer por el descriptor que ya tiene el bloqueo del
-    diario (ver `writer.flush`).
+    diario (ver `writer.flush`). `contrasted_after` tambien: es la generacion del checkpoint que el llamante leyo
+    al contrastar la ventana (0 si no habia), y sin el un llamador que lo olvide dejaria de comprobar en silencio.
     """
     current = _read_valid_checkpoint(path, keyring, instance_id)
-    if contrasted_after is not None and (0 if current is None else current[0]) < contrasted_after:
+    if (0 if current is None else current[0]) < contrasted_after:
         # El llamante contrasto (contrasted_after, cola] con el checkpoint que leyo; si ahora hay uno mas bajo o
         # ninguno (desaparecio o lo reemplazaron en el hueco de la consulta), el tramo hasta el nuevo no se vio.
         logger.error("security_journal.checkpoint_changed_during_contrast")
