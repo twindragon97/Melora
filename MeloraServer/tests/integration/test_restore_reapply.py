@@ -328,6 +328,56 @@ async def test_falla_cerrado_si_no_queda_ningun_owner(connection: AsyncConnectio
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
 
+async def test_desactivar_a_c_y_despues_traspasarle_la_propiedad_falla_cerrado_en_vez_de_dejar_un_owner_desactivado(
+    connection: AsyncConnection,
+) -> None:
+    """`write_role` solo toca `role`: el traspaso a un C ya desactivado dejaba la instancia sin Owner utilizable."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "user_disabled", user_c, 2, {"via": "admin"}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+    ]
+
+    with pytest.raises(ReapplyError, match="desactivado") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert "break-glass" in str(raised.value)
+    assert str(user_c) not in str(raised.value)
+
+
+async def test_un_user_disabled_sobre_el_unico_owner_sin_traspasos_falla_cerrado(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    only_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "user_disabled", only_owner, 2, {"via": "admin"})]
+
+    with pytest.raises(ReapplyError, match="desactivado") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert "break-glass" in str(raised.value)
+    assert str(only_owner) not in str(raised.value)
+
+
+async def test_la_ausencia_de_owner_y_la_de_un_owner_activo_se_distinguen_en_el_mensaje(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    only_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "role_changed", only_owner, 2, {"from": "owner", "to": "listener"})]
+
+    with pytest.raises(ReapplyError, match="ningún Owner|ningun Owner") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert "desactivado" not in str(raised.value)
+
+
 async def test_cadena_de_traspasos_con_el_intermedio_resucitado_deja_un_unico_owner_y_es_c(
     connection: AsyncConnection,
 ) -> None:

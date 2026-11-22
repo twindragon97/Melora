@@ -33,7 +33,7 @@ Reglas de este modulo:
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
 * Un traspaso cuyo destino no se resuelve (dado de alta despues de la copia, o con una version de clave que el
   llavero no tiene) o es resucitado se cuenta como omitido; el destino no resuelto se avisa con un `warning`.
-* Al terminar, debe haber al menos un Owner; si no, `ReapplyError` (el indice unico ya impide que haya dos).
+* Al terminar, debe haber un Owner y estar `active`; si no, `ReapplyError` (el indice unico ya impide que haya dos).
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
   `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
   contra `Permission` y uno desconocido es `ReapplyError`. A una identidad resucitada no se le reaplican.
@@ -74,7 +74,7 @@ _SELECT_KEY_VERSIONS_SQL = text(
 )
 _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
-_COUNT_OWNERS_SQL = text("SELECT count(*) FROM app_user WHERE role = 'owner'")
+_SELECT_OWNER_STATUSES_SQL = text("SELECT status FROM app_user WHERE role = 'owner'")
 
 
 class ReapplyError(RuntimeError):
@@ -225,8 +225,25 @@ async def reapply_security_state(
     # `roles` delante, el paso fallaba en cualquier base que aun no tenga Owner --`_prepare` evalua la compuerta
     # ANTES del bootstrap, y la base de pruebas esta vacia--, lo que obligaba a sembrar un Owner en pruebas
     # ajenas: un fallo falso que ademas ensuciaba estado compartido.
-    if roles and (await connection.execute(_COUNT_OWNERS_SQL)).scalar_one() < 1:
-        raise ReapplyError("tras reaplicar el diario no queda ningun Owner")
+    #
+    # El invariante final tiene dos mitades con garante distinto: "como mucho un Owner" lo garantiza el indice unico
+    # parcial `ux_app_user_single_owner`, y aqui se exige la otra: que quede uno y que este `active`. Un Owner
+    # desactivado no se autentica y permissions.py prohibe a cualquiera actuar sobre un objetivo Owner, asi que la
+    # instancia quedaria sin administrador utilizable (`write_role` no toca `status`, y un `user_disabled` puede
+    # caer sobre el Owner). Lo de "estar activo" tambien se evalua si solo se escribio un estado, pero sin Owner en la
+    # base no se exige nada a menos que se haya tocado un rol (mismo motivo que arriba).
+    if roles or statuses:
+        owner_statuses = list((await connection.execute(_SELECT_OWNER_STATUSES_SQL)).scalars())
+        if not owner_statuses and roles:
+            raise ReapplyError(
+                "tras reaplicar el diario no queda ningun Owner: el operador debe recuperar el acceso con "
+                "`melora break-glass`"
+            )
+        if any(owner_status != "active" for owner_status in owner_statuses):
+            raise ReapplyError(
+                "tras reaplicar el diario el Owner que queda esta desactivado y no podria autenticarse ni ser "
+                "reactivado por nadie: el operador debe recuperar el acceso con `melora break-glass`"
+            )
     result = ReapplyResult(
         statuses, roles, permission_diffs, unknown, resurrected_skipped, protected_owner_skipped
     )
