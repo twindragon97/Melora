@@ -4566,6 +4566,73 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 77. Las dos puertas adelantadas: **BLOCK** las dos, y lo que enseñan (2026-11-22)
+
+Novedad de método: esta vez revisión y auditoría se lanzaron **sobre lo ya comitado** (`f3a75878..HEAD`) **mientras
+se seguía escribiendo**, en paralelo con tres agentes de código. Sale más barato que una pasada enorme al final y
+encuentra los defectos antes. Las dos dieron **BLOCK**, y las dos tenían razón.
+
+### Lo que bloqueaba, y lo que tiene en común
+
+**H-A (auditoría) — el «Owner protegido» no estaba protegido de que lo desactivaran.** La guarda estaba sólo en la
+rama de `SetRole`; un `user_disabled` sobre el Owner protegido **se aplicaba**. Resultado: `role='owner'` y
+`status='disabled'`, único Owner (lo garantiza el índice), **no puede autenticarse**, y nadie más puede tocar un
+objetivo Owner. Denegación de administración permanente, con el cristal roto como única salida. Al arreglarlo
+apareció **una tercera vía** que la auditoría no había visto: también se le **retiraban los permisos**.
+
+**ALTA-1 (revisión) — un traspaso inaplicable con el Owner de la copia borrado deja la reconciliación en bucle.**
+Copia con X como único Owner; después se da de alta a Y, X traspasa a Y y X se borra; se restaura. Y no existe, X
+sí y es resucitado ⇒ nada degrada a X ⇒ el paso 5 lo purga y choca con `LAST_OWNER` (`ME008`) **en cada arranque**.
+
+**H-B (auditoría) — la cadena de traspasos no se validaba.** Con el efecto neto, un diario con `A→B` y luego `C→D`
+(C nunca fue Owner) producía **D como Owner sin una queja**; antes fallaba cerrado por el índice único. Y el
+saliente dejaba de usarse, así que una línea forjada bastaba con un `to_digest`.
+
+**Lo que los tres tienen en común, y es la lección:** son **consecuencias de mis dos rediseños del mismo día**
+—atomicidad y efecto neto—, no defectos heredados. Un rediseño que arregla un fallo permanente puede crear otro
+por un camino vecino, y **la única forma de verlo fue escribir el escenario intersección**. Los casos sueltos
+estaban cubiertos; lo que rompía era la **conjunción** de dos de ellos.
+
+### Lo que enseñó sobre las pruebas
+
+- **Una prueba verde tapaba H-A, con el aviso delante.** `…user_disabled_del_saliente_arranca` afirmaba
+  `[0] == "owner"`, o sea **sólo el rol**, nunca el `status`. El agente que la escribió **me avisó** («sospecho que
+  deja una instancia con Owner deshabilitado, pero eso no lo he medido») y no actué. El aviso de un agente sobre
+  algo que no midió es un hallazgo a medias: hay que terminarlo, no archivarlo.
+- **La revisión identificó una mutación que quedaría verde:** `skipped_protected_owner` aparecía en las pruebas
+  **una sola vez y con valor 0**, así que borrar su término de la suma no rompía nada (MEDIA-5).
+- **Una prueba con nombre imposible** (MEDIA-4): afirmaba omitir un traspaso por versión de clave ausente, pero la
+  guarda global del mismo diff hace que eso **falle cerrado antes**; era un duplicado de «el destino no existe».
+
+### Mi medición de los roles literales, corregida a la tercera
+
+Lo he dicho mal **tres veces**. Medido bien, contando las formas **sin comillas** y separando código de prosa: de
+**86** migraciones, **59** resuelven el rol configurado y **6 ejecutan un literal** — 0067, 0068, 0069, 0076, 0077
+y **0084, que es mía de esta ronda**. La 0082 sólo lo nombra en prosa.
+
+De las seis, **sólo una era peligrosa**: la **0077** concede `SELECT, UPDATE` al literal y su pareja de revocación
+es la **0082**, que revoca al **configurado** — el par asimétrico. Las otras cuatro tienen `GRANT` y `REVOKE`
+emparejados dentro de la misma migración, así que son autoconsistentes y un literal inexistente las hace reventar,
+que es fallo cerrado. **Quedan como deuda, no como defecto.**
+
+La lección de método: un `grep` de `"melora_app"` **entre comillas** no ve `TO melora_app`, y por eso mis tres
+recuentos fueron mal. Contar requiere incluir las dos formas y excluir la prosa de los docstrings.
+
+### Abierto, con decisión
+
+- **BAJA-9:** el paso 8 escribe el espejo **sin** `assert_claim_held`, a diferencia de los demás. Preexistente,
+  pero el commit `c77fc551` fija por escrito la invariante contraria. **Se arregla.**
+- **BAJA-11:** la limpieza del escenario e2e puede dejar `melora_ci` **sin Owner** si un borrado intermedio falla.
+  **Se arregla.**
+- **H-D:** el lease estricto puede abortar un arranque si el proceso se congela más de 60 s sin que nadie retome.
+  **Aceptado:** es transitorio, se recupera al reiniciar el contenedor, y la alternativa es dejar que un reclamante
+  sin garantía de exclusión siga escribiendo.
+- **MEDIA-3 (revisión):** «queda un Owner» **no** implica «queda un Owner usable», porque el recuento ignora
+  `status`. Queda dicho aquí; el arreglo de H-A cierra el camino que lo provocaba.
+- **El invariante que ninguna prueba fija:** «gana el último destino de la cadena». En la única prueba de cadena,
+  el último aplicable es también el único, así que primero y último **coinciden**. Lo nombró la revisión y es justo
+  el tipo de verde que no prueba lo que parece.
+
 ## 76. Las revocaciones de la contención son no-ops en el camino de Melora (2026-11-21)
 
 Medido hoy al comprobar el hallazgo H4, y **cambia lo que esas tres líneas significan**.
