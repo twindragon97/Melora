@@ -74,7 +74,7 @@ _SELECT_KEY_VERSIONS_SQL = text(
 )
 _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
-_SELECT_OWNER_STATUSES_SQL = text("SELECT status FROM app_user WHERE role = 'owner'")
+_SELECT_OWNER_STATUSES_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
 
 
 class ReapplyError(RuntimeError):
@@ -129,13 +129,17 @@ async def reapply_security_state(
     now = datetime.now(timezone.utc)
     statuses = roles = permission_diffs = unknown = resurrected_skipped = protected_owner_skipped = 0
     transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
-    first_transfer = transfers[0] if transfers else None
+    last_transfer = transfers[-1] if transfers else None
+    # Usuarios cuyo rol o estado escribio ESTE paso: el invariante final solo juzga a un Owner que el paso toco.
+    touched_user_ids: set[uuid.UUID] = set()
     final_owner_id: uuid.UUID | None = None
     protected_owner_id: uuid.UUID | None = None
     # Solo las entradas con generacion POSTERIOR a esta estan protegidas: las anteriores al traspaso que hizo Owner al
     # final describen a un usuario que todavia no lo era, y omitirlas dejaba, p. ej., un Owner desactivado (ALTA-1).
-    # 0 = sin ventana: sin traspaso aplicable el Owner de la base nunca cedio la propiedad segun el diario, asi que
-    # ninguna entrada presupone un traspaso y se protegen todas.
+    # La propiedad se escribe en ESA misma posicion (el ultimo traspaso), de modo que ventana y promocion coinciden:
+    # todo lo anterior se aplica sobre el futuro Owner como no-Owner, que es lo que el diario dice en ese momento.
+    # Con traspasos pero ninguno aplicable, se protege al Owner de la base en TODAS sus entradas (ventana 0). Sin ningun
+    # traspaso `protected_owner_id` queda en `None` y no se protege nada, a proposito: nada presupone un traspaso.
     protected_after_generation = 0
     # Antes de resolver la cadena: una version de clave ausente es "falta una clave", no "diario forjado" (MEDIA-2).
     # Tambien antes de resolver el sujeto: "el sujeto ya no existe" solo es una conclusion valida si la clave con la
@@ -171,17 +175,21 @@ async def reapply_security_state(
         permission_diff = _catalogued(operation) if isinstance(operation, ApplyPermissionDiff) else None
         user_id = user_by_digest.get(operation.subject.subject_digest)
         if isinstance(operation, TransferOwnership):
-            # La cadena entera ya se resolvio arriba: se aplica una sola vez, en el primer traspaso del plan.
-            if operation is not first_transfer or final_owner_id is None:
+            # La cadena entera ya se resolvio arriba: se aplica una sola vez, en el ULTIMO traspaso del plan. En el
+            # primero, el ascenso previo del futuro Owner (requisito de un traspaso) se aplicaria sobre quien el codigo
+            # ya hizo Owner, y degradarlo dejaba cero Owner.
+            if operation is not last_transfer or final_owner_id is None:
                 continue
             # Degradar antes de promover: el indice unico de Owner no admite dos filas ni un instante.
             current_owner_ids = [row.id for row in (await connection.execute(_SELECT_OWNER_IDS_SQL)).all()]
             for current_owner_id in current_owner_ids:
                 if current_owner_id != final_owner_id:
                     await write_role(connection, current_owner_id, _ADMIN_ROLE, now)
+                    touched_user_ids.add(current_owner_id)
                     roles += 1
             if final_owner_id not in current_owner_ids:
                 await write_role(connection, final_owner_id, _OWNER_ROLE, now)
+                touched_user_ids.add(final_owner_id)
                 roles += 1
             continue
         if user_id is None:
@@ -211,6 +219,7 @@ async def reapply_security_state(
                 _warn_protected_owner_skipped("account_status", operation.generation)
                 continue
             await write_account_status(connection, user_id, operation.status, now)
+            touched_user_ids.add(user_id)
             statuses += 1
         else:
             if retains_owner:
@@ -218,6 +227,7 @@ async def reapply_security_state(
                 _warn_protected_owner_skipped("role", operation.generation)
                 continue
             await write_role(connection, user_id, operation.role, now)
+            touched_user_ids.add(user_id)
             roles += 1
 
     # Solo se exige si ESTE paso toco el rol de alguien. La comprobacion existe para detectar que la
@@ -232,14 +242,19 @@ async def reapply_security_state(
     # instancia quedaria sin administrador utilizable (`write_role` no toca `status`, y un `user_disabled` puede
     # caer sobre el Owner). Lo de "estar activo" tambien se evalua si solo se escribio un estado, pero sin Owner en la
     # base no se exige nada a menos que se haya tocado un rol (mismo motivo que arriba).
+    #
+    # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`, D-328.4) prohibe
+    # desactivar al Owner y su rol solo cambia con `owner.transfer`, cuyo destino debe estar activo. Solo vendria de una
+    # copia anterior a esa regla o de SQL manual. Ese estado heredado no lo causo este paso, asi que no se juzga: si
+    # se juzgara, cualquier linea de estado sobre otro usuario bloquearia esa restauracion en cada arranque.
     if roles or statuses:
-        owner_statuses = list((await connection.execute(_SELECT_OWNER_STATUSES_SQL)).scalars())
-        if not owner_statuses and roles:
+        owner_rows = (await connection.execute(_SELECT_OWNER_STATUSES_SQL)).all()
+        if not owner_rows and roles:
             raise ReapplyError(
                 "tras reaplicar el diario no queda ningun Owner: el operador debe recuperar el acceso con "
                 "`melora break-glass`"
             )
-        if any(owner_status != "active" for owner_status in owner_statuses):
+        if any(row.status != "active" and row.id in touched_user_ids for row in owner_rows):
             raise ReapplyError(
                 "tras reaplicar el diario el Owner que queda esta desactivado y no podria autenticarse ni ser "
                 "reactivado por nadie: el operador debe recuperar el acceso con `melora break-glass`"

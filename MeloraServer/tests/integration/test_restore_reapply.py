@@ -525,6 +525,68 @@ async def test_alta1_un_role_changed_anterior_al_traspaso_no_incrementa_el_conta
     assert result.skipped_protected_owner == 0
 
 
+async def test_regresion_alta1_a_cede_a_b_b_asciende_a_c_y_b_cede_a_c_deja_a_c_como_owner(
+    connection: AsyncConnection,
+) -> None:
+    """Forma normal de un traspaso (el destino debe ser admin): el ascenso de C cae ENTRE los dos traspasos."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_b = await _insert_user(connection, role="admin")
+    user_c = await _insert_user(connection, role="listener")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, user_b, key_version=2).hex()
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "role_changed", user_c, 2, {"from": "listener", "to": "admin"}),
+        _line(base + 3, "owner_transferred", user_b, 2, {"to_digest": to_c}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_c) == ("owner", "active")
+    assert (await _role_and_status(connection, user_a))[0] != "owner"
+    assert (await _role_and_status(connection, user_b))[0] != "owner"
+
+
+async def test_un_owner_desactivado_heredado_de_la_copia_no_bloquea_una_linea_de_estado_sobre_otro_usuario(
+    connection: AsyncConnection,
+) -> None:
+    """El invariante final solo juzga al Owner que este paso toco; un estado heredado de la copia no lo causo."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner", status="disabled")
+    user_b = await _insert_user(connection, role="listener")
+    base = await _counter(connection)
+    lines = [_line(base + 1, "user_disabled", user_b, 2, {"via": "admin"})]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_b) == ("listener", "disabled")
+    assert await _role_and_status(connection, user_a) == ("owner", "disabled")
+
+
+async def test_regresion_alta1_a_cede_a_c_degradan_a_a_y_c_se_la_devuelve_deja_a_a_como_owner(
+    connection: AsyncConnection,
+) -> None:
+    """El Owner final es A, que ya lo es en la base: el `role_changed` de A entre los traspasos se aplica igualmente."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_a = compute_subject_digest(_KEYRING, user_a, key_version=2).hex()
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+        _line(base + 2, "role_changed", user_a, 2, {"from": "admin", "to": "listener"}),
+        _line(base + 3, "owner_transferred", user_c, 2, {"to_digest": to_a}),
+    ]
+
+    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_a) == ("owner", "active")
+    assert (await _role_and_status(connection, user_c))[0] != "owner"
+
+
 async def test_media2_una_version_de_clave_ausente_en_un_traspaso_no_se_diagnostica_como_diario_forjado(
     connection: AsyncConnection,
 ) -> None:

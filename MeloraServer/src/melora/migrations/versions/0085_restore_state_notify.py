@@ -20,7 +20,8 @@ ADR-0010: la correccion nunca depende de `NOTIFY`.
 
 ### Carga util minima
 
-La carga es **solo el estado nuevo** (`idle`, `claimed`, `running`, `failed`...), que es lo unico que el escuchador
+La carga es **solo el estado nuevo** -- `idle`, `pending`, `running` o `failed`, el conjunto cerrado que fija
+`ck_restore_reconciliation_state` en la 0077 y nada mas --, que es lo unico que el escuchador
 necesita. Nada de `user_id`, digests, seudonimos, instante de reclamacion ni codigo de error: el canal lo puede
 escuchar cualquier conexion con `LISTEN` y no debe filtrar nada personal ni operativo.
 
