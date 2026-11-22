@@ -35,11 +35,26 @@ async def _claim(engine: AsyncEngine) -> list[dict]:
 @pytest.fixture
 async def _gate_idle_after(test_db_env: Settings):
     yield
-    await _owner_execute(test_db_env, "UPDATE restore_reconciliation SET state = 'idle' WHERE id = 1")
+    await _owner_execute(
+        test_db_env,
+        "UPDATE restore_reconciliation SET state = 'idle', claimed_by = NULL, lease_expires_at = NULL, "
+        "failed_step = NULL, error_code = NULL WHERE id = 1",
+    )
+
+
+# Los cuatro estados de la 0077 (`ck_restore_reconciliation_state`) menos `idle`. Cada uno lleva las columnas
+# que sus CHECK de forma exigen: `running` necesita reclamante y lease en pareja
+# (`ck_restore_reconciliation_running_claimed`, `..._claim_pair`) y `failed` necesita paso y codigo en pareja
+# (`ck_restore_reconciliation_failure_pair`). Sin ellas el UPDATE no es posible, asi que no son un atajo.
+_CLOSED_STATES = {
+    "pending": "state = 'pending'",
+    "running": "state = 'running', claimed_by = 'gate-restorer', lease_expires_at = now() + interval '1 hour'",
+    "failed": "state = 'failed', failed_step = 1, error_code = 'gate_error'",
+}
 
 
 @pytest.mark.usefixtures("_gate_idle_after")
-@pytest.mark.parametrize("state", ["pending"])
+@pytest.mark.parametrize("state", list(_CLOSED_STATES))
 async def test_con_la_compuerta_cerrada_no_se_reclama_nada(
     test_db_env: Settings, worker_engine: AsyncEngine, state: str
 ) -> None:
@@ -48,7 +63,7 @@ async def test_con_la_compuerta_cerrada_no_se_reclama_nada(
     job_id = await _insert_queued_job(
         test_db_env, artist_id=artist_id, user_id=user_id, video_id="sit-gate", requested_ago_seconds=10
     )
-    await _owner_execute(test_db_env, "UPDATE restore_reconciliation SET state = :state WHERE id = 1", {"state": state})
+    await _owner_execute(test_db_env, f"UPDATE restore_reconciliation SET {_CLOSED_STATES[state]} WHERE id = 1")
 
     rows = await _claim(worker_engine)
 
