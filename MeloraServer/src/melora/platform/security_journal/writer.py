@@ -27,7 +27,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -461,10 +461,43 @@ FlushPolicy = ServiceFlush | ReconciliationFlush
 SERVICE_FLUSH = ServiceFlush()
 
 
+OnAppended = Callable[[_FileTail, Callable[[int], str | None]], Awaitable[None]]
+
+
+def read_journal_line_hashes(journal_file: Path, first: int, last: int) -> dict[int, str | None]:
+    """`sha256` de las lineas `first..last` leidas bajo el bloqueo del diario; `None` si falta o no es valida.
+
+    Es el lector del arranque (que no tiene ya el cerrojo); `flush` da al callback el equivalente por el
+    descriptor que ya lo tiene. Bloquea hasta `LOCK_TIMEOUT_SECONDS`: desde asyncio, con `asyncio.to_thread`.
+    """
+    descriptor = os.open(journal_file, os.O_RDONLY | _O_BINARY)
+    try:
+        lock = _ExclusiveFileLock(descriptor)
+        lock.acquire()
+        try:
+            tail = _read_tail(descriptor)
+            return {generation: _sha256_at_generation(descriptor, tail, generation) for generation in range(first, last + 1)}
+        finally:
+            lock.release()
+    finally:
+        os.close(descriptor)
+
+
+async def _wait_absorbing_cancellation(task: asyncio.Future[None]) -> None:
+    """Espera a `task` aunque se cancele esta espera; el llamante relanza UNA cancelacion al final."""
+    while not task.done():
+        try:
+            await asyncio.wait([task])
+        except asyncio.CancelledError:
+            continue
+    if not task.cancelled():
+        task.exception()  # consumida: el llamante ya esta propagando una cancelacion
+
+
 async def flush(
     engine: AsyncEngine,
     journal_file: Path,
-    on_appended: Callable[[_FileTail, Callable[[int], str | None]], None] | None = None,
+    on_appended: OnAppended | None = None,
     policy: FlushPolicy = SERVICE_FLUSH,
 ) -> int:
     """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
@@ -483,8 +516,11 @@ async def flush(
     de `_read_journal_bytes` (`reconcile.py`), a proposito y con su rama documentada: reutilizarlo desde el
     callback saldria verde en Windows y se colgaria en Linux.
 
-    El callback corre en un hilo (`asyncio.to_thread`) para no bloquear el bucle de eventos. Es valido porque el
-    bloqueo pertenece al descriptor, no al hilo, y el bucle espera mientras el hilo lo usa.
+    El callback es una corrutina que `flush` ESPERA con el bloqueo puesto: puede hacer trabajo de base de datos
+    bajo el cerrojo (leer filas que otro proceso no puede marcar mientras tanto) y debe mandar a
+    `asyncio.to_thread` las lecturas de fichero. Es valido porque el bloqueo pertenece al descriptor, no al hilo.
+    Si `flush` se cancela, el callback sigue hasta terminar y el cerrojo no se suelta antes; las cancelaciones
+    repetidas se absorben y se relanza una.
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
@@ -495,15 +531,13 @@ async def flush(
             if on_appended is not None:
                 tail = _read_tail(descriptor)
                 callback = asyncio.ensure_future(
-                    asyncio.to_thread(
-                        on_appended, tail, lambda generation: _sha256_at_generation(descriptor, tail, generation)
-                    )
+                    on_appended(tail, lambda generation: _sha256_at_generation(descriptor, tail, generation))
                 )
                 try:
                     await asyncio.shield(callback)
                 except asyncio.CancelledError:
-                    # El hilo sigue usando el descriptor y el bloqueo: esperarlo antes de soltarlos y cerrar.
-                    await asyncio.wait([callback])
+                    # Un hilo del callback sigue usando el descriptor y el bloqueo: esperarlo antes de soltarlos.
+                    await _wait_absorbing_cancellation(callback)
                     raise
             return appended
         finally:

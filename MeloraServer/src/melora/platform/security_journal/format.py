@@ -99,12 +99,20 @@ def _line_hash(fields_without_hash: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json(fields_without_hash).encode("utf-8")).hexdigest()
 
 
+def _member_path(path: str, position: int) -> str:
+    """Ruta de un miembro de objeto por POSICION (`{n}`), nunca por nombre: la clave viene de la linea."""
+    return f"{path}{{{position}}}"
+
+
 def _reject_forbidden_keys(value: Any, path: str = "payload") -> None:
     if isinstance(value, Mapping):
-        for key, inner in value.items():
-            if str(key).lower() in FORBIDDEN_PAYLOAD_KEYS:
-                raise JournalFormatError(f"{path}.{key}: clave prohibida en el diario")
-            _reject_forbidden_keys(inner, f"{path}.{key}")
+        for position, (key, inner) in enumerate(value.items()):
+            normalized = str(key).lower()
+            if normalized in FORBIDDEN_PAYLOAD_KEYS:
+                # Se nombra la forma normalizada, que es un elemento del conjunto cerrado del codigo y no el
+                # texto original de la clave (`User_ID` sale como `user_id`).
+                raise JournalFormatError(f"{_member_path(path, position)}: clave prohibida en el diario ({normalized})")
+            _reject_forbidden_keys(inner, _member_path(path, position))
     elif isinstance(value, (list, tuple)):
         for index, inner in enumerate(value):
             _reject_forbidden_keys(inner, f"{path}[{index}]")
@@ -121,10 +129,10 @@ def _reject_unsupported_types(value: Any, path: str = "payload") -> None:
         if abs(value) > MAX_SAFE_INTEGER:
             raise JournalFormatError(f"{path}: entero fuera del rango seguro")
     elif isinstance(value, dict):
-        for key, inner in value.items():
+        for position, (key, inner) in enumerate(value.items()):
             if not isinstance(key, str) or "\x00" in key:
-                raise JournalFormatError(f"{path}: clave que no es texto valido")
-            _reject_unsupported_types(inner, f"{path}.{key}")
+                raise JournalFormatError(f"{_member_path(path, position)}: clave que no es texto valido")
+            _reject_unsupported_types(inner, _member_path(path, position))
     elif isinstance(value, list):
         for index, inner in enumerate(value):
             _reject_unsupported_types(inner, f"{path}[{index}]")
@@ -137,7 +145,9 @@ def _describe_untrusted(value: Any) -> str:
 
     `JournalReconciliationError` relanza estos mensajes tal cual (`_SANITIZED_ERRORS`) prometiendo que no llevan
     datos controlados por el atacante, y la cadena es SHA-256 sin clave: una linea forjada pasa `parse_line` con el
-    texto que quiera. Solo se nombra lo que PERTENECE a un catalogo; lo demas se describe.
+    texto que quiera. Un valor de la linea se describe; solo se nombra lo que sale de un conjunto cerrado del
+    codigo (`JOURNAL_KINDS`, y la forma normalizada de una clave de `FORBIDDEN_PAYLOAD_KEYS`). Las rutas del
+    payload van por posicion (`_member_path`), no por nombre de clave.
     """
     if isinstance(value, str):
         return f"texto de {len(value)} caracteres"

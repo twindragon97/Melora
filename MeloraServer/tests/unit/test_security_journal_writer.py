@@ -320,7 +320,7 @@ def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None
     journal_file = tmp_path / "journal.jsonl"
     outcomes: list[str] = []
 
-    def probe_lock(tail: object, sha256_at_generation: object) -> None:
+    async def probe_lock(tail: object, sha256_at_generation: object) -> None:
         other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
         try:
             try:
@@ -337,23 +337,78 @@ def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None
     assert outcomes == ["bloqueado"]
 
 
-def test_flush_llama_a_on_appended_fuera_del_hilo_del_bucle_y_con_el_bloqueo_puesto(tmp_path: Path) -> None:
-    """El callback no bloquea el bucle de eventos: corre en otro hilo y aun asi con el bloqueo tomado."""
+def test_el_sha_por_generacion_se_lee_desde_otro_hilo_con_el_bloqueo_puesto(tmp_path: Path) -> None:
+    """El callback manda las lecturas de fichero a un hilo: el cerrojo es del descriptor, no del hilo."""
+    database, journal_file = _flushed_two(tmp_path)
+    seen: list[tuple[bool, str | None]] = []
+    loop_thread = 0
+
+    async def read_in_thread(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
+        def read() -> tuple[bool, str | None]:
+            return threading.get_ident() != loop_thread, sha256_at_generation(1)
+
+        seen.append(await asyncio.to_thread(read))
+
+    async def scenario() -> None:
+        nonlocal loop_thread
+        loop_thread = threading.get_ident()
+        await flush(database.engine(), journal_file, read_in_thread)
+
+    asyncio.run(scenario())
+
+    assert seen == [(True, json.loads(_lines(journal_file)[0])["sha256"])]
+
+
+def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_el_callback_sigue(tmp_path: Path) -> None:
+    """La espera de la rama de cancelacion tambien se puede cancelar (cierre de un TaskGroup, apagado de uvicorn).
+    Si se suelta el cerrojo y se cierra el descriptor con el hilo vivo, ese hilo usa un descriptor ajeno."""
     database = FakeDatabase()
     journal_file = tmp_path / "journal.jsonl"
-    threads: list[int] = []
 
-    def record_thread(tail: object, lookup: object) -> None:
-        threads.append(threading.get_ident())
+    async def scenario() -> tuple[str, bool, bool]:
+        started, release = asyncio.Event(), asyncio.Event()
+        finished = False
 
-    async def scenario() -> int:
-        await flush(database.engine(), journal_file, record_thread)
-        return threading.get_ident()
+        async def slow(tail: object, lookup: object) -> None:
+            nonlocal finished
+            started.set()
+            await release.wait()
+            finished = True
 
-    loop_thread = asyncio.run(scenario())
+        task = asyncio.ensure_future(flush(database.engine(), journal_file, slow))
+        await started.wait()
+        task.cancel()
+        await asyncio.sleep(0.01)
+        task.cancel()  # la segunda llega durante la espera de la rama de cancelacion
+        await asyncio.sleep(0.01)
+        other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
+        try:
+            try:
+                _ExclusiveFileLock(other).acquire(timeout_seconds=0)
+                lock_state = "libre"
+            except JournalLockTimeout:
+                lock_state = "bloqueado"
+        finally:
+            os.close(other)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return lock_state, finished, task.cancelled()
 
-    assert len(threads) == 1
-    assert threads[0] != loop_thread
+    lock_state, finished, cancelled = asyncio.run(scenario())
+
+    assert lock_state == "bloqueado"  # el callback seguia vivo y el cerrojo, puesto
+    assert finished is True  # y `flush` lo espero antes de soltar
+    assert cancelled is True  # relanza la cancelacion
+
+
+def test_leer_los_sha_de_un_rango_bajo_el_bloqueo(tmp_path: Path) -> None:
+    _, journal_file = _flushed_two(tmp_path)
+    lines = [json.loads(line) for line in _lines(journal_file)]
+
+    hashes = writer_module.read_journal_line_hashes(journal_file, 0, 3)
+
+    assert hashes == {0: None, 1: lines[0]["sha256"], 2: lines[1]["sha256"], 3: None}
 
 
 def _write_lines(path: Path, lines: list[bytes]) -> int:
@@ -410,7 +465,10 @@ def test_flush_llama_a_on_appended_tambien_si_no_anexo_nada(tmp_path: Path) -> N
     database, journal_file = _flushed_two(tmp_path)
     tails: list[object] = []
 
-    appended = asyncio.run(flush(database.engine(), journal_file, lambda tail, lookup: tails.append(tail)))
+    async def record_tail(tail: object, lookup: object) -> None:
+        tails.append(tail)
+
+    appended = asyncio.run(flush(database.engine(), journal_file, record_tail))
 
     assert appended == 0
     assert [tail.last_generation for tail in tails] == [2]  # type: ignore[attr-defined]
@@ -422,7 +480,7 @@ def test_flush_da_al_callback_el_sha_de_cada_generacion_leido_por_el_descriptor_
     lines = [json.loads(line) for line in _lines(journal_file)]
     seen: dict[int, str | None] = {}
 
-    def lookup_all(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
+    async def lookup_all(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
         for generation in (0, 1, 2, 3):
             seen[generation] = sha256_at_generation(generation)
 
@@ -437,7 +495,7 @@ def test_el_sha_por_generacion_trata_una_linea_ilegible_como_ausente(tmp_path: P
     journal_file.write_bytes(b"{no es json}\n" + second.encode("utf-8") + b"\n")
     seen: list[str | None] = []
 
-    def lookup_first(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
+    async def lookup_first(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
         seen.append(sha256_at_generation(1))
 
     asyncio.run(flush(database.engine(), journal_file, lookup_first))

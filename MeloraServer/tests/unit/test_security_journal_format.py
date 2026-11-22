@@ -118,6 +118,54 @@ def test_clave_prohibida_anidada_se_rechaza() -> None:
         _line(2, GENESIS_PREV, payload={"changes": [{"detail": {"email": "a@b.c"}}]})
 
 
+def test_clave_prohibida_se_nombra_normalizada_y_por_posicion() -> None:
+    with pytest.raises(JournalFormatError) as raised:
+        _line(2, GENESIS_PREV, payload={"a": 1, "User_ID": "x"})
+    assert str(raised.value) == "payload{1}: clave prohibida en el diario (user_id)"
+
+
+_HOSTILE_KEYS = [
+    pytest.param("ab" * 32, id="hex64"),
+    pytest.param("k" * 5000, id="5000"),
+    pytest.param("linea1\nlinea2", id="salto"),
+]
+
+
+def _hostile_payloads(key: str) -> list[tuple[dict, str]]:
+    """(payload con un fallo bajo `key`, ruta esperada). El fallo es un float: `key` es solo el camino."""
+    return [
+        ({key: 1.5}, "payload{0}: tipo no admitido en el diario (float)"),
+        ({"ok": 1, key: {"x": 1.5}}, "payload{1}{0}: tipo no admitido en el diario (float)"),
+        ({"l": [{key: 1.5}]}, "payload{0}[0]{0}: tipo no admitido en el diario (float)"),
+        ({key: 2**60}, "payload{0}: entero fuera del rango seguro"),
+        ({key: "a\u0000b"}, "payload{0}: el texto lleva \\u0000, que jsonb no admite"),
+    ]
+
+
+@pytest.mark.parametrize("key", _HOSTILE_KEYS)
+def test_ruta_de_tipo_no_admitido_no_copia_la_clave(key: str) -> None:
+    for payload, expected in _hostile_payloads(key):
+        with pytest.raises(JournalFormatError) as raised:
+            _line(2, GENESIS_PREV, payload=payload)
+        message = str(raised.value)
+        assert message == expected
+        assert key not in message
+
+
+@pytest.mark.parametrize("key", _HOSTILE_KEYS)
+def test_ruta_de_clave_prohibida_anidada_no_copia_claves_ajenas(key: str) -> None:
+    payloads = [
+        ({key: {"email": "x"}}, "payload{0}{0}: clave prohibida en el diario (email)"),
+        ({"l": [{key: 1, "token": "x"}]}, "payload{0}[0]{1}: clave prohibida en el diario (token)"),
+    ]
+    for payload, expected in payloads:
+        with pytest.raises(JournalFormatError) as raised:
+            _line(2, GENESIS_PREV, payload=payload)
+        message = str(raised.value)
+        assert message == expected
+        assert key not in message
+
+
 @pytest.mark.parametrize(
     "payload",
     [

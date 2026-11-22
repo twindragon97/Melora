@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,7 @@ from melora.platform.security_journal.writer import (
     _build_pending_line,
     flush,
     journal_path,
+    read_journal_line_hashes,
     read_journal_tail,
     stage,
 )
@@ -159,7 +160,7 @@ def verify_checkpoint_against_tail(
     """Valida un checkpoint contra la cola ya leida; `JournalStartupRefused` si lo contradice.
 
     Devuelve la generacion G del checkpoint cuando es correcto y la cola va por delante (el rango (G, cola] queda
-    sin autenticar por el checkpoint y lo contrasta `verify_window_against_rows`), o `None` si no hay rango.
+    sin autenticar por el checkpoint y lo contrasta `verify_window_against_mirror`), o `None` si no hay rango.
 
     Un checkpoint ausente o inverificable NO niega el arranque: si se pierde el volumen del llavero y la clave
     viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria fallando
@@ -273,15 +274,20 @@ async def flush_and_checkpoint_outcome(
     """Como `flush_and_checkpoint`, pero comunica ademas si el checkpoint vigente avala la cola. No lanza por ello."""
     attests_tail = True
 
-    def write_under_lock(tail: _FileTail, sha256_at_generation: Callable[[int], str | None]) -> None:
-        # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida.
+    async def attest_under_lock(tail: _FileTail, sha256_at_generation: Callable[[int], str | None]) -> None:
+        # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida y las
+        # filas que se leen aqui no pueden ser marcadas por otro proceso entre la lectura y la firma.
         # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
         # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
         nonlocal attests_tail
         if tail.instance_id is None:
             return
+        if not await _window_is_attested(engine, checkpoint_file, keyring, tail, sha256_at_generation):
+            attests_tail = False
+            return  # no se avanza: firmar la cola daria por buena una falsificacion de la ventana
         try:
-            write_checkpoint(
+            await asyncio.to_thread(
+                write_checkpoint,
                 checkpoint_file,
                 keyring,
                 tail.last_generation,
@@ -291,14 +297,46 @@ async def flush_and_checkpoint_outcome(
             )
         except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
-            return
-        # `write_checkpoint` se niega sin lanzar; la unica forma de saberlo es releer, aun bajo el bloqueo.
-        reading = read_checkpoint(checkpoint_file, keyring, tail.instance_id)
+        # `write_checkpoint` se niega sin lanzar; la unica forma de saberlo es releer, aun bajo el bloqueo. Tambien
+        # tras un `OSError`: con el disco lleno el checkpoint vigente puede seguir atrasado y la cola sin avalar.
+        reading = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
         if reading.state is CheckpointState.USABLE:
             attests_tail = (reading.generation, reading.sha256) == (tail.last_generation, tail.last_sha256)
 
-    appended = await flush(engine, journal_file, write_under_lock)
+    appended = await flush(engine, journal_file, attest_under_lock)
     return FlushOutcome(appended, attests_tail)
+
+
+async def _window_is_attested(
+    engine: AsyncEngine,
+    checkpoint_file: Path,
+    keyring: Keyring,
+    tail: _FileTail,
+    sha256_at_generation: Callable[[int], str | None],
+) -> bool:
+    """`False` si la ventana (G, cola] del checkpoint vigente contradice las filas del espejo. Se llama con el cerrojo.
+
+    Sin checkpoint usable no hay G que contrastar (se tolera, como en el arranque). Un fallo al leer las filas
+    tambien niega: no se firma lo que no se pudo comprobar. Se comunica, no se lanza (politica de los llamadores).
+    """
+    assert tail.instance_id is not None
+    signed = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
+    if signed.state is not CheckpointState.USABLE or signed.generation is None:
+        return True
+    if signed.generation >= tail.last_generation:
+        return True
+    try:
+        await verify_window_against_mirror(
+            engine, tail.instance_id, signed.generation, tail.last_generation,
+            lambda first, last: {generation: sha256_at_generation(generation) for generation in range(first, last + 1)},
+        )
+    except JournalWindowMismatch as error:
+        logger.error("security_journal.checkpoint_window_mismatch (%s)", error)
+        return False
+    except Exception as error:  # noqa: BLE001 - no se avanza sin comprobar; la causa es solo el tipo
+        logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
+        return False
+    return True
 
 
 async def flush_and_checkpoint(
@@ -358,32 +396,49 @@ async def _read_journaled_window_rows(engine: AsyncEngine, after: int, until: in
     return list(rows)
 
 
-def verify_window_against_rows(
-    rows: Sequence[Any], journal_file: Path, instance_id: str, after: int, until: int
+class JournalWindowMismatch(Exception):
+    """Una linea de (after, until] no coincide con su fila del espejo. Sin datos de usuario."""
+
+    def __init__(self, after: int, until: int, generation: int) -> None:
+        super().__init__(
+            f"una linea del diario entre la generacion {after + 1} y la {until} no coincide con la fila del "
+            f"espejo de la generacion {generation}"
+        )
+
+
+async def verify_window_against_mirror(
+    engine: AsyncEngine,
+    instance_id: str,
+    after: int,
+    until: int,
+    read_line_hashes: Callable[[int, int], Mapping[int, str | None]],
 ) -> None:
-    """Cada fila anexada de (after, until] debe reconstruir exactamente la linea de su generacion en el fichero."""
+    """UNICA comprobacion del rango (after, until]: cada fila anexada debe reconstruir la linea de su generacion.
+
+    La usan el arranque (`verify_journal`) y el avance del checkpoint (`_attest_under_lock`): que viviera en un
+    solo sitio es como nacio el defecto de la ventana abierta. `read_line_hashes(first, last)` devuelve el sha256
+    de cada linea (o `None` si falta o es ilegible) y lo pone quien llama, porque bajo el cerrojo del diario hay
+    que leer por el descriptor que ya lo tiene y el arranque abre el fichero. Filas ANTES que el fichero: una fila
+    anexada implica linea ya escrita, asi que el fichero leido despues la contiene.
+
+    Lanza `JournalWindowMismatch`. Un error de base de datos o de lectura se propaga tal cual.
+    """
+    rows = await _read_journaled_window_rows(engine, after, until)
     if not rows:
         return
-    try:
-        fields = read_journal_fields(journal_file)
-    except JournalReconciliationError as error:
-        raise JournalStartupRefused(
-            f"El diario de seguridad {journal_file} no se puede leer o su cadena no es valida "
-            f"({type(error).__name__}); no se arranca. Reponga el fichero del volumen de instancia."
-        ) from error
+    hashes = await asyncio.to_thread(read_line_hashes, after, until)
     for row in rows:
         generation = int(row.generation)
-        matches = False
-        if generation <= len(fields):
-            previous_hash = GENESIS_PREV if generation == 1 else str(fields[generation - 2]["sha256"])
-            _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
-            matches = expected_hash == str(fields[generation - 1]["sha256"])
-        if not matches:
-            raise JournalStartupRefused(
-                f"Una linea del diario de seguridad {journal_file} entre la generacion {after + 1} y la "
-                f"{until} no coincide con la fila del espejo de la generacion {generation}; no se arranca. "
-                "Reponga el fichero del volumen de instancia."
-            )
+        if generation == 1:
+            previous_hash: str | None = GENESIS_PREV
+        else:
+            previous_hash = hashes.get(generation - 1)
+        file_hash = hashes.get(generation)
+        if previous_hash is None or file_hash is None:
+            raise JournalWindowMismatch(after, until, generation)
+        _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
+        if expected_hash != file_hash:
+            raise JournalWindowMismatch(after, until, generation)
 
 
 async def verify_journal(
@@ -404,9 +459,21 @@ async def verify_journal(
     if window is None:
         return  # caso normal (G == cola): ni se leen filas ni se valida la cadena entera
     after, until = window
-    # Filas ANTES que el fichero: una fila anexada implica linea ya escrita, asi que el fichero leido despues la contiene.
-    rows = await _read_journaled_window_rows(engine, after, until)
-    await asyncio.to_thread(verify_window_against_rows, rows, journal_file, state.instance_id, after, until)
+    try:
+        await verify_window_against_mirror(
+            engine, state.instance_id, after, until,
+            lambda first, last: read_journal_line_hashes(journal_file, first, last),
+        )
+    except JournalWindowMismatch as error:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file}: {error}; no se arranca. "
+            "Reponga el fichero del volumen de instancia."
+        ) from error
+    except (OSError, JournalCorrupt, JournalUnavailable) as error:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} no se puede leer ({type(error).__name__}); no se arranca. "
+            "Reponga el fichero del volumen de instancia."
+        ) from error
 
 
 async def initialize_and_flush_journal(
