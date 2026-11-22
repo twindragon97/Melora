@@ -359,28 +359,32 @@ def test_el_sha_por_generacion_se_lee_desde_otro_hilo_con_el_bloqueo_puesto(tmp_
     assert seen == [(True, json.loads(_lines(journal_file)[0])["sha256"])]
 
 
-def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_el_callback_sigue(tmp_path: Path) -> None:
-    """La espera de la rama de cancelacion tambien se puede cancelar (cierre de un TaskGroup, apagado de uvicorn).
+def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_un_hilo_lee_el_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La absorcion de cancelaciones se limita a mientras un hilo usa el descriptor (apagado de uvicorn, TaskGroup).
     Si se suelta el cerrojo y se cierra el descriptor con el hilo vivo, ese hilo usa un descriptor ajeno."""
-    database = FakeDatabase()
-    journal_file = tmp_path / "journal.jsonl"
+    database, journal_file = _flushed_two(tmp_path)
+    thread_started, thread_release = threading.Event(), threading.Event()
 
-    async def scenario() -> tuple[str, bool, bool]:
-        started, release = asyncio.Event(), asyncio.Event()
-        finished = False
+    def slow_read(descriptor: int, tail: object, first: int, last: int) -> dict[int, str | None]:
+        thread_started.set()
+        thread_release.wait(timeout=10)
+        return {}
 
-        async def slow(tail: object, lookup: object) -> None:
-            nonlocal finished
-            started.set()
-            await release.wait()
-            finished = True
+    monkeypatch.setattr(writer_module, "_read_line_hashes", slow_read)
 
-        task = asyncio.ensure_future(flush(database.engine(), journal_file, slow))
-        await started.wait()
+    async def scenario() -> tuple[str, bool]:
+        async def reading(tail: object, lookup: object) -> None:
+            await asyncio.to_thread(lookup.hashes, 1, 2)  # type: ignore[attr-defined]
+
+        task = asyncio.ensure_future(flush(database.engine(), journal_file, reading))
+        while not thread_started.is_set():
+            await asyncio.sleep(0.005)
         task.cancel()
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
         task.cancel()  # la segunda llega durante la espera de la rama de cancelacion
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
         other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
         try:
             try:
@@ -390,16 +394,74 @@ def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_el_callback_sigue(t
                 lock_state = "bloqueado"
         finally:
             os.close(other)
-        release.set()
+        thread_release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        return lock_state, finished, task.cancelled()
+        return lock_state, task.cancelled()
 
-    lock_state, finished, cancelled = asyncio.run(scenario())
+    lock_state, cancelled = asyncio.run(scenario())
 
-    assert lock_state == "bloqueado"  # el callback seguia vivo y el cerrojo, puesto
-    assert finished is True  # y `flush` lo espero antes de soltar
-    assert cancelled is True  # relanza la cancelacion
+    assert lock_state == "bloqueado"  # el hilo seguia leyendo y el cerrojo, puesto
+    assert cancelled is True  # y se relanza la cancelacion
+
+
+def test_la_cancelacion_no_espera_a_un_callback_colgado_en_la_base_de_datos(tmp_path: Path) -> None:
+    """Sin hilo sobre el descriptor, cancelar `flush` termina aunque el callback no acabe nunca por si solo."""
+    database, journal_file = _flushed_two(tmp_path)
+
+    async def scenario() -> bool:
+        started = asyncio.Event()
+
+        async def hung_database(tail: object, lookup: object) -> None:
+            started.set()
+            await asyncio.Event().wait()
+
+        task = asyncio.ensure_future(flush(database.engine(), journal_file, hung_database))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=3)
+        return task.cancelled()
+
+    assert asyncio.run(scenario()) is True
+
+
+def test_el_lector_de_un_tramo_lee_el_fichero_una_sola_vez(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """P2: k lineas piden UNA pasada (un `lseek` a 0), no k. Es lo que evita lo cuadratico con el cerrojo puesto."""
+    _, journal_file = _flushed_two(tmp_path)
+    passes = 0
+    original = writer_module._iter_capped_lines
+
+    def counting(descriptor: int):  # type: ignore[no-untyped-def]
+        nonlocal passes
+        passes += 1
+        return original(descriptor)
+
+    monkeypatch.setattr(writer_module, "_iter_capped_lines", counting)
+
+    hashes = writer_module.read_journal_line_hashes(journal_file, 0, 5)
+
+    assert passes == 1
+    assert sorted(hashes) == [0, 1, 2, 3, 4, 5]
+
+
+def test_el_lector_de_un_tramo_corta_en_una_linea_que_excede_el_tope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El mismo tope por linea que `_read_tail`: lo que queda tras la linea excesiva es ausente."""
+    _, journal_file = _flushed_two(tmp_path)
+    first, second = _lines(journal_file)
+    journal_file.write_bytes(b"x" * 80 + b"\n" + second.encode("utf-8") + b"\n")
+    monkeypatch.setattr(writer_module, "_TAIL_WINDOW_BYTES", 60)
+
+    descriptor = os.open(journal_file, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    try:
+        tail = writer_module._FileTail(3, "cc" * 32)
+        hashes = writer_module._read_line_hashes(descriptor, tail, 1, 3)
+    finally:
+        os.close(descriptor)
+
+    assert hashes == {1: None, 2: None, 3: "cc" * 32}
 
 
 def test_leer_los_sha_de_un_rango_bajo_el_bloqueo(tmp_path: Path) -> None:
@@ -424,10 +486,9 @@ def test_read_line_number_encuentra_una_linea_que_llega_en_varios_trozos(
     monkeypatch.setattr(writer_module, "_READ_CHUNK_BYTES", 7)
     descriptor = _write_lines(tmp_path / "j", [b"primera-linea-larga", b"segunda", b"tercera-linea-que-cruza-trozos"])
     try:
-        assert writer_module._read_line_number(descriptor, 1) == b"primera-linea-larga"
-        assert writer_module._read_line_number(descriptor, 2) == b"segunda"
-        assert writer_module._read_line_number(descriptor, 3) == b"tercera-linea-que-cruza-trozos"
-        assert writer_module._read_line_number(descriptor, 4) is None
+        assert list(writer_module._iter_capped_lines(descriptor)) == [
+            b"primera-linea-larga", b"segunda", b"tercera-linea-que-cruza-trozos",
+        ]
     finally:
         os.close(descriptor)
 
@@ -440,8 +501,8 @@ def test_read_line_number_con_una_linea_que_excede_el_tope_devuelve_ausente(
     monkeypatch.setattr(writer_module, "_TAIL_WINDOW_BYTES", 100)
     descriptor = _write_lines(tmp_path / "j", [b"y" * 100, b"x" * 101])
     try:
-        assert writer_module._read_line_number(descriptor, 1) == b"y" * 100  # justo en el tope
-        assert writer_module._read_line_number(descriptor, 2) is None  # 101 bytes > tope
+        # 100 bytes justo en el tope pasan; 101 cortan la iteracion
+        assert list(writer_module._iter_capped_lines(descriptor)) == [b"y" * 100]
     finally:
         os.close(descriptor)
 
@@ -454,7 +515,7 @@ def test_read_line_number_corta_en_una_linea_anterior_que_excede_el_tope(
     monkeypatch.setattr(writer_module, "_TAIL_WINDOW_BYTES", 100)
     descriptor = _write_lines(tmp_path / "j", [b"x" * 101, b"corta", b"z" * 5000])
     try:
-        assert writer_module._read_line_number(descriptor, 2) is None
+        assert list(writer_module._iter_capped_lines(descriptor)) == []
         assert os.lseek(descriptor, 0, os.SEEK_CUR) < 101 + 16  # paro tras el trozo que cruza el tope
     finally:
         os.close(descriptor)

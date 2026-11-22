@@ -377,9 +377,13 @@ def test_ventana_vacia_en_el_caso_normal_no_lee_ni_filas_ni_fichero(
         calls.append("fields")
         raise AssertionError("no debe leerse el fichero entero")
 
+    # El contraste del rango lee por `read_journal_line_hashes` (y, por debajo, `_iter_capped_lines`), no por
+    # `read_journal_fields`: el centinela vigila los lectores que de verdad se usan.
     monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
     monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
     monkeypatch.setattr(startup, "read_journal_fields", fake_fields)
+    monkeypatch.setattr(startup, "read_journal_line_hashes", fake_fields)
+    monkeypatch.setattr(writer, "_iter_capped_lines", fake_fields)
     asyncio.run(startup.verify_journal(None, journal_dir, KEYRING, checkpoint))  # type: ignore[arg-type]
     assert calls == []
 
@@ -789,17 +793,19 @@ def _flush_with_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tail: obje
 
 
 def _flush_over_journal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file_rows: list, mirror_rows: list, checkpoint_generation: int,
-    rows_reader: object = None,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file_rows: list, mirror_rows: list,
+    checkpoint_generation: int | None, rows_reader: object = None,
 ):
-    """Vaciado cuyo fichero contiene `file_rows`, con el espejo `mirror_rows` (las anexadas) y el checkpoint en G."""
+    """Vaciado cuyo fichero contiene `file_rows`, con el espejo `mirror_rows` (las anexadas) y el checkpoint en G
+    (`None`: sin checkpoint, como una instancia nueva o un checkpoint borrado)."""
     journal = tmp_path / "journal.jsonl"
     _write_chain(journal, file_rows)
     lines = [json.loads(line) for line in journal.read_text("utf-8").splitlines()]
     shas = {int(line["generation"]): str(line["sha256"]) for line in lines}
     tail = writer._FileTail(len(lines), shas[len(lines)], str(INSTANCE))
     target = tmp_path / "journal.checkpoint"
-    write_checkpoint(target, KEYRING, checkpoint_generation, shas[checkpoint_generation])
+    if checkpoint_generation is not None:
+        write_checkpoint(target, KEYRING, checkpoint_generation, shas[checkpoint_generation])
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
         await on_appended(tail, shas.get)  # type: ignore[operator]
@@ -851,6 +857,153 @@ def test_vaciado_con_la_ventana_falsificada_no_devuelve_pareja_avalada(
     outcome, _, _ = _flush_over_journal(monkeypatch, tmp_path, forged, truth, 3)
 
     assert outcome.attested is None
+
+
+def test_vaciado_sin_checkpoint_con_la_cadena_recalculada_no_crea_el_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """P1, el ataque real: se borra el checkpoint, se reescribe la linea 5 y se recalcula la cadena. El vaciado
+    periodico NO firma un checkpoint nuevo sobre la cadena falsificada y la cola queda sin avalar."""
+    truth = [_row(g) for g in range(1, 7)]
+    forged = list(truth)
+    forged[4] = _row(5, digest=_DIGEST_OF_ATTACKER, kind="owner_transferred")
+    with caplog.at_level("ERROR"):
+        outcome, target, _ = _flush_over_journal(monkeypatch, tmp_path, forged, truth, None)
+
+    assert not target.exists()
+    assert outcome.checkpoint_attests_tail is False
+    assert outcome.attested is None
+    assert "checkpoint_window_mismatch" in caplog.text
+    assert _DIGEST_OF_ATTACKER.hex() not in caplog.text
+
+
+def test_vaciado_sin_checkpoint_de_una_instancia_nueva_crea_el_primero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lo legitimo: filas y fichero coinciden, sin checkpoint todavia. Arranca y avanza."""
+    truth = [_row(g) for g in range(1, 4)]
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, None)
+
+    assert outcome.checkpoint_attests_tail is True
+    assert _checkpoint_of(target) == (3, shas[3])
+    assert outcome.attested == (3, shas[3])
+
+
+def test_vaciado_sin_checkpoint_sobre_una_base_restaurada_avanza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Base restaurada de una copia anterior: el fichero llega a la 6 y las filas solo a la 3. Las generaciones
+    sin fila se omiten, asi que no se niega lo legitimo."""
+    truth = [_row(g) for g in range(1, 7)]
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth[:3], None)
+
+    assert outcome.checkpoint_attests_tail is True
+    assert _checkpoint_of(target) == (6, shas[6])
+
+
+def test_vaciado_sin_checkpoint_contrasta_el_diario_entero_desde_cero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    truth = [_row(g) for g in range(1, 4)]
+    asked: list[tuple[int, int]] = []
+
+    async def recording_rows(_engine, after, until):
+        asked.append((after, until))
+        return truth
+
+    _flush_over_journal(monkeypatch, tmp_path, truth, truth, None, rows_reader=recording_rows)
+
+    assert asked == [(0, 3)]
+
+
+def test_el_primer_checkpoint_que_no_se_puede_escribir_no_avala_y_no_niega_el_vaciado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Es el estado real que la copia de seguridad ve como `attested = None` con un diario no vacio, y por eso
+    contrasta (0, ultima]: no se exige pareja, pero tampoco se firma sin contraste."""
+    truth = [_row(g) for g in range(1, 4)]
+
+    def full_disk(*_args, **_kwargs):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(startup, "write_checkpoint", full_disk)
+    outcome, target, _ = _flush_over_journal(monkeypatch, tmp_path, truth, truth, None)
+
+    assert not target.exists()
+    assert outcome.checkpoint_attests_tail is True  # ausente no es una negativa (caso tolerado)
+    assert outcome.attested is None
+
+
+def test_vaciado_con_una_ventana_por_encima_del_tope_no_avanza_ni_toma_el_cerrojo_para_nada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(startup, "MAX_ATTESTED_WINDOW_LINES", 2)
+    truth = [_row(g) for g in range(1, 7)]
+    asked: list[int] = []
+
+    async def must_not_be_called(_engine, after, until):
+        asked.append(after)
+        return []
+
+    with caplog.at_level("ERROR"):
+        outcome, target, shas = _flush_over_journal(
+            monkeypatch, tmp_path, truth, truth, 3, rows_reader=must_not_be_called
+        )
+
+    assert asked == []
+    assert outcome.checkpoint_attests_tail is False
+    assert _checkpoint_of(target) == (3, shas[3])
+    assert "checkpoint_window_too_large" in caplog.text
+
+
+def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch: pytest.MonkeyPatch) -> None:
+    """P3: con el cerrojo puesto, una base colgada no retiene el cerrojo indefinidamente."""
+    statements: list[tuple[str, object]] = []
+
+    class _Result:
+        def all(self) -> list:
+            return []
+
+    class _Connection:
+        async def execute(self, statement, parameters=None):
+            statements.append((str(statement), parameters))
+            return _Result()
+
+        async def rollback(self) -> None:
+            return None
+
+    class _Context:
+        async def __aenter__(self):
+            return _Connection()
+
+        async def __aexit__(self, *_exc):
+            return None
+
+    class _Engine:
+        def connect(self):
+            return _Context()
+
+    asyncio.run(startup._read_journaled_window_rows(_Engine(), 0, 3))  # type: ignore[arg-type]
+
+    assert "statement_timeout" in statements[0][0] and statements[0][1] == {"milliseconds": "5000"}
+    assert "journaled_at IS NOT NULL" in statements[1][0]
+
+    class _HungEngine:
+        def connect(self):
+            raise_after = asyncio.Event()
+
+            class _Hung:
+                async def __aenter__(self):
+                    await raise_after.wait()
+
+                async def __aexit__(self, *_exc):
+                    return None
+
+            return _Hung()
+
+    monkeypatch.setattr(startup, "_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS", 0.05)
+    with pytest.raises(TimeoutError):
+        asyncio.run(startup._read_journaled_window_rows(_HungEngine(), 0, 3))  # type: ignore[arg-type]
 
 
 def test_vaciado_con_una_fila_pendiente_en_el_rango_avanza(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

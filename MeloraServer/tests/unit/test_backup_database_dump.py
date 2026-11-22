@@ -335,11 +335,26 @@ async def test_a_window_row_that_contradicts_the_exported_copy_fails_the_backup(
 async def test_with_nothing_attested_the_whole_journal_is_checked_against_the_mirror(
     harness, tmp_path: Path
 ) -> None:
-    harness.attested = None  # instancia nueva: sin checkpoint no hay pareja que exigir, pero se contrasta TODO
+    # Estado REAL (no el de «checkpoint ausente», que el vaciado ya no deja pasar sin contrastar): el vaciado no
+    # pudo escribir el primer checkpoint (disco, llavero de solo lectura) y no lo negó; lo fija
+    # `test_primer_checkpoint_que_no_se_puede_escribir_no_avala_y_no_niega_el_vaciado` en test_security_journal_startup.
+    harness.attested = None
 
     await _backup(harness, tmp_path)
 
     assert [(after, until) for after, until, _ in harness.window_calls] == [(0, 5)]
+
+
+async def test_with_nothing_attested_a_row_that_contradicts_the_exported_copy_fails_the_backup(
+    harness, tmp_path: Path
+) -> None:
+    harness.attested = None
+    harness.window_error = JournalWindowMismatch(0, 5, 2)
+
+    with pytest.raises(BackupError, match="no se firma"):
+        await _backup(harness, tmp_path)
+
+    assert not (tmp_path / INSTANCE_ID / "20261120T103005Z").exists()
 
 
 async def test_an_exported_journal_shorter_than_the_attested_generation_fails_the_backup(

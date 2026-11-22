@@ -41,6 +41,7 @@ from melora.platform.security_journal.reconcile import JournalReconciliationErro
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
     JournalUnavailable,
+    LockedLineReader,
     _FileTail,
     _build_pending_line,
     flush,
@@ -54,6 +55,21 @@ logger = logging.getLogger(__name__)
 
 #: Suposicion aceptada (spec m24a-users §1.3): cada 60 s.
 FLUSH_INTERVAL_SECONDS = 60.0
+
+#: Tope de la ventana que el vaciado contrasta CON EL CERROJO puesto. Un diario legitimo son eventos de seguridad
+#: (altas, contrasenas, traspasos): decenas de miles de lineas serian anos de uso. Una pasada de 50 000 lineas
+#: cuesta decenas de ms y la lectura de filas esta acotada por `_WINDOW_QUERY_TIMEOUT_SECONDS`; por encima de eso
+#: el checkpoint se queda quieto y se registra, en vez de retener el cerrojo.
+MAX_ATTESTED_WINDOW_LINES = 50_000
+
+#: Limite de la consulta de filas del contraste, que corre con el cerrojo del diario puesto. El motor de `api` no
+#: pone `statement_timeout` (reconciliacion larga), asi que se pone LOCAL a esta transaccion: 5 s es holgado para
+#: leer <= 50 000 filas, y queda POR DEBAJO de `LOCK_TIMEOUT_SECONDS` (10 s) para que los demas escritores no
+#: caigan por tiempo de espera antes de que el vaciado suelte: un PostgreSQL colgado (red, o un `ALTER` con
+#: `ACCESS EXCLUSIVE` que hace esperar la consulta) cuesta un vaciado fallido y no el cerrojo indefinido. El
+#: limite del lado cliente cubre lo que el servidor no ve: conectar o una red muerta.
+_WINDOW_QUERY_TIMEOUT_MS = 5_000
+_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS = 8.0
 
 _READ_MIRROR_SQL = text(
     "SELECT instance_id, journal_generation, "
@@ -321,21 +337,38 @@ async def _window_is_attested(
     tail: _FileTail,
     sha256_at_generation: Callable[[int], str | None],
 ) -> bool:
-    """`False` si la ventana (G, cola] del checkpoint vigente contradice las filas del espejo. Se llama con el cerrojo.
+    """`False` si la ventana que el checkpoint no autentica contradice las filas del espejo. Se llama con el cerrojo.
 
-    Sin checkpoint usable no hay G que contrastar (se tolera, como en el arranque). Un fallo al leer las filas
-    tambien niega: no se firma lo que no se pudo comprobar. Se comunica, no se lanza (politica de los llamadores).
+    Con checkpoint usable la ventana es (G, cola]. SIN checkpoint usable es el diario entero (0, cola], y se
+    contrasta ANTES de dejar escribir el primero: si no, el vaciado periodico firmaria en menos de un minuto una
+    cadena reescrita y recalculada tras borrar o corromper el checkpoint, y la copia la exportaria y la firmaria.
+
+    Por que contrastar (0, cola] no niega nada legitimo (fuente: `_READ_JOURNALED_WINDOW_SQL` y su comentario):
+    las generaciones SIN fila se omiten, asi que una instancia nueva y una base restaurada pasan; y las filas de
+    `security_journal_entry` nunca se borran ni se modifican salvo su `journaled_at` (medido: el unico `UPDATE`
+    de `src` sobre esa tabla es `_MARK_JOURNALED_SQL` en `writer.py`, y no hay `DELETE`).
+
+    Un fallo al leer las filas tambien niega: no se firma lo que no se pudo comprobar. Se comunica, no se lanza
+    (politica de los llamadores). Por encima de `MAX_ATTESTED_WINDOW_LINES` no se contrasta ni se avanza: es un
+    estado degradado que se registra, en vez de retener el cerrojo del diario (que haria caer por tiempo de
+    espera a todos los demas escritores).
     """
     assert tail.instance_id is not None
     signed = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
-    if signed.state is not CheckpointState.USABLE or signed.generation is None:
-        return True
-    if signed.generation >= tail.last_generation:
-        return True
+    after = 0
+    if signed.state is CheckpointState.USABLE and signed.generation is not None:
+        if signed.generation >= tail.last_generation:
+            return True
+        after = signed.generation
+    if tail.last_generation - after > MAX_ATTESTED_WINDOW_LINES:
+        logger.error(
+            "security_journal.checkpoint_window_too_large (%d lines > %d); the checkpoint does not advance",
+            tail.last_generation - after, MAX_ATTESTED_WINDOW_LINES,
+        )
+        return False
     try:
         await verify_window_against_mirror(
-            engine, tail.instance_id, signed.generation, tail.last_generation,
-            lambda first, last: {generation: sha256_at_generation(generation) for generation in range(first, last + 1)},
+            engine, tail.instance_id, after, tail.last_generation, _line_hash_reader(sha256_at_generation),
         )
     except JournalWindowMismatch as error:
         logger.error("security_journal.checkpoint_window_mismatch (%s)", error)
@@ -344,6 +377,18 @@ async def _window_is_attested(
         logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
         return False
     return True
+
+
+def _line_hash_reader(
+    sha256_at_generation: Callable[[int], str | None],
+) -> Callable[[int, int], Mapping[int, str | None]]:
+    """Lector de un tramo para el contraste: UNA pasada si el callback es el lector del descriptor de `flush`.
+
+    Un callable sin `hashes` (el de las pruebas) se consulta generacion a generacion.
+    """
+    if isinstance(sha256_at_generation, LockedLineReader):
+        return sha256_at_generation.hashes
+    return lambda first, last: {generation: sha256_at_generation(generation) for generation in range(first, last + 1)}
 
 
 async def flush_and_checkpoint(
@@ -396,10 +441,16 @@ _READ_JOURNALED_WINDOW_SQL = text(
 )
 
 
+_SET_LOCAL_STATEMENT_TIMEOUT_SQL = text("SELECT set_config('statement_timeout', :milliseconds, true)")
+
+
 async def _read_journaled_window_rows(engine: AsyncEngine, after: int, until: int) -> list[Any]:
-    async with engine.connect() as connection:
-        rows = (await connection.execute(_READ_JOURNALED_WINDOW_SQL, {"after": after, "until": until})).all()
-        await connection.rollback()
+    """Filas anexadas de (after, until], con limite de tiempo en servidor (LOCAL) y en cliente. Lanza `TimeoutError`."""
+    async with asyncio.timeout(_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS):
+        async with engine.connect() as connection:
+            await connection.execute(_SET_LOCAL_STATEMENT_TIMEOUT_SQL, {"milliseconds": str(_WINDOW_QUERY_TIMEOUT_MS)})
+            rows = (await connection.execute(_READ_JOURNALED_WINDOW_SQL, {"after": after, "until": until})).all()
+            await connection.rollback()
     return list(rows)
 
 
@@ -447,7 +498,6 @@ async def verify_window_against_mirror(
         _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
         if expected_hash != file_hash:
             raise JournalWindowMismatch(after, until, generation)
-
 
 async def verify_journal(
     engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path

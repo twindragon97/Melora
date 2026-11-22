@@ -27,7 +27,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -365,61 +365,90 @@ def _read_tail(descriptor: int) -> _FileTail:
 _READ_CHUNK_BYTES = 64 * 1024
 
 
-def _read_line_number(descriptor: int, line_number: int) -> bytes | None:
-    """Linea `line_number` (desde 1, sin el salto) leyendo por `descriptor`.
+def _iter_capped_lines(descriptor: int) -> Iterator[bytes]:
+    """Lineas completas (sin el salto) del fichero, en UNA pasada desde el byte 0 por `descriptor`.
 
-    `None` si el fichero tiene menos lineas o si CUALQUIER linea recorrida excede `_TAIL_WINDOW_BYTES` (el mismo
-    tope que `_read_tail`; una linea legitima mide unos 300 bytes, asi que una mayor ya es forjada): quien lo usa
-    lo trata como ausente y niega, que es el lado seguro. Con el tope en todas las lineas, la memoria y el tiempo
-    con el bloqueo tomado quedan acotados, y se corta en la primera linea excesiva sin leer el resto. Solo se
-    acumula la buscada. Cada trozo se busca una sola vez.
+    Termina sin mas en la primera linea que excede `_TAIL_WINDOW_BYTES` (el mismo tope que `_read_tail`; una
+    linea legitima mide unos 300 bytes, asi que una mayor ya es forjada): quien lo usa trata lo que falte como
+    ausente y niega, que es el lado seguro. Con el tope en todas las lineas, la memoria y el tiempo con el
+    bloqueo tomado quedan acotados. Un resto final sin salto de linea no se entrega.
     """
     os.lseek(descriptor, 0, os.SEEK_SET)
-    wanted = bytearray()
-    line_index = 1
-    line_length = 0
+    pending = bytearray()
     while True:
         chunk = os.read(descriptor, _READ_CHUNK_BYTES)
         if not chunk:
-            return None
+            return
         position = 0
         while True:
             end = chunk.find(b"\n", position)
-            segment_end = len(chunk) if end == -1 else end
-            line_length += segment_end - position
-            if line_length > _TAIL_WINDOW_BYTES:
-                return None
-            if line_index == line_number:
-                wanted += chunk[position:segment_end]
-                if end != -1:
-                    return bytes(wanted)
             if end == -1:
+                pending += chunk[position:]
+                if len(pending) > _TAIL_WINDOW_BYTES:
+                    return
                 break
-            line_index += 1
-            line_length = 0
+            pending += chunk[position:end]
+            if len(pending) > _TAIL_WINDOW_BYTES:
+                return
+            yield bytes(pending)
+            pending.clear()
             position = end + 1
 
 
-def _sha256_at_generation(descriptor: int, tail: _FileTail, generation: int) -> str | None:
-    """`sha256` de la linea de `generation` leido por el descriptor ya bloqueado; `None` si falta o no es valida.
+def _read_line_hashes(descriptor: int, tail: _FileTail, first: int, last: int) -> dict[int, str | None]:
+    """`sha256` de las lineas `first..last` en UNA sola pasada por el descriptor; `None` si falta o no es valida.
 
     La generacion N es la linea N (el diario empieza en 1 sin huecos). Una linea ilegible o con otra generacion
-    cuenta como ausente: quien lo usa niega la escritura, que es lo conservador.
+    cuenta como ausente: quien lo usa niega, que es lo conservador. El coste es O(lineas hasta `last`), no
+    O(k * lineas): un tramo largo (el diario entero, `after=0`) no se vuelve cuadratico con el bloqueo puesto.
     """
-    if generation == tail.last_generation:
-        return tail.last_sha256
-    if generation < 1 or generation > tail.last_generation:
-        return None
-    raw = _read_line_number(descriptor, generation)
-    if raw is None:
-        return None
-    try:
-        fields = parse_line(raw.decode("utf-8"))
-    except (JournalFormatError, UnicodeDecodeError):
-        return None
-    if int(fields["generation"]) != generation:
-        return None
-    return str(fields["sha256"])
+    hashes: dict[int, str | None] = {generation: None for generation in range(first, last + 1)}
+    if first <= tail.last_generation <= last:
+        hashes[tail.last_generation] = tail.last_sha256
+    start = max(first, 1)
+    stop = min(last, tail.last_generation - 1)
+    if start > stop:
+        return hashes
+    for line_number, raw in enumerate(_iter_capped_lines(descriptor), start=1):
+        if line_number > stop:
+            break
+        if line_number < start:
+            continue
+        try:
+            fields = parse_line(raw.decode("utf-8"))
+        except (JournalFormatError, UnicodeDecodeError):
+            continue
+        if int(fields["generation"]) == line_number:
+            hashes[line_number] = str(fields["sha256"])
+    return hashes
+
+
+class LockedLineReader:
+    """Lector de lineas sobre el descriptor que `flush` tiene bloqueado; es el 2o argumento del callback.
+
+    Se llama como funcion (`reader(generacion)`) y ademas da `hashes(first, last)`, el tramo en una pasada.
+    `close` lo invalida y ESPERA a que acabe cualquier lectura en curso: es lo que permite a `flush` cerrar el
+    descriptor sin esperar a la base de datos del callback, solo a los hilos que lo usan de verdad.
+    """
+
+    def __init__(self, descriptor: int, tail: _FileTail) -> None:
+        self._descriptor = descriptor
+        self._tail = tail
+        self._in_use = threading.Lock()
+        self._closed = False
+
+    def __call__(self, generation: int) -> str | None:
+        return self.hashes(generation, generation)[generation]
+
+    def hashes(self, first: int, last: int) -> dict[int, str | None]:
+        with self._in_use:
+            if self._closed:
+                raise JournalUnavailable("lectura del diario sobre un descriptor ya cerrado")
+            return _read_line_hashes(self._descriptor, self._tail, first, last)
+
+    def close(self) -> None:
+        with self._in_use:
+            self._closed = True
 
 
 _READ_MIRROR_SQL = text("SELECT instance_id, journal_generation FROM security_journal_state")
@@ -463,6 +492,9 @@ SERVICE_FLUSH = ServiceFlush()
 
 OnAppended = Callable[[_FileTail, Callable[[int], str | None]], Awaitable[None]]
 
+#: Tras cancelar el callback, tiempo maximo que se espera a que termine de deshacerse (su espera de la base).
+_CANCEL_UNWIND_SECONDS = 5.0
+
 
 def read_journal_line_hashes(journal_file: Path, first: int, last: int) -> dict[int, str | None]:
     """`sha256` de las lineas `first..last` leidas bajo el bloqueo del diario; `None` si falta o no es valida.
@@ -476,22 +508,47 @@ def read_journal_line_hashes(journal_file: Path, first: int, last: int) -> dict[
         lock.acquire()
         try:
             tail = _read_tail(descriptor)
-            return {generation: _sha256_at_generation(descriptor, tail, generation) for generation in range(first, last + 1)}
+            return _read_line_hashes(descriptor, tail, first, last)
         finally:
             lock.release()
     finally:
         os.close(descriptor)
 
 
-async def _wait_absorbing_cancellation(task: asyncio.Future[None]) -> None:
-    """Espera a `task` aunque se cancele esta espera; el llamante relanza UNA cancelacion al final."""
+async def _cancel_and_unwind(task: asyncio.Future[None]) -> None:
+    """Cancela `task` y espera, con limite, a que se deshaga; el llamante relanza UNA cancelacion al final.
+
+    Solo se absorben cancelaciones mientras la tarea se deshace (acotado por `_CANCEL_UNWIND_SECONDS`). Que un
+    hilo siga usando el descriptor no se espera aqui: lo cubre `LockedLineReader.close`. Antes se esperaba el
+    callback ENTERO, base de datos incluida, y una base colgada hacia el apagado incancelable.
+    """
+    task.cancel()
+    deadline = time.monotonic() + _CANCEL_UNWIND_SECONDS
     while not task.done():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
         try:
-            await asyncio.wait([task])
+            await asyncio.wait([task], timeout=remaining)
         except asyncio.CancelledError:
             continue
-    if not task.cancelled():
+    if task.done() and not task.cancelled():
         task.exception()  # consumida: el llamante ya esta propagando una cancelacion
+
+
+async def _wait_until_reader_idle(reader: LockedLineReader) -> None:
+    """Cierra `reader` esperando a la lectura en curso, y SOLO a ella: es la unica absorcion de cancelaciones.
+
+    La espera la acota una lectura de fichero (una pasada con tope por linea), nunca la base de datos. El cierre
+    va a un hilo para no detener el bucle de eventos mientras otro hilo lee.
+    """
+    closing = asyncio.ensure_future(asyncio.to_thread(reader.close))
+    while not closing.done():
+        try:
+            await asyncio.wait([closing])
+        except asyncio.CancelledError:
+            continue
+    closing.result()
 
 
 async def flush(
@@ -523,8 +580,8 @@ async def flush(
     El bucle de eventos NO se detiene mientras el hilo usa el descriptor: lo que espera es esta corrutina. La
     seguridad depende de que el descriptor sea LOCAL a `flush`: nadie mas lo ve, y `flush` no lo cierra hasta
     que el callback ha terminado.
-    Si `flush` se cancela, el callback sigue hasta terminar y el cerrojo no se suelta antes; las cancelaciones
-    repetidas se absorben y se relanza una.
+    Si `flush` se cancela, se cancela el callback y se espera (con limite) a que se deshaga; el descriptor no se
+    cierra mientras un hilo lo lea (`LockedLineReader.close`). Se relanza una cancelacion.
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
@@ -534,15 +591,17 @@ async def flush(
             appended = await _append_pending(engine, descriptor, policy)
             if on_appended is not None:
                 tail = _read_tail(descriptor)
-                callback = asyncio.ensure_future(
-                    on_appended(tail, lambda generation: _sha256_at_generation(descriptor, tail, generation))
-                )
+                reader = LockedLineReader(descriptor, tail)
+                callback = asyncio.ensure_future(on_appended(tail, reader))
                 try:
                     await asyncio.shield(callback)
                 except asyncio.CancelledError:
-                    # Un hilo del callback sigue usando el descriptor y el bloqueo: esperarlo antes de soltarlos.
-                    await _wait_absorbing_cancellation(callback)
+                    await _cancel_and_unwind(callback)
                     raise
+                finally:
+                    # Espera a los hilos que lean por el descriptor y veta los que lleguen despues: es lo que
+                    # hace seguro soltar el bloqueo y cerrar el descriptor.
+                    await _wait_until_reader_idle(reader)
             return appended
         finally:
             lock.release()
