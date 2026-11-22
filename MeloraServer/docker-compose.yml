@@ -168,6 +168,8 @@ services:
       MELORA_ALBUM_REFRESH_HOURLY_BUDGET: ${MELORA_ALBUM_REFRESH_HOURLY_BUDGET:-}
       # Escucha de avisos en tiempo real (M19 S6b), solo en `api`. Vacío = activada.
       MELORA_REALTIME_ENABLED: ${MELORA_REALTIME_ENABLED:-}
+      # Defensa LISTEN de restauración (M25 P4, ADR-0010 §3.3.1), solo en `api`. Vacío = activada.
+      MELORA_RESTORE_WATCH_ENABLED: ${MELORA_RESTORE_WATCH_ENABLED:-}
       # Drenador de lotes (M14 S5c), solo en `api`. Vacío = el defecto del
       # código: activado, turno cada 5 s, 10 por usuario y turno, 6 s entre
       # llamadas al proveedor, 15 s de plazo por llamada, purga a los 30 días.

@@ -185,6 +185,15 @@ def _realtime_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _restore_watch_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ninguna prueba que monte `create_app` deja viva la defensa `LISTEN` de restauración (M25 P4).
+
+    Las pruebas de la defensa la activan a propósito con `monkeypatch.setenv`.
+    """
+    monkeypatch.setenv("MELORA_RESTORE_WATCH_ENABLED", "false")
+
+
+@pytest.fixture(autouse=True)
 async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
     """Cierra al terminar cada prueba los motores que `create_app_engine` creó.
 

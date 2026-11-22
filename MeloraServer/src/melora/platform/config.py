@@ -1493,6 +1493,19 @@ def load_realtime_enabled() -> bool:
     return _flag(REALTIME_ENABLED_ENV, default=True)
 
 
+# --- Defensa LISTEN de la restauracion en el proceso api (M25 P4, ADR-0010 §3.3.1) --
+RESTORE_WATCH_ENABLED_ENV = f"{_ENV_PREFIX}RESTORE_WATCH_ENABLED"
+
+
+def load_restore_watch_enabled() -> bool:
+    """Si `api` escucha `restore_reconciliation_state` para fallar cerrado; activada por defecto.
+
+    Interruptor propio y no el de tiempo real: apagar los avisos de la interfaz no debe apagar
+    una defensa de seguridad, ni al reves.
+    """
+    return _flag(RESTORE_WATCH_ENABLED_ENV, default=True)
+
+
 # --- Tope diario de Downloads sobre resultados externos (M7 S16, ADR-0020 §6.2) --
 SEARCH_RESULT_DAILY_CAP_ENV = f"{_ENV_PREFIX}SEARCH_RESULT_DAILY_CAP"
 

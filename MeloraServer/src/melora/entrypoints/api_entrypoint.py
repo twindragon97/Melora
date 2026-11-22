@@ -70,6 +70,8 @@ logger = logging.getLogger(__name__)
 #: eventos) antes de cancelarlas. Spec m19 §1.6, «Apagado».
 GRACEFUL_SHUTDOWN_SECONDS = 10
 STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
+#: Salida de una `api` que se paró porque el estado de `restore_reconciliation` dejó de ser `idle`.
+RESTORE_DETECTED_EXIT_CODE = 4
 #: Cada cuanto reevalua la compuerta una replica que espera a la que reconcilia (no abre nada por tiempo).
 RECONCILIATION_WAIT_POLL_SECONDS = 5.0
 
@@ -83,14 +85,43 @@ class ShutdownAwareServer(uvicorn.Server):
     trama final.
     """
 
-    def __init__(self, config: uvicorn.Config, shutdown_event: asyncio.Event) -> None:
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        shutdown_event: asyncio.Event,
+        restore_stop_event: asyncio.Event | None = None,
+    ) -> None:
         super().__init__(config)
         self._shutdown_event = shutdown_event
+        self._restore_stop_event = restore_stop_event
         self._loop: asyncio.AbstractEventLoop | None = None
+        #: Verdadero si la parada la pidió la defensa `LISTEN` de restauración (M25 P4).
+        self.stopped_for_restore = False
 
     async def serve(self, sockets: Any = None) -> None:
         self._loop = asyncio.get_running_loop()
-        await super().serve(sockets=sockets)
+        watch = (
+            None
+            if self._restore_stop_event is None
+            else asyncio.create_task(self._exit_when_restore_detected(self._restore_stop_event))
+        )
+        try:
+            await super().serve(sockets=sockets)
+        finally:
+            if watch is not None:
+                watch.cancel()
+
+    async def _exit_when_restore_detected(self, restore_stop_event: asyncio.Event) -> None:
+        """Parada ordenada cuando otra réplica inicia una restauración (ADR-0010 §3.3.1).
+
+        `should_exit` hace que Uvicorn cierre el socket y apague; `shutdown_event` termina los
+        streams SSE, que de otro modo agotarían `timeout_graceful_shutdown`.
+        """
+        await restore_stop_event.wait()
+        logger.error("Se detectó una restauración en curso; api deja de servir y termina")
+        self.stopped_for_restore = True
+        self.should_exit = True
+        self._shutdown_event.set()
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         super().handle_exit(sig, frame)
@@ -137,8 +168,9 @@ def run(settings: Settings) -> int:
     # La app se construye aquí y se pasa a `Config` sin `factory`: el evento de
     # apagado tiene que ser el mismo objeto en la app y en el servidor.
     shutdown_event = asyncio.Event()
+    restore_stop_event = asyncio.Event()
     try:
-        app = create_app(shutdown_event=shutdown_event)
+        app = create_app(shutdown_event=shutdown_event, restore_stop_event=restore_stop_event)
     except Exception as exc:  # noqa: BLE001 - la app no se pudo construir: nunca servir
         # Sólo el tipo: el mensaje de una excepción de construcción puede arrastrar
         # configuración. Es la misma salida que un fallo de preparación.
@@ -173,11 +205,14 @@ def run(settings: Settings) -> int:
     # Ctrl-C limpio y salir con `STARTUP_FAILURE` si el servidor no llegó a
     # arrancar (fallo en el lifespan, puerto ocupado), para que el contenedor
     # no lo dé por bueno (R13-M1).
-    server = ShutdownAwareServer(config, shutdown_event)
+    server = ShutdownAwareServer(config, shutdown_event, restore_stop_event)
     try:
         server.run()
     except KeyboardInterrupt:
         pass
+    if server.stopped_for_restore:
+        # Distinto de cero: el contenedor reinicia y el arranque vuelve a pasar por la compuerta.
+        return RESTORE_DETECTED_EXIT_CODE
     return 0 if server.started else STARTUP_FAILURE_EXIT_CODE
 
 

@@ -179,6 +179,7 @@ from melora.interfaces.http.routes.queue_rotation import build_queue_rotation_ro
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.events import build_events_router
+from melora.realtime.restore_state_watch import RestoreStateWatcher
 from melora.realtime.stream_registry import StreamRegistry
 from melora.interfaces.http.event_stream_liveness import EventStreamLiveness
 from melora.interfaces.http.routes.search_result_download import (
@@ -215,6 +216,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_realtime_enabled,
+    load_restore_watch_enabled,
     load_credential_reset_ttl_hours,
     load_credential_reset_max_failed_attempts,
     load_invitation_max_failed_attempts,
@@ -556,6 +558,14 @@ def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(flush_loop(), name="security-journal-flush")
 
 
+def _start_restore_state_watch(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca la defensa `LISTEN` de ADR-0010 §3.3.1 si está activada (M25 P4)."""
+    watcher: RestoreStateWatcher | None = getattr(app.state, "restore_state_watcher", None)
+    if watcher is None:
+        return None
+    return asyncio.create_task(watcher.run(), name="restore-state-watch")
+
+
 async def _stop_task(task: "asyncio.Task[None] | None") -> None:
     if task is None:
         return
@@ -687,9 +697,16 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     if thumbnail_ingest is not None:
         thumbnail_ingest.start()
     realtime_tasks = start_realtime(getattr(app.state, "realtime", None))
+    restore_watch_task = _start_restore_state_watch(app)
     try:
         yield
     finally:
+        try:
+            await _stop_task(restore_watch_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar la defensa LISTEN de restauración al apagar (%s).", type(exc).__name__
+            )
         # Con Uvicorn ya lo activó `handle_exit` y los streams terminaron antes
         # de llegar aquí; esto cubre a quien sirva la app sin esa subclase.
         shutdown_event = getattr(app.state, "shutdown_event", None)
@@ -825,6 +842,7 @@ def create_app(
     media_root: Path | None = None,
     artwork_root: Path | None = None,
     shutdown_event: asyncio.Event | None = None,
+    restore_stop_event: asyncio.Event | None = None,
 ) -> FastAPI:
     """La aplicación. `catalog_provider_factory`, `keyring`, `media_root` y
     `artwork_root` existen para las pruebas.
@@ -836,7 +854,13 @@ def create_app(
     Es un parámetro explícito y no un atributo que se reemplace después
     porque el router captura el servicio por clausura: cambiarlo a posteriori
     funcionaría por accidente y dejaría de funcionar el día que el router
-    guarde una referencia distinta. Y porque las pruebas de M12 **no pueden**
+    guarde una referencia distinta.
+
+    `restore_stop_event` lo activa la defensa `LISTEN` (M25 P4) cuando el estado de
+    `restore_reconciliation` deja de ser `idle`; el servidor que lo posee (`api_entrypoint`) pide
+    entonces la parada ordenada. Sin él, la defensa queda inerte (nadie la atiende).
+
+    Las pruebas de M12 **no pueden**
     construir el proveedor real: `ytmusicapi` vive en la imagen, no en el
     host donde corre la batería.
     """
@@ -1657,6 +1681,12 @@ def create_app(
     # M25 P4. Lo que el `lifespan` necesita para comprobar la compuerta de restauracion.
     app.state.restore_gate_engine = app_engine
     app.state.restore_gate_keyring_provider = keyring_provider
+    # M25 P4. Defensa LISTEN de ADR-0010 §3.3.1; solo con un servidor que atienda la señal.
+    app.state.restore_state_watcher = (
+        RestoreStateWatcher(resolved_settings, restore_stop_event)
+        if restore_stop_event is not None and load_restore_watch_enabled()
+        else None
+    )
     # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
     app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
     app.state.artwork_fetcher = ArtworkFetcher(

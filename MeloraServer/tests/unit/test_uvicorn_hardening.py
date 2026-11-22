@@ -68,7 +68,7 @@ class _Captured:
 def captured(monkeypatch: pytest.MonkeyPatch) -> _Captured:
     result = _Captured()
 
-    def _fake_create_app(*, shutdown_event: asyncio.Event) -> object:
+    def _fake_create_app(*, shutdown_event: asyncio.Event, restore_stop_event: asyncio.Event) -> object:
         result.app_shutdown_event = shutdown_event
         return result.app
 
@@ -131,6 +131,20 @@ def test_un_servidor_que_no_llega_a_started_sale_con_el_codigo_de_fallo_de_arran
     assert api_entrypoint.run(_settings()) == 3
 
 
+def test_una_parada_por_restauracion_sale_con_su_propio_codigo_distinto_de_cero(
+    captured: _Captured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M25 P4: aunque el servidor hubiera arrancado (`started`), parar por restauración no es salir con 0."""
+
+    def _run_stopped_for_restore(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
+        self.started = True
+        self.stopped_for_restore = True
+
+    monkeypatch.setattr(api_entrypoint.ShutdownAwareServer, "run", _run_stopped_for_restore)
+
+    assert api_entrypoint.run(_settings()) == api_entrypoint.RESTORE_DETECTED_EXIT_CODE != 3
+
+
 def test_ctrl_c_sale_limpio_sin_propagar_keyboard_interrupt(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -146,7 +160,7 @@ def test_ctrl_c_sale_limpio_sin_propagar_keyboard_interrupt(
 def test_un_fallo_al_construir_la_app_sale_con_codigo_distinto_de_cero_sin_traza(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def _broken_create_app(*, shutdown_event: asyncio.Event) -> object:
+    def _broken_create_app(*, shutdown_event: asyncio.Event, restore_stop_event: asyncio.Event) -> object:
         raise RuntimeError("clave-secreta-en-el-mensaje")
 
     monkeypatch.setattr(api_entrypoint, "create_app", _broken_create_app)
