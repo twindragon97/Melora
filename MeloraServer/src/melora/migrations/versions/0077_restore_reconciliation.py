@@ -26,8 +26,14 @@ Campos:
   correos, rutas de usuario ni ningun dato personal. **Y lo impone un `CHECK` de forma**, no un comentario: el
   camino natural de un `except` es guardar `str(error)`, y eso aqui no entra.
 
-Permisos **tal como los dejo esta migracion**: `melora_app` lee y actualiza; el nombre del rol va literal, norma del
-proyecto (ADR-0044, medicion 25). `melora_worker` no recibe nada. `melora_backup` la lee por los privilegios por
+Permisos **tal como los dejo esta migracion**: la app (el rol **configurado**, `db_app.user`) lee y actualiza.
+`melora_worker` no recibe nada.
+
+Sobre el nombre del rol: no hay norma del proyecto que obligue a escribirlo literal. Medido sobre 86 migraciones,
+59 resuelven el rol con `validate_role_name(load_settings().db_app.user)` y 6 ejecutan un literal (0067, 0068,
+0069, 0076, 0077 y 0084). De esas, esta era la unica asimetrica: su pareja de revocacion (0082) revoca al rol
+configurado, asi que con otro nombre configurado el `UPDATE` quedaba concedido a `melora_app`. Por eso aqui se
+resuelve el configurado. `melora_backup` la lee por los privilegios por
 omision de 0076.
 
 OJO, esto ya no es el estado final y la migracion no se edita: la enmienda de ADR-0004 §8.4 (M25 P4) decidio que la
@@ -42,6 +48,9 @@ from typing import Sequence, Union
 
 import sqlalchemy as sa
 from alembic import op
+
+from melora.data.migrate import validate_role_name
+from melora.platform.config import load_settings
 
 revision: str = "0077_restore_reconciliation"
 down_revision: Union[str, None] = "0076_backup_role_read_grants"
@@ -96,7 +105,8 @@ def upgrade() -> None:
         ),
     )
     op.execute("INSERT INTO restore_reconciliation (id, state) VALUES (1, 'idle')")
-    op.execute("GRANT SELECT, UPDATE ON public.restore_reconciliation TO melora_app")
+    app_role = validate_role_name(load_settings().db_app.user)
+    op.execute(f'GRANT SELECT, UPDATE ON public.restore_reconciliation TO "{app_role}"')
 
 
 def downgrade() -> None:

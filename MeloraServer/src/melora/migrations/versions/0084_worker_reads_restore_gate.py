@@ -21,7 +21,8 @@ S4 y S5 no son del worker. S5 compara las versiones de clave de `user_tombstone`
 `security_journal_entry`, que solo sirve para el `has_journaled` de S4. Ya impiden que `api` abra la compuerta
 (3.3.3). Dar mas lectura de la necesaria rompe el minimo privilegio por nada.
 
-Solo `SELECT`: el worker nunca reconcilia. Los nombres de rol van literales (norma del proyecto). `GRANT` ya
+Solo `SELECT`: el worker nunca reconcilia. El rol es el **configurado** (`db_worker.user`), no un literal: asi la
+concesion y su pareja de revocacion (y la 0082, que revoca al configurado) hablan siempre del mismo rol. `GRANT` ya
 concedido no falla en PostgreSQL, asi que la migracion es reaplicable (la autorreparacion reaplica la cabeza).
 """
 
@@ -31,6 +32,9 @@ from typing import Sequence, Union
 
 from alembic import op
 
+from melora.data.migrate import validate_role_name
+from melora.platform.config import load_settings
+
 revision: str = "0084_worker_gate_grants"
 down_revision: Union[str, None] = "0083_reconciling_no_insert"
 branch_labels: Union[str, Sequence[str], None] = None
@@ -38,10 +42,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.execute('GRANT SELECT ON TABLE public.restore_reconciliation TO "melora_worker"')
-    op.execute('GRANT SELECT ON TABLE public.security_journal_state TO "melora_worker"')
+    worker_role = validate_role_name(load_settings().db_worker.user)
+    op.execute(f'GRANT SELECT ON TABLE public.restore_reconciliation TO "{worker_role}"')
+    op.execute(f'GRANT SELECT ON TABLE public.security_journal_state TO "{worker_role}"')
 
 
 def downgrade() -> None:
-    op.execute('REVOKE SELECT ON TABLE public.security_journal_state FROM "melora_worker"')
-    op.execute('REVOKE SELECT ON TABLE public.restore_reconciliation FROM "melora_worker"')
+    worker_role = validate_role_name(load_settings().db_worker.user)
+    op.execute(f'REVOKE SELECT ON TABLE public.security_journal_state FROM "{worker_role}"')
+    op.execute(f'REVOKE SELECT ON TABLE public.restore_reconciliation FROM "{worker_role}"')
