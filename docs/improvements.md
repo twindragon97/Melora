@@ -4566,6 +4566,53 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 84. P5 cerrada: lo que queda abierto, y la BAJA que corrigió mi propio juicio (2026-11-22)
+
+**Las dos puertas dieron APROBADO** en la quinta y la sexta lectura de la pieza, y la auditoría lo dijo con las
+palabras que pedí: *no encuentra ningún estado desde el que se firme algo que el espejo contradiga.* Las dos
+construyeron **por separado** la tabla de las cinco comprobaciones cruzada con los tres puntos de firma, y las dos
+tablas coinciden.
+
+### La BAJA que importa, porque corrige un juicio mío
+
+Acepté como residuo que el arranque no lleve el tope de ventana que lleva el avance, razonando que «el tope existe
+para no retener el cerrojo, y el arranque no tiene cerrojo que proteger, así que su único efecto es un vencimiento
+que falla cerrado sin culpar al fichero». **Las dos puertas vieron lo que yo no:**
+
+- el vencimiento es **determinista** —con el mismo diario ocurre en **cada** arranque—;
+- el mensaje manda a «comprobar que la base responde y volver a arrancar», o sea a **reintentar algo que no va a
+  cambiar**;
+- y el escenario es **exactamente** el «fallando cerrada sin salida» que el docstring de ese módulo dice querer
+  evitar mientras no exista P9.
+
+O sea que es la **misma categoría que rechacé dos veces el mismo día** —me negué a fallar cerrado ante un
+checkpoint ausente precisamente por esto— y la acepté sin reconocerla porque venía disfrazada de residuo menor.
+**La lección: un residuo que acepto con un argumento de una línea merece el mismo escrutinio que un hallazgo.**
+
+**Decisión:** se aplica el tope también en el arranque y, si se supera, **se registra el error y se arranca** — el
+arranque **no firma**, así que no abre ningún hueco de firma. Entra con **P6**, cuya migración obliga a una batería
+completa de todos modos, así que no se desperdicia ninguna medición. El umbral está muy por encima de 50 000
+líneas y la instancia del owner tiene **45**, así que no puede alcanzarle entre medias.
+
+### Lo demás que queda abierto de P5, todo BAJA
+
+- **Dos comentarios que prometen de más** (van **quince** en el milestone): el que dice que el contraste de
+  `(0, cola]` «sustituye» a la comprobación anterior —la sustituye **en parte**: las líneas sin fila las cubre la
+  compuerta de restauración, no este contraste— y el que atribuye al límite de cliente la acotación del cerrojo,
+  cuando bajo el cerrojo también se lee el fichero y se firma, acotado por el tope **por línea**.
+- **Una consulta vacía inocua** en la lectura del techo, que pide filas de un rango `(0, 0]`.
+- **Retención del cerrojo durante la limpieza de la conexión** tras vencer el límite: el `__aexit__` del motor
+  contra un servidor colgado no lo cubre ningún límite. Hipótesis sin medir, anterior a esta pieza; se mediría
+  deteniendo PostgreSQL con `SIGSTOP` bajo un vaciado.
+- **La mitad de «línea nueva sin fila»** y **la carrera estrecha de la fila pendiente**, las dos abiertas **por
+  decisión** (ADR-0044 decisión 8) y revisables al cerrar **P9**.
+
+### Nota de despliegue, contestada por una medición previa
+
+Una instancia con diario y **sin** checkpoint contrastaría el diario **entero** en su primer arranque con este
+código. **Medido el mismo día en la instancia del owner:** tiene checkpoint en la generación 45 y coincide con el
+fichero, así que no le aplica.
+
 ## 83. El mismo defecto tres veces en una pieza: la comprobación existe en el arranque y no donde se firma (2026-11-22)
 
 P5 ha pasado por **cuatro** rondas de las dos puertas, con **BLOQUEO** en tres de ellas. Y los tres bloqueos tienen
