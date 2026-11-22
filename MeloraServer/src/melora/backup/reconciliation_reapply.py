@@ -16,9 +16,12 @@ Reglas de este modulo:
   con version conocida el efecto es el mismo: un digest HMAC de 32 bytes no colisiona entre claves distintas.
 * **Orden**: el de generacion.
 * **La propiedad se resuelve por el efecto NETO de toda la cadena de traspasos**, no salto a salto (es un valor
-  unico protegido por un indice que no admite dos Owner ni un instante): el Owner final es el ULTIMO destino que se
-  resuelve y no es resucitado; si ninguno lo es, se queda el Owner de la base. Se aplica una sola vez (degradar al
-  Owner de la base y despues promover al final); los intermedios no se promueven nunca. Un `SetRole` sobre el Owner
+  unico protegido por un indice que no admite dos Owner ni un instante): el Owner final es el destino del ULTIMO
+  traspaso, si se resuelve y no es resucitado; si ninguno de la cadena lo es, se queda el Owner de la base. Si el
+  ultimo no sirve pero un destino anterior si, **falla cerrado** (no hay retroceso: el diario dice que ese anterior
+  dejo de ser Owner). Con traspasos y sin Owner en la base tambien falla cerrado (el primer salto no se puede
+  validar). Se aplica una sola vez (degradar al Owner de la base y despues promover al final); los intermedios no se
+  promueven nunca. Un `SetRole` sobre el Owner
   resultante se omite y se cuenta: presupone un traspaso que no ocurrio. Esto evita el cero-Owner en cada arranque
   SOLO cuando hay un destino aplicable. Si no lo hay y el Owner de la copia es una identidad resucitada (el diario lo
   borro), nada puede degradarlo y la purga chocaria con `LAST_OWNER`/ME008 en cada arranque: **falla cerrado a
@@ -275,27 +278,35 @@ def _resolve_final_owner(
     """Efecto NETO de la cadena de traspasos: (Owner final o None, omitidos por inexistentes, por resucitados).
 
     La propiedad es un valor unico, no una suma de deltas: reproducir los saltos uno a uno deja dos Owner (A->B->C con B
-    borrado despues) o ninguno. Basta el extremo: el ultimo destino que se resuelve y no es una identidad resucitada
-    (se va a purgar). Los intermedios no se promueven nunca. `None` = ningun destino aplicable: el Owner de la base
-    se queda.
+    borrado despues) o ninguno. Basta el extremo: el destino del ULTIMO traspaso, si se resuelve y no es una identidad
+    resucitada (se va a purgar). Los intermedios no se promueven nunca, tampoco como retroceso: si el ultimo destino
+    no sirve pero uno anterior si, falla cerrado (el diario dice que ese anterior dejo de ser Owner). `None` = ningun
+    destino aplicable: el Owner de la base se queda.
 
     La cadena se valida ANTES, en espacio de digests: el saliente de cada traspaso tiene que ser el Owner nominal en
     ese punto (el de la base para el primero; el `to_digest` del anterior para los demas). Asi un intermedio que no
     existe en la base no rompe la cadena, y una linea forjada con un `to_digest` suelto no nombra un Owner. Sin Owner
-    en la base no hay digest inicial y no se valida el primer salto (la compuerta se evalua antes del bootstrap).
+    en la base no hay digest inicial: con traspasos falla cerrado en vez de aceptar el primer salto a ciegas.
     """
-    nominal_digests: set[bytes] | None = None
-    if base_owner_id is not None:
-        nominal_digests = {
-            compute_subject_digest(keyring, base_owner_id, key_version=version) for version in keyring.versions
-        }
+    if base_owner_id is None:
+        # Sin Owner no hay digest inicial y el primer salto se aceptaria a ciegas: una sola linea con un `to_digest`
+        # arbitrario promoveria a quien nombre. Aplica igual a una copia sin fila de Owner (volcado recortado).
+        raise ReapplyError(
+            "el diario traspasa la propiedad pero la base restaurada no tiene Owner: no se puede validar el primer "
+            "traspaso. El operador debe recuperar el acceso con `melora break-glass`"
+        )
+    nominal_digests = {
+        compute_subject_digest(keyring, base_owner_id, key_version=version) for version in keyring.versions
+    }
     for transfer in transfers:
-        if nominal_digests is not None and transfer.subject.subject_digest not in nominal_digests:
+        if transfer.subject.subject_digest not in nominal_digests:
             raise ReapplyError(
                 f"la generacion {transfer.generation} del diario traspasa la propiedad desde quien no era el Owner"
             )
         nominal_digests = _digests_of_incoming(transfer.incoming.subject_digest, user_by_digest, keyring)
-    final_owner_id: uuid.UUID | None = None
+    last_transfer = transfers[-1]
+    last_owner_id: uuid.UUID | None = None
+    earlier_destination_usable = False
     unknown = resurrected = 0
     for transfer in transfers:
         incoming_id = user_by_digest.get(transfer.incoming.subject_digest)
@@ -309,6 +320,19 @@ def _resolve_final_owner(
             )
         elif incoming_id in resurrected_user_ids:
             resurrected += 1
+        elif transfer is last_transfer:
+            last_owner_id = incoming_id
         else:
-            final_owner_id = incoming_id
-    return final_owner_id, unknown, resurrected
+            earlier_destination_usable = True
+    if last_owner_id is None and earlier_destination_usable:
+        # El diario dice que ese intermedio dejo de ser Owner (y puede que lo desactivara o le quitara permisos):
+        # retroceder a el recuperaria la propiedad para un ex-Owner, contra el diario. Entre "la instancia no
+        # arranca y el operador usa el cristal roto" y "un ex-Owner la recupera en silencio" se elige la primera,
+        # igual que en ALTA-1.
+        raise ReapplyError(
+            "el ultimo traspaso de propiedad del diario apunta a una cuenta que no existe en la copia restaurada o "
+            "que el diario borro, y los destinos anteriores ya dejaron de ser Owner: esta restauracion no puede "
+            "quedarse con un Owner que el diario respalde. El operador debe recuperar el acceso con "
+            "`melora break-glass` o restaurar una copia posterior a esos traspasos"
+        )
+    return last_owner_id, unknown, resurrected

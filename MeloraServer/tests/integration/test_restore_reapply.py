@@ -459,6 +459,60 @@ async def test_cadena_coherente_con_un_intermedio_inexistente_en_la_base_no_se_r
     assert (await _role_and_status(connection, user_c))[0] == "owner"
 
 
+async def test_a2_cadena_o_a_x_con_x_ausente_falla_cerrado_y_a_no_es_owner(connection: AsyncConnection) -> None:
+    """A-2: el diario dice que A dejo de ser Owner. Promoverlo como retroceso lo dejaria Owner contra el diario."""
+    await _clear_owners(connection)
+    user_o = await _insert_user(connection, role="owner")
+    user_a = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    missing = uuid.uuid4()
+    to_a = compute_subject_digest(_KEYRING, user_a, key_version=2).hex()
+    to_x = compute_subject_digest(_KEYRING, missing, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_o, 2, {"to_digest": to_a}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_x}),
+    ]
+
+    with pytest.raises(ReapplyError, match="break-glass") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert str(user_a) not in str(raised.value)
+    assert (await _role_and_status(connection, user_a))[0] != "owner"
+
+
+async def test_a2_cadena_o_a_x_con_x_resucitado_falla_cerrado_y_a_no_es_owner(connection: AsyncConnection) -> None:
+    await _clear_owners(connection)
+    user_o = await _insert_user(connection, role="owner")
+    user_a = await _insert_user(connection, role="admin")
+    user_x = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_a = compute_subject_digest(_KEYRING, user_a, key_version=2).hex()
+    to_x = compute_subject_digest(_KEYRING, user_x, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_o, 2, {"to_digest": to_a}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_x}),
+    ]
+
+    with pytest.raises(ReapplyError, match="break-glass"):
+        await reapply_security_state(connection, _KEYRING, lines, frozenset({user_x}))
+
+    assert (await _role_and_status(connection, user_a))[0] != "owner"
+
+
+async def test_a3_sin_owner_en_la_base_un_traspaso_no_se_acepta_a_ciegas(connection: AsyncConnection) -> None:
+    """A-3: sin Owner en la base el primer salto no se podia validar y una linea con un to_digest arbitrario promovia."""
+    await _clear_owners(connection)
+    user_b = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, user_b, key_version=2).hex()
+    lines = [_line(base + 1, "owner_transferred", uuid.uuid4(), 2, {"to_digest": to_b})]
+
+    with pytest.raises(ReapplyError):
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert (await _role_and_status(connection, user_b))[0] != "owner"
+
+
 _PERM_A = "library.read"
 _PERM_B = "playback.use"
 
