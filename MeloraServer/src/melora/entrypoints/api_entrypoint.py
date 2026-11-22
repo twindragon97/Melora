@@ -52,6 +52,7 @@ from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.security_journal.startup import (
+    default_checkpoint_file,
     initialize_security_journal,
     verify_security_journal,
 )
@@ -305,7 +306,7 @@ async def _prepare(settings: Settings) -> None:
         # puede rechazarlo ni inicializar/vaciar puede ir antes (con filas pendientes de un vaciado
         # interrumpido el vaciado convertiria la cola en «corrupto» y la compuerta nunca se evaluaria).
         # Si S4 se niega no se ha creado aun un Owner.
-        await verify_security_journal(settings)
+        await verify_security_journal(settings, keyring, default_checkpoint_file())
         # Despues de verificar (S2 y S5 leen el diario) y antes del Owner (ADR-0004 §8.4).
         await _require_open_restore_gate(settings, keyring)
         # Antes del bootstrap: `journal_initialized` debe ser la generacion 1.

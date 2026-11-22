@@ -71,12 +71,20 @@ class UnverifiableReason(Enum):
 class CheckpointReading:
     """Resultado de `read_checkpoint`. `generation`/`sha256` solo con `USABLE`; `reason` solo con `UNVERIFIABLE`.
 
-    Politica de los casos no usables (decision de diseno de esta pieza, M25 P5; sin ficha D-NN): ausente e inverificable NO niegan el
-    arranque, solo se registran. El checkpoint vive en el volumen `keyring`, junto a la clave maestra, asi que
-    quien pueda plantar uno inverificable ya tiene la clave y podria plantar uno valido: negar el arranque no
-    le quitaria nada a un atacante y en cambio tumbaria la instancia por un error del operador o por una
-    rotacion de clave futura (hoy el llavero tiene una sola version). Lo que SI niega el arranque es un
-    checkpoint USABLE que contradiga al fichero (`classify_checkpoint` distinto de `CORRECT`).
+    Politica de los casos no usables (decision de diseno de esta pieza, M25 P5; sin ficha D-NN): ausente e
+    inverificable NO niegan el arranque, se registran como `error`. Lo que SI lo niega es un checkpoint USABLE
+    que contradiga al fichero (`classify_checkpoint` distinto de `CORRECT`).
+
+    El motivo de tolerarlo **no** es que haga falta la clave maestra para plantar uno: eso se midio y es FALSO
+    (`_obtain_master_key` la admite en linea o en un fichero de cualquier ruta, mientras el checkpoint va siempre
+    al directorio que fija `config.security_journal_checkpoint_directory`, de modo que ese volumen puede contener
+    solo el checkpoint y escribir en el no exige la clave). La barrera real es el acceso de escritura a ese
+    volumen.
+
+    El motivo de verdad es que negar el arranque no tendria salida: si se pierde ese volumen y la clave viene en
+    linea, la instancia arrancaria bien y solo habria perdido el detector, asi que rechazarla la dejaria fallando
+    cerrada sin orden con la que desatascarla -- la que reconstruye el diario desde el espejo es de P9 y todavia
+    no existe. **Al cerrar P9 hay que revisar esta decision** (mejoras 81, punto 3).
     """
 
     state: CheckpointState

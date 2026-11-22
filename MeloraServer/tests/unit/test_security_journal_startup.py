@@ -133,6 +133,96 @@ def test_s4_instancia_del_owner_con_todo_en_45_no_se_niega(tmp_path: Path) -> No
     verify_journal_against_mirror(_state(generation=45, max_journaled=45), journal)
 
 
+# --- Checkpoint en el arranque (M25 P5 pieza 3) ---------------------------------------------------------------
+
+
+def _line_sha(journal: Path, generation: int) -> str:
+    return json.loads(journal.read_text("utf-8").splitlines()[generation - 1])["sha256"]
+
+
+def _verify_with_checkpoint(tmp_path: Path, journal_generations: int, checkpoint_generation: int, sha256: str | None):
+    """Diario valido hasta `journal_generations` y checkpoint firmado; ejecuta la validacion del arranque."""
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, journal_generations)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, checkpoint_generation, sha256 or _line_sha(journal, checkpoint_generation))
+    state = _state(generation=journal_generations, max_journaled=journal_generations)
+    startup._verify_file(state, journal, KEYRING, checkpoint)
+    return journal
+
+
+def test_checkpoint_del_owner_45_y_45_con_el_mismo_sha_arranca(tmp_path: Path) -> None:
+    _verify_with_checkpoint(tmp_path, 45, 45, None)
+
+
+def test_checkpoint_por_delante_de_la_cola_se_niega_con_su_mensaje(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 3)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 5, "a" * 64)
+    with pytest.raises(JournalStartupRefused, match="le falta la cola"):
+        startup._verify_file(_state(3, 3), journal, KEYRING, checkpoint)
+
+
+def test_checkpoint_por_detras_con_el_sha_de_esa_generacion_arranca(tmp_path: Path) -> None:
+    _verify_with_checkpoint(tmp_path, 10, 4, None)
+
+
+def test_checkpoint_por_detras_con_otro_sha_se_niega_porque_el_contenido_se_reescribio(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 10)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 4, "b" * 64)
+    with pytest.raises(JournalStartupRefused, match="se reescribio"):
+        startup._verify_file(_state(10, 10), journal, KEYRING, checkpoint)
+
+
+def test_checkpoint_por_detras_con_cadena_rota_se_niega(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 5)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 2, _line_sha(journal, 2))
+    lines = journal.read_text("utf-8").splitlines()
+    lines[0] = lines[0].replace("journal_initialized", "journal_initializee")  # la cola sigue leyendose
+    journal.write_text("\n".join(lines) + "\n", "utf-8")
+    # La cola ya valida la cadena en `_verify_file` (S4 se niega antes); aqui se ejercita la rama defensiva.
+    reading = checkpoint_module.read_checkpoint(checkpoint, KEYRING, str(INSTANCE))
+    tail = writer._FileTail(5, "c" * 64, str(INSTANCE))
+    with pytest.raises(JournalStartupRefused, match="no se puede leer o su cadena no es valida"):
+        startup.verify_checkpoint_against_tail(_state(5, 5), reading, tail, journal, checkpoint)
+
+
+def test_checkpoint_ausente_arranca_y_se_registra(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 3)
+    with caplog.at_level("ERROR"):
+        startup._verify_file(_state(3, 3), journal, KEYRING, tmp_path / "journal.checkpoint")
+    assert "state=absent" in caplog.text
+    assert "el espejo llega a la generacion 3" in caplog.text
+
+
+def test_checkpoint_ausente_con_espejo_sin_anexar_se_registra_como_arranque_nuevo(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 1)
+    with caplog.at_level("ERROR"):
+        startup._verify_file(_state(1, None), journal, KEYRING, tmp_path / "journal.checkpoint")
+    assert "arranque nuevo" in caplog.text
+
+
+def test_checkpoint_inverificable_arranca_y_se_registra_con_su_razon(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 3)
+    checkpoint = tmp_path / "journal.checkpoint"
+    checkpoint.write_bytes(b"no es json")
+    with caplog.at_level("ERROR"):
+        startup._verify_file(_state(3, 3), journal, KEYRING, checkpoint)
+    assert "state=unverifiable reason=unreadable" in caplog.text
+
+
 def test_s4_se_niega_si_el_espejo_anexo_mas_de_lo_que_tiene_el_fichero(tmp_path: Path) -> None:
     journal = tmp_path / "journal.jsonl"
     _write_journal_up_to(journal, 4)

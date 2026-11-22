@@ -26,7 +26,16 @@ from melora.platform.config import (
 )
 from melora.platform.errors import ConfigurationError
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import CHECKPOINT_FILE_NAME, write_checkpoint
+from melora.platform.security_journal.checkpoint import (
+    CHECKPOINT_FILE_NAME,
+    CheckpointReading,
+    CheckpointState,
+    CheckpointVerdict,
+    classify_checkpoint,
+    read_checkpoint,
+    write_checkpoint,
+)
+from melora.platform.security_journal.reconcile import JournalReconciliationError, read_journal_fields
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
     JournalUnavailable,
@@ -86,8 +95,11 @@ async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
     return state
 
 
-def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> None:
+def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _FileTail | None:
     """Senal S4 (ADR-0010 §3.3.3): lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
+
+    Devuelve la cola leida (`None` si el fichero esta ausente o vacio) para que quien la necesite no vuelva a
+    leer el fichero bajo su cerrojo.
 
     Un fichero con contenido debe llevar siempre el `instance_id` del espejo. Un fichero ausente o vacio solo
     se tolera si nunca se anexo nada (ninguna fila con `journaled_at`): un fallo entre el primer `stage` y el
@@ -119,7 +131,7 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
                 f"Falta el diario de seguridad {journal_file} y el espejo dice que ya se anexo contenido; "
                 "no se arranca. Restaure el fichero del volumen de instancia."
             )
-        return
+        return None
     if tail.instance_id != state.instance_id:
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file} pertenece a otra instancia; no se arranca."
@@ -131,6 +143,98 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
             f"{tail.last_generation}); no se arranca. Reponga el fichero del volumen de instancia; "
             "restaurar la base no lo arregla."
         )
+    return tail
+
+
+def verify_checkpoint_against_tail(
+    state: MirrorState,
+    reading: CheckpointReading,
+    tail: _FileTail | None,
+    journal_file: Path,
+    checkpoint_file: Path,
+) -> None:
+    """Valida un checkpoint contra la cola ya leida; `JournalStartupRefused` si lo contradice.
+
+    Un checkpoint ausente o inverificable NO niega el arranque: si se pierde el volumen del llavero y la clave
+    viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria fallando
+    cerrada sin salida, porque la orden que reconstruye el diario desde el espejo es de P9 y aun no existe.
+    Se registra como error, porque con contenido ya anexado el detector esta desactivado.
+
+    Solo se niega con un checkpoint USABLE cuyo veredicto no es `CORRECT`. Los mensajes llevan rutas,
+    generaciones y causa; nunca un `subject_digest`. Un `sha256` de linea y las generaciones no son datos
+    personales.
+    """
+    if reading.state is not CheckpointState.USABLE:
+        reason = reading.reason.value if reading.reason is not None else "none"
+        mirror_content = (
+            f"el espejo llega a la generacion {state.max_journaled_generation}"
+            if state.max_journaled_generation is not None
+            else "el espejo nunca anexo nada (arranque nuevo)"
+        )
+        logger.error(
+            "security_journal.checkpoint_not_usable state=%s reason=%s; %s",
+            reading.state.value, reason, mirror_content,
+        )
+        return
+    assert reading.generation is not None and reading.sha256 is not None
+    last_generation = 0 if tail is None or tail.instance_id is None else tail.last_generation
+    if reading.generation > last_generation:
+        sha_at_generation = None  # el veredicto sale sin necesitar ningun sha
+    elif tail is not None and reading.generation == last_generation:
+        sha_at_generation = tail.last_sha256
+    else:
+        sha_at_generation = _sha256_at_generation(journal_file, reading.generation)
+    verdict = classify_checkpoint(
+        checkpoint_generation=reading.generation,
+        checkpoint_sha256=reading.sha256,
+        last_file_generation=last_generation,
+        sha256_at_checkpoint_generation=sha_at_generation,
+    )
+    if verdict is CheckpointVerdict.CORRECT:
+        return
+    raise JournalStartupRefused(_CHECKPOINT_REFUSALS[verdict].format(
+        journal=journal_file, checkpoint=checkpoint_file, checkpoint_generation=reading.generation,
+        file_generation=last_generation,
+    ))
+
+
+_CHECKPOINT_REFUSALS = {
+    CheckpointVerdict.TAIL_TRUNCATED: (
+        "Al diario de seguridad {journal} le falta la cola: el checkpoint {checkpoint} llega a la generacion "
+        "{checkpoint_generation} y el fichero a la {file_generation}; no se arranca. Reponga el fichero del "
+        "volumen de instancia."
+    ),
+    CheckpointVerdict.TAIL_REPLACED: (
+        "El contenido del diario de seguridad {journal} se reescribio: la linea de la generacion "
+        "{checkpoint_generation} no coincide con el checkpoint {checkpoint}; no se arranca. Reponga el fichero "
+        "del volumen de instancia."
+    ),
+    CheckpointVerdict.LINE_MISSING: (
+        "Al diario de seguridad {journal} le falta la linea de la generacion {checkpoint_generation} que el "
+        "checkpoint {checkpoint} da por escrita (el fichero llega a la {file_generation}); no se arranca. "
+        "Reponga el fichero del volumen de instancia."
+    ),
+}
+
+
+def _sha256_at_generation(journal_file: Path, generation: int) -> str | None:
+    """`sha256` de la linea de `generation`, o `None` si no existe. Solo se llama con el checkpoint por detras.
+
+    Si la cadena no se puede leer o validar se niega el arranque: un checkpoint valido junto a un fichero ilegible
+    es en si mismo senal de manipulacion. Se busca por numero de generacion, asi que un anexo concurrente entre
+    la lectura de la cola y esta no cambia el resultado.
+    """
+    try:
+        fields = read_journal_fields(journal_file)
+    except JournalReconciliationError as error:
+        raise JournalStartupRefused(
+            f"Hay un checkpoint valido pero el diario de seguridad {journal_file} no se puede leer o su cadena no "
+            f"es valida ({type(error).__name__}); no se arranca. Reponga el fichero del volumen de instancia."
+        ) from error
+    for line in fields:
+        if line["generation"] == generation:
+            return str(line["sha256"])
+    return None
 
 
 async def initialize_journal(engine: AsyncEngine) -> bool:
@@ -169,15 +273,29 @@ def default_checkpoint_file() -> Path:
     return security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
 
 
-async def verify_journal(engine: AsyncEngine, journal_directory: Path) -> None:
-    """Primera fase del arranque: solo S4. No escribe nada."""
+def _verify_file(state: MirrorState, journal_file: Path, keyring: Keyring, checkpoint_file: Path) -> None:
+    # El checkpoint se lee ANTES que la cola: se escribe bajo el cerrojo del diario y despues de la cola que
+    # firma, asi que leido antes nunca puede ir por delante de una cola leida despues (otra replica anexando).
+    reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
+    tail = verify_journal_against_mirror(state, journal_file)
+    verify_checkpoint_against_tail(state, reading, tail, journal_file, checkpoint_file)
+
+
+async def verify_journal(
+    engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
+) -> None:
+    """Primera fase del arranque: S4 y checkpoint. No escribe nada.
+
+    `keyring` y `checkpoint_file` son obligatorios a proposito: con un valor por omision que se salte la
+    validacion, un llamador que los olvide dejaria de validar sin que nadie se entere.
+    """
     journal_file = journal_path(journal_directory)
     # Orden obligatorio: PRIMERO el espejo y DESPUES el fichero. Con otra replica de `api` vaciando a la vez,
     # leer el fichero primero y el espejo despues puede dar un falso "perdio lineas" (el espejo avanzo entre
     # las dos lecturas). Al reves, el fichero solo puede ir por delante, que se tolera.
     state = await read_mirror_state(engine)
     # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
-    await asyncio.to_thread(verify_journal_against_mirror, state, journal_file)
+    await asyncio.to_thread(_verify_file, state, journal_file, keyring, checkpoint_file)
 
 
 async def initialize_and_flush_journal(
@@ -195,11 +313,11 @@ async def initialize_and_flush_journal(
         ) from error
 
 
-async def verify_security_journal(settings: Settings) -> None:
+async def verify_security_journal(settings: Settings, keyring: Keyring, checkpoint_file: Path) -> None:
     """Fase 1 de `api` (antes de la compuerta): abre su conexion como `melora_app`."""
     engine = create_app_engine(settings)
     try:
-        await verify_journal(engine, security_journal_directory())
+        await verify_journal(engine, security_journal_directory(), keyring, checkpoint_file)
     finally:
         await engine.dispose()
 

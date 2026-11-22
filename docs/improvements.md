@@ -4566,6 +4566,91 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 81. La auditoría encontró que el detector de P5 se blanquea a sí mismo cada 60 segundos (2026-11-22)
+
+Quinta pasada de las dos puertas, sobre el cierre de P4 y la primera pieza de P5. Las dos dieron **APROBADO**, y
+otra vez **convergieron solas** en un hallazgo —el del mensaje, abajo—. Pero lo que de verdad valió la pasada son
+dos hallazgos de la auditoría que **habrían dejado P5 construyendo un detector inútil**, y los encontró porque el
+encargo le pedía explícitamente *atacar mi argumento* en vez de revisarlo.
+
+### 1. El vaciado periódico re-firma la cola falsificada (ALTA, previo a P5)
+
+`write_checkpoint` sólo se niega a escribir si el checkpoint actual va **por delante** (`current[0] >
+last_generation`). Si la generación es **la misma** y el sha es **distinto**, lo **sobrescribe** con un MAC válido
+sobre la cola nueva.
+
+El ataque: con `api` en marcha, se reescribe el contenido de generaciones que ya existen, se recalcula la cadena
+—que no lleva clave— y se deja la misma última generación. `_require_tail_matches_mirror` pasa, porque la
+generación no supera al espejo y el `instance_id` coincide. **En menos de un minuto el vaciado periódico firma la
+falsificación**, y en el arranque siguiente el checkpoint es `USABLE` y el veredicto `CORRECT`.
+
+O sea que el docstring del clasificador promete detectar «trunco por debajo de G y reescribo hasta más de G», y
+eso **sólo vale si nadie ha escrito un checkpoint en medio** — y el propio proceso lo escribe cada 60 s. El
+detector se desactiva solo.
+
+### 2. La cola **por encima** de G pasa como `CORRECT`, y es justo donde se añade una línea forjada (MEDIA-ALTA)
+
+Que el checkpoint vaya por detrás del fichero se acepta siempre como retraso legítimo. Pero con `api` parada, un
+atacante con escritura en `instance` **añade** líneas encadenadas después de G: `owner_transferred`,
+`role_changed`, `user_disabled`. El arranque no rechaza un fichero por delante del espejo —a propósito, es S2—, la
+compuerta lanza la reconciliación, y **las líneas forjadas se reaplican**. El checkpoint tiene justo el dato que
+delataría el ataque (sabe que lo autenticado acaba en G) y **no lo usa**.
+
+**El discriminador que lo cierra, y por qué es exacto:** el retraso legítimo y la cola forjada se distinguen
+mirando el espejo. El vaciado **siempre** confirma la fila del espejo antes de anexar la línea al fichero, así que
+toda línea legítima tiene su generación ≤ el contador del espejo. Por tanto:
+
+- retraso legítimo ⇒ el fichero va por delante del checkpoint **y el espejo también**;
+- cola forjada con `api` parada ⇒ el fichero va por delante del checkpoint **y el espejo no**;
+- restauración legítima ⇒ el checkpoint **no** se restaura (vive en otro volumen), así que coincide con el fichero.
+
+Un quinto veredicto con la condición «fichero por delante de G **y** contador del espejo ≤ G» no tiene falso
+positivo por esas tres ramas.
+
+### 3. Mi argumento para tolerar un checkpoint ausente o inverificable era falso, y la decisión aun así se mantiene
+
+Escribí —en un docstring y en un mensaje de commit— que «quien pueda plantar un checkpoint inverificable ya tiene
+la clave maestra, así que negar el arranque no le quita nada». **Medido: es falso.** La clave puede venir de
+`MELORA_SECRET_KEY` en línea o de un fichero montado en cualquier sitio (`keyring.py`, `_obtain_master_key`),
+mientras el checkpoint va **siempre** a `/keyring` (`config.py`, `security_journal_checkpoint_directory`). En esas
+configuraciones `/keyring` contiene **sólo el checkpoint**, y escribir ahí **no** exige la clave. La barrera real
+es **el acceso de escritura a ese volumen**.
+
+**Y sin embargo la decisión no cambia, por un motivo distinto del que yo había dado:** si se pierde el volumen del
+llavero y la clave viene en línea, la instancia arrancaría perfectamente y sólo habría perdido el detector.
+Negarle el arranque la dejaría **fallando cerrada sin salida**, porque la orden que reconstruiría el diario desde
+el espejo es de **P9** y todavía no existe — que es exactamente el agujero que P9 viene a tapar. Así que: ausente o
+inverificable se registra a nivel **`error`** con señal de salud, no niega el arranque, **y queda anotado que al
+cerrar P9 hay que revisar esta decisión** con la orden de recuperación ya disponible.
+
+La auditoría comprobó además una cosa que acota el riesgo: un atacante con escritura **sólo** en `instance` **no
+puede** provocar un checkpoint inverificable, porque el vaciado exige que el `instance_id` del fichero coincida
+con el del espejo y firma siempre con la versión de clave del llavero. Necesitaría escribir en la base. Y hoy no
+le hace falta, porque los hallazgos 1 y 2 le dan `USABLE` + `CORRECT`.
+
+### 4. La evidencia de un checkpoint inverificable se borra sola (BAJA)
+
+Cualquier estado que no sea `USABLE` lo **reemplaza** el primer vaciado. Así que la huella de la manipulación
+desaparece en menos de un minuto. Arreglo: registrar la razón **antes** del vaciado y **renombrar** el fichero
+rechazado en vez de pisarlo.
+
+### 5. El mensaje que volcaba texto del atacante: converge con la revisión, y el defecto era de mi encargo
+
+Las dos puertas lo encontraron por separado. La validación nueva de `permissions_changed` nombraba el permiso
+ofensor con `', '.join(offending)`, y `offending` son cadenas **sacadas de la línea del diario**: un seudónimo, un
+digest en hex, megas de texto, o saltos de línea que **inyectan entradas falsas en el registro**. Y ese error está
+en `_SANITIZED_ERRORS`, que se relanza tal cual **con la promesa de que va sin `user_id`, sin digest y sin
+seudónimo**.
+
+**El defecto es de especificación, y la especificación la escribí yo:** dije que se podía nombrar el permiso
+«porque es un identificador del catálogo». Para un permiso real pero no retirable es cierto; **para un nombre
+desconocido es falso**, porque no es del catálogo: es texto del atacante. Y la revisión encontró además que el
+mismo cambio **quitó la aserción que lo vigilaba**.
+
+La lección, que no es sobre el saneado: **una excepción en un encargo se aplica al caso que yo tenía en la cabeza,
+no al que el código acepta.** Si digo «puedes nombrarlo porque es del catálogo», tengo que comprobar yo que *todo*
+lo que llega por ahí es del catálogo. No lo era.
+
 ## 80. La cuarta pasada: el arreglo correcto estaba una capa más abajo de donde las dos puertas miraban (2026-11-22)
 
 Cuarta pasada de revisión y auditoría sobre P4, esta vez sobre un diff de cuatro ficheros. Las dos dieron

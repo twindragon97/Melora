@@ -144,7 +144,7 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
         # atributo existe y no con `raising=False`, para que si manana desaparece de aqui tambien, salte.
         monkeypatch.setattr(startup, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
 
-        await startup.verify_security_journal(test_db_env)
+        await startup.verify_security_journal(test_db_env, _KEYRING, startup.default_checkpoint_file())
         await api_entrypoint._require_open_restore_gate(test_db_env, _KEYRING)
         await startup.initialize_security_journal(test_db_env, _KEYRING)
 
@@ -282,7 +282,7 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
         monkeypatch.setattr(startup, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
 
-        await startup.verify_security_journal(test_db_env)
+        await startup.verify_security_journal(test_db_env, keyring, startup.default_checkpoint_file())
         await api_entrypoint._require_open_restore_gate(test_db_env, keyring)
         await startup.initialize_security_journal(test_db_env, keyring)
 
