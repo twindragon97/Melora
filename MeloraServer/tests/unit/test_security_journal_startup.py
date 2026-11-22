@@ -35,14 +35,36 @@ KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 _PLANTED_LINES: dict[int, str] = {}
 
 
+#: La lectura real, capturada antes de que el fixture autouse la sustituya.
+_REAL_READ_MIRROR_WINDOW = startup._read_mirror_window
+
+
+def _patch_window(monkeypatch: pytest.MonkeyPatch, rows_reader: object = None, ceiling: int | None = None) -> None:
+    """Sustituye la lectura acotada (`_read_mirror_window`): techo `ceiling` y las filas de `rows_reader(engine,
+    after, until)` (ninguna si es `None`)."""
+
+    async def window(engine: object, after: int, until: int) -> startup.MirrorWindow:
+        rows = [] if rows_reader is None else await rows_reader(engine, after, until)  # type: ignore[operator]
+        return startup.MirrorWindow(ceiling, rows)
+
+    monkeypatch.setattr(startup, "_read_mirror_window", window)
+
+
 @pytest.fixture(autouse=True)
 def _no_appended_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Por defecto el espejo no da nada por anexado: los motores de estas pruebas son `object()`."""
+    """Por defecto el espejo no da nada por anexado ni filas: los motores de estas pruebas son `object()`."""
+    _patch_window(monkeypatch)
 
-    async def nothing_appended(_engine: object) -> int | None:
-        return None
 
-    monkeypatch.setattr(startup, "_read_max_appended", nothing_appended)
+class _StubReader(writer.LockedLineReader):
+    """El `LockedLineReader` de `flush` sin descriptor: las lineas salen de `shas`. Lo unico que exige el callback."""
+
+    def __init__(self, tail: writer._FileTail, shas: dict[int, str]) -> None:
+        super().__init__(-1, tail)
+        self._shas = shas
+
+    def hashes(self, first: int, last: int) -> dict[int, str | None]:
+        return {generation: self._shas.get(generation) for generation in range(first, last + 1)}
 
 
 def write_checkpoint(
@@ -302,7 +324,7 @@ def _check_window(
     async def fake_rows(_engine, _after, _until):
         return rows
 
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
+    _patch_window(monkeypatch, fake_rows)
     asyncio.run(
         startup.verify_window_against_mirror(
             None, str(INSTANCE), after, until,  # type: ignore[arg-type]
@@ -391,7 +413,7 @@ def test_ventana_vacia_en_el_caso_normal_no_lee_ni_filas_ni_fichero(
     # El contraste del rango lee por `read_journal_line_hashes` (y, por debajo, `_iter_capped_lines`), no por
     # `read_journal_fields`: el centinela vigila los lectores que de verdad se usan.
     monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
+    _patch_window(monkeypatch, fake_rows)
     monkeypatch.setattr(startup, "read_journal_fields", fake_fields)
     monkeypatch.setattr(startup, "read_journal_line_hashes", fake_fields)
     monkeypatch.setattr(writer, "_iter_capped_lines", fake_fields)
@@ -419,10 +441,89 @@ def test_ventana_no_vacia_pide_las_filas_del_rango_y_las_contrasta(
         return truth[after:until]
 
     monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", fake_rows)
+    _patch_window(monkeypatch, fake_rows)
     with pytest.raises(JournalStartupRefused, match="no coincide con la fila del espejo de la generacion 6"):
         asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
     assert asked == [(3, 6)]
+
+
+@pytest.mark.parametrize("checkpoint_state", ["absent", "unreadable"])
+def test_arranque_sin_checkpoint_usable_con_el_espejo_contradiciendo_el_fichero_se_niega(
+    checkpoint_state: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1: misma lista que el avance y la copia. Sin checkpoint usable el arranque contrasta (0, cola]: una cadena
+    reescrita y recalculada tras borrar o corromper el checkpoint ya no arranca."""
+    truth = [_row(g) for g in range(1, 7)]
+    forged = list(truth)
+    forged[5] = _row(6, at_day=9)
+    journal = writer.journal_path(tmp_path)
+    _write_chain(journal, forged)
+    checkpoint = tmp_path / "journal.checkpoint"
+    if checkpoint_state == "unreadable":
+        checkpoint.write_bytes(b"no es json")
+    asked: list[tuple[int, int]] = []
+
+    async def fake_mirror(_engine):
+        return _state(6, 6)
+
+    async def fake_rows(_engine, after, until):
+        asked.append((after, until))
+        return truth[after:until]
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    _patch_window(monkeypatch, fake_rows)
+    with pytest.raises(JournalStartupRefused, match="no coincide con la fila del espejo de la generacion 6"):
+        asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
+    assert asked == [(0, 6)]
+
+
+def test_arranque_sin_checkpoint_sobre_instancia_nueva_o_base_restaurada_arranca(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sin falso positivo: las generaciones sin fila se omiten. Base restaurada (contador 3, fichero hasta 6, filas
+    solo hasta 3) y diario sin fichero (instancia nueva) arrancan sin checkpoint. Lo pone rojo una comprobacion
+    DEMASIADO estricta (exigir una fila por generacion)."""
+    truth = [_row(g) for g in range(1, 7)]
+    journal = writer.journal_path(tmp_path)
+    _write_chain(journal, truth)
+    checkpoint = tmp_path / "journal.checkpoint"
+    mirror_rows = truth[:3]
+
+    async def fake_mirror(_engine):
+        return _state(3, 3)
+
+    async def fake_rows(_engine, after, until):
+        return [row for row in mirror_rows if after < row.generation <= until]
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    _patch_window(monkeypatch, fake_rows)
+    asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
+
+    new_instance = tmp_path / "nueva"
+    new_instance.mkdir()
+
+    async def new_mirror(_engine):
+        return _state(0, None)
+
+    monkeypatch.setattr(startup, "read_mirror_state", new_mirror)
+    asyncio.run(startup.verify_journal(None, new_instance, KEYRING, new_instance / "journal.checkpoint"))  # type: ignore[arg-type]
+
+
+def test_el_testigo_del_vaciado_solo_acepta_el_lector_bajo_cerrojo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P3: un callable cualquiera ya no firma sin testigo en silencio: el callback falla."""
+    target = tmp_path / "journal.checkpoint"
+    tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
+
+    async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
+        await on_appended(tail, {5: "55" * 32}.get)  # type: ignore[operator]
+        return 0
+
+    monkeypatch.setattr(startup, "flush", fake_flush)
+    with pytest.raises(TypeError, match="LockedLineReader"):
+        asyncio.run(startup.flush_and_checkpoint(object(), tmp_path / "j", KEYRING, target))  # type: ignore[arg-type]
+    assert not target.exists()
 
 
 @pytest.mark.parametrize(
@@ -451,7 +552,7 @@ def test_un_fallo_de_la_base_al_arrancar_no_manda_a_reponer_el_fichero(
         raise database_failure
 
     monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", failing_rows)
+    _patch_window(monkeypatch, failing_rows)
     with pytest.raises(JournalStartupRefused, match="contra la base de datos") as refused:
         asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, checkpoint))  # type: ignore[arg-type]
     assert "Reponga el fichero" not in str(refused.value)
@@ -807,7 +908,7 @@ def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
     tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        await on_appended(tail, {1: "aa" * 32, 5: "55" * 32}.get)  # type: ignore[operator]
+        await on_appended(tail, _StubReader(tail, {1: "aa" * 32, 5: "55" * 32}))  # type: ignore[operator]
         return 0
 
     _no_mirror_rows(monkeypatch)
@@ -821,15 +922,12 @@ def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
 
 
 def _no_mirror_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def no_rows(_engine, _after, _until):
-        return []
-
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", no_rows)
+    _patch_window(monkeypatch)
 
 
 def _flush_with_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tail: object, shas: dict[int, str]):
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        await on_appended(tail, shas.get)  # type: ignore[operator]
+        await on_appended(tail, _StubReader(tail, shas))  # type: ignore[operator]
         return 2
 
     _no_mirror_rows(monkeypatch)
@@ -839,7 +937,7 @@ def _flush_with_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tail: obje
 
 def _flush_over_journal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, file_rows: list, mirror_rows: list,
-    checkpoint_generation: int | None, rows_reader: object = None,
+    checkpoint_generation: int | None, rows_reader: object = None, ceiling: int | None = None,
 ):
     """Vaciado cuyo fichero contiene `file_rows`, con el espejo `mirror_rows` (las anexadas) y el checkpoint en G
     (`None`: sin checkpoint, como una instancia nueva o un checkpoint borrado)."""
@@ -853,13 +951,13 @@ def _flush_over_journal(
         write_checkpoint(target, KEYRING, checkpoint_generation, shas[checkpoint_generation])
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        await on_appended(tail, shas.get)  # type: ignore[operator]
+        await on_appended(tail, _StubReader(tail, shas))  # type: ignore[operator]
         return 0
 
     async def fake_rows(_engine, after, until):
         return [row for row in mirror_rows if after < row.generation <= until]
 
-    monkeypatch.setattr(startup, "_read_journaled_window_rows", rows_reader or fake_rows)
+    _patch_window(monkeypatch, rows_reader or fake_rows, ceiling)
     monkeypatch.setattr(startup, "flush", fake_flush)
     outcome = asyncio.run(
         startup.flush_and_checkpoint_outcome(object(), journal, KEYRING, target)  # type: ignore[arg-type]
@@ -887,11 +985,7 @@ def test_vaciado_con_la_cola_por_debajo_de_lo_anexado_no_firma_aunque_la_ventana
     """P1: fichero truncado a la 4 con la 6 ya anexada. La ventana (3, 4] cuadra; solo lo ve el techo del espejo."""
     truth = [_row(g) for g in range(1, 5)]
 
-    async def mirror_reached_six(_engine: object) -> int | None:
-        return 6
-
-    monkeypatch.setattr(startup, "_read_max_appended", mirror_reached_six)
-    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3)
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3, ceiling=6)
 
     assert outcome.checkpoint_attests_tail is False
     assert _checkpoint_of(target) == (3, shas[3])  # no avanzo hasta la 4
@@ -903,11 +997,7 @@ def test_vaciado_con_el_techo_del_espejo_en_la_cola_si_avanza(
     """Sin falso positivo: techo == cola (lo normal) no niega nada. Lo pone rojo un `>=` en vez de `>`."""
     truth = [_row(g) for g in range(1, 5)]
 
-    async def mirror_reached_four(_engine: object) -> int | None:
-        return 4
-
-    monkeypatch.setattr(startup, "_read_max_appended", mirror_reached_four)
-    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3)
+    outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3, ceiling=4)
 
     assert outcome.checkpoint_attests_tail is True
     assert _checkpoint_of(target) == (4, shas[4])
@@ -1060,6 +1150,11 @@ def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch:
         def all(self) -> list:
             return []
 
+        def one(self):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(instance_id=str(INSTANCE), journal_generation=0, max_journaled_generation=None)
+
     class _Connection:
         async def execute(self, statement, parameters=None):
             statements.append((str(statement), parameters))
@@ -1075,14 +1170,21 @@ def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch:
         async def __aexit__(self, *_exc):
             return None
 
+    connections: list[int] = []
+
     class _Engine:
         def connect(self):
+            connections.append(1)
             return _Context()
 
-    asyncio.run(startup._read_journaled_window_rows(_Engine(), 0, 3))  # type: ignore[arg-type]
+    asyncio.run(_REAL_READ_MIRROR_WINDOW(_Engine(), 0, 3))  # type: ignore[arg-type]
 
+    # P2: el techo y las filas salen de UNA conexion, tras UN `SET LOCAL`.
+    assert len(connections) == 1
     assert "statement_timeout" in statements[0][0] and statements[0][1] == {"milliseconds": "5000"}
-    assert "journaled_at IS NOT NULL" in statements[1][0]
+    assert "MAX(generation)" in statements[1][0]
+    assert "journaled_at IS NOT NULL" in statements[2][0]
+    assert len(statements) == 3
 
     class _HungEngine:
         def connect(self):
@@ -1099,7 +1201,7 @@ def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch:
 
     monkeypatch.setattr(startup, "_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS", 0.05)
     with pytest.raises(TimeoutError):
-        asyncio.run(startup._read_journaled_window_rows(_HungEngine(), 0, 3))  # type: ignore[arg-type]
+        asyncio.run(_REAL_READ_MIRROR_WINDOW(_HungEngine(), 0, 3))  # type: ignore[arg-type]
 
 
 def test_vaciado_con_una_fila_pendiente_en_el_rango_avanza(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1195,7 +1297,8 @@ def test_flush_and_checkpoint_con_cola_vacia_no_escribe_checkpoint(
     target = tmp_path / "journal.checkpoint"
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        await on_appended(writer._FileTail(0, GENESIS_PREV), {}.get)  # type: ignore[operator]
+        empty_tail = writer._FileTail(0, GENESIS_PREV)
+        await on_appended(empty_tail, _StubReader(empty_tail, {}))  # type: ignore[operator]
         return 0
 
     monkeypatch.setattr(startup, "flush", fake_flush)

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from melora.backup import database_dump
 from melora.backup.database_dump import (
@@ -28,7 +29,11 @@ from melora.platform.config import DatabaseRoleCredentials, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
+from melora.platform.security_journal import startup
 from melora.platform.security_journal.startup import FlushOutcome, JournalWindowMismatch, MirrorState
+
+#: La lectura real del techo, capturada antes de que el `harness` la sustituya.
+_REAL_READ_APPENDED_CEILING = database_dump.read_appended_ceiling
 
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 PASSWORD = "s3cr3t-backup-password"
@@ -363,6 +368,45 @@ async def test_with_nothing_attested_a_row_that_contradicts_the_exported_copy_fa
         await _backup(harness, tmp_path)
 
     assert not (tmp_path / INSTANCE_ID / "20261120T103005Z").exists()
+
+
+@pytest.mark.parametrize(
+    "database_failure",
+    [DBAPIError("SELECT 1", None, Exception("statement timeout")), TimeoutError()],
+    ids=["server_statement_timeout", "client_timeout"],
+)
+async def test_a_database_failure_while_checking_the_exported_journal_is_a_backup_error(
+    harness, tmp_path: Path, database_failure: Exception
+) -> None:
+    """P4: la misma forma de error que el resto de la copia, no un `DBAPIError` suelto."""
+    harness.window_error = database_failure
+
+    with pytest.raises(BackupError, match="no se pudo contrastar") as raised:
+        await _backup(harness, tmp_path)
+
+    assert raised.value.__cause__ is database_failure
+
+
+async def test_reading_the_mirror_ceiling_has_a_time_limit_and_fails_as_a_backup_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P4: con la base colgada la copia FALLA en vez de colgarse (su gemela del vaciado ya tenia limite)."""
+
+    class _HungEngine:
+        def connect(self):
+            class _Hung:
+                async def __aenter__(self):
+                    await asyncio.Event().wait()
+
+                async def __aexit__(self, *_exc):
+                    return None
+
+            return _Hung()
+
+    monkeypatch.setattr(startup, "_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS", 0.05)
+
+    with pytest.raises(BackupError, match="no se pudo leer el espejo"):
+        await _REAL_READ_APPENDED_CEILING(None, _HungEngine())  # type: ignore[arg-type]
 
 
 async def test_an_exported_journal_shorter_than_the_attested_generation_fails_the_backup(

@@ -427,8 +427,9 @@ class LockedLineReader:
     """Lector de lineas sobre el descriptor que `flush` tiene bloqueado; es el 2o argumento del callback.
 
     Se llama como funcion (`reader(generacion)`) y ademas da `hashes(first, last)`, el tramo en una pasada.
-    `close` lo invalida y ESPERA a que acabe cualquier lectura en curso: es lo que permite a `flush` cerrar el
-    descriptor sin esperar a la base de datos del callback, solo a los hilos que lo usan de verdad.
+    `close` lo invalida y ESPERA a que acabe cualquier lectura o escritura en curso (`run_in_use`): es lo que
+    permite a `flush` cerrar el descriptor sin esperar a la base de datos del callback, solo a los hilos que lo
+    usan de verdad.
     """
 
     def __init__(self, descriptor: int, tail: _FileTail) -> None:
@@ -505,7 +506,9 @@ FlushPolicy = ServiceFlush | ReconciliationFlush
 SERVICE_FLUSH = ServiceFlush()
 
 
-OnAppended = Callable[[_FileTail, Callable[[int], str | None]], Awaitable[None]]
+#: El segundo argumento es SIEMPRE el `LockedLineReader` de `flush`: quien firma bajo el cerrojo necesita su
+#: testigo de uso (`run_in_use`), asi que un callable cualquiera no sirve.
+OnAppended = Callable[[_FileTail, LockedLineReader], Awaitable[None]]
 
 #: Tras cancelar el callback, tiempo maximo que se espera a que termine de deshacerse (su espera de la base).
 _CANCEL_UNWIND_SECONDS = 5.0
@@ -554,8 +557,9 @@ async def _cancel_and_unwind(task: asyncio.Future[None]) -> None:
 async def _wait_until_reader_idle(reader: LockedLineReader) -> None:
     """Cierra `reader` esperando a la lectura en curso, y SOLO a ella: es la unica absorcion de cancelaciones.
 
-    La espera la acota una lectura de fichero (una pasada con tope por linea), nunca la base de datos. El cierre
-    va a un hilo para no detener el bucle de eventos mientras otro hilo lee.
+    Espera a lo que ocupa el testigo (`hashes` y `run_in_use`): una pasada de lectura con tope por linea, o la
+    escritura entera del checkpoint (`write_checkpoint`, que lee por este lector), nunca la base de datos. El
+    cierre va a un hilo para no detener el bucle de eventos mientras otro hilo lee o escribe.
     """
     closing = asyncio.ensure_future(asyncio.to_thread(reader.close))
     while not closing.done():

@@ -54,7 +54,7 @@ from melora.platform.security_journal.startup import (
     JournalWindowMismatch,
     default_checkpoint_file,
     flush_and_checkpoint_outcome,
-    read_mirror_state,
+    read_appended_ceiling_bounded,
     read_mirror_state_on,
     verify_window_against_mirror,
 )
@@ -255,7 +255,7 @@ async def read_appended_ceiling(settings: Settings, engine: AsyncEngine | None) 
     if engine is None:
         engine = create_async_engine(settings.backup_database_url, poolclass=NullPool, hide_parameters=True)
     try:
-        return (await read_mirror_state(engine)).max_journaled_generation
+        return await read_appended_ceiling_bounded(engine)
     except (OSError, SQLAlchemyError) as error:
         raise BackupError(f"no se pudo leer el espejo del diario antes de exportar ({type(error).__name__})") from error
     finally:
@@ -312,7 +312,8 @@ async def verify_exported_journal(
         )
     except JournalWindowMismatch as error:
         raise BackupError(f"el diario exportado contradice el espejo: {error}; no se firma") from error
-    except (OSError, JournalCorrupt, JournalUnavailable) as error:
+    except (OSError, SQLAlchemyError, JournalCorrupt, JournalUnavailable) as error:
+        # `TimeoutError` es `OSError`; `DBAPIError` (vencimiento del servidor) es `SQLAlchemyError`.
         raise BackupError(f"no se pudo contrastar el diario exportado ({type(error).__name__})") from error
     finally:
         if owned_engine:

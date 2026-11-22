@@ -72,13 +72,13 @@ FLUSH_INTERVAL_SECONDS = 60.0
 #: que exista, el estado es irrecuperable sin intervencion manual.
 MAX_ATTESTED_WINDOW_LINES = 50_000
 
-#: Limite de la consulta de filas del contraste. Corre con el cerrojo del diario puesto en el vaciado, pero se
-#: aplica igual en el arranque y en la copia de seguridad, que no lo tienen. El motor de `api` no
-#: pone `statement_timeout` (reconciliacion larga), asi que se pone LOCAL a esta transaccion: 5 s es holgado para
-#: leer <= 50 000 filas, y queda POR DEBAJO de `LOCK_TIMEOUT_SECONDS` (10 s) para que los demas escritores no
-#: caigan por tiempo de espera antes de que el vaciado suelte: un PostgreSQL colgado (red, o un `ALTER` con
-#: `ACCESS EXCLUSIVE` que hace esperar la consulta) cuesta un vaciado fallido y no el cerrojo indefinido. El
-#: limite del lado cliente cubre lo que el servidor no ve: conectar o una red muerta.
+#: Limites de la lectura acotada (`_read_mirror_window`: UNA conexion, un `SET LOCAL` y dos sentencias). Corre con
+#: el cerrojo del diario puesto en el vaciado, pero se aplica igual en el arranque y en la copia, que no lo tienen.
+#: El motor de `api` no pone `statement_timeout` (reconciliacion larga), asi que se pone LOCAL a la transaccion.
+#: Lo que acota el cerrojo es el limite de CLIENTE, que envuelve la lectura entera (conectar, `SET LOCAL` y las dos
+#: sentencias): 8 s < `LOCK_TIMEOUT_SECONDS` (10 s), de modo que los demas escritores no caen por tiempo de espera
+#: antes de que el vaciado suelte. El del servidor es POR SENTENCIA (5 s cada una, no suman 5 s) y solo evita que
+#: una consulta colgada siga trabajando en PostgreSQL tras vencer el cliente.
 _WINDOW_QUERY_TIMEOUT_MS = 5_000
 _WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS = 8.0
 
@@ -188,11 +188,14 @@ def verify_checkpoint_against_tail(
 
     Devuelve la generacion G del checkpoint cuando es correcto y la cola va por delante (el rango (G, cola] queda
     sin autenticar por el checkpoint y lo contrasta `verify_window_against_mirror`), o `None` si no hay rango.
+    SIN checkpoint usable el rango es el diario entero, `0` (cola > 0): la misma lista que el avance del
+    checkpoint y la copia (`_window_is_attested`, `verify_exported_journal`); `None` solo con diario vacio.
 
-    Un checkpoint ausente o inverificable NO niega el arranque: si se pierde el volumen del llavero y la clave
-    viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria fallando
-    cerrada sin salida, porque la orden que reconstruye el diario desde el espejo es de P9 y aun no existe.
-    Se registra como error, porque con contenido ya anexado el detector esta desactivado.
+    Un checkpoint ausente o inverificable NO niega el arranque por si mismo: si se pierde el volumen del llavero y
+    la clave viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria
+    fallando cerrada sin salida, porque la orden que reconstruye el diario desde el espejo es de P9 y aun no
+    existe. Se registra como error, porque con contenido ya anexado el detector esta desactivado; el contraste de
+    `(0, cola]` con las filas del espejo es lo que lo sustituye.
 
     Solo se niega con un checkpoint USABLE cuyo veredicto no es `CORRECT`. Los mensajes llevan rutas,
     generaciones y causa; nunca un `subject_digest`. Un `sha256` de linea y las generaciones no son datos
@@ -209,7 +212,8 @@ def verify_checkpoint_against_tail(
             "security_journal.checkpoint_not_usable state=%s reason=%s; %s",
             reading.state.value, reason, mirror_content,
         )
-        return None
+        has_lines = tail is not None and tail.instance_id is not None and tail.last_generation > 0
+        return 0 if has_lines else None
     assert reading.generation is not None and reading.sha256 is not None
     last_generation = 0 if tail is None or tail.instance_id is None else tail.last_generation
     if reading.generation > last_generation:
@@ -291,8 +295,9 @@ class FlushOutcome:
     appended: int
     #: `False` si, tras el vaciado, el checkpoint vigente no avala la cola. Fuente: `attest_under_lock` en
     #: `flush_and_checkpoint_outcome`, que lo deja en `False` cuando `_window_is_attested` no deja avanzar (ventana
-    #: contradicha por el espejo, por encima de `MAX_ATTESTED_WINDOW_LINES`, cola por debajo del espejo, o fallo
-    #: al leer filas) y cuando el checkpoint releido es USABLE pero no coincide con la cola. Solo la copia de
+    #: contradicha por el espejo, por encima de `MAX_ATTESTED_WINDOW_LINES`, o fallo al leer filas) y cuando el
+    #: checkpoint releido es USABLE pero no coincide con la cola. La cola por debajo del espejo NO llega aqui por
+    #: esa via: `flush` (`_append_pending`) lanza `JournalCorrupt` antes de llamar al callback. Solo la copia de
     #: seguridad lo convierte en fallo; el arranque y el vaciado periodico no lanzan por ello.
     checkpoint_attests_tail: bool
     #: `(generacion, sha256)` que el checkpoint vigente avalaba al terminar el vaciado, releido bajo el cerrojo.
@@ -308,15 +313,19 @@ async def flush_and_checkpoint_outcome(
     attests_tail = True
     attested: tuple[int, str] | None = None
 
-    async def attest_under_lock(tail: _FileTail, sha256_at_generation: Callable[[int], str | None]) -> None:
+    async def attest_under_lock(tail: _FileTail, reader: LockedLineReader) -> None:
         # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida y las
         # filas que se leen aqui no pueden ser marcadas por otro proceso entre la lectura y la firma.
         # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
         # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
         nonlocal attests_tail, attested
+        if not isinstance(reader, LockedLineReader):
+            # La garantia del testigo (`run_in_use`: `flush` no suelta el cerrojo mientras se firma) solo la da
+            # este lector. Firmar sin el perderia esa garantia en silencio, asi que se falla.
+            raise TypeError("attest_under_lock exige el LockedLineReader de `flush`")
         if tail.instance_id is None:
             return
-        contrasted_after = await _window_is_attested(engine, checkpoint_file, keyring, tail, sha256_at_generation)
+        contrasted_after = await _window_is_attested(engine, checkpoint_file, keyring, tail, reader)
         if contrasted_after is None:
             attests_tail = False
             return  # no se avanza: firmar la cola daria por buena una falsificacion de la ventana
@@ -327,16 +336,13 @@ async def flush_and_checkpoint_outcome(
             tail.last_generation,
             tail.last_sha256,
             tail.instance_id,
-            sha256_at_generation=sha256_at_generation,
+            sha256_at_generation=reader,
             contrasted_after=contrasted_after,
         )
         try:
-            if isinstance(sha256_at_generation, LockedLineReader):
-                # P2: la escritura ocupa el testigo de uso del lector, asi `flush` no suelta el cerrojo mientras
-                # un hilo huerfano (tras una cancelacion) sigue firmando.
-                await asyncio.to_thread(sha256_at_generation.run_in_use, sign)
-            else:
-                await asyncio.to_thread(sign)
+            # La escritura ocupa el testigo de uso del lector, asi `flush` no suelta el cerrojo mientras un hilo
+            # huerfano (tras una cancelacion) sigue firmando.
+            await asyncio.to_thread(reader.run_in_use, sign)
         except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
         # `write_checkpoint` se niega sin lanzar; la unica forma de saberlo es releer, aun bajo el bloqueo. Tambien
@@ -356,7 +362,7 @@ async def _window_is_attested(
     checkpoint_file: Path,
     keyring: Keyring,
     tail: _FileTail,
-    sha256_at_generation: Callable[[int], str | None],
+    reader: LockedLineReader,
 ) -> int | None:
     """Generacion DESDE la que se contrasto la ventana, o `None` si no se puede avanzar. Se llama con el cerrojo.
 
@@ -379,25 +385,9 @@ async def _window_is_attested(
     espera a todos los demas escritores).
     """
     assert tail.instance_id is not None
-    try:
-        max_appended = await _read_max_appended(engine)
-    except Exception as error:  # noqa: BLE001 - no se avanza sin comprobar; la causa es solo el tipo
-        logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
-        return None
-    if max_appended is not None and max_appended > tail.last_generation:
-        # Mismo contraste que el arranque (`verify_journal_against_mirror`): al fichero le faltan lineas que el
-        # espejo dio por anexadas, asi que la cola ya no es la que se escribio. Bajo el cerrojo nadie anexa, luego
-        # el espejo no puede ir legitimamente por delante del fichero.
-        logger.error(
-            "security_journal.checkpoint_tail_below_appended (mirror=%d file=%d); the checkpoint does not advance",
-            max_appended, tail.last_generation,
-        )
-        return None
     signed = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
     after = 0
     if signed.state is CheckpointState.USABLE and signed.generation is not None:
-        if signed.generation >= tail.last_generation:
-            return signed.generation
         after = signed.generation
     if tail.last_generation - after > MAX_ATTESTED_WINDOW_LINES:
         logger.error(
@@ -406,9 +396,19 @@ async def _window_is_attested(
         )
         return None
     try:
-        await verify_window_against_mirror(
-            engine, tail.instance_id, after, tail.last_generation, _line_hash_reader(sha256_at_generation),
-        )
+        # UNA lectura acotada con el cerrojo puesto: el techo anexado y las filas de (after, cola] (vacia si el
+        # checkpoint ya esta en la cola o por delante).
+        window = await _read_mirror_window(engine, after, tail.last_generation)
+        if window.max_journaled_generation is not None and window.max_journaled_generation > tail.last_generation:
+            # Mismo contraste que el arranque (`verify_journal_against_mirror`): al fichero le faltan lineas que
+            # el espejo dio por anexadas. Bajo el cerrojo nadie anexa, luego el espejo no puede ir
+            # legitimamente por delante del fichero.
+            logger.error(
+                "security_journal.checkpoint_tail_below_appended (mirror=%d file=%d); the checkpoint does not advance",
+                window.max_journaled_generation, tail.last_generation,
+            )
+            return None
+        await _check_rows_against_file(window.rows, tail.instance_id, after, tail.last_generation, reader.hashes)
     except JournalWindowMismatch as error:
         logger.error("security_journal.checkpoint_window_mismatch (%s)", error)
         return None
@@ -416,24 +416,6 @@ async def _window_is_attested(
         logger.error("security_journal.checkpoint_window_unverified (%s)", type(error).__name__)
         return None
     return after
-
-
-async def _read_max_appended(engine: AsyncEngine) -> int | None:
-    """Mayor `generation` que el espejo da por anexada, con el mismo limite de tiempo que el resto del contraste."""
-    async with asyncio.timeout(_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS):
-        return (await read_mirror_state(engine)).max_journaled_generation
-
-
-def _line_hash_reader(
-    sha256_at_generation: Callable[[int], str | None],
-) -> Callable[[int, int], Mapping[int, str | None]]:
-    """Lector de un tramo para el contraste: UNA pasada si el callback es el lector del descriptor de `flush`.
-
-    Un callable sin `hashes` (el de las pruebas) se consulta generacion a generacion.
-    """
-    if isinstance(sha256_at_generation, LockedLineReader):
-        return sha256_at_generation.hashes
-    return lambda first, last: {generation: sha256_at_generation(generation) for generation in range(first, last + 1)}
 
 
 async def flush_and_checkpoint(
@@ -489,14 +471,32 @@ _READ_JOURNALED_WINDOW_SQL = text(
 _SET_LOCAL_STATEMENT_TIMEOUT_SQL = text("SELECT set_config('statement_timeout', :milliseconds, true)")
 
 
-async def _read_journaled_window_rows(engine: AsyncEngine, after: int, until: int) -> list[Any]:
-    """Filas anexadas de (after, until], con limite de tiempo en servidor (LOCAL) y en cliente. Lanza `TimeoutError`."""
+@dataclass(frozen=True, slots=True)
+class MirrorWindow:
+    #: Mayor `generation` anexada del espejo (`None` si nunca se anexo nada).
+    max_journaled_generation: int | None
+    #: Filas anexadas de `(after, until]`, en orden de generacion.
+    rows: list[Any]
+
+
+async def _read_mirror_window(engine: AsyncEngine, after: int, until: int) -> MirrorWindow:
+    """Techo anexado y filas de (after, until] en UNA conexion, con limite de servidor (LOCAL) y de cliente.
+
+    Un viaje y un limite (ver `_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS`): quien la llama con el cerrojo puesto no
+    retiene mas que ese limite. Lanza `TimeoutError` o `DBAPIError`.
+    """
     async with asyncio.timeout(_WINDOW_QUERY_CLIENT_TIMEOUT_SECONDS):
         async with engine.connect() as connection:
             await connection.execute(_SET_LOCAL_STATEMENT_TIMEOUT_SQL, {"milliseconds": str(_WINDOW_QUERY_TIMEOUT_MS)})
+            mirror = await read_mirror_state_on(connection)
             rows = (await connection.execute(_READ_JOURNALED_WINDOW_SQL, {"after": after, "until": until})).all()
             await connection.rollback()
-    return list(rows)
+    return MirrorWindow(mirror.max_journaled_generation, list(rows))
+
+
+async def read_appended_ceiling_bounded(engine: AsyncEngine) -> int | None:
+    """Techo anexado del espejo con los mismos limites de tiempo que el contraste (la copia de seguridad)."""
+    return (await _read_mirror_window(engine, 0, 0)).max_journaled_generation
 
 
 class JournalWindowMismatch(Exception):
@@ -527,7 +527,18 @@ async def verify_window_against_mirror(
 
     Lanza `JournalWindowMismatch`. Un error de base de datos o de lectura se propaga tal cual.
     """
-    rows = await _read_journaled_window_rows(engine, after, until)
+    window = await _read_mirror_window(engine, after, until)
+    await _check_rows_against_file(window.rows, instance_id, after, until, read_line_hashes)
+
+
+async def _check_rows_against_file(
+    rows: list[Any],
+    instance_id: str,
+    after: int,
+    until: int,
+    read_line_hashes: Callable[[int, int], Mapping[int, str | None]],
+) -> None:
+    """Compara las filas ya leidas con el fichero; lanza `JournalWindowMismatch`. Sin filas no lee el fichero."""
     if not rows:
         return
     hashes = await asyncio.to_thread(read_line_hashes, after, until)
