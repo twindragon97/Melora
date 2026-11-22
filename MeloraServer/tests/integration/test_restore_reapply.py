@@ -33,7 +33,7 @@ async def _migrated(test_db_env: Settings):
 async def connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() in {"melora_ci", "melora_d_ci"}
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         try:
             yield conn
         finally:
@@ -412,6 +412,85 @@ async def test_traspaso_omitido_y_despues_diff_de_permisos_del_saliente_no_toca_
     assert result.skipped_protected_owner == 1
     assert result.skipped_unknown_subject == 1
     assert result.permission_diffs_applied == 0
+
+
+async def test_alta1_user_enabled_anterior_al_traspaso_activa_al_destino_que_acaba_siendo_owner(
+    connection: AsyncConnection,
+) -> None:
+    """C esta desactivado en la copia; el diario lo activa (g+1) y despues le traspasa la propiedad (g+2)."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin", status="disabled")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "user_enabled", user_c, 2, {"via": "admin"}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_c) == ("owner", "active")
+    assert result.skipped_protected_owner == 0
+
+
+async def test_alta1_nunca_se_omite_una_activacion_del_owner_protegido_aunque_sea_posterior(
+    connection: AsyncConnection,
+) -> None:
+    """Traspaso omitido (destino inexistente): el Owner de la base esta protegido en todo, pero activar solo mejora."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner", status="disabled")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "user_enabled", user_a, 2, {"via": "admin"}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_a) == ("owner", "active")
+    assert result.statuses_applied == 1
+    assert result.skipped_protected_owner == 0
+
+
+async def test_alta1_un_role_changed_anterior_al_traspaso_no_incrementa_el_contador_de_retenciones(
+    connection: AsyncConnection,
+) -> None:
+    """Flujo normal: C pasa de listener a admin y despues recibe la propiedad. No se retuvo nada contra el diario."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="listener")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "role_changed", user_c, 2, {"from": "listener", "to": "admin"}),
+        _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_c}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert await _role_and_status(connection, user_c) == ("owner", "active")
+    assert (await _role_and_status(connection, user_a))[0] != "owner"
+    assert result.skipped_protected_owner == 0
+
+
+async def test_media2_una_version_de_clave_ausente_en_un_traspaso_no_se_diagnostica_como_diario_forjado(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    other_keyring = Keyring(active_version=3, keys_by_version={3: bytes(range(64, 96))})
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [_line_with(other_keyring, base + 1, "owner_transferred", user_a, 3, {"to_digest": to_c})]
+
+    with pytest.raises(ReapplyError) as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert "version de clave" in str(raised.value)
+    assert "desde quien no era el Owner" not in str(raised.value)
 
 
 async def test_cadena_incoherente_a_b_y_luego_c_d_falla_cerrado_y_d_no_es_owner(

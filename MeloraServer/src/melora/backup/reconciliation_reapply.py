@@ -21,8 +21,9 @@ Reglas de este modulo:
   ultimo no sirve pero un destino anterior si, **falla cerrado** (no hay retroceso: el diario dice que ese anterior
   dejo de ser Owner). Con traspasos y sin Owner en la base tambien falla cerrado (el primer salto no se puede
   validar). Se aplica una sola vez (degradar al Owner de la base y despues promover al final); los intermedios no se
-  promueven nunca. Un `SetRole` sobre el Owner
-  resultante se omite y se cuenta: presupone un traspaso que no ocurrio. Esto evita el cero-Owner en cada arranque
+  promueven nunca. Un `SetRole`, un estado distinto
+  de `active` o un diff de permisos sobre el Owner resultante se omite y se cuenta SOLO si es POSTERIOR al traspaso que
+  lo hizo Owner (presupone un traspaso que no ocurrio); sin traspaso aplicable, todas. Activar nunca se omite. Esto evita el cero-Owner en cada arranque
   SOLO cuando hay un destino aplicable. Si no lo hay y el Owner de la copia es una identidad resucitada (el diario lo
   borro), nada puede degradarlo y la purga chocaria con `LAST_OWNER`/ME008 en cada arranque: **falla cerrado a
   proposito** con `ReapplyError`, y el operador sale con `melora break-glass`.
@@ -131,6 +132,20 @@ async def reapply_security_state(
     first_transfer = transfers[0] if transfers else None
     final_owner_id: uuid.UUID | None = None
     protected_owner_id: uuid.UUID | None = None
+    # Solo las entradas con generacion POSTERIOR a esta estan protegidas: las anteriores al traspaso que hizo Owner al
+    # final describen a un usuario que todavia no lo era, y omitirlas dejaba, p. ej., un Owner desactivado (ALTA-1).
+    # 0 = sin ventana: sin traspaso aplicable el Owner de la base nunca cedio la propiedad segun el diario, asi que
+    # ninguna entrada presupone un traspaso y se protegen todas.
+    protected_after_generation = 0
+    # Antes de resolver la cadena: una version de clave ausente es "falta una clave", no "diario forjado" (MEDIA-2).
+    # Tambien antes de resolver el sujeto: "el sujeto ya no existe" solo es una conclusion valida si la clave con la
+    # que se calculo su digest estaba disponible; sin ella, omitir la linea dejaria a un usuario desactivado o
+    # degradado activo y con su rol antiguo, en silencio.
+    for operation in operations:
+        if operation.subject.digest_key_version not in keyring.versions:
+            raise ReapplyError(
+                f"la generacion {operation.generation} del diario usa una version de clave que el llavero no tiene"
+            )
     if transfers:
         base_owner_id = (await connection.execute(_SELECT_OWNER_IDS_SQL)).scalars().first()
         final_owner_id, transfers_unknown, transfers_resurrected = _resolve_final_owner(
@@ -148,17 +163,12 @@ async def reapply_security_state(
             )
         # Sin traspaso aplicable el Owner de la base se queda, y es el que no se puede degradar.
         protected_owner_id = final_owner_id or base_owner_id
+        if final_owner_id is not None:
+            protected_after_generation = transfers[-1].generation
     for operation in operations:
         # Se valida antes de resolver el sujeto: un nombre desconocido es un diario que no se entiende, y eso falla
         # cerrado aunque el usuario ya no exista.
         permission_diff = _catalogued(operation) if isinstance(operation, ApplyPermissionDiff) else None
-        # Antes de resolver el sujeto, y no despues: "el sujeto ya no existe" solo es una conclusion valida si la clave
-        # con la que se calculo su digest estaba disponible. Sin ella no se puede distinguir un usuario borrado de uno
-        # vivo, y omitir la linea dejaria a un usuario desactivado o degradado activo y con su rol antiguo, en silencio.
-        if operation.subject.digest_key_version not in keyring.versions:
-            raise ReapplyError(
-                f"la generacion {operation.generation} del diario usa una version de clave que el llavero no tiene"
-            )
         user_id = user_by_digest.get(operation.subject.subject_digest)
         if isinstance(operation, TransferOwnership):
             # La cadena entera ya se resolvio arriba: se aplica una sola vez, en el primer traspaso del plan.
@@ -180,11 +190,12 @@ async def reapply_security_state(
         # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar, desactivar o
         # retirar permisos al que sigue siendo Owner lo deja sin Owner utilizable en cada arranque (un Owner
         # desactivado no se autentica y permissions.py prohibe a cualquiera actuar sobre un objetivo Owner).
+        retains_owner = user_id == protected_owner_id and operation.generation > protected_after_generation
         if permission_diff is not None:
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
                 continue
-            if user_id == protected_owner_id:
+            if retains_owner:
                 protected_owner_skipped += 1
                 _warn_protected_owner_skipped("permissions_changed", operation.generation)
                 continue
@@ -194,14 +205,15 @@ async def reapply_security_state(
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
                 continue
-            if user_id == protected_owner_id:
+            # Activar nunca se omite: solo puede mejorar la situacion, y un Owner desactivado no se autentica.
+            if retains_owner and operation.status != "active":
                 protected_owner_skipped += 1
                 _warn_protected_owner_skipped("account_status", operation.generation)
                 continue
             await write_account_status(connection, user_id, operation.status, now)
             statuses += 1
         else:
-            if user_id == protected_owner_id:
+            if retains_owner:
                 protected_owner_skipped += 1
                 _warn_protected_owner_skipped("role", operation.generation)
                 continue
@@ -233,7 +245,11 @@ async def reapply_security_state(
 
 
 def _warn_protected_owner_skipped(entry_kind: str, generation: int) -> None:
-    """Deja rastro de una retencion de propiedad contraria al diario; el recuento auditado no la distingue."""
+    """Deja rastro de una retencion de propiedad contraria al diario.
+
+    El recuento ya tiene clave propia en la entrada de auditoria; el `warning` deja ademas la generacion y el tipo.
+    Solo se llama cuando se retuvo algo de verdad: entradas posteriores al traspaso que hizo Owner al final.
+    """
     logger.warning(
         "reaplicacion de seguridad: se omitio una entrada de %s (generacion %d) porque afecta al Owner protegido",
         entry_kind,
