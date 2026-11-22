@@ -18,6 +18,7 @@ from melora.backup.reconciliation_reapply import ReapplyError, reapply_security_
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
+from melora.platform.security_journal.reconcile import JournalReconciliationError
 
 pytestmark = pytest.mark.asyncio
 
@@ -704,8 +705,8 @@ async def test_a3_sin_owner_en_la_base_un_traspaso_no_se_acepta_a_ciegas(connect
     assert (await _role_and_status(connection, user_b))[0] != "owner"
 
 
-_PERM_A = "library.read"
-_PERM_B = "playback.use"
+#: El unico permiso retirable (`REVOCABLE_PERMISSIONS`); el plan rechaza cualquier otro en una linea del diario.
+_PERM_A = "downloads.request"
 
 
 async def _revoked(connection: AsyncConnection, user_id: uuid.UUID) -> set[str]:
@@ -748,20 +749,22 @@ async def test_un_permissions_changed_posterior_retira_un_permiso(connection: As
     assert await _revoked(connection, user) == {_PERM_A}
 
 
-async def test_dos_diferencias_se_aplican_las_dos_en_orden_no_solo_la_ultima(connection: AsyncConnection) -> None:
-    """La primera retira A y restituye B; la segunda retira B. Aplicar solo la ultima dejaria A sin retirar."""
+async def test_dos_diferencias_se_aplican_en_orden_de_generacion_no_en_orden_de_lista(
+    connection: AsyncConnection,
+) -> None:
+    """Con un unico permiso retirable, lo que distingue es el orden: retirar y luego devolver deja el permiso vigente."""
     await _seed_owner(connection)
     user = await _insert_user(connection)
-    await _revoke_in_db(connection, user, _PERM_B)
     base = await _counter(connection)
     lines = [
-        _line(base + 1, "permissions_changed", user, 2, {"revoked": [_PERM_A], "restored": [_PERM_B]}),
-        _line(base + 2, "permissions_changed", user, 2, {"revoked": [_PERM_B], "restored": []}),
+        _line(base + 2, "permissions_changed", user, 2, {"revoked": [], "restored": [_PERM_A]}),
+        _line(base + 1, "permissions_changed", user, 2, {"revoked": [_PERM_A], "restored": []}),
     ]
 
-    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
-    assert await _revoked(connection, user) == {_PERM_A, _PERM_B}
+    assert result.permission_diffs_applied == 2
+    assert await _revoked(connection, user) == set()
 
 
 async def test_un_permiso_desconocido_falla_cerrado_sin_datos_personales(connection: AsyncConnection) -> None:
@@ -770,11 +773,10 @@ async def test_un_permiso_desconocido_falla_cerrado_sin_datos_personales(connect
     base = await _counter(connection)
     lines = [_line(base + 1, "permissions_changed", user, 2, {"revoked": ["no.existe.nunca"], "restored": []})]
 
-    with pytest.raises(ReapplyError) as raised:
+    with pytest.raises(JournalReconciliationError) as raised:
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
-    message = str(raised.value)
-    assert "no.existe.nunca" not in message and str(user) not in message
+    assert str(user) not in str(raised.value)
 
 
 async def test_una_identidad_resucitada_no_recibe_permisos(connection: AsyncConnection) -> None:
@@ -805,20 +807,47 @@ async def test_las_diferencias_de_permisos_no_escriben_en_el_diario(connection: 
 async def test_un_permissions_changed_forjado_que_retira_lo_exclusivo_del_owner_falla_cerrado_sin_traspasos(
     connection: AsyncConnection,
 ) -> None:
-    """Sin traspasos no hay Owner protegido: la retirada se aplicaria y nadie podria devolverla (solo break-glass)."""
+    """Melora no escribe esa linea nunca (`check_permission_changes`): la rechaza el plan, antes de tocar la base."""
     await _clear_owners(connection)
     only_owner = await _insert_user(connection, role="owner")
     base = await _counter(connection)
     lines = [_line(base + 1, "permissions_changed", only_owner, 2, {"revoked": ["owner.transfer"], "restored": []})]
 
-    with pytest.raises(ReapplyError, match="exclusiv") as raised:
+    with pytest.raises(JournalReconciliationError, match="no retirable") as raised:
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
-    message = str(raised.value)
-    assert "break-glass" in message
-    assert str(only_owner) not in message
-    assert "desactivado" not in message
-    assert "ningun Owner" not in message and "ningún Owner" not in message
+    assert str(only_owner) not in str(raised.value)
+    assert await _revoked(connection, only_owner) == set()
+
+
+async def test_un_destino_con_lo_exclusivo_retirado_en_la_copia_falla_cerrado_y_no_deja_nada_escrito(
+    connection: AsyncConnection,
+) -> None:
+    """Tercera mitad del invariante final: la retirada viene de la base restaurada, no de una linea del diario.
+
+    El plan no la ve (no hay `permissions_changed`); solo el traspaso hace que el paso toque al destino y lo juzgue.
+    El paso real corre en `engine.begin()`, asi que un fallo revierte: aqui se reproduce con un savepoint, que
+    conserva la siembra y deshace lo que escribio el paso.
+    """
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    await _revoke_in_db(connection, user_c, "owner.transfer")
+    base = await _counter(connection)
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [_line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_c})]
+
+    with pytest.raises(ReapplyError, match="no conserva los permisos") as raised:
+        async with connection.begin_nested():
+            await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert "break-glass" in str(raised.value)
+    assert str(user_c) not in str(raised.value)
+    assert user_c.hex not in str(raised.value)
+    assert str(user_a) not in str(raised.value)
+    assert await _role_and_status(connection, user_a) == ("owner", "active")
+    assert await _role_and_status(connection, user_c) == ("admin", "active")
+    assert await _revoked(connection, user_c) == {"owner.transfer"}
 
 
 async def test_retirar_a_un_owner_un_permiso_no_exclusivo_se_aplica_y_no_bloquea(
@@ -838,7 +867,7 @@ async def test_retirar_a_un_owner_un_permiso_no_exclusivo_se_aplica_y_no_bloquea
 async def test_un_destino_que_recibe_la_retirada_de_lo_exclusivo_antes_del_traspaso_falla_cerrado(
     connection: AsyncConnection,
 ) -> None:
-    """La retirada anterior al traspaso se aplica (ventana), pero el destino acaba Owner sin lo exclusivo."""
+    """Antes cazaba el invariante final; ahora el plan rechaza la linea forjada antes de aplicar el traspaso."""
     await _clear_owners(connection)
     user_a = await _insert_user(connection, role="owner")
     user_c = await _insert_user(connection, role="admin")
@@ -849,7 +878,7 @@ async def test_un_destino_que_recibe_la_retirada_de_lo_exclusivo_antes_del_trasp
         _line(base + 2, "owner_transferred", user_a, 2, {"to_digest": to_c}),
     ]
 
-    with pytest.raises(ReapplyError, match="break-glass"):
+    with pytest.raises(JournalReconciliationError, match="no retirable"):
         await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
 

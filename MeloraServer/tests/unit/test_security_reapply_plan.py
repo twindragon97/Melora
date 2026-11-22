@@ -17,6 +17,7 @@ from melora.platform.security_journal.reconcile import JournalReconciliationErro
 ALICE = "aa" * 32
 BOB = "bb" * 32
 CAROL = "cc" * 32
+_REVOCABLE = "downloads.request"
 
 
 def _line(generation: int, kind: str, payload: dict, subject: str | None = ALICE, version: int = 1) -> dict:
@@ -61,14 +62,40 @@ def test_role_changed_to_owner_fails_closed_without_personal_data() -> None:
 
 def test_two_permission_diffs_of_the_same_subject_give_two_operations_in_order() -> None:
     journal = [
-        _line(5, "permissions_changed", {"revoked": ["a", "b"], "restored": []}),
-        _line(6, "permissions_changed", {"revoked": ["c"], "restored": ["a"]}),
+        _line(5, "permissions_changed", {"revoked": [_REVOCABLE], "restored": []}),
+        _line(6, "permissions_changed", {"revoked": [], "restored": [_REVOCABLE]}),
     ]
     plan = plan_security_reapply(journal, 4)
     assert plan == [
-        ApplyPermissionDiff(_ref(ALICE), frozenset({"a", "b"}), frozenset(), 5),
-        ApplyPermissionDiff(_ref(ALICE), frozenset({"c"}), frozenset({"a"}), 6),
+        ApplyPermissionDiff(_ref(ALICE), frozenset({_REVOCABLE}), frozenset(), 5),
+        ApplyPermissionDiff(_ref(ALICE), frozenset(), frozenset({_REVOCABLE}), 6),
     ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"revoked": ["users.manage"], "restored": []},
+        {"revoked": [], "restored": ["owner.transfer"]},
+        {"revoked": [_REVOCABLE, "library.read"], "restored": []},
+        {"revoked": ["no.existe"], "restored": []},
+    ],
+)
+def test_permissions_changed_outside_the_revocable_set_fails_closed(payload: dict) -> None:
+    """Melora solo escribe esta linea tras `check_permission_changes`: lo demas es forjado o corrupto."""
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "permissions_changed", payload)], 0)
+    message = str(error.value)
+    assert "generacion 5" in message
+    assert ALICE not in message and "aaaaaaaa" not in message.lower()
+
+
+def test_permissions_changed_message_names_the_permission_but_no_subject() -> None:
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "permissions_changed", {"revoked": ["users.manage"], "restored": []})], 0)
+    message = str(error.value)
+    assert "users.manage" in message
+    assert ALICE not in message
 
 
 def test_owner_transferred_is_one_atomic_operation_with_the_outgoing_as_subject() -> None:

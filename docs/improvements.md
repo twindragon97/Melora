@@ -4566,6 +4566,59 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 80. La cuarta pasada: el arreglo correcto estaba una capa más abajo de donde las dos puertas miraban (2026-11-22)
+
+Cuarta pasada de revisión y auditoría sobre P4, esta vez sobre un diff de cuatro ficheros. Las dos dieron
+**APROBADO**, y las dos encontraron **por separado** el mismo hallazgo de severidad media, que es la **tercera vez
+en el milestone** que convergen solas.
+
+**El hallazgo.** El invariante final del paso 4b juzgaba sólo `OWNER_ONLY_PERMISSIONS`, que son dos permisos. Un
+diario forjado que retirara al único Owner `users.manage`, `users.read`, `users.delete`, `invitations.manage`,
+`audit.read` o `server.settings.manage` **se aplicaba y se aceptaba en silencio**: Owner activo, con su rol, y sin
+administración utilizable. Irrecuperable salvo `melora break-glass`, porque `permissions.py` impide actuar sobre uno
+mismo y que un no-Owner actúe sobre el Owner.
+
+**El arreglo no va en el invariante, y ahí está lo que esta pasada enseña.** Las dos puertas describieron el
+defecto como una propiedad del **estado final** —«al Owner le faltan permisos»— porque es donde lo encontraron. Pero
+es una propiedad de la **línea del diario**, y se demuestra midiendo quién puede escribirla:
+
+- `REVOCABLE_PERMISSIONS` es `{downloads.request}` y nada más (`identity/permissions.py:271`).
+- `check_permission_changes` rechaza con `REASON_PERMISSION_NOT_REVOCABLE` cualquier conjunto que no sea subconjunto
+  de ése, y juzga **todos** los permisos que cambian, retirados **y** devueltos (`:397-399`).
+- El **único** escritor de líneas `permissions_changed` en el diario es `identity/user_access_change.py`, que llama a
+  esa validación en la línea 234 y anexa la línea del diario en la 267.
+
+De donde se sigue: **una línea `permissions_changed` que cambie cualquier otro permiso, a cualquier usuario, no la
+pudo escribir Melora.** Es forjada o corrupta, y el fallo cerrado **no puede dar falso positivo** — el mismo
+argumento de intersección vacía que ya había cerrado la tercera mitad del invariante, aplicado una capa más abajo y
+alcanzando mucho más.
+
+**Y por eso cierra un segundo caso que ninguna de las dos formulaciones alcanzaba.** La auditoría lo encontró
+después, como hallazgo aparte: una retirada forjada de `owner.transfer` a un **Admin** pasaba el invariante final
+—porque juzga a quien es Owner **al terminar el paso**, y ese Admin no lo es— y lo estropeaba **más tarde**, cuando
+un traspaso legítimo lo ascendía a Owner sin la capacidad de traspasar. Veneno latente. Una comprobación por línea
+lo cierra sin saber nada del estado final; una comprobación sobre el Owner resultante, por construcción, no puede.
+
+**Lo que no se borra aunque parezca redundante.** Con la validación puesta, la tercera mitad del invariante deja de
+ser alcanzable *desde una línea del diario*. No es código muerto: también cubre una fila `granted = false`
+**heredada de la copia restaurada**, que no viene de ninguna línea y que una validación por línea no puede ver.
+
+**Lección de método.** Una puerta encuentra el defecto donde lo ve, y lo ve donde estaba mirando. Las dos miraban el
+invariante final porque era lo que el diff cambiaba, y las dos propusieron arreglarlo ahí. El remedio es decisión
+del orquestador, y esta vez consistió en **bajar una capa** y preguntar quién puede escribir esa línea. La pregunta
+que lo resolvió no era «¿qué estado es inaceptable?» sino «¿qué entrada es imposible?».
+
+### Lo que queda abierto de esta pasada
+
+- **`exclusive_revocations` no se expone en ningún sitio**: se calcula, se usa como compuerta de un `if` y no viaja
+  en `ReapplyResult`, ni al `logger.info`, ni a la auditoría del paso 8. Con la validación nueva deja de ser
+  alcanzable desde el diario, así que el hueco de detección se estrecha mucho, pero el caso de la fila heredada
+  seguiría pasando sin señal para el operador.
+- **La frontera `>` de la ventana no puede empatar hoy** porque `format.py:216-217` exige generaciones consecutivas
+  al validar la cadena. La auditoría lo midió y dejó dicho el condicional que importa: **si alguna vez se reaplicara
+  sin verificar la cadena antes**, dos líneas en la misma generación serían explotables por el lado equivocado de la
+  comparación. Es una dependencia entre dos módulos que hoy nadie declara.
+
 ## 79. Las dos puertas convergieron solas en el mismo defecto, y los arreglos propuestos eran distintos (2026-11-22)
 
 Tercera pasada de las dos puertas sobre P4. Las dos dieron **BLOCK** y las dos encontraron **el mismo** hallazgo
@@ -4591,20 +4644,28 @@ que el diario dice en ese momento. La revisión misma admitió que ese arreglo �
 remedio es decisión del orquestador. Pedirles el hallazgo y el razonamiento —no el parche— es lo que deja esa
 decisión donde debe estar.
 
-### Lo que queda abierto de esa pasada
+### Lo que quedó abierto de esa pasada, y en qué acabó
 
-- **La asimetría de los permisos del Owner.** Sin traspasos no hay Owner protegido, así que un
-  `permissions_changed` sobre el Owner **se aplica**, y el invariante final no mira permisos: el Owner puede quedar
-  activo pero sin `users.manage`, y **nadie** puede devolvérselos (`permissions.py` impide actuar sobre uno mismo y
-  que un no-Owner actúe sobre el Owner). Sólo `melora break-glass`. La forma del diario es **irreproducible en
-  vivo**, así que exige un diario forjado o corrupto, y el efecto es denegación de servicio, no escalada. Pero la
-  asimetría es fea: un `user_disabled` forjado sobre el Owner **falla cerrado** y un `permissions_changed` forjado
-  **se aplica en silencio**.
-- **Ninguna prueba fija el lado `>` de la frontera** de la ventana: una entrada en la generación inmediatamente
-  posterior al traspaso, que **sí** debe omitirse. Y una de las pruebas de la ventana pasaría sólo por la excepción
-  de «activar nunca se omite», sin ventana, así que no discrimina lo que su nombre sugiere.
-- **Cinco comentarios más que no describen el código**, listados con línea por la revisión. Van ya **once** en el
-  milestone, y es con diferencia el defecto más recurrente de P4.
+> Reescrito el 2026-11-22 después de la **cuarta** pasada. La versión anterior de este bloque se escribió en
+> `78bf2e93` y los dos commits siguientes del mismo diff la dejaron **falsa en dos de sus tres puntos** sin que
+> nadie la tocara. Las dos puertas lo detectaron por separado. Queda como ejemplo del defecto que más veces se ha
+> repetido en M25: **un documento de estado que no se actualiza en el mismo commit que el código miente con
+> confianza**, y es el mismo mecanismo que los comentarios que mentían.
+
+- **La asimetría de los permisos del Owner: cerrada**, y no donde se esperaba. Ver §80: la mitad peor
+  (`OWNER_ONLY_PERMISSIONS`) se cerró en el invariante final en `d74dac8f`, y el resto del catálogo —`users.manage`
+  entre ellos, que era justo el ejemplo de este punto— se cerró **en el plan del diario**, que es un sitio mejor.
+- **El lado `>` de la frontera de la ventana: fijado** por
+  `test_frontera_de_la_ventana_una_entrada_en_la_generacion_inmediatamente_posterior_al_traspaso_se_omite`.
+  Con un matiz honesto: esa prueba **no discrimina este cambio** (con un solo traspaso, el primero y el último
+  coinciden, así que pasa también con el código anterior). Es un pin del lado `>`, no una regresión cubierta.
+- **La prueba de la ventana que pasaba sólo por la excepción de «activar nunca se omite»** se **renombró** a lo
+  que de verdad discrimina, sin hacerla discriminar más. Decisión consciente: un nombre que promete menos es mejor
+  que un nombre que promete lo que la prueba no mira.
+- **Los comentarios.** Van **once** en el milestone y sigue siendo el defecto más recurrente de P4. Los reescritos
+  en este diff sí describen el código: las dos puertas los verificaron contra su fuente uno por uno. La lista con
+  líneas de los cinco últimos **no se guardó en el repositorio**, sólo la referencia a ella — que es, otra vez, el
+  mismo defecto en miniatura.
 
 ## 78. Seis runners del worker no miran la compuerta de restauración (2026-11-22)
 

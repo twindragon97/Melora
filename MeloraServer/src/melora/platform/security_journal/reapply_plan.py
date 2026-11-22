@@ -37,6 +37,9 @@ _NOT_THIS_PIECE_KINDS = frozenset(
 
 # Valores de `identity.permissions.Role`; se repiten aqui porque `platform` no importa de `identity`.
 _VALID_ROLES = frozenset({"owner", "admin", "listener"})
+# Valores de cadena de `identity.permissions.REVOCABLE_PERMISSIONS`; se repiten aqui por la misma razon.
+# `tests/architecture/test_security_journal_reapply_classification.py` comprueba que no se desincronicen.
+_REVOCABLE_PERMISSION_NAMES = frozenset({"downloads.request"})
 _DIGEST_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -126,6 +129,15 @@ def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> li
     if kind == PERMISSIONS_CHANGED_KIND:
         revoke = _string_set(payload, "revoked", where)
         restore = _string_set(payload, "restored", where)
+        # Propiedad de la LINEA, no del estado resultante: Melora solo escribe esta linea tras
+        # `check_permission_changes`, asi que lo que no sea subconjunto de REVOCABLE_PERMISSIONS no lo escribio ella
+        # (a ningun usuario). Un nombre desconocido tampoco esta en el conjunto, y falla igual. Se nombra el permiso
+        # (identificador del catalogo), nunca el sujeto.
+        offending = sorted((revoke | restore) - _REVOCABLE_PERMISSION_NAMES)
+        if offending:
+            raise JournalReconciliationError(
+                f"{where}: permiso no retirable en el diario ({', '.join(offending)}); linea forjada o corrupta"
+            )
         return [ApplyPermissionDiff(subject, revoke, restore, generation)]
     if kind == OWNER_TRANSFERRED_KIND:
         return _owner_transfer(subject, payload, where, generation)

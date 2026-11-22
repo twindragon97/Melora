@@ -7,6 +7,7 @@ obliga a decidir la categoria dos veces, una en cada sitio.
 
 from __future__ import annotations
 
+from melora.identity.permissions import REVOCABLE_PERMISSIONS, Role
 from melora.platform.security_journal import reapply_plan
 from melora.platform.security_journal.format import JOURNAL_KINDS
 
@@ -54,3 +55,12 @@ def test_la_clasificacion_coincide_con_el_plan() -> None:
     }
     # Hoy ninguno se rechaza por tipo: el plan rechaza con JournalReconciliationError todo lo que no reconoce.
     assert not [kind for kind, category in KIND_CLASSIFICATION.items() if category == REJECTED]
+
+
+def test_los_roles_duplicados_en_el_plan_coinciden_con_el_enum_role() -> None:
+    # `platform` no importa de `identity`, asi que el plan repite los valores; una prueba si puede importar de ambos.
+    assert reapply_plan._VALID_ROLES == {str(role) for role in Role}
+
+
+def test_los_permisos_revocables_duplicados_en_el_plan_coinciden_con_el_original() -> None:
+    assert reapply_plan._REVOCABLE_PERMISSION_NAMES == {str(permission) for permission in REVOCABLE_PERMISSIONS}

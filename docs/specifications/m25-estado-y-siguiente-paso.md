@@ -1,8 +1,8 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-21 — P2b, P2c, P2d, P3 y P4 entregadas; P4 en su ronda dos, cerrando los
-> hallazgos de las dos puertas**.
+> Última actualización: **2026-11-22 — P4 en su ronda cuatro (las dos puertas en APROBADO, cerrando un hallazgo
+> medio en el que convergieron solas); P5 empezada, su primera pieza en marcha**.
 >
 > **Aviso de método, aprendido hoy:** este documento estuvo **día y medio desfasado** (decía que P2b no había
 > empezado cuando ya estaban hechas P2b, P2c, P2d, P3 y P4: **92 commits** por medio). Un documento de relevo que
@@ -21,13 +21,25 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P2b** · volcado y manifiesto | **entregada y cerrada** (2026-11-20). Dos puertas completas, los cuatro informes PASS |
 | **P2c** · copia de ficheros · **P2d** · exportación del diario | **entregadas** |
 | **P3** · validar y ejecutar una restauración, `melora restore` | **entregada** |
-| **P4** · compuerta de restauración y reconciliación | **entregada, en ronda dos.** Las dos puertas dieron **APROBADO CON RESERVAS**; se están cerrando sus hallazgos |
-| P5 … P9 | no empezadas |
+| **P4** · compuerta de restauración y reconciliación | **entregada, en ronda cuatro.** Tres pasadas de las dos puertas dieron **BLOCK** y todos los hallazgos graves eran de diseño del orquestador; la cuarta dio **APROBADO** en las dos, con un hallazgo medio en el que **convergieron solas** y que se está cerrando (ver mejoras §80) |
+| **P5** · validación del checkpoint al arrancar | **empezada.** Pieza 1 (lector tipado y clasificador puro en `checkpoint.py`) en marcha |
+| P6 … P9 | no empezadas |
 
-**Migraciones en juego:** la cabeza es la **0084**. La base del owner sigue en **0074**, así que entrarían **diez
-de golpe** (0075–0084) y le debo una medición antes/después estilo D-379 antes de moverla. La imagen de `api`
-sólo lleva hasta la 0076: **hay que rehornear `api` y `worker` juntos** antes de cualquier prueba del owner que
-dependa de un cambio de servidor.
+**Migraciones en juego:** la cabeza es la **0086** (`0086_claim_jobs_restore_gate`). La base del owner sigue en
+**0074**, así que entrarían **doce de golpe** (0075–0086) y le debo una medición antes/después estilo D-379 antes de
+moverla. La imagen de `api` sólo lleva hasta la 0076: **hay que rehornear `api` y `worker` juntos** antes de
+cualquier prueba del owner que dependa de un cambio de servidor.
+
+**Tres trampas de migración** que una pieza nueva tiene que respetar: `test_backup_snapshot_readers.py` (su
+`_PROBE_REVISION` debe ser el `down_revision` de la cabeza aplicada, hoy `0085_restore_state_notify`; la
+autorreparación reaplica la cabeza, así que su `upgrade()` tiene que ser idempotente),
+`test_backup_table_classification.py` y `test_owner_bootstrap.py` (una tabla nueva que referencie `app_user` va
+añadida a su `TRUNCATE`).
+
+**Medido en la instancia viva del owner el 2026-11-22**, para P5 y porque P5 convierte en negativa de arranque algo
+que hoy es un aviso: checkpoint en la generación **45** con sha `7e5908…962d`, cola del fichero del diario en la
+**45** con **el mismo** sha y 45 líneas, y en la base el contador a **45**, máximo anexado **45** y **cero**
+pendientes. Las dos mitades de P5 pasan en su instancia: **no le negarían el arranque**.
 
 **Decisiones del owner vigentes:** D-381 (M25 es el milestone) · D-382 (las copias las gestiona Melora) ·
 D-383 (el llavero nunca viaja con las copias) · D-384 (**un solo paquete de prueba al final**; sobre el paquete, no
@@ -80,8 +92,25 @@ fuera del envoltorio que sanea) · **BAJA-1 a BAJA-4**.
 del worker de §3.3.2 punto 4 (reclamación y exclusión del planificador exigiendo `state = 'idle'`).
 
 **C. Volver a pasar las dos puertas sobre el árbol final** —regla del repositorio: lo escrito después de un gate
-se vuelve a revisar— y **una batería de integración completa**. La última dio **3280 pasan, 1 saltada, 3 rojas en
-2 h 13**, y las tres rojas eran mías y están arregladas (`176f9337`).
+se vuelve a revisar— y **una batería de integración completa**.
+
+> **Estado el 2026-11-22.** La cuarta pasada de las dos puertas, sobre `b22744d0..HEAD`, dio **APROBADO** en las
+> dos, con un hallazgo medio en el que **convergieron solas** (mejoras §80) que se está cerrando. Hay que volver a
+> pasarlas sobre lo escrito al cerrarlo.
+>
+> **Dos lecciones de método sobre la batería, las dos pagadas con horas:**
+>
+> 1. **Recontar las pruebas recogidas sobre el árbol que se va a medir, no sobre el anterior.** El árbol final da
+>    **3338** recogidas; el de antes de los tres últimos commits daba 3331. Un recuento del árbol viejo no sirve
+>    para validar el resultado del nuevo, que es justo para lo que se recuenta.
+> 2. **Una batería lanzada antes de un cambio mide un árbol que dejará de existir.** Ha pasado **tres veces** en
+>    M25, dos de ellas gastando las 2 h 13 completas. En cuanto se decide tocar código, se mata: la que corría el
+>    2026-11-22 se mató a los pocos minutos de decidir el arreglo de §80, y eso ahorró dos horas.
+>
+> **Y el aviso que no se puede olvidar:** una tarea de fondo ha informado **salida 0 teniendo 3 rojas**. El
+> resultado se lee en la **línea de resumen de pytest**, nunca en el código de salida. La última completa, sobre el
+> árbol de antes de §80, cerró en **3330 pasan, 1 saltada** en 2 h 13 min 40 s, con recuento cuadrado contra las
+> 3331 recogidas.
 
 **D. Sólo entonces, P5–P9:** validación del checkpoint al arrancar, incluida la comprobación **simétrica** de que
 el espejo va por delante del fichero (P5) · los dos restos de estado de seguridad, `credential_state` /

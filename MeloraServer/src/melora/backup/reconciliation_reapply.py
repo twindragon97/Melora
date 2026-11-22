@@ -35,8 +35,10 @@ Reglas de este modulo:
 * Un sujeto sin usuario existente se omite y se cuenta: pudo borrarse despues.
 * Un traspaso cuyo destino no se resuelve (dado de alta despues de la copia, o con una version de clave que el
   llavero no tiene) o es resucitado se cuenta como omitido; el destino no resuelto se avisa con un `warning`.
-* Al terminar, debe haber un Owner, estar `active` y conservar `OWNER_ONLY_PERMISSIONS`; si no, `ReapplyError` (el
-  indice unico `ux_app_user_single_owner` ya impide que haya dos). Solo se juzga a quien este paso toco.
+* Al terminar se juzga el Owner que queda (`ReapplyError`; el indice unico `ux_app_user_single_owner` ya impide que
+  haya dos). Las tres condiciones y cuando se exige cada una estan en el comentario del invariante final, junto al
+  codigo: "debe haber un Owner" solo si se escribio un rol, y "activo" y "con sus permisos exclusivos" solo para
+  quien este paso toco.
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
   `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se validan
   contra `Permission` y uno desconocido es `ReapplyError`. A una identidad resucitada no se le reaplican.
@@ -77,7 +79,7 @@ _SELECT_KEY_VERSIONS_SQL = text(
 )
 _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
-_SELECT_OWNER_STATUSES_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
+_SELECT_OWNER_ID_AND_STATUS_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
 _SELECT_REVOKED_PERMISSIONS_SQL = text(
     "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
 )
@@ -248,23 +250,22 @@ async def reapply_security_state(
     # --`_prepare` evalua la compuerta ANTES del bootstrap, y la base de pruebas esta vacia--, lo que obligaba a
     # sembrar un Owner en pruebas ajenas: un fallo falso que ademas ensuciaba estado compartido.
     #
-    # El invariante final tiene dos mitades con garante distinto: "como mucho un Owner" lo garantiza el indice unico
-    # parcial `ux_app_user_single_owner`, y aqui se exige la otra: que quede uno y que este `active`. Un Owner
-    # desactivado no se autentica y permissions.py prohibe a cualquiera actuar sobre un objetivo Owner, asi que la
-    # instancia quedaria sin administrador utilizable (`write_role` no toca `status`, y un `user_disabled` puede
-    # caer sobre el Owner). Lo de "estar activo" tambien se evalua si solo se escribio un estado, pero sin Owner en la
-    # base no se exige nada a menos que se haya tocado un rol (mismo motivo que arriba).
-    #
-    # Tercera mitad: que el Owner conserve `OWNER_ONLY_PERMISSIONS`. `resolve_permissions` descuenta las revocaciones
-    # tambien al Owner y `can_act_on` impide que nadie actue sobre el, asi que un Owner sin ellos no se recupera. Sin
-    # traspasos no hay Owner protegido (`protected_owner_id` es `None`) y un `permissions_changed` forjado se aplicaria.
+    # El invariante final tiene tres mitades con garante distinto; la condicion del `if` y los `raise` de abajo son
+    # la fuente de cuando se exige cada una:
+    #   1. "como mucho un Owner": lo garantiza el indice unico parcial `ux_app_user_single_owner`, no este codigo.
+    #   2. Que quede un Owner y este `active` (`permissions.py`, `can_act_on`, dice por que uno desactivado no se
+    #      recupera). La de "queda uno" solo se exige si se escribio un rol (motivo arriba); la de "activo", solo
+    #      a quien este paso toco.
+    #   3. Que el Owner conserve `OWNER_ONLY_PERMISSIONS`, tambien solo para quien este paso toco. No es redundante
+    #      con la validacion de `reapply_plan`: cubre ademas una fila `granted = false` heredada de la copia
+    #      restaurada, que no viene de ninguna linea del diario.
     #
     # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`, D-328.4) prohibe
     # desactivar al Owner y su rol solo cambia con `owner.transfer`, cuyo destino debe estar activo. Solo vendria de una
     # copia anterior a esa regla o de SQL manual. Ese estado heredado no lo causo este paso, asi que no se juzga: si
     # se juzgara, cualquier linea de estado sobre otro usuario bloquearia esa restauracion en cada arranque.
     if roles or statuses or exclusive_revocations:
-        owner_rows = (await connection.execute(_SELECT_OWNER_STATUSES_SQL)).all()
+        owner_rows = (await connection.execute(_SELECT_OWNER_ID_AND_STATUS_SQL)).all()
         if not owner_rows and roles:
             raise ReapplyError(
                 "tras reaplicar el diario no queda ningun Owner: el operador debe recuperar el acceso con "
