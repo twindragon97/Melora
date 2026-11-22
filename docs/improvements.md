@@ -4566,6 +4566,53 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 83. El mismo defecto tres veces en una pieza: la comprobación existe en el arranque y no donde se firma (2026-11-22)
+
+P5 ha pasado por **cuatro** rondas de las dos puertas, con **BLOQUEO** en tres de ellas. Y los tres bloqueos tienen
+**la misma forma**, que no vi hasta el tercero:
+
+| ronda | la comprobación existía… | …y faltaba en |
+|---|---|---|
+| 2ª | el arranque contrasta la ventana contra las filas | el **avance del checkpoint**: el vaciado la firmaba en 60 s |
+| 3ª | la copia contrasta el diario entero sin checkpoint | **inalcanzable**: el vaciado recreaba el checkpoint antes |
+| 4ª | el arranque rechaza que el espejo vaya por delante del fichero | el **avance** y la **copia**: firman un diario truncado |
+
+**La lección, y es la que vale para el resto del milestone:** en este subsistema hay **tres puntos donde se
+produce una firma** —el avance del checkpoint, la exportación de la copia y la validación del arranque— y **toda
+comprobación tiene que existir en los tres**. Una comprobación que vive sólo en el arranque no protege nada
+mientras el proceso siga vivo, porque **el que firma es el vaciado**, cada 60 segundos.
+
+Y el patrón se repitió **a pesar de** que la segunda ronda lo arregló con una función compartida: la función era
+compartida, pero **la lista de comprobaciones no**. El arranque hacía tres cosas y el avance una.
+
+**Lo que esto sugiere para la próxima pieza parecida:** no basta con extraer la comprobación a una función; hay que
+poder **enumerar** qué se comprueba en cada punto de firma y que esa enumeración sea la misma. Mientras sea una
+lista implícita repartida en tres funciones, seguirá divergiendo — y divergió tres veces.
+
+### El defecto de la cuarta ronda, para que no se pierda
+
+Se puede **truncar el diario por debajo de lo que el espejo ya dio por anexado**, y entonces:
+
+- el vaciado **no se queja**: la guarda sólo rechaza el fichero **por delante** del contador;
+- la ventana se contrasta hasta la cola **del fichero**, así que las filas de más arriba **no se consultan**;
+- el checkpoint firma la cola truncada y la copia exporta y firma hasta ahí;
+- **y el diario deja de anexar en silencio** —la pendiente siguiente no es contigua y se corta sin error ni
+  registro— hasta que alguien reinicie.
+
+O sea: borrado de pruebas con checkpoint y MAC de copia válidos, **más** una parada silenciosa del propio diario.
+La comprobación que lo detecta es la que P5 añadió en su segunda pieza (el máximo anexado del espejo contra la cola
+del fichero), y estaba **sólo en el arranque**.
+
+### Dos cosas más de la misma ronda
+
+- **TOCTOU en mi propio código nuevo:** el checkpoint se lee **dos veces** —una para decidir la ventana y otra
+  dentro de la escritura— con hasta 5 s de consulta por medio. Si cambia entre las dos, se firma sin comparar.
+  No es explotable dentro de H7 (quien escribe en el llavero ya tiene la clave), pero es gratis cerrarlo pasando
+  la primera lectura a la escritura.
+- **Un mensaje que manda al operador a reponer un fichero que está bien:** un vencimiento de la consulta a la base
+  sale por la misma rama que «el diario no se puede leer», cuyo remedio es «reponga el fichero». Hay que distinguir
+  el vencimiento de base de datos.
+
 ## 82. Pedirle a la auditoría que ataque el argumento encontró una escalada de propiedad que el ADR ya había decidido cerrar (2026-11-22)
 
 Sexta pasada. Revisión **APROBADO** con nueve hallazgos bajos; auditoría **APROBADO con una condición**. Y la
