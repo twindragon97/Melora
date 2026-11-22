@@ -184,7 +184,8 @@ async def test_un_latido_con_el_lease_caducado_no_lo_revive(engines):
 async def test_cerrar_deja_idle_con_last_reconciled_y_sin_reclamacion(engines):
     app, owner = engines
     await claim_reconciliation(app, claimant="a")
-    await mark_reconciled(app, claimant="a")
+    async with app.begin() as connection:
+        await mark_reconciled(connection, claimant="a")
     row = await _row(owner)
     assert row["state"] == "idle" and row["last_reconciled_at"] is not None
     assert row["claimed_by"] is None and row["lease_expires_at"] is None
@@ -195,7 +196,8 @@ async def test_un_caducado_no_puede_cerrar_ni_marcar_fallo(engines):
     await claim_reconciliation(app, claimant="a", lease_seconds=-1)
     await claim_reconciliation(app, claimant="b")
     with pytest.raises(ReconciliationClaimLost):
-        await mark_reconciled(app, claimant="a")
+        async with app.begin() as connection:
+            await mark_reconciled(connection, claimant="a")
     with pytest.raises(ReconciliationClaimLost):
         await mark_failed(app, claimant="a", step=3, error_code="media_missing")
     assert (await _row(owner))["state"] == "running"

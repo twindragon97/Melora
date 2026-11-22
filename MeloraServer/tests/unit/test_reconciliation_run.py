@@ -58,6 +58,8 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
     async def claim(engine, *, claimant, instance_directory, keyring, lease_seconds):
         rec.calls.append("claim")
+        if rec.fail_at == "claim":
+            raise rec.error or RuntimeError("secreto: ana@example.com /ruta/privada")
         return rec.claim
 
     async def assert_held(connection, *, claimant):
@@ -230,10 +232,26 @@ async def test_subsystem_errors_pass_through_untouched_and_are_marked_failed(ste
 
 
 async def test_no_error_code_the_orchestrator_can_emit_violates_the_check() -> None:
-    assert set(run_module.STEP_ERROR_CODES) == set(range(1, 9)) | {"4b"}
+    assert set(run_module.STEP_ERROR_CODES) == set(range(0, 9)) | {"4b"}
     for code in run_module.STEP_ERROR_CODES.values():
         assert ERROR_CODE_PATTERN.fullmatch(code), code
-    assert len(set(run_module.STEP_ERROR_CODES.values())) == 9
+    assert len(set(run_module.STEP_ERROR_CODES.values())) == 10
+
+
+@pytest.mark.parametrize("make_error", [_database_error_with_detail, lambda: OSError(_LEAK_MARK), lambda: KeyError(_LEAK_MARK)])
+async def test_a_claim_failure_is_sanitized_without_cause_and_marks_nothing(steps: _Recorder, make_error) -> None:
+    import traceback
+
+    steps.fail_at, steps.error = "claim", make_error()
+
+    with pytest.raises(run_module.ReconciliationStepError) as raised:
+        await _run()
+
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__
+    assert _LEAK_MARK not in "".join(traceback.format_exception(raised.value))
+    assert "en el paso 0" in str(raised.value)
+    assert steps.failed == []
+    assert steps.calls == ["claim"]
 
 
 async def test_a_claim_lost_midway_aborts_instead_of_writing_on_and_is_not_marked(steps: _Recorder) -> None:

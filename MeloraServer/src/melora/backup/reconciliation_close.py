@@ -5,8 +5,11 @@ La reproduccion del espejo y la asercion del contador viven en `platform/securit
 el orden que fija el ADR: la compuerta no puede quedar abierta antes de que todo lo demas este hecho.
 
 1. auditoria de la reconciliacion (actor `system`, solo recuentos),
-2. borrar el marcador S1,
-3. `idle` con `last_reconciled_at`.
+2. `idle` con `last_reconciled_at`,
+3. borrar el marcador S1,
+
+todo en UNA transaccion y con el borrado antes del commit: un cierre a medias no deja una auditoria comitada con la
+compuerta aun cerrada (el reintento la duplicaria).
 """
 
 from __future__ import annotations
@@ -63,5 +66,7 @@ async def close_reconciliation(
                 ),
             ),
         )
-    (instance_directory / RESTORE_MARKER_NAME).unlink(missing_ok=True)
-    await mark_reconciled(engine, claimant=claimant)
+        await mark_reconciled(connection, claimant=claimant)
+        # Antes del commit y no despues: si el borrado fallara tras comitar, S1 seguiria presente, la compuerta
+        # diria «pendiente» y la siguiente reconciliacion duplicaria la auditoria. Asi, si falla no se comita nada.
+        (instance_directory / RESTORE_MARKER_NAME).unlink(missing_ok=True)

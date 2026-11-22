@@ -140,10 +140,12 @@ async def heartbeat(
         raise ReconciliationClaimLost("el latido llego tarde: otra replica retomo la reconciliacion")
 
 
-async def mark_reconciled(engine: AsyncEngine, *, claimant: str) -> None:
-    """Paso 8: `idle` con `last_reconciled_at`, y la reclamación liberada."""
-    async with engine.begin() as connection:
-        result = await connection.execute(_RELEASE_SQL, {"claimant": claimant})
+async def mark_reconciled(connection: AsyncConnection, *, claimant: str) -> None:
+    """Paso 8: `idle` con `last_reconciled_at`, y la reclamación liberada, en la transacción del llamador.
+
+    La transacción es del llamador para que la auditoría del cierre y este marcado comiten juntos o no comiten.
+    """
+    result = await connection.execute(_RELEASE_SQL, {"claimant": claimant})
     if result.rowcount != 1:
         raise ReconciliationClaimLost("no se puede cerrar: la reclamacion ya no es de este proceso")
 

@@ -59,7 +59,10 @@ logger = logging.getLogger(__name__)
 REAPPLY_STEP_LABEL = "4b"
 
 #: Un codigo fijo por paso; cumplen `ERROR_CODE_PATTERN` (lo comprueba una prueba).
+CLAIM_STEP = 0
+
 STEP_ERROR_CODES: dict[int | str, str] = {
+    CLAIM_STEP: "claim_failed",
     1: "journal_read_failed",
     2: "journal_append_failed",
     3: "tombstone_restore_failed",
@@ -123,13 +126,21 @@ async def run_reconciliation(
     pierde, no se marca nada (ya no es nuestra) y `ReconciliationClaimLost` sale.
     """
     claimant = claimant or new_claimant_id()
-    claim = await claim_reconciliation(
-        engine,
-        claimant=claimant,
-        instance_directory=instance_directory,
-        keyring=keyring,
-        lease_seconds=lease_seconds,
-    )
+    try:
+        claim = await claim_reconciliation(
+            engine,
+            claimant=claimant,
+            instance_directory=instance_directory,
+            keyring=keyring,
+            lease_seconds=lease_seconds,
+        )
+    except (ReconciliationClaimLost, *_SANITIZED_ERRORS):
+        raise
+    except Exception as error:
+        # Paso 0: no hay reclamacion que marcar `failed` (acaba de fallar) y marcarla escribiria sin ser el
+        # reclamante. La reclamacion evalua la compuerta dentro de su transaccion, asi que toca llavero y diario:
+        # mismo saneado y mismo `from None` que los pasos.
+        raise _sanitize_step_error(error, CLAIM_STEP) from None
     if not claim.claimed:
         return ReconciliationOutcome(
             completed=False, held_by=claim.held_by, not_needed=claim.not_needed

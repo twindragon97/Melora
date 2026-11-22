@@ -182,6 +182,32 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     assert (state.claimed_by, state.lease_expires_at) == (None, None)
 
 
+async def test_a_failed_idle_marking_leaves_no_committed_audit_and_keeps_the_marker(
+    engines, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.backup import reconciliation_close
+
+    owner, app, _ = engines
+    (tmp_path / RESTORE_MARKER_NAME).write_text("{}", encoding="utf-8")
+    await _claim(owner)
+
+    async def failing_mark(connection, *, claimant):
+        raise RuntimeError("marcado fallido")
+
+    monkeypatch.setattr(reconciliation_close, "mark_reconciled", failing_mark)
+    with pytest.raises(RuntimeError, match="marcado fallido"):
+        await close_reconciliation(
+            app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0)
+        )
+
+    assert (tmp_path / RESTORE_MARKER_NAME).exists()
+    async with owner.connect() as conn:
+        count = (await conn.execute(text("SELECT count(*) FROM audit_event WHERE action = 'restore.reconciled'"))).scalar_one()
+        state = (await conn.execute(text("SELECT state FROM restore_reconciliation WHERE id = 1"))).scalar_one()
+    assert count == 0
+    assert state == "running"
+
+
 async def test_close_without_a_marker_does_not_fail(engines, tmp_path: Path) -> None:
     owner, app, _ = engines
     await _claim(owner)
