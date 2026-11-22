@@ -528,7 +528,22 @@ importación. Es el camino principal, no una esquina. Con qué se valida una exp
    `digest_key_version` que usan los tombstones vigentes, S5 ⇒ **fallo cerrado**, con un mensaje que dice qué falta y
    por qué no se puede continuar.
 8. **Los tres estados del checkpoint vivo al arrancar (P5)**, y cómo no bloquean el escenario 3
-   **[SUPOSICIÓN pendiente de la medición 1]**:
+   **[SUPOSICIÓN pendiente de la medición 1]**. **PARCIALMENTE SUSTITUIDO por la decisión 8 (2026-11-22);
+   leer las dos juntas, y lo que sigue es lo que P5 implementó de verdad y lo que no:**
+   - **«Ausente ⇒ fallo cerrado si no hay MAC válido» NO se implementó así:** ausente o inverificable **se
+     registra como `error` y el arranque sigue**, porque negarlo no tendría salida hasta que exista P9. Ver la
+     decisión 8.
+   - **«El MAC de la exportación hace de checkpoint» sigue en pie y es DELIBERADO.** Conviene decirlo porque una
+     auditoría lo leyó como una confusión de dominio accidental: no lo es, sin esa regla el escenario 3 (máquina
+     limpia, sólo copia y llavero) no tendría salida. **Consecuencia que sí es un defecto:** por eso importa que
+     la copia de seguridad **no exporte** un diario que la guarda del checkpoint acaba de rechazar — y hoy lo
+     exporta, porque la negativa sólo se registra. El arreglo es **negarse a exportarlo**, no separar los dominios
+     del MAC: separarlos rompería esta salida.
+   - **«Por detrás ⇒ se tolera si el tramo que falta verifica contra filas del espejo» es lo que había que
+     implementar, y P5 implementó algo más débil:** sólo compara el sha de la línea de G. La comparación contra
+     filas del espejo es justo el discriminador que la decisión 8 recupera, y cierra la escalada de propiedad del
+     break-glass. O sea que **el ADR ya lo había decidido** y la implementación se quedó corta; no es una idea
+     nueva.
    - **Ausente**, o de otra instancia, o con `key_version` que el llavero no tiene: si **hay** una exportación
      importada con su **MAC válido**, ese MAC **hace de checkpoint** y, al terminar la reconciliación, el checkpoint
      vivo se **resiembra** con la cola resultante. Sólo si no hay ni checkpoint ni MAC válido se falla cerrado. Sin
@@ -556,6 +571,36 @@ misma generación —o una reescritura por debajo de G seguida de un anexado leg
 de 60 s** y el arranque siguiente la veía correcta. Ahora, antes de avanzar o sobrescribir, se comprueba que la
 línea de la generación que el checkpoint vigente firmó **sigue teniendo su sha**; si no, no se escribe nada y se
 registra como `error`. Implementado.
+
+> **CORRECCIÓN (2026-11-22, misma jornada), de la auditoría de P5, que atacó este razonamiento en vez de
+> revisarlo.** Lo escrito en (a) y (b) era **demasiado fuerte en (a) y demasiado general en (b)**, y las dos
+> correcciones salen de hechos medidos:
+>
+> - **(a) promete una detección más temprana de la que hay.** El vaciado ata **sólo** la línea de G. Una línea
+>   `k < G` reescrita con **su propio hash recalculado pero sin recalcular la cadena** rompe el `prev` de `k+1` y
+>   **no** cambia el sha de G, así que el checkpoint avanza igual. No se acepta ninguna falsificación —
+>   `validate_chain` la detecta en la exportación y en la reconciliación, que fallan cerradas— pero la detección
+>   llega **en el uso**, no en la escritura. La frase correcta es: **se cierra para cadenas recalculadas; una
+>   cadena rota se detecta al validarla.**
+> - **(b) mezclaba dos ataques distintos, y uno SÍ se puede cerrar sin falso positivo.** Hay que separarlos:
+>   - **Reescribir una línea de (G, cola] que TIENE fila en el espejo: se puede cerrar, y hay que cerrarlo.** El
+>     discriminador no es por generaciones sino **por filas**: se reconstruye la línea desde su fila del espejo
+>     —`_build_pending_line`, como ya hace `_require_row_is_in_file`— y se compara. Una base restaurada
+>     **no tiene** esas filas y por tanto **no se comparan**: el falso positivo que motivó (b) **no existe** por
+>     esta vía. Y las filas del espejo **nunca se borran** (medido: no hay ningún `DELETE FROM
+>     security_journal_entry` en `src`).
+>     **Y la ventana no es rara: la abren dos caminos legítimos de forma rutinaria.** Medido:
+>     `owner_break_glass.py` y `user_deletion.py` llaman a `flush(...)` **sin callback**, así que anexan líneas
+>     **sin** actualizar el checkpoint. El ataque concreto que esto deja abierto es **escalada de propiedad**, no
+>     denegación de servicio: se reescribe la línea del break-glass para que el `owner_transferred` apunte al
+>     digest del atacante, el arranque la ve `CORRECT` porque G no cambió, el vaciado la firma, y una restauración
+>     posterior **reaplica el traspaso**.
+>   - **Añadir una línea NUEVA por encima de G, sin fila en el espejo: sigue sin cerrarse**, y para ésta el
+>     razonamiento de abajo **se mantiene entero**: es indistinguible de las líneas que una restauración legítima
+>     deja por encima de su contador restaurado.
+>
+> O sea que la decisión original acertó para la mitad de «línea nueva» y era falsa para la mitad de «línea
+> reescrita». Se implementa la segunda.
 
 **b) Añadir líneas encadenadas POR ENCIMA de G: NO se convierte en negativa de arranque.** Con los servicios
 parados, un atacante con escritura en el volumen `instance` puede anexar líneas forjadas tras G. El arranque no

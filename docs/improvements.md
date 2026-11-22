@@ -4566,6 +4566,88 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 82. Pedirle a la auditoría que ataque el argumento encontró una escalada de propiedad que el ADR ya había decidido cerrar (2026-11-22)
+
+Sexta pasada. Revisión **APROBADO** con nueve hallazgos bajos; auditoría **APROBADO con una condición**. Y la
+auditoría, a la que el encargo le pedía explícitamente *atacar* el razonamiento de la decisión 8 en vez de
+revisarlo, encontró **una escalada de propiedad**. Lo que sigue está todo verificado por el orquestador, porque
+dos de las cosas que trajo cambian de forma al comprobarlas.
+
+### 1. El discriminador que yo había descartado sí existe, para la mitad que importa
+
+Mi decisión 8 decía que no hay forma de detectar una cola por encima de la generación firmada sin un falso
+positivo sin salida. **Era falso para una de las dos mitades**, y hay que separarlas:
+
+- **Línea de (G, cola] que TIENE fila en el espejo y se REESCRIBE: se cierra sin falso positivo.** El
+  discriminador no es por generaciones sino **por filas**: se reconstruye la línea desde su fila
+  (`_build_pending_line`, que ya usa `_require_row_is_in_file`) y se compara. Una base restaurada **no tiene** esas
+  filas, así que no se comparan y no salta. Y las filas **nunca se borran** (medido: ningún `DELETE FROM
+  security_journal_entry` en `src`).
+- **Línea NUEVA por encima de G, sin fila: sigue sin cerrarse**, y ahí mi razonamiento se mantiene entero, porque
+  es indistinguible de lo que una restauración legítima deja por encima de su contador.
+
+**Y la ventana no es rara, que era el otro error de mi argumento.** Medido: `owner_break_glass.py` y
+`user_deletion.py` llaman a `flush(...)` **sin callback**, o sea que anexan líneas **sin** actualizar el
+checkpoint. El ataque concreto: se reescribe la línea del break-glass para que el `owner_transferred` apunte al
+digest del atacante; el arranque la ve `CORRECT` porque G no cambió; el vaciado la firma; y una restauración
+posterior **reaplica el traspaso**. Eso es escalada, no denegación de servicio.
+
+**Lo que más enseña:** al ir a corregir el ADR encontré que **§7.8 ya prescribía exactamente ese discriminador**
+(«por detrás se tolera si el tramo que falta verifica contra filas del espejo»). No era una idea nueva de la
+auditoría: era una decisión del propio ADR que la implementación cumplió **más débil**, comparando sólo el sha de
+una línea. O sea que el defecto no fue de diseño, fue de **fidelidad al diseño**, y lo encontró un tercero.
+
+### 2. Lo que la auditoría llamó confusión de dominio es deliberado, y el arreglo es otro
+
+Encontró que `export.py:76` firma la exportación con `checkpoint_mac`, **los mismos bytes** que un checkpoint para
+los mismos campos, y lo reportó como confusión de dominio con remedio «añadir un `purpose` al MAC».
+
+**Verificado, y la premisa es cierta pero la conclusión no:** §7.8 del ADR dice que ese MAC **hace de checkpoint**
+cuando no hay otro, y **sin esa regla el escenario 3 —máquina limpia, sólo copia y llavero— no tendría salida**.
+Separar los dominios **rompería una salida diseñada**.
+
+**El defecto real, que sí lo es:** la copia de seguridad **exporta y firma un diario que la guarda del checkpoint
+acaba de rechazar**, porque la negativa sólo se registra y el vaciado no la propaga. Así el fichero que el operador
+usaría para «reponer el fichero del volumen de instancia» queda envenenado **dentro de la propia copia**, y por
+§7.8 ese MAC puede arrancar una máquina limpia con la falsificación. El arreglo es **negarse a exportarlo**.
+
+### 3. Mi arreglo del blanqueo introdujo un cuelgue en caliente
+
+La lectura nueva del sha de la línea G (`_read_line_number`) **no tiene tope**, acumula el búfer entero y corre
+**dentro del bucle de eventos con el cerrojo puesto**. Una línea de cientos de megas sin salto por debajo de G
+—que el atacante puede poner, porque esta función no parsea las líneas anteriores a G— cuelga **todo el `api`** con
+el cerrojo cogido, con coste cuadrático. `_read_tail` sí tiene ventana; la mía no.
+
+**La lección es sobre mí, no sobre el código:** arreglando un hallazgo ALTA abrí un vector de denegación de
+servicio en caliente. Es la tercera vez en este milestone que mi arreglo de un defecto crea otro, y las tres las
+encontró una puerta.
+
+### 4. Y un error mío propagado a tres sitios por no medir la plataforma que afirmaba
+
+Escribí «en Windows no hay bloqueo entre descriptores del mismo proceso» en un docstring, en un mensaje de commit
+y en una memoria, **habiendo medido sólo Linux**. Medido ahora en las dos: **choca en las dos** (`BlockingIOError`
+en Linux, `PermissionError` en Windows), y el repositorio **ya tenía una prueba** que lo fijaba y que corre aquí.
+
+La conclusión práctica sí era correcta, pero por otro motivo, y el motivo verdadero es más estrecho y más útil:
+`_read_journal_bytes` **se salta el cerrojo en Windows a propósito** —`msvcrt.locking` no tiene modo compartido—,
+así que reutilizar `read_journal_fields` bajo el cerrojo exclusivo sale verde aquí y se cuelga en Linux. Con mi
+frase, alguien concluiría que ninguna prueba de cerrojo vale en esta máquina; con la verdadera, sabe cuál no vale.
+
+### Lo demás, por cerrar
+
+- **`format.py:137` y `:187`** copian texto de la línea (`{kind!r}`, `{fields['v']!r}`) al mismo cauce saneado que
+  el punto 5 de §81 acaba de cerrar. `!r` escapa los saltos, así que no hay inyección, pero sí volcado sin tope.
+  Mismo criterio: nombrar sólo lo que pertenece al catálogo y del resto dar tipo o longitud.
+- **Un docstring que dice que un módulo no valida cuando sí valida:** `reconciliation_reapply.py` afirma que los
+  nombres «ya llegan validados… no este modulo», y `_catalogued` **sí** los valida con `Permission(name)`.
+- **La negativa `TAIL_TRUNCATED` propone un remedio que puede no existir:** si el operador repuso el volumen
+  `instance` desde un respaldo de disco, no hay fichero más nuevo que reponer, y la única salida real es borrar el
+  checkpoint. El mensaje no lo dice y no hay orden que lo haga.
+- **Hueco de prueba real:** una restauración (espejo por detrás del fichero) **con checkpoint usable** no la cubre
+  nadie; la prueba que parecía cubrirla pasa una ruta de checkpoint que no existe, así que mide el caso «ausente».
+- Un comentario falso en una prueba (`test_security_journal_startup.py`) y un mensaje que confunde una espera del
+  cerrojo con una cadena inválida.
+
 ## 81. La auditoría encontró que el detector de P5 se blanquea a sí mismo cada 60 segundos (2026-11-22)
 
 Quinta pasada de las dos puertas, sobre el cierre de P4 y la primera pieza de P5. Las dos dieron **APROBADO**, y
