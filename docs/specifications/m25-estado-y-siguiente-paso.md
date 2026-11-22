@@ -1,8 +1,31 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-22 — P4 en su ronda cuatro (las dos puertas en APROBADO, cerrando un hallazgo
-> medio en el que convergieron solas); P5 empezada, su primera pieza en marcha**.
+> Última actualización: **2026-11-22, fin de jornada — P4 y P5 CERRADAS. Lo siguiente es P6.**
+
+## 0. SIGUIENTE PASO, en orden, para retomar el 2026-11-23
+
+**El árbol está limpio y no queda ningún proceso corriendo.** Cabeza: `885e89d5`.
+
+1. **Primera pieza de P6, y lleva pegado un arreglo de P5** (ver §P5 más abajo, «lo que quedó abierto», punto 1):
+   aplicar el tope `MAX_ATTESTED_WINDOW_LINES` también en el **arranque** y, al superarlo, **registrar el error y
+   arrancar** — el arranque no firma, así que no abre hueco de firma. Va con P6 a propósito, porque P6 lleva
+   migración y por tanto **obliga a batería completa** de todos modos: así una sola batería mide el árbol final de
+   P5, ese arreglo y P6.
+2. **P6, las dos mitades** (están medidas por adelantado más abajo, no hay que re-descubrirlas): la columna
+   `app_user.credential_state` con `CREDENTIAL_RESET_REQUIRED`, y el tipo de diario
+   `external_account_unlinked`. **Cada mitad lleva migración**, así que cada una obliga a batería completa; conviene
+   decidir si van en una sola migración.
+3. **Las dos puertas y la batería**, en ese orden. **Lección pagada cuatro veces el 2026-11-22: puertas primero y
+   batería al final.** Lanzar la batería en paralelo con las puertas costó cuatro baterías de 2 h 20 tiradas,
+   porque cada bloqueo obligaba a tocar código.
+4. **Antes de recontar cualquier batería:** `pytest tests/integration --collect-only -q` sobre **el árbol que se va
+   a medir**. La última cifra conocida es **3352 recogidas**; unidad+arquitectura, **8076 pasan, 10 omitidas**.
+
+**Pendiente de P5 que NO bloquea P6:** su batería completa no llegó a terminar (se mató al cerrar la jornada, con
+el árbol ya revisado y aprobado por las dos puertas). La cubre la batería de P6. Las medidas que sí hay sobre el
+árbol final de P5: **8076 pasan / 10 omitidas** en unidad+arquitectura y **220 verdes** en toda la integración de
+diario, copia y restauración.
 >
 > **Aviso de método, aprendido hoy:** este documento estuvo **día y medio desfasado** (decía que P2b no había
 > empezado cuando ya estaban hechas P2b, P2c, P2d, P3 y P4: **92 commits** por medio). Un documento de relevo que
@@ -22,7 +45,7 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P2c** · copia de ficheros · **P2d** · exportación del diario | **entregadas** |
 | **P3** · validar y ejecutar una restauración, `melora restore` | **entregada** |
 | **P4** · compuerta de restauración y reconciliación | **entregada, en ronda cuatro.** Tres pasadas de las dos puertas dieron **BLOCK** y todos los hallazgos graves eran de diseño del orquestador; la cuarta dio **APROBADO** en las dos, con un hallazgo medio en el que **convergieron solas** y que se está cerrando (ver mejoras §80) |
-| **P5** · validación del checkpoint al arrancar | **completa en código** (2026-11-22, seis commits). Dos puertas y batería completa en marcha sobre el árbol final |
+| **P5** · validación del checkpoint al arrancar | **CERRADA** (2026-11-22). **Seis** lecturas de las dos puertas, **tres con BLOQUEO** —los tres el mismo defecto de diseño del orquestador— y las dos últimas en **APROBADO**. Batería completa pendiente, la cubre P6 |
 | P6 … P9 | no empezadas. **P6 ya medida**: ver más abajo |
 
 ### P5, lo que quedó hecho y lo que quedó decidido que NO se hace
@@ -49,8 +72,40 @@ Cinco cosas, y la mitad salieron de que la auditoría atacara el diseño en vez 
 
 **Y una trampa de plataforma que conviene no volver a pisar:** el arreglo del punto 3 necesita el sha de una línea
 **dentro** del callback del vaciado, que corre con el cerrojo exclusivo puesto. Reutilizar `read_journal_fields`
-abre un **segundo descriptor** y pide otro cerrojo. Medido en Linux: **choca** (`BlockingIOError`). En Windows no,
-así que habría pasado toda la batería local y se habría colgado dentro del contenedor.
+abre un **segundo descriptor** y pide otro cerrojo. Medido: **choca en las dos plataformas** (`BlockingIOError` en
+Linux, `PermissionError` en Windows). Lo que sí se salta el cerrojo en Windows es **`_read_journal_bytes` de
+`reconcile.py`**, a propósito y con su rama documentada, y por eso reutilizarlo ahí habría salido verde aquí y se
+habría colgado en el contenedor. (La primera versión de esta nota decía «en Windows no hay bloqueo»; **era falsa**,
+medida sólo en Linux.)
+
+### P5: la causa raíz de sus tres bloqueos, que es lo que hay que recordar
+
+Este subsistema tiene **tres puntos donde se produce una firma** —el avance del checkpoint en el vaciado, la
+exportación de la copia y la validación del arranque— y **toda comprobación tiene que existir en los tres**. Los
+tres bloqueos fueron el mismo defecto: una comprobación que vivía **sólo en el arranque**. Y no basta con extraer
+la comprobación a una función compartida —se hizo en la segunda ronda y volvió a divergir—: lo que divergía era la
+**lista** de comprobaciones, no la función. Al cerrar, las dos puertas construyeron **por separado** la tabla de
+las cinco comprobaciones cruzada con los tres puntos, y coinciden. Ver mejoras §83 y §84.
+
+### P5: lo que quedó abierto, todo BAJA y con decisión escrita
+
+1. **El tope de ventana no se aplica en el arranque.** Es un callejón **determinista** —mismo diario, vence en cada
+   arranque— con un mensaje que manda a reintentar algo que no va a cambiar. **Se arregla con P6** (paso 1 de §0):
+   aplicar el tope y **arrancar**, no negarse. Umbral muy por encima de 50 000 líneas; la instancia del owner tiene
+   **45**, así que no le alcanza.
+2. **Dos comentarios que prometen de más** (van **quince** en el milestone): el contraste de `(0, cola]` sustituye
+   la comprobación anterior **sólo en parte** —las líneas sin fila las cubre la compuerta de restauración—, y el
+   límite de cliente acota la espera **a la base** bajo el cerrojo, no la lectura del fichero ni la firma.
+3. **Una consulta vacía inocua** en la lectura del techo del espejo, con rango `(0, 0]`.
+4. **Retención del cerrojo durante la limpieza de la conexión** tras vencer el límite: el `__aexit__` del motor
+   contra un servidor colgado no lo cubre ningún límite. **Hipótesis sin medir**, anterior a P5; se mediría
+   deteniendo PostgreSQL con `SIGSTOP` bajo un vaciado.
+5. **Abiertas por decisión** (ADR-0044 decisión 8, revisables al cerrar **P9**): la mitad de «línea nueva sin fila»
+   y la carrera estrecha de una fila pendiente con generación ≤ la cola.
+
+**Nota de despliegue, ya contestada:** una instancia con diario y **sin** checkpoint contrastaría el diario entero
+en su primer arranque con este código. **Medido:** la del owner tiene checkpoint en la generación **45** y coincide
+con el fichero, así que no le aplica.
 
 ### P6, medida por adelantado (2026-11-22) para no gastar turnos de agente en re-descubrirla
 
