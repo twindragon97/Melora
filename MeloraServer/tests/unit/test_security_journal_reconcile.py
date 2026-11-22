@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,6 +12,7 @@ from uuid import UUID
 import pytest
 
 from melora.platform.keyring import Keyring
+from melora.platform.security_journal import reconcile
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.reconcile import JournalReconciliationError, read_effective_records
 
@@ -110,6 +113,61 @@ def test_una_version_ausente_pero_superada_no_bloquea(journal_file: Path) -> Non
         [("user_deleted", DIGEST_B, 2, {}), ("tombstones_overridden", DIGEST_B, 1, {})],
     )
     assert read_effective_records(journal_file, KEYRING) == []
+
+
+class _FakeFcntl:
+    """`fcntl` de mentira para ejercitar la rama POSIX en Windows: registra las llamadas a `flock`."""
+
+    LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8
+
+    def __init__(self, *, busy: bool = False) -> None:
+        self.busy = busy
+        self.calls: list[int] = []
+
+    def flock(self, descriptor: int, operation: int) -> None:
+        self.calls.append(operation)
+        if self.busy and operation & self.LOCK_NB:
+            raise BlockingIOError
+
+
+def _as_posix(monkeypatch: pytest.MonkeyPatch, fake: _FakeFcntl) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setitem(sys.modules, "fcntl", fake)
+
+
+def test_el_lector_toma_cerrojo_compartido_no_bloqueante_y_lo_suelta(
+    journal_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_journal(journal_file, [("user_deleted", DIGEST_A, 1, {})])
+    fake = _FakeFcntl()
+    _as_posix(monkeypatch, fake)
+    records = read_effective_records(journal_file, KEYRING)
+    assert [r.subject_digest for r in records] == [DIGEST_A]
+    assert fake.calls == [fake.LOCK_SH | fake.LOCK_NB, fake.LOCK_UN]
+
+
+def test_si_el_escritor_retiene_el_cerrojo_el_lector_falla_cerrado(
+    journal_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_journal(journal_file, [("user_deleted", DIGEST_A, 1, {})])
+    _as_posix(monkeypatch, _FakeFcntl(busy=True))
+    monkeypatch.setattr(reconcile, "LOCK_TIMEOUT_SECONDS", 0.1)
+    with pytest.raises(JournalReconciliationError, match="bloqueo"):
+        read_effective_records(journal_file, KEYRING)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock real solo en POSIX")
+def test_flock_real_no_impide_leer_un_diario_de_solo_lectura_ni_a_otro_lector(journal_file: Path) -> None:
+    import fcntl
+
+    _write_journal(journal_file, [("user_deleted", DIGEST_A, 1, {})])
+    journal_file.chmod(0o444)
+    other_reader = os.open(journal_file, os.O_RDONLY)
+    try:
+        fcntl.flock(other_reader, fcntl.LOCK_SH)
+        assert len(read_effective_records(journal_file, KEYRING)) == 1
+    finally:
+        os.close(other_reader)
 
 
 def test_diario_ausente_o_vacio_falla_cerrado(journal_file: Path) -> None:

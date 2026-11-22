@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -27,7 +30,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.audit.tombstone import compute_subject_digest
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
-from melora.platform.security_journal.writer import JournalCorrupt, ReconciliationFlush, flush
+from melora.platform.security_journal.writer import (
+    LOCK_TIMEOUT_SECONDS,
+    JournalCorrupt,
+    JournalLockTimeout,
+    ReconciliationFlush,
+    _LOCK_POLL_SECONDS,
+    flush,
+)
 
 USER_DELETED_KIND = "user_deleted"
 TOMBSTONES_OVERRIDDEN_KIND = "tombstones_overridden"
@@ -48,13 +58,60 @@ class EffectiveRecord:
     payload: dict[str, Any]
 
 
+def _read_journal_bytes(journal_file: Path, timeout_seconds: float | None = None) -> bytes:
+    """Lee el fichero entero bajo `flock` COMPARTIDO, para no ver la ultima linea a medias de un escritor.
+
+    BAJA-4: el escritor (`writer.flush`) anexa bajo `flock` exclusivo; sin cerrojo aqui un lector concurrente
+    podia ver una linea truncada y el arranque se negaba por «cadena no valida» (fallo cerrado espurio).
+    Compartido y no exclusivo: dos lectores no se excluyen. Se abre `O_RDONLY` porque `flock` funciona sobre un
+    descriptor de solo lectura, tambien en un montaje `:ro`.
+
+    En Windows (solo desarrollo) no se toma cerrojo: `msvcrt.locking` no tiene modo compartido, y uno exclusivo
+    haria que dos lectores se excluyeran. Alli el unico despliegue es monoproceso.
+
+    `JournalLockTimeout` (L5) si el escritor retiene el cerrojo mas de `LOCK_TIMEOUT_SECONDS`.
+    """
+    descriptor = os.open(journal_file, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    try:
+        if sys.platform == "win32":
+            return _read_all(descriptor)
+        import fcntl
+
+        limit = LOCK_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        deadline = time.monotonic() + limit
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise JournalLockTimeout("no se obtuvo el bloqueo del diario de seguridad a tiempo") from None
+                time.sleep(_LOCK_POLL_SECONDS)
+        try:
+            return _read_all(descriptor)
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+    finally:
+        os.close(descriptor)
+
+
+def _read_all(descriptor: int) -> bytes:
+    chunks: list[bytes] = []
+    while chunk := os.read(descriptor, 1 << 20):
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def read_journal_fields(journal_file: Path) -> list[dict[str, Any]]:
     """Lee y valida la cadena entera y devuelve las lineas parseadas, de la generacion 1 a la ultima.
 
-    Fallo cerrado (`JournalReconciliationError`) si el fichero falta, esta vacio o la cadena esta rota.
+    Fallo cerrado (`JournalReconciliationError`) si el fichero falta, esta vacio, la cadena esta rota o no se
+    obtiene el cerrojo de lectura a tiempo.
     """
     try:
-        lines = journal_file.read_bytes().decode("utf-8").splitlines()
+        lines = _read_journal_bytes(journal_file).decode("utf-8").splitlines()
+    except JournalLockTimeout as error:
+        raise JournalReconciliationError(f"no se puede leer el diario de seguridad: {error}") from error
     except (OSError, UnicodeDecodeError) as error:
         raise JournalReconciliationError(
             f"no se puede leer el diario de seguridad ({type(error).__name__})"
