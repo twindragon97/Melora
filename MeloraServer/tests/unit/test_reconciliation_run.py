@@ -42,10 +42,14 @@ class _Recorder:
         self.fail_at: str | None = None
         self.claim = ClaimResult(claimed=True)
         self.lose_claim_at: str | None = None
+        self.lose_claim_after: str | None = None  # la comprobacion que sigue a esta llamada
         self.error: Exception | None = None
 
     def _hit(self, name: str) -> None:
+        previous = self.calls[-1] if self.calls else None
         self.calls.append(name)
+        if name == "assert_held" and previous is not None and previous == self.lose_claim_after:
+            raise ReconciliationClaimLost("perdida")
         if self.fail_at == name:
             raise self.error or RuntimeError("secreto: ana@example.com /ruta/privada")
         if self.lose_claim_at == name:
@@ -262,6 +266,17 @@ async def test_a_claim_lost_midway_aborts_instead_of_writing_on_and_is_not_marke
 
     assert "3" not in steps.calls
     assert "5" not in steps.calls and "8-close" not in steps.calls
+    assert steps.failed == []
+
+
+async def test_a_claim_lost_before_step_8_means_the_mirror_is_not_written(steps: _Recorder) -> None:
+    steps.lose_claim_after = "7"  # la comprobacion del paso 8, la primera tras la verificacion del paso 7
+
+    with pytest.raises(ReconciliationClaimLost):
+        await _run()
+
+    assert "7" in steps.calls
+    assert "8-replay" not in steps.calls and "8-close" not in steps.calls
     assert steps.failed == []
 
 

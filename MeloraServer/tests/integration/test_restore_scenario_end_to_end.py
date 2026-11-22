@@ -314,16 +314,38 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
                            str(tombstone["pseudonym"])):
             assert identifier not in rendered
     finally:
-        async with owner.begin() as conn:
-            await conn.execute(text("DELETE FROM app_user WHERE id = ANY(:ids)"), {"ids": [outgoing_id, incoming_id]})
-            await conn.execute(
-                text("DELETE FROM user_tombstone t WHERE t.subject_digest = :d "
-                     "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)"),
-                {"d": outgoing_digest},
-            )
-            # Va despues de los borrados a proposito: con A y B fuera ya no queda Owner, asi que
-            # devolver el rol no choca con `ux_app_user_single_owner`.
-            if displaced_owner_id is not None:
-                await conn.execute(
-                    text("UPDATE app_user SET role = 'owner' WHERE id = :id"), {"id": displaced_owner_id}
-                )
+        # Cada paso en su propia transaccion y con su fallo recogido: en una sola, un borrado que falle revierte
+        # tambien el `UPDATE` final y `melora_ci` se queda sin Owner, que envenena las pruebas siguientes. El
+        # orden es: limpiar (A y B), y SIEMPRE despues devolver el Owner heredado. Si la limpieza fallo, A o B
+        # pueden seguir siendo el Owner y `ux_app_user_single_owner` rechazaria el `UPDATE`, asi que la
+        # restauracion degrada primero a cualquier otro Owner. Los fallos no se tragan: se relanzan al final,
+        # ya con el Owner devuelto.
+        cleanup_failures: list[Exception] = []
+
+        async def cleanup_step(statement: str, parameters: dict[str, object]) -> None:
+            try:
+                async with owner.begin() as conn:
+                    await conn.execute(text(statement), parameters)
+            except Exception as error:
+                cleanup_failures.append(error)
+
+        await cleanup_step("DELETE FROM app_user WHERE id = ANY(:ids)", {"ids": [outgoing_id, incoming_id]})
+        await cleanup_step(
+            "DELETE FROM user_tombstone t WHERE t.subject_digest = :d "
+            "AND NOT EXISTS (SELECT 1 FROM security_journal_entry e WHERE e.tombstone_id = t.id)",
+            {"d": outgoing_digest},
+        )
+        if displaced_owner_id is not None:
+            try:
+                async with owner.begin() as conn:
+                    await conn.execute(
+                        text("UPDATE app_user SET role = 'admin' WHERE role = 'owner' AND id <> :id"),
+                        {"id": displaced_owner_id},
+                    )
+                    await conn.execute(
+                        text("UPDATE app_user SET role = 'owner' WHERE id = :id"), {"id": displaced_owner_id}
+                    )
+            except Exception as error:
+                cleanup_failures.append(error)
+        if cleanup_failures:
+            raise ExceptionGroup("la limpieza del escenario del Owner fallo", cleanup_failures)

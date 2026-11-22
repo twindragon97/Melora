@@ -232,6 +232,9 @@ async def _run_steps(
         await connection.rollback()
 
     enter(8)
+    # El paso 8 escribe el espejo, asi que tambien comprueba la ficha. Como el 5 y el 6, antes: la funcion abre sus
+    # propias conexiones y transacciones, y no admite una conexion ajena donde comprobar.
+    await _assert_held(engine, claimant)
     replay = await replay_journal_into_mirror(engine, journal_fields)
     counts = ReconciliationCounts(
         generations_replayed=replay.replayed,
