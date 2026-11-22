@@ -35,7 +35,7 @@ async def _migrated(test_db_env: Settings):
 async def connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         # La funcion 0078 solo escribe con la reconciliacion reclamada; se deshace con el rollback de abajo.
         await conn.execute(
             text(

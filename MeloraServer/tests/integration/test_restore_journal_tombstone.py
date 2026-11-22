@@ -40,7 +40,7 @@ async def _migrated(test_db_env: Settings):
 async def app_connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         assert (await conn.execute(text("SELECT session_user"))).scalar_one() == "melora_app"
         try:
             yield conn
@@ -54,7 +54,7 @@ async def owner_connection(test_db_env: Settings):
     """La conexion con la que la reconciliacion corre en produccion (ADR-0004 §8.4)."""
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         assert (await conn.execute(text("SELECT session_user"))).scalar_one() == "melora_owner"
         try:
             yield conn

@@ -209,7 +209,7 @@ async def test_melora_app_no_puede_ponerse_en_running_para_llamar_a_las_funcione
     try:
         async with engine.connect() as connection:
             assert (await connection.execute(text("SELECT session_user"))).scalar_one() == test_db_env.db_app.user
-            assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+            assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
             with pytest.raises(DBAPIError) as raised:
                 await connection.execute(
                     text(

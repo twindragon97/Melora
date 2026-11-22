@@ -65,7 +65,7 @@ async def engines(test_db_env: Settings):
     app = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with owner.connect() as connection:
-        assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await connection.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         saved = (
             await connection.execute(text(f"SELECT {_COLUMNS} FROM restore_reconciliation WHERE id = 1"))
         ).mappings().one()

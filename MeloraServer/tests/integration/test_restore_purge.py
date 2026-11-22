@@ -58,7 +58,7 @@ async def engines(test_db_env: Settings):
     # Con el rol con que la reconciliacion corre en produccion (ADR-0004 §8.4); el nombre es historico.
     app = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with owner.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
     await _cleanup(owner)
     try:
         yield owner, app

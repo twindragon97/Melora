@@ -43,7 +43,7 @@ async def _migrated(test_db_env: Settings):
 async def connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
         try:
             yield conn
         finally:
@@ -281,7 +281,7 @@ async def test_la_contencion_corre_con_el_rol_melora_app(test_db_env: Settings) 
     seeded: list[uuid.UUID] = []
     try:
         async with owner_engine.connect() as owner:
-            assert (await owner.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+            assert (await owner.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
             resurrected = await _insert_user(owner)
             seeded.append(resurrected)
             bystander = await _insert_user(owner)
