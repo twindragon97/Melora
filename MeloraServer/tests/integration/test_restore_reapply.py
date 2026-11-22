@@ -206,10 +206,13 @@ async def test_traspaso_a_destino_inexistente_con_el_owner_de_la_copia_resucitad
     assert to_digest not in str(raised.value)
 
 
-async def test_un_traspaso_cuyo_destino_usa_una_version_de_clave_ausente_del_llavero_se_omite_entero(
+async def test_un_traspaso_cuyo_to_digest_no_casa_con_ningun_usuario_se_omite_entero(
     connection: AsyncConnection,
 ) -> None:
-    """El destino existe, pero su digest no se puede resolver: tampoco se aplica la mitad que si se resolveria."""
+    """El `to_digest` esta fabricado con una version de clave ajena al llavero, asi que no casa con ningun usuario:
+    el traspaso se omite entero (tampoco se aplica la mitad que si se resolveria). El destino esta almacenado con la
+    version por omision; un destino almacenado con una version ausente del llavero haria fallar cerrado la guarda
+    global del paso 4b antes de llegar aqui (ver la prueba siguiente)."""
     await _clear_owners(connection)
     outgoing = await _insert_user(connection, role="owner")
     incoming = await _insert_user(connection, role="admin")
@@ -361,9 +364,13 @@ async def test_traspaso_omitido_y_despues_role_changed_del_saliente_no_deja_la_i
         _line(base + 2, "role_changed", user_a, 2, {"from": "owner", "to": "listener"}),
     ]
 
-    await reapply_security_state(connection, _KEYRING, lines, frozenset())
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
     assert (await _role_and_status(connection, user_a))[0] == "owner"
+    # El traspaso omitido por sujeto ausente y el `role_changed` retenido por Owner protegido NO se confunden.
+    assert result.skipped_unknown_subject == 1
+    assert result.skipped_protected_owner == 1
+    assert result.roles_applied == 0
 
 
 async def test_traspaso_omitido_y_despues_user_disabled_del_saliente_arranca(
@@ -384,6 +391,8 @@ async def test_traspaso_omitido_y_despues_user_disabled_del_saliente_arranca(
     # El par completo: un Owner desactivado no se autentica y permissions.py impide a cualquiera reactivarlo (H-A).
     assert await _role_and_status(connection, user_a) == ("owner", "active")
     assert result.skipped_protected_owner == 1
+    assert result.skipped_unknown_subject == 1
+    assert result.statuses_applied == 0
 
 
 async def test_traspaso_omitido_y_despues_diff_de_permisos_del_saliente_no_toca_al_owner(
@@ -401,6 +410,7 @@ async def test_traspaso_omitido_y_despues_diff_de_permisos_del_saliente_no_toca_
     result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
     assert result.skipped_protected_owner == 1
+    assert result.skipped_unknown_subject == 1
     assert result.permission_diffs_applied == 0
 
 

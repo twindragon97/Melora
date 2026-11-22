@@ -43,7 +43,7 @@ async def engines(test_db_env: Settings):
     # Con el rol con que la reconciliacion corre en produccion (ADR-0004 §8.4); el nombre es historico.
     app = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with owner.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name
     baseline = await _counter(owner)
     await _cleanup(owner, baseline)
     try:
@@ -143,7 +143,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     await _claim(owner)
 
     await close_reconciliation(
-        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1, 4, 5, 6, 7)
+        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1, 4, 5, 6, 7, 8)
     )
 
     assert not (tmp_path / RESTORE_MARKER_NAME).exists()
@@ -167,7 +167,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     assert (entry.actor_user_id, entry.actor_session_id, entry.target_user_id, entry.resource_type, entry.resource_id) == (
         None, None, None, None, None,
     )
-    # Solo recuentos: ningun identificador, digest ni nombre de permiso (los siete valores son escalares).
+    # Solo recuentos: ningun identificador, digest ni nombre de permiso (los ocho valores son enteros).
     assert entry.change_summary == {
         "generations_replayed": 3,
         "tombstones_restored": 2,
@@ -176,6 +176,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
         "roles_reapplied_count": 5,
         "permission_diffs_reapplied_count": 6,
         "reapply_skipped_count": 7,
+        "reapply_protected_owner_skipped_count": 8,
     }
     assert state.state == "idle"
     assert state.last_reconciled_at is not None
@@ -197,7 +198,7 @@ async def test_a_failed_idle_marking_leaves_no_committed_audit_and_keeps_the_mar
     monkeypatch.setattr(reconciliation_close, "mark_reconciled", failing_mark)
     with pytest.raises(RuntimeError, match="marcado fallido"):
         await close_reconciliation(
-            app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0)
+            app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0, 0)
         )
 
     assert (tmp_path / RESTORE_MARKER_NAME).exists()
@@ -213,7 +214,7 @@ async def test_close_without_a_marker_does_not_fail(engines, tmp_path: Path) -> 
     await _claim(owner)
 
     await close_reconciliation(
-        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0)
+        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(0, 0, 0, 0, 0, 0, 0, 0)
     )
 
     async with owner.connect() as conn:

@@ -93,8 +93,8 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         # resultado gana un campo, se limita a no tenerlo, y el fallo aparece lejos (paso 8, `AttributeError`).
         # Con el dataclass, añadir un campo rompe aqui mismo y con el nombre delante.
         return ReapplyResult(
-            statuses_applied=0, roles_applied=0, permission_diffs_applied=0,
-            skipped_unknown_subject=0, skipped_resurrected=0, skipped_protected_owner=0,
+            statuses_applied=1, roles_applied=2, permission_diffs_applied=3,
+            skipped_unknown_subject=10, skipped_resurrected=20, skipped_protected_owner=300,
         )
 
     async def purge(engine, user_ids):
@@ -151,6 +151,17 @@ async def test_the_steps_run_in_the_documented_order(steps: _Recorder) -> None:
     ]
     assert (steps.counts.generations_replayed, steps.counts.tombstones_restored, steps.counts.users_disabled) == (3, 2, 1)
     assert steps.failed == []
+
+
+async def test_the_audited_counts_keep_protected_owner_skips_apart_from_the_other_skips(steps: _Recorder) -> None:
+    """Valores distintos por contador (10, 20, 300): quitar un termino de la suma, o volver a mezclar el del Owner
+    protegido en `reapply_skipped`, cambia un numero y la prueba se pone roja."""
+    await _run()
+
+    counts = steps.counts
+    assert (counts.statuses_reapplied, counts.roles_reapplied, counts.permission_diffs_reapplied) == (1, 2, 3)
+    assert counts.reapply_skipped == 30
+    assert counts.reapply_protected_owner_skipped == 300
 
 
 async def test_a_step_5_failure_marks_failed_with_step_5_and_a_valid_code_and_raises(steps: _Recorder) -> None:

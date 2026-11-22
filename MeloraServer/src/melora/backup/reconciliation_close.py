@@ -37,6 +37,8 @@ class ReconciliationCounts:
     permission_diffs_reapplied: int
     #: Sujetos inexistentes mas identidades resucitadas que el 4b dejo sin tocar.
     reapply_skipped: int
+    #: Omisiones por decision: el Owner protegido que el diario habria desactivado o degradado.
+    reapply_protected_owner_skipped: int
 
 
 async def close_reconciliation(
@@ -63,6 +65,7 @@ async def close_reconciliation(
                     counts.roles_reapplied,
                     counts.permission_diffs_reapplied,
                     counts.reapply_skipped,
+                    counts.reapply_protected_owner_skipped,
                 ),
             ),
         )

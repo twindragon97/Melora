@@ -335,6 +335,7 @@ class SummaryKey(StrEnum):
     ROLES_REAPPLIED_COUNT = "roles_reapplied_count"
     PERMISSION_DIFFS_REAPPLIED_COUNT = "permission_diffs_reapplied_count"
     REAPPLY_SKIPPED_COUNT = "reapply_skipped_count"
+    REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT = "reapply_protected_owner_skipped_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -551,9 +552,14 @@ class ChangeSummary:
         roles_reapplied: int,
         permission_diffs_reapplied: int,
         reapply_skipped: int,
+        reapply_protected_owner_skipped: int,
     ) -> ChangeSummary:
         """Recuentos de la reconciliacion tras restaurar: cuantas generaciones, tombstones, identidades y cambios
-        de estado, rol y permisos reaplicados (y omitidos), nunca cuales ni de quien."""
+        de estado, rol y permisos reaplicados (y omitidos), nunca cuales ni de quien.
+
+        `reapply_skipped` cuenta omisiones porque el sujeto no esta en la base o fue resucitado;
+        `reapply_protected_owner_skipped` cuenta las que se omitieron por DECISION (retencion del Owner contra el
+        diario). Van separados porque la segunda es la unica huella persistente de esa retencion."""
         return cls(
             facts=(
                 (SummaryKey.GENERATIONS_REPLAYED, generations_replayed),
@@ -563,6 +569,7 @@ class ChangeSummary:
                 (SummaryKey.ROLES_REAPPLIED_COUNT, roles_reapplied),
                 (SummaryKey.PERMISSION_DIFFS_REAPPLIED_COUNT, permission_diffs_reapplied),
                 (SummaryKey.REAPPLY_SKIPPED_COUNT, reapply_skipped),
+                (SummaryKey.REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT, reapply_protected_owner_skipped),
             )
         )
 
