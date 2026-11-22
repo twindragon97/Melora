@@ -27,7 +27,7 @@ def _keyring() -> Keyring:
 
 def _written(tmp_path: Path) -> Path:
     path = tmp_path / "journal.checkpoint"
-    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE)
+    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda generation: None)
     return path
 
 

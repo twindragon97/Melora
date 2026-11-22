@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -178,13 +179,26 @@ def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tu
 
 
 def write_checkpoint(
-    path: Path, keyring: Keyring, last_generation: int, last_sha256: str, instance_id: str
+    path: Path,
+    keyring: Keyring,
+    last_generation: int,
+    last_sha256: str,
+    instance_id: str,
+    *,
+    sha256_at_generation: Callable[[int], str | None],
 ) -> None:
     """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino.
 
     H2: nunca retrocede. Si el checkpoint actual es VALIDO y de una generacion mayor, no se escribe (defensa si
     dos procesos llegan en orden inverso; el orden normal ya lo da escribirlo bajo el bloqueo del diario).
     Si ya es el mismo, tampoco se reescribe: el vaciado periodico lo llama cada minuto aunque no anexe nada.
+
+    Nunca avala una cola que contradiga al checkpoint actual: antes de avanzar o sobrescribir, la linea de la
+    generacion del checkpoint vigente tiene que seguir teniendo el sha que ese checkpoint firmo
+    (`classify_checkpoint`). Si no, se registra como error y no se escribe nada; si no, un atacante que reescribe
+    el fichero y recalcula la cadena (SHA-256 sin clave) haria firmar la falsificacion al vaciado periodico.
+    `sha256_at_generation` es obligatorio a proposito y debe leer por el descriptor que ya tiene el bloqueo del
+    diario (ver `writer.flush`).
     """
     current = _read_valid_checkpoint(path, keyring, instance_id)
     if current is not None:
@@ -192,6 +206,20 @@ def write_checkpoint(
             logger.warning("security_journal.checkpoint_ahead")
             return
         if current == (last_generation, last_sha256):
+            return
+        file_sha256 = sha256_at_generation(current[0])
+        verdict = classify_checkpoint(
+            checkpoint_generation=current[0],
+            checkpoint_sha256=current[1],
+            last_file_generation=last_generation,
+            sha256_at_checkpoint_generation=file_sha256,
+        )
+        if verdict is not CheckpointVerdict.CORRECT:
+            logger.error(
+                "security_journal.checkpoint_refused_to_advance verdict=%s checkpoint_generation=%d "
+                "checkpoint_sha256=%s file_generation=%d file_sha256_at_checkpoint_generation=%s",
+                verdict.value, current[0], current[1], last_generation, file_sha256,
+            )
             return
     key_version = keyring.active_version
     content = json.dumps(

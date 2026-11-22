@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -317,7 +318,7 @@ def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None
     journal_file = tmp_path / "journal.jsonl"
     outcomes: list[str] = []
 
-    def probe_lock(tail: object) -> None:
+    def probe_lock(tail: object, sha256_at_generation: object) -> None:
         other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
         try:
             try:
@@ -339,10 +340,39 @@ def test_flush_llama_a_on_appended_tambien_si_no_anexo_nada(tmp_path: Path) -> N
     database, journal_file = _flushed_two(tmp_path)
     tails: list[object] = []
 
-    appended = asyncio.run(flush(database.engine(), journal_file, tails.append))
+    appended = asyncio.run(flush(database.engine(), journal_file, lambda tail, lookup: tails.append(tail)))
 
     assert appended == 0
     assert [tail.last_generation for tail in tails] == [2]  # type: ignore[attr-defined]
+
+
+def test_flush_da_al_callback_el_sha_de_cada_generacion_leido_por_el_descriptor_bloqueado(tmp_path: Path) -> None:
+    """El sha de una generacion baja sale del fichero sin abrirlo otra vez (un segundo `flock` se colgaria en Linux)."""
+    database, journal_file = _flushed_two(tmp_path)
+    lines = [json.loads(line) for line in _lines(journal_file)]
+    seen: dict[int, str | None] = {}
+
+    def lookup_all(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
+        for generation in (0, 1, 2, 3):
+            seen[generation] = sha256_at_generation(generation)
+
+    asyncio.run(flush(database.engine(), journal_file, lookup_all))
+
+    assert seen == {0: None, 1: lines[0]["sha256"], 2: lines[1]["sha256"], 3: None}
+
+
+def test_el_sha_por_generacion_trata_una_linea_ilegible_como_ausente(tmp_path: Path) -> None:
+    database, journal_file = _flushed_two(tmp_path)
+    _, second = _lines(journal_file)
+    journal_file.write_bytes(b"{no es json}\n" + second.encode("utf-8") + b"\n")
+    seen: list[str | None] = []
+
+    def lookup_first(tail: object, sha256_at_generation: Callable[[int], str | None]) -> None:
+        seen.append(sha256_at_generation(1))
+
+    asyncio.run(flush(database.engine(), journal_file, lookup_first))
+
+    assert seen == [None]
 
 
 def test_la_primera_linea_encadena_con_genesis(tmp_path: Path) -> None:

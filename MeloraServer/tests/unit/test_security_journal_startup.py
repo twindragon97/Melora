@@ -28,10 +28,19 @@ OTHER_INSTANCE = UUID("22222222-2222-2222-2222-222222222222")
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 
 
+#: Diario simulado de los ayudantes: cada checkpoint plantado registra el sha de su generacion, de modo que
+#: la comprobacion de `write_checkpoint` ve un fichero que concuerda. Las pruebas del guard llaman a
+#: `checkpoint_module.write_checkpoint` con su propio `sha256_at_generation`.
+_PLANTED_LINES: dict[int, str] = {}
+
+
 def write_checkpoint(
     path: Path, keyring: Keyring, generation: int, sha256: str, instance_id: str = str(INSTANCE)
 ) -> None:
-    checkpoint_module.write_checkpoint(path, keyring, generation, sha256, instance_id)
+    _PLANTED_LINES[generation] = sha256
+    checkpoint_module.write_checkpoint(
+        path, keyring, generation, sha256, instance_id, sha256_at_generation=_PLANTED_LINES.get
+    )
 
 
 def checkpoint_mac(
@@ -492,7 +501,9 @@ def test_checkpoint_con_generacion_enorme_y_mac_basura_se_reemplaza(tmp_path: Pa
 def test_checkpoint_con_key_version_ausente_del_llavero_se_reemplaza(tmp_path: Path) -> None:
     target = tmp_path / "journal.checkpoint"
     other_keyring = Keyring(active_version=7, keys_by_version={7: bytes(range(32))})
-    checkpoint_module.write_checkpoint(target, other_keyring, 50, "ee" * 32, str(INSTANCE))
+    checkpoint_module.write_checkpoint(
+        target, other_keyring, 50, "ee" * 32, str(INSTANCE), sha256_at_generation=lambda generation: None
+    )
     write_checkpoint(target, KEYRING, 3, "cc" * 32)
     content = json.loads(target.read_text(encoding="utf-8"))
     assert (content["last_generation"], content["key_version"]) == (3, 1)
@@ -519,6 +530,58 @@ def test_checkpoint_valido_y_mayor_no_se_reemplaza_y_deja_aviso(
     assert [record.getMessage() for record in caplog.records] == ["security_journal.checkpoint_ahead"]
 
 
+def _advance(target: Path, generation: int, sha256: str, file_lines: dict[int, str]) -> None:
+    checkpoint_module.write_checkpoint(
+        target, KEYRING, generation, sha256, str(INSTANCE), sha256_at_generation=file_lines.get
+    )
+
+
+def _checkpoint_of(target: Path) -> tuple[int, str]:
+    content = json.loads(target.read_text(encoding="utf-8"))
+    return content["last_generation"], content["last_sha256"]
+
+
+def test_checkpoint_no_se_sobrescribe_con_la_misma_generacion_y_otro_sha(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """El ataque: se reescribe la cola y se recalcula la cadena; el vaciado no puede firmar la falsificacion."""
+    target = tmp_path / "journal.checkpoint"
+    _advance(target, 5, "55" * 32, {5: "55" * 32})
+    before = target.read_bytes()
+    with caplog.at_level("ERROR", logger="melora.platform.security_journal.checkpoint"):
+        _advance(target, 5, "66" * 32, {5: "66" * 32})
+    assert target.read_bytes() == before
+    message = caplog.records[-1].getMessage()
+    assert "tail_replaced" in message and "checkpoint_generation=5" in message and "55" * 32 in message
+
+
+def test_checkpoint_no_avanza_si_la_linea_de_su_generacion_fue_alterada(tmp_path: Path) -> None:
+    """La variante peor: se falsifica por debajo, `api` anexa una pendiente legitima y la cola pasa a G+1."""
+    target = tmp_path / "journal.checkpoint"
+    _advance(target, 5, "55" * 32, {5: "55" * 32})
+    before = target.read_bytes()
+    _advance(target, 6, "66" * 32, {5: "ff" * 32, 6: "66" * 32})
+    assert target.read_bytes() == before
+
+
+def test_checkpoint_no_avanza_si_falta_la_linea_de_su_generacion(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    _advance(target, 5, "55" * 32, {5: "55" * 32})
+    before = target.read_bytes()
+    _advance(target, 6, "66" * 32, {6: "66" * 32})
+    assert target.read_bytes() == before
+
+
+def test_checkpoint_avanza_cuando_la_cola_crece_sin_tocar_lo_anterior(tmp_path: Path) -> None:
+    """El caso normal de cada minuto: una comprobacion demasiado estricta lo romperia."""
+    target = tmp_path / "journal.checkpoint"
+    lines = {5: "55" * 32}
+    _advance(target, 5, "55" * 32, lines)
+    lines[6] = "66" * 32
+    _advance(target, 6, "66" * 32, lines)
+    assert _checkpoint_of(target) == (6, "66" * 32)
+
+
 def test_el_instance_id_va_firmado() -> None:
     assert checkpoint_mac(KEYRING, 1, "aa" * 32, 1) != checkpoint_mac(KEYRING, 1, "aa" * 32, 1, str(OTHER_INSTANCE))
 
@@ -535,7 +598,7 @@ def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
     tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        on_appended(tail)  # type: ignore[operator]
+        on_appended(tail, {1: "aa" * 32, 5: "55" * 32}.get)  # type: ignore[operator]
         return 0
 
     monkeypatch.setattr(startup, "flush", fake_flush)
@@ -553,7 +616,7 @@ def test_flush_and_checkpoint_con_cola_vacia_no_escribe_checkpoint(
     target = tmp_path / "journal.checkpoint"
 
     async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
-        on_appended(writer._FileTail(0, GENESIS_PREV))  # type: ignore[operator]
+        on_appended(writer._FileTail(0, GENESIS_PREV), {}.get)  # type: ignore[operator]
         return 0
 
     monkeypatch.setattr(startup, "flush", fake_flush)

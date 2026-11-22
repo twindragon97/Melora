@@ -362,6 +362,50 @@ def _read_tail(descriptor: int) -> _FileTail:
     )
 
 
+_READ_CHUNK_BYTES = 64 * 1024
+
+
+def _read_line_number(descriptor: int, line_number: int) -> bytes | None:
+    """Linea `line_number` (desde 1, sin el salto) leyendo por `descriptor`; `None` si el fichero tiene menos."""
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    buffer = b""
+    seen = 0
+    while True:
+        chunk = os.read(descriptor, _READ_CHUNK_BYTES)
+        if not chunk:
+            return None
+        buffer += chunk
+        start = 0
+        while (end := buffer.find(b"\n", start)) != -1:
+            seen += 1
+            if seen == line_number:
+                return buffer[start:end]
+            start = end + 1
+        buffer = buffer[start:]
+
+
+def _sha256_at_generation(descriptor: int, tail: _FileTail, generation: int) -> str | None:
+    """`sha256` de la linea de `generation` leido por el descriptor ya bloqueado; `None` si falta o no es valida.
+
+    La generacion N es la linea N (el diario empieza en 1 sin huecos). Una linea ilegible o con otra generacion
+    cuenta como ausente: quien lo usa niega la escritura, que es lo conservador.
+    """
+    if generation == tail.last_generation:
+        return tail.last_sha256
+    if generation < 1 or generation > tail.last_generation:
+        return None
+    raw = _read_line_number(descriptor, generation)
+    if raw is None:
+        return None
+    try:
+        fields = parse_line(raw.decode("utf-8"))
+    except (JournalFormatError, UnicodeDecodeError):
+        return None
+    if int(fields["generation"]) != generation:
+        return None
+    return str(fields["sha256"])
+
+
 _READ_MIRROR_SQL = text("SELECT instance_id, journal_generation FROM security_journal_state")
 _READ_PENDING_SQL = text(
     "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
@@ -404,7 +448,7 @@ SERVICE_FLUSH = ServiceFlush()
 async def flush(
     engine: AsyncEngine,
     journal_file: Path,
-    on_appended: Callable[[_FileTail], None] | None = None,
+    on_appended: Callable[[_FileTail, Callable[[int], str | None]], None] | None = None,
     policy: FlushPolicy = SERVICE_FLUSH,
 ) -> int:
     """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
@@ -414,6 +458,11 @@ async def flush(
     mismo orden que el fichero. N2: se llama tambien si no anexo nada, porque un checkpoint puede ir atrasado
     respecto a la cola (fallo anterior al escribirlo); el callback decide si le toca hacer algo (una cola
     vacia trae `instance_id None`). Lo que lance `on_appended` se propaga: lo gestiona el llamante.
+
+    El segundo argumento del callback devuelve el `sha256` de la linea de una generacion (o `None` si no esta)
+    leyendo por ESTE MISMO descriptor, el que ya tiene el bloqueo. Abrir el fichero otra vez desde el callback
+    pediria un segundo `flock` que en Linux choca con el del propio proceso y espera hasta el limite de tiempo
+    (en Windows no hay bloqueo entre descriptores del mismo proceso y no se veria en las pruebas).
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
@@ -422,7 +471,8 @@ async def flush(
         try:
             appended = await _append_pending(engine, descriptor, policy)
             if on_appended is not None:
-                on_appended(_read_tail(descriptor))
+                tail = _read_tail(descriptor)
+                on_appended(tail, lambda generation: _sha256_at_generation(descriptor, tail, generation))
             return appended
         finally:
             lock.release()
