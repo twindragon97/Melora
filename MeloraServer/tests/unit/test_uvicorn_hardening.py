@@ -145,6 +145,22 @@ def test_una_parada_por_restauracion_sale_con_su_propio_codigo_distinto_de_cero(
     assert api_entrypoint.run(_settings()) == api_entrypoint.RESTORE_DETECTED_EXIT_CODE != 3
 
 
+def test_un_fallo_de_arranque_no_se_tapa_con_el_codigo_de_restauracion(
+    captured: _Captured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A-5: si la señal de restauración llega mientras el arranque falla, manda el 3 (`STARTUP_FAILURE`)."""
+
+    def _run_failing_while_restore_signalled(
+        self: api_entrypoint.ShutdownAwareServer, sockets: object = None
+    ) -> None:
+        self.started = False
+        self.stopped_for_restore = True
+
+    monkeypatch.setattr(api_entrypoint.ShutdownAwareServer, "run", _run_failing_while_restore_signalled)
+
+    assert api_entrypoint.run(_settings()) == api_entrypoint.STARTUP_FAILURE_EXIT_CODE == 3
+
+
 def test_ctrl_c_sale_limpio_sin_propagar_keyboard_interrupt(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch
 ) -> None:

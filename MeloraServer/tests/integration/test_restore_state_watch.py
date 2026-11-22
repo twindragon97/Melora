@@ -92,7 +92,75 @@ async def test_una_notificacion_idle_no_senala_nada(migrated: Settings) -> None:
         assert not stop.is_set()
         assert not task.done()
         # Control positivo: la conexión sí escucha, así que el silencio de arriba es de verdad.
-        await _owner_run(migrated, "SELECT pg_notify(:channel, 'pending')", {"channel": RESTORE_STATE_CHANNEL})
+        await _owner_run(migrated, _TO_RUNNING_SQL)
+        await asyncio.wait_for(stop.wait(), _WAIT_SECONDS)
+    finally:
+        await _stop_watcher(task)
+
+
+@pytest.mark.parametrize("payload", ["running", "pending", "failed", "algo-desconocido"])
+async def test_un_aviso_falso_con_la_base_en_idle_no_para_nada(migrated: Settings, payload: str) -> None:
+    """A-1: `NOTIFY` no está autenticado; el aviso es una pista y la base manda."""
+    stop = asyncio.Event()
+    connections: list[asyncpg.Connection] = []
+    watcher = RestoreStateWatcher(migrated, stop, connect=_recording_connect(connections))
+    task = asyncio.create_task(watcher.run())
+    try:
+        await _wait_listening(migrated, connections, 1)
+        await _owner_run(migrated, "SELECT pg_notify(:channel, :payload)", {"channel": RESTORE_STATE_CHANNEL, "payload": payload})
+        await asyncio.sleep(_QUIET_SECONDS)
+        assert not stop.is_set()
+        assert not task.done()
+        # Control positivo: el vigilante sigue escuchando y un cambio real sí para.
+        await _owner_run(migrated, _TO_RUNNING_SQL)
+        await asyncio.wait_for(stop.wait(), _WAIT_SECONDS)
+    finally:
+        await _stop_watcher(task)
+
+
+class _FailingFirstReads:
+    """Delega en la conexión real, pero `fetchval` falla las primeras `failures` veces."""
+
+    def __init__(self, connection: asyncpg.Connection, failures: int) -> None:
+        self._connection = connection
+        self.failures_left = failures
+        self.attempts = 0
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    async def fetchval(self, *args, **kwargs):
+        self.attempts += 1
+        if self.failures_left > 0:
+            self.failures_left -= 1
+            raise OSError("la lectura falla")
+        return await self._connection.fetchval(*args, **kwargs)
+
+
+async def test_si_la_relectura_falla_no_para_y_sigue_escuchando(migrated: Settings) -> None:
+    stop = asyncio.Event()
+    proxies: list[_FailingFirstReads] = []
+
+    async def connect(settings: Settings) -> asyncpg.Connection:
+        proxy = _FailingFirstReads(await connect_with_app_role(settings), failures=1)
+        proxies.append(proxy)
+        return proxy  # type: ignore[return-value]
+
+    watcher = RestoreStateWatcher(migrated, stop, connect=connect)
+    task = asyncio.create_task(watcher.run())
+    try:
+        await _wait_listening(migrated, proxies, 1)
+        # Cambio real, pero la primera lectura falla: una lectura fallida no es una confirmación.
+        await _owner_run(migrated, _TO_RUNNING_SQL)
+        deadline = asyncio.get_running_loop().time() + _WAIT_SECONDS
+        while proxies[0].attempts < 1:
+            assert asyncio.get_running_loop().time() < deadline, "no se intentó la relectura"
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(_QUIET_SECONDS)
+        assert not stop.is_set()
+        assert not task.done()
+        # Sigue vivo: el siguiente aviso, con la lectura ya sana, confirma y para.
+        await _owner_run(migrated, "SELECT pg_notify(:channel, 'running')", {"channel": RESTORE_STATE_CHANNEL})
         await asyncio.wait_for(stop.wait(), _WAIT_SECONDS)
     finally:
         await _stop_watcher(task)

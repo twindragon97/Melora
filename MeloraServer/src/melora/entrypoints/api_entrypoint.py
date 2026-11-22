@@ -210,10 +210,22 @@ def run(settings: Settings) -> int:
         server.run()
     except KeyboardInterrupt:
         pass
+    return _exit_code(server)
+
+
+def _exit_code(server: "ShutdownAwareServer") -> int:
+    """Código de salida de `run` tras servir.
+
+    Si el servidor no llegó a `started` fue un fallo de arranque, aunque la defensa de
+    restauración también haya señalado: tapar el 3 con el 4 haría que el operador diagnostique
+    lo contrario de lo ocurrido.
+    """
+    if not server.started:
+        return STARTUP_FAILURE_EXIT_CODE
     if server.stopped_for_restore:
         # Distinto de cero: el contenedor reinicia y el arranque vuelve a pasar por la compuerta.
         return RESTORE_DETECTED_EXIT_CODE
-    return 0 if server.started else STARTUP_FAILURE_EXIT_CODE
+    return 0
 
 
 _TICKET_REDACTION_FILTER = "media_ticket_redaction"
