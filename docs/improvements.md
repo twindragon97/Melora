@@ -4566,6 +4566,46 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 79. Las dos puertas convergieron solas en el mismo defecto, y los arreglos propuestos eran distintos (2026-11-22)
+
+Tercera pasada de las dos puertas sobre P4. Las dos dieron **BLOCK** y las dos encontraron **el mismo** hallazgo
+**por separado**, trazando a mano el mismo bucle: la propiedad se **escribe** en la posición del **primer**
+traspaso mientras la ventana de protección se ancla al **último**, así que toda entrada entre ambos se aplica
+sobre un usuario que el código ya hizo Owner.
+
+**La convergencia independiente es la señal más fuerte de este montaje.** Un hallazgo que dos lecturas separadas
+alcanzan por su cuenta no es una interpretación: es el código.
+
+**Y sin embargo propusieron arreglos distintos**, lo que obligó a decidir:
+
+- La **auditoría**: aplicar el traspaso en la posición del **último**.
+- La **revisión**: anclar la ventana al **primero** y dejar la escritura donde está.
+
+Elegí el de la auditoría, y el criterio fue la **fidelidad al diario**: con el de la revisión, un
+`permissions_changed` sobre el futuro Owner entre los dos saltos quedaría **omitido** en vez de aplicado, y un
+`user_disabled` legítimo anterior a la promoción también. Aplicar el traspaso donde está el último salto respeta el
+orden de generación de punta a punta: todo lo anterior se aplica sobre el futuro Owner **como no-Owner**, que es lo
+que el diario dice en ese momento. La revisión misma admitió que ese arreglo «también cuadra».
+
+**Lección sobre los encargos:** dos puertas que coinciden en el defecto pueden discrepar en el remedio, y el
+remedio es decisión del orquestador. Pedirles el hallazgo y el razonamiento —no el parche— es lo que deja esa
+decisión donde debe estar.
+
+### Lo que queda abierto de esa pasada
+
+- **La asimetría de los permisos del Owner.** Sin traspasos no hay Owner protegido, así que un
+  `permissions_changed` sobre el Owner **se aplica**, y el invariante final no mira permisos: el Owner puede quedar
+  activo pero sin `users.manage`, y **nadie** puede devolvérselos (`permissions.py` impide actuar sobre uno mismo y
+  que un no-Owner actúe sobre el Owner). Sólo `melora break-glass`. La forma del diario es **irreproducible en
+  vivo**, así que exige un diario forjado o corrupto, y el efecto es denegación de servicio, no escalada. Pero la
+  asimetría es fea: un `user_disabled` forjado sobre el Owner **falla cerrado** y un `permissions_changed` forjado
+  **se aplica en silencio**.
+- **Ninguna prueba fija el lado `>` de la frontera** de la ventana: una entrada en la generación inmediatamente
+  posterior al traspaso, que **sí** debe omitirse. Y una de las pruebas de la ventana pasaría sólo por la excepción
+  de «activar nunca se omite», sin ventana, así que no discrimina lo que su nombre sugiere.
+- **Cinco comentarios más que no describen el código**, listados con línea por la revisión. Van ya **once** en el
+  milestone, y es con diferencia el defecto más recurrente de P4.
+
 ## 78. Seis runners del worker no miran la compuerta de restauración (2026-11-22)
 
 Medido al implementar la defensa de ADR-0010 §3.3.2 punto 4. La compuerta está ahora **en la reclamación de jobs**
