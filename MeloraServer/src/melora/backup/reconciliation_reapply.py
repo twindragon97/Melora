@@ -40,8 +40,10 @@ Reglas de este modulo:
   codigo: "debe haber un Owner" solo si se escribio un rol, y "activo" y "con sus permisos exclusivos" solo para
   quien este paso toco.
 * Los `ApplyPermissionDiff` se aplican TODOS, en orden (cada uno es una diferencia, no el conjunto), con
-  `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres ya llegan
-  validados: los rechaza el plan (`reapply_plan`) con `JournalReconciliationError`, no este modulo. A una identidad resucitada no se le reaplican.
+  `write_permission_diff`, que tambien sube `permissions_version` como la rutina del servicio. Los nombres se
+  validan DOS veces, y las dos cuentan: el plan (`reapply_plan`) rechaza antes lo que no sea retirable, con
+  `JournalReconciliationError`, y `_catalogued` los vuelve a validar aqui contra `Permission` como defensa en
+  profundidad. A una identidad resucitada no se le reaplican.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
 """
 

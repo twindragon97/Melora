@@ -13,6 +13,7 @@ from melora.platform.security_journal.format import (
     JournalFormatError,
     build_line,
     canonical_json,
+    parse_line,
     validate_chain,
 )
 
@@ -162,6 +163,35 @@ def test_solo_journal_initialized_va_sin_sujeto() -> None:
             kind="journal_initialized", instance_id=INSTANCE, generation=1, at=AT,
             subject_digest=DIGEST, digest_key_version=1, payload={}, prev=GENESIS_PREV,
         )
+
+
+@pytest.mark.parametrize("forged", ["a1" * 32, "x" * 5000, "user_disabled\nFALSO"])
+def test_kind_desconocido_no_copia_el_texto_de_la_linea(forged: str) -> None:
+    with pytest.raises(JournalFormatError) as raised:
+        _line(2, GENESIS_PREV, kind=forged)
+    message = str(raised.value)
+    assert forged not in message
+    assert f"texto de {len(forged)} caracteres" in message
+    assert "user_disabled" in message  # el catalogo si se nombra
+    assert len(message) < 400
+
+
+def test_kind_desconocido_sigue_siendo_util_para_un_error_de_programacion() -> None:
+    with pytest.raises(JournalFormatError, match="kind desconocido.*catalogo: journal_initialized"):
+        _line(2, GENESIS_PREV, kind="user_disbled")
+
+
+@pytest.mark.parametrize("forged", ["a1" * 32, "x" * 5000, 2, 10**40, ["a1" * 32]])
+def test_version_no_soportada_no_copia_el_valor_de_la_linea(forged: object) -> None:
+    fields = json.loads(_chain(1)[0])
+    fields["v"] = forged
+    with pytest.raises(JournalFormatError) as raised:
+        parse_line(json.dumps(fields))
+    message = str(raised.value)
+    assert "version no soportada" in message
+    assert str(forged) not in message
+    assert "se soporta 1" in message
+    assert len(message) < 200
 
 
 def test_digest_de_longitud_incorrecta_y_kind_desconocido_se_rechazan() -> None:

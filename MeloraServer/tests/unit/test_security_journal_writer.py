@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
+from melora.platform.security_journal import writer as writer_module
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
     JournalLockTimeout,
@@ -333,6 +335,74 @@ def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None
     asyncio.run(flush(database.engine(), journal_file, probe_lock))
 
     assert outcomes == ["bloqueado"]
+
+
+def test_flush_llama_a_on_appended_fuera_del_hilo_del_bucle_y_con_el_bloqueo_puesto(tmp_path: Path) -> None:
+    """El callback no bloquea el bucle de eventos: corre en otro hilo y aun asi con el bloqueo tomado."""
+    database = FakeDatabase()
+    journal_file = tmp_path / "journal.jsonl"
+    threads: list[int] = []
+
+    def record_thread(tail: object, lookup: object) -> None:
+        threads.append(threading.get_ident())
+
+    async def scenario() -> int:
+        await flush(database.engine(), journal_file, record_thread)
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(scenario())
+
+    assert len(threads) == 1
+    assert threads[0] != loop_thread
+
+
+def _write_lines(path: Path, lines: list[bytes]) -> int:
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0))
+    for line in lines:
+        os.write(descriptor, line + b"\n")
+    return descriptor
+
+
+def test_read_line_number_encuentra_una_linea_que_llega_en_varios_trozos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(writer_module, "_READ_CHUNK_BYTES", 7)
+    descriptor = _write_lines(tmp_path / "j", [b"primera-linea-larga", b"segunda", b"tercera-linea-que-cruza-trozos"])
+    try:
+        assert writer_module._read_line_number(descriptor, 1) == b"primera-linea-larga"
+        assert writer_module._read_line_number(descriptor, 2) == b"segunda"
+        assert writer_module._read_line_number(descriptor, 3) == b"tercera-linea-que-cruza-trozos"
+        assert writer_module._read_line_number(descriptor, 4) is None
+    finally:
+        os.close(descriptor)
+
+
+def test_read_line_number_con_una_linea_que_excede_el_tope_devuelve_ausente(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tope y trozo reducidos en la prueba: la linea solo es un poco mayor que el tope, no cientos de megas."""
+    monkeypatch.setattr(writer_module, "_READ_CHUNK_BYTES", 16)
+    monkeypatch.setattr(writer_module, "_TAIL_WINDOW_BYTES", 100)
+    descriptor = _write_lines(tmp_path / "j", [b"y" * 100, b"x" * 101])
+    try:
+        assert writer_module._read_line_number(descriptor, 1) == b"y" * 100  # justo en el tope
+        assert writer_module._read_line_number(descriptor, 2) is None  # 101 bytes > tope
+    finally:
+        os.close(descriptor)
+
+
+def test_read_line_number_corta_en_una_linea_anterior_que_excede_el_tope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La linea buscada es corta, pero una anterior excede el tope: ausente, sin leer el fichero entero."""
+    monkeypatch.setattr(writer_module, "_READ_CHUNK_BYTES", 16)
+    monkeypatch.setattr(writer_module, "_TAIL_WINDOW_BYTES", 100)
+    descriptor = _write_lines(tmp_path / "j", [b"x" * 101, b"corta", b"z" * 5000])
+    try:
+        assert writer_module._read_line_number(descriptor, 2) is None
+        assert os.lseek(descriptor, 0, os.SEEK_CUR) < 101 + 16  # paro tras el trozo que cruza el tope
+    finally:
+        os.close(descriptor)
 
 
 def test_flush_llama_a_on_appended_tambien_si_no_anexo_nada(tmp_path: Path) -> None:

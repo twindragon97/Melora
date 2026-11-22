@@ -132,9 +132,25 @@ def _reject_unsupported_types(value: Any, path: str = "payload") -> None:
         raise JournalFormatError(f"{path}: tipo no admitido en el diario ({type(value).__name__})")
 
 
+def _describe_untrusted(value: Any) -> str:
+    """Tipo y longitud, nunca el valor.
+
+    `JournalReconciliationError` relanza estos mensajes tal cual (`_SANITIZED_ERRORS`) prometiendo que no llevan
+    datos controlados por el atacante, y la cadena es SHA-256 sin clave: una linea forjada pasa `parse_line` con el
+    texto que quiera. Solo se nombra lo que PERTENECE a un catalogo; lo demas se describe.
+    """
+    if isinstance(value, str):
+        return f"texto de {len(value)} caracteres"
+    return f"tipo {type(value).__name__}"
+
+
 def _check_subject(kind: str, subject_digest: bytes | None, digest_key_version: int | None) -> None:
     if kind not in JOURNAL_KINDS:
-        raise JournalFormatError(f"kind desconocido: {kind!r}")
+        # Aqui `kind` nunca pertenece al catalogo (acaba de fallar), asi que no se copia: se da su tipo/longitud y
+        # el catalogo, que basta para detectar un error de programacion (un kind mal escrito) sin eco de la linea.
+        raise JournalFormatError(
+            f"kind desconocido ({_describe_untrusted(kind)}); catalogo: {', '.join(JOURNAL_KINDS)}"
+        )
     if (subject_digest is None) != (digest_key_version is None):
         raise JournalFormatError("subject_digest y digest_key_version van juntos o ninguno")
     if (subject_digest is None) != (kind == SUBJECTLESS_KIND):
@@ -184,7 +200,9 @@ def parse_line(line: str) -> dict[str, Any]:
     if not isinstance(fields, dict) or set(fields) != _LINE_FIELDS:
         raise JournalFormatError("campos distintos de los de v:1")
     if fields["v"] != FORMAT_VERSION:
-        raise JournalFormatError(f"version no soportada: {fields['v']!r}")
+        raise JournalFormatError(
+            f"version no soportada ({_describe_untrusted(fields['v'])}); se soporta {FORMAT_VERSION}"
+        )
     stored = fields["sha256"]
     body = {name: value for name, value in fields.items() if name != "sha256"}
     if stored != _line_hash(body):

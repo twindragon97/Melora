@@ -366,22 +366,38 @@ _READ_CHUNK_BYTES = 64 * 1024
 
 
 def _read_line_number(descriptor: int, line_number: int) -> bytes | None:
-    """Linea `line_number` (desde 1, sin el salto) leyendo por `descriptor`; `None` si el fichero tiene menos."""
+    """Linea `line_number` (desde 1, sin el salto) leyendo por `descriptor`.
+
+    `None` si el fichero tiene menos lineas o si CUALQUIER linea recorrida excede `_TAIL_WINDOW_BYTES` (el mismo
+    tope que `_read_tail`; una linea legitima mide unos 300 bytes, asi que una mayor ya es forjada): quien lo usa
+    lo trata como ausente y niega, que es el lado seguro. Con el tope en todas las lineas, la memoria y el tiempo
+    con el bloqueo tomado quedan acotados, y se corta en la primera linea excesiva sin leer el resto. Solo se
+    acumula la buscada. Cada trozo se busca una sola vez.
+    """
     os.lseek(descriptor, 0, os.SEEK_SET)
-    buffer = b""
-    seen = 0
+    wanted = bytearray()
+    line_index = 1
+    line_length = 0
     while True:
         chunk = os.read(descriptor, _READ_CHUNK_BYTES)
         if not chunk:
             return None
-        buffer += chunk
-        start = 0
-        while (end := buffer.find(b"\n", start)) != -1:
-            seen += 1
-            if seen == line_number:
-                return buffer[start:end]
-            start = end + 1
-        buffer = buffer[start:]
+        position = 0
+        while True:
+            end = chunk.find(b"\n", position)
+            segment_end = len(chunk) if end == -1 else end
+            line_length += segment_end - position
+            if line_length > _TAIL_WINDOW_BYTES:
+                return None
+            if line_index == line_number:
+                wanted += chunk[position:segment_end]
+                if end != -1:
+                    return bytes(wanted)
+            if end == -1:
+                break
+            line_index += 1
+            line_length = 0
+            position = end + 1
 
 
 def _sha256_at_generation(descriptor: int, tail: _FileTail, generation: int) -> str | None:
@@ -461,8 +477,14 @@ async def flush(
 
     El segundo argumento del callback devuelve el `sha256` de la linea de una generacion (o `None` si no esta)
     leyendo por ESTE MISMO descriptor, el que ya tiene el bloqueo. Abrir el fichero otra vez desde el callback
-    pediria un segundo `flock` que en Linux choca con el del propio proceso y espera hasta el limite de tiempo
-    (en Windows no hay bloqueo entre descriptores del mismo proceso y no se veria en las pruebas).
+    pediria un segundo bloqueo que choca con el del propio proceso y espera hasta el limite de tiempo. Choca en
+    las dos plataformas (`BlockingIOError` en Linux, `PermissionError` en Windows), y lo fija
+    `test_flush_llama_a_on_appended_con_el_bloqueo_puesto`. Lo que SI se salta el bloqueo en Windows es el lector
+    de `_read_journal_bytes` (`reconcile.py`), a proposito y con su rama documentada: reutilizarlo desde el
+    callback saldria verde en Windows y se colgaria en Linux.
+
+    El callback corre en un hilo (`asyncio.to_thread`) para no bloquear el bucle de eventos. Es valido porque el
+    bloqueo pertenece al descriptor, no al hilo, y el bucle espera mientras el hilo lo usa.
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
@@ -472,7 +494,17 @@ async def flush(
             appended = await _append_pending(engine, descriptor, policy)
             if on_appended is not None:
                 tail = _read_tail(descriptor)
-                on_appended(tail, lambda generation: _sha256_at_generation(descriptor, tail, generation))
+                callback = asyncio.ensure_future(
+                    asyncio.to_thread(
+                        on_appended, tail, lambda generation: _sha256_at_generation(descriptor, tail, generation)
+                    )
+                )
+                try:
+                    await asyncio.shield(callback)
+                except asyncio.CancelledError:
+                    # El hilo sigue usando el descriptor y el bloqueo: esperarlo antes de soltarlos y cerrar.
+                    await asyncio.wait([callback])
+                    raise
             return appended
         finally:
             lock.release()
