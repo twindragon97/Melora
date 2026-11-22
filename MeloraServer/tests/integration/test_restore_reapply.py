@@ -33,7 +33,7 @@ async def _migrated(test_db_env: Settings):
 async def connection(test_db_env: Settings):
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
-        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == "melora_ci"
+        assert (await conn.execute(text("SELECT current_database()"))).scalar_one() in {"melora_ci", "melora_d_ci"}
         try:
             yield conn
         finally:
@@ -188,6 +188,24 @@ async def test_un_traspaso_cuyo_destino_no_existe_se_omite_entero_y_el_saliente_
     assert result.skipped_unknown_subject == 1
 
 
+async def test_traspaso_a_destino_inexistente_con_el_owner_de_la_copia_resucitado_falla_cerrado_en_el_4b(
+    connection: AsyncConnection,
+) -> None:
+    """ALTA-1, la interseccion: copia con X unico Owner; despues Y alta, X le traspasa y X se borra. Y no existe en la
+    base restaurada y X esta resucitado: nada degrada a X, y la purga chocaria con ME008 en cada arranque."""
+    await _clear_owners(connection)
+    resurrected_owner = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    to_digest = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [_line(base + 1, "owner_transferred", resurrected_owner, 2, {"to_digest": to_digest})]
+
+    with pytest.raises(ReapplyError, match="break-glass") as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset({resurrected_owner}))
+
+    assert str(resurrected_owner) not in str(raised.value)
+    assert to_digest not in str(raised.value)
+
+
 async def test_un_traspaso_cuyo_destino_usa_una_version_de_clave_ausente_del_llavero_se_omite_entero(
     connection: AsyncConnection,
 ) -> None:
@@ -224,6 +242,22 @@ async def test_un_usuario_con_version_de_clave_ausente_del_llavero_hace_fallar_e
     assert str(stranger) not in str(raised.value)
     assert stranger.hex not in str(raised.value)
     assert await _role_and_status(connection, survivor) == ("admin", "active")
+
+
+async def test_una_cuenta_sin_digest_falla_cerrado_con_su_propio_error_y_no_como_version_ausente(
+    connection: AsyncConnection,
+) -> None:
+    """BAJA-10: el relleno de digests no ha corrido; no es lo mismo que un llavero sin la version."""
+    user = await _insert_user(connection)
+    # Los disparadores de M24a N3 impiden hoy crear o dejar una cuenta sin digest (existian filas anteriores a 0055).
+    # Se apagan solo dentro de esta transaccion, que se deshace siempre, para reproducir ese estado heredado.
+    await connection.execute(text("ALTER TABLE app_user DISABLE TRIGGER USER"))
+    await connection.execute(
+        text("UPDATE app_user SET subject_digest = NULL, digest_key_version = NULL WHERE id = :id"), {"id": user}
+    )
+
+    with pytest.raises(ReapplyError, match="relleno de digests"):
+        await reapply_security_state(connection, _KEYRING, [], frozenset())
 
 
 async def test_un_sujeto_inexistente_se_omite_y_se_cuenta(connection: AsyncConnection) -> None:
@@ -345,9 +379,74 @@ async def test_traspaso_omitido_y_despues_user_disabled_del_saliente_arranca(
         _line(base + 2, "user_disabled", user_a, 2, {"via": "admin"}),
     ]
 
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    # El par completo: un Owner desactivado no se autentica y permissions.py impide a cualquiera reactivarlo (H-A).
+    assert await _role_and_status(connection, user_a) == ("owner", "active")
+    assert result.skipped_protected_owner == 1
+
+
+async def test_traspaso_omitido_y_despues_diff_de_permisos_del_saliente_no_toca_al_owner(
+    connection: AsyncConnection,
+) -> None:
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, uuid.uuid4(), key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "permissions_changed", user_a, 2, {"revoked": [_PERM_A], "restored": []}),
+    ]
+
+    result = await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert result.skipped_protected_owner == 1
+    assert result.permission_diffs_applied == 0
+
+
+async def test_cadena_incoherente_a_b_y_luego_c_d_falla_cerrado_y_d_no_es_owner(
+    connection: AsyncConnection,
+) -> None:
+    """C nunca fue Owner: A->B y C->D no es una cadena. Un to_digest forjado no basta para nombrar un Owner (H-B)."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_b = await _insert_user(connection, role="admin")
+    user_c = await _insert_user(connection, role="admin")
+    user_d = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    to_b = compute_subject_digest(_KEYRING, user_b, key_version=2).hex()
+    to_d = compute_subject_digest(_KEYRING, user_d, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_b}),
+        _line(base + 2, "owner_transferred", user_c, 2, {"to_digest": to_d}),
+    ]
+
+    with pytest.raises(ReapplyError) as raised:
+        await reapply_security_state(connection, _KEYRING, lines, frozenset())
+
+    assert str(user_d) not in str(raised.value)
+    assert (await _role_and_status(connection, user_d))[0] != "owner"
+
+
+async def test_cadena_coherente_con_un_intermedio_inexistente_en_la_base_no_se_rompe(
+    connection: AsyncConnection,
+) -> None:
+    """A->X (X no existe) y X->C: la continuidad se comprueba en digests, asi que X ausente no rompe la cadena."""
+    await _clear_owners(connection)
+    user_a = await _insert_user(connection, role="owner")
+    user_c = await _insert_user(connection, role="admin")
+    base = await _counter(connection)
+    missing = uuid.uuid4()
+    to_x = compute_subject_digest(_KEYRING, missing, key_version=2).hex()
+    to_c = compute_subject_digest(_KEYRING, user_c, key_version=2).hex()
+    lines = [
+        _line(base + 1, "owner_transferred", user_a, 2, {"to_digest": to_x}),
+        _line(base + 2, "owner_transferred", missing, 2, {"to_digest": to_c}),
+    ]
+
     await reapply_security_state(connection, _KEYRING, lines, frozenset())
 
-    assert (await _role_and_status(connection, user_a))[0] == "owner"
+    assert (await _role_and_status(connection, user_c))[0] == "owner"
 
 
 _PERM_A = "library.read"

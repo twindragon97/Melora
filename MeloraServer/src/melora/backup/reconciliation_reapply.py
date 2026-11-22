@@ -19,7 +19,10 @@ Reglas de este modulo:
   unico protegido por un indice que no admite dos Owner ni un instante): el Owner final es el ULTIMO destino que se
   resuelve y no es resucitado; si ninguno lo es, se queda el Owner de la base. Se aplica una sola vez (degradar al
   Owner de la base y despues promover al final); los intermedios no se promueven nunca. Un `SetRole` sobre el Owner
-  resultante se omite y se cuenta: presupone un traspaso que no ocurrio.
+  resultante se omite y se cuenta: presupone un traspaso que no ocurrio. Esto evita el cero-Owner en cada arranque
+  SOLO cuando hay un destino aplicable. Si no lo hay y el Owner de la copia es una identidad resucitada (el diario lo
+  borro), nada puede degradarlo y la purga chocaria con `LAST_OWNER`/ME008 en cada arranque: **falla cerrado a
+  proposito** con `ReapplyError`, y el operador sale con `melora break-glass`.
 * **Identidades resucitadas** (las que marco el paso 4): no se les reaplica estado (reactivarlas anularia la
   contencion) ni se las promueve (se van a purgar). Las DEGRADACIONES si se aplican: si el saliente de un traspaso fue
   borrado despues, es lo que deja libre el Owner para el destino y permite que la purga no choque con `LAST_OWNER`.
@@ -62,7 +65,10 @@ logger = logging.getLogger(__name__)
 _OWNER_ROLE = "owner"
 _ADMIN_ROLE = "admin"
 _SELECT_USER_IDS_SQL = text("SELECT id FROM app_user")
-_SELECT_KEY_VERSIONS_SQL = text("SELECT DISTINCT digest_key_version FROM app_user")
+_SELECT_KEY_VERSIONS_SQL = text(
+    "SELECT DISTINCT digest_key_version FROM app_user WHERE digest_key_version IS NOT NULL"
+)
+_COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
 _COUNT_OWNERS_SQL = text("SELECT count(*) FROM app_user WHERE role = 'owner'")
 
@@ -98,6 +104,12 @@ async def reapply_security_state(
     # almacenada no esta en el llavero no puede casar nunca y "no se resuelve" dejaria de significar "no esta en la
     # base". El entrante de un traspaso es el unico sujeto cuya version no viene en la linea, asi que la guarda por
     # linea no lo protege. Misma politica que la senal S5 con los tombstones (ADR-0010 §3.3.3).
+    #
+    # Depende de `backfill_subject_digests`, que `api_entrypoint.py` ejecuta ANTES de reconciliar: `digest_key_version`
+    # es nullable (0055) y una cuenta sin relleno no tiene version. Se comprueba aparte para que "el relleno no ha
+    # corrido" no se confunda con "el llavero no tiene una version".
+    if (await connection.execute(_COUNT_WITHOUT_DIGEST_SQL)).scalar_one():
+        raise ReapplyError("hay cuentas sin digest de sujeto: el relleno de digests no ha corrido antes de reconciliar")
     stored_versions = {row.digest_key_version for row in (await connection.execute(_SELECT_KEY_VERSIONS_SQL)).all()}
     if not stored_versions <= set(keyring.versions):
         raise ReapplyError("algun usuario de la base usa una version de clave que el llavero no tiene")
@@ -117,13 +129,22 @@ async def reapply_security_state(
     final_owner_id: uuid.UUID | None = None
     protected_owner_id: uuid.UUID | None = None
     if transfers:
+        base_owner_id = (await connection.execute(_SELECT_OWNER_IDS_SQL)).scalars().first()
         final_owner_id, transfers_unknown, transfers_resurrected = _resolve_final_owner(
-            transfers, user_by_digest, resurrected_user_ids
+            transfers, user_by_digest, resurrected_user_ids, base_owner_id, keyring
         )
         unknown += transfers_unknown
         resurrected_skipped += transfers_resurrected
+        if final_owner_id is None and base_owner_id in resurrected_user_ids:
+            # Sin destino aplicable nada degrada al Owner de la copia, y la purga lo borraria con ME008 en cada
+            # arranque. Se falla aqui, con un mensaje que lo dice, en vez de dejar que lo haga la purga.
+            raise ReapplyError(
+                "el diario traspasa la propiedad a una cuenta que no existe en la copia restaurada y borra al Owner "
+                "de la copia: esta restauracion no puede quedarse con un Owner valido. El operador debe recuperar "
+                "el acceso con `melora break-glass` o restaurar una copia posterior a ese traspaso"
+            )
         # Sin traspaso aplicable el Owner de la base se queda, y es el que no se puede degradar.
-        protected_owner_id = final_owner_id or (await connection.execute(_SELECT_OWNER_IDS_SQL)).scalars().first()
+        protected_owner_id = final_owner_id or base_owner_id
     for operation in operations:
         # Se valida antes de resolver el sujeto: un nombre desconocido es un diario que no se entiende, y eso falla
         # cerrado aunque el usuario ya no exista.
@@ -153,9 +174,16 @@ async def reapply_security_state(
         if user_id is None:
             unknown += 1
             continue
+        # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar, desactivar o
+        # retirar permisos al que sigue siendo Owner lo deja sin Owner utilizable en cada arranque (un Owner
+        # desactivado no se autentica y permissions.py prohibe a cualquiera actuar sobre un objetivo Owner).
         if permission_diff is not None:
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
+                continue
+            if user_id == protected_owner_id:
+                protected_owner_skipped += 1
+                _warn_protected_owner_skipped("permissions_changed", operation.generation)
                 continue
             await write_permission_diff(connection, user_id, *permission_diff, now)
             permission_diffs += 1
@@ -163,17 +191,16 @@ async def reapply_security_state(
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
                 continue
+            if user_id == protected_owner_id:
+                protected_owner_skipped += 1
+                _warn_protected_owner_skipped("account_status", operation.generation)
+                continue
             await write_account_status(connection, user_id, operation.status, now)
             statuses += 1
         else:
             if user_id == protected_owner_id:
-                # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar al
-                # que sigue siendo Owner deja la instancia sin Owner en cada arranque (y permissions.py ya prohibe
-                # actuar sobre un objetivo Owner).
                 protected_owner_skipped += 1
-                continue
-            if user_id in resurrected_user_ids and operation.role == _OWNER_ROLE:
-                resurrected_skipped += 1
+                _warn_protected_owner_skipped("role", operation.generation)
                 continue
             await write_role(connection, user_id, operation.role, now)
             roles += 1
@@ -202,6 +229,15 @@ async def reapply_security_state(
     return result
 
 
+def _warn_protected_owner_skipped(entry_kind: str, generation: int) -> None:
+    """Deja rastro de una retencion de propiedad contraria al diario; el recuento auditado no la distingue."""
+    logger.warning(
+        "reaplicacion de seguridad: se omitio una entrada de %s (generacion %d) porque afecta al Owner protegido",
+        entry_kind,
+        generation,
+    )
+
+
 def _catalogued(operation: ApplyPermissionDiff) -> tuple[frozenset[Permission], frozenset[Permission]]:
     """Los nombres del diario contra el catalogo cerrado de `Permission`; uno desconocido no se ignora."""
     try:
@@ -215,10 +251,26 @@ def _catalogued(operation: ApplyPermissionDiff) -> tuple[frozenset[Permission], 
         ) from None
 
 
+def _digests_of_incoming(
+    incoming_digest: bytes, user_by_digest: Mapping[bytes, uuid.UUID], keyring: Keyring
+) -> set[bytes]:
+    """Los digests con los que el diario puede nombrar despues a ese destino.
+
+    `to_digest` no lleva la version de clave y la linea siguiente puede usar otra, asi que si el destino existe se
+    admiten todas las versiones del llavero. Si no existe en la base, solo se conoce el digest de la propia linea.
+    """
+    incoming_id = user_by_digest.get(incoming_digest)
+    if incoming_id is None:
+        return {incoming_digest}
+    return {compute_subject_digest(keyring, incoming_id, key_version=version) for version in keyring.versions}
+
+
 def _resolve_final_owner(
     transfers: list[TransferOwnership],
     user_by_digest: Mapping[bytes, uuid.UUID],
     resurrected_user_ids: frozenset[uuid.UUID],
+    base_owner_id: uuid.UUID | None,
+    keyring: Keyring,
 ) -> tuple[uuid.UUID | None, int, int]:
     """Efecto NETO de la cadena de traspasos: (Owner final o None, omitidos por inexistentes, por resucitados).
 
@@ -226,7 +278,23 @@ def _resolve_final_owner(
     borrado despues) o ninguno. Basta el extremo: el ultimo destino que se resuelve y no es una identidad resucitada
     (se va a purgar). Los intermedios no se promueven nunca. `None` = ningun destino aplicable: el Owner de la base
     se queda.
+
+    La cadena se valida ANTES, en espacio de digests: el saliente de cada traspaso tiene que ser el Owner nominal en
+    ese punto (el de la base para el primero; el `to_digest` del anterior para los demas). Asi un intermedio que no
+    existe en la base no rompe la cadena, y una linea forjada con un `to_digest` suelto no nombra un Owner. Sin Owner
+    en la base no hay digest inicial y no se valida el primer salto (la compuerta se evalua antes del bootstrap).
     """
+    nominal_digests: set[bytes] | None = None
+    if base_owner_id is not None:
+        nominal_digests = {
+            compute_subject_digest(keyring, base_owner_id, key_version=version) for version in keyring.versions
+        }
+    for transfer in transfers:
+        if nominal_digests is not None and transfer.subject.subject_digest not in nominal_digests:
+            raise ReapplyError(
+                f"la generacion {transfer.generation} del diario traspasa la propiedad desde quien no era el Owner"
+            )
+        nominal_digests = _digests_of_incoming(transfer.incoming.subject_digest, user_by_digest, keyring)
     final_owner_id: uuid.UUID | None = None
     unknown = resurrected = 0
     for transfer in transfers:
