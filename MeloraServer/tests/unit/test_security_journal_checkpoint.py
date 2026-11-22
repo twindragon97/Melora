@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -147,3 +148,71 @@ def test_read_garbage_is_unreadable(tmp_path: Path, content: bytes) -> None:
     reading = read_checkpoint(path, _keyring(), INSTANCE)
     assert reading.state is CheckpointState.UNVERIFIABLE
     assert reading.reason is UnverifiableReason.UNREADABLE
+
+
+# --- apartado de un checkpoint inverificable ---
+
+
+def _rewrite(path: Path, generation: int = 46, sha256: str = "b" * 64) -> None:
+    write_checkpoint(path, _keyring(), generation, sha256, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA)
+
+
+def _rejected(tmp_path: Path) -> list[Path]:
+    return sorted(tmp_path.glob("journal.checkpoint.rejected-*"))
+
+
+def test_invalid_mac_checkpoint_is_set_aside_and_replaced(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = _written(tmp_path)
+    _tampered(path, last_generation=999)
+    tampered_bytes = path.read_bytes()
+    with caplog.at_level("ERROR"):
+        _rewrite(path)
+    assert [item.read_bytes() for item in _rejected(tmp_path)] == [tampered_bytes]
+    assert read_checkpoint(path, _keyring(), INSTANCE).generation == 46
+    assert "reason=invalid_mac" in caplog.text
+
+
+def test_absent_checkpoint_sets_nothing_aside(tmp_path: Path) -> None:
+    path = tmp_path / "journal.checkpoint"
+    _rewrite(path)
+    assert _rejected(tmp_path) == []
+    assert read_checkpoint(path, _keyring(), INSTANCE).generation == 46
+
+
+def test_usable_up_to_date_checkpoint_is_untouched(tmp_path: Path) -> None:
+    path = _written(tmp_path)
+    before = path.read_bytes()
+    write_checkpoint(path, _keyring(), 45, OWNER_SHA, INSTANCE, sha256_at_generation=lambda g: OWNER_SHA)
+    assert path.read_bytes() == before
+    assert _rejected(tmp_path) == []
+
+
+def test_repeated_flushes_do_not_accumulate_set_aside_files(tmp_path: Path) -> None:
+    path = _written(tmp_path)
+    _tampered(path, last_generation=999)
+    for generation in (46, 47, 48):
+        _rewrite(path, generation=generation, sha256=OWNER_SHA)
+    assert len(_rejected(tmp_path)) == 1
+    assert read_checkpoint(path, _keyring(), INSTANCE).generation == 48
+
+
+def test_failed_set_aside_still_replaces_and_logs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _written(tmp_path)
+    _tampered(path, last_generation=999)
+    real_replace = os.replace
+
+    def failing_for_rejected(source: object, destination: object) -> None:
+        if ".rejected-" in str(destination):
+            raise PermissionError("denied")
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", failing_for_rejected)
+    with caplog.at_level("ERROR"):
+        _rewrite(path)
+    assert "checkpoint_unverifiable_not_preserved" in caplog.text
+    assert _rejected(tmp_path) == []
+    assert read_checkpoint(path, _keyring(), INSTANCE).generation == 46

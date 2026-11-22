@@ -4647,6 +4647,46 @@ seudónimo**.
 desconocido es falso**, porque no es del catálogo: es texto del atacante. Y la revisión encontró además que el
 mismo cambio **quitó la aserción que lo vigilaba**.
 
+### Lo que se cerró de esta pasada, y la trampa de plataforma que casi se cuela
+
+Los puntos **1** (el blanqueo), **3** (el argumento falso), **4** (la evidencia que se borra) y **5** (el volcado)
+quedan cerrados. El punto **2** no se implementa: ver abajo.
+
+**Y una medición que conviene no perder, porque es del entorno y volverá a importar.** El arreglo del punto 1
+necesita el sha de una línea **dentro del callback del vaciado**, que corre con el cerrojo exclusivo puesto. La vía
+evidente —reutilizar `read_journal_fields`— **abre un segundo descriptor y pide su propio cerrojo**. Medido dentro
+del contenedor, sobre un fichero temporal:
+
+| comprobación | Linux |
+|---|---|
+| leer por el **mismo** descriptor que tiene el cerrojo exclusivo | **funciona** |
+| segundo descriptor **del mismo proceso** pidiendo cerrojo compartido | **choca**, `BlockingIOError` |
+| anexar tras mover el desplazamiento, con el fichero en `O_APPEND` | funciona |
+
+O sea que esa vía **habría salido verde en toda la batería de esta máquina** —Windows no bloquea entre descriptores
+del mismo proceso— **y se habría colgado hasta el límite de tiempo dentro del contenedor**. Es la clase de defecto
+que las pruebas locales no pueden ver, así que la trampa fue dicha en el encargo por delante y la comprobación en
+Linux la hizo el orquestador, que es quien puede.
+
+**Y el punto 2 queda decidido como NO implementar, con su motivo.** El discriminador que parecía cerrarlo —«fichero
+por delante de la generación firmada **y** el espejo no la supera»— tiene un **falso positivo sin salida**: base
+restaurada de una copia antigua **con el checkpoint legítimamente atrasado** (fichero en 100, checkpoint en 98,
+espejo restaurado a 50). Salta, y salta en la **fase 1**, o sea que **tapa la compuerta de restauración** — que es
+exactamente lo que el docstring de S4 prohíbe con un «no volver a meter ese rechazo». Y no tiene arreglo desde
+dentro: el único que pone el checkpoint al día es el vaciado, que corre **después**.
+
+La magnitud correcta, por si se retoma, es `última_del_fichero > max(generación_firmada, contador_del_espejo)`:
+las líneas que **no autentica nadie**. Eso cierra el falso negativo, pero el solape «retraso + restauración» sigue
+saltando. Así que la decisión real es un intercambio —bloquear una restauración legítima, o reaplicar líneas sin
+autenticar— y eso **se decide en el ADR**, no en un encargo. Si se implementa, el sitio probablemente no es el
+arranque sino donde ya se trata S2 (la compuerta o la reconciliación), que tienen `failed_step` y auditoría en vez
+de una negativa muda.
+
+**Pendiente menor, anotado para no perderlo:** con el checkpoint una generación por detrás —que es el estado normal
+justo después de anexar— la lectura del sha recorre el fichero **desde el principio** hasta esa línea, en cada
+vaciado. Con el diario del owner (19 KB, 45 líneas) no significa nada; con un diario grande es un recorrido por
+minuto. Se arregla recordando el sha anterior en memoria, y no corre prisa.
+
 La lección, que no es sobre el saneado: **una excepción en un encargo se aplica al caso que yo tenía en la cabeza,
 no al que el código acepta.** Si digo «puedes nombrarlo porque es del catálogo», tengo que comprobar yo que *todo*
 lo que llega por ahí es del catálogo. No lo era.

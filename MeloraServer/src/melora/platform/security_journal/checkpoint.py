@@ -18,6 +18,7 @@ import os
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
@@ -169,13 +170,43 @@ def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tu
 
     Para escribir los casos no usables significan lo mismo («reemplazalo»); para validar al arrancar no, y ahi
     se usa `read_checkpoint`. L-A/N1: un fichero con generacion enorme y MAC basura no debe bloquear los
-    checkpoints legitimos.
+    checkpoints legitimos. Un inverificable se aparta antes de reemplazarlo (`_set_aside_unverifiable`).
     """
     reading = read_checkpoint(path, keyring, instance_id)
+    if reading.state is CheckpointState.UNVERIFIABLE:
+        _set_aside_unverifiable(path, reading)
     if reading.state is not CheckpointState.USABLE:
         return None
     assert reading.generation is not None and reading.sha256 is not None
     return reading.generation, reading.sha256
+
+
+def _set_aside_unverifiable(path: Path, reading: CheckpointReading) -> None:
+    """Conserva como prueba un checkpoint inverificable antes de que el nuevo lo reemplace.
+
+    Lo renombra a `<nombre>.rejected-<UTC con microsegundos>-<4 hex>`: la marca ordena en el tiempo y el sufijo
+    aleatorio evita que dos apartados en el mismo instante se pisen (`os.replace` sobreescribiria). No acumula
+    basura: tras apartarlo el destino queda ausente y el nuevo checkpoint es USABLE, asi que el siguiente
+    vaciado ya no ve un inverificable; solo se aparta una vez por episodio.
+
+    Si el renombrado falla se registra y se sigue reemplazando: un inverificable no protege el arranque y el
+    objetivo de `write_checkpoint` es dejar el detector al dia; la linea de registro conserva estado y razon.
+    """
+    reason = reading.reason.value if reading.reason is not None else "unknown"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    rejected = path.with_name(f"{path.name}.rejected-{stamp}-{secrets.token_hex(2)}")
+    try:
+        os.replace(path, rejected)
+    except OSError as error:
+        logger.error(
+            "security_journal.checkpoint_unverifiable_not_preserved state=%s reason=%s error=%s",
+            reading.state.value, reason, type(error).__name__,
+        )
+        return
+    logger.error(
+        "security_journal.checkpoint_unverifiable_set_aside state=%s reason=%s preserved_as=%s",
+        reading.state.value, reason, rejected.name,
+    )
 
 
 def write_checkpoint(

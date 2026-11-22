@@ -545,6 +545,46 @@ importación. Es el camino principal, no una esquina. Con qué se valida una exp
    lo peor posible. **[SUPOSICIÓN pendiente de la medición 2]**: que un volcado con `alembic_version` antiguo llega a
    `head` sin intervención. El orden del arranque lo hace plausible (hecho 4), pero hay que verlo.
 
+### 8. La cola **no autenticada** del diario: se detecta en el blanqueo, **no** en el arranque **[DECISIÓN, 2026-11-22]**
+
+Sale de la auditoría de P5. El checkpoint firmado autentica el diario **hasta una generación G**. Sobre eso, dos
+manipulaciones distintas, y la decisión no es la misma para las dos:
+
+**a) Reescribir lo que ya está por debajo o en G: se cierra, y en el camino de escritura.** El defecto era que
+`write_checkpoint` sólo se negaba si el checkpoint iba *por delante* de la cola, así que una cola reescrita con la
+misma generación —o una reescritura por debajo de G seguida de un anexado legítimo— **se re-firmaba sola en menos
+de 60 s** y el arranque siguiente la veía correcta. Ahora, antes de avanzar o sobrescribir, se comprueba que la
+línea de la generación que el checkpoint vigente firmó **sigue teniendo su sha**; si no, no se escribe nada y se
+registra como `error`. Implementado.
+
+**b) Añadir líneas encadenadas POR ENCIMA de G: NO se convierte en negativa de arranque.** Con los servicios
+parados, un atacante con escritura en el volumen `instance` puede anexar líneas forjadas tras G. El arranque no
+rechaza un fichero por delante del espejo —a propósito: es la señal S2— y la compuerta lanza la reconciliación, que
+las reaplica. El checkpoint **sabe** que lo autenticado acaba en G y hoy no usa ese dato.
+
+Se descarta convertirlo en un veredicto que niegue el arranque, y el motivo es un **falso positivo sin salida**:
+una base restaurada de una copia antigua **con el checkpoint legítimamente atrasado** (fichero en 100, checkpoint
+en 98, espejo restaurado a 50) cumpliría la condición. Saltaría en la **fase 1**, o sea **tapando la compuerta de
+restauración**, que es exactamente lo que el docstring de S4 prohíbe («no volver a meter ese rechazo»); y no
+tendría arreglo desde dentro, porque el único que pone el checkpoint al día es el vaciado, que corre después.
+
+La magnitud correcta, si se retoma, es `última_del_fichero > max(G, contador_del_espejo)` —las líneas que **no
+autentica nadie**—, que cierra el falso negativo pero **no** el solape «retraso + restauración». Así que el
+intercambio real es *bloquear una restauración legítima* frente a *reaplicar líneas sin autenticar*, y mientras no
+se decida ese intercambio el riesgo queda **dentro de H7**, cuya barrera declarada ya es el acceso de escritura al
+volumen `instance`. Si algún día se implementa, el sitio es **donde ya se trata S2** —la compuerta o la
+reconciliación, que tienen `failed_step` y auditoría— y no una negativa muda en el arranque.
+
+**Y la política de un checkpoint ausente o inverificable: se registra como `error`, no niega el arranque.** El
+argumento con el que se justificó primero era **falso** y queda corregido: no hace falta la clave maestra para
+plantar uno, porque la clave puede venir en línea o de un fichero de cualquier ruta mientras el checkpoint va
+siempre al directorio que fija `security_journal_checkpoint_directory`, que entonces puede contener **sólo** el
+checkpoint. La barrera real es el acceso de escritura a ese volumen. El motivo válido es otro: negar el arranque
+**no tendría salida**, porque la orden que reconstruiría el diario desde el espejo es de **P9**. El fichero
+inverificable **se aparta en vez de pisarse**, para no destruir la prueba.
+**Revisit trigger:** al cerrar **P9**, esta decisión y la de (b) se vuelven a mirar con la orden de recuperación ya
+disponible.
+
 ## Registros que esta decisión obliga a tocar
 
 No se implementan aquí; se nombran para que ninguna pieza los olvide.
