@@ -49,11 +49,19 @@ from melora.platform.config import Settings, security_journal_directory
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport, export_journal
 from melora.platform.security_journal.startup import (
+    FlushOutcome,
+    JournalWindowMismatch,
     default_checkpoint_file,
     flush_and_checkpoint_outcome,
     read_mirror_state_on,
+    verify_window_against_mirror,
 )
-from melora.platform.security_journal.writer import journal_path
+from melora.platform.security_journal.writer import (
+    JournalCorrupt,
+    JournalUnavailable,
+    journal_path,
+    read_journal_line_hashes,
+)
 
 DUMP_FILE_NAME = "database.dump"
 DUMP_FORMAT = "custom"
@@ -185,7 +193,7 @@ async def create_database_backup(
     media_root: Path | None = None,
     artwork_root: Path | None = None,
     copy_files: Callable[..., Any] | None = None,
-    flush_journal: Callable[[Settings, Keyring], Awaitable[Any]] | None = None,
+    flush_journal: Callable[[Settings, Keyring], Awaitable[FlushOutcome]] | None = None,
     export_journal_file: Callable[..., JournalExport] | None = None,
 ) -> DatabaseBackupResult:
     """Vaciar diario -> volcado -> copia de ficheros -> exportar diario -> manifiesto (m25-backup.md).
@@ -201,7 +209,7 @@ async def create_database_backup(
     from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
     from melora.platform.config import load_artwork_root
 
-    await (flush_journal or flush_journal_with_write_engine)(settings, keyring)
+    outcome = await (flush_journal or flush_journal_with_write_engine)(settings, keyring)
     dumped = await dump_database(
         settings,
         engine=engine,
@@ -222,6 +230,12 @@ async def create_database_backup(
         export_journal_file or export_journal, security_journal_directory(), dumped.partial_dir, keyring,
         dumped.instance_id,
     )
+    # El veredicto del vaciado se obtuvo bajo un cerrojo ya soltado y `export_journal` firma con otro: en el hueco
+    # (minutos de volcado y copia) el fichero pudo reescribirse con la cadena recalculada. Se vuelve a comprobar
+    # sobre la COPIA, que es lo que el MAC avala, antes de dar la copia por buena.
+    await verify_exported_journal(
+        settings, engine, dumped.partial_dir / exported.file, exported, outcome.attested, dumped.instance_id
+    )
     return finalize_backup(
         with_journal_key_version(dumped, exported),
         files=build_files_block(copied, missing),
@@ -230,7 +244,52 @@ async def create_database_backup(
     )
 
 
-async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) -> None:
+async def verify_exported_journal(
+    settings: Settings,
+    engine: AsyncEngine | None,
+    exported_file: Path,
+    exported: JournalExport,
+    attested: tuple[int, str] | None,
+    instance_id: str,
+) -> None:
+    """Contrasta el diario YA copiado con lo que el vaciado avalo. `BackupError` si algo no cuadra.
+
+    - Con pareja `(G, sha)`: la linea G de la copia conserva ese sha y el tramo `(G, ultima]` pasa
+      `verify_window_against_mirror`, el mismo contraste por filas del arranque y del avance del checkpoint.
+    - Sin pareja (checkpoint ausente: instancia nueva, o inverificable) no se exige lo que no existe, pero tampoco
+      se firma sin contraste: se contrasta TODO el diario `(0, ultima]` contra las filas del espejo. Es mas caro
+      y mas estricto, y evita que «no hay checkpoint» sea la puerta por la que se firma una cadena recalculada.
+    """
+    after = 0 if attested is None else attested[0]
+    if exported.last_generation < after:
+        raise BackupError("el diario exportado llega por debajo de la generacion que el checkpoint avalo")
+    if attested is not None:
+        try:
+            hashes = await asyncio.to_thread(read_journal_line_hashes, exported_file, after, after)
+        except (OSError, JournalCorrupt, JournalUnavailable) as error:
+            raise BackupError(f"no se pudo leer el diario exportado ({type(error).__name__})") from error
+        if hashes.get(after) != attested[1]:
+            raise BackupError(
+                f"la linea {after} del diario exportado ya no coincide con la que avalo el checkpoint; no se firma"
+            )
+    owned_engine = engine is None
+    if engine is None:
+        engine = create_async_engine(settings.backup_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        await verify_window_against_mirror(
+            engine, instance_id, after, exported.last_generation,
+            lambda first, last: read_journal_line_hashes(exported_file, first, last),
+        )
+    except JournalWindowMismatch as error:
+        raise BackupError(f"el diario exportado contradice el espejo: {error}; no se firma") from error
+    except (OSError, JournalCorrupt, JournalUnavailable) as error:
+        raise BackupError(f"no se pudo contrastar el diario exportado ({type(error).__name__})") from error
+    finally:
+        if owned_engine:
+            await engine.dispose()
+
+
+async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) -> FlushOutcome:
     """Vacia el diario con un motor que PUEDE escribir: `flush` marca `journaled_at` y el rol de copia es de lectura."""
     write_engine = create_app_engine(settings)
     try:
@@ -247,6 +306,7 @@ async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) 
         raise BackupError(
             "el checkpoint del diario de seguridad no avala la cola actual del diario; no se exporta ni se firma"
         )
+    return outcome
 
 
 def build_journal_export_block(exported: JournalExport) -> dict[str, Any]:

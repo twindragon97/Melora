@@ -839,6 +839,18 @@ def test_vaciado_normal_con_la_ventana_integra_avanza_el_checkpoint(
 
     assert outcome.checkpoint_attests_tail is True
     assert _checkpoint_of(target) == (6, shas[6])
+    assert outcome.attested == (6, shas[6])  # la pareja que la copia de seguridad vuelve a comprobar
+
+
+def test_vaciado_con_la_ventana_falsificada_no_devuelve_pareja_avalada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    truth = [_row(g) for g in range(1, 7)]
+    forged = list(truth)
+    forged[4] = _row(5, digest=_DIGEST_OF_ATTACKER, kind="owner_transferred")
+    outcome, _, _ = _flush_over_journal(monkeypatch, tmp_path, forged, truth, 3)
+
+    assert outcome.attested is None
 
 
 def test_vaciado_con_una_fila_pendiente_en_el_rango_avanza(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

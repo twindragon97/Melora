@@ -510,15 +510,19 @@ async def flush(
 
     El segundo argumento del callback devuelve el `sha256` de la linea de una generacion (o `None` si no esta)
     leyendo por ESTE MISMO descriptor, el que ya tiene el bloqueo. Abrir el fichero otra vez desde el callback
-    pediria un segundo bloqueo que choca con el del propio proceso y espera hasta el limite de tiempo. Choca en
-    las dos plataformas (`BlockingIOError` en Linux, `PermissionError` en Windows), y lo fija
-    `test_flush_llama_a_on_appended_con_el_bloqueo_puesto`. Lo que SI se salta el bloqueo en Windows es el lector
+    pediria un segundo bloqueo que choca con el del propio proceso y espera hasta el limite de tiempo.
+    `test_flush_llama_a_on_appended_con_el_bloqueo_puesto` fija solo eso: que ese segundo `acquire` lanza
+    `JournalLockTimeout`. Las clases de error de fondo (`BlockingIOError` en Linux, `PermissionError` en
+    Windows) son una medicion hecha a mano en las dos plataformas, no algo que esa prueba afirme. Lo que SI se salta el bloqueo en Windows es el lector
     de `_read_journal_bytes` (`reconcile.py`), a proposito y con su rama documentada: reutilizarlo desde el
     callback saldria verde en Windows y se colgaria en Linux.
 
     El callback es una corrutina que `flush` ESPERA con el bloqueo puesto: puede hacer trabajo de base de datos
     bajo el cerrojo (leer filas que otro proceso no puede marcar mientras tanto) y debe mandar a
     `asyncio.to_thread` las lecturas de fichero. Es valido porque el bloqueo pertenece al descriptor, no al hilo.
+    El bucle de eventos NO se detiene mientras el hilo usa el descriptor: lo que espera es esta corrutina. La
+    seguridad depende de que el descriptor sea LOCAL a `flush`: nadie mas lo ve, y `flush` no lo cierra hasta
+    que el callback ha terminado.
     Si `flush` se cancela, el callback sigue hasta terminar y el cerrojo no se suelta antes; las cancelaciones
     repetidas se absorben y se relanza una.
     """

@@ -266,6 +266,10 @@ class FlushOutcome:
     #: nego a avanzar (o la cola va por detras de el). Ausente o fallo de escritura no cuentan: son los casos
     #: tolerados. Solo la copia de seguridad lo convierte en fallo.
     checkpoint_attests_tail: bool
+    #: `(generacion, sha256)` que el checkpoint vigente avalaba al terminar el vaciado, releido bajo el cerrojo.
+    #: `None` si no habia nada avalado (checkpoint ausente o inverificable, cola vacia o fallo de lectura). Es lo
+    #: que la copia de seguridad vuelve a comprobar sobre el diario que exporta, minutos despues y sin el cerrojo.
+    attested: tuple[int, str] | None = None
 
 
 async def flush_and_checkpoint_outcome(
@@ -273,13 +277,14 @@ async def flush_and_checkpoint_outcome(
 ) -> FlushOutcome:
     """Como `flush_and_checkpoint`, pero comunica ademas si el checkpoint vigente avala la cola. No lanza por ello."""
     attests_tail = True
+    attested: tuple[int, str] | None = None
 
     async def attest_under_lock(tail: _FileTail, sha256_at_generation: Callable[[int], str | None]) -> None:
         # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida y las
         # filas que se leen aqui no pueden ser marcadas por otro proceso entre la lectura y la firma.
         # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
         # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
-        nonlocal attests_tail
+        nonlocal attests_tail, attested
         if tail.instance_id is None:
             return
         if not await _window_is_attested(engine, checkpoint_file, keyring, tail, sha256_at_generation):
@@ -302,9 +307,11 @@ async def flush_and_checkpoint_outcome(
         reading = await asyncio.to_thread(read_checkpoint, checkpoint_file, keyring, tail.instance_id)
         if reading.state is CheckpointState.USABLE:
             attests_tail = (reading.generation, reading.sha256) == (tail.last_generation, tail.last_sha256)
+            if attests_tail:
+                attested = (tail.last_generation, tail.last_sha256)
 
     appended = await flush(engine, journal_file, attest_under_lock)
-    return FlushOutcome(appended, attests_tail)
+    return FlushOutcome(appended, attests_tail, attested)
 
 
 async def _window_is_attested(
@@ -369,8 +376,8 @@ def _verify_file(
 
 
 # Comprobacion del rango (G, cola] (M25, ADR-0044 §7.8 y la decision 8). El checkpoint solo autentica el diario
-# hasta G; `break_glass` y `user_deletion` vacian sin callback, asi que la ventana se abre de forma rutinaria y,
-# sin esto, reescribir ahi una linea (recalculando la cadena desde G, SHA-256 sin clave) la daria por buena.
+# hasta G; `break_glass`, `user_deletion` y el paso 2 de la reconciliacion (`reconcile.py`, la llamada a `flush`
+# con `ReconciliationFlush`) vacian sin callback, asi que la ventana se abre de forma rutinaria y, sin esto, reescribir ahi una linea (recalculando la cadena desde G, SHA-256 sin clave) la daria por buena.
 # Por que NO hay falso positivo:
 #  1. Base restaurada: las generaciones por encima del contador restaurado no tienen fila y se omiten; las filas
 #     del espejo nunca se borran (no hay `DELETE FROM security_journal_entry` en `src`).
@@ -415,8 +422,9 @@ async def verify_window_against_mirror(
 ) -> None:
     """UNICA comprobacion del rango (after, until]: cada fila anexada debe reconstruir la linea de su generacion.
 
-    La usan el arranque (`verify_journal`) y el avance del checkpoint (`_attest_under_lock`): que viviera en un
-    solo sitio es como nacio el defecto de la ventana abierta. `read_line_hashes(first, last)` devuelve el sha256
+    La usan el arranque (`verify_journal`), el avance del checkpoint (`_window_is_attested`) y la copia de
+    seguridad sobre el diario ya exportado (`database_dump.verify_exported_journal`): que viviera en un solo
+    sitio es como nacio el defecto de la ventana abierta. `read_line_hashes(first, last)` devuelve el sha256
     de cada linea (o `None` si falta o es ilegible) y lo pone quien llama, porque bajo el cerrojo del diario hay
     que leer por el descriptor que ya lo tiene y el arranque abre el fichero. Filas ANTES que el fichero: una fila
     anexada implica linea ya escrita, asi que el fichero leido despues la contiene.

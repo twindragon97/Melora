@@ -10,6 +10,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -26,7 +27,8 @@ from melora.backup.manifest import read_manifest
 from melora.platform.config import DatabaseRoleCredentials, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.export import JournalExport
-from melora.platform.security_journal.startup import FlushOutcome, MirrorState
+from melora.platform.security_journal.format import GENESIS_PREV, build_line
+from melora.platform.security_journal.startup import FlushOutcome, JournalWindowMismatch, MirrorState
 
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 PASSWORD = "s3cr3t-backup-password"
@@ -74,6 +76,22 @@ class _Engine:
         self.events.append("closed")
 
 
+def _journal_chain(length: int) -> tuple[list[str], list[str]]:
+    """Cadena real de `length` lineas (solo importa su forma): devuelve las lineas y el sha256 de cada una."""
+    lines: list[str] = []
+    hashes: list[str] = []
+    previous = GENESIS_PREV
+    for generation in range(1, length + 1):
+        line, line_hash = build_line(
+            kind="journal_initialized", instance_id=UUID(int=7), generation=generation, at=NOW,
+            subject_digest=None, digest_key_version=None, payload={}, prev=previous,
+        )
+        lines.append(line)
+        hashes.append(line_hash)
+        previous = line_hash
+    return lines, hashes
+
+
 def _settings(root: Path, password: str | None = PASSWORD) -> Settings:
     unused = DatabaseRoleCredentials(user="unused", password=None)
     return Settings(
@@ -101,11 +119,31 @@ def harness(monkeypatch: pytest.MonkeyPatch):
     state.order = []
     state.export_key_version = 1
 
+    chain_lines, chain_hashes = _journal_chain(5)
+    state.chain_hashes = chain_hashes
+    #: lo que el vaciado aval o: la generacion 3 con su sha real, de modo que el camino feliz coincide con la copia.
+    state.attested = (3, chain_hashes[2])
+    state.window_calls = []
+    state.window_error = None
+    state.exported_lines = chain_lines
+
     async def fake_flush(settings, keyring):
         state.order.append("flush")
+        return FlushOutcome(appended=0, checkpoint_attests_tail=True, attested=state.attested)
+
+    async def fake_window(engine, instance_id, after, until, read_line_hashes):
+        state.window_calls.append((after, until, read_line_hashes(after, until)))
+        if state.window_error is not None:
+            raise state.window_error
+
+    monkeypatch.setattr(database_dump, "verify_window_against_mirror", fake_window)
 
     def fake_export(journal_directory, partial_directory, keyring, instance_id):
         state.order.append("export")
+        # `write_bytes`: `write_text` en Windows traduce `\n` a `\r\n` y la linea deja de ser canonica.
+        (partial_directory / "security_journal.jsonl").write_bytes(
+            "".join(line + "\n" for line in state.exported_lines).encode("utf-8")
+        )
         return JournalExport(
             file="security_journal.jsonl",
             sha256="a" * 64,
@@ -253,6 +291,64 @@ async def test_a_checkpoint_that_attests_the_tail_lets_the_backup_run(
     await _backup(harness, tmp_path)
 
     assert harness.order == ["dump", "copy", "export"]
+
+
+async def test_a_normal_copy_completes_after_checking_the_window_after_the_attested_generation(
+    harness, tmp_path: Path
+) -> None:
+    result = await _backup(harness, tmp_path)
+
+    assert (result.directory / "manifest.json").is_file()
+    after, until, hashes = harness.window_calls[0]
+    assert (after, until) == (3, 5)
+    assert hashes[3] == harness.attested[1]  # el lector es el del fichero COPIADO
+
+
+async def test_a_line_rewritten_after_the_flush_fails_the_backup_and_publishes_nothing(
+    harness, tmp_path: Path
+) -> None:
+    # TOCTOU: el vaciado avalo (3, sha) y, durante el volcado, alguien reescribio la linea 3 y recalculo la cadena.
+    forged_lines, _ = _journal_chain(2)  # otra cadena: mismas generaciones, otros bytes en la 3
+    forged = build_line(
+        kind="user_disabled", instance_id=UUID(int=7), generation=3, at=NOW,
+        subject_digest=b"x" * 32, digest_key_version=1, payload={"origin": "forged"}, prev=harness.chain_hashes[1],
+    )[0]
+    harness.exported_lines = [*forged_lines, forged, *harness.exported_lines[3:]]
+
+    with pytest.raises(BackupError, match="ya no coincide"):
+        await _backup(harness, tmp_path)
+
+    instance_dir = tmp_path / INSTANCE_ID
+    assert not (instance_dir / "20261120T103005Z").exists()
+    assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
+
+
+async def test_a_window_row_that_contradicts_the_exported_copy_fails_the_backup(harness, tmp_path: Path) -> None:
+    harness.window_error = JournalWindowMismatch(3, 5, 4)
+
+    with pytest.raises(BackupError, match="no se firma"):
+        await _backup(harness, tmp_path)
+
+    assert not (tmp_path / INSTANCE_ID / "20261120T103005Z").exists()
+
+
+async def test_with_nothing_attested_the_whole_journal_is_checked_against_the_mirror(
+    harness, tmp_path: Path
+) -> None:
+    harness.attested = None  # instancia nueva: sin checkpoint no hay pareja que exigir, pero se contrasta TODO
+
+    await _backup(harness, tmp_path)
+
+    assert [(after, until) for after, until, _ in harness.window_calls] == [(0, 5)]
+
+
+async def test_an_exported_journal_shorter_than_the_attested_generation_fails_the_backup(
+    harness, tmp_path: Path
+) -> None:
+    harness.attested = (9, "e" * 64)  # el vaciado avalo la 9 y la copia solo llega a la 5
+
+    with pytest.raises(BackupError, match="por debajo"):
+        await _backup(harness, tmp_path)
 
 
 async def test_a_failing_journal_export_leaves_partial_and_no_manifest(harness, tmp_path: Path) -> None:
