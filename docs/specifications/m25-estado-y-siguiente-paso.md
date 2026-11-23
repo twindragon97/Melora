@@ -1,31 +1,39 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-22, fin de jornada — P4 y P5 CERRADAS. Lo siguiente es P6.**
+> Última actualización: **2026-11-23 — P6 en código con la migración 0087; su re-puerta dio BLOQUEO y el arreglo
+> está en curso. P7 ya planificado en `m25-p7-plan.md`.**
 
-## 0. SIGUIENTE PASO, en orden, para retomar el 2026-11-23
+## 0. SIGUIENTE PASO, en orden
 
-**El árbol está limpio y no queda ningún proceso corriendo.** Cabeza: `885e89d5`.
+**Cabeza de alembic: 0087.** Unidad+arquitectura: **8138 pasan, 10 omitidas** (≈95-117 s). Integración completa:
+**3357 recogidas**, ≈ **2 h 16-2 h 25**.
 
-1. **Primera pieza de P6, y lleva pegado un arreglo de P5** (ver §P5 más abajo, «lo que quedó abierto», punto 1):
-   aplicar el tope `MAX_ATTESTED_WINDOW_LINES` también en el **arranque** y, al superarlo, **registrar el error y
-   arrancar** — el arranque no firma, así que no abre hueco de firma. Va con P6 a propósito, porque P6 lleva
-   migración y por tanto **obliga a batería completa** de todos modos: así una sola batería mide el árbol final de
-   P5, ese arreglo y P6.
-2. **P6, las dos mitades** (están medidas por adelantado más abajo, no hay que re-descubrirlas): la columna
-   `app_user.credential_state` con `CREDENTIAL_RESET_REQUIRED`, y el tipo de diario
-   `external_account_unlinked`. **Cada mitad lleva migración**, así que cada una obliga a batería completa; conviene
-   decidir si van en una sola migración.
-3. **Las dos puertas y la batería**, en ese orden. **Lección pagada cuatro veces el 2026-11-22: puertas primero y
-   batería al final.** Lanzar la batería en paralelo con las puertas costó cuatro baterías de 2 h 20 tiradas,
-   porque cada bloqueo obligaba a tocar código.
+1. **Terminar el arreglo del BLOQUEO de la re-puerta de P6.** El marcador de «purgado de Last.fm pendiente» se
+   escribía al reaplicar una línea `external_account_unlinked` y de ahí concluía «hubo un purgado». **Esa línea la
+   escriben dos sitios con payload idéntico** —el purgado de instancia y la **desvinculación normal de un
+   usuario**—, así que el detector falla en los dos sentidos: falso positivo que hace que el operador borre los
+   datos de Last.fm de **toda la instancia**, y falso negativo (purgado sin vínculos vivos) que deshace en silencio
+   un borrado obligado por los ToS. Detalle y las seis precisiones del remedio en **mejoras §87**.
+
+   **El remedio, en tres encargos partidos por fichero:** A1 `purge_pending_marker.py` (marca de agua + quitar el
+   `--yes` del texto + los defectos del propio fichero) · A2 `restore.py` y `reconciliation_run.py` (la comparación
+   contra `started_at`, poner **y quitar** el marcador, y retirar de la reconciliación **sólo** la escritura del
+   marcador, **no** el recuento: la guarda de diccionario exacto de `test_restore_close.py` necesita esa clave) ·
+   A3 `instance_purge.py` y `cli.py` (escribir la marca de agua, **negarse** mientras exista `restore-pending`, y
+   comprobar y reportar el retorno del vaciado del diario).
+2. **Re-puerta del arreglo** y **después** la batería completa. **Puertas primero, batería al final**: lanzarla en
+   paralelo costó cuatro baterías de 2 h 20 tiradas el 2026-11-22, y hoy la quinta habría caído igual.
+3. **P7**, con el plan ya escrito en **`docs/specifications/m25-p7-plan.md`**: no lleva migración (la marca de
+   fallo vive en el volumen `instance`), la **clave 15** de cerrojos está escrita en el registro **sin comitar a
+   propósito** —va con el ayudante que la toma—, y el reparto en tres lotes está en su §4.
 4. **Antes de recontar cualquier batería:** `pytest tests/integration --collect-only -q` sobre **el árbol que se va
-   a medir**. La última cifra conocida es **3352 recogidas**; unidad+arquitectura, **8076 pasan, 10 omitidas**.
+   a medir**.
 
-**Pendiente de P5 que NO bloquea P6:** su batería completa no llegó a terminar (se mató al cerrar la jornada, con
-el árbol ya revisado y aprobado por las dos puertas). La cubre la batería de P6. Las medidas que sí hay sobre el
-árbol final de P5: **8076 pasan / 10 omitidas** en unidad+arquitectura y **220 verdes** en toda la integración de
-diario, copia y restauración.
+**Deudas con el owner, en vigor:** la base del owner sigue en **0074**, así que entrarían **trece** migraciones de
+golpe y le debo medición antes/después estilo D-379; la imagen de `api` sólo lleva hasta la **0076**, así que hay
+que **rehornear `api` y `worker` juntos** antes de cualquier prueba suya que dependa del servidor; y el paquete de
+prueba es **uno solo al final** (D-384).
 >
 > **Aviso de método, aprendido hoy:** este documento estuvo **día y medio desfasado** (decía que P2b no había
 > empezado cuando ya estaban hechas P2b, P2c, P2d, P3 y P4: **92 commits** por medio). Un documento de relevo que
