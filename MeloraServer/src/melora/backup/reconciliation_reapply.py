@@ -62,12 +62,26 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.audit.tombstone import compute_subject_digest
 from melora.identity.account_state_write import write_account_status, write_permission_diff, write_role
 from melora.identity.permissions import OWNER_ONLY_PERMISSIONS, Permission
+from melora.lastfm.link_store import (
+    _DELETE_ALL_SCROBBLES,
+    _DELETE_LINK,
+    _DELETE_LOVE_QUEUE,
+    _DELETE_LOVE_SENT,
+    _DELETE_PENDING,
+)
+from melora.lastfm.signal_purge import (
+    PUBLISHED_AFTER_UNLINK,
+    delete_generated_data,
+    purge_and_publish,
+    purge_loved_data,
+)
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
     ApplyPermissionDiff,
     SetAccountStatus,
     TransferOwnership,
+    UnlinkExternalAccount,
     plan_security_reapply,
 )
 
@@ -82,6 +96,7 @@ _SELECT_KEY_VERSIONS_SQL = text(
 _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key_version IS NULL")
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
 _SELECT_OWNER_ID_AND_STATUS_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
+_LASTFM_PROVIDER = "lastfm"
 _SELECT_REVOKED_PERMISSIONS_SQL = text(
     "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
 )
@@ -103,6 +118,8 @@ class ReapplyResult:
     #: omite por decision, mientras que `skipped_unknown_subject` significa exactamente «no esta en la base».
     #: Confundir los dos fue la mitad del hallazgo H1/MEDIA-1 y no se vuelve a hacer.
     skipped_protected_owner: int
+    #: Con valor por defecto para no romper a quien construye el resultado sin este recuento.
+    external_accounts_unlinked: int = 0
 
 
 async def reapply_security_state(
@@ -139,7 +156,7 @@ async def reapply_security_state(
 
     now = datetime.now(timezone.utc)
     statuses = roles = permission_diffs = unknown = resurrected_skipped = protected_owner_skipped = 0
-    exclusive_revocations = 0
+    exclusive_revocations = external_unlinks = 0
     transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
     last_transfer = transfers[-1] if transfers else None
     # Usuarios cuyo rol, estado o retirada de un permiso de `OWNER_ONLY_PERMISSIONS` escribio ESTE paso: el invariante
@@ -209,6 +226,15 @@ async def reapply_security_state(
             continue
         if user_id is None:
             unknown += 1
+            continue
+        if isinstance(operation, UnlinkExternalAccount):
+            # No toca rol, estado ni permisos: no puede dejar la instancia sin Owner utilizable, asi que no entra en
+            # `retains_owner` ni en `touched_user_ids`. A una identidad resucitada no se le reaplica nada.
+            if user_id in resurrected_user_ids:
+                resurrected_skipped += 1
+                continue
+            await _delete_external_credential(connection, user_id, operation.provider)
+            external_unlinks += 1
             continue
         # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar, desactivar o
         # retirar permisos al que sigue siendo Owner lo deja sin Owner utilizable en cada arranque (un Owner
@@ -288,20 +314,51 @@ async def reapply_security_state(
                     "`melora break-glass`"
                 )
     result = ReapplyResult(
-        statuses, roles, permission_diffs, unknown, resurrected_skipped, protected_owner_skipped
-    )
-    logger.info(
-        "reaplicacion de seguridad: %d estado(s), %d rol(es), %d diferencia(s) de permisos, "
-        "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s), "
-        "%d sobre el Owner protegido omitida(s)",
         statuses,
         roles,
         permission_diffs,
         unknown,
         resurrected_skipped,
         protected_owner_skipped,
+        external_accounts_unlinked=external_unlinks,
+    )
+    logger.info(
+        "reaplicacion de seguridad: %d estado(s), %d rol(es), %d diferencia(s) de permisos, "
+        "%d vinculo(s) externo(s) eliminado(s), "
+        "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s), "
+        "%d sobre el Owner protegido omitida(s)",
+        statuses,
+        roles,
+        permission_diffs,
+        external_unlinks,
+        unknown,
+        resurrected_skipped,
+        protected_owner_skipped,
     )
     return result
+
+
+async def _delete_external_credential(connection: AsyncConnection, user_id: uuid.UUID, provider: str) -> None:
+    """Deja el estado final de `LastFmLinkStore.unlink`: credencial, token pendiente y datos privados de scrobbling.
+
+    El plan ya limito `provider` a `_KNOWN_EXTERNAL_PROVIDERS`. Usa las MISMAS sentencias y funciones que el camino
+    vivo (importadas de `link_store` y `signal_purge`), en su mismo orden, para que no diverjan. A diferencia del
+    camino vivo, borra los datos aunque la copia no traiga el vinculo: lo que importa es el estado final.
+
+    `always_notify=True` como en el vivo: `pg_notify` entrega al confirmar la transaccion del paso 4b y se descarta si
+    se revierte, asi que no escapa de ella; los oyentes que existan despues del arranque ven `not_linked`.
+    """
+    if provider != _LASTFM_PROVIDER:
+        raise ReapplyError("el diario nombra un proveedor externo sin eliminacion definida")
+    params = {"user_id": user_id}
+    await connection.execute(_DELETE_ALL_SCROBBLES, params)
+    await connection.execute(_DELETE_LOVE_QUEUE, params)
+    await connection.execute(_DELETE_LOVE_SENT, params)
+    await purge_and_publish(connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True)
+    await delete_generated_data(connection, user_id)
+    await purge_loved_data(connection, user_id)
+    await connection.execute(_DELETE_LINK, params)
+    await connection.execute(_DELETE_PENDING, params)
 
 
 async def _lacks_owner_only_permissions(connection: AsyncConnection, owner_id: uuid.UUID) -> bool:

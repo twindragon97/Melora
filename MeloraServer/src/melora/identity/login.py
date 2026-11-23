@@ -83,7 +83,7 @@ _FAILED_LOGIN_MAX_DELAY_SECONDS = 10.0
 _FAILED_LOGIN_MAX_TRACKED_ACCOUNTS = 10_000
 
 _SELECT_USER_BY_USERNAME_SQL = text(
-    "SELECT id, username, display_name, password_hash, status "
+    "SELECT id, username, display_name, password_hash, status, credential_state "
     "FROM app_user WHERE lower(username) = lower(:username)"
 )
 _SELECT_USER_BY_ID_SQL = text("SELECT id, username, display_name FROM app_user WHERE id = :id")
@@ -314,6 +314,10 @@ class AuthenticatedUser:
     id: uuid.UUID
     username: str
     display_name: str
+    # D-105: sólo informa. 'must_change' lo deja un break-glass; el servidor no restringe nada por él,
+    # lo muestra para que el cliente pueda pedir el cambio. Por omisión 'ok': el alta de una cuenta
+    # nueva no pasa por aquí.
+    credential_state: str = "ok"
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,7 +430,10 @@ class LoginService:
         session = await self._issue_session(row, credentials)
         return LoginSuccess(
             user=AuthenticatedUser(
-                id=row["id"], username=row["username"], display_name=row["display_name"]
+                id=row["id"],
+                username=row["username"],
+                display_name=row["display_name"],
+                credential_state=row["credential_state"],
             ),
             session=session,
         )

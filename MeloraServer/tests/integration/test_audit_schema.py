@@ -286,19 +286,20 @@ async def test_user_tombstone_tiene_exactamente_los_cinco_campos_de_13_2(
     assert columns == {"id", "subject_digest", "digest_key_version", "pseudonym", "deleted_at"}
 
 
-async def test_el_diario_y_el_credential_state_no_estan_en_este_hito(
+async def test_el_diario_de_tombstones_no_existe_y_credential_state_llega_con_la_0087(
     test_db_env: Settings,
 ) -> None:
-    """D-104: ninguno tiene escritor en M5b, así que ninguno debe existir aún."""
+    """D-104: M5b dejo fuera ambos por no tener escritor. Las tablas siguen sin existir; la columna la anade la
+    0087 (M25 P6), con valor por omision `ok` para no forzar a nadie."""
     url = test_db_env.owner_database_url
     for table in ("tombstone_journal_entry", "deletion_generation"):
         assert await _scalar(url, "SELECT to_regclass(:name) IS NULL", {"name": f"public.{table}"})
-    has_credential_state = await _scalar(
+    default = await _scalar(
         url,
-        "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
-        "WHERE table_name = 'app_user' AND column_name = 'credential_state')",
+        "SELECT column_default FROM information_schema.columns "
+        "WHERE table_name = 'app_user' AND column_name = 'credential_state'",
     )
-    assert has_credential_state is False
+    assert default == "'ok'::text"
 
 
 async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:

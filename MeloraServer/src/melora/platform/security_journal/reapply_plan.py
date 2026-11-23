@@ -28,12 +28,17 @@ USER_ENABLED_KIND = "user_enabled"
 ROLE_CHANGED_KIND = "role_changed"
 PERMISSIONS_CHANGED_KIND = "permissions_changed"
 OWNER_TRANSFERRED_KIND = "owner_transferred"
+EXTERNAL_ACCOUNT_UNLINKED_KIND = "external_account_unlinked"
 
 #: Tipos que el planificador ignora a proposito. `user_deleted` lo reaplican los pasos 3 a 5; `credential_changed`
-#: y `external_account_unlinked` son de P6 (D-88 prohibe hashes en el diario).
+#: es de P6 (D-88 prohibe hashes en el diario).
 _NOT_THIS_PIECE_KINDS = frozenset(
     {"journal_initialized", "tombstones_overridden", "user_deleted", "credential_changed"}
 )
+
+# Proveedores externos con vinculo por usuario. Hoy solo Last.fm (`lastfm_link`); un proveedor nuevo exige decidir aqui
+# y en `reconciliation_reapply` que tabla se vacia, asi que un nombre desconocido falla cerrado.
+_KNOWN_EXTERNAL_PROVIDERS = frozenset({"lastfm"})
 
 # Valores de `identity.permissions.Role`; se repiten aqui porque `platform` no importa de `identity`.
 _VALID_ROLES = frozenset({"owner", "admin", "listener"})
@@ -119,7 +124,16 @@ class TransferOwnership:
     generation: int
 
 
-ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff | TransferOwnership
+@dataclass(frozen=True, slots=True)
+class UnlinkExternalAccount:
+    """Fail safe (ADR-0012): la copia es anterior a la desvinculacion y trae la credencial otra vez; se elimina."""
+
+    subject: SubjectRef
+    provider: str
+    generation: int
+
+
+ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff | TransferOwnership | UnlinkExternalAccount
 
 
 def plan_security_reapply(
@@ -183,6 +197,12 @@ def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> li
         return [ApplyPermissionDiff(subject, revoke, restore, generation)]
     if kind == OWNER_TRANSFERRED_KIND:
         return _owner_transfer(subject, payload, where, generation)
+    if kind == EXTERNAL_ACCOUNT_UNLINKED_KIND:
+        provider = payload.get("provider")
+        # El nombre viene de la LINEA: si no es un proveedor conocido no se copia al mensaje.
+        if not isinstance(provider, str) or provider not in _KNOWN_EXTERNAL_PROVIDERS:
+            raise JournalReconciliationError(f"{where}: `provider` ausente o no es un proveedor conocido")
+        return [UnlinkExternalAccount(subject, provider, generation)]
     raise JournalReconciliationError(f"{where}: tipo sin reaplicacion definida")
 
 

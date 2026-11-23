@@ -44,8 +44,13 @@ from melora.platform.config import (
     load_scrobble_enqueue_window_days,
     load_scrobble_terminal_retention_days,
 )
+from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
+from melora.platform.security_journal.writer import stage
 
 logger = logging.getLogger(__name__)
+
+#: Proveedor que lleva el payload de `external_account_unlinked` (ADR-0004, ADR-0044 §377).
+_JOURNAL_PROVIDER = "lastfm"
 
 #: Vida del token de Last.fm (60 min, oficial): es también la del pendiente.
 PENDING_TTL_SECONDS = 3600
@@ -624,6 +629,14 @@ class LastFmLinkStore:
             if deleted is not None:
                 actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await audit_store.record(connection, unlinked_entry(actor))
+                # Lo último que bloquea la transacción (N5). Sin esta línea una desvinculación posterior a
+                # una copia no se reaplicaría al restaurar: el lector existe, el escritor era este.
+                await stage(
+                    connection,
+                    EXTERNAL_ACCOUNT_UNLINKED_KIND,
+                    {"provider": _JOURNAL_PROVIDER},
+                    user_id=user_id,
+                )
             return deleted is not None or pending.rowcount > 0
 
     @asynccontextmanager

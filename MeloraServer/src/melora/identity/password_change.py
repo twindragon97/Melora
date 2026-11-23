@@ -60,7 +60,8 @@ _JOURNAL_PAYLOAD = {"via": "self"}
 _LOCK_USER_SQL = text("SELECT password_hash, status FROM app_user WHERE id = :user_id FOR UPDATE")
 _SELECT_PASSWORD_HASH_SQL = text("SELECT password_hash, status FROM app_user WHERE id = :user_id")
 _UPDATE_PASSWORD_SQL = text(
-    "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :user_id"
+    "UPDATE app_user SET password_hash = :password_hash, credential_state = 'ok', "
+    "updated_at = :now WHERE id = :user_id"
 )
 # `revoked_at IS NULL`: una sesión revocada entre la validación y esta escritura no debe quedar
 # reautenticada (mismo criterio que `identity/reauth.py`).

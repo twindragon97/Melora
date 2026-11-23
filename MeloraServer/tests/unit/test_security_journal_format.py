@@ -249,4 +249,4 @@ def test_digest_de_longitud_incorrecta_y_kind_desconocido_se_rechazan() -> None:
             subject_digest=b"short", digest_key_version=1, payload={}, prev=GENESIS_PREV,
         )
     with pytest.raises(JournalFormatError):
-        _line(2, GENESIS_PREV, kind="external_account_unlinked")
+        _line(2, GENESIS_PREV, kind="kind_inventado")

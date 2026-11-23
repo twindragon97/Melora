@@ -92,7 +92,8 @@ _CONSUME_RESET_SQL = text(
     "WHERE id = :reset_id AND used_at IS NULL AND revoked_at IS NULL RETURNING id"
 )
 _UPDATE_PASSWORD_SQL = text(
-    "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :user_id"
+    "UPDATE app_user SET password_hash = :password_hash, credential_state = 'ok', "
+    "updated_at = :now WHERE id = :user_id"
 )
 # Todas las sesiones: el objetivo no tiene ninguna en esta petición que excluir.
 _REVOKE_SESSIONS_SQL = text(

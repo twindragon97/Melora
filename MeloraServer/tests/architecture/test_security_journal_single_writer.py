@@ -1,6 +1,7 @@
 """M24a-1a S4: solo `platform/security_journal/` toca el espejo y el fichero del diario (ADR-0039 §6).
 
-Las migraciones y las pruebas quedan fuera: `src/melora/migrations` crea las tablas y `tests/` no se recorre.
+Las migraciones no quedan fuera: solo pueden nombrar el espejo las de `ALLOWED_MIGRATIONS`, cada una con su motivo.
+`tests/` no se recorre.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ ALLOWED_MIGRATIONS = {
     "0075_security_journal_hardening.py": "disparadores +1, INSERT pendiente y NULL->valor del espejo (M25 P1)",
     "0079_delete_user_reconciling.py": "delete_user_account con modo reconciliacion: mismo cuerpo que la 0064 (M25 P4-7)",
     "0084_worker_reads_restore_gate.py": "SELECT del worker sobre el contador del espejo, para S2 (M25 P4 ronda dos)",
+    "0087_credential_state_and_kind.py": "amplia el CHECK del tipo del espejo con external_account_unlinked (M25 P6)",
 }
 
 

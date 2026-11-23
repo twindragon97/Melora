@@ -43,7 +43,7 @@ SUBJECTLESS_KIND = "journal_initialized"
 DIGEST_BYTES = 32
 MAX_SAFE_INTEGER = 2**53 - 1
 
-# Debe coincidir con `_JOURNAL_KINDS` de la migracion 0056 (lo vigila una prueba de arquitectura).
+# Debe coincidir con `_JOURNAL_KINDS` de la migracion 0087 (lo vigila una prueba de arquitectura).
 JOURNAL_KINDS = (
     "journal_initialized",
     "user_deleted",
@@ -54,6 +54,7 @@ JOURNAL_KINDS = (
     "owner_transferred",
     "credential_changed",
     "tombstones_overridden",
+    "external_account_unlinked",
 )
 
 FORBIDDEN_PAYLOAD_KEYS = frozenset(

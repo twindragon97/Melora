@@ -10,6 +10,7 @@ from melora.platform.security_journal.reapply_plan import (
     SetRole,
     SubjectRef,
     TransferOwnership,
+    UnlinkExternalAccount,
     plan_security_reapply,
 )
 from melora.platform.security_journal.reconcile import JournalReconciliationError
@@ -149,9 +150,35 @@ def test_entries_are_ordered_by_generation_and_other_kinds_are_skipped() -> None
 
 def test_unknown_kind_fails_closed_without_personal_data() -> None:
     with pytest.raises(JournalReconciliationError) as error:
-        plan_security_reapply([_line(5, "external_account_unlinked", {})], 0)
+        plan_security_reapply([_line(5, "kind_that_does_not_exist", {})], 0)
     assert ALICE not in str(error.value)
     assert "generacion 5" in str(error.value)
+
+
+def test_external_account_unlinked_plans_an_unlink_of_the_named_provider() -> None:
+    plan = plan_security_reapply([_line(5, "external_account_unlinked", {"provider": "lastfm"})], 4)
+    assert plan == [UnlinkExternalAccount(_ref(ALICE), "lastfm", 5)]
+
+
+def test_external_account_unlinked_at_or_below_the_counter_is_not_reapplied() -> None:
+    assert plan_security_reapply([_line(4, "external_account_unlinked", {"provider": "lastfm"})], 4) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"provider": 7}, {"provider": ""}, {"provider": "spotify"}, {"provider": ["lastfm"]}],
+)
+def test_external_account_unlinked_with_a_bad_provider_fails_closed(payload: dict) -> None:
+    with pytest.raises(JournalReconciliationError) as error:
+        plan_security_reapply([_line(5, "external_account_unlinked", payload)], 0)
+    assert ALICE not in str(error.value)
+    assert "spotify" not in str(error.value)
+    assert "generacion 5" in str(error.value)
+
+
+def test_external_account_unlinked_without_a_subject_fails_closed() -> None:
+    with pytest.raises(JournalReconciliationError):
+        plan_security_reapply([_line(5, "external_account_unlinked", {"provider": "lastfm"}, subject=None)], 0)
 
 
 @pytest.mark.parametrize(

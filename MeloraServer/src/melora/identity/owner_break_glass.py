@@ -78,11 +78,13 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
   retención mínima es de 180 días (`ck_audit_retention_setting_minimum`, D-103),
   muy por encima de 24 h. Las filas de `session` no se purgan.
 
-**Re-sellado: hoy es un consejo, no una obligación.** La práctica pide además que
-la credencial se trate como comprometida tras usarse: el Owner debería cambiarla
-en cuanto vuelva a entrar, y el comando se lo dice al operador. Forzar ese
-cambio en el siguiente login es `CREDENTIAL_RESET_REQUIRED` (D-105, M25) y no
-existe todavía.
+**Re-sellado: ahora hay estado, pero sólo informa.** La práctica pide además que
+la credencial se trate como comprometida tras usarse: el reset deja la cuenta en
+`credential_state = 'must_change'` (D-105) y el login lo devuelve en
+`user.credential_state`. El servidor **no restringe ninguna operación** por ello
+(decisión del owner: el cliente aún no tiene la pantalla de cambio forzoso, y
+restringir lo dejaría fuera de su instancia). Cambiar la contraseña por cualquier
+camino devuelve la cuenta a `'ok'`. El comando sigue avisando al operador.
 
 Lo que **no** protege: a un atacante con acceso a la base de datos, que ya
 puede hacer cualquier cosa sin pasar por aquí. La ventana limita el uso
@@ -193,7 +195,8 @@ _SELECT_BREAK_GLASS_CONSUMPTION_SQL = text(
 )
 
 _UPDATE_PASSWORD_SQL = text(
-    "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :user_id"
+    "UPDATE app_user SET password_hash = :password_hash, credential_state = 'must_change', "
+    "updated_at = :now WHERE id = :user_id"
 )
 
 _REVOKE_SESSIONS_SQL = text(

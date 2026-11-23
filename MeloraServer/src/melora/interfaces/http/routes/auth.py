@@ -110,6 +110,7 @@ def _login_success_body(result: LoginSuccess) -> dict[str, object]:
             "id": str(result.user.id),
             "username": result.user.username,
             "display_name": result.user.display_name,
+            "credential_state": result.user.credential_state,
         },
     }
 

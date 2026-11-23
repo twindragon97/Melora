@@ -255,6 +255,9 @@ def _no_audit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(link_store, "load_audit_actor", actor)
     monkeypatch.setattr(link_store.audit_store, "record", actor)
     monkeypatch.setattr(link_store, "unlinked_entry", lambda actor: None)
+    # El diario lee el digest de `app_user`, que esta conexion falsa no tiene; su linea se prueba en
+    # `test_lastfm_unlink_journal.py`.
+    monkeypatch.setattr(link_store, "stage", actor)
 
 
 def _unlink_connection(*, has_link: bool) -> _Connection:

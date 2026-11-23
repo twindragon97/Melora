@@ -573,6 +573,19 @@ async def verify_journal(
     if window is None:
         return  # caso normal (G == cola): ni se leen filas ni se valida la cadena entera
     after, until = window
+    if until - after > MAX_ATTESTED_WINDOW_LINES:
+        # Arranca y registra, no se niega. Fuente: este mismo modulo (docstring de `verify_checkpoint_against_tail`
+        # y `MAX_ATTESTED_WINDOW_LINES`): negarse dejaria la instancia "fallando cerrada sin salida" mientras no
+        # exista P9, y el fallo seria determinista (con el mismo diario, en cada arranque) y no un error
+        # transitorio de la base. El arranque no firma nada, asi que tolerarlo aqui no abre ningun hueco de firma:
+        # quien firma es el vaciado (`_window_is_attested`), que aplica este mismo tope y se niega a avanzar el
+        # checkpoint; la copia de seguridad tambien se niega mientras no haya checkpoint que avale la cola.
+        logger.error(
+            "security_journal.startup_window_too_large (%d lines > %d); the window is not contrasted with the "
+            "mirror at startup and the checkpoint does not advance until it is recovered",
+            until - after, MAX_ATTESTED_WINDOW_LINES,
+        )
+        return
     try:
         await verify_window_against_mirror(
             engine, state.instance_id, after, until,

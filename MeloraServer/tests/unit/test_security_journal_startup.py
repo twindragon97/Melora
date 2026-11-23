@@ -559,6 +559,50 @@ def test_un_fallo_de_la_base_al_arrancar_no_manda_a_reponer_el_fichero(
     assert refused.value.__cause__ is database_failure
 
 
+def _verify_window_with_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cap: int
+) -> list[tuple[int, int]]:
+    """Diario de 6 lineas sin checkpoint (ventana (0, 6]) con el tope puesto en `cap`; devuelve las ventanas pedidas."""
+    truth = [_row(g) for g in range(1, 7)]
+    _write_chain(writer.journal_path(tmp_path), truth)
+    asked: list[tuple[int, int]] = []
+
+    async def fake_mirror(_engine):
+        return _state(6, 6)
+
+    async def fake_rows(_engine, after, until):
+        asked.append((after, until))
+        return [row for row in truth if after < row.generation <= until]
+
+    monkeypatch.setattr(startup, "read_mirror_state", fake_mirror)
+    monkeypatch.setattr(startup, "MAX_ATTESTED_WINDOW_LINES", cap)
+    _patch_window(monkeypatch, fake_rows)
+    asyncio.run(startup.verify_journal(None, tmp_path, KEYRING, tmp_path / "journal.checkpoint"))  # type: ignore[arg-type]
+    return asked
+
+
+def test_arranque_con_la_ventana_por_encima_del_tope_arranca_y_lo_registra(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """El fallo seria determinista (cada arranque, mismo diario): se registra y se arranca, sin contrastar y sin el
+    mensaje de "la base no responde", que mandaria a reintentar algo que no va a cambiar."""
+    with caplog.at_level("ERROR"):
+        asked = _verify_window_with_cap(tmp_path, monkeypatch, cap=5)
+    assert asked == []
+    assert "security_journal.startup_window_too_large (6 lines > 5)" in caplog.text
+    assert "contra la base de datos" not in caplog.text
+    assert "compruebe que la base" not in caplog.text
+
+
+def test_arranque_con_la_ventana_en_el_tope_se_contrasta_como_siempre(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("ERROR"):
+        asked = _verify_window_with_cap(tmp_path, monkeypatch, cap=6)
+    assert asked == [(0, 6)]
+    assert "startup_window_too_large" not in caplog.text
+
+
 def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """H2: con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
     journal = tmp_path / "journal.jsonl"
