@@ -74,6 +74,9 @@ PARTIAL_SUFFIX = ".partial"
 #: Subdirectorio de la copia donde `file_copy` deja los medios, con la misma estructura que `storage_ref`.
 MEDIA_SET_NAME = "media"
 TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+#: Formato de `started_at`/`finished_at` del manifiesto. Su único dueño es este módulo: la retención lo importa, y
+#: si divergieran ninguna copia contaría como buena (sin rotación, sin origen de enlaces y sin aviso).
+MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 DEFAULT_PG_DUMP_TIMEOUT_SECONDS = 3600.0
 VERSION_PROBE_TIMEOUT_SECONDS = 30.0
 
@@ -650,7 +653,7 @@ def _hash_file(path: Path) -> tuple[str, int]:
 
 
 def _iso(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.astimezone(UTC).strftime(MANIFEST_INSTANT_FORMAT)
 
 
 def _clip(stderr: bytes) -> str:

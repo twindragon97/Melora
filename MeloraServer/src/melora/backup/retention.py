@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from melora.backup.database_dump import TIMESTAMP_FORMAT
+from melora.backup.database_dump import MANIFEST_INSTANT_FORMAT, TIMESTAMP_FORMAT
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, read_manifest
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,6 @@ logger = logging.getLogger(__name__)
 RETAINED_BACKUP_COUNT = 7
 PURGING_SUFFIX = ".purging"
 
-MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # Nombre y `started_at` salen del mismo instante truncado a segundos: 2 s sólo absorben el redondeo.
 MANIFEST_NAME_TOLERANCE = timedelta(seconds=2)
 # Una hora de holgura hacia el futuro: absorbe un salto de NTP o un desfase de reloj normales y limita lo que
@@ -154,24 +153,39 @@ def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -
     contar (ni se cuenta ni se borra) en vez de ocupar para siempre el puesto de «la mas nueva».
     """
     stamped = _parse_instant(directory.name, TIMESTAMP_FORMAT)
-    if stamped is None or stamped > now + FUTURE_CLOCK_SLACK:
-        return None
+    if stamped is None:
+        return None  # no es el directorio de una copia: no hay nada que explicar
+    if stamped > now + FUTURE_CLOCK_SLACK:
+        return _not_good(directory, "future_name")
     try:
         manifest = read_manifest(directory / MANIFEST_FILE_NAME)
     except (OSError, ValueError):
         # Ilegible o invalido: no cuenta como copia buena, pero tampoco se borra (ver cabecera).
-        return None
+        return _not_good(directory, "manifest_unreadable")
     started = _parse_instant(manifest.started_at, MANIFEST_INSTANT_FORMAT)
     finished = _parse_instant(manifest.finished_at, MANIFEST_INSTANT_FORMAT)
-    if started is None or finished is None or manifest.instance_id != instance_dir.name:
-        return None
-    if abs(started - stamped) > MANIFEST_NAME_TOLERANCE or not _dump_matches_manifest(directory, manifest):
-        return None
+    if started is None or finished is None:
+        return _not_good(directory, "manifest_instant_format")
+    if manifest.instance_id != instance_dir.name:
+        return _not_good(directory, "instance_id_mismatch")
+    if abs(started - stamped) > MANIFEST_NAME_TOLERANCE:
+        return _not_good(directory, "started_at_not_name")
+    if not _dump_matches_manifest(directory, manifest):
+        return _not_good(directory, "dump_missing_or_wrong_size")
     # `finished_at` manda en el orden, asi que lleva el mismo tope de futuro que el nombre; y un fin anterior al
     # inicio es un manifiesto incoherente. Sin esto, un fin de 2099 seria «la mas nueva» para siempre.
     if finished < started or finished > now + FUTURE_CLOCK_SLACK:
-        return None
+        return _not_good(directory, "finished_at_incoherent")
     return finished, directory.name
+
+
+def _not_good(directory: Path, reason: str) -> None:
+    """Deja constancia de por que una copia queda fuera: sin esto la rotacion se para sin avisar.
+
+    Solo el nombre del directorio (una marca de tiempo) y una etiqueta: los registros de esta pieza no llevan rutas.
+    """
+    logger.warning("Copia %s no cuenta como buena (no se borra): %s", directory.name, reason)
+    return None
 
 
 def _good_backups_newest_first(instance_dir: Path, now: datetime) -> list[Path]:

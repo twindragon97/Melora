@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from melora.backup.backup_pass import BackupPassStatus, run_backup_pass
+from melora.backup.database_dump import DumpedDatabase, finalize_backup
 from melora.backup.manifest import (
     MANIFEST_FILE_NAME,
     BackupManifest,
@@ -135,6 +137,35 @@ def test_a_finished_at_before_started_at_is_not_a_link_source(tmp_path: Path) ->
     assert _link_source(instance_dir) == honest
 
 
+def test_a_manifest_written_by_the_real_writer_counts_as_a_good_backup(tmp_path: Path) -> None:
+    # Todo lo demas de este fichero fabrica sus manifiestos a mano; si el formato de las fechas del productor
+    # divergiera del que lee la retencion, ninguna copia real contaria como buena y esas pruebas seguirian verdes.
+    instance_dir = tmp_path / "inst"
+    started = datetime(2026, 11, 20, 3, 0, 0, tzinfo=UTC)
+    partial = instance_dir / f"{_stamp(20)}.partial"
+    partial.mkdir(parents=True)
+    (partial / "database.dump").write_bytes(b"PGDMP-fake")
+    dumped = DumpedDatabase(
+        partial_dir=partial,
+        instance_dir=instance_dir,
+        started=started,
+        instance_id=instance_dir.name,
+        alembic_revision="0076",
+        journal_generation=1,
+        key_versions=(1,),
+        digest_key_versions=(1,),
+        server_version="17",
+        pg_dump_version="17",
+        dump_sha256="0" * 64,
+        dump_bytes=len(b"PGDMP-fake"),
+    )
+
+    produced = finalize_backup(dumped, clock=lambda: started + timedelta(seconds=30))
+
+    assert _link_source(instance_dir) == produced.directory
+    assert purge_old_backups(produced.directory, now=_NOW).kept == (produced.directory.name,)
+
+
 def test_a_coherent_backup_is_still_the_link_source(tmp_path: Path) -> None:
     instance_dir = tmp_path / "inst"
     _make_backup(instance_dir, _stamp(20))
@@ -168,6 +199,34 @@ def test_future_named_backups_never_cost_the_real_newest_backup(tmp_path: Path) 
     result = purge_old_backups(tonight, now=_NOW)
     assert result.purged == ()
     assert _names(instance_dir) == {f.name for f in futures} | {tonight.name}
+
+
+def test_future_named_backups_do_not_evict_a_real_backup_when_the_real_ones_fill_the_slots(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    futures = [_make_backup(instance_dir, f"202612{day:02d}T030000Z") for day in range(1, 8)]
+    real = [_make_backup(instance_dir, _stamp(day)) for day in range(14, 20)]  # seis copias reales
+    tonight = _make_backup(instance_dir, _stamp(22))  # con la nueva, siete: no sobra ninguna
+    result = purge_old_backups(tonight, now=_NOW)
+    assert result.purged == ()
+    assert _names(instance_dir) == {f.name for f in futures} | {r.name for r in real} | {tonight.name}
+
+
+def test_a_backup_left_out_is_logged_by_name_and_reason_without_paths(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    moved = _make_backup(instance_dir, _stamp(21), instance_id="otra-instancia")
+    no_dump = _make_backup(instance_dir, _stamp(22))
+    (no_dump / "database.dump").unlink()
+    (instance_dir / "notas").mkdir()
+    with caplog.at_level(logging.WARNING, logger="melora.backup.retention"):
+        purge_old_backups(honest, now=_NOW)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(moved.name in m and "instance_id_mismatch" in m for m in messages)
+    assert any(no_dump.name in m and "dump_missing_or_wrong_size" in m for m in messages)
+    assert not any("notas" in m for m in messages)
+    assert not any(str(tmp_path) in m or os.sep in m for m in messages)
 
 
 def test_after_a_backwards_clock_jump_the_new_backup_is_kept_and_listed(tmp_path: Path) -> None:

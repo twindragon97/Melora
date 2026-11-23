@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import builtins
+import io
 import os
 import shutil
 import stat
@@ -302,18 +304,31 @@ def test_truncated_file_in_the_previous_copy_is_not_inherited(
 def test_size_comparison_does_not_read_any_file(
     volumes: tuple[Path, Path, Path], previous: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real_open = file_copy._open_source
+    # Se observa lo que CUALQUIER lectura real tiene que tocar (`os.open` o `open`, sea cual sea el ayudante que
+    # la haga), no un ayudante concreto: una regresión que leyera por otro camino también se vería.
+    real_os_open = os.open
+    real_builtin_open = builtins.open
     opened: list[Path] = []
 
-    def spy(path: Path) -> int:
-        opened.append(path)
-        return real_open(path)
+    def spy_os_open(path, *args, **kwargs):
+        opened.append(Path(os.fsdecode(path)))
+        return real_os_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(file_copy, "_open_source", spy)
+    def spy_builtin_open(file, *args, **kwargs):
+        if not isinstance(file, int):
+            opened.append(Path(os.fsdecode(file)))
+        return real_builtin_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", spy_os_open)
+    monkeypatch.setattr(builtins, "open", spy_builtin_open)
+    monkeypatch.setattr(io, "open", spy_builtin_open)
     _copy(volumes, link_from=previous)
-    # Sólo los avatares (que nunca se enlazan) se abren para leer: media y artwork se enlazaron sin lectura.
-    assert opened
-    assert all(volumes[1] / "avatars" in path.parents for path in opened)
+
+    media, artwork, _ = volumes
+    sources = [path for path in opened if media in path.parents or artwork in path.parents]
+    assert sources  # el espía ve las lecturas reales: los avatares (que nunca se enlazan) sí se abren
+    # Sólo los avatares se leen: media y artwork se enlazaron comparando tamaños, sin tocar su contenido.
+    assert all(artwork / "avatars" in path.parents for path in sources)
 
 
 @posix_only
