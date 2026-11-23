@@ -4566,6 +4566,58 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 87. El detector preguntaba lo que su señal no podía contestar, y las dos puertas lo vieron por lados opuestos (2026-11-23)
+
+Re-puerta de P6 sobre `44852539..HEAD`. Revisión: **BLOQUEO**. Auditoría: **APROBADO** con dos MEDIA. Y las dos,
+llegando desde lados contrarios, señalaron **el mismo** sitio: el marcador de purgado pendiente se escribía cuando
+la reconciliación reaplicaba una línea `external_account_unlinked`, y de ahí concluía «hubo un purgado».
+
+**Esa conclusión no se sostiene, y lo verifiqué eslabón por eslabón:** ese tipo de línea lo escriben **dos** sitios
+con payload **idéntico** `{"provider": "lastfm"}` — el purgado de instancia y **la desvinculación normal de un
+usuario desde la app** —, y el recuento de la reaplicación los suma juntos. Así que:
+
+- **Falso positivo (el BLOQUEO).** Un usuario cualquiera se desvincula entre una copia y una restauración y aparece
+  un marcador que ordena `melora lastfm purge-data --yes`: un borrado de **toda la instancia** —vínculos, `sk`,
+  outbox de scrobbles, loves, mixes y recomendaciones de **todos** los usuarios— y con el `--yes` ya puesto, que
+  **se salta** la única explicación del alcance que el operador habría leído. El caso común, no el raro.
+- **Falso negativo (la MEDIA de las dos puertas).** Un purgado ejecutado cuando nadie tenía vínculo vivo no siembra
+  ninguna línea, así que una restauración posterior devuelve las cachés compartidas **sin aviso de ningún tipo**.
+  Que es, literalmente, el incumplimiento de los términos que la pieza existía para evitar.
+
+**Lo que esto enseña, y es la parte reutilizable:** el defecto no estaba en el código, que hacía exactamente lo que
+decía. Estaba en que **la señal elegida no podía responder la pregunta**. «¿Hubo un purgado de instancia?» no se
+puede deducir de un recuento que no distingue el origen de la línea. Un detector construido sobre una señal
+ambigua **falla en los dos sentidos a la vez**, y las dos puertas encontraron un sentido cada una: la revisión el
+que destruye datos, la auditoría el que incumple un contrato. Ninguna de las dos sola habría mostrado que la raíz
+era común.
+
+El remedio (mío): el purgado deja una **marca de agua** con su fecha en el directorio de instancia —que una
+restauración **no** se lleva, medido— y quien restaura **compara** esa marca con la hora de la copia. Deja de haber
+inferencia: hay una comparación exacta, que además funciona con cero vínculos vivos. Seis precisiones que el
+contraste añadió y que valen por sí solas:
+
+1. **Comparar contra `started_at`, no `finished_at`.** `finished_at` se toma **después** de copiar los ficheros, así
+   que un purgado confirmado durante la copia parecería anterior a la copia mientras el volcado sí lleva las cachés.
+   Medido: `started = clock()` ocurre **antes** de `pg_export_snapshot()`, así que `started_at` es el campo correcto.
+2. **El marcador se pone en cuanto `pg_restore` devuelve 0, antes de copiar los ficheros**: las cachés viven en la
+   base, así que esperar al final convierte un fallo de copia en un marcador que nunca se escribe.
+3. **Hay que ponerlo y quitarlo.** Si al restaurar una copia **posterior** al purgado no se borra un marcador
+   antiguo, el aviso falso vuelve — y es otra vez el BLOQUEO.
+4. **La marca de agua no es un aviso:** es la única entrada del detector, así que su fallo **no** se tolera como el
+   del marcador. Y se **sobrescribe** en cada purgado, al contrario que el marcador, que conserva a propósito la
+   fecha de la primera detección.
+5. **El marcador ahora puede aparecer con la compuerta de restauración todavía cerrada**, lo que hace alcanzable
+   que el operador ejecute el purgado antes de la reconciliación. Por eso el purgado pasa a **negarse** mientras
+   exista `restore-pending`.
+6. **Del bloque de la reconciliación se quita sólo la escritura del marcador**, no el recuento: la guarda de
+   diccionario exacto de `test_restore_close.py` necesita esa clave, y quitarla se habría visto **sólo** en la
+   batería de 2 h 20.
+
+**Queda abierto a propósito, y es trabajo de P7:** nadie **lee** el marcador. Lo escribe la restauración y lo borra
+el purgado, y no lo asoma el arranque, ni `/healthz`, ni la API de administración. Hasta que P7 lo asome, el aviso
+«que dura hasta que se actúa» sólo existe para quien liste el volumen de instancia a mano, porque el
+`logger.warning` del momento no sobrevive a un reinicio. Anotado también en `m25-p7-plan.md` §5.
+
 ## 86. P6: un borrado obligado por los términos del proveedor que una restauración deshacía en silencio (2026-11-23)
 
 Las dos puertas de P6 dieron **BLOQUEO** (revisión) y **APROBADO** (auditoría), y entre las dos salieron tres cosas
