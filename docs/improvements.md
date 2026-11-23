@@ -4613,6 +4613,47 @@ contraste añadió y que valen por sí solas:
    diccionario exacto de `test_restore_close.py` necesita esa clave, y quitarla se habría visto **sólo** en la
    batería de 2 h 20.
 
+### El método que salvó dos horas: la integración que toca lo cambiado, antes de la batería
+
+Al arreglar el bloqueo, el purgado pasó a escribir un fichero en el directorio de instancia **y a no tolerar que
+falle** (correcto: es la única entrada del detector). El agente avisó de que alguna prueba podría escribir en el
+directorio real. En vez de dejarlo para la batería, busqué **qué pruebas de integración llaman directamente a la
+función cambiada** —siete llamadas en un solo fichero— y lancé **ese fichero solo**:
+
+```
+MELORA_TEST_DB_NAME=melora_b_ci pytest tests/integration/test_lastfm_purge_data.py -q
+→ 9 failed, 1 passed, en 12,64 s
+```
+
+**Nueve rojas en doce segundos**, y la causa no era del entorno sino de diseño: `security_journal_directory()`
+resuelve a `/data/instance` —la ruta **del contenedor**—, y `purge_instance_lastfm_data` la resolvía **dentro de sí
+misma**, sin poder inyectarla. Antes no se notaba porque borrar el marcador **tolera** el fallo. El patrón correcto
+ya estaba en el repositorio: `restore()` recibe `instance_directory: Path | None = None`.
+
+**La regla que sale de aquí, y vale para cualquier pieza:** cuando un cambio hace que una función empiece a tocar
+el **sistema de ficheros, el reloj o la red**, hay que lanzar los ficheros de integración que la llaman
+**directamente** antes de la batería completa. Se encuentran con un `grep` del nombre de la función, cuestan
+segundos, y encuentran justo la clase de rotura que de otro modo aparece **dos horas y dieciséis minutos después**
+— que es cuando ya no se sabe cuál de los cambios del día la causó.
+
+Corolario: **una dependencia que la función resuelve por dentro no es inyectable, y eso no es un problema de
+pruebas: es un problema de diseño** que las pruebas sólo delatan.
+
+### El orden «borrar el aviso y después escribir la marca» es deliberado
+
+El purgado hace: confirmar → vaciar el diario → **borrar el marcador de pendiente** → **escribir la marca de
+agua**. Si la marca falla, el marcador ya está borrado, y eso deja un residuo: una restauración futura de una copia
+anterior a este purgado podría no avisar. El comando sale con **código distinto de 0** diciéndolo, y volver a
+ejecutarlo es idempotente.
+
+**El orden inverso parece más seguro y no lo es.** Escribir la marca antes de borrar el aviso dejaría, cuando la
+marca falla, un aviso de «purgado pendiente» que ya es **falso** — y ese aviso ordena un comando **destructivo de
+instancia**. Entre un residuo que puede callar un aviso y un residuo que puede provocar un borrado de los datos de
+todos los usuarios, se elige el primero: es exactamente la asimetría que enseñó el bloqueo de esta misma pieza.
+
+Lo que no se puede evitar sin una transacción que abarque base y sistema de ficheros: si el proceso **muere** entre
+el commit y la escritura de la marca, no hay código de salida que nadie lea. Queda dicho como residuo conocido.
+
 **Queda abierto a propósito, y es trabajo de P7:** nadie **lee** el marcador. Lo escribe la restauración y lo borra
 el purgado, y no lo asoma el arranque, ni `/healthz`, ni la API de administración. Hasta que P7 lo asome, el aviso
 «que dura hasta que se actúa» sólo existe para quien liste el volumen de instancia a mano, porque el
