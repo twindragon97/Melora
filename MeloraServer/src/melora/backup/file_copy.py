@@ -15,17 +15,27 @@ Decisiones de seguridad que esta pieza fija:
   máquina. Melora nunca los crea, así que uno presente lo puso alguien.
 - Un fichero que desaparece entre el volcado y la copia se tolera y se anota;
   cualquier otro error de E/S falla.
+
+Enlazado (M25 P7, D-391): con `link_from` (la última copia buena), un fichero de
+`media` o `artwork` cuya ruta relativa ya existe allí se enlaza (enlace duro) en
+vez de duplicarse. La identidad es la ruta sola, porque el almacén está
+direccionado por contenido (la ruta contiene el hash): no se relee ni se compara
+nada. `avatars` nunca se enlaza: su regla de identidad no está fijada. Si el
+enlace falla (EPERM, ENOTSUP, EXDEV...) ese fichero se copia de verdad.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from melora.backup.errors import BackupError
+
+logger = logging.getLogger(__name__)
 
 DIRECTORY_MODE = 0o700
 FILE_MODE = 0o600
@@ -42,9 +52,13 @@ ARTWORK_FILE_PREFIX = "original."
 
 @dataclass(frozen=True, slots=True)
 class CopiedSet:
+    """`files` y `bytes` cuentan TODO lo presente en la copia, enlazado o copiado."""
+
     files: int
     bytes: int
     vanished: tuple[str, ...]
+    linked_files: int = 0
+    linked_bytes: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +124,36 @@ def _copy_one(source: Path, target: Path) -> int | None:
         raise BackupError(f"no se pudo copiar {source}") from error
 
 
+@dataclass(slots=True)
+class _LinkFallbacks:
+    """Cuenta los enlaces que fallaron, para registrarlo una vez y no por fichero."""
+
+    count: int = 0
+    first_error: OSError | None = field(default=None)
+
+    def record(self, error: OSError) -> None:
+        self.count += 1
+        if self.first_error is None:
+            self.first_error = error
+
+
+def _link_one(previous: Path, target: Path, fallbacks: _LinkFallbacks) -> int | None:
+    """Enlaza `target` al fichero de la copia anterior; devuelve sus bytes o None si hay que copiar.
+
+    Sin `chmod` a propósito: un enlace duro comparte inodo con el fichero de la
+    copia anterior, así que cambiar su modo cambiaría también el de la copia ya
+    hecha. Ese fichero ya nació 0600 y el enlace lo hereda por construcción.
+    """
+    if previous.is_symlink() or not previous.is_file():
+        return None
+    try:
+        os.link(previous, target)
+        return target.stat().st_size
+    except OSError as error:
+        fallbacks.record(error)
+        return None
+
+
 def _copy_tree(
     *,
     source_root: Path,
@@ -118,6 +162,8 @@ def _copy_tree(
     pruned_top_level_directories: frozenset[str],
     should_stop: Callable[[], bool],
     is_source_required: bool = True,
+    link_root: Path | None = None,
+    fallbacks: _LinkFallbacks | None = None,
 ) -> tuple[CopiedSet, bool]:
     """Copia un conjunto. Devuelve (recuento, se_pidió_parar)."""
     if not source_root.is_dir() and is_source_required:
@@ -134,6 +180,8 @@ def _copy_tree(
 
     copied_files = 0
     copied_bytes = 0
+    linked_files = 0
+    linked_bytes = 0
     vanished: list[str] = []
 
     for directory_name, directory_names, file_names in os.walk(
@@ -154,20 +202,29 @@ def _copy_tree(
                 continue
             if should_stop():
                 return (
-                    CopiedSet(copied_files, copied_bytes, tuple(vanished)),
+                    CopiedSet(copied_files, copied_bytes, tuple(vanished), linked_files, linked_bytes),
                     True,
                 )
             source = directory / file_name
             relative_parts = (*relative_directory.parts, file_name)
             target_directory = make_directories(target_root, relative_directory.parts)
-            copied = _copy_one(source, target_directory / file_name)
+            target = target_directory / file_name
+            if link_root is not None and fallbacks is not None:
+                linked = _link_one(link_root.joinpath(*relative_parts), target, fallbacks)
+                if linked is not None:
+                    copied_files += 1
+                    copied_bytes += linked
+                    linked_files += 1
+                    linked_bytes += linked
+                    continue
+            copied = _copy_one(source, target)
             if copied is None:
                 vanished.append("/".join(relative_parts))
                 continue
             copied_files += 1
             copied_bytes += copied
 
-    return CopiedSet(copied_files, copied_bytes, tuple(vanished)), False
+    return CopiedSet(copied_files, copied_bytes, tuple(vanished), linked_files, linked_bytes), False
 
 
 def copy_backup_files(
@@ -176,18 +233,45 @@ def copy_backup_files(
     artwork_root: Path,
     destination: Path,
     should_stop: Callable[[], bool] = lambda: False,
+    link_from: Path | None = None,
 ) -> CopiedFiles:
     """Copia media, artwork y avatars a `destination` y devuelve el recuento por conjunto.
 
     Si `should_stop()` devuelve True antes de un fichero, deja de copiar y
     devuelve lo copiado hasta ahí, sin lanzar.
+
+    `link_from` es el directorio de la copia anterior (misma estructura interna
+    que `destination`); sin él, todo se copia.
     """
+    fallbacks = _LinkFallbacks()
+    try:
+        return _copy_all(media_root, artwork_root, destination, should_stop, link_from, fallbacks)
+    finally:
+        if fallbacks.count:
+            logger.warning(
+                "el enlace duro no funcionó para %d fichero(s) y se copiaron de verdad "
+                "(primer error: %s)",
+                fallbacks.count,
+                fallbacks.first_error,
+            )
+
+
+def _copy_all(
+    media_root: Path,
+    artwork_root: Path,
+    destination: Path,
+    should_stop: Callable[[], bool],
+    link_from: Path | None,
+    fallbacks: _LinkFallbacks,
+) -> CopiedFiles:
     media, stopped = _copy_tree(
         source_root=media_root,
         target_root=destination / "media",
         should_include_file=lambda name: True,
         pruned_top_level_directories=frozenset(),
         should_stop=should_stop,
+        link_root=link_from / "media" if link_from is not None else None,
+        fallbacks=fallbacks,
     )
     if stopped:
         return CopiedFiles(media=media, artwork=_EMPTY, avatars=_EMPTY)
@@ -198,6 +282,8 @@ def copy_backup_files(
         should_include_file=lambda name: name.startswith(ARTWORK_FILE_PREFIX),
         pruned_top_level_directories=frozenset({ARTWORK_TEMP_DIRECTORY, AVATARS_DIRECTORY}),
         should_stop=should_stop,
+        link_root=link_from / "artwork" if link_from is not None else None,
+        fallbacks=fallbacks,
     )
     if stopped:
         return CopiedFiles(media=media, artwork=artwork, avatars=_EMPTY)

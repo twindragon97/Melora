@@ -192,3 +192,92 @@ def test_stop_flag_after_first_file_copies_exactly_one(
     assert copied.artwork.files == 0
     assert copied.avatars.files == 0
     assert len(_relative_files(volumes[2])) == 1
+
+
+# --- Enlazado desde la copia anterior (M25 P7) ---
+
+
+@pytest.fixture
+def previous(volumes: tuple[Path, Path, Path], tmp_path: Path) -> Path:
+    """Una copia anterior real, hecha con la propia función (nacen 0600/0700)."""
+    previous_copy = tmp_path / "previous"
+    previous_copy.mkdir()
+    copy_backup_files(
+        media_root=volumes[0], artwork_root=volumes[1], destination=previous_copy
+    )
+    return previous_copy
+
+
+def test_linked_file_shares_inode_with_the_previous_copy(
+    volumes: tuple[Path, Path, Path], previous: Path
+) -> None:
+    copied = _copy(volumes, link_from=previous)
+    linked = volumes[2] / "media" / "ab" / "track.mp3"
+    original = previous / "media" / "ab" / "track.mp3"
+    assert os.stat(linked).st_ino == os.stat(original).st_ino
+    assert os.stat(linked).st_nlink == 2
+    assert copied.media.linked_files == 2
+    assert copied.artwork.linked_files == 1
+    assert copied.media.linked_bytes == 8
+    assert (copied.media.files, copied.media.bytes) == (2, 8)
+
+
+def test_avatars_are_never_linked(
+    volumes: tuple[Path, Path, Path], previous: Path
+) -> None:
+    copied = _copy(volumes, link_from=previous)
+    assert copied.avatars.linked_files == 0
+    assert copied.avatars.files == 2
+    target = volumes[2] / "avatars" / "user.webp"
+    assert os.stat(target).st_nlink == 1
+
+
+def test_file_missing_from_previous_copy_is_really_copied(
+    volumes: tuple[Path, Path, Path], previous: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _write(volumes[0] / "cd" / "new.mp3", b"new!")
+    with caplog.at_level("WARNING", logger=file_copy.logger.name):
+        copied = _copy(volumes, link_from=previous)
+    # Un fichero nuevo no es un fallo de enlace: no debe contarse ni registrarse como tal.
+    assert not [r for r in caplog.records if "enlace duro" in r.getMessage()]
+    new_target = volumes[2] / "media" / "cd" / "new.mp3"
+    assert new_target.read_bytes() == b"new!"
+    assert os.stat(new_target).st_nlink == 1
+    assert copied.media.files == 3
+    assert copied.media.linked_files == 2
+
+
+def test_failing_link_falls_back_to_copy_per_file_and_logs_once(
+    volumes: tuple[Path, Path, Path],
+    previous: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(source: object, target: object) -> None:
+        raise PermissionError("sin enlaces duros aquí")
+
+    monkeypatch.setattr(file_copy.os, "link", refuse)
+    with caplog.at_level("WARNING", logger=file_copy.logger.name):
+        copied = _copy(volumes, link_from=previous)
+    assert copied.media.linked_files == copied.artwork.linked_files == 0
+    assert (copied.media.files, copied.artwork.files) == (2, 1)
+    assert (volumes[2] / "media" / "top.flac").read_bytes() == b"123"
+    assert len([r for r in caplog.records if "enlace duro" in r.getMessage()]) == 1
+
+
+def test_without_link_from_nothing_is_linked(volumes: tuple[Path, Path, Path]) -> None:
+    copied = _copy(volumes)
+    assert copied.media.linked_files == copied.artwork.linked_files == 0
+    assert os.stat(volumes[2] / "media" / "top.flac").st_nlink == 1
+
+
+@posix_only
+def test_linking_does_not_change_the_previous_copy_modes(
+    volumes: tuple[Path, Path, Path], previous: Path
+) -> None:
+    _copy(volumes, link_from=previous)
+    for path in (
+        previous / "media" / "top.flac",
+        volumes[2] / "media" / "top.flac",
+    ):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
