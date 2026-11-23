@@ -3,14 +3,14 @@
 Funcion PURA: lee lineas ya parseadas del diario y devuelve que reaplicar y en que orden. No toca la base, no
 necesita el llavero y no decide que sujetos estan borrados (el aplicador los omite: ya tiene los `user_id`).
 
-Regla unica para los cinco tipos (enmienda a ADR-0039 §6): se aplican, EN ORDEN DE GENERACION, las entradas con
+Regla unica para todos los tipos que planifica, los `*_KIND` de este modulo (enmienda a ADR-0039 §6): se aplican, EN ORDEN DE GENERACION, las entradas con
 `generation > journal_generation` de la base restaurada. No vale «gana la mas reciente por sujeto»: un
 `permissions_changed` es una DIFERENCIA (`revoked`, `restored`), asi que una sola entrada no determina el estado.
 Sigue siendo idempotente porque cada operacion es de conjuntos.
 
-Lo que el codigo escribe de verdad en el `payload` (no lo que dice la prosa de ADR-0039):
-`role_changed` -> `{"from", "to"}`; `permissions_changed` -> `{"revoked", "restored"}` (diferencia);
-`owner_transferred` -> `{"to_digest"}` y el sujeto de la linea es el Owner SALIENTE.
+La forma del `payload` de cada tipo la fija el escritor del diario y la lee `_operations_for` de este modulo, no la prosa
+de ADR-0039: leer ahi, no aqui. Dos rarezas que el codigo no deja a la vista: `permissions_changed` es una
+DIFERENCIA, y en `owner_transferred` el sujeto de la linea es el Owner SALIENTE.
 
 Los mensajes de error llevan la generacion y el motivo, nunca digests ni seudonimos.
 """

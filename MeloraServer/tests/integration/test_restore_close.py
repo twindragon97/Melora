@@ -167,7 +167,9 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     assert (entry.actor_user_id, entry.actor_session_id, entry.target_user_id, entry.resource_type, entry.resource_id) == (
         None, None, None, None, None,
     )
-    # Solo recuentos: ningun identificador, digest ni nombre de permiso (los ocho valores son enteros).
+    # Solo recuentos: ningun identificador, digest ni nombre de permiso (TODOS los valores son enteros).
+    # La comparacion es exacta a proposito: una clave nueva en el resumen de auditoria rompe aqui, para que
+    # nada se cuele en la auditoria sin decidirlo. Al anadir una, se anade tambien aqui.
     assert entry.change_summary == {
         "generations_replayed": 3,
         "tombstones_restored": 2,
@@ -177,6 +179,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
         "permission_diffs_reapplied_count": 6,
         "reapply_skipped_count": 7,
         "reapply_protected_owner_skipped_count": 8,
+        "external_accounts_unlinked_count": 0,
     }
     assert state.state == "idle"
     assert state.last_reconciled_at is not None

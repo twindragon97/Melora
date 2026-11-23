@@ -423,6 +423,62 @@ class PendingTurn:
         await audit_store.record(self._connection, build_entry(actor))
 
 
+@dataclass(frozen=True, slots=True)
+class LastFmPurgeResult:
+    """Lo que borró `purge_lastfm_user_data`; el camino vivo lo vuelca al registro y decide si audita."""
+
+    outbox: int
+    loves_queued: int
+    loves_sent: int
+    signals: int
+    syncs: int
+    link_deleted: bool
+    pending_deleted: bool
+
+
+async def purge_lastfm_user_data(
+    connection: AsyncConnection, user_id: uuid.UUID, *, purge_user_data: bool
+) -> LastFmPurgeResult:
+    """LA secuencia de desvincular Last.fm: el orden de estas operaciones esta escrito AQUI y en ningun otro sitio.
+
+    La usan `LastFmLinkStore.unlink` (camino vivo) y `backup.reconciliation_reapply` (reaplicacion de una
+    restauracion). Cambiar el orden o anadir un paso es cambiarlo para los dos a la vez.
+
+    Es la purga de DATOS, no todo `unlink`. Lo que queda fuera, porque es de cada llamador y no del estado final:
+
+    * el `FOR UPDATE` del vinculo, la auditoria y el `stage` en el diario son del camino vivo (la reaplicacion corre
+      al arrancar sin concurrencia, no audita y ya esta reaplicando una linea del diario que existe);
+    * `purge_user_data` lo decide quien llama. El vivo lo pone a `True` solo si habia vinculo; la reaplicacion, siempre,
+      aunque la copia no traiga fila de vinculo, porque lo que cuenta es el estado final. Con `False` solo se borran
+      el vinculo y el pendiente, que es lo que hacia `unlink` sin vinculo.
+
+    `always_notify=True`: `pg_notify` entrega al confirmar la transaccion de quien llama y se descarta si se revierte.
+    """
+    params = {"user_id": user_id}
+    outbox = loves_queued = loves_sent = None
+    signals = syncs = 0
+    if purge_user_data:
+        outbox = await connection.execute(_DELETE_ALL_SCROBBLES, params)
+        loves_queued = await connection.execute(_DELETE_LOVE_QUEUE, params)
+        loves_sent = await connection.execute(_DELETE_LOVE_SENT, params)
+        # §9: con el vínculo ya bloqueado (en el vivo), y sin pasar por `settings` ni la caché compartida.
+        purged = await purge_and_publish(connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True)
+        signals, syncs = purged.signals, purged.syncs
+        await delete_generated_data(connection, user_id)
+        await purge_loved_data(connection, user_id)
+    link = (await connection.execute(_DELETE_LINK, params)).first()
+    pending = await connection.execute(_DELETE_PENDING, params)
+    return LastFmPurgeResult(
+        outbox=outbox.rowcount if outbox is not None else 0,
+        loves_queued=loves_queued.rowcount if loves_queued is not None else 0,
+        loves_sent=loves_sent.rowcount if loves_sent is not None else 0,
+        signals=signals,
+        syncs=syncs,
+        link_deleted=link is not None,
+        pending_deleted=pending.rowcount > 0,
+    )
+
+
 class LastFmLinkStore:
     def __init__(
         self,
@@ -599,34 +655,26 @@ class LastFmLinkStore:
         params = {"user_id": user_id}
         async with self._engine.begin() as connection:
             locked = (await connection.execute(_LOCK_LINK_FOR_RELINK, params)).first()
+            undelivered = 0
             if locked is not None:
                 undelivered = (await connection.execute(_COUNT_UNDELIVERED_SCROBBLES, params)).scalar_one()
-                outbox = await connection.execute(_DELETE_ALL_SCROBBLES, params)
-                loves_queued = await connection.execute(_DELETE_LOVE_QUEUE, params)
-                loves_sent = await connection.execute(_DELETE_LOVE_SENT, params)
+            purge = await purge_lastfm_user_data(connection, user_id, purge_user_data=locked is not None)
+            if locked is not None:
                 logger.info(
                     "lastfm.unlink.data_deleted user=%s undelivered=%d outbox=%d loves_queued=%d loves_sent=%d",
                     user_id,
                     undelivered,
-                    outbox.rowcount,
-                    loves_queued.rowcount,
-                    loves_sent.rowcount,
+                    purge.outbox,
+                    purge.loves_queued,
+                    purge.loves_sent,
                 )
-                # §9: con el vínculo ya bloqueado, y sin pasar por `settings` ni la caché compartida.
-                purged = await purge_and_publish(
-                    connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True
-                )
-                await delete_generated_data(connection, user_id)
-                await purge_loved_data(connection, user_id)
                 logger.info(
                     "lastfm.unlink.signals_deleted user=%s signals=%d syncs=%d",
                     user_id,
-                    purged.signals,
-                    purged.syncs,
+                    purge.signals,
+                    purge.syncs,
                 )
-            deleted = (await connection.execute(_DELETE_LINK, params)).first()
-            pending = await connection.execute(_DELETE_PENDING, params)
-            if deleted is not None:
+            if purge.link_deleted:
                 actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await audit_store.record(connection, unlinked_entry(actor))
                 # Lo último que bloquea la transacción (N5). Sin esta línea una desvinculación posterior a
@@ -637,7 +685,7 @@ class LastFmLinkStore:
                     {"provider": _JOURNAL_PROVIDER},
                     user_id=user_id,
                 )
-            return deleted is not None or pending.rowcount > 0
+            return purge.link_deleted or purge.pending_deleted
 
     @asynccontextmanager
     async def attend_pending(

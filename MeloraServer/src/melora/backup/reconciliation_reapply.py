@@ -62,19 +62,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.audit.tombstone import compute_subject_digest
 from melora.identity.account_state_write import write_account_status, write_permission_diff, write_role
 from melora.identity.permissions import OWNER_ONLY_PERMISSIONS, Permission
-from melora.lastfm.link_store import (
-    _DELETE_ALL_SCROBBLES,
-    _DELETE_LINK,
-    _DELETE_LOVE_QUEUE,
-    _DELETE_LOVE_SENT,
-    _DELETE_PENDING,
-)
-from melora.lastfm.signal_purge import (
-    PUBLISHED_AFTER_UNLINK,
-    delete_generated_data,
-    purge_and_publish,
-    purge_loved_data,
-)
+from melora.lastfm.link_store import purge_lastfm_user_data
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
@@ -341,24 +329,17 @@ async def reapply_security_state(
 async def _delete_external_credential(connection: AsyncConnection, user_id: uuid.UUID, provider: str) -> None:
     """Deja el estado final de `LastFmLinkStore.unlink`: credencial, token pendiente y datos privados de scrobbling.
 
-    El plan ya limito `provider` a `_KNOWN_EXTERNAL_PROVIDERS`. Usa las MISMAS sentencias y funciones que el camino
-    vivo (importadas de `link_store` y `signal_purge`), en su mismo orden, para que no diverjan. A diferencia del
-    camino vivo, borra los datos aunque la copia no traiga el vinculo: lo que importa es el estado final.
+    El plan ya limito `provider` a `_KNOWN_EXTERNAL_PROVIDERS`. La secuencia NO se repite aqui: es la de
+    `purge_lastfm_user_data`, la misma funcion que llama el camino vivo, asi que el orden esta escrito una sola vez.
 
-    `always_notify=True` como en el vivo: `pg_notify` entrega al confirmar la transaccion del paso 4b y se descarta si
-    se revierte, asi que no escapa de ella; los oyentes que existan despues del arranque ven `not_linked`.
+    Diferencias con el vivo, todas legitimas y todas aqui por omision: no toma el vinculo con `FOR UPDATE` (corre al
+    arrancar, sin concurrencia), no audita (la reconciliacion se audita una vez, en el paso 8) y no hace `stage` en el
+    diario (reaplica una linea que ya existe). Y purga los datos SIEMPRE (`purge_user_data=True`), aunque la copia no
+    traiga fila de vinculo, porque lo que cuenta es el estado final.
     """
     if provider != _LASTFM_PROVIDER:
         raise ReapplyError("el diario nombra un proveedor externo sin eliminacion definida")
-    params = {"user_id": user_id}
-    await connection.execute(_DELETE_ALL_SCROBBLES, params)
-    await connection.execute(_DELETE_LOVE_QUEUE, params)
-    await connection.execute(_DELETE_LOVE_SENT, params)
-    await purge_and_publish(connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True)
-    await delete_generated_data(connection, user_id)
-    await purge_loved_data(connection, user_id)
-    await connection.execute(_DELETE_LINK, params)
-    await connection.execute(_DELETE_PENDING, params)
+    await purge_lastfm_user_data(connection, user_id, purge_user_data=True)
 
 
 async def _lacks_owner_only_permissions(connection: AsyncConnection, owner_id: uuid.UUID) -> bool:

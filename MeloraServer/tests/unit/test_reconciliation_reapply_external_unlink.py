@@ -14,6 +14,7 @@ import pytest
 
 from melora.backup import reconciliation_reapply
 from melora.backup.reconciliation_reapply import reapply_security_state
+from melora.lastfm import link_store
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 
 ALICE_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
@@ -27,6 +28,7 @@ def _digest(user_id: uuid.UUID) -> bytes:
 async def _fake_purge_and_publish(connection, user_id, published_after, *, always_notify):
     connection.deleted.append(("purge_and_publish", user_id))
     connection.purge_args.append((published_after, always_notify))
+    return SimpleNamespace(signals=0, syncs=0)
 
 
 async def _fake_delete_generated_data(connection, user_id) -> None:
@@ -46,6 +48,11 @@ class _Result:
 
     def scalar_one(self) -> int:
         return self._rows[0]
+
+    rowcount = 0
+
+    def first(self) -> None:
+        return None
 
 
 class _FakeConnection:
@@ -74,9 +81,9 @@ def _stub_keyring_and_counter(monkeypatch: pytest.MonkeyPatch) -> None:
         return 0
 
     monkeypatch.setattr(reconciliation_reapply, "read_journal_generation", journal_generation)
-    monkeypatch.setattr(reconciliation_reapply, "purge_and_publish", _fake_purge_and_publish)
-    monkeypatch.setattr(reconciliation_reapply, "delete_generated_data", _fake_delete_generated_data)
-    monkeypatch.setattr(reconciliation_reapply, "purge_loved_data", _fake_purge_loved_data)
+    monkeypatch.setattr(link_store, "purge_and_publish", _fake_purge_and_publish)
+    monkeypatch.setattr(link_store, "delete_generated_data", _fake_delete_generated_data)
+    monkeypatch.setattr(link_store, "purge_loved_data", _fake_purge_loved_data)
     monkeypatch.setattr(
         reconciliation_reapply, "compute_subject_digest", lambda _keyring, user_id, key_version: _digest(user_id)
     )
@@ -98,45 +105,45 @@ def _run(connection: _FakeConnection, journal: list[dict], resurrected: frozense
     return asyncio.run(reapply_security_state(connection, keyring, journal, resurrected))
 
 
-EVERY_STEP_OF_A_LIVE_UNLINK = [
-    "scrobble_outbox",
-    "lastfm_love_queue",
-    "lastfm_love_sent",
-    "purge_and_publish",
-    "generated_data",
-    "loved_data",
-    "lastfm_link",
-    "lastfm_link_pending",
-]
+def test_reapplying_runs_the_shared_sequence_for_the_subject_only() -> None:
+    """Misma secuencia que el vivo: se mide ejecutando la funcion compartida, sin una lista propia. Bob no se toca."""
+    from melora.lastfm.link_store import purge_lastfm_user_data
 
+    expected = _FakeConnection([ALICE_ID, BOB_ID])
+    asyncio.run(purge_lastfm_user_data(expected, ALICE_ID, purge_user_data=True))
+    assert expected.deleted  # la funcion compartida hizo algo
 
-def test_reapplying_reaches_the_same_final_state_as_a_live_unlink() -> None:
-    """Cada tabla y cada purga que toca `LastFmLinkStore.unlink`, en el mismo orden; Bob no se toca."""
     connection = _FakeConnection([ALICE_ID, BOB_ID])
     result = _run(connection, [_unlink_line(ALICE_ID, {"provider": "lastfm"})])
-    assert connection.deleted == [(step, ALICE_ID) for step in EVERY_STEP_OF_A_LIVE_UNLINK]
-    assert connection.purge_args == [(PUBLISHED_AFTER_UNLINK, True)]
+    assert connection.deleted == expected.deleted
+    assert connection.purge_args == expected.purge_args == [(PUBLISHED_AFTER_UNLINK, True)]
+    assert {user_id for _, user_id in connection.deleted} == {ALICE_ID}
     assert result.external_accounts_unlinked == 1
     assert result.skipped_unknown_subject == 0
 
 
-def test_the_statements_are_the_ones_the_live_unlink_uses() -> None:
-    """Una sola lista: si el vivo cambia de sentencia, la reaplicacion la cambia con el."""
+def test_the_reapply_calls_the_shared_purge_with_user_data_always(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Llama a la funcion compartida (no repite la secuencia) y purga datos aunque no haya fila de vinculo."""
     import inspect
 
-    from melora.lastfm import link_store
+    calls: list[tuple[uuid.UUID, bool]] = []
 
-    live_source = inspect.getsource(link_store.LastFmLinkStore.unlink)
-    for name in ("_DELETE_ALL_SCROBBLES", "_DELETE_LOVE_QUEUE", "_DELETE_LOVE_SENT", "_DELETE_LINK", "_DELETE_PENDING"):
-        assert name in live_source
-        assert getattr(reconciliation_reapply, name) is getattr(link_store, name)
+    async def recorder(_connection, user_id, *, purge_user_data):
+        calls.append((user_id, purge_user_data))
+
+    monkeypatch.setattr(reconciliation_reapply, "purge_lastfm_user_data", recorder)
+    _run(_FakeConnection([ALICE_ID]), [_unlink_line(ALICE_ID, {"provider": "lastfm"})])
+    assert calls == [(ALICE_ID, True)]
+    source = inspect.getsource(reconciliation_reapply)
+    for repeated in ("_DELETE_", "purge_loved_data", "purge_and_publish", "delete_generated_data"):
+        assert repeated not in source
 
 
 def test_a_failure_midway_propagates_so_the_transaction_rolls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     async def boom(_connection, _user_id) -> None:
         raise RuntimeError("fallo en la purga")
 
-    monkeypatch.setattr(reconciliation_reapply, "purge_loved_data", boom)
+    monkeypatch.setattr(link_store, "purge_loved_data", boom)
     connection = _FakeConnection([ALICE_ID])
     with pytest.raises(RuntimeError):
         _run(connection, [_unlink_line(ALICE_ID, {"provider": "lastfm"})])

@@ -39,6 +39,8 @@ class ReconciliationCounts:
     reapply_skipped: int
     #: Omisiones por decision: el Owner protegido que el diario habria desactivado o degradado.
     reapply_protected_owner_skipped: int
+    #: Cuentas externas que la reaplicacion volvio a desvincular segun el diario.
+    external_accounts_unlinked: int = 0
 
 
 async def close_reconciliation(
@@ -66,6 +68,7 @@ async def close_reconciliation(
                     counts.permission_diffs_reapplied,
                     counts.reapply_skipped,
                     counts.reapply_protected_owner_skipped,
+                    counts.external_accounts_unlinked,
                 ),
             ),
         )

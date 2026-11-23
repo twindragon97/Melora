@@ -95,6 +95,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         return ReapplyResult(
             statuses_applied=1, roles_applied=2, permission_diffs_applied=3,
             skipped_unknown_subject=10, skipped_resurrected=20, skipped_protected_owner=300,
+            external_accounts_unlinked=4000,
         )
 
     async def purge(engine, user_ids):
@@ -162,6 +163,12 @@ async def test_the_audited_counts_keep_protected_owner_skips_apart_from_the_othe
     assert (counts.statuses_reapplied, counts.roles_reapplied, counts.permission_diffs_reapplied) == (1, 2, 3)
     assert counts.reapply_skipped == 30
     assert counts.reapply_protected_owner_skipped == 300
+
+
+async def test_the_external_account_unlinks_reach_the_step_8_counts(steps: _Recorder) -> None:
+    await _run()
+
+    assert steps.counts.external_accounts_unlinked == 4000
 
 
 async def test_a_step_5_failure_marks_failed_with_step_5_and_a_valid_code_and_raises(steps: _Recorder) -> None:

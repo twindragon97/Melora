@@ -336,6 +336,7 @@ class SummaryKey(StrEnum):
     PERMISSION_DIFFS_REAPPLIED_COUNT = "permission_diffs_reapplied_count"
     REAPPLY_SKIPPED_COUNT = "reapply_skipped_count"
     REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT = "reapply_protected_owner_skipped_count"
+    EXTERNAL_ACCOUNTS_UNLINKED_COUNT = "external_accounts_unlinked_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -553,6 +554,7 @@ class ChangeSummary:
         permission_diffs_reapplied: int,
         reapply_skipped: int,
         reapply_protected_owner_skipped: int,
+        external_accounts_unlinked: int = 0,
     ) -> ChangeSummary:
         """Recuentos de la reconciliacion tras restaurar: cuantas generaciones, tombstones, identidades y cambios
         de estado, rol y permisos reaplicados (y omitidos), nunca cuales ni de quien.
@@ -570,6 +572,7 @@ class ChangeSummary:
                 (SummaryKey.PERMISSION_DIFFS_REAPPLIED_COUNT, permission_diffs_reapplied),
                 (SummaryKey.REAPPLY_SKIPPED_COUNT, reapply_skipped),
                 (SummaryKey.REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT, reapply_protected_owner_skipped),
+                (SummaryKey.EXTERNAL_ACCOUNTS_UNLINKED_COUNT, external_accounts_unlinked),
             )
         )
 
