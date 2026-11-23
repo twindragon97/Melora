@@ -87,6 +87,30 @@ Las pruebas de **integración** son piezas aparte de `test-verifier`, después d
 máquina**, así que la prueba de dos copias consecutivas de punta a punta va por la vía del contenedor desechable
 —nunca contra `melora` ni `melora_ci`—, que es la que ya se usó para medir la restauración real.
 
+## 4 bis. Residuos abiertos tras las puertas de P7 (2026-11-23)
+
+1. **Dos protecciones nuevas no están comprobadas en esta máquina.** Las pruebas del enlace simbólico intermedio y
+   del modo flojo heredado son `posix_only` y **se omiten en Windows**, así que hoy son código que compila y nada
+   más. Hay una vía medida para ejecutarlas de verdad (la de la medición 35 de P2c): `docker run --rm --no-deps`
+   sobre la imagen de `api` con `src` y `tests` montados, instalando `pytest` con `--target` y apuntando
+   `PYTHONPATH`, porque la imagen no trae `pytest` y su entorno virtual no trae `pip`. **Mientras no se ejecuten
+   ahí, no deben contarse como protección.**
+2. **Las copias con nombre futuro ya no cuentan como buenas, y por eso tampoco se borran.** Es la dirección segura
+   —una copia que no entendemos no se destruye—, pero significa que si el reloj estuvo adelantado más de la holgura,
+   esos directorios **se acumulan** hasta que alguien los retire a mano. La API de administración debería **asomar
+   que existen copias que no cuentan**, porque si no el owner ve «7 copias» y tiene el disco lleno de otra cosa.
+3. **La pasada saltada por cerrojo ocupado es indistinguible de «todo bien»** para quien vigile. El programador y la
+   marca de fallo tienen que alarmar por **«no hay copia buena más nueva que N horas»**, no sólo por pasadas
+   fallidas: si alguna vez quedara un tenedor de la clave 15 colgado, el owner se quedaría sin copias **sin que
+   nada falle a la vista**.
+4. **La retención no es cancelable.** El borrado corre en un hilo que la cancelación no interrumpe, y el cerrojo se
+   suelta antes de que termine. El daño está acotado —lo que se borra ya está renombrado a descartable—, pero una
+   pasada nueva puede entrar y tropezar con el mismo directorio. La copia de ficheros ya resolvió esto con una
+   espera explícita; aquí falta o falta decir por qué no hace falta.
+5. **`files.bytes` del manifiesto cuenta bytes lógicos, no ocupación en disco.** Con enlaces, sumar por copia da
+   ~7× la realidad. Quien lea el manifiesto para estimar espacio se equivocará, y la cifra de disco de la pantalla
+   de P8 tiene que deduplicar por inodo.
+
 ## 5. Deudas que P7 hereda y no resuelve
 
 - La fila de la clave 15 en `advisory-lock-keys.md` **se comita junto al ayudante que la usa**, no antes: un registro
