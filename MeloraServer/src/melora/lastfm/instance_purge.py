@@ -34,9 +34,11 @@ from melora.lastfm.link_notify import notify_link_changed
 from melora.lastfm.link_service import HINT_UNLINKED
 from melora.lastfm.link_store import JOURNAL_PROVIDER
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
+from melora.lastfm.purge_pending_marker import clear_purge_pending_marker
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
-from melora.platform.security_journal.writer import stage
+from melora.platform.config import security_journal_directory
+from melora.platform.security_journal.writer import flush, journal_path, stage
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +214,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         )
         await _notify_affected(connection, affected, link_holders)
         await _stage_unlinked(connection, unlinked_users)
+    await _flush_journal_after_commit(engine)
+    # Las cachés compartidas ya estan borradas otra vez: el aviso que dejo una restauracion deja de tener sentido.
+    clear_purge_pending_marker(security_journal_directory())
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
         "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
@@ -242,8 +247,8 @@ async def _delete_returning_users(connection: AsyncConnection, statement, affect
 
 
 async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]) -> None:
-    """Una línea de diario por usuario que tenía vínculo, como `unlink`: sin ella, restaurar una copia anterior
-    resucitaría los vínculos con su `sk` y deshacería un borrado que exigen los términos de Last.fm.
+    """Una línea de diario por usuario que tenía vínculo, como `unlink`. Sólo es la fila espejo: llega al fichero
+    que lee la reconciliación con `_flush_journal_after_commit`; ver ese docstring.
 
     Lo último que bloquea la transacción (N5) y en la misma transacción que el borrado. Orden estable por
     reproducibilidad de la cadena."""
@@ -254,6 +259,19 @@ async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]
             {"provider": JOURNAL_PROVIDER},
             user_id=user_id,
         )
+
+
+async def _flush_journal_after_commit(engine: AsyncEngine) -> None:
+    """Pasa las filas espejo al fichero del diario; un fallo NO deshace el purgado.
+
+    `stage` sólo inserta en la base y la reconciliación lee el fichero: con `api` parado y una restauración antes
+    de volver a arrancar, las filas pendientes se irían con la base sustituida y los vínculos volverían con su `sk`,
+    deshaciendo un borrado que exigen los términos de Last.fm. Misma política que
+    `user_deletion._flush_journal_after_commit`. Sólo la clase del error al log: el mensaje puede llevar rutas."""
+    try:
+        await flush(engine, journal_path(security_journal_directory()))
+    except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; ver docstring
+        logger.error("lastfm.instance_purge.journal_flush_failed error=%s", type(exc).__name__)
 
 
 async def _notify_affected(connection: AsyncConnection, affected: set[UUID], link_holders: set[UUID]) -> None:

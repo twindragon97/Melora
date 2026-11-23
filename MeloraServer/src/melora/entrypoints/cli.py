@@ -375,6 +375,7 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.lastfm.instance_purge import PURGE_EXPLANATION, PurgeLockTimeout, purge_instance_lastfm_data
+    from melora.platform.security_journal.format import JournalFormatError
 
     if not args.yes:
         print(PURGE_EXPLANATION)
@@ -388,6 +389,14 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
             print(
                 "No se ha borrado nada: otro proceso mantiene bloqueados los vínculos de Last.fm. "
                 "Vuelve a intentarlo en unos segundos.",
+                file=sys.stderr,
+            )
+            return 1
+        except JournalFormatError:
+            print(
+                "No se ha borrado nada: algun usuario con vínculo de Last.fm no tiene `subject_digest` (el relleno "
+                "de digests no ha corrido) y el diario no puede registrar su desvinculación. Arranca `api` para que "
+                "el relleno se ejecute, o ejecuta la migración pendiente, y vuelve a lanzar el comando.",
                 file=sys.stderr,
             )
             return 1
