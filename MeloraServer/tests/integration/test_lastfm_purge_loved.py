@@ -8,13 +8,26 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from pathlib import Path
 
+import pytest
+
+from melora.platform import config
 from melora.lastfm.instance_purge import InstancePurgeCounts, purge_instance_lastfm_data
 from melora.lastfm.signal_store import LinkGuard
 from tests.integration.test_loved_purge_paths import lp  # noqa: F401  (`lp` es una fixture; limpia lo de loved)
 from tests.integration.test_signal_purge import P, p  # noqa: F401  (`p` es una fixture que usa `lp`)
 
 STEP_TIMEOUT = 30
+
+
+@pytest.fixture(autouse=True)
+def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """La marca de agua del purgado va al directorio de instancia, que aqui no es `/data/instance`."""
+    monkeypatch.setattr(config, "_INSTANCE_ROOT", tmp_path)
+    return tmp_path
+
+
 LOVED_ONLY = InstancePurgeCounts(
     signals=0,
     signal_syncs=0,

@@ -13,6 +13,7 @@ from melora.backup import restore
 from melora.backup.errors import BackupError
 from melora.backup.restore import build_pg_restore_argv, restore_backup
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
+from melora.lastfm.purge_pending_marker import LAST_PURGE_WATERMARK_NAME, PURGE_PENDING_MARKER_NAME
 from melora.platform.config import DatabaseRoleCredentials, Settings
 
 OWNER_PASSWORD = "s3cr3t-owner-password"
@@ -51,7 +52,7 @@ class _Harness:
         self.artwork_root = tmp_path / "artwork"
         self.plan = SimpleNamespace(
             backup_directory=self.backup,
-            manifest=SimpleNamespace(instance_id="0123456789abcdef"),
+            manifest=SimpleNamespace(instance_id="0123456789abcdef", started_at="2026-11-20T10:30:05Z"),
             dump_file=self.backup / "database.dump",
             media_directory=self.backup / "media",
             artwork_directory=self.backup / "artwork",
@@ -206,3 +207,61 @@ async def test_a_symlink_in_the_backup_is_a_backup_error(harness: _Harness, tmp_
         pytest.skip("no se pueden crear enlaces simbolicos aqui")
     with pytest.raises(BackupError):
         await harness.go()
+
+
+# La copia del arnes se tomo el 2026-11-20 10:30:05Z.
+def _pending_marker(harness: _Harness) -> Path:
+    return harness.instance / PURGE_PENDING_MARKER_NAME
+
+
+def _set_watermark(harness: _Harness, content: str) -> None:
+    (harness.instance / LAST_PURGE_WATERMARK_NAME).write_text(content, encoding="utf-8")
+
+
+async def test_a_purge_after_the_backup_writes_the_purge_pending_marker(harness: _Harness) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+
+    await harness.go()
+
+    assert _pending_marker(harness).is_file()
+
+
+async def test_a_backup_taken_after_the_purge_clears_a_stale_purge_pending_marker(harness: _Harness) -> None:
+    _set_watermark(harness, "2026-11-19T08:00:00+00:00")
+    _pending_marker(harness).write_text("aviso rancio", encoding="utf-8")
+
+    await harness.go()
+
+    assert not _pending_marker(harness).exists()
+
+
+async def test_no_purge_watermark_clears_a_stale_purge_pending_marker(harness: _Harness) -> None:
+    _pending_marker(harness).write_text("aviso rancio", encoding="utf-8")
+
+    await harness.go()
+
+    assert not _pending_marker(harness).exists()
+
+
+async def test_an_unreadable_watermark_is_logged_and_leaves_the_marker_as_it_is(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_watermark(harness, "esto no es una fecha")
+    _pending_marker(harness).write_text("aviso", encoding="utf-8")
+
+    with caplog.at_level("ERROR", logger="melora.backup.restore"):
+        await harness.go()
+
+    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso"
+    assert "UnreadableWatermarkError" in caplog.text
+    assert "esto no es una fecha" not in caplog.text
+
+
+async def test_the_purge_pending_marker_is_settled_after_the_database_and_before_the_files(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(restore, "_settle_purge_pending_marker", lambda *args: harness.events.append("marker"))
+
+    await harness.go()
+
+    assert harness.events == ["validate", "S1", "pg_restore", "marker", "files"]

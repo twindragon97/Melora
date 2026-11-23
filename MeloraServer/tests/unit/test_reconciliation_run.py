@@ -45,7 +45,6 @@ class _Recorder:
         self.lose_claim_after: str | None = None  # la comprobacion que sigue a esta llamada
         self.error: Exception | None = None
         self.unlinked = 4000  # lo que dice el paso 4b que desvinculo
-        self.markers: list[tuple[Path, int]] = []
 
     def _hit(self, name: str) -> None:
         previous = self.calls[-1] if self.calls else None
@@ -100,10 +99,6 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
             external_accounts_unlinked=rec.unlinked, credentials_marked_must_change=50000,
         )
 
-    def write_marker(instance_directory, *, unlink_lines):
-        rec.markers.append((instance_directory, unlink_lines))
-        return True
-
     async def purge(engine, user_ids):
         rec._hit("5")
 
@@ -133,7 +128,6 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         "claim_reconciliation": claim, "assert_claim_held": assert_held, "mark_failed": mark_failed,
         "heartbeat": heartbeat, "append_missing_tombstones": append, "restore_tombstones": restore,
         "contain_resurrected_identities": contain, "reapply_security_state": reapply,
-        "write_purge_pending_marker": write_marker,
         "purge_resurrected_identities": purge,
         "apply_audit_retention": retention, "verify_no_residue": verify,
         "replay_journal_into_mirror": replay, "close_reconciliation": close,
@@ -179,18 +173,15 @@ async def test_the_external_account_unlinks_reach_the_step_8_counts(steps: _Reco
     assert steps.counts.credentials_marked_must_change == 50000
 
 
-async def test_reapplying_an_unlink_line_writes_the_purge_pending_marker(steps: _Recorder) -> None:
-    await _run()
+async def test_reapplying_unlink_lines_writes_no_purge_pending_marker(steps: _Recorder, tmp_path: Path) -> None:
+    """Una desvinculacion normal de usuario deja la misma linea que un purgado de instancia: no prueba un purgado.
+    El directorio es real a proposito: cualquier fichero que la reconciliacion deje en el aparece aqui."""
+    await run_module.run_reconciliation(
+        _Engine(), object(), instance_directory=tmp_path, claimant="test", heartbeat_period_seconds=3600
+    )
 
-    assert steps.markers == [(Path("/x"), 4000)]
-
-
-async def test_reapplying_no_unlink_line_writes_no_marker(steps: _Recorder) -> None:
-    steps.unlinked = 0
-
-    await _run()
-
-    assert steps.markers == []
+    assert steps.counts.external_accounts_unlinked == 4000
+    assert list(tmp_path.iterdir()) == []
 
 
 async def test_a_step_5_failure_marks_failed_with_step_5_and_a_valid_code_and_raises(steps: _Recorder) -> None:

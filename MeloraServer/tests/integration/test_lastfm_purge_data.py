@@ -9,17 +9,48 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
 
 from melora.entrypoints.cli import main
+from melora.lastfm import instance_purge
+from melora.platform import config
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL
 from melora.lastfm.instance_purge import InstancePurgeCounts, PurgeLockTimeout, purge_instance_lastfm_data
 from melora.lastfm.signal_store import LinkGuard
 from tests.integration.test_signal_purge import P, p  # noqa: F401  (`p` es una fixture)
 
 STEP_TIMEOUT = 30
+
+
+@pytest.fixture(autouse=True)
+def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """El purgado escribe la marca de agua en el directorio de instancia, que aqui no es `/data/instance`.
+
+    La orden (`main`) no recibe el directorio, asi que se sustituye la raiz que `security_journal_directory`
+    devuelve; las llamadas directas podrian pasar `instance_directory=`, pero asi cubre las dos vias."""
+    monkeypatch.setattr(config, "_INSTANCE_ROOT", tmp_path)
+
+    async def flush_everything(engine: object, journal_file: Path) -> int:
+        # ADVERTENCIA AL SIGUIENTE QUE LEA ESTO: este doble dice SIEMPRE que lo vacio todo, asi que en este
+        # fichero `journal_flushed` no puede ser falso nunca y **el vaciado del diario NO esta cubierto aqui**.
+        # Para eso estan `tests/unit/test_lastfm_instance_purge_journal.py` (donde el doble devuelve el numero real
+        # de lineas encoladas, de modo que un vaciado corto SI se detecta) y las pruebas del propio `flush`.
+        #
+        # Por que hace falta el doble, verificado por el orquestador leyendo `writer.flush`: `flush` se detiene en
+        # el primer hueco y exige que el fichero cuadre con el espejo. Al redirigir el directorio de instancia a un
+        # `tmp_path` vacio, el espejo lleva las filas que siembra la propia prueba y el fichero esta vacio, asi que
+        # NO PUEDE cuadrar por construccion -- no es un defecto del vaciado, es el precio de redirigir el
+        # directorio. Antes de M25 P6 esto se tragaba en silencio (`FileNotFoundError` capturado); ahora el purgado
+        # comprueba el retorno del vaciado, y por eso aqui hace falta decirlo explicitamente en vez de ignorarlo.
+        return 10**6
+
+    monkeypatch.setattr(instance_purge, "flush", flush_everything)
+    return tmp_path
+
+
 WAIT_BLOCKED_SECONDS = 10.0
 #: `graph` (artista 1 + 6 similares + 4 etiquetas), una etiqueta con 2 pistas, una duración y una resolución.
 CACHE_ROWS = 11 + 3 + 1 + 1

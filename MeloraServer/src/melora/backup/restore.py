@@ -12,10 +12,12 @@ aqui abriria la compuerta sin reconciliar.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from melora.backup.database_dump import _clip, build_pg_dump_env, run_subprocess
@@ -27,7 +29,16 @@ from melora.backup.restore_plan import (
     validate_backup,
     write_restore_marker,
 )
+from melora.lastfm.purge_pending_marker import (
+    PURGE_COMMAND,
+    UnreadableWatermarkError,
+    clear_purge_pending_marker,
+    read_last_purge_watermark,
+    write_purge_pending_marker,
+)
 from melora.platform.config import Settings, security_journal_directory
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_PG_RESTORE_TIMEOUT_SECONDS = 3600.0
 
@@ -105,9 +116,10 @@ async def restore_backup(
     from melora.platform.config import load_artwork_root
 
     environment = build_pg_restore_env(settings)  # falla antes de escribir nada si no hay contrasena
+    state_directory = instance_directory or security_journal_directory()
     try:
         plan = validate_backup(backup_directory)
-        write_restore_marker(instance_directory or security_journal_directory(), plan)
+        write_restore_marker(state_directory, plan)
     except OSError as error:
         raise BackupError(f"no se pudo preparar la restauracion desde {backup_directory}: {error}") from error
 
@@ -119,10 +131,47 @@ async def restore_backup(
             f"S1 sigue puesto: {_clip(stderr)}"
         )
 
+    # Antes de los ficheros: las cachés compartidas de Last.fm viven en la base, y en cuanto esta esta restaurada el
+    # aviso ya es cierto. Esperar al final convertiria un fallo de la copia de ficheros en un aviso que nunca se escribe.
+    await asyncio.to_thread(_settle_purge_pending_marker, state_directory, plan.manifest.started_at)
+
     files = await asyncio.to_thread(
         restore_files, plan, media_root=media_root or DEFAULT_MEDIA_ROOT, artwork_root=artwork_root or load_artwork_root()
     )
     return RestoreResult(plan=plan, files=files)
+
+
+def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: str) -> None:
+    """Deja el marcador de «purgado de Last.fm pendiente» cierto para la copia que acaba de restaurarse.
+
+    Se compara con `started_at` y NO con `finished_at`: el volcado toma su instantanea al empezar, y `finished_at`
+    se toma despues de copiar los ficheros, asi que un purgado confirmado durante la copia parecería anterior a ella
+    aunque el volcado si lleve las cachés.
+
+    Dos direcciones. Purgado posterior a la copia: se escribe. Ausente o no posterior: se BORRA si lo hubiera, porque
+    un aviso rancio de una restauracion anterior volveria a ordenar al operador borrar los datos de toda la instancia.
+
+    Nunca propaga: la base ya esta restaurada y un aviso no puede tumbar la restauracion. Si no se puede saber la
+    fecha (marca ilegible, fecha de la copia ilegible o error de E/S), el fichero de marca existe y por tanto SI hubo
+    un purgado; lo que no se sabe es cuando. Se registra y el marcador se deja como esta: no borrarlo es el lado seguro.
+    """
+    try:
+        backup_started = datetime.fromisoformat(backup_started_at)
+        if backup_started.tzinfo is None:
+            raise ValueError("la fecha de la copia no lleva zona horaria")  # compararla con una aware lanzaria
+        last_purge = read_last_purge_watermark(instance_directory)
+    except (UnreadableWatermarkError, ValueError, OSError) as error:
+        logger.error(
+            "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); el marcador de "
+            "purgado pendiente se deja como esta",
+            type(error).__name__,
+        )
+        return
+    if last_purge is not None and last_purge > backup_started:
+        write_purge_pending_marker(instance_directory, backup_taken_at=backup_started, last_purge_at=last_purge)
+        logger.warning("restauracion: la copia es anterior al ultimo purgado de Last.fm; ejecuta `%s`", PURGE_COMMAND)
+        return
+    clear_purge_pending_marker(instance_directory)
 
 
 def restore_files(plan: RestorePlan, *, media_root: Path, artwork_root: Path) -> RestoredFiles:

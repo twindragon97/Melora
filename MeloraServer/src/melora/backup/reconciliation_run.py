@@ -40,7 +40,6 @@ from melora.backup.reconciliation_close import ReconciliationCounts, close_recon
 from melora.backup.reconciliation_reapply import ReapplyError, reapply_security_state
 from melora.backup.reconciliation_purge import purge_resurrected_identities
 from melora.backup.reconciliation_verify import verify_no_residue
-from melora.lastfm.purge_pending_marker import PURGE_COMMAND, write_purge_pending_marker
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import (
     JournalReconciliationError,
@@ -218,26 +217,9 @@ async def _run_steps(
         reapplied = await reapply_security_state(
             connection, keyring, journal_fields, frozenset(containment.pseudonyms_by_user_id)
         )
-    if reapplied.external_accounts_unlinked:
-        # Hubo un purgado posterior a la copia: las cachés compartidas de Last.fm (sin linea de diario) han vuelto.
-        # Tras confirmar la reaplicacion, no dentro de su transaccion; se repite en una reanudacion y es idempotente.
-        #
-        # El marcador es un AVISO y la reconciliacion es el camino critico, asi que un fallo al escribirlo NO la
-        # tumba: se registra y se sigue. Misma politica que el vaciado del diario tras una operacion ya confirmada
-        # (`_flush_journal_after_commit` en `identity/user_deletion.py`). Sin esto, un volumen de instancia de solo
-        # lectura o un disco lleno harian fallar el paso 4b DESPUES de haber reaplicado, que es lo peor de los dos
-        # mundos: el estado ya cambio y la reconciliacion no cierra.
-        try:
-            write_purge_pending_marker(instance_directory, unlink_lines=reapplied.external_accounts_unlinked)
-        except OSError as error:
-            logger.error(
-                "reconciliacion: no se pudo dejar el marcador de purgado pendiente (%s); ejecuta `%s` igualmente",
-                type(error).__name__,
-                PURGE_COMMAND,
-            )
-        logger.warning(
-            "reconciliacion: las cachés compartidas de Last.fm han vuelto con la copia; ejecuta `%s`", PURGE_COMMAND
-        )
+    # El aviso de «purgado de Last.fm pendiente» NO se decide aqui: las lineas `external_account_unlinked` las escriben
+    # tambien las desvinculaciones normales de un usuario, asi que no prueban un purgado de instancia. Lo decide la
+    # restauracion comparando la marca de agua del ultimo purgado con la fecha de la copia.
 
     enter(5)
     await _assert_held(engine, claimant)

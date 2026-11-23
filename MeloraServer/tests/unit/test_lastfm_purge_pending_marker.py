@@ -1,35 +1,107 @@
-"""Marcador `lastfm-purge-pending`: que escribe, que NO escribe y que no hay datos de usuario en el."""
+"""Marca de agua `lastfm-last-purge` y marcador `lastfm-purge-pending`."""
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import stat
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
+import pytest
+
+from melora.lastfm import purge_pending_marker as module
 from melora.lastfm.purge_pending_marker import (
+    LAST_PURGE_WATERMARK_NAME,
     PURGE_COMMAND,
     PURGE_PENDING_MARKER_NAME,
+    UnreadableWatermarkError,
     clear_purge_pending_marker,
+    read_last_purge_watermark,
+    write_last_purge_watermark,
     write_purge_pending_marker,
 )
 
 _NOW = datetime(2026, 11, 23, 10, 0, tzinfo=UTC)
+_BACKUP = datetime(2026, 11, 1, 3, 0, tzinfo=UTC)
+_PURGE = datetime(2026, 11, 10, 8, 30, tzinfo=UTC)
+
+
+def _write(directory, *, now=_NOW) -> bool:
+    return write_purge_pending_marker(directory, backup_taken_at=_BACKUP, last_purge_at=_PURGE, now=now)
+
+
+def test_watermark_round_trip_returns_an_aware_utc_datetime(tmp_path) -> None:
+    write_last_purge_watermark(tmp_path, _PURGE)
+
+    read = read_last_purge_watermark(tmp_path)
+
+    assert read == _PURGE
+    assert read.tzinfo is not None and read.utcoffset() == timedelta(0)
+
+
+def test_watermark_is_normalised_to_utc(tmp_path) -> None:
+    write_last_purge_watermark(tmp_path, datetime(2026, 11, 10, 10, 30, tzinfo=timezone(timedelta(hours=2))))
+
+    assert read_last_purge_watermark(tmp_path) == _PURGE
+
+
+def test_watermark_overwrites_the_previous_one(tmp_path) -> None:
+    write_last_purge_watermark(tmp_path, _PURGE)
+    later = _PURGE + timedelta(days=5)
+
+    write_last_purge_watermark(tmp_path, later)
+
+    assert read_last_purge_watermark(tmp_path) == later
+    assert [path.name for path in tmp_path.iterdir()] == [LAST_PURGE_WATERMARK_NAME]
+
+
+def test_watermark_without_file_is_none(tmp_path) -> None:
+    assert read_last_purge_watermark(tmp_path) is None
+
+
+@pytest.mark.parametrize("content", [b"", b"no es una fecha\n", b"\xff\xfe\x00", b"2026-11-10T08:30:00\n"])
+def test_unreadable_watermark_is_not_reported_as_never_purged(tmp_path, content) -> None:
+    (tmp_path / LAST_PURGE_WATERMARK_NAME).write_bytes(content)
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
+def test_watermark_write_failures_propagate(tmp_path) -> None:
+    with pytest.raises(OSError):
+        write_last_purge_watermark(tmp_path / "no-existe", _PURGE)
+
+
+def test_watermark_rejects_a_naive_datetime(tmp_path) -> None:
+    with pytest.raises(ValueError):
+        write_last_purge_watermark(tmp_path, datetime(2026, 11, 10, 8, 30))
+
+
+def test_watermark_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
+    write_last_purge_watermark(tmp_path, _PURGE)
+
+    assert [path.name for path in tmp_path.iterdir()] == [LAST_PURGE_WATERMARK_NAME]
+    if os.name != "nt":
+        assert stat.S_IMODE((tmp_path / LAST_PURGE_WATERMARK_NAME).stat().st_mode) == 0o600
 
 
 def test_writes_the_marker_with_what_the_operator_needs(tmp_path) -> None:
-    assert write_purge_pending_marker(tmp_path, unlink_lines=3, now=_NOW) is True
+    assert _write(tmp_path) is True
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
-    assert PURGE_COMMAND in content
+    assert f"Ejecuta: {PURGE_COMMAND}\n" in content
+    assert "--yes" not in content
     assert "2026-11-23T10:00:00+00:00" in content
-    assert ": 3\n" in content
-    assert "cachés compartidas" in content
+    assert "2026-11-01T03:00:00+00:00" in content
+    assert "2026-11-10T08:30:00+00:00" in content
+    assert "cachés" in content
+    assert "ya se volvieron a purgar" not in content
 
 
 def test_the_marker_carries_no_user_data(tmp_path) -> None:
-    write_purge_pending_marker(tmp_path, unlink_lines=2, now=_NOW)
+    _write(tmp_path)
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", content)  # user_id
@@ -38,7 +110,7 @@ def test_the_marker_carries_no_user_data(tmp_path) -> None:
 
 
 def test_the_marker_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
-    write_purge_pending_marker(tmp_path, unlink_lines=1, now=_NOW)
+    _write(tmp_path)
 
     assert [path.name for path in tmp_path.iterdir()] == [PURGE_PENDING_MARKER_NAME]
     if os.name != "nt":
@@ -46,16 +118,57 @@ def test_the_marker_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
 
 
 def test_an_existing_marker_is_kept_with_its_first_detection_date(tmp_path) -> None:
-    write_purge_pending_marker(tmp_path, unlink_lines=1, now=_NOW)
+    _write(tmp_path)
 
-    assert write_purge_pending_marker(tmp_path, unlink_lines=9, now=datetime(2027, 1, 1, tzinfo=UTC)) is False
+    assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is False
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert "2026-11-23" in content and "2027" not in content
 
 
+def test_a_dangling_symlink_is_not_silent_and_is_not_followed(tmp_path, caplog) -> None:
+    marker = tmp_path / PURGE_PENDING_MARKER_NAME
+    try:
+        marker.symlink_to(tmp_path / "no-existe")
+    except (OSError, NotImplementedError):
+        pytest.skip("este sistema no permite crear enlaces simbolicos")
+
+    with caplog.at_level(logging.ERROR, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert "dangling_symlink" in caplog.text
+    assert not (tmp_path / "no-existe").exists()
+
+
+def test_a_failing_filesystem_is_logged_and_does_not_raise(tmp_path, monkeypatch, caplog) -> None:
+    real_open = os.open
+
+    def refuse_marker(path, *args, **kwargs):
+        if os.path.basename(path) == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError("sin permiso")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "open", refuse_marker)
+
+    with caplog.at_level(logging.ERROR, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert "write_failed error=PermissionError" in caplog.text
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_marker_does_not_depend_on_hard_links(tmp_path, monkeypatch) -> None:
+    def no_hard_links(*args, **kwargs):
+        raise PermissionError("sin enlaces duros")
+
+    monkeypatch.setattr(module.os, "link", no_hard_links, raising=False)
+
+    assert _write(tmp_path) is True
+    assert (tmp_path / PURGE_PENDING_MARKER_NAME).exists()
+
+
 def test_clearing_removes_the_marker_and_tolerates_its_absence(tmp_path) -> None:
-    write_purge_pending_marker(tmp_path, unlink_lines=1, now=_NOW)
+    _write(tmp_path)
 
     clear_purge_pending_marker(tmp_path)
     clear_purge_pending_marker(tmp_path)

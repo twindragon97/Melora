@@ -374,17 +374,48 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.lastfm.instance_purge import PURGE_EXPLANATION, PurgeLockTimeout, purge_instance_lastfm_data
+    from melora.backup.restore_plan import RESTORE_MARKER_NAME
+    from melora.lastfm.instance_purge import (
+        PURGE_EXPLANATION,
+        PurgeLockTimeout,
+        PurgeWatermarkWriteError,
+        purge_instance_lastfm_data,
+    )
+    from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.format import JournalFormatError
 
     if not args.yes:
         print(PURGE_EXPLANATION)
         return 0
 
+    if (security_journal_directory() / RESTORE_MARKER_NAME).exists():
+        print(
+            "No se ha borrado nada: hay una restauración sin cerrar (existe `restore-pending` en el directorio de "
+            "instancia). Deja que `api` arranque y reconcilie primero, y vuelve a lanzar el comando.",
+            file=sys.stderr,
+        )
+        return 1
+
+    def journal_warning() -> str:
+        return (
+            "AVISO: el purgado se hizo, pero las líneas del diario de seguridad no llegaron al fichero. No restaures "
+            "una copia anterior hasta que `api` las vacíe."
+        )
+
     async def run() -> int:
         engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
         try:
             counts = await purge_instance_lastfm_data(engine)
+        except PurgeWatermarkWriteError as error:
+            print(
+                "El purgado SE HIZO, pero no se pudo escribir la marca de agua en el directorio de instancia "
+                "(¿volumen de solo lectura? `worker` lo monta `:ro`: ejecútalo en `api`). Volver a ejecutar el "
+                "comando es idempotente.",
+                file=sys.stderr,
+            )
+            if not error.counts.journal_flushed:
+                print(journal_warning(), file=sys.stderr)
+            return 1
         except PurgeLockTimeout:
             print(
                 "No se ha borrado nada: otro proceso mantiene bloqueados los vínculos de Last.fm. "
@@ -413,6 +444,9 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
             "Se han borrado los vínculos con Last.fm y su sesión: todos los usuarios tendrán que volver a vincular. "
             "Se conservan los ajustes y las credenciales del entorno (no se tocan)."
         )
+        if not counts.journal_flushed:
+            print(journal_warning(), file=sys.stderr)
+            return 1
         return 0
 
     return asyncio.run(run())

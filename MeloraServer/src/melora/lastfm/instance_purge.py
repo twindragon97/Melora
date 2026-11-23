@@ -20,8 +20,10 @@ Registros y auditoría: sólo recuentos.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import text
@@ -34,7 +36,7 @@ from melora.lastfm.link_notify import notify_link_changed
 from melora.lastfm.link_service import HINT_UNLINKED
 from melora.lastfm.link_store import JOURNAL_PROVIDER
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
-from melora.lastfm.purge_pending_marker import clear_purge_pending_marker
+from melora.lastfm.purge_pending_marker import clear_purge_pending_marker, write_last_purge_watermark
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
 from melora.platform.config import security_journal_directory
@@ -122,14 +124,29 @@ class InstancePurgeCounts:
     loved_syncs: int
     loved_cases: int
     affected_users: int
+    # Falso si las lineas del diario no llegaron al fichero: el purgado se hizo, pero no hay que restaurar una copia
+    # anterior hasta que `api` las vacie.
+    journal_flushed: bool = True
 
 
-async def purge_instance_lastfm_data(engine: AsyncEngine, *, lock_timeout: str = LOCK_TIMEOUT) -> InstancePurgeCounts:
+class PurgeWatermarkWriteError(Exception):
+    """El purgado esta confirmado pero la marca de agua no se pudo escribir; `counts` dice lo que se borro."""
+
+    def __init__(self, counts: InstancePurgeCounts) -> None:
+        super().__init__("el purgado esta confirmado, pero no se pudo escribir la marca de agua del purgado")
+        self.counts = counts
+
+
+async def purge_instance_lastfm_data(
+    engine: AsyncEngine, *, lock_timeout: str = LOCK_TIMEOUT, instance_directory: Path | None = None
+) -> InstancePurgeCounts:
     """Una transacción: borra, audita y avisa. Los `NOTIFY` salen al confirmar. Idempotente.
 
-    Si no consigue los bloqueos en `lock_timeout`, lanza `PurgeLockTimeout` sin haber borrado nada."""
+    Si no consigue los bloqueos en `lock_timeout`, lanza `PurgeLockTimeout` sin haber borrado nada.
+    `instance_directory` (diario, marcador y marca de agua) vale `security_journal_directory()` por omisión."""
+    directory = instance_directory or security_journal_directory()
     try:
-        return await _purge(engine, lock_timeout)
+        return await _purge(engine, lock_timeout, directory)
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE_SQLSTATE:
             raise
@@ -138,7 +155,7 @@ async def purge_instance_lastfm_data(engine: AsyncEngine, *, lock_timeout: str =
         ) from None
 
 
-async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
+async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Path) -> InstancePurgeCounts:
     async with engine.begin() as connection:
         await connection.execute(_SET_LOCK_TIMEOUT, {"timeout": lock_timeout})
         await connection.execute(_LOCK_LINKS)
@@ -214,9 +231,19 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         )
         await _notify_affected(connection, affected, link_holders)
         await _stage_unlinked(connection, unlinked_users)
-    await _flush_journal_after_commit(engine)
+    journal_flushed = await _flush_journal_after_commit(
+        engine, instance_directory, expected_lines=len(unlinked_users)
+    )
     # Las cachés compartidas ya estan borradas otra vez: el aviso que dejo una restauracion deja de tener sentido.
-    clear_purge_pending_marker(security_journal_directory())
+    # Va atado al commit y no al vaciado: el aviso depende de la marca de agua, no de las lineas del diario.
+    clear_purge_pending_marker(instance_directory)
+    counts = replace(counts, journal_flushed=journal_flushed)
+    # Despues del commit y sin tragar el fallo: una marca sin purgado haria aparecer avisos falsos en cada
+    # restauracion, y una marca que no se escribe deja a la restauracion sin saber que se purgo.
+    try:
+        await asyncio.to_thread(write_last_purge_watermark, instance_directory)
+    except Exception as error:
+        raise PurgeWatermarkWriteError(counts) from error
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
         "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
@@ -261,17 +288,27 @@ async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]
         )
 
 
-async def _flush_journal_after_commit(engine: AsyncEngine) -> None:
+async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: Path, *, expected_lines: int) -> bool:
     """Pasa las filas espejo al fichero del diario; un fallo NO deshace el purgado.
+
+    Devuelve si llegaron al fichero al menos las `expected_lines` propias: `flush` se detiene en el primer hueco y
+    puede anexar menos sin lanzar, y eso no es un exito.
 
     `stage` sólo inserta en la base y la reconciliación lee el fichero: con `api` parado y una restauración antes
     de volver a arrancar, las filas pendientes se irían con la base sustituida y los vínculos volverían con su `sk`,
     deshaciendo un borrado que exigen los términos de Last.fm. Misma política que
     `user_deletion._flush_journal_after_commit`. Sólo la clase del error al log: el mensaje puede llevar rutas."""
     try:
-        await flush(engine, journal_path(security_journal_directory()))
+        appended = await flush(engine, journal_path(instance_directory))
     except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; ver docstring
         logger.error("lastfm.instance_purge.journal_flush_failed error=%s", type(exc).__name__)
+        return False
+    if appended < expected_lines:
+        logger.error(
+            "lastfm.instance_purge.journal_flush_incomplete appended=%d expected=%d", appended, expected_lines
+        )
+        return False
+    return True
 
 
 async def _notify_affected(connection: AsyncConnection, affected: set[UUID], link_holders: set[UUID]) -> None:

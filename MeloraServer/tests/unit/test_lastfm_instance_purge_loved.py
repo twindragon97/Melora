@@ -52,9 +52,14 @@ class FakeEngine:
 
 
 @pytest.fixture
-def audited(monkeypatch):
+def audited(monkeypatch, tmp_path):
     entries: list = []
     notified: list = []
+
+    async def fake_flush(engine, path):
+        return 0
+
+    monkeypatch.setattr(instance_purge, "flush", fake_flush)
 
     async def fake_record(connection, entry):
         entries.append(entry)
@@ -66,7 +71,7 @@ def audited(monkeypatch):
     monkeypatch.setattr(instance_purge, "notify_status_changed", fake_notify)
     monkeypatch.setattr(instance_purge, "notify_mixes_invalidated", fake_notify)
     monkeypatch.setattr(instance_purge, "notify_link_changed", fake_notify)
-    return SimpleNamespace(entries=entries, notified=notified)
+    return SimpleNamespace(entries=entries, notified=notified, directory=tmp_path)
 
 
 def _facts(entry) -> dict:
@@ -76,7 +81,7 @@ def _facts(entry) -> dict:
 async def test_purga_borra_loved_y_caduca_expedientes_en_ese_orden(audited):
     connection = FakeConnection({})
 
-    await purge_instance_lastfm_data(FakeEngine(connection))
+    await purge_instance_lastfm_data(FakeEngine(connection), instance_directory=audited.directory)
 
     order = connection.executed
     assert order.index(_DELETE_LOVE_SENT) < order.index(_DELETE_LOVED_ITEMS)
@@ -93,7 +98,7 @@ async def test_recuentos_en_resultado_resumen_y_usuarios_afectados(audited):
         }
     )
 
-    counts = await purge_instance_lastfm_data(FakeEngine(connection))
+    counts = await purge_instance_lastfm_data(FakeEngine(connection), instance_directory=audited.directory)
 
     assert (counts.loved_items, counts.loved_syncs, counts.loved_cases) == (3, 2, 1)
     assert counts.affected_users == 3

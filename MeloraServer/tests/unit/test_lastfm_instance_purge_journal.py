@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from melora.lastfm import instance_purge
-from melora.lastfm.instance_purge import _DELETE_LINK, _DELETE_PENDING, purge_instance_lastfm_data
-from melora.lastfm.purge_pending_marker import PURGE_PENDING_MARKER_NAME
+from melora.lastfm.instance_purge import (
+    _DELETE_LINK,
+    _DELETE_PENDING,
+    PurgeWatermarkWriteError,
+    purge_instance_lastfm_data,
+)
+from melora.lastfm.purge_pending_marker import (
+    LAST_PURGE_WATERMARK_NAME,
+    PURGE_PENDING_MARKER_NAME,
+    read_last_purge_watermark,
+)
 
 ALICE = uuid.uuid4()
 BOB = uuid.uuid4()
@@ -48,7 +56,7 @@ class FakeEngine:
 
 
 @pytest.fixture
-def journal(monkeypatch):
+def journal(monkeypatch, tmp_path):
     staged: list = []
 
     async def fake_record(connection, entry):
@@ -68,11 +76,11 @@ def journal(monkeypatch):
     monkeypatch.setattr(instance_purge, "notify_link_changed", fake_notify)
     async def fake_flush(engine, path):
         engine._connection.events.append("flush")
-        return 0
+        return len(staged)
 
     monkeypatch.setattr(instance_purge, "stage", fake_stage)
     monkeypatch.setattr(instance_purge, "flush", fake_flush)
-    monkeypatch.setattr(instance_purge, "security_journal_directory", lambda: Path("journal-dir"))
+    monkeypatch.setattr(instance_purge, "security_journal_directory", lambda: tmp_path)
     return staged
 
 
@@ -162,8 +170,75 @@ async def test_si_el_vaciado_falla_el_purgado_no_se_aborta_y_se_registra_sin_men
     counts = await purge_instance_lastfm_data(FakeEngine(connection))
 
     assert counts.links == 1
+    assert counts.journal_flushed is False
     assert "lastfm.instance_purge.journal_flush_failed error=OSError" in caplog.text
     assert "secreta" not in caplog.text
+
+
+async def test_un_vaciado_que_anexa_menos_de_lo_esperado_no_cuenta_como_completo(journal, monkeypatch):
+    async def short_flush(engine, path):
+        return 0
+
+    monkeypatch.setattr(instance_purge, "flush", short_flush)
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE, BOB]})))
+
+    assert counts.journal_flushed is False
+
+
+async def test_un_vaciado_completo_o_sin_lineas_que_anexar_cuenta_como_completo(journal):
+    with_lines = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE]})))
+    without_lines = await purge_instance_lastfm_data(FakeEngine(FakeConnection({})))
+
+    assert with_lines.journal_flushed is True
+    assert without_lines.journal_flushed is True
+
+
+async def test_la_marca_de_agua_se_escribe_despues_de_confirmar(journal, monkeypatch):
+    connection = FakeConnection({_DELETE_LINK: [ALICE]})
+
+    def fake_watermark(directory):
+        connection.events.append("watermark")
+
+    monkeypatch.setattr(instance_purge, "write_last_purge_watermark", fake_watermark)
+
+    await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert connection.events.index("commit") < connection.events.index("watermark")
+
+
+async def test_la_marca_de_agua_se_escribe_con_cero_usuarios_vinculados(journal, tmp_path):
+    assert read_last_purge_watermark(tmp_path) is None
+
+    await purge_instance_lastfm_data(FakeEngine(FakeConnection({})))
+
+    assert (tmp_path / LAST_PURGE_WATERMARK_NAME).exists()
+    assert read_last_purge_watermark(tmp_path) is not None
+
+
+async def test_si_la_transaccion_falla_no_se_escribe_la_marca_de_agua(monkeypatch, journal, tmp_path):
+    async def failing_stage(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(instance_purge, "stage", failing_stage)
+
+    with pytest.raises(RuntimeError):
+        await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE]})))
+
+    assert not (tmp_path / LAST_PURGE_WATERMARK_NAME).exists()
+
+
+async def test_si_la_marca_de_agua_no_se_escribe_el_fallo_sale_con_los_recuentos(journal, monkeypatch):
+    def failing_watermark(directory):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(instance_purge, "write_last_purge_watermark", failing_watermark)
+
+    with pytest.raises(PurgeWatermarkWriteError) as raised:
+        await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE]})))
+
+    assert raised.value.counts.links == 1
+    assert isinstance(raised.value.__cause__, PermissionError)
 
 
 async def test_si_la_transaccion_falla_no_se_vacia(monkeypatch, journal):
