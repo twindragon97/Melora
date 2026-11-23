@@ -4566,6 +4566,52 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 92. Siete rondas de puertas, y tres arreglos míos abrieron el hallazgo de la ronda siguiente (2026-11-23)
+
+P6 y P7 pasaron por **siete** rondas de puertas. Las siete encontraron algo, y casi siempre las dos puertas
+convergieron **por separado** en el mismo sitio. Pero el dato que de verdad explica el día no es ése: es que
+**tres veces el arreglo de un hallazgo abrió el hallazgo siguiente.**
+
+| ronda | el arreglo | lo que abrió |
+|---|---|---|
+| 3 → 4 | quitar el recuento y comprobar identidad | un corto circuito con lista vacía hacía que el purgado **no vaciara** en la reejecución |
+| 5 → 6 | que `flush` se llame siempre | con lista vacía **no hay identidad que comprobar**, así que su fallo no decidía |
+| 6 → 7 | que la rama «no se pudo determinar» **avise** | ese aviso **tapaba** al confirmado, porque el fichero es el mismo y no se miraba el tipo |
+
+### Lo que esto dice, y no es «las puertas funcionan»
+
+Las tres regresiones tienen la misma forma: **el código tenía menos estados de los que el problema tiene.** Un
+único fichero de marcador para **dos** significados; un único booleano para «completo» cuando hay **tres**
+situaciones (verificado, no verificable, y nada que verificar); una única comprobación de identidad para un caso
+en que **no hay identidad**. Cada arreglo añadía un caso al problema sin añadir el estado que ese caso necesitaba,
+y el caso nuevo se colaba por el hueco.
+
+**La pregunta que lo habría cazado antes, y que a partir de ahora va en los encargos:** *¿cuántos estados
+distinguibles tiene este problema, y cuántos nombra el código?* Si el código nombra menos, el arreglo siguiente
+caerá en el que no está nombrado.
+
+El remedio, cuando se aplicó, fue siempre **nombrar el estado**: una primera línea que dice el tipo del aviso; una
+bandera de «el vaciado falló» separada de «quedan líneas»; una rama explícita para «no hay generaciones propias»
+con su comentario de «no unificar los dos criterios».
+
+### Y la otra mitad: lo que hizo invisibles esos huecos
+
+- **Ignorar un valor devuelto.** La precedencia del aviso estaba rota y **no dejaba rastro**, porque el llamador no
+  miraba si el aviso se había escrito. El arreglo no es sólo la precedencia: es **registrar lo que de verdad pasó**
+  (escrito, sustituido, suprimido, fallido).
+- **Pruebas que fijaban la dirección inofensiva.** Había prueba de que el aviso nuevo **no pisa** a uno existente
+  —la dirección segura— y ninguna de la peligrosa. Y la que comparaba los dos textos **borraba el fichero entre
+  medias**, o sea que no probaba la secuencia real.
+- **Un corto circuito que una prueba no puede ver.** `if not generations: return []` es correcto para evitar un
+  `IN ()`, y a la vez convierte en vacua cualquier comprobación que dependa de su resultado. Un corto circuito es
+  una rama invisible.
+
+### La pregunta de encargo que más ha rendido
+
+No «¿está bien?» sino **«¿este arreglo introduce algo?»**. La planteé a partir de la ronda 5 y cazó las dos
+regresiones siguientes, las dos con las dos puertas coincidiendo. Y su complemento, que también funcionó: pedir que
+**ataquen el argumento**, no que lo revisen.
+
 ## 91. «El almacén va por contenido» era verdad y mi conclusión no, porque el enlace no lee del almacén (2026-11-23)
 
 Medí que el almacén de audio está **direccionado por contenido** (`acquisition/publication.py::_destination_path`
