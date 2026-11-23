@@ -85,6 +85,9 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
         "permissions_version",
         # M24a-1a (migración 0055): digest del sujeto y versión de la clave que lo calculó.
         "subject_digest", "digest_key_version",
+        # M25 P6 (migración 0087, D-105): 'ok' o 'must_change'. La pone el break-glass y la reconciliación de
+        # una restauración (que devuelve hashes antiguos); la limpia cualquier cambio real de contraseña.
+        "credential_state",
     }
     assert session_column_names == {
         "id", "user_id", "access_token_hash", "access_token_expires_at",

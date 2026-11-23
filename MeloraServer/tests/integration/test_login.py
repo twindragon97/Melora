@@ -179,7 +179,10 @@ async def test_successful_login_returns_the_documented_contract(
         "access_token", "token_type", "expires_in", "refresh_token",
         "refresh_expires_in", "session_id", "user",
     }
-    assert set(body["user"].keys()) == {"id", "username", "display_name"}
+    # Conjunto exacto a proposito: una clave nueva en `user` rompe aqui, porque este cuerpo es el contrato que
+    # consume el cliente instalado. Al anadir una, se anade tambien aqui -- no se relaja la comprobacion.
+    # `credential_state` (M25 P6, D-105) informa de que hay que cambiar la contrasena; no restringe nada.
+    assert set(body["user"].keys()) == {"id", "username", "display_name", "credential_state"}
     assert isinstance(body["refresh_token"], str) and body["refresh_token"]
     # Sin `remember_device` en la petición (por defecto `False`): 24h (§5).
     assert body["refresh_expires_in"] == 24 * 3600
