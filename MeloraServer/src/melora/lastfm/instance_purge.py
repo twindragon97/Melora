@@ -330,11 +330,20 @@ async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: P
 
     Un fallo de `flush` se registra pero NO decide: lo hace la identidad. Si `api` tenia el cerrojo del diario mientras
     anexaba justo nuestras lineas, `flush` falla y aun asi todo quedo volcado; devolver «incompleto» seria la falsa
-    alarma que esta comprobacion existe para evitar."""
+    alarma que esta comprobacion existe para evitar.
+
+    EXCEPCION, y la asimetria es deliberada: con `generations` vacio no hay identidad que comprobar, asi que la verdad
+    la tiene `flush` y un fallo suyo SI decide que no esta completo. Sin esto, la reejecucion que drena filas de una
+    ejecucion anterior informaba exito (aviso borrado, salida 0) sin que las lineas estuvieran en el fichero, porque la
+    consulta de identidad corta con la lista vacia sin mirar nada. No unificar los dos criterios."""
+    flush_failed = False
     try:
         await flush(engine, journal_path(instance_directory))
     except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; la identidad decide abajo
         logger.error("lastfm.instance_purge.journal_flush_failed error=%s", type(exc).__name__)
+        flush_failed = True
+    if flush_failed and not generations:
+        return False
     try:
         pending = await _unjournaled_generations(engine, generations)
     except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; sin saberlo, no se da por completo

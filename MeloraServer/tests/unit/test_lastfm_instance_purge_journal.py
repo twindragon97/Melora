@@ -212,6 +212,22 @@ async def test_si_el_vaciado_falla_pero_la_identidad_dice_que_todo_esta_volcado_
     assert "journal_flushed=1" in caplog.text
 
 
+async def test_con_generaciones_vacias_un_vaciado_que_falla_no_cuenta_como_completo(journal, monkeypatch, caplog):
+    # Sin generaciones propias no hay identidad que comprobar: la verdad la tiene `flush`. Reejecucion que drena filas
+    # de una ejecucion anterior y falla (cerrojo, disco): no puede informar exito ni borrar el aviso.
+    async def failing_flush(engine, path):
+        raise OSError("cerrojo")
+
+    monkeypatch.setattr(instance_purge, "flush", failing_flush)
+    caplog.set_level("INFO")
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({})))
+
+    assert counts.journal_flushed is False
+    assert "lastfm.instance_purge.journal_flush_failed error=OSError" in caplog.text
+    assert "journal_flushed=0" in caplog.text
+
+
 async def test_si_una_generacion_propia_sigue_sin_marcar_el_vaciado_no_cuenta_como_completo(journal, monkeypatch):
     async def still_pending(engine, generations):
         return [generations[-1]]

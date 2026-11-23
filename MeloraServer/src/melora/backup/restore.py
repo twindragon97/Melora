@@ -35,6 +35,7 @@ from melora.lastfm.purge_pending_marker import (
     clear_purge_pending_marker,
     read_last_purge_watermark,
     write_purge_pending_marker,
+    write_purge_undetermined_marker,
 )
 from melora.platform.config import Settings, security_journal_directory
 
@@ -153,26 +154,43 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
 
     Nunca propaga: la base ya esta restaurada y un aviso no puede tumbar la restauracion. Si no se puede
     comparar (marca ilegible o con fecha futura, fecha de la copia ilegible o error de E/S) no se sabe si hubo un
-    purgado posterior a la copia: en la rama de la fecha de la copia ni siquiera se llega a leer la marca. Se registra
-    y el marcador se deja como esta, sin escribirlo ni borrarlo.
+    purgado posterior a la copia: se registra y se escribe el aviso de «no se pudo determinar», que NO ordena
+    borrar. Callar incumpliria la obligacion de avisar; el texto prescriptivo empujaria a un borrado de toda la
+    instancia a ciegas. Si ya hay un marcador se deja como esta (no se pisa ni se borra: no se sabe si sigue vigente).
     """
     try:
         backup_started = datetime.fromisoformat(backup_started_at)
         if backup_started.tzinfo is None:
             raise ValueError("la fecha de la copia no lleva zona horaria")  # compararla con una aware lanzaria
+    except ValueError as error:
+        _write_undetermined(instance_directory, "la fecha de la copia restaurada no se pudo leer", None, error)
+        return
+    try:
         last_purge = read_last_purge_watermark(instance_directory)
-    except (UnreadableWatermarkError, ValueError, OSError) as error:
-        logger.error(
-            "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); el marcador de "
-            "purgado pendiente se deja como esta",
-            type(error).__name__,
-        )
+    except UnreadableWatermarkError as error:
+        _write_undetermined(instance_directory, str(error), backup_started, error)
+        return
+    except OSError as error:
+        reason = f"no se pudo leer la marca de agua del ultimo purgado ({type(error).__name__})"
+        _write_undetermined(instance_directory, reason, backup_started, error)
         return
     if last_purge is not None and last_purge > backup_started:
         write_purge_pending_marker(instance_directory, backup_taken_at=backup_started, last_purge_at=last_purge)
         logger.warning("restauracion: la copia es anterior al ultimo purgado de Last.fm; ejecuta `%s`", PURGE_COMMAND)
         return
     clear_purge_pending_marker(instance_directory)
+
+
+def _write_undetermined(
+    instance_directory: Path, reason: str, backup_taken_at: datetime | None, error: Exception
+) -> None:
+    # Sólo la clase del error al log: el mensaje de un OSError puede llevar rutas.
+    logger.error(
+        "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); se escribe el aviso de "
+        "«no se pudo determinar»",
+        type(error).__name__,
+    )
+    write_purge_undetermined_marker(instance_directory, reason=reason, backup_taken_at=backup_taken_at)
 
 
 def restore_files(plan: RestorePlan, *, media_root: Path, artwork_root: Path) -> RestoredFiles:

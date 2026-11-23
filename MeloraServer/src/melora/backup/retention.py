@@ -167,6 +167,10 @@ def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -
         return None
     if abs(started - stamped) > MANIFEST_NAME_TOLERANCE or not _dump_matches_manifest(directory, manifest):
         return None
+    # `finished_at` manda en el orden, asi que lleva el mismo tope de futuro que el nombre; y un fin anterior al
+    # inicio es un manifiesto incoherente. Sin esto, un fin de 2099 seria «la mas nueva» para siempre.
+    if finished < started or finished > now + FUTURE_CLOCK_SLACK:
+        return None
     return finished, directory.name
 
 

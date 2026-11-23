@@ -111,6 +111,30 @@ def test_a_manifest_date_that_does_not_match_the_name_is_not_a_link_source(tmp_p
     assert _link_source(instance_dir) == honest
 
 
+def test_a_far_future_finished_at_is_not_a_link_source_and_costs_no_slot(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(14, 21)]
+    planted = _make_backup(instance_dir, _stamp(21), finished_at_override="2099-01-01T00:00:00Z")
+    assert _link_source(instance_dir) == created[-1]
+    result = purge_old_backups(created[-1], now=_NOW)
+    assert result.purged == ()
+    assert _names(instance_dir) == {*(path.name for path in created), planted.name}
+
+
+def test_a_finished_at_within_the_slack_still_counts(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    _make_backup(instance_dir, _stamp(20))
+    slow = _make_backup(instance_dir, _stamp(21), finished_at_override="2026-11-23T12:59:00Z")
+    assert _link_source(instance_dir) == slow
+
+
+def test_a_finished_at_before_started_at_is_not_a_link_source(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, _stamp(21), finished_at_override="2026-11-21T02:59:59Z")
+    assert _link_source(instance_dir) == honest
+
+
 def test_a_coherent_backup_is_still_the_link_source(tmp_path: Path) -> None:
     instance_dir = tmp_path / "inst"
     _make_backup(instance_dir, _stamp(20))

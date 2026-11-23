@@ -15,7 +15,11 @@ from melora.backup.database_dump import _iso
 from melora.backup.errors import BackupError
 from melora.backup.restore import build_pg_restore_argv, restore_backup
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
-from melora.lastfm.purge_pending_marker import LAST_PURGE_WATERMARK_NAME, PURGE_PENDING_MARKER_NAME
+from melora.lastfm.purge_pending_marker import (
+    LAST_PURGE_WATERMARK_NAME,
+    PURGE_COMMAND,
+    PURGE_PENDING_MARKER_NAME,
+)
 from melora.platform.config import DatabaseRoleCredentials, Settings
 
 OWNER_PASSWORD = "s3cr3t-owner-password"
@@ -287,12 +291,93 @@ async def test_an_io_error_reading_the_watermark_is_logged_and_leaves_the_marker
     assert "Error" in caplog.text
 
 
-async def test_a_future_watermark_does_not_write_the_purge_pending_marker(harness: _Harness) -> None:
+def _assert_undetermined_notice(harness: _Harness, *, reason_fragment: str) -> str:
+    """Hay aviso (no silencio) y es el de «no se pudo determinar», no el prescriptivo."""
+    marker = _pending_marker(harness)
+    assert marker.is_file()
+    content = marker.read_text(encoding="utf-8")
+    assert "NO SE PUDO DETERMINAR" in content
+    assert reason_fragment in content
+    assert f"Ejecuta: {PURGE_COMMAND}" not in content
+    assert "Purgado de datos de Last.fm pendiente" not in content
+    return content
+
+
+async def test_an_unreadable_watermark_without_a_prior_notice_writes_the_undetermined_notice(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_watermark(harness, "esto no es una fecha")
+
+    with caplog.at_level("ERROR", logger="melora.backup.restore"):
+        await harness.go()
+
+    content = _assert_undetermined_notice(harness, reason_fragment="no es una fecha valida")
+    assert "esto no es una fecha" not in content
+    assert harness.events[-1] == "files"
+
+
+async def test_a_future_watermark_beyond_the_tolerance_writes_the_undetermined_notice(harness: _Harness) -> None:
     _set_watermark(harness, "2099-01-01T00:00:00+00:00")
 
     await harness.go()
 
-    assert not _pending_marker(harness).exists()
+    _assert_undetermined_notice(harness, reason_fragment="esta en el futuro")
+
+
+async def test_an_unusable_backup_date_without_a_prior_notice_writes_the_undetermined_notice(
+    harness: _Harness,
+) -> None:
+    harness.plan.manifest.started_at = "no es una fecha"
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+
+    await harness.go()
+
+    content = _assert_undetermined_notice(harness, reason_fragment="la fecha de la copia restaurada no se pudo leer")
+    assert "no es una fecha" not in content
+
+
+async def test_an_io_error_reading_the_watermark_without_a_prior_notice_writes_the_undetermined_notice(
+    harness: _Harness,
+) -> None:
+    (harness.instance / LAST_PURGE_WATERMARK_NAME).mkdir()
+
+    await harness.go()
+
+    _assert_undetermined_notice(harness, reason_fragment="no se pudo leer la marca de agua")
+
+
+async def test_the_determined_and_undetermined_notices_use_different_texts(harness: _Harness) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    await harness.go()
+    determined = _pending_marker(harness).read_text(encoding="utf-8")
+    _pending_marker(harness).unlink()
+    _set_watermark(harness, "2099-01-01T00:00:00+00:00")
+    await harness.go()
+    undetermined = _pending_marker(harness).read_text(encoding="utf-8")
+
+    assert f"Ejecuta: {PURGE_COMMAND}" in determined
+    assert f"Ejecuta: {PURGE_COMMAND}" not in undetermined
+    assert "NO SE PUDO DETERMINAR" in undetermined and "NO SE PUDO DETERMINAR" not in determined
+
+
+async def test_a_failure_writing_the_undetermined_notice_does_not_abort_the_restore(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_watermark(harness, "esto no es una fecha")
+    real_open = os.open
+
+    def failing_open(path, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError("sin permiso")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", failing_open)
+
+    result = await harness.go()
+
+    monkeypatch.undo()
+    assert result.files is not None
+    assert harness.events[-1] == "files"
 
 
 async def test_a_failure_writing_the_warning_does_not_abort_the_restore(

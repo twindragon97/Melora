@@ -21,6 +21,7 @@ from melora.lastfm.purge_pending_marker import (
     read_last_purge_watermark,
     write_last_purge_watermark,
     write_purge_pending_marker,
+    write_purge_undetermined_marker,
 )
 
 _NOW = datetime(2026, 11, 23, 10, 0, tzinfo=UTC)
@@ -187,6 +188,44 @@ def test_the_marker_does_not_depend_on_hard_links(tmp_path, monkeypatch) -> None
 
     assert _write(tmp_path) is True
     assert (tmp_path / PURGE_PENDING_MARKER_NAME).exists()
+
+
+def test_the_undetermined_notice_does_not_order_the_destructive_command(tmp_path) -> None:
+    assert write_purge_undetermined_marker(tmp_path, reason="motivo fijo", backup_taken_at=_BACKUP, now=_NOW) is True
+
+    content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    assert "NO SE PUDO DETERMINAR" in content
+    assert "motivo: motivo fijo" in content
+    assert "2026-11-01T03:00:00+00:00" in content
+    assert f"Ejecuta: {PURGE_COMMAND}" not in content
+    assert "No lo borres a mano" not in content
+    assert "--yes" not in content
+    assert "Si concluyes que no hubo" in content
+
+
+def test_the_undetermined_notice_tolerates_an_unreadable_backup_date_and_carries_no_user_data(tmp_path) -> None:
+    write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=None, now=_NOW)
+
+    content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    assert "copia restaurada tomada: no se pudo leer" in content
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", content)
+
+
+def test_the_undetermined_notice_does_not_overwrite_an_existing_marker(tmp_path) -> None:
+    _write(tmp_path)
+
+    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
+
+    assert f"Ejecuta: {PURGE_COMMAND}" in (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+
+
+def test_a_failing_filesystem_does_not_raise_when_writing_the_undetermined_notice(tmp_path, monkeypatch) -> None:
+    def refuse(path, *args, **kwargs):
+        raise PermissionError("sin permiso")
+
+    monkeypatch.setattr(module.os, "open", refuse)
+
+    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
 
 
 def test_clearing_removes_the_marker_and_tolerates_its_absence(tmp_path) -> None:
