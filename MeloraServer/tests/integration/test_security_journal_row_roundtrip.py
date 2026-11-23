@@ -23,7 +23,12 @@ from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.platform.security_journal.format import build_line, parse_line
 from melora.platform.security_journal.reconcile import replay_journal_into_mirror
-from melora.platform.security_journal.writer import _build_pending_line, stage, unjournaled_generations
+from melora.platform.security_journal.writer import (
+    _build_pending_line,
+    any_unjournaled_generation,
+    stage,
+    unjournaled_generations,
+)
 from tests.support.mirror_journal import build_chain_lines, read_mirror_rows
 
 pytestmark = pytest.mark.asyncio
@@ -157,6 +162,24 @@ async def test_unjournaled_generations_returns_only_unflushed_ones_sorted(test_d
         beyond = staged[-1] + 1000
         assert await unjournaled_generations(owner, [beyond, beyond + 1]) == []
         assert await unjournaled_generations(owner, [beyond, pending[1]]) == [pending[1]]
+    finally:
+        await owner.dispose()
+
+
+async def test_any_unjournaled_generation_sees_foreign_rows_and_returns_the_oldest(test_db_env: Settings):
+    await apply_migrations()
+    owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        # La consulta no filtra por generacion: las filas sin volcar que dejaron otras pruebas la falsearian.
+        async with owner.begin() as conn:
+            await conn.execute(text("UPDATE security_journal_entry SET journaled_at = now() WHERE journaled_at IS NULL"))
+        staged = await _stage_rows(owner, 4)
+        # Las dos primeras volcadas: la mas antigua sin volcar es la tercera, no la primera.
+        await _mark_journaled(owner, staged[:2])
+        assert await any_unjournaled_generation(owner) == [staged[2]]
+        # Todas volcadas -> ninguna.
+        await _mark_journaled(owner, staged[2:])
+        assert await any_unjournaled_generation(owner) == []
     finally:
         await owner.dispose()
 

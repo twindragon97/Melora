@@ -81,6 +81,9 @@ def test_an_incomplete_journal_flush_warns_on_stderr_and_exits_nonzero(monkeypat
     assert exit_code == 1
     assert "Borrado:" in captured.out
     assert "No restaures una copia anterior" in captured.err
+    # El texto, no solo el codigo: afirma lo que sabe («no se pudo confirmar»), no que las lineas «no llegaron».
+    assert "no se pudo confirmar que las líneas del diario de seguridad llegaran al fichero" in captured.err
+    assert "no llegaron" not in captured.err
 
 
 def test_a_watermark_write_failure_exits_nonzero_and_says_the_purge_was_done(

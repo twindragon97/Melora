@@ -16,9 +16,11 @@ base del owner por un aviso. `m25-p7-plan.md` §2.2 explica por que ninguna de e
   usuario), asi que sus fallos NO se toleran: la excepcion sale y decide el llamador.
 * **Marcador** (`lastfm-purge-pending`): el aviso persistente para el operador. Lo escribe la restauracion cuando la
   marca de agua es posterior a la copia y lo borra `purge-data` al terminar. Es un aviso: sus fallos se registran y
-  no se propagan. Conserva la fecha de la primera deteccion. Tiene dos textos: el prescriptivo (purgado posterior
-  comprobado) y el de «no se pudo determinar» (no ordena borrar), que es lo que se escribe cuando la comparacion
-  no es posible: nunca hay silencio y nunca una orden ciega de destruir.
+  no se propagan. Tiene dos textos: el prescriptivo (purgado posterior comprobado) y el de «no se pudo determinar»
+  (no ordena borrar), que es lo que se escribe cuando la comparacion no es posible: nunca hay silencio y nunca una
+  orden ciega de destruir. **Precedencia:** el confirmado manda y SUSTITUYE al de «no determinado»; entre avisos del
+  mismo tipo no se pisa (conserva la fecha de la primera deteccion). El tipo se lee de la primera linea del fichero.
+  Toda supresion y toda sustitucion se registra.
 * Ningun fichero lleva `user_id`, seudonimo ni digest.
 
 Todo aqui es E/S sincrona (`fsync` incluido). Quien llame desde codigo async debe mandarlo a un hilo
@@ -50,6 +52,11 @@ PURGE_COMMAND = "melora lastfm purge-data"
 # aviso no prescriptivo (por ejemplo, un salto del reloj hacia atras entre el purgado y la restauracion). Ninguna de
 # las dos direcciones deja la obligacion de avisar sin cumplir ni ordena borrar a ciegas.
 WATERMARK_FUTURE_TOLERANCE = timedelta(minutes=5)
+
+# Primera linea de ambos avisos: identifica el tipo sin depender de la redaccion del cuerpo.
+_KIND_LINE_PREFIX = "tipo-de-aviso: "
+_KIND_CONFIRMED = "confirmado"
+_KIND_UNDETERMINED = "no-determinado"
 
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -123,10 +130,12 @@ def write_purge_pending_marker(
     last_purge_at: datetime,
     now: datetime | None = None,
 ) -> bool:
-    """Escribe el marcador, modo 0600. Devuelve `False` si no se escribio: ya existia (se deja intacto, conserva la
-    fecha de la primera deteccion), o hubo un fallo, que se registra y no se propaga (es un aviso)."""
+    """Escribe el marcador confirmado, modo 0600. Sustituye a uno de «no se pudo determinar»; un confirmado
+    existente se deja intacto (conserva la fecha de la primera deteccion). Devuelve `False` si no se escribio
+    (suprimido, o un fallo; ambos se registran y no se propagan: es un aviso)."""
     detected = (now or datetime.now(UTC)).isoformat()
     content = (
+        f"{_KIND_LINE_PREFIX}{_KIND_CONFIRMED}\n"
         "Purgado de datos de Last.fm pendiente (ToS 9.3)\n"
         f"detectado: {detected}\n"
         f"copia restaurada tomada: {backup_taken_at.astimezone(UTC).isoformat()}\n"
@@ -140,7 +149,7 @@ def write_purge_pending_marker(
         "Lee la explicacion del alcance antes de confirmar. Ese comando borra este fichero al terminar.\n"
         "No lo borres a mano.\n"
     )
-    return _create_marker_file(instance_directory, content)
+    return _create_marker_file(instance_directory, content, _KIND_CONFIRMED)
 
 
 def write_purge_undetermined_marker(
@@ -151,13 +160,32 @@ def write_purge_undetermined_marker(
     now: datetime | None = None,
 ) -> bool:
     """Escribe el marcador cuando NO se pudo determinar si la copia es anterior a un purgado. Misma ruta, modo y
-    reglas que `write_purge_pending_marker` (no pisa uno existente, no propaga fallos), pero el texto NO ordena
+    reglas que `write_purge_pending_marker` (sustituye a otro «no determinado», no pisa un confirmado, no
+    propaga fallos), pero el texto NO ordena
     borrar: la obligacion de avisar se cumple sin empujar al operador a un comando destructivo de toda la instancia
     por una marca que puede ser ilegible o falsa. `reason` es un texto fijo del llamador, nunca el contenido de la
     marca. `backup_taken_at` es `None` si la fecha de la copia es la que no se pudo leer."""
     detected = (now or datetime.now(UTC)).isoformat()
     taken = backup_taken_at.astimezone(UTC).isoformat() if backup_taken_at is not None else "no se pudo leer"
+    watermark_hint = (
+        f"El CONTENIDO del fichero {LAST_PURGE_WATERMARK_NAME} de este directorio solo vale como indicio si es una\n"
+        "fecha legible, plausible y posterior a la copia; si falta, es ilegible o esta en el futuro, no confirma\n"
+        "nada (ni siquiera que parezca una fecha posterior: puede ser erronea).\n"
+    )
+    if backup_taken_at is None:
+        orientation = (
+            "- No se pudo leer la fecha de la copia restaurada, asi que no hay con que comparar. Averigua cuando se\n"
+            "  tomo esa copia (el nombre del directorio de la copia o su manifiesto) y si despues purgaste datos de\n"
+            "  Last.fm en esta instancia.\n"
+            f"- {watermark_hint}"
+        )
+    else:
+        orientation = (
+            "- Si has purgado datos de Last.fm en esta instancia despues de la fecha de la copia indicada arriba.\n"
+            f"- {watermark_hint}"
+        )
     content = (
+        f"{_KIND_LINE_PREFIX}{_KIND_UNDETERMINED}\n"
         "Purgado de datos de Last.fm: NO SE PUDO DETERMINAR si hace falta (ToS 9.3)\n"
         f"detectado: {detected}\n"
         f"copia restaurada tomada: {taken}\n"
@@ -167,21 +195,53 @@ def write_purge_undetermined_marker(
         "esta instancia, asi que no se sabe si las cachés compartidas de Last.fm que han vuelto con la copia\n"
         "ya se habian purgado. Este aviso NO significa que haya un purgado pendiente.\n"
         "\n"
-        "Que mirar: si has purgado datos de Last.fm en esta instancia despues de la fecha de esa copia, y la\n"
-        f"fecha del fichero {LAST_PURGE_WATERMARK_NAME} de este directorio (si existe).\n"
+        "Que mirar:\n"
+        f"{orientation}"
         f"Solo si confirmas que si hubo un purgado posterior, valora `{PURGE_COMMAND}`: borra datos de Last.fm\n"
         "de TODOS los usuarios, y lee su explicacion del alcance antes de confirmar. Si concluyes que no hubo\n"
         "purgado posterior, puedes borrar este fichero.\n"
     )
-    return _create_marker_file(instance_directory, content)
+    return _create_marker_file(instance_directory, content, _KIND_UNDETERMINED)
 
 
-def _create_marker_file(instance_directory: Path, content: str) -> bool:
+def _existing_marker_kind(marker: Path) -> str | None:
+    """Tipo del marcador existente por su PRIMERA linea (`tipo-de-aviso: ...`), o `None` si no es un fichero
+    corriente, no se puede leer o no la lleva (un fichero ajeno o de una version anterior: no se toca). No se busca
+    una frase del cuerpo: la redaccion cambiara."""
+    if marker.is_symlink() or not marker.is_file():
+        return None
+    try:
+        with marker.open("rb") as handle:
+            first_line = handle.readline(256).decode("utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not first_line.startswith(_KIND_LINE_PREFIX):
+        return None
+    kind = first_line[len(_KIND_LINE_PREFIX) :]
+    return kind if kind in (_KIND_CONFIRMED, _KIND_UNDETERMINED) else None
+
+
+def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bool:
+    """Crea el marcador. Un marcador de «no se pudo determinar» existente se SUSTITUYE por cualquier aviso nuevo: el
+    confirmado manda, y otro «no determinado» describe la restauracion actual (el viejo habla de OTRA copia). Un
+    confirmado existente no se pisa (conserva la fecha de la primera deteccion), ni uno de tipo desconocido. Cada
+    escritura, supresion y sustitucion se registra: un aviso que se calla sin rastro fue lo que hizo invisible este
+    defecto."""
     marker = instance_directory / PURGE_PENDING_MARKER_NAME
     # `lexists` y no `exists`: un enlace simbolico colgante hace que `exists()` diga False y silenciaria el aviso.
     if os.path.lexists(marker):
         if marker.is_symlink() and not marker.exists():
             logger.error("lastfm.purge_pending_marker.dangling_symlink")
+            return False
+        existing_kind = _existing_marker_kind(marker)
+        if existing_kind != _KIND_UNDETERMINED:
+            logger.warning(
+                "lastfm.purge_pending_marker.suppressed kind=%s existing=%s", kind, existing_kind or "unknown"
+            )
+            return False
+        if _write_marker_atomically(instance_directory, marker, content):
+            logger.warning("lastfm.purge_pending_marker.replaced existing=%s kind=%s", existing_kind, kind)
+            return True
         return False
     # `O_CREAT|O_EXCL` directo sobre el marcador, no temporal + `os.link`: `link` falla con EPERM/ENOTSUP en
     # sistemas de ficheros sin enlaces duros y se perdia el unico aviso persistente. `O_EXCL` tampoco pisa un
@@ -190,6 +250,7 @@ def _create_marker_file(instance_directory: Path, content: str) -> bool:
         try:
             descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
         except FileExistsError:
+            logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=unknown", kind)
             return False
         try:
             with os.fdopen(descriptor, "wb") as handle:
@@ -203,6 +264,26 @@ def _create_marker_file(instance_directory: Path, content: str) -> bool:
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.write_failed error=%s", type(error).__name__)
         return False
+    logger.warning("lastfm.purge_pending_marker.written kind=%s", kind)
+    return True
+
+
+def _write_marker_atomically(instance_directory: Path, marker: Path, content: str) -> bool:
+    """Sustituye el marcador (temporal + `os.replace`): nunca queda a medias ni sin aviso. Un fallo se registra."""
+    temporary = marker.with_name(f".{marker.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, marker)
+        _fsync_directory(instance_directory)
+    except OSError as error:
+        logger.error("lastfm.purge_pending_marker.write_failed error=%s", type(error).__name__)
+        return False
+    finally:
+        temporary.unlink(missing_ok=True)
     return True
 
 

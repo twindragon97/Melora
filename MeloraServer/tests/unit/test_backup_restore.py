@@ -360,6 +360,60 @@ async def test_the_determined_and_undetermined_notices_use_different_texts(harne
     assert "NO SE PUDO DETERMINAR" in undetermined and "NO SE PUDO DETERMINAR" not in determined
 
 
+async def test_a_confirmed_notice_replaces_the_undetermined_one_from_an_earlier_restore(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Secuencia real, SIN borrar el marcador entre las dos restauraciones.
+    _set_watermark(harness, "esto no es una fecha")
+    await harness.go()  # A: no comparable
+    assert "NO SE PUDO DETERMINAR" in _pending_marker(harness).read_text(encoding="utf-8")
+
+    harness.plan.manifest.started_at = "2026-11-15T10:00:00+00:00"  # B: otra copia, anterior al purgado
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    with caplog.at_level("WARNING"):
+        await harness.go()
+
+    content = _pending_marker(harness).read_text(encoding="utf-8")
+    assert f"Ejecuta: {PURGE_COMMAND}" in content
+    assert "NO SE PUDO DETERMINAR" not in content
+    assert "copia restaurada tomada: 2026-11-15T10:00:00+00:00" in content
+    assert "purge_pending_marker.replaced" in caplog.text
+
+
+async def test_a_suppressed_notice_leaves_a_trace(harness: _Harness, caplog: pytest.LogCaptureFixture) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    await harness.go()
+
+    with caplog.at_level("WARNING"):
+        await harness.go()
+
+    assert "purge_pending_marker.suppressed" in caplog.text
+
+
+async def test_two_undetermined_restores_in_a_row_leave_the_notice_of_the_last_one(harness: _Harness) -> None:
+    _set_watermark(harness, "esto no es una fecha")
+    await harness.go()
+    harness.plan.manifest.started_at = "2026-11-15T10:00:00+00:00"
+
+    await harness.go()
+
+    assert "copia restaurada tomada: 2026-11-15T10:00:00+00:00" in _pending_marker(harness).read_text(encoding="utf-8")
+
+
+async def test_the_undetermined_log_is_written_after_and_says_what_happened(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    await harness.go()  # deja un aviso confirmado
+    _set_watermark(harness, "esto no es una fecha")
+
+    with caplog.at_level("WARNING"):
+        await harness.go()
+
+    assert "NO escrito" in caplog.text
+    assert "suppressed kind=no-determinado existing=confirmado" in caplog.text
+
+
 async def test_a_failure_writing_the_undetermined_notice_does_not_abort_the_restore(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

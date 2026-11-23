@@ -223,7 +223,7 @@ async def test_con_yes_con_una_generacion_sin_volcar_sale_con_1_y_lo_avisa(
     assert code == 1
     # El aviso del diario, no «stderr no vacio»: la rama del fallo de la marca de agua tambien sale con 1 y escribe
     # en stderr, y no debe poder pasar por esta.
-    assert "las líneas del diario de seguridad no llegaron al fichero" in captured.err
+    assert "no se pudo confirmar que las líneas del diario de seguridad llegaran al fichero" in captured.err
     assert "marca de agua" not in captured.err
     assert "Borrado:" in captured.out  # el purgado SI se hizo: solo el vaciado quedo corto
     assert (await p.shape(guard))[:3] == (0, 0, 0)

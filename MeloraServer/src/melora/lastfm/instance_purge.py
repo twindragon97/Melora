@@ -41,7 +41,13 @@ from melora.lastfm.purge_pending_marker import clear_purge_pending_marker, write
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
 from melora.platform.config import security_journal_directory
-from melora.platform.security_journal.writer import flush, journal_path, stage, unjournaled_generations
+from melora.platform.security_journal.writer import (
+    any_unjournaled_generation,
+    flush,
+    journal_path,
+    stage,
+    unjournaled_generations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -125,8 +131,9 @@ class InstancePurgeCounts:
     loved_syncs: int
     loved_cases: int
     affected_users: int
-    # Falso si las lineas del diario no llegaron al fichero: el purgado se hizo, pero no hay que restaurar una copia
-    # anterior hasta que `api` las vacie.
+    # Falso si no se pudo confirmar que las lineas del diario llegaran al fichero (comprobado que faltan, o la
+    # comprobacion misma fallo): el purgado se hizo, pero no hay que restaurar una copia anterior hasta que `api` las
+    # vacie. La accion del operador es la misma en los dos casos, por eso es un bool y no tres estados.
     journal_flushed: bool = True
 
 
@@ -305,9 +312,17 @@ async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]
 
 
 async def _unjournaled_generations(engine: AsyncEngine, generations: list[int]) -> list[int]:
-    """Las `generations` propias que aun no estan anexadas. Este modulo no puede nombrar el espejo (arquitectura:
-    solo `security_journal/`): la consulta vive en el paquete del diario."""
-    return await unjournaled_generations(engine, generations)
+    """Lo que aun no esta anexado al fichero. Este modulo no puede nombrar el espejo (arquitectura: solo
+    `security_journal/`): las consultas viven en el paquete del diario.
+
+    ASIMETRIA DELIBERADA, no unificar: con generaciones propias se pregunta SOLO por ellas (con `api` vivo siempre
+    puede haber pendientes ajenos, y preguntar por cualquiera ahi devolveria la falsa alarma que esta comprobacion
+    existe para evitar). Sin generaciones propias no hay identidad que comprobar, y `flush` puede quedarse corto SIN
+    lanzar (se detiene en el primer hueco de generacion), asi que la pregunta correcta es si queda ALGUNA fila sin
+    volcar: la reejecucion que drena filas de una ejecucion anterior no puede salir con 0 dejandolas fuera."""
+    if generations:
+        return await unjournaled_generations(engine, generations)
+    return await any_unjournaled_generation(engine)
 
 
 async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: Path, generations: list[int]) -> bool:
@@ -325,8 +340,8 @@ async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: P
     puede llevar rutas.
 
     Sin corto circuito con `generations` vacio, a proposito: una ejecucion anterior pudo confirmar y dejar filas espejo
-    sin volcar (volumen `:ro`); la reejecucion ya no tiene vinculos y es la que las drena. El `IN ()` vacio ya lo corta
-    `unjournaled_generations`.
+    sin volcar (volumen `:ro`); la reejecucion ya no tiene vinculos y es la que las drena. Con la lista vacia
+    `_unjournaled_generations` pregunta por cualquier fila sin volcar (ver su docstring).
 
     Un fallo de `flush` se registra pero NO decide: lo hace la identidad. Si `api` tenia el cerrojo del diario mientras
     anexaba justo nuestras lineas, `flush` falla y aun asi todo quedo volcado; devolver «incompleto» seria la falsa
@@ -334,8 +349,18 @@ async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: P
 
     EXCEPCION, y la asimetria es deliberada: con `generations` vacio no hay identidad que comprobar, asi que la verdad
     la tiene `flush` y un fallo suyo SI decide que no esta completo. Sin esto, la reejecucion que drena filas de una
-    ejecucion anterior informaba exito (aviso borrado, salida 0) sin que las lineas estuvieran en el fichero, porque la
-    consulta de identidad corta con la lista vacia sin mirar nada. No unificar los dos criterios."""
+    ejecucion anterior informaba exito (salida 0) sin que las lineas estuvieran en el fichero, porque la consulta de
+    identidad corta con la lista vacia sin mirar nada. Ademas, un `flush` que se queda corto SIN lanzar lo ve la
+    consulta de «cualquier fila sin volcar» de `_unjournaled_generations`. No unificar los dos criterios.
+
+    Con el vaciado incompleto el comando sale con 1 pero el aviso del marcador se borra igual: su borrado depende del
+    commit del purgado (las cachés compartidas han vuelto y hay que volver a purgar) y de la marca de agua, no del
+    vaciado; responde a otra pregunta.
+
+    INVARIANTE que sostiene el camino «completo» con la lista vacia: la asignacion de generaciones esta serializada
+    (`stage` toma el contador con `FOR UPDATE` y la fila se confirma en la misma transaccion), asi que una generacion
+    confirmada implica que todas las menores lo estan y no hay hueco por debajo de las filas de una ejecucion
+    anterior. Si eso dejara de cumplirse, `flush` podria pararse en un hueco y esta rama volveria a mentir en silencio."""
     flush_failed = False
     try:
         await flush(engine, journal_path(instance_directory))

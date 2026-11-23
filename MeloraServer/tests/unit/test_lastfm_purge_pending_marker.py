@@ -219,6 +219,68 @@ def test_the_undetermined_notice_does_not_overwrite_an_existing_marker(tmp_path)
     assert f"Ejecuta: {PURGE_COMMAND}" in (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
 
 
+def test_the_confirmed_notice_replaces_an_undetermined_one(tmp_path, caplog) -> None:
+    write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=None, now=_NOW)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is True
+
+    content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    assert f"Ejecuta: {PURGE_COMMAND}" in content and "NO SE PUDO DETERMINAR" not in content
+    assert "2027-01-01" in content
+    assert "replaced" in caplog.text
+    assert [path.name for path in tmp_path.iterdir()] == [PURGE_PENDING_MARKER_NAME]
+    assert stat.S_IMODE((tmp_path / PURGE_PENDING_MARKER_NAME).stat().st_mode) == 0o600 or os.name == "nt"
+
+
+def test_an_undetermined_notice_replaces_an_earlier_undetermined_one_so_it_describes_the_current_restore(
+    tmp_path,
+) -> None:
+    write_purge_undetermined_marker(tmp_path, reason="primero", backup_taken_at=_BACKUP, now=_NOW)
+    later_backup = datetime(2026, 11, 5, tzinfo=UTC)
+
+    assert write_purge_undetermined_marker(tmp_path, reason="segundo", backup_taken_at=later_backup) is True
+
+    content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    assert "motivo: segundo" in content and "primero" not in content
+    assert "2026-11-05T00:00:00+00:00" in content
+
+
+def test_a_confirmed_notice_is_never_replaced_by_an_undetermined_one_and_the_suppression_is_logged(
+    tmp_path, caplog
+) -> None:
+    _write(tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
+
+    assert f"Ejecuta: {PURGE_COMMAND}" in (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    assert "suppressed kind=no-determinado existing=confirmado" in caplog.text
+
+
+def test_the_undetermined_orientation_matches_the_branch_and_qualifies_the_watermark_content(tmp_path) -> None:
+    write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=None, now=_NOW)
+    unreadable_backup = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+    (tmp_path / PURGE_PENDING_MARKER_NAME).unlink()
+    write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP, now=_NOW)
+    known_backup = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
+
+    assert "no hay con que comparar" in unreadable_backup
+    assert "no hay con que comparar" not in known_backup
+    for content in (unreadable_backup, known_backup):
+        assert "legible, plausible y posterior a la copia" in content
+        assert content.count(PURGE_COMMAND) == 1
+        assert "TODOS los usuarios" in content
+
+
+def test_a_marker_of_unknown_kind_is_never_replaced(tmp_path) -> None:
+    (tmp_path / PURGE_PENDING_MARKER_NAME).write_text("aviso ajeno", encoding="utf-8")
+
+    assert _write(tmp_path) is False
+
+    assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8") == "aviso ajeno"
+
+
 def test_a_failing_filesystem_does_not_raise_when_writing_the_undetermined_notice(tmp_path, monkeypatch) -> None:
     def refuse(path, *args, **kwargs):
         raise PermissionError("sin permiso")

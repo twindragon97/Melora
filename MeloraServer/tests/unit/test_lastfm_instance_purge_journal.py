@@ -214,7 +214,7 @@ async def test_si_el_vaciado_falla_pero_la_identidad_dice_que_todo_esta_volcado_
 
 async def test_con_generaciones_vacias_un_vaciado_que_falla_no_cuenta_como_completo(journal, monkeypatch, caplog):
     # Sin generaciones propias no hay identidad que comprobar: la verdad la tiene `flush`. Reejecucion que drena filas
-    # de una ejecucion anterior y falla (cerrojo, disco): no puede informar exito ni borrar el aviso.
+    # de una ejecucion anterior y falla (cerrojo, disco): no puede informar exito (el comando sale con 1). El aviso del marcador se borra igual: depende del commit, no del vaciado.
     async def failing_flush(engine, path):
         raise OSError("cerrojo")
 
@@ -226,6 +226,61 @@ async def test_con_generaciones_vacias_un_vaciado_que_falla_no_cuenta_como_compl
     assert counts.journal_flushed is False
     assert "lastfm.instance_purge.journal_flush_failed error=OSError" in caplog.text
     assert "journal_flushed=0" in caplog.text
+
+
+@pytest.fixture
+def real_seam(monkeypatch):
+    """Deshace el doble de `_unjournaled_generations` y dobla las dos consultas del paquete del diario."""
+    asked: dict = {"own": [], "any": 0}
+    state: dict = {"foreign_pending": []}
+
+    async def fake_own(engine, generations):
+        asked["own"].append(list(generations))
+        return []  # las propias estan volcadas; lo ajeno no les afecta
+
+    async def fake_any(engine):
+        asked["any"] += 1
+        return list(state["foreign_pending"])
+
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", _REAL_UNJOURNALED)
+    monkeypatch.setattr(instance_purge, "unjournaled_generations", fake_own)
+    monkeypatch.setattr(instance_purge, "any_unjournaled_generation", fake_any)
+    return asked, state
+
+
+_REAL_UNJOURNALED = instance_purge._unjournaled_generations
+
+
+async def test_con_generaciones_vacias_una_fila_ajena_sin_volcar_no_cuenta_como_completo(journal, real_seam):
+    # `flush` se queda corto sin lanzar (hueco de generacion): con la lista vacia hay que preguntar por CUALQUIERA.
+    asked, state = real_seam
+    state["foreign_pending"] = [7]
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({})))
+
+    assert counts.journal_flushed is False
+    assert asked["any"] == 1
+
+
+async def test_con_generaciones_vacias_y_todo_volcado_cuenta_como_completo(journal, real_seam):
+    asked, _ = real_seam
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({})))
+
+    assert counts.journal_flushed is True
+    assert asked["any"] == 1
+
+
+async def test_con_generaciones_propias_solo_se_pregunta_por_las_propias_aunque_haya_filas_ajenas(journal, real_seam):
+    # La asimetria deliberada: con `api` vivo siempre puede haber pendientes de otro, y eso no es un fallo del purgado.
+    asked, state = real_seam
+    state["foreign_pending"] = [99]
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE]})))
+
+    assert counts.journal_flushed is True
+    assert asked["any"] == 0
+    assert asked["own"] == [[1]]
 
 
 async def test_si_una_generacion_propia_sigue_sin_marcar_el_vaciado_no_cuenta_como_completo(journal, monkeypatch):

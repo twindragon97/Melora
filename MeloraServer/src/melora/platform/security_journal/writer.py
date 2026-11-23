@@ -493,6 +493,23 @@ async def unjournaled_generations(engine: AsyncEngine, generations: Sequence[int
         return sorted(int(row.generation) for row in rows.all())
 
 
+_SELECT_OLDEST_UNJOURNALED_SQL = text(
+    "SELECT generation FROM security_journal_entry WHERE journaled_at IS NULL ORDER BY generation ASC LIMIT 1"
+)
+
+
+async def any_unjournaled_generation(engine: AsyncEngine) -> list[int]:
+    """La generacion mas antigua del espejo que sigue sin volcar al fichero, de CUALQUIER escritor; vacia si no hay.
+
+    Es la pregunta de quien no tiene generaciones propias que verificar (`unjournaled_generations` con la lista
+    vacia no mira nada): `flush` puede quedarse corto sin lanzar, porque se detiene en el primer hueco de generacion
+    (una transaccion ajena aun sin confirmar), y solo esta consulta lo ve. Devuelve una lista, como la hermana, para
+    que quien la llama decida con la misma comprobacion."""
+    async with engine.connect() as connection:
+        rows = await connection.execute(_SELECT_OLDEST_UNJOURNALED_SQL)
+        return [int(row.generation) for row in rows.all()]
+
+
 @dataclass(frozen=True, slots=True)
 class ServiceFlush:
     """Politica del vaciado de SERVICIO (arranque y vaciado periodico): la estricta.

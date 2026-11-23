@@ -156,7 +156,9 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
     comparar (marca ilegible o con fecha futura, fecha de la copia ilegible o error de E/S) no se sabe si hubo un
     purgado posterior a la copia: se registra y se escribe el aviso de «no se pudo determinar», que NO ordena
     borrar. Callar incumpliria la obligacion de avisar; el texto prescriptivo empujaria a un borrado de toda la
-    instancia a ciegas. Si ya hay un marcador se deja como esta (no se pisa ni se borra: no se sabe si sigue vigente).
+    instancia a ciegas. Si ya hay un marcador, el aviso nuevo no lo pisa salvo que sea el confirmado y el existente el
+    de «no se pudo determinar» (el confirmado manda). Ese caso y toda supresion los registra el propio modulo del
+    marcador; aqui no se borra nada: no se sabe si el existente sigue vigente.
     """
     try:
         backup_started = datetime.fromisoformat(backup_started_at)
@@ -175,8 +177,20 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
         _write_undetermined(instance_directory, reason, backup_started, error)
         return
     if last_purge is not None and last_purge > backup_started:
-        write_purge_pending_marker(instance_directory, backup_taken_at=backup_started, last_purge_at=last_purge)
-        logger.warning("restauracion: la copia es anterior al ultimo purgado de Last.fm; ejecuta `%s`", PURGE_COMMAND)
+        written = write_purge_pending_marker(
+            instance_directory, backup_taken_at=backup_started, last_purge_at=last_purge
+        )
+        if written:
+            logger.warning(
+                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso escrito, ejecuta `%s`",
+                PURGE_COMMAND,
+            )
+        else:
+            logger.warning(
+                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso NO escrito (ya habia uno "
+                "confirmado o fallo la escritura; ver lastfm.purge_pending_marker); ejecuta `%s`",
+                PURGE_COMMAND,
+            )
         return
     clear_purge_pending_marker(instance_directory)
 
@@ -184,13 +198,16 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
 def _write_undetermined(
     instance_directory: Path, reason: str, backup_taken_at: datetime | None, error: Exception
 ) -> None:
-    # Sólo la clase del error al log: el mensaje de un OSError puede llevar rutas.
+    # Se registra DESPUES de intentarlo y segun el resultado: el aviso puede suprimirse (ya habia un confirmado) o
+    # fallar, y un registro que afirmara «se escribe» antes de saberlo mentiria. El detalle (escrito, sustituido,
+    # suprimido, fallido) lo registra el modulo del marcador. Sólo la clase del error: un OSError puede llevar rutas.
+    written = write_purge_undetermined_marker(instance_directory, reason=reason, backup_taken_at=backup_taken_at)
     logger.error(
-        "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); se escribe el aviso de "
-        "«no se pudo determinar»",
+        "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); aviso de «no se pudo "
+        "determinar» %s",
         type(error).__name__,
+        "escrito" if written else "NO escrito (suprimido por uno existente o fallido; ver lastfm.purge_pending_marker)",
     )
-    write_purge_undetermined_marker(instance_directory, reason=reason, backup_taken_at=backup_taken_at)
 
 
 def restore_files(plan: RestorePlan, *, media_root: Path, artwork_root: Path) -> RestoredFiles:

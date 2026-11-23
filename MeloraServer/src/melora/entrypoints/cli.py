@@ -400,8 +400,8 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
 
     def journal_warning() -> str:
         return (
-            "AVISO: el purgado se hizo, pero las líneas del diario de seguridad no llegaron al fichero. No restaures "
-            "una copia anterior hasta que `api` las vacíe."
+            "AVISO: el purgado se hizo, pero no se pudo confirmar que las líneas del diario de seguridad llegaran al "
+            "fichero. No restaures una copia anterior hasta que `api` las vacíe."
         )
 
     def print_counts(counts) -> None:  # noqa: ANN001
