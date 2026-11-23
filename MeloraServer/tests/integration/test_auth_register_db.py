@@ -89,7 +89,15 @@ async def test_register_happy_path_creates_user_triggers_audit_and_session(env: 
     assert user["subject_digest"] is not None
     assert user["display_name"] == username
     user_id = user["id"]
-    assert body["user"] == {"id": str(user_id), "username": username, "display_name": username}
+    # Comparacion exacta a proposito: una clave nueva en el objeto `user` rompe aqui, porque ese cuerpo lo
+    # consume el cliente instalado. Al anadir una, se anade tambien aqui -- no se relaja la comparacion.
+    # `credential_state` (M25 P6) nace en 'ok': una cuenta recien registrada no tiene que cambiar nada.
+    assert body["user"] == {
+        "id": str(user_id),
+        "username": username,
+        "display_name": username,
+        "credential_state": "ok",
+    }
 
     # Las filas que crean los disparadores AFTER INSERT ON app_user (0033, 0035).
     for table in ("user_download_version", "user_scheduler_state"):
