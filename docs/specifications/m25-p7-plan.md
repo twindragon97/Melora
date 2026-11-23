@@ -89,12 +89,26 @@ máquina**, así que la prueba de dos copias consecutivas de punta a punta va po
 
 ## 4 bis. Residuos abiertos tras las puertas de P7 (2026-11-23)
 
-1. **Dos protecciones nuevas no están comprobadas en esta máquina.** Las pruebas del enlace simbólico intermedio y
-   del modo flojo heredado son `posix_only` y **se omiten en Windows**, así que hoy son código que compila y nada
-   más. Hay una vía medida para ejecutarlas de verdad (la de la medición 35 de P2c): `docker run --rm --no-deps`
-   sobre la imagen de `api` con `src` y `tests` montados, instalando `pytest` con `--target` y apuntando
-   `PYTHONPATH`, porque la imagen no trae `pytest` y su entorno virtual no trae `pip`. **Mientras no se ejecuten
-   ahí, no deben contarse como protección.**
+1. ~~**Dos protecciones nuevas no están comprobadas en esta máquina.**~~ **CERRADO, medido por el orquestador el
+   2026-11-23.** Las pruebas del enlace simbólico intermedio y del modo flojo heredado son `posix_only` y **se
+   omiten en Windows**, así que eran código que compila y nada más. Ejecutadas de verdad en Linux por la vía de la
+   medición 35 de P2c: **48 pasan** en el contenedor, frente a 46 con 2 omitidas aquí. La receta, para repetirla:
+
+   ```
+   docker compose run --rm --no-deps \
+     -v ".../src/melora:/app/.venv/lib/python3.12/site-packages/melora:ro" \
+     -v ".../tests:/app/tests:ro" --entrypoint bash api \
+     -c "pip install --quiet --target /tmp/pt pytest pytest-asyncio; cd /app && \
+         PYTHONPATH=/tmp/pt /app/.venv/bin/python -m pytest <rutas> -q -p no:cacheprovider"
+   ```
+
+   Hace falta montar `src` **sobre el paquete instalado** porque la imagen no trae el árbol: `/app` sólo tiene
+   `README.md` y `pyproject.toml`, el paquete vive en `site-packages` y el Python es **3.12.16**. El `pip` que
+   funciona es el **del sistema** (`/usr/local/bin/pip`), no el del entorno virtual, que no lo trae. En Git Bash
+   hay que poner `MSYS_NO_PATHCONV=1` o las rutas de `-v` se mangan.
+
+   **La regla general:** una prueba con `skipif` de Windows no es protección hasta que se ejecuta donde no se
+   salta, y ahora hay una receta escrita para no volver a dejarlo en el aire.
 2. **Las copias con nombre futuro ya no cuentan como buenas, y por eso tampoco se borran.** Es la dirección segura
    —una copia que no entendemos no se destruye—, pero significa que si el reloj estuvo adelantado más de la holgura,
    esos directorios **se acumulan** hasta que alguien los retire a mano. La API de administración debería **asomar
