@@ -125,6 +125,34 @@ máquina**, así que la prueba de dos copias consecutivas de punta a punta va po
    ~7× la realidad. Quien lea el manifiesto para estimar espacio se equivocará, y la cifra de disco de la pantalla
    de P8 tiene que deduplicar por inodo.
 
+## 4 ter. Precisiones que las puertas obligaron a escribir (2026-11-23)
+
+1. **La autorreparación recuperada es SÓLO de tamaño, y mi mensaje de commit decía de más.** Antes del enlazado,
+   releer el almacén cada noche reparaba **cualquier** divergencia en 7 días. La comparación de tamaños devuelve
+   esa ventana **sólo para las divergencias de tamaño**: una corrupción **del mismo tamaño** en la copia anterior
+   se hereda por la cadena de enlaces **para siempre**, y `stat` no puede verla. Está dicho con honestidad en el
+   docstring del módulo; lo que estaba mal era mi frase «arreglado, así que D-391 se sigue cumpliendo». Lo correcto
+   es «mitigado para divergencias de tamaño». Una verificación por hash a posteriori es posible **gratis**, porque
+   la ruta contiene el hash del contenido, y es **pieza aparte**.
+2. **El formato de fecha del manifiesto está duplicado y ninguna prueba ata los dos extremos.** La retención define
+   su propio literal y el productor real (`database_dump._iso`) tiene el suyo. **Medido: hoy coinciden.** Pero las
+   pruebas construyen la cadena **a mano**, así que **ninguna pasa un manifiesto del escritor real por la
+   retención**: si ese formato derivara (un `isoformat()`, microsegundos, `+00:00`), **ninguna copia volvería a
+   contar** —sin rotación, sin fuente de enlace, sin aviso— y la batería seguiría **verde**. Es exactamente la
+   trampa de «pruebas con formas reales». Hay que exportar el formato desde donde se produce, como ya se hace con
+   el de los nombres, **y** pasar un producto del escritor real por la retención en una prueba.
+3. **Hay tres tolerancias de reloj y dos son el mismo fenómeno con valores que se contradicen en un factor 12**:
+   5 min (marca de agua), 1 h (nombre futuro) y 2 s (cuadre entre manifiesto y nombre). Cada comentario justifica
+   la suya como «lo normal». O se unifican las dos del desfase de NTP, o cada una dice por qué difiere de la otra.
+4. **Una copia puede dejar de contar por seis motivos y ninguno se registra.** Antes eran dos. Si el `instance_id`
+   no cuadra con el directorio —por ejemplo porque el owner consolidó copias en otra carpeta— o falta el volcado,
+   la copia **no cuenta y tampoco se borra**: la rotación se para **sin ningún aviso** y los directorios se
+   acumulan. Hace falta registrar el nombre y el motivo.
+5. **No existe ningún procedimiento escrito de restauración**, y ahora la validación **rechaza** una copia
+   renombrada (`20261123T030000Z (1)`, `copia-antes-de-migrar`). El mensaje de error sí dice el formato exigido, así
+   que es autoexplicativo, pero el camino es el del operador en un desastre: el procedimiento tiene que decir
+   **que no se renombre la copia**, y el mensaje, que si la renombró le devuelva su nombre.
+
 ## 5. Deudas que P7 hereda y no resuelve
 
 - La fila de la clave 15 en `advisory-lock-keys.md` **se comita junto al ayudante que la usa**, no antes: un registro
