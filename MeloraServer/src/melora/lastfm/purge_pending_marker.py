@@ -42,8 +42,12 @@ PURGE_COMMAND = "melora lastfm purge-data"
 # Holgura, y no cero, para la fecha de la marca: el reloj de la maquina puede ir ligeramente adelantado (NTP sin
 # sincronizar, una VM recien restaurada) y una marca escrita asi es legitima. Lo que se rechaza es una fecha mucho
 # mas alla del presente (`2099-...`): haria que TODA restauracion escribiera el aviso y empujara al operador a un
-# borrado de instancia que nadie pidio. Una fecha asi se trata como marca ilegible, que es el lado seguro.
-WATERMARK_FUTURE_TOLERANCE = timedelta(days=1)
+# borrado de instancia que nadie pidio. Una fecha asi se trata como marca ilegible: evita ese aviso falso, pero NO es
+# seguro en las dos direcciones, porque la rama de «ilegible» no escribe aviso alguno y un purgado hecho con el reloj
+# adelantado (y corregido despues) no avisaria al restaurar una copia anterior.
+# El valor es pequeño a proposito: la rama de «ilegible» NO avisa, asi que una holgura grande callaria avisos
+# legitimos de purgados que si ocurrieron (reloj adelantado al purgar).
+WATERMARK_FUTURE_TOLERANCE = timedelta(minutes=5)
 
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)

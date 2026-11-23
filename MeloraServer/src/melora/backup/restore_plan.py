@@ -20,9 +20,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import melora
 
-from melora.backup.database_dump import DUMP_MAGIC, MEDIA_SET_NAME
+from melora.backup.database_dump import DUMP_MAGIC, MEDIA_SET_NAME, PARTIAL_SUFFIX, TIMESTAMP_FORMAT
 from melora.backup.errors import BackupError
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
+from melora.backup.retention import PURGING_SUFFIX
 
 ARTWORK_SET_NAME = "artwork"
 AVATARS_SET_NAME = "avatars"
@@ -72,6 +73,7 @@ def known_alembic_revisions() -> frozenset[str]:
 
 def validate_backup(backup_directory: Path) -> RestorePlan:
     """Valida una copia sin tocar nada. Cada rechazo es un `BackupError` con su propio mensaje."""
+    _check_directory_name(backup_directory)
     manifest = _read_manifest(backup_directory)
     dump_file = _check_dump(backup_directory, manifest)
     _check_alembic_revision(manifest)
@@ -98,7 +100,8 @@ def write_restore_marker(
     antes, y perder esa informacion seria peor que no registrar esta. El llamador lo ve en `created=False`.
     """
     marker = instance_directory / RESTORE_MARKER_NAME
-    if marker.exists():
+    # `lexists` y no `exists`: `exists` sigue el enlace y ve "no existe" ante un enlace simbolico colgante.
+    if os.path.lexists(marker):
         return RestoreMarkerResult(path=marker, created=False)
 
     content = (
@@ -125,6 +128,28 @@ def write_restore_marker(
     finally:
         temporary.unlink(missing_ok=True)
     return RestoreMarkerResult(path=marker, created=True)
+
+
+def _check_directory_name(backup_directory: Path) -> None:
+    """Una copia buena se llama como su marca de tiempo; `.partial` y `.purging` son copias a medias.
+
+    Un `.purging` interrumpido puede conservar manifiesto y volcado integros con los ficheros de media a medio
+    borrar, y la validacion solo verifica hash del volcado y del diario: pasaria por buena.
+    """
+    name = backup_directory.name
+    if name.endswith(PURGING_SUFFIX):
+        raise BackupError(
+            f"{name} es una copia que la retencion estaba borrando y quedo a medias: sus ficheros pueden faltar. "
+            "No se restaura de ahi"
+        )
+    if name.endswith(PARTIAL_SUFFIX):
+        raise BackupError(f"{name} es una copia sin terminar (en curso o fallida). No se restaura de ahi")
+    try:
+        datetime.strptime(name, TIMESTAMP_FORMAT)
+    except ValueError as error:
+        raise BackupError(
+            f"{name} no se llama como una marca de tiempo ({TIMESTAMP_FORMAT}): no es el directorio de una copia"
+        ) from error
 
 
 def _read_manifest(backup_directory: Path) -> BackupManifest:

@@ -23,6 +23,8 @@ from melora.backup.restore_plan import (
 REAL_REVISION = "0076_backup_role_read_grants"
 DUMP_BYTES = b"PGDMP" + b"\x01" * 64
 JOURNAL_BYTES = b'{"line":1}\n'
+#: Una copia buena se llama como su marca de tiempo (`TIMESTAMP_FORMAT`).
+GOOD_NAME = "20261121T100100Z"
 
 
 def _sha(content: bytes) -> str:
@@ -82,7 +84,7 @@ def _build_backup(
 
 
 def test_good_backup_returns_plan_with_paths(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia")
+    backup = _build_backup(tmp_path / GOOD_NAME)
     plan = validate_backup(backup)
     assert plan.manifest.instance_id == "instancia-de-prueba"
     assert plan.backup_directory == backup
@@ -93,82 +95,102 @@ def test_good_backup_returns_plan_with_paths(tmp_path: Path) -> None:
     assert plan.avatars_directory == backup / "avatars"
 
 
+def test_directory_being_purged_is_refused_even_with_intact_manifest_and_dump(tmp_path: Path) -> None:
+    # Un borrado interrumpido conserva manifiesto y volcado integros: sin mirar el nombre pasaria por buena.
+    backup = _build_backup(tmp_path / f"{GOOD_NAME}.purging")
+    with pytest.raises(BackupError, match="borrando y quedo a medias"):
+        validate_backup(backup)
+
+
+def test_unfinished_backup_is_refused(tmp_path: Path) -> None:
+    backup = _build_backup(tmp_path / f"{GOOD_NAME}.partial")
+    with pytest.raises(BackupError, match="sin terminar"):
+        validate_backup(backup)
+
+
+@pytest.mark.parametrize("name", ["copia", "2026-11-21", "20261121T100100"])
+def test_directory_not_named_as_timestamp_is_refused(tmp_path: Path, name: str) -> None:
+    backup = _build_backup(tmp_path / name)
+    with pytest.raises(BackupError, match="no se llama como una marca de tiempo"):
+        validate_backup(backup)
+
+
 def test_missing_manifest_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "copia").mkdir()
+    (tmp_path / GOOD_NAME).mkdir()
     with pytest.raises(BackupError, match="no tiene manifest.json"):
-        validate_backup(tmp_path / "copia")
+        validate_backup(tmp_path / GOOD_NAME)
 
 
 def test_unreadable_manifest_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia")
+    backup = _build_backup(tmp_path / GOOD_NAME)
     (backup / MANIFEST_FILE_NAME).write_text("{no es json", encoding="utf-8")
     with pytest.raises(BackupError, match="no se puede leer manifest.json"):
         validate_backup(backup)
 
 
 def test_unknown_manifest_version_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", manifest_version=99)
+    backup = _build_backup(tmp_path / GOOD_NAME, manifest_version=99)
     with pytest.raises(BackupError, match="manifest_version 99 no soportada"):
         validate_backup(backup)
 
 
 def test_dump_sha256_mismatch_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", dump_sha="0" * 64)
+    backup = _build_backup(tmp_path / GOOD_NAME, dump_sha="0" * 64)
     with pytest.raises(BackupError, match="sha256 del volcado"):
         validate_backup(backup)
 
 
 def test_dump_size_mismatch_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia")
+    backup = _build_backup(tmp_path / GOOD_NAME)
     (backup / "database.dump").write_bytes(DUMP_BYTES + b"x")
     with pytest.raises(BackupError, match="mide"):
         validate_backup(backup)
 
 
 def test_missing_dump_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", dump=None)
+    backup = _build_backup(tmp_path / GOOD_NAME, dump=None)
     with pytest.raises(BackupError, match="falta el volcado"):
         validate_backup(backup)
 
 
 def test_dump_without_custom_header_is_refused(tmp_path: Path) -> None:
     # Hash y tamano coherentes: lo unico que falla es la cabecera.
-    backup = _build_backup(tmp_path / "copia", dump=b"-- SQL plano, no custom\n")
+    backup = _build_backup(tmp_path / GOOD_NAME, dump=b"-- SQL plano, no custom\n")
     with pytest.raises(BackupError, match="no empieza por"):
         validate_backup(backup)
 
 
 def test_unknown_alembic_revision_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", alembic_revision="0999_inventada")
+    backup = _build_backup(tmp_path / GOOD_NAME, alembic_revision="0999_inventada")
     with pytest.raises(BackupError, match="imagen igual o posterior"):
         validate_backup(backup)
 
 
 def test_real_alembic_revision_is_accepted(tmp_path: Path) -> None:
     assert REAL_REVISION in known_alembic_revisions()
-    assert isinstance(validate_backup(_build_backup(tmp_path / "copia")), RestorePlan)
+    assert isinstance(validate_backup(_build_backup(tmp_path / GOOD_NAME)), RestorePlan)
 
 
 def test_missing_journal_block_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", with_journal_block=False)
+    backup = _build_backup(tmp_path / GOOD_NAME, with_journal_block=False)
     with pytest.raises(BackupError, match="no tiene el bloque journal_export"):
         validate_backup(backup)
 
 
 def test_missing_journal_file_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", journal=None)
+    backup = _build_backup(tmp_path / GOOD_NAME, journal=None)
     with pytest.raises(BackupError, match="falta el fichero del diario"):
         validate_backup(backup)
 
 
 def test_journal_sha256_mismatch_is_refused(tmp_path: Path) -> None:
-    backup = _build_backup(tmp_path / "copia", journal_sha="0" * 64)
+    backup = _build_backup(tmp_path / GOOD_NAME, journal_sha="0" * 64)
     with pytest.raises(BackupError, match="sha256 del diario"):
         validate_backup(backup)
 
 
 def test_marker_is_written_with_backup_and_instance(tmp_path: Path) -> None:
-    plan = validate_backup(_build_backup(tmp_path / "copia-20261121"))
+    plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
     instance = tmp_path / "instance"
     instance.mkdir()
     clock = lambda: datetime(2026, 11, 21, 12, 0, tzinfo=UTC)  # noqa: E731
@@ -178,7 +200,7 @@ def test_marker_is_written_with_backup_and_instance(tmp_path: Path) -> None:
     assert result.created is True
     assert result.path == instance / RESTORE_MARKER_NAME
     text = result.path.read_text(encoding="utf-8")
-    assert "copia-20261121" in text
+    assert GOOD_NAME in text
     assert "instancia-de-prueba" in text
     assert "2026-11-21T12:00:00" in text
     assert "compuerta de restauracion esta cerrada" in text
@@ -188,7 +210,7 @@ def test_marker_is_written_with_backup_and_instance(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name == "nt", reason="los modos POSIX no se miden en Windows")
 def test_marker_mode_is_0600(tmp_path: Path) -> None:
-    plan = validate_backup(_build_backup(tmp_path / "copia"))
+    plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
     instance = tmp_path / "instance"
     instance.mkdir()
     result = write_restore_marker(instance, plan)
@@ -196,7 +218,7 @@ def test_marker_mode_is_0600(tmp_path: Path) -> None:
 
 
 def test_existing_marker_is_left_untouched(tmp_path: Path) -> None:
-    plan = validate_backup(_build_backup(tmp_path / "copia"))
+    plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
     instance = tmp_path / "instance"
     instance.mkdir()
     (instance / RESTORE_MARKER_NAME).write_text("restauracion anterior", encoding="utf-8")
@@ -205,4 +227,19 @@ def test_existing_marker_is_left_untouched(tmp_path: Path) -> None:
 
     assert result.created is False
     assert (instance / RESTORE_MARKER_NAME).read_text(encoding="utf-8") == "restauracion anterior"
+    assert [p.name for p in instance.iterdir()] == [RESTORE_MARKER_NAME]
+
+
+def test_dangling_symlink_marker_counts_as_existing(tmp_path: Path) -> None:
+    plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    try:
+        (instance / RESTORE_MARKER_NAME).symlink_to(tmp_path / "no-existe")
+    except OSError as error:
+        pytest.skip(f"no se pueden crear enlaces simbolicos aqui: {error}")
+
+    result = write_restore_marker(instance, plan)
+
+    assert result.created is False
     assert [p.name for p in instance.iterdir()] == [RESTORE_MARKER_NAME]

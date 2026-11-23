@@ -34,12 +34,18 @@ def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(config, "_INSTANCE_ROOT", tmp_path)
 
     # Este arnes dobla DOS puntos de costura, no uno: `flush` (que ya no controla nada por si solo, porque el
-    # purgado no mira lo que devuelve) y `_unjournaled_generations` (el que decide `journal_flushed`, comparando con
-    # el techo anexado del espejo). Aqui este ultimo devuelve `[]`: «el vaciado fue completo».
+    # purgado no mira lo que devuelve) y `_unjournaled_generations` (el que decide `journal_flushed`: pregunta, por
+    # cada generacion propia que el purgado dejo en el diario, si sigue sin volcar, `journaled_at IS NULL`; el
+    # «techo anexado» del espejo es otra cosa y vive dentro de `flush`). Aqui este ultimo devuelve `[]`: «ninguna
+    # generacion propia queda sin volcar».
     # POR TANTO, el `code == 0` de las pruebas de este fichero lo GARANTIZA EL DOBLE, no el vaciado real, y
     # **el vaciado del diario NO esta cubierto aqui** salvo por `test_con_yes_con_una_generacion_sin_volcar_sale_con_1`
-    # (que solo prueba la reaccion del comando). El vaciado de verdad, con las generaciones reales, esta en
-    # `tests/unit/test_lastfm_instance_purge_journal.py` y en las pruebas del propio `flush`.
+    # (que solo prueba la reaccion del comando).
+    # HUECO CONOCIDO: NINGUNA prueba ejecuta el purgado con el `flush` real y la consulta real juntos. Hoy esta
+    # cubierto por separado: `flush` en las pruebas del propio `flush`, y el purgado con generaciones reales en
+    # `tests/unit/test_lastfm_instance_purge_journal.py`, pero este ultimo TAMBIEN dobla el encolado, el vaciado y
+    # la consulta, asi que no demuestra la cadena entera. Los cinco ficheros que invocan el purgado doblan al menos
+    # el vaciado.
     async def nothing_pending(engine: object, generations: list[int]) -> list[int]:
         return []
 
@@ -215,7 +221,10 @@ async def test_con_yes_con_una_generacion_sin_volcar_sale_con_1_y_lo_avisa(
     captured = capsys.readouterr()
     assert received and len(received[0]) == 2  # una generacion por usuario vinculado: el punto de costura se ejercio
     assert code == 1
-    assert captured.err.strip()  # el aviso del diario va a stderr
+    # El aviso del diario, no «stderr no vacio»: la rama del fallo de la marca de agua tambien sale con 1 y escribe
+    # en stderr, y no debe poder pasar por esta.
+    assert "las líneas del diario de seguridad no llegaron al fichero" in captured.err
+    assert "marca de agua" not in captured.err
     assert "Borrado:" in captured.out  # el purgado SI se hizo: solo el vaciado quedo corto
     assert (await p.shape(guard))[:3] == (0, 0, 0)
 

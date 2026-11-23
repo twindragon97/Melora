@@ -18,10 +18,11 @@ Decisiones de seguridad que esta pieza fija:
 
 Enlazado (M25 P7, D-391): con `link_from` (la última copia buena), un fichero de
 `media` o `artwork` cuya ruta relativa ya existe allí se enlaza (enlace duro) en
-vez de duplicarse. La identidad es la ruta sola, porque el almacén está
-direccionado por contenido (la ruta contiene el hash): no se relee ni se compara
-nada. `avatars` nunca se enlaza: su regla de identidad no está fijada. Si el
-enlace falla (EPERM, ENOTSUP, EXDEV...) ese fichero se copia de verdad.
+vez de duplicarse. La identidad es la ruta, porque el almacén está direccionado
+por contenido (la ruta contiene el hash); no se relee ningún fichero, sólo se
+comparan los tamaños con dos `stat` (un fichero truncado no se hereda).
+`avatars` nunca se enlaza: su regla de identidad no está fijada. Si el enlace
+falla (EPERM, ENOTSUP, EXDEV...) ese fichero se copia de verdad.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -126,32 +128,87 @@ def _copy_one(source: Path, target: Path) -> int | None:
 
 @dataclass(slots=True)
 class _LinkFallbacks:
-    """Cuenta los enlaces que fallaron, para registrarlo una vez y no por fichero."""
+    """Cuenta los enlaces que fallaron, para registrarlo una vez y no por fichero.
+
+    Guarda la CLASE del primer error y su errno, nunca el error: el texto de un
+    `OSError` de `os.link` lleva las dos rutas completas (raíz de copias,
+    `instance_id`, `storage_ref`) y no deben llegar al log.
+    """
 
     count: int = 0
-    first_error: OSError | None = field(default=None)
+    first_error_class: str | None = field(default=None)
+    first_errno: int | None = field(default=None)
 
     def record(self, error: OSError) -> None:
         self.count += 1
-        if self.first_error is None:
-            self.first_error = error
+        if self.first_error_class is None:
+            self.first_error_class = type(error).__name__
+            self.first_errno = error.errno
 
 
-def _link_one(previous: Path, target: Path, fallbacks: _LinkFallbacks) -> int | None:
+def _has_group_or_other_bits(mode: int) -> bool:
+    # En Windows `st_mode` no expresa permisos de grupo/otros (todo sale 0666/0444).
+    return os.name != "nt" and bool(stat.S_IMODE(mode) & 0o077)
+
+
+def _previous_file_size(previous_root: Path, relative_parts: tuple[str, ...]) -> int | None:
+    """Tamaño del fichero enlazable de la copia anterior, o None si no hay que enlazarlo.
+
+    Ningún componente desde `previous_root` puede ser un enlace simbólico: `os.link`
+    sigue enlaces y un directorio intermedio simbólico traería a la copia nueva un
+    fichero de fuera del árbol. Y un fichero con bits de grupo/otros no se enlaza:
+    el modo se heredaría para siempre y no podemos corregirlo (ver `_link_one`).
+    """
+    current = previous_root
+    try:
+        if current.is_symlink():
+            return None
+        for part in relative_parts:
+            current = current / part
+            if current.is_symlink():
+                return None
+        status = current.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(status.st_mode) or _has_group_or_other_bits(status.st_mode):
+        return None
+    return status.st_size
+
+
+def _link_one(
+    source: Path,
+    previous_root: Path,
+    relative_parts: tuple[str, ...],
+    target: Path,
+    fallbacks: _LinkFallbacks,
+) -> int | None:
     """Enlaza `target` al fichero de la copia anterior; devuelve sus bytes o None si hay que copiar.
 
     Sin `chmod` a propósito: un enlace duro comparte inodo con el fichero de la
     copia anterior, así que cambiar su modo cambiaría también el de la copia ya
-    hecha. Ese fichero ya nació 0600 y el enlace lo hereda por construcción.
+    hecha. Por eso sólo se enlaza un fichero que ya es 0600 (sin bits de grupo/otros).
+
+    Autorreparación: enlazar ya no relee el almacén vivo, así que un fichero
+    truncado en una copia se heredaría para siempre. Se comparan los tamaños del
+    origen vivo y del fichero anterior (dos `stat`, cero lecturas); si difieren,
+    se copia de verdad.
     """
-    if previous.is_symlink() or not previous.is_file():
+    previous_size = _previous_file_size(previous_root, relative_parts)
+    if previous_size is None:
         return None
     try:
-        os.link(previous, target)
-        return target.stat().st_size
+        source_size = source.stat().st_size
+    except OSError:
+        # Desaparecido o ilegible: que lo trate la copia real, que sabe anotarlo.
+        return None
+    if source_size != previous_size:
+        return None
+    try:
+        os.link(previous_root.joinpath(*relative_parts), target)
     except OSError as error:
         fallbacks.record(error)
         return None
+    return previous_size
 
 
 def _copy_tree(
@@ -210,7 +267,7 @@ def _copy_tree(
             target_directory = make_directories(target_root, relative_directory.parts)
             target = target_directory / file_name
             if link_root is not None and fallbacks is not None:
-                linked = _link_one(link_root.joinpath(*relative_parts), target, fallbacks)
+                linked = _link_one(source, link_root, relative_parts, target, fallbacks)
                 if linked is not None:
                     copied_files += 1
                     copied_bytes += linked
@@ -250,9 +307,10 @@ def copy_backup_files(
         if fallbacks.count:
             logger.warning(
                 "el enlace duro no funcionó para %d fichero(s) y se copiaron de verdad "
-                "(primer error: %s)",
+                "(primer error: %s, errno %s)",
                 fallbacks.count,
-                fallbacks.first_error,
+                fallbacks.first_error_class,
+                fallbacks.first_errno,
             )
 
 

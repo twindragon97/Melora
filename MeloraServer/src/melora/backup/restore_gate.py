@@ -11,6 +11,7 @@ duplicarla daría dos criterios para lo mismo.
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -88,7 +89,7 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
 async def read_restore_gate_readings(
     connection: AsyncConnection, *, instance_directory: Path, keyring: Keyring
 ) -> RestoreGateReadings:
-    marker_present = (instance_directory / RESTORE_MARKER_NAME).exists()
+    marker_present = os.path.lexists(instance_directory / RESTORE_MARKER_NAME)
     mirror = await read_mirror_state_on(connection)
     state = (await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()
     tombstone_versions = await read_tombstone_key_versions_on(connection)
@@ -124,7 +125,7 @@ async def evaluate_worker_restore_gate(
     abierta, no cuál de los dos cierres es.
     """
     readings = RestoreGateReadings(
-        marker_present=(instance_directory / RESTORE_MARKER_NAME).exists(),
+        marker_present=os.path.lexists(instance_directory / RESTORE_MARKER_NAME),
         mirror_generation=await read_journal_generation(connection),
         journal_last_generation=await _read_journal_last_generation(instance_directory),
         reconciliation_state=str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()),

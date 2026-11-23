@@ -93,6 +93,14 @@ def test_a_watermark_slightly_ahead_of_the_clock_is_still_accepted(tmp_path) -> 
     assert read_last_purge_watermark(tmp_path) == ahead
 
 
+def test_the_future_tolerance_is_minutes_not_a_day(tmp_path) -> None:
+    assert module.WATERMARK_FUTURE_TOLERANCE <= timedelta(minutes=15)
+    write_last_purge_watermark(tmp_path, datetime.now(UTC) + timedelta(hours=1))
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
 def test_watermark_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
     write_last_purge_watermark(tmp_path, _PURGE)
 

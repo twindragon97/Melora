@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -29,16 +30,25 @@ def _stamp(day: int) -> str:
     return f"202611{day:02d}T030000Z"
 
 
-def _make_backup(instance_dir: Path, name: str, *, valid: bool = True) -> Path:
+def _make_backup(
+    instance_dir: Path,
+    name: str,
+    *,
+    valid: bool = True,
+    instance_id: str | None = None,
+    started_at_override: str | None = None,
+    finished_at_override: str | None = None,
+) -> Path:
     directory = instance_dir / name
     (directory / "media").mkdir(parents=True)
     (directory / "database.dump").write_bytes(b"PGDMP-fake")
     (directory / "media" / "a.bin").write_bytes(b"audio")
     if valid:
+        started_at = f"{name[0:4]}-{name[4:6]}-{name[6:8]}T{name[9:11]}:{name[11:13]}:{name[13:15]}Z"
         manifest = BackupManifest(
-            instance_id="inst",
-            started_at="2026-11-01T03:00:00Z",
-            finished_at="2026-11-01T03:01:00Z",
+            instance_id=instance_dir.name if instance_id is None else instance_id,
+            started_at=started_at if started_at_override is None else started_at_override,
+            finished_at=started_at if finished_at_override is None else finished_at_override,
             database=DatabaseSection("database.dump", "custom", "0" * 64, 10, "0076", 1, "17", "17"),
             keyring=KeyringSection((1,), (1,)),
         )
@@ -63,6 +73,101 @@ def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(
     (instance_dir / f"{_stamp(10)}.partial").mkdir()
 
     assert latest_good_backup(instance_dir) == newest
+
+
+_NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
+
+
+def _link_source(instance_dir: Path) -> Path | None:
+    return latest_good_backup(instance_dir, now=_NOW)
+
+
+def test_a_future_dated_directory_is_never_the_link_source(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, "20261201T030000Z")  # coherente consigo misma, pero del futuro
+    assert _link_source(instance_dir) == honest
+
+
+def test_the_future_slack_is_one_hour(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    within = _make_backup(instance_dir, "20261123T125900Z")  # 59 min por delante: reloj algo adelantado
+    assert _link_source(instance_dir) == within
+    _make_backup(instance_dir, "20261123T130100Z")  # 61 min: fuera
+    assert _link_source(instance_dir) == within
+
+
+def test_a_manifest_from_another_instance_is_not_a_link_source(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, _stamp(21), instance_id="otra-instancia")
+    assert _link_source(instance_dir) == honest
+
+
+def test_a_manifest_date_that_does_not_match_the_name_is_not_a_link_source(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, _stamp(21), started_at_override="2026-11-05T03:00:00Z")
+    assert _link_source(instance_dir) == honest
+
+
+def test_a_coherent_backup_is_still_the_link_source(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    _make_backup(instance_dir, _stamp(20))
+    newest = _make_backup(instance_dir, _stamp(21))
+    assert _link_source(instance_dir) == newest
+
+
+def test_a_backup_without_its_dump_is_not_good_and_does_not_displace_a_real_one(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 8)]
+    manifest_only = _make_backup(instance_dir, _stamp(8))
+    (manifest_only / "database.dump").unlink()
+    assert _link_source(instance_dir) == created[-1]
+    result = purge_old_backups(created[-1], now=_NOW)
+    assert result.purged == ()
+    assert _names(instance_dir) == {*(_stamp(day) for day in range(1, 9))}
+
+
+def test_a_dump_of_a_different_size_than_the_manifest_is_not_good(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    truncated = _make_backup(instance_dir, _stamp(21))
+    (truncated / "database.dump").write_bytes(b"PGD")
+    assert _link_source(instance_dir) == honest
+
+
+def test_future_named_backups_never_cost_the_real_newest_backup(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    futures = [_make_backup(instance_dir, f"202612{day:02d}T030000Z") for day in range(1, 8)]
+    tonight = _make_backup(instance_dir, _stamp(22))
+    result = purge_old_backups(tonight, now=_NOW)
+    assert result.purged == ()
+    assert _names(instance_dir) == {f.name for f in futures} | {tonight.name}
+
+
+def test_after_a_backwards_clock_jump_the_new_backup_is_kept_and_listed(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    # Siete copias con nombre y fechas MAS NUEVOS (dentro de la holgura) que la recien hecha.
+    older_clock = [_make_backup(instance_dir, f"20261123T12{minute:02d}00Z") for minute in range(10, 17)]
+    tonight = _make_backup(instance_dir, "20261123T110000Z")
+    result = purge_old_backups(tonight, now=_NOW)
+    assert tonight.exists()
+    assert tonight.name in result.kept
+    assert len(result.kept) == RETAINED_BACKUP_COUNT
+    assert result.purged == (older_clock[0].name,)
+    assert not older_clock[0].exists()
+
+
+def test_a_purging_leftover_without_a_timestamp_name_is_not_deleted(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 8)]
+    foreign = instance_dir / "datos-del-usuario.purging"
+    (foreign / "dentro").mkdir(parents=True)
+    own_leftover = _make_backup(instance_dir, _stamp(20) + PURGING_SUFFIX)
+    purge_old_backups(created[-1])
+    assert (foreign / "dentro").is_dir()
+    assert not own_leftover.exists()
 
 
 def test_the_retained_count_is_seven() -> None:

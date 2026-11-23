@@ -1,7 +1,8 @@
 """Retencion de copias: se guardan las `RETAINED_BACKUP_COUNT` mas recientes y se borran las sobrantes (D-392).
 
 Una copia es BUENA si y solo si su directorio no acaba en `.partial` ni en `.purging`, su nombre es una marca de
-tiempo (`TIMESTAMP_FORMAT`) y su `manifest.json` se lee y valida. No se miran los artefactos ni se recalculan hashes:
+tiempo (`TIMESTAMP_FORMAT`) no futura, su `manifest.json` se lee y valida, es coherente con su sitio y su nombre y el
+volcado existe con el tamano que dice el manifiesto (`_good_backup_order_key`). No se recalculan hashes:
 rehashear gigabytes cada noche para decidir que borrar gastaria la ventana nocturna en lo que no hace falta.
 
 Lo que NO es una copia buena no se borra aqui (un manifiesto ilegible por un error transitorio no puede
@@ -28,18 +29,26 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from melora.backup.database_dump import TIMESTAMP_FORMAT
-from melora.backup.manifest import MANIFEST_FILE_NAME, read_manifest
+from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, read_manifest
 
 logger = logging.getLogger(__name__)
 
 RETAINED_BACKUP_COUNT = 7
 PURGING_SUFFIX = ".purging"
+
+MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+# Nombre y `started_at` salen del mismo instante truncado a segundos: 2 s sólo absorben el redondeo.
+MANIFEST_NAME_TOLERANCE = timedelta(seconds=2)
+# Una hora de holgura hacia el futuro: absorbe un salto de NTP o un desfase de reloj normales y limita lo que
+# un reloj adelantado puede dejar como «la mas nueva» (caduca en cuanto el reloj la alcanza).
+FUTURE_CLOCK_SLACK = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -54,11 +63,16 @@ def purge_old_backups(
     *,
     retained_count: int = RETAINED_BACKUP_COUNT,
     remove_tree: Callable[[Path], None] = shutil.rmtree,
+    now: datetime | None = None,
 ) -> RetentionResult:
     """Purga el directorio de la instancia a la que pertenece `new_backup_dir` (su padre).
 
     Debe llamarse SOLO despues de que la copia nueva este finalizada. `new_backup_dir` nunca se borra.
     Un fallo al borrar una copia no impide intentar las demas; se devuelve en `failed`.
+
+    La copia que acaba de hacerse es, por definicion, la mas nueva: se coloca la primera aunque su nombre (que sale
+    del reloj) no lo sea tras un salto de reloj hacia atras. Asi nunca es candidata a borrarse antes que otra, y
+    aparece en `kept`.
     """
     instance_dir = new_backup_dir.parent
     failed: list[str] = []
@@ -66,17 +80,17 @@ def purge_old_backups(
     for leftover in _purging_leftovers(instance_dir):
         _remove(leftover, remove_tree, failed)
 
-    good = _good_backups_newest_first(instance_dir)
-    kept = good[:retained_count]
-    surplus = [path for path in good[retained_count:] if path.name != new_backup_dir.name]
+    good = _good_backups_newest_first(instance_dir, now or datetime.now(UTC))
+    ordered = [path for path in good if path.name == new_backup_dir.name]
+    ordered += [path for path in good if path.name != new_backup_dir.name]
+    kept = ordered[:retained_count]
+    surplus = ordered[retained_count:]
 
     purged: list[str] = []
     for path in surplus:
         # Renombrar PRIMERO: tras esta linea el nombre final ya no existe, pase lo que pase al borrar.
         doomed = path.with_name(path.name + PURGING_SUFFIX)
         try:
-            if path.is_symlink():
-                continue
             os.rename(path, doomed)
         except OSError as error:
             logger.error("No se pudo marcar para borrar %s: %s", path.name, type(error).__name__)
@@ -92,33 +106,80 @@ def purge_old_backups(
     )
 
 
-def latest_good_backup(instance_dir: Path) -> Path | None:
-    """La copia buena mas reciente de la instancia, o `None` si no hay ninguna (origen del enlazado de ficheros)."""
-    good = _good_backups_newest_first(instance_dir)
+def latest_good_backup(instance_dir: Path, *, now: datetime | None = None) -> Path | None:
+    """La copia buena mas reciente de la instancia, o `None` si no hay ninguna (origen del enlazado de ficheros).
+
+    De ella heredan TODAS las copias futuras, y «buena» ya exige coherencia con su sitio y su nombre, un nombre no
+    futuro y un volcado presente (ver `_good_backups_newest_first`): un directorio plantado o creado con el reloj
+    adelantado no puede ser `good[0]` para siempre.
+    """
+    good = _good_backups_newest_first(instance_dir, now or datetime.now(UTC))
     return good[0] if good else None
 
 
-def _is_backup_name(name: str) -> bool:
+def _parse_instant(text: str, time_format: str) -> datetime | None:
     try:
-        datetime.strptime(name, TIMESTAMP_FORMAT)
+        return datetime.strptime(text, time_format).replace(tzinfo=UTC)
     except ValueError:
+        return None
+
+
+def _is_backup_name(name: str) -> bool:
+    return _parse_instant(name, TIMESTAMP_FORMAT) is not None
+
+
+def _dump_matches_manifest(directory: Path, manifest: BackupManifest) -> bool:
+    """El volcado existe y pesa lo que dice el manifiesto: un `stat`, cero lecturas.
+
+    Un directorio con sólo `manifest.json` (un `rsync` o una copia manual interrumpidos hacia el disco externo) no
+    se puede restaurar y no debe ocupar una de las 7 ni servir de origen de enlaces.
+    """
+    name = manifest.database.file
+    if Path(name).name != name:
         return False
-    return True
+    try:
+        status = (directory / name).lstat()
+    except OSError:
+        return False
+    return stat.S_ISREG(status.st_mode) and status.st_size == manifest.database.bytes
 
 
-def _good_backups_newest_first(instance_dir: Path) -> list[Path]:
-    good: list[Path] = []
+def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -> tuple[datetime, str] | None:
+    """Clave de orden de una copia buena, o None si no lo es.
+
+    Se ordena por `finished_at` del manifiesto y no por el nombre. Pero ninguna fecha sobrevive a un reloj roto,
+    asi que lo que de verdad lo acota es la coherencia: el `instance_id` del manifiesto es el de la instancia,
+    `started_at` es la marca del nombre (mismo instante, en segundos: 2 s de tolerancia por redondeo) y esa marca
+    no es futura. Una hora de holgura hacia el futuro absorbe un salto de NTP normal; mas alla, la copia deja de
+    contar (ni se cuenta ni se borra) en vez de ocupar para siempre el puesto de «la mas nueva».
+    """
+    stamped = _parse_instant(directory.name, TIMESTAMP_FORMAT)
+    if stamped is None or stamped > now + FUTURE_CLOCK_SLACK:
+        return None
+    try:
+        manifest = read_manifest(directory / MANIFEST_FILE_NAME)
+    except (OSError, ValueError):
+        # Ilegible o invalido: no cuenta como copia buena, pero tampoco se borra (ver cabecera).
+        return None
+    started = _parse_instant(manifest.started_at, MANIFEST_INSTANT_FORMAT)
+    finished = _parse_instant(manifest.finished_at, MANIFEST_INSTANT_FORMAT)
+    if started is None or finished is None or manifest.instance_id != instance_dir.name:
+        return None
+    if abs(started - stamped) > MANIFEST_NAME_TOLERANCE or not _dump_matches_manifest(directory, manifest):
+        return None
+    return finished, directory.name
+
+
+def _good_backups_newest_first(instance_dir: Path, now: datetime) -> list[Path]:
+    keyed: list[tuple[tuple[datetime, str], Path]] = []
     for entry in instance_dir.iterdir():
-        if entry.is_symlink() or not entry.is_dir() or not _is_backup_name(entry.name):
+        if entry.is_symlink() or not entry.is_dir():
             continue
-        try:
-            read_manifest(entry / MANIFEST_FILE_NAME)
-        except (OSError, ValueError):
-            # Ilegible o invalido: no cuenta como copia buena, pero tampoco se borra (ver cabecera).
-            continue
-        good.append(entry)
-    # La marca de tiempo tiene ancho fijo y orden cronologico = orden lexicografico.
-    return sorted(good, key=lambda path: path.name, reverse=True)
+        key = _good_backup_order_key(entry, instance_dir, now)
+        if key is not None:
+            keyed.append((key, entry))
+    keyed.sort(key=lambda pair: pair[0], reverse=True)
+    return [path for _, path in keyed]
 
 
 def _purging_leftovers(instance_dir: Path) -> list[Path]:
@@ -126,6 +187,8 @@ def _purging_leftovers(instance_dir: Path) -> list[Path]:
         entry
         for entry in instance_dir.iterdir()
         if entry.name.endswith(PURGING_SUFFIX)
+        # Sólo restos que este código pudo producir (`<marca de tiempo>.purging`): un `*.purging` ajeno no se borra.
+        and _is_backup_name(entry.name.removesuffix(PURGING_SUFFIX))
         and not entry.is_symlink()
         and entry.is_dir()
     ]

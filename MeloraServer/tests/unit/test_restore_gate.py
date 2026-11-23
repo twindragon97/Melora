@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
+from melora.backup import restore_gate
+from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.backup.restore_gate import (
     RestoreGateReadings,
     RestoreGateStatus,
@@ -24,6 +29,65 @@ def _readings(**changes: object) -> RestoreGateReadings:
     }
     base.update(changes)
     return RestoreGateReadings(**base)  # type: ignore[arg-type]
+
+
+class _FakeResult:
+    def scalar_one(self) -> str:
+        return "idle"
+
+
+class _FakeConnection:
+    async def execute(self, _statement: object) -> _FakeResult:
+        return _FakeResult()
+
+
+async def _zero(_connection: object) -> int:
+    return 0
+
+
+def _dangling_marker(instance: Path) -> None:
+    try:
+        (instance / RESTORE_MARKER_NAME).symlink_to(instance / "no-existe")
+    except OSError as error:
+        pytest.skip(f"no se pueden crear enlaces simbolicos aqui: {error}")
+
+
+async def test_worker_gate_reads_a_dangling_symlink_marker_as_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dangling_marker(tmp_path)
+    monkeypatch.setattr(restore_gate, "read_journal_generation", _zero)
+
+    result = await restore_gate.evaluate_worker_restore_gate(_FakeConnection(), instance_directory=tmp_path)  # type: ignore[arg-type]
+
+    assert RestoreSignal.S1_MARKER in result.signals
+
+
+async def test_api_gate_reads_a_dangling_symlink_marker_as_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dangling_marker(tmp_path)
+
+    class _Mirror:
+        generation = 0
+
+    async def mirror(_connection: object) -> _Mirror:
+        return _Mirror()
+
+    async def no_versions(_connection: object) -> frozenset[int]:
+        return frozenset()
+
+    monkeypatch.setattr(restore_gate, "read_mirror_state_on", mirror)
+    monkeypatch.setattr(restore_gate, "read_tombstone_key_versions_on", no_versions)
+    keyring = SimpleNamespace(versions=frozenset())
+
+    readings = await restore_gate.read_restore_gate_readings(
+        _FakeConnection(),  # type: ignore[arg-type]
+        instance_directory=tmp_path,
+        keyring=keyring,  # type: ignore[arg-type]
+    )
+
+    assert readings.marker_present is True
 
 
 def test_ninguna_senal_deja_la_compuerta_abierta():

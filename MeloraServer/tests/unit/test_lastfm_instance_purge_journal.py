@@ -108,6 +108,15 @@ async def test_sin_vinculos_no_registra_nada(journal):
     assert "stage" not in connection.events
 
 
+async def test_con_cero_vinculos_se_vacia_el_diario_igualmente(journal):
+    # Filas espejo de una ejecucion anterior (volumen `:ro`) siguen sin volcar y solo esta llamada las drena.
+    connection = FakeConnection({})
+
+    await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert connection.events.count("flush") == 1
+
+
 async def test_las_lineas_van_despues_de_borrar_y_al_final_de_todo(journal):
     connection = FakeConnection({_DELETE_LINK: [ALICE, BOB]})
 
@@ -168,15 +177,39 @@ async def test_si_el_vaciado_falla_el_purgado_no_se_aborta_y_se_registra_sin_men
     async def failing_flush(engine, path):
         raise OSError("C:/ruta/secreta/journal.jsonl")
 
+    async def still_pending(engine, generations):
+        return list(generations)
+
     monkeypatch.setattr(instance_purge, "flush", failing_flush)
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", still_pending)
     connection = FakeConnection({_DELETE_LINK: [ALICE]})
+    caplog.set_level("INFO")
 
     counts = await purge_instance_lastfm_data(FakeEngine(connection))
 
     assert counts.links == 1
     assert counts.journal_flushed is False
     assert "lastfm.instance_purge.journal_flush_failed error=OSError" in caplog.text
+    assert "lastfm.instance_purge.journal_flush_incomplete pending=1 staged=1" in caplog.text
+    assert "journal_flushed=0" in caplog.text
     assert "secreta" not in caplog.text
+
+
+async def test_si_el_vaciado_falla_pero_la_identidad_dice_que_todo_esta_volcado_cuenta_como_completo(
+    journal, monkeypatch, caplog
+):
+    # `api` anexa justo nuestras lineas y tiene el cerrojo: `flush` vence, pero nada queda pendiente.
+    async def failing_flush(engine, path):
+        raise OSError("cerrojo")
+
+    monkeypatch.setattr(instance_purge, "flush", failing_flush)
+    caplog.set_level("INFO")
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE]})))
+
+    assert counts.journal_flushed is True
+    assert "lastfm.instance_purge.journal_flush_failed error=OSError" in caplog.text
+    assert "journal_flushed=1" in caplog.text
 
 
 async def test_si_una_generacion_propia_sigue_sin_marcar_el_vaciado_no_cuenta_como_completo(journal, monkeypatch):
@@ -255,6 +288,27 @@ async def test_si_la_marca_falla_se_vacia_se_registra_el_purgado_y_el_marcador_s
     assert "flush" in connection.events
     assert "lastfm.instance_purged" in caplog.text
     assert marker.exists()
+
+
+async def test_el_fallo_de_la_marca_se_registra_al_capturarlo_antes_del_vaciado(journal, monkeypatch, caplog):
+    connection = FakeConnection({_DELETE_LINK: [ALICE]})
+    logged_before_flush: list[bool] = []
+
+    def failing_watermark(directory, purged_at=None):
+        raise PermissionError("C:/ruta/secreta")
+
+    async def flush_checks_log(engine, path):
+        logged_before_flush.append("lastfm.instance_purge.watermark_write_failed error=PermissionError" in caplog.text)
+        return 0
+
+    monkeypatch.setattr(instance_purge, "write_last_purge_watermark", failing_watermark)
+    monkeypatch.setattr(instance_purge, "flush", flush_checks_log)
+
+    with pytest.raises(PurgeWatermarkWriteError):
+        await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert logged_before_flush == [True]
+    assert "secreta" not in caplog.text
 
 
 async def test_un_vaciado_completo_o_sin_lineas_que_anexar_cuenta_como_completo(journal):

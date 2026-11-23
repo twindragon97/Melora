@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 from pathlib import Path
 
@@ -281,3 +282,86 @@ def test_linking_does_not_change_the_previous_copy_modes(
         volumes[2] / "media" / "top.flac",
     ):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_truncated_file_in_the_previous_copy_is_not_inherited(
+    volumes: tuple[Path, Path, Path], previous: Path
+) -> None:
+    damaged = previous / "media" / "ab" / "track.mp3"
+    damaged.write_bytes(b"12")  # lo que deja un corte de luz: el almacén vivo sigue con 5 bytes
+    copied = _copy(volumes, link_from=previous)
+    healed = volumes[2] / "media" / "ab" / "track.mp3"
+    assert healed.read_bytes() == b"12345"
+    assert os.stat(healed).st_nlink == 1
+    assert os.stat(healed).st_ino != os.stat(damaged).st_ino
+    # El camino, no sólo el resultado: sólo `top.flac` y el artwork se enlazaron.
+    assert copied.media.linked_files == 1
+    assert (copied.media.files, copied.media.bytes) == (2, 8)
+
+
+def test_size_comparison_does_not_read_any_file(
+    volumes: tuple[Path, Path, Path], previous: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = file_copy._open_source
+    opened: list[Path] = []
+
+    def spy(path: Path) -> int:
+        opened.append(path)
+        return real_open(path)
+
+    monkeypatch.setattr(file_copy, "_open_source", spy)
+    _copy(volumes, link_from=previous)
+    # Sólo los avatares (que nunca se enlazan) se abren para leer: media y artwork se enlazaron sin lectura.
+    assert opened
+    assert all(volumes[1] / "avatars" in path.parents for path in opened)
+
+
+@posix_only
+def test_symlinked_intermediate_directory_in_the_previous_copy_is_not_followed(
+    volumes: tuple[Path, Path, Path], previous: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    _write(outside / "track.mp3", b"ABCDE")  # mismo tamaño que el vivo: sólo el enlace simbólico lo delata
+    shutil.rmtree(previous / "media" / "ab")
+    (previous / "media" / "ab").symlink_to(outside)
+    copied = _copy(volumes, link_from=previous)
+    new_file = volumes[2] / "media" / "ab" / "track.mp3"
+    assert new_file.read_bytes() == b"12345"
+    assert os.stat(new_file).st_nlink == 1
+    assert os.stat(outside / "track.mp3").st_nlink == 1
+    assert copied.media.linked_files == 1
+
+
+@posix_only
+def test_a_previous_file_with_group_or_other_bits_is_copied_not_linked_and_not_chmoded(
+    volumes: tuple[Path, Path, Path], previous: Path
+) -> None:
+    loose = previous / "media" / "top.flac"
+    loose.chmod(0o644)
+    copied = _copy(volumes, link_from=previous)
+    new_file = volumes[2] / "media" / "top.flac"
+    assert os.stat(new_file).st_nlink == 1
+    assert os.stat(new_file).st_ino != os.stat(loose).st_ino
+    assert stat.S_IMODE(new_file.stat().st_mode) == 0o600
+    assert stat.S_IMODE(loose.stat().st_mode) == 0o644  # cero chmod sobre la copia vieja
+    assert copied.media.linked_files == 1
+
+
+def test_link_failure_warning_names_only_the_error_class_and_errno(
+    volumes: tuple[Path, Path, Path],
+    previous: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(source: object, target: object) -> None:
+        raise OSError(18, "Invalid cross-device link", str(source), None, str(target))
+
+    monkeypatch.setattr(file_copy.os, "link", refuse)
+    with caplog.at_level("WARNING", logger=file_copy.logger.name):
+        _copy(volumes, link_from=previous)
+    messages = [r.getMessage() for r in caplog.records if "enlace duro" in r.getMessage()]
+    assert len(messages) == 1
+    assert "OSError" in messages[0] and "18" in messages[0]
+    assert str(previous) not in messages[0]
+    assert str(volumes[2]) not in messages[0]
+    assert "track.mp3" not in messages[0]

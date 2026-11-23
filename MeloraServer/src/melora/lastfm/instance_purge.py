@@ -240,6 +240,8 @@ async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Pat
     try:
         await asyncio.to_thread(write_last_purge_watermark, instance_directory, purged_at)
     except Exception as error:  # noqa: BLE001 - se relanza abajo, tras vaciar el diario y registrar el purgado
+        # Se registra al capturarlo: si el proceso muere durante el vaciado no se relanzaria nunca. Sólo la clase.
+        logger.error("lastfm.instance_purge.watermark_write_failed error=%s", type(error).__name__)
         watermark_error = error
     journal_flushed = await _flush_journal_after_commit(engine, instance_directory, staged_generations)
     # Las cachés compartidas ya estan borradas otra vez: el aviso que dejo una restauracion deja de tener sentido.
@@ -256,7 +258,7 @@ async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Pat
 def _log_purge(counts: InstancePurgeCounts) -> None:
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
-        "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
+        "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d journal_flushed=%d",
         counts.signals,
         counts.signal_syncs,
         counts.readiness,
@@ -273,6 +275,7 @@ def _log_purge(counts: InstancePurgeCounts) -> None:
         counts.loved_syncs,
         counts.loved_cases,
         counts.affected_users,
+        counts.journal_flushed,
     )
 
 
@@ -317,18 +320,29 @@ async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: P
     `stage` sólo inserta en la base y la reconciliación lee el fichero: con `api` parado y una restauración antes
     de volver a arrancar, las filas pendientes se irían con la base sustituida y los vínculos volverían con su `sk`,
     deshaciendo un borrado que exigen los términos de Last.fm. Misma política que
-    `user_deletion._flush_journal_after_commit`. Sólo la clase del error al log: el mensaje puede llevar rutas."""
-    if not generations:
-        return True
+    `user_deletion._flush_journal_after_commit` (vaciar siempre, sin condición, y un fallo no deshace nada), con una
+    diferencia: aquí además se comprueba la identidad de las filas propias. Sólo la clase del error al log: el mensaje
+    puede llevar rutas.
+
+    Sin corto circuito con `generations` vacio, a proposito: una ejecucion anterior pudo confirmar y dejar filas espejo
+    sin volcar (volumen `:ro`); la reejecucion ya no tiene vinculos y es la que las drena. El `IN ()` vacio ya lo corta
+    `unjournaled_generations`.
+
+    Un fallo de `flush` se registra pero NO decide: lo hace la identidad. Si `api` tenia el cerrojo del diario mientras
+    anexaba justo nuestras lineas, `flush` falla y aun asi todo quedo volcado; devolver «incompleto» seria la falsa
+    alarma que esta comprobacion existe para evitar."""
     try:
         await flush(engine, journal_path(instance_directory))
-        pending = await _unjournaled_generations(engine, generations)
-    except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; ver docstring
+    except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; la identidad decide abajo
         logger.error("lastfm.instance_purge.journal_flush_failed error=%s", type(exc).__name__)
+    try:
+        pending = await _unjournaled_generations(engine, generations)
+    except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; sin saberlo, no se da por completo
+        logger.error("lastfm.instance_purge.journal_check_failed error=%s", type(exc).__name__)
         return False
     if pending:
         logger.error(
-            "lastfm.instance_purge.journal_flush_incomplete pending=%d expected=%d", len(pending), len(generations)
+            "lastfm.instance_purge.journal_flush_incomplete pending=%d staged=%d", len(pending), len(generations)
         )
         return False
     return True
