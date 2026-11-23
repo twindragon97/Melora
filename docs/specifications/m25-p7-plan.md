@@ -1,0 +1,96 @@
+# M25 · P7 — Copia nocturna, retención y API de administración: plan de ejecución
+
+Fecha: 2026-11-23 · Estado: **vivo** (se cierra al aprobar P7)
+
+Este documento es la traza de las decisiones de P7 y de las trampas que hay que evitar. **No es el material de
+lectura de los encargos**: los encargos llevan los hechos dentro, porque leer consume presupuesto de turnos
+(`.claude/rules/agent-boundaries.md`). Aquí queda el *por qué*, que es lo que hay que poder auditar después.
+
+## 1. Lo que ya estaba decidido antes de P7 (no se vuelve a decidir)
+
+De ADR-0044, decisión 1 y 2:
+
+- **La pasada la programa y la ejecuta `api`**, en su propio bucle periódico (donde ya vive `run_periodic_flush`),
+  **no** el *scheduler* del worker (clave 3). Razón medida: el worker no monta `artwork` y monta `instance` en sólo
+  lectura.
+- **Exclusión entre réplicas con la clave 15** de advisory lock, **de sesión** y no bloqueante
+  (`pg_try_advisory_lock`). Si otra réplica la tiene, el turno se salta.
+- **Una copia es buena si y sólo si** está en un directorio sin sufijo `.partial` **y** su `manifest.json` valida.
+- **Una copia que falla a mitad no sustituye a la anterior**: se queda en `.partial` y la siguiente pasada la
+  descarta. «Última copia» muestra **la última buena**, nunca el último intento.
+- **Un fallo deja marca persistente** en Administración, no un aviso que se va (regla 3 de `ui-feedback.md`).
+
+Del owner, en este milestone:
+
+- **D-391:** la copia **enlaza el audio que no cambió** en vez de duplicarlo, y la comparación **no puede releer
+  todos los ficheros cada noche**.
+- **D-392:** se guardan **7 copias diarias**, y el borrado de la más antigua tiene que ser seguro con enlaces.
+
+## 2. Decisiones que toma P7, dichas como propias
+
+### 2.1 La clave 15 la comparten la nocturna y «Back up now» — **decisión del orquestador**
+
+ADR-0044 sólo fija la clave para la nocturna. Que el botón del administrador use **la misma** es decisión mía, y el
+motivo es que **son la misma pasada**: dos copias simultáneas competirían por el diario (que tiene un solo escritor),
+por el destino y por el disco, sin que ninguna de las dos fuera mejor. Consecuencia que hay que implementar
+explícitamente: **el botón necesita una respuesta definida cuando la clave está ocupada** — no puede quedarse
+colgado ni mentir diciendo que ha empezado. Responde «ya hay una copia en curso», que además es lo que la pantalla
+de P8 tiene que poder dibujar sin que parezca un fallo.
+
+### 2.2 La marca de fallo vive en un **fichero del volumen `instance`**, no en la base — **decisión del orquestador**
+
+Y por eso **P7 no lleva migración**. Tres razones, las tres por descarte de la alternativa:
+
+1. **Una restauración la rebobinaría.** Todo lo que vive en la base viaja en el volcado, y `melora restore` **no
+   reinstala el volumen `instance`** (medido en P5). Una marca en la base diría, después de restaurar, lo que era
+   verdad el día del volcado.
+2. **No se podría escribir justo cuando importa.** Si lo que ha fallado es la base, una marca en la base falla con
+   ella. Lo mismo vale para `/backups`: si el destino es lo que falla, la marca no puede vivir allí.
+3. **`audit_event` se purga.** El worker lo purga cada `audit_purge_interval_seconds`, así que no es «persistente»
+   en el sentido que pide la regla. Una fila de auditoría está bien como **registro adicional**, no como fuente de
+   verdad de la pantalla.
+
+Ventaja de paso, nada menor: evita que entre una **decimocuarta** migración en la base del owner y evita otra
+batería completa de 2 h 20.
+
+**Forma de la marca, que es donde está la trampa.** Si sólo se escribe en un `except`, un proceso **matado** deja un
+`.partial` y ninguna marca: el fallo más feo es justo el que no se registraría. Así que se escribe **«intento
+empezado en T» antes de la pasada**, y se considera resuelto sólo cuando existe una copia buena **posterior a T**.
+Con eso, «Última copia» y «¿toca una copia?» se derivan del listado del directorio más ese fichero, y las dos cosas
+sobreviven a un reinicio. Y al revés: **que falle escribir la marca no puede enmascarar el error real ni convertir
+una copia buena en fallida** — es el mismo defecto que ya corregí en el marcador de purgado pendiente
+(`76aaf0e1`), y se escribe aquí para no repetirlo por tercera vez.
+
+## 3. Las trampas, una por una
+
+| # | Trampa | Qué hay que hacer |
+|---|---|---|
+| T1 | **El enlace puede fallar en el destino.** El prototipo dice «external disk» y la medición de un *bind* a disco externo **sigue sin hacer**. `os.link` puede no estar soportado ahí | Caída atrás **por fichero** a copia real, no fallo de la copia entera |
+| T2 | **De dónde se enlaza, y qué es «el mismo fichero»** | Enlazar sólo desde **la última copia buena**. Antes de elegir el criterio, comprobar si un fichero de `storage_ref` se reescribe **en su sitio** alguna vez: eso decide entre ruta sola y ruta + tamaño + mtime |
+| T3 | **Plataforma.** Las unitarias en NTFS prueban la lógica, no el comportamiento | Medir recuentos de enlaces y purgado **en el contenedor Linux sobre el volumen real** |
+| T4 | **Un purgado a medias puede pasar por bueno.** La definición de copia buena (sin `.partial` + manifiesto válido) la cumple un directorio al que ya le faltan ficheros | **Renombrar primero** a un sufijo descartable y **borrar después** |
+| T5 | **Orden del purgado** | Purgar **sólo después** de finalizar la copia nueva, y contar hacia las 7 **sólo copias buenas** |
+| T6 | **Los tamaños mentirían.** Con los ficheros enlazados, sumar por copia da ~7× la realidad | Deduplicar **por inodo** para la cifra de disco (afecta al segmento «Copias» de P8) |
+| T7 | **Los enlaces son la parte segura del borrado** | `unlink` sobre un enlace sólo baja el contador; el dato sobrevive mientras quede otro enlace. Es lo que hace que D-392 sea seguro, y conviene decirlo en el código para que nadie lo «arregle» |
+
+## 4. Reparto en encargos (una pieza por encargo)
+
+Partido **por ficheros**, no por temas, que es lo que evita colisiones:
+
+| Lote | Piezas | Ficheros |
+|---|---|---|
+| 1 (paralelo) | ayudante de la clave 15 · copiador que enlaza · retención | `data/advisory_lock.py` · el copiador · fichero nuevo |
+| 2 | el ejecutor de la pasada (clave → `create_database_backup` entera → purgado → marca) | `backup/` |
+| 3 (secuencial) | enganche del programador, y después la API de administración (que además asoma el marcador de purgado pendiente) | los dos tocan `app.py` |
+
+Las pruebas de **integración** son piezas aparte de `test-verifier`, después del código. `pg_dump` **no está en esta
+máquina**, así que la prueba de dos copias consecutivas de punta a punta va por la vía del contenedor desechable
+—nunca contra `melora` ni `melora_ci`—, que es la que ya se usó para medir la restauración real.
+
+## 5. Deudas que P7 hereda y no resuelve
+
+- La fila de la clave 15 en `advisory-lock-keys.md` **se comita junto al ayudante que la usa**, no antes: un registro
+  que anuncia una clave que nadie toma es una mentira pequeña pero es una mentira.
+- El marcador de purgado pendiente de Last.fm (de P6) necesita **asomar en la API de administración**; sin eso el
+  owner no se entera de que tiene un borrado obligado por los términos del proveedor pendiente.
+- La medición del *bind* a un disco externo sigue pendiente y es la que de verdad decide T1 y la ventana nocturna.
