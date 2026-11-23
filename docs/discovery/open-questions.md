@@ -4699,6 +4699,41 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-392 · Se guardan 7 copias diarias (2026-11-23, decidida)
+
+**Por qué era del owner.** ADR-0044 decisión 4 deja explícitamente esta cifra a **P7**: *«la retención de copias
+(cuántas se guardan) la fija P7»*. Y no es una constante técnica: es **cuánto margen quiere** entre que algo se
+rompe y que él se da cuenta.
+
+**Decisión: 7 copias diarias**, y luego se borra la más antigua. Una semana de margen: si algo se rompió el martes
+y no se nota hasta el lunes, la copia del martes anterior todavía está. Con la decisión **D-391** el coste en disco
+es casi el de una sola copia, así que las siete no se pagan siete veces.
+
+**Lo que esto habilita, y queda anotado porque ADR-0044 lo pide:** la copia retenida **más antigua** es el dato que
+permitiría compactar el diario algún día (*un registro se puede compactar sólo si toda copia restaurable es
+posterior a él*). En M25 **no caduca nada del diario**; con 7 diarias, esa frontera es «hace una semana».
+
+### D-391 · El audio que no cambió se enlaza entre copias, en vez de duplicarse (2026-11-23, decidida)
+
+**Cómo salió la pregunta.** No estaba en la especificación. Salió de **medir cómo copia P2c**: usa una copia byte
+a byte de cada fichero, así que **cada copia nocturna duplicaba los ~972 MB** de audio y carátulas medidos, frente
+a **1,5 MB** del volcado de la base. O sea que la retención no era una cifra abstracta: era espacio en el disco del
+owner y tiempo de escritura cada noche. Preguntarle «cuántas copias» sin ese dato habría sido preguntarle a ciegas.
+
+**Decisión del owner, con la opción recomendada: enlazar el audio que no cambió.** La primera copia pesa ~1 GB y
+cada noche siguiente ocupa sólo lo que cambió más el volcado — unos pocos MB —, porque **un fichero de audio ya
+descargado no cambia nunca**.
+
+**El coste, dicho por delante y aceptado:** las copias **comparten bloques** en el disco, así que un bloque dañado
+afecta a **todas** las copias que compartan ese fichero, y exige que todas estén en el **mismo** disco. Se eligió
+sabiéndolo, porque la alternativa —siete copias completas— son ~7 GB y ~972 MB reescritos cada noche, con su
+desgaste.
+
+**Lo que esto obliga a P7:** el copiado de ficheros deja de ser «copia todo» y pasa a «enlaza lo idéntico, copia lo
+que cambió», con la comparación hecha de forma que **no** dependa de leer el contenido entero de cada fichero cada
+noche (si no, se ahorra disco y no tiempo). Y el borrado de la copia más antigua (D-392) tiene que ser seguro con
+enlaces: borrar un directorio **no** debe llevarse el contenido que otra copia sigue usando.
+
 ### D-390 · El enlace a medias de Last.fm se excluye; el enlace establecido se conserva (2026-11-21, decidida)
 
 **Cómo salió la pregunta.** No la buscó una revisión: salió de **repasar yo las 78 tablas** antes de escribir la
