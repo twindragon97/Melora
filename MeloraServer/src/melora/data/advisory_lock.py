@@ -457,3 +457,26 @@ async def try_hold_backup_pass_lock(engine: AsyncEngine) -> AsyncIterator[AsyncC
         finally:
             if acquired:
                 await _release_session_lock(connection, params)
+
+
+async def backup_pass_lock_is_held(engine: AsyncEngine) -> bool:
+    """Dice si **alguien del cluster** tiene la clave 15 (una pasada de copia en curso).
+
+    Es lectura pura sobre `pg_locks`. NO se debe «arreglar» con `pg_try_advisory_lock`:
+    eso la **tomaria**, y el lector del estado le robaria el turno a la pasada real.
+    Hace falta leer el cluster y no una bandera en memoria porque la pasada puede
+    estar corriendo en otra replica de `api` o en el worker.
+
+    Un cerrojo de dos enteros vive en `pg_locks` con `classid`/`objid` y `objsubid = 2`.
+    Solo cuentan los concedidos: quien espera no la tiene.
+    """
+    statement = text(
+        "SELECT EXISTS ("
+        "SELECT 1 FROM pg_locks "
+        "WHERE locktype = 'advisory' AND classid = :classid AND objid = :objid "
+        "AND objsubid = 2 AND granted)"
+    )
+    params = {"classid": BACKUP_PASS_LOCK_CLASSID, "objid": BACKUP_PASS_LOCK_OBJID}
+    async with engine.connect() as connection:
+        result = await connection.execute(statement, params)
+        return bool(result.scalar_one())

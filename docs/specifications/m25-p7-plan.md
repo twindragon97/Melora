@@ -210,6 +210,103 @@ pasada y se asoma aparte. Consecuencia aceptada: el lector derivado del disco **
    se escribió: hoy un `.partial` de una copia muerta se queda ahí para siempre. Es una **cuarta pieza** y va bajo
    la clave 15.
 
+## 4 quinquies. El contrato HTTP de la API de administración — **decisión del orquestador** (2026-11-23)
+
+Escrito **antes** de implementar porque **P8 lo parsea**: si el cliente nace contra una forma inventada, el coste no
+es el endpoint, es la pantalla. Todo sale de precedentes ya medidos en el repositorio, no de gusto propio.
+
+### 4 quinquies.1 Leer el estado
+
+`GET /api/v1/admin/status/backup` · permiso **`Permission.SERVER_STATUS_READ`** · `include_in_schema=False`.
+
+**Hermano exacto de `/api/v1/admin/status/security-journal`**, que ya existe en `routes/admin_status.py` con ese
+mismo permiso, y por el mismo motivo que su docstring explica: esto **no** va en `/healthz`, que es público y lo
+sondea el HEALTHCHECK de Docker cada 10 s.
+
+- **200** con el cuerpo derivado del disco: `state` (uno de los **siete** de §4 quater.3, literal), `last_backup_at`,
+  `attempt_started_at`, `retained_count`, **`not_counted`** (los directorios que **no** cuentan como copia buena,
+  cada uno con su nombre y su etiqueta de motivo — resuelve el residuo 4 de §4 bis, donde la rotación se paraba
+  **sin ningún aviso**) y **`lastfm_purge_pending`**, que asoma el marcador de P6 (deuda de §5: sin esto el owner no
+  se entera de que tiene un borrado obligado por los ToS del proveedor pendiente).
+- **503** `backup_status_unavailable` con `Retry-After`, si no se puede leer el directorio. Es la forma que ya usan
+  las otras dos rutas de ese fichero, incluido **registrar sólo la clase de la excepción** porque el mensaje puede
+  llevar rutas.
+- **Ninguna ruta absoluta en el cuerpo.** Nombres de directorio sí (el operador los necesita para actuar); rutas
+  del host, no.
+
+### 4 quinquies.2 «Back up now»
+
+`POST /api/v1/admin/backups` · permiso **`Permission.SERVER_MAINTENANCE_RUN`** (ya existe en
+`identity/permissions.py`; es una acción, no una lectura).
+
+**Asíncrono: 202 Accepted**, y el cliente **sondea** la ruta de estado. **Decisión mía, y el motivo es medido:** la
+pasada dura minutos (el volcado de la base es la parte no medida; los 957 MB de ficheros son sólo 3,10 s), así que
+una petición sostenida se la comería cualquier proxy o temporizador intermedio y el owner vería un fallo donde hubo
+un éxito — lo que `ui-feedback.md` regla 4 prohíbe. Y el estado ya es consultable de forma fiable, así que el
+sondeo no inventa nada.
+
+Las tres negativas van en **409**, con un `code` que P8 distingue, siguiendo el precedente `merge.busy` de
+`admin_catalog_duplicates.py`:
+
+| Caso | `code` | Por qué |
+|---|---|---|
+| la clave 15 está ocupada | `backup.busy` | §2.1 lo exigía explícitamente: el botón **no puede colgarse ni mentir diciendo que ha empezado** |
+| hay `restore-pending` | `backup.restore_pending` | guarda de §4 quater.4; volcar una base a medio restaurar produciría una copia «buena» falsa |
+| no hay contraseña de copia | `backup.not_configured` | el owner tiene que añadir `MELORA_BACKUP_*` a su `.env` (ADR-0044); es trabajo suyo y la pantalla tiene que decirlo |
+
+**Que las tres sean 409 y no un 503 para la última es decisión mía**, y el motivo es el parser: las tres son «el
+servidor se niega, **no ha cambiado nada**, y la pantalla tiene que decir por qué». Una sola familia de respuesta
+significa un solo camino en P8. El matiz que acepto al hacerlo: `backup.not_configured` **no se arregla
+esperando**, así que P8 **no debe** ofrecer «reintentar» para ése, y eso va dicho en la ficha de P8.
+
+## 4 sexies. Estado al cerrar el 2026-11-23 y por dónde se sigue
+
+**Cuatro piezas en el árbol, sin comitar hasta medirlas yo.** Las cuatro entregaron con su mutación vista en rojo y
+revertida: la **marca de intento** (`backup/failure_mark.py`), el **bucle nocturno** (`backup/nightly.py`), el
+**barrido de `.partial`** (`backup/partial_sweep.py`) y el **lector de la clave 15 tomada**
+(`backup_pass_lock_is_held` en `data/advisory_lock.py`, con prueba de integración).
+
+**La cadencia la decidió el owner: hora fija 03:00 (D-393).** El bucle implementado duerme un **intervalo**, así
+que lo que queda es sustituir la espera por «hasta la próxima 03:00» con el reloj inyectado, más las dos
+precisiones anotadas en D-393: qué hacer si el servidor estaba apagado a esa hora, y **UTC o hora local** (lo
+implemento como hora local, por el propósito de la decisión).
+
+### Lo que el enganche tiene que garantizar, dicho por quien escribió cada pieza
+
+1. **El barrido no adivina cuál es la copia en curso.** O se llama **antes** de crear la copia nueva, o se le pasa
+   `exclude=<directorio de la pasada>`. **Si corre después de empezar a copiar y no se le pasa `exclude`, borraría
+   la copia en curso.**
+2. **La marca se escribe dentro de la clave 15, antes de volcar** (§4 quater.1). Y hay que decidir qué pasa si
+   **escribirla falla**: es deliberadamente no tolerante, así que tal cual **impediría la copia**. Mi decisión para
+   el enganche: **intentar la copia de todos modos**, registrar el fallo de la marca y **nombrarlo en el resultado
+   de la pasada** para que la API lo asome — un fallo de la marca no puede costar la copia, y tampoco puede ser
+   silencioso. Es la tercera aparición del mismo patrón: **nombrar el estado en vez de elegir entre dos silencios.**
+3. **El bucle necesita el llavero como proveedor, no como valor.** Medido en `app.py:828-834`: el llavero se carga
+   **al primer uso y no al construir la app**, porque `create_app` es **síncrona** y Uvicorn la llama **dentro de un
+   bucle activo**. Pasarle un `Keyring` ya resuelto forzaría exactamente lo que ese mecanismo evita.
+4. **`partial_sweep.py` importa `_is_backup_name`, que es privado de `retention.py`.** Hay que hacerlo público en la
+   pieza que toque los dos ficheros, no dejar la importación de un privado entre módulos.
+
+### Defecto que encontré yo al revisar el lector de la clave, y que queda abierto
+
+`backup_pass_lock_is_held` consulta `pg_locks` **sin filtrar por base de datos**, y los cerrojos consultivos de
+Postgres son **por base**. En la instancia del owner es **inerte** —sólo existe `melora`—, pero las pruebas corren
+en **cinco bases del mismo clúster**, así que **dos agentes en paralelo pueden verse el cerrojo el uno al otro** y
+producir un verde o un rojo falso. El arreglo es añadir
+`database = (SELECT oid FROM pg_database WHERE datname = current_database())` al `WHERE`, con una prueba que lo
+demuestre tomando la clave desde otra base. **No es un fallo de producción, es un fallo de aislamiento de pruebas**,
+y por eso no lo arreglé a las once de la noche: necesita su prueba.
+
+De paso, una afirmación del informe que **corrijo**: el agente dijo que puso `objsubid = 2` por mi indicación y que
+no lo midió. Sí está medido, sólo que indirectamente y por una prueba más fuerte: su prueba toma la clave de verdad
+y la ve desde **otra conexión**, así que **si `objsubid` fuera otro, esa prueba estaría roja**.
+
+### Residuo de método anotado hoy
+
+Una mutación puede dar **cuelgue en vez de rojo** y entonces no sirve como evidencia: la del bucle se tragaba
+`CancelledError` y el pytest se colgó hasta el límite de 120 s. **Toda prueba de cancelación o de espera va envuelta
+en `asyncio.wait_for`**, para que el mutante dé un `FAILED` legible y rápido.
+
 ## 5. Deudas que P7 hereda y no resuelve
 
 - La fila de la clave 15 en `advisory-lock-keys.md` **se comita junto al ayudante que la usa**, no antes: un registro

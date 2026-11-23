@@ -4566,6 +4566,78 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 93. La octava ronda: el arreglo que cerraba «un aviso no puede tumbar una restauración» deja tres caminos que sí (2026-11-23)
+
+**Estado: abierto. BLOQUEO por las dos puertas, convergido, y una pieza medida por mí.** La batería completa pasó
+verde (3360/1 omitida, 2 h 15 m) y P6/P7 se cerraron por mi criterio; **pero** `b8758f05` nació *después* de la
+séptima puerta, así que nadie lo había revisado. Lo mandé a revisión y auditoría en paralelo y **las dos volvieron
+con BLOQUEO, y las dos a la misma causa raíz**, por caminos distintos. Eso ya pasó en la §79 y vuelve a valer lo
+mismo: cuando dos puertas independientes aterrizan en el mismo sitio, el sitio es el defecto.
+
+### La causa raíz, en una frase
+
+**La garantía «el aviso nunca tumba la restauración» está impuesta por una lista de clases de excepción *dentro* del
+módulo, no en la frontera.** `restore.py:137` llama `await asyncio.to_thread(_settle_purge_pending_marker, ...)`
+**sin `try`**, y la única red de esa función es `except ValueError` / `UnreadableWatermarkError` / `OSError`.
+Cualquier otra clase sale, cruza `to_thread` y aborta la restauración **con la base ya restaurada y los ficheros
+—medios, carátulas, avatares— sin restaurar**. Es *exactamente* el estado medio que `b8758f05` dice cerrar para el
+caso `OSError`.
+
+### Los tres caminos
+
+1. **`OverflowError` de `astimezone`. Lo medí yo con el intérprete del proyecto**, no me fío del informe:
+
+   ```
+   0001-01-01T00:00:00+05:00  futuro? False  → astimezone LANZA OverflowError date value out of range
+   9999-12-31T23:59:59-05:00  futuro? True   → astimezone LANZA OverflowError date value out of range
+   ```
+
+   `purge_pending_marker.py:128` (`return parsed.astimezone(UTC)`, **fuera** del `try`) y las conversiones de
+   `:146` y `:174`. El extremo **superior** sí cae en la comprobación de futuro; el **inferior no está nombrado**, y
+   `OverflowError` **no es** `ValueError`. Disparadores: una marca de agua corrupta, o un `started_at` del
+   **manifiesto** —que viene del directorio de copia, o sea de un límite de confianza— donde `_require_str` sólo
+   comprueba que sea texto y **nadie valida que sea una fecha sensata**.
+
+2. **Los predicados de `pathlib` fuera de todo `try`**, y aquí hay un agravante que vale más que el hallazgo:
+   `marker.is_symlink()`, `marker.is_file()` y `marker.exists()` (`:219`, `:241`). En **CPython 3.12** esos
+   predicados hacen `stat` y relanzan lo que `_ignore_error` no cubre —y `_IGNORED_ERRNOS` **no incluye `EACCES`**—,
+   mientras que en **3.14** delegan en `os.path.*`, que **se traga todo**.
+
+   **El venv de pruebas es 3.14 y producción es `python:3.12-slim`** (`Dockerfile:23,62`). O sea que **ninguna
+   prueba local puede ver esta diferencia.** Eso no es un defecto de este commit: es un **riesgo estructural del
+   proyecto** y merece ficha propia. Pendiente de medir en el contenedor, que es la única forma de cerrarlo.
+
+3. **El lector de la marca de agua es el único sin tope ni comprobación de enlace.** `:117` hace `read_bytes()`
+   pelado, mientras su hermano `_existing_marker_kind` sí rechaza enlaces y lee `readline(256)`. Consecuencias:
+   `read_bytes()` **sigue** el enlace; un enlace a algo enorme da `MemoryError`, que **no es `OSError`** (camino 1
+   otra vez); y una **FIFO** plantada en ese nombre **bloquea para siempre sin excepción** — la restauración se
+   cuelga después de restaurar la base, sin aviso y sin límite de tiempo.
+
+### Lo que es mío y lo digo sin adornos
+
+- **Dos docstrings que escribí afirman una precedencia que el código no implementa.** Dicen «entre avisos del mismo
+  tipo no se pisa», y el código sustituye un «no determinado» **sea cual sea** el aviso nuevo — que es el diseño
+  **correcto** y el que su propia prueba fija. O sea: el código está bien y **mi texto está mal**, en el fichero que
+  este commit sí toca. Es el patrón del día otra vez, pero al revés: **el docstring nombraba menos estados que el
+  código.**
+- **Mi encargo decía «son dos commits» y el rango `57413dac..b8758f05` contiene uno.** La notación excluye el
+  primero. Las dos puertas lo resolvieron auditando los dos de todos modos, pero el error era mío.
+- **Sobrevive la quinta etiqueta `existing=unknown`** en la rama `FileExistsError`, que es literalmente la que el
+  commit dice haber sustituido por cuatro.
+- **«Aviso NO escrito» puede ser falso.** Si `os.replace` triunfa y luego falla el `fsync` del directorio, el aviso
+  **está** en disco y correcto, y se informa como fallo; y una sustitución que sí ocurrió **no se registra**, contra
+  el invariante que el commit afirma. Sólo en POSIX. Falta el estado «escrito, durabilidad no confirmada».
+- **El vicio del directorio vacío no está erradicado:** la prueba de fallo antigua sigue arrancando con `tmp_path`
+  vacío, así que **sólo** ejercita la rama de creación — y en la rama de sustitución nadie cubre el fallo del
+  `os.open` del temporal ni del `write`/`flush`/`fsync`. Es justo el hueco por el que pasó el defecto de ayer.
+
+### Y el defecto que encontré yo, en otra pieza
+
+`backup_pass_lock_is_held` (el lector de la clave 15, de hoy) consulta `pg_locks` **sin filtrar por base de
+datos**, y los cerrojos consultivos son **por base**. En la instancia del owner es inerte —sólo existe `melora`—,
+pero las pruebas corren en **cinco bases del mismo clúster**: dos agentes en paralelo pueden verse el cerrojo y
+producir un verde o un rojo falso. **No es un fallo de producción, es de aislamiento de pruebas.**
+
 ## 92. Siete rondas de puertas, y tres arreglos míos abrieron el hallazgo de la ronda siguiente (2026-11-23)
 
 P6 y P7 pasaron por **siete** rondas de puertas. Las siete encontraron algo, y casi siempre las dos puertas

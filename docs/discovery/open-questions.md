@@ -4699,6 +4699,35 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-393 · La copia nocturna corre a una hora fija: 03:00 (2026-11-23, decidida)
+
+**Pregunta.** Ni ADR-0044 ni `m25-backup.md` fijaban **cuándo** corre la nocturna: sólo que la programa `api`
+(decisión 1) y que la ventana depende del peso de los ficheros. Lo midió el agente del programador al
+implementarlo, con `grep` sobre los dos documentos, y por eso la pregunta existió: las opciones costaban trabajo
+distinto.
+
+**Respuesta del owner:** *«elegí A una hora fija, 03:00»*.
+
+**Consecuencias, que es lo que hay que implementar:**
+
+1. **Hay que calcular la próxima ocurrencia con un reloj inyectado.** El bucle implementado hoy duerme un
+   **intervalo** (24 h desde el arranque) y eso ya no vale: lo que queda es cambiar la espera por «dormir hasta la
+   próxima 03:00».
+2. **Lo que el owner descartó, descartado por un motivo concreto:** con un intervalo, **cada reinicio desplaza la
+   copia**, así que con reinicios frecuentes acabaría ejecutándose a mediodía — y la copia lee el volumen de medios
+   entero mientras él usa la aplicación.
+3. **Queda una pieza de la propuesta sin confirmar explícitamente:** qué pasa si el servidor estaba **apagado** a
+   las 03:00. Mi propuesta, escrita en la opción que eligió, era **hacerla al arrancar si ese día no se hizo**, y es
+   derivable del estado que ya existe (la marca de intento más la copia buena más reciente de §4 quater). Lo
+   implemento así y **se lo digo al entregar**; si no lo quiere, es un cambio de una condición.
+4. **La zona horaria no está decidida.** «03:00» de quién: UTC o la hora local del servidor. Todo el sistema de
+   copias trabaja en **UTC** (los nombres de los directorios acaban en `Z`), pero una hora que el owner eligió
+   pensando en «de noche» es **hora local**. Lo implemento como **hora local del servidor**, porque el propósito de
+   la decisión es «cuando no estoy usando la aplicación», y lo anoto como precisión a confirmar.
+
+**No decidido y no preguntado:** que la hora sea **configurable** por `.env`. Era la tercera opción y no la eligió,
+así que la hora va fija en el código.
+
 ### D-392 · Se guardan 7 copias diarias (2026-11-23, decidida)
 
 **Por qué era del owner.** ADR-0044 decisión 4 deja explícitamente esta cifra a **P7**: *«la retención de copias
