@@ -4566,6 +4566,49 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 91. «El almacén va por contenido» era verdad y mi conclusión no, porque el enlace no lee del almacén (2026-11-23)
+
+Medí que el almacén de audio está **direccionado por contenido** (`acquisition/publication.py::_destination_path`
+usa `content_sha256`; `artwork` va por hash) y concluí: *el contenido de una ruta no puede cambiar, así que para
+enlazar basta la ruta sola; no hay que releer ni comparar nada*. Lo escribí en el plan, en un commit y en dos
+encargos.
+
+**La medición era correcta. La conclusión no, y la grieta está en una palabra que no dije:** el enlace **no toma los
+bytes del almacén vivo** — los toma de **la copia anterior**. Y esas dos cosas pueden divergir.
+
+Las dos puertas lo encontraron **por separado**, y una lo **midió** con una sonda: con 128 bytes correctos en el
+almacén y `b"TRUNC"` en esa misma ruta relativa de la copia anterior, la copia nueva se quedó con `TRUNC`, y el
+manifiesto registró **5 bytes** como si fuera el tamaño real. La contabilidad miente sin avisar.
+
+Y no hace falta un corte de luz para producir la divergencia: el repositorio tiene **dos productores documentados**.
+`backup/restore.py::_overwrite_file` deja, mientras una restauración interrumpida no se repita, un fichero truncado
+en una ruta direccionada por contenido; y `media/artwork_files.py::publish_temp_file` **documenta explícitamente**
+el caso «el destino existe pero difiere (truncado, o a medias por una carrera con el janitor)» y lo sustituye.
+
+### Lo que esto se llevó por delante sin que nadie lo hubiera escrito
+
+Hasta ahora **cada copia releía el almacén vivo**. Eso daba, gratis, una **autorreparación con ventana de 7 días**:
+un fichero malo en la copia N no contaminaba la N+1, y la N caducaba. Con enlazado, un fichero malo se enlaza hacia
+adelante, entra en las 7, **sobrevive al borrado de la copia que lo originó** —el inodo no muere al borrar un
+enlace— y nunca se vuelve a comparar con el almacén, que está sano. Nadie lo había documentado como garantía, y por
+eso nadie notó que se perdía.
+
+**El remedio es de dos `stat`**, y no es el rehasheo que descarté (aquello era para decidir *qué borrar*): comparar
+el tamaño del origen con el de la copia anterior antes de enlazar, y copiar de verdad si difieren. Cero lecturas,
+así que sigue cumpliendo lo que el owner pidió en D-391.
+
+### La regla, que es la misma de siempre con otra cara
+
+[[citar-una-medicion-con-su-alcance]] otra vez, y esta vez el alcance que me faltaba no era «cuántos casos» sino
+**sobre qué objeto**. Medí una propiedad del **almacén** y la apliqué a una comparación entre **dos copias**. La
+pregunta que lo habría cazado en tres segundos: *¿la propiedad que acabo de medir es verdad del objeto que el código
+va a mirar, o de otro parecido?*
+
+Y el corolario sobre las pruebas: **ninguna prueba unitaria de las que escribimos lo habría visto**, porque
+observaban el parámetro recibido y los contadores —que es lo que yo pedí, para que la caída atrás no enmascarara la
+mutación (§89)—, no **los bytes que acaban en la copia**. Observar el camino es necesario y no suficiente: cuando lo
+que está en juego es el contenido, hay que afirmar también sobre el contenido.
+
 ## 90. Reanudé a un agente para corregirle algo que ya había resuelto, y le hice rehacer trabajo bueno (2026-11-23)
 
 Le encargué comprobar que ninguna generación del purgado siguiera sin volcar, y prescribí el remedio: consultar
