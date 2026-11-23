@@ -317,9 +317,11 @@ async def _unjournaled_generations(engine: AsyncEngine, generations: list[int]) 
 
     ASIMETRIA DELIBERADA, no unificar: con generaciones propias se pregunta SOLO por ellas (con `api` vivo siempre
     puede haber pendientes ajenos, y preguntar por cualquiera ahi devolveria la falsa alarma que esta comprobacion
-    existe para evitar). Sin generaciones propias no hay identidad que comprobar, y `flush` puede quedarse corto SIN
-    lanzar (se detiene en el primer hueco de generacion), asi que la pregunta correcta es si queda ALGUNA fila sin
-    volcar: la reejecucion que drena filas de una ejecucion anterior no puede salir con 0 dejandolas fuera."""
+    existe para evitar). Sin generaciones propias no hay identidad que comprobar, asi que la pregunta correcta es si
+    queda ALGUNA fila sin volcar, de cualquier escritor: la reejecucion que drena filas de una ejecucion anterior no
+    puede salir con 0 dejandolas fuera. Eso incluye las que `api` confirme ENTRE el vaciado y esta consulta (no es un
+    hueco de generaciones: la asignacion esta serializada). Se acepta la falsa alarma de esa carrera porque el texto
+    del comando solo afirma que no se pudo CONFIRMAR el volcado, no que haya fallado."""
     if generations:
         return await unjournaled_generations(engine, generations)
     return await any_unjournaled_generation(engine)
@@ -330,7 +332,7 @@ async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: P
 
     Devuelve si ninguna de las `generations` propias sigue con `journaled_at IS NULL`. No se compara el recuento de
     `flush`: cuenta las lineas anexadas en total, y si otro vaciador (`api`) ya anexo las nuestras devuelve 0 aunque
-    todo este bien. `flush` ademas se detiene en el primer hueco y puede anexar menos sin lanzar: eso no es un exito.
+    todo este bien. El criterio de exito es la identidad de las filas propias, no que `flush` no lance.
 
     `stage` sólo inserta en la base y la reconciliación lee el fichero: con `api` parado y una restauración antes
     de volver a arrancar, las filas pendientes se irían con la base sustituida y los vínculos volverían con su `sk`,

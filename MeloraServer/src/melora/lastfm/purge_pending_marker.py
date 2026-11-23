@@ -57,6 +57,11 @@ WATERMARK_FUTURE_TOLERANCE = timedelta(minutes=5)
 _KIND_LINE_PREFIX = "tipo-de-aviso: "
 _KIND_CONFIRMED = "confirmado"
 _KIND_UNDETERMINED = "no-determinado"
+# Lo que `_existing_marker_kind` devuelve cuando no hay un tipo valido; solo para el registro.
+_KIND_UNREADABLE = "unreadable"
+_KIND_NO_KIND_LINE = "no-kind-line"
+_KIND_UNRECOGNISED = "unrecognised-kind"
+_KIND_NOT_A_REGULAR_FILE = "not-a-regular-file"
 
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -204,21 +209,24 @@ def write_purge_undetermined_marker(
     return _create_marker_file(instance_directory, content, _KIND_UNDETERMINED)
 
 
-def _existing_marker_kind(marker: Path) -> str | None:
-    """Tipo del marcador existente por su PRIMERA linea (`tipo-de-aviso: ...`), o `None` si no es un fichero
-    corriente, no se puede leer o no la lleva (un fichero ajeno o de una version anterior: no se toca). No se busca
-    una frase del cuerpo: la redaccion cambiara."""
+def _existing_marker_kind(marker: Path) -> str:
+    """Tipo del marcador existente por su PRIMERA linea (`tipo-de-aviso: ...`): `confirmado`, `no-determinado` o una
+    etiqueta de por que no se pudo saber. No se busca una frase del cuerpo: la redaccion cambiara.
+
+    Las etiquetas distinguen causas con consecuencias distintas: `unreadable` es un error de E/S, posiblemente
+    transitorio (reintentar puede dar otro resultado); `no-kind-line` y `unrecognised-kind` son estables (fichero
+    ajeno, de un formato anterior o truncado); `not-a-regular-file` es un enlace o algo que no es un fichero."""
     if marker.is_symlink() or not marker.is_file():
-        return None
+        return _KIND_NOT_A_REGULAR_FILE
     try:
         with marker.open("rb") as handle:
             first_line = handle.readline(256).decode("utf-8", errors="replace").strip()
     except OSError:
-        return None
+        return _KIND_UNREADABLE
     if not first_line.startswith(_KIND_LINE_PREFIX):
-        return None
+        return _KIND_NO_KIND_LINE
     kind = first_line[len(_KIND_LINE_PREFIX) :]
-    return kind if kind in (_KIND_CONFIRMED, _KIND_UNDETERMINED) else None
+    return kind if kind in (_KIND_CONFIRMED, _KIND_UNDETERMINED) else _KIND_UNRECOGNISED
 
 
 def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bool:
@@ -235,9 +243,7 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
             return False
         existing_kind = _existing_marker_kind(marker)
         if existing_kind != _KIND_UNDETERMINED:
-            logger.warning(
-                "lastfm.purge_pending_marker.suppressed kind=%s existing=%s", kind, existing_kind or "unknown"
-            )
+            logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=%s", kind, existing_kind)
             return False
         if _write_marker_atomically(instance_directory, marker, content):
             logger.warning("lastfm.purge_pending_marker.replaced existing=%s kind=%s", existing_kind, kind)
@@ -269,7 +275,9 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
 
 
 def _write_marker_atomically(instance_directory: Path, marker: Path, content: str) -> bool:
-    """Sustituye el marcador (temporal + `os.replace`): nunca queda a medias ni sin aviso. Un fallo se registra."""
+    """Sustituye el marcador (temporal + `os.replace`): nunca queda a medias ni sin aviso. Un fallo se registra y no
+    se propaga, tampoco el de la limpieza del temporal (en Windows un bloqueo sobre el temporal rompe `replace` y
+    `unlink` a la vez): un aviso no puede tumbar la restauracion."""
     temporary = marker.with_name(f".{marker.name}.{secrets.token_hex(8)}.tmp")
     try:
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
@@ -281,16 +289,32 @@ def _write_marker_atomically(instance_directory: Path, marker: Path, content: st
         _fsync_directory(instance_directory)
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.write_failed error=%s", type(error).__name__)
+        _remove_temporary(temporary)
         return False
-    finally:
-        temporary.unlink(missing_ok=True)
+    _remove_temporary(temporary)
     return True
+
+
+def _remove_temporary(temporary: Path) -> None:
+    """Limpia el temporal sin propagar: si queda, es un fichero oculto de mas, no una restauracion abortada."""
+    try:
+        temporary.unlink(missing_ok=True)
+    except OSError as error:
+        logger.error("lastfm.purge_pending_marker.temporary_cleanup_failed error=%s", type(error).__name__)
 
 
 def clear_purge_pending_marker(instance_directory: Path) -> None:
     """Borra el marcador. El purgado ya esta confirmado: un fallo aqui deja un aviso de mas, que es el lado seguro,
-    asi que se registra y no se propaga. Sólo la clase del error al log: el mensaje puede llevar rutas."""
+    asi que se registra y no se propaga. Sólo la clase del error al log: el mensaje puede llevar rutas.
+
+    Asimetria deliberada con la escritura: la escritura respeta un fichero de tipo desconocido, el borrado NO. El
+    nombre es de uso exclusivo de este aviso, y lo desconocido casi siempre es un aviso de un formato anterior; si no
+    se borrara, quedaria para siempre ordenando un purgado que ya se hizo (o que la copia ya cubre). Por eso se
+    registra que se borra y de que tipo, antes de borrarlo."""
+    marker = instance_directory / PURGE_PENDING_MARKER_NAME
     try:
-        (instance_directory / PURGE_PENDING_MARKER_NAME).unlink(missing_ok=True)
+        if os.path.lexists(marker):
+            logger.warning("lastfm.purge_pending_marker.clearing existing=%s", _existing_marker_kind(marker))
+        marker.unlink(missing_ok=True)
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.clear_failed error=%s", type(error).__name__)

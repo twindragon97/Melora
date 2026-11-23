@@ -290,6 +290,101 @@ def test_a_failing_filesystem_does_not_raise_when_writing_the_undetermined_notic
     assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
 
 
+def test_a_failing_replace_returns_not_written_keeps_the_previous_marker_and_does_not_raise(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    write_purge_undetermined_marker(tmp_path, reason="primero", backup_taken_at=_BACKUP, now=_NOW)
+    before = (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes()
+
+    def refuse_replace(*args, **kwargs):
+        raise PermissionError("bloqueado")
+
+    monkeypatch.setattr(module.os, "replace", refuse_replace)
+
+    with caplog.at_level(logging.ERROR, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes() == before
+    assert "write_failed error=PermissionError" in caplog.text
+    assert [path.name for path in tmp_path.iterdir()] == [PURGE_PENDING_MARKER_NAME]
+
+
+def test_a_failing_temporary_cleanup_does_not_propagate_even_when_replace_failed_too(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    # En Windows un solo bloqueo sobre el temporal rompe `replace` y `unlink` a la vez.
+    write_purge_undetermined_marker(tmp_path, reason="primero", backup_taken_at=_BACKUP, now=_NOW)
+    before = (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes()
+    real_unlink = module.Path.unlink
+
+    def refuse_replace(*args, **kwargs):
+        raise PermissionError("bloqueado")
+
+    def refuse_temporary_unlink(self, *args, **kwargs):
+        if self.name.endswith(".tmp"):
+            raise PermissionError("bloqueado")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "replace", refuse_replace)
+    monkeypatch.setattr(module.Path, "unlink", refuse_temporary_unlink)
+
+    with caplog.at_level(logging.ERROR, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes() == before
+    assert "temporary_cleanup_failed error=PermissionError" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b"aviso ajeno\n", "no-kind-line"),
+        (b"tipo-de-aviso: inventado\n", "unrecognised-kind"),
+    ],
+)
+def test_the_suppression_log_tells_unreadable_from_no_kind_line(tmp_path, caplog, content, expected) -> None:
+    (tmp_path / PURGE_PENDING_MARKER_NAME).write_bytes(content)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert f"existing={expected}" in caplog.text
+
+
+def test_the_suppression_log_says_unreadable_for_an_io_error_reading_the_kind(tmp_path, monkeypatch, caplog) -> None:
+    (tmp_path / PURGE_PENDING_MARKER_NAME).write_text("tipo-de-aviso: confirmado\n", encoding="utf-8")
+    real_open = module.Path.open
+
+    def refuse_marker_read(self, *args, **kwargs):
+        if self.name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError("bloqueado")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.Path, "open", refuse_marker_read)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        assert _write(tmp_path) is False
+
+    assert "existing=unreadable" in caplog.text
+
+
+def test_clearing_logs_what_it_deletes_and_deletes_even_a_marker_of_unknown_kind(tmp_path, caplog) -> None:
+    (tmp_path / PURGE_PENDING_MARKER_NAME).write_text("formato anterior\n", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        clear_purge_pending_marker(tmp_path)
+
+    assert "clearing existing=no-kind-line" in caplog.text
+    assert not (tmp_path / PURGE_PENDING_MARKER_NAME).exists()
+
+
+def test_clearing_an_absent_marker_logs_nothing(tmp_path, caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        clear_purge_pending_marker(tmp_path)
+
+    assert caplog.text == ""
+
+
 def test_clearing_removes_the_marker_and_tolerates_its_absence(tmp_path) -> None:
     _write(tmp_path)
 

@@ -187,8 +187,8 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
             )
         else:
             logger.warning(
-                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso NO escrito (ya habia uno "
-                "confirmado o fallo la escritura; ver lastfm.purge_pending_marker); ejecuta `%s`",
+                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso NO escrito (el motivo esta "
+                "en el registro lastfm.purge_pending_marker); ejecuta `%s`",
                 PURGE_COMMAND,
             )
         return
@@ -206,7 +206,7 @@ def _write_undetermined(
         "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); aviso de «no se pudo "
         "determinar» %s",
         type(error).__name__,
-        "escrito" if written else "NO escrito (suprimido por uno existente o fallido; ver lastfm.purge_pending_marker)",
+        "escrito" if written else "NO escrito (el motivo esta en el registro lastfm.purge_pending_marker)",
     )
 
 

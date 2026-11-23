@@ -390,6 +390,23 @@ async def test_a_suppressed_notice_leaves_a_trace(harness: _Harness, caplog: pyt
     assert "purge_pending_marker.suppressed" in caplog.text
 
 
+async def test_the_confirmed_path_logs_written_then_not_written_without_claiming_a_cause(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    with caplog.at_level("WARNING", logger="melora.backup.restore"):
+        await harness.go()
+    assert "aviso escrito" in caplog.text
+    assert "NO escrito" not in caplog.text
+
+    caplog.clear()
+    _pending_marker(harness).write_text("fichero de tipo desconocido", encoding="utf-8")
+    with caplog.at_level("WARNING", logger="melora.backup.restore"):
+        await harness.go()
+    assert "aviso NO escrito" in caplog.text
+    assert "ya habia uno confirmado" not in caplog.text
+
+
 async def test_two_undetermined_restores_in_a_row_leave_the_notice_of_the_last_one(harness: _Harness) -> None:
     _set_watermark(harness, "esto no es una fecha")
     await harness.go()

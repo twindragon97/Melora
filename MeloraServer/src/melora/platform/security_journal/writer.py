@@ -502,9 +502,11 @@ async def any_unjournaled_generation(engine: AsyncEngine) -> list[int]:
     """La generacion mas antigua del espejo que sigue sin volcar al fichero, de CUALQUIER escritor; vacia si no hay.
 
     Es la pregunta de quien no tiene generaciones propias que verificar (`unjournaled_generations` con la lista
-    vacia no mira nada): `flush` puede quedarse corto sin lanzar, porque se detiene en el primer hueco de generacion
-    (una transaccion ajena aun sin confirmar), y solo esta consulta lo ve. Devuelve una lista, como la hermana, para
-    que quien la llama decida con la misma comprobacion."""
+    vacia no mira nada). Cubre CUALQUIER fila sin volcar, de cualquier escritor, incluidas las que otro proceso
+    (`api`) confirme despues del vaciado y antes de esta consulta; no depende de que exista un hueco de generaciones
+    (la asignacion esta serializada). Esa carrera puede dar una falsa alarma, que se acepta: el texto del comando solo
+    afirma que no se pudo confirmar el volcado. Devuelve una lista, como la hermana, para que quien la llama decida
+    con la misma comprobacion."""
     async with engine.connect() as connection:
         rows = await connection.execute(_SELECT_OLDEST_UNJOURNALED_SQL)
         return [int(row.generation) for row in rows.all()]
