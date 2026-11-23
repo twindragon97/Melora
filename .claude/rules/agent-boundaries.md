@@ -24,8 +24,9 @@ cuello **no es git**: son dos cosas, y las dos tienen solución.
    globales sobre `MELORA_TEST_DB_NAME`, así que **dos agentes contra la misma base se pisan y producen rojas
    falsas** — y depurar una roja falsa cuesta más que el paralelismo que ganas.
 
-   **Resuelto:** existen **tres** bases de pruebas en el clúster, las tres propiedad de `melora_owner` y migradas a
-   la cabeza: `melora_ci`, `melora_b_ci` y `melora_c_ci`. Se asigna **una por agente** en el encargo:
+   **Resuelto:** existen **cinco** bases de pruebas en el clúster, las cinco propiedad de `melora_owner` y
+   migradas a la cabeza: `melora_ci`, `melora_b_ci`, `melora_c_ci`, `melora_d_ci` y `melora_e_ci`. Se asigna **una
+   por agente** en el encargo:
 
    ```
    MELORA_TEST_DB_NAME=melora_b_ci ./.venv/Scripts/python.exe -m pytest <rutas> -q
@@ -37,6 +38,20 @@ cuello **no es git**: son dos cosas, y las dos tienen solución.
 
    Al lanzar **pytest** se pone sólo `MELORA_TEST_DB_NAME`; `MELORA_DB_NAME` explícito es para los comandos que
    abren la base **fuera** de pytest (alembic a mano), y ahí sigue siendo obligatorio.
+
+   **Las cinco bases aíslan los DATOS, no los nombres escritos a mano.** Hay pruebas que llevan `melora_ci`
+   **literal** y por tanto **sólo pasan en esa base**; en cualquier otra dan una roja que parece una regresión y no
+   lo es. Medidas hasta ahora, dos:
+
+   - `tests/integration/seed_merged_artist.py:45` — **lanza** si la base no es `melora_ci`, así que
+     `test_admin_catalog_merges_artists.py` (5 pruebas) sólo corre ahí.
+   - `tests/integration/test_reconciliation_wiring.py` — compara contra `[("melora_ci", "melora_owner")]`, así que
+     falla con cualquier otro nombre (medido el 2026-11-23: rojo en `melora_b_ci`, verde en `melora_ci`).
+
+   Consecuencia práctica para repartir: **al agente que vaya a tocar esos caminos se le asigna `melora_ci`**, y
+   antes de diagnosticar una roja en una base alternativa conviene repetirla en `melora_ci`. Y tampoco aíslan
+   **tiempos**: `test_artwork_fetch_step2.py::TestClaimSql::test_two_workers_process_each_claimed_row_exactly_once`
+   falla bajo carga concurrente del clúster y pasa 5/5 aislada.
 
 **Lo que sigue yendo en secuencia**, porque no se arregla con bases ni con worktrees: dos agentes sobre **el mismo
 fichero**. Y conviene no pasar de tres agentes de código a la vez, porque hay tres bases.
