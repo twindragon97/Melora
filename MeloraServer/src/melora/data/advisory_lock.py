@@ -80,6 +80,9 @@ LOVED_SYNC_RUNNER_LOCK_OBJID = 0
 
 RADIO_REQUEST_LOCK_CLASSID = 14
 
+BACKUP_PASS_LOCK_CLASSID = 15
+BACKUP_PASS_LOCK_OBJID = 0
+
 logger = logging.getLogger(__name__)
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
@@ -425,6 +428,27 @@ async def try_hold_loved_sync_runner_lock(
         "classid": LOVED_SYNC_RUNNER_LOCK_CLASSID,
         "objid": LOVED_SYNC_RUNNER_LOCK_OBJID,
     }
+    async with engine.connect() as connection:
+        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        acquired = await _try_acquire_session_lock(connection, params)
+        try:
+            yield connection if acquired else None
+        finally:
+            if acquired:
+                await _release_session_lock(connection, params)
+
+
+@asynccontextmanager
+async def try_hold_backup_pass_lock(engine: AsyncEngine) -> AsyncIterator[AsyncConnection | None]:
+    """Clave 15, **de sesión** y no bloqueante: una sola pasada de copia a la vez
+    (ADR-0044 decisión 1). La nocturna y el botón «Back up now» la comparten: son la
+    misma pasada y dos a la vez competirían por el diario (un solo escritor), por el
+    destino y por el disco. Misma mecánica que la clave 9: la pasada sostiene E/S de
+    disco de principio a fin, así que no puede ser una transacción; la conexión va en
+    `AUTOCOMMIT` y se invalida si soltarla falla. Entrega la conexión o `None` si otra
+    pasada la tiene.
+    """
+    params = {"classid": BACKUP_PASS_LOCK_CLASSID, "objid": BACKUP_PASS_LOCK_OBJID}
     async with engine.connect() as connection:
         connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
         acquired = await _try_acquire_session_lock(connection, params)
