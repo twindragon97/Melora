@@ -4566,6 +4566,31 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 89. Una caída atrás puede volver invisible una mutación (2026-11-23)
+
+Al implementar el enlazado de D-391, un agente aplicó la mutación «enlaza aunque el fichero no esté en la copia
+anterior» y **su propia prueba siguió verde**. El motivo, que es el interesante: `os.link` sobre una ruta
+inexistente lanza `FileNotFoundError`, el código **cae atrás a copiar de verdad**, y el resultado observable —el
+fichero está en el destino, con su contenido y su modo— es **idéntico** al del camino correcto.
+
+O sea que la mutación no era invisible por una prueba floja, sino porque **el código tiene una caída atrás que
+converge al mismo resultado**. Y eso es exactamente lo que una caída atrás debe hacer.
+
+**La regla que sale:** cuando el código bajo prueba tiene un camino de respaldo que produce el mismo resultado
+visible, la prueba de mutación **tiene que observar algo que distinga los dos caminos** — un contador, un registro,
+un `st_nlink` —, no el resultado. El agente lo cerró comprobando además que un fichero nuevo **no** registra aviso
+de enlace fallido, y con eso la mutación sí sale roja.
+
+Vale la pena generalizarlo porque este repositorio está lleno de caídas atrás deliberadas (el enlace que copia, el
+aviso que se registra y no propaga, el vaciado que se reintenta en la pasada siguiente): **en todas ellas, afirmar
+sobre el resultado final no demuestra nada sobre el camino.** Y el corolario para los encargos: pedir la mutación
+no basta: hay que pedir que la prueba observe **el camino**, o el agente honesto puede verla verde y creerse
+cubierto.
+
+Dato de paso, medido en esta máquina: **NTFS soporta enlaces duros**. La prueba del inodo (`st_ino` igual,
+`st_nlink == 2`) se ejecutó aquí y pasó, así que el enlazado no se queda en una afirmación comprobada sólo en
+Linux — que es la trampa que ya me costó una memoria falsa con los cerrojos del diario.
+
 ## 88. La auditoría del arreglo: ocho BAJAs, y una me enmendó un razonamiento que yo había escrito (2026-11-23)
 
 Auditoría de seguridad sobre `602a924e..33c2ef0e` (el arreglo del bloqueo de §87): **APROBADO, cero BLOCK, cero
