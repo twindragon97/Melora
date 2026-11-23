@@ -79,6 +79,20 @@ def test_watermark_rejects_a_naive_datetime(tmp_path) -> None:
         write_last_purge_watermark(tmp_path, datetime(2026, 11, 10, 8, 30))
 
 
+def test_a_watermark_far_in_the_future_is_unreadable_and_not_a_purge_date(tmp_path) -> None:
+    write_last_purge_watermark(tmp_path, datetime(2099, 1, 1, tzinfo=UTC))
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
+def test_a_watermark_slightly_ahead_of_the_clock_is_still_accepted(tmp_path) -> None:
+    ahead = datetime.now(UTC) + module.WATERMARK_FUTURE_TOLERANCE / 2
+    write_last_purge_watermark(tmp_path, ahead)
+
+    assert read_last_purge_watermark(tmp_path) == ahead
+
+
 def test_watermark_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
     write_last_purge_watermark(tmp_path, _PURGE)
 

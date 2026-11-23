@@ -97,3 +97,32 @@ def test_a_watermark_write_failure_exits_nonzero_and_says_the_purge_was_done(
     assert exit_code == 1
     assert "SE HIZO" in error
     assert "idempotente" in error
+
+
+def test_a_watermark_write_failure_also_prints_the_counts(monkeypatch, capsys, instance_directory) -> None:
+    async def purge(engine):
+        raise PurgeWatermarkWriteError(COUNTS)
+
+    monkeypatch.setattr(instance_purge, "purge_instance_lastfm_data", purge)
+
+    cli._lastfm_purge_data(SETTINGS, YES)
+
+    assert "Borrado:" in capsys.readouterr().out
+
+
+def test_a_dangling_restore_marker_symlink_still_blocks_the_purge(monkeypatch, capsys, instance_directory) -> None:
+    link = instance_directory / RESTORE_MARKER_NAME
+    try:
+        link.symlink_to(instance_directory / "no-existe")
+    except (OSError, NotImplementedError):
+        pytest.skip("sin permiso para crear enlaces simbolicos")
+    called = []
+
+    async def purge(engine):
+        called.append(True)
+        return COUNTS
+
+    monkeypatch.setattr(instance_purge, "purge_instance_lastfm_data", purge)
+
+    assert cli._lastfm_purge_data(SETTINGS, YES) == 1
+    assert called == []

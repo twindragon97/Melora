@@ -151,9 +151,10 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
     Dos direcciones. Purgado posterior a la copia: se escribe. Ausente o no posterior: se BORRA si lo hubiera, porque
     un aviso rancio de una restauracion anterior volveria a ordenar al operador borrar los datos de toda la instancia.
 
-    Nunca propaga: la base ya esta restaurada y un aviso no puede tumbar la restauracion. Si no se puede saber la
-    fecha (marca ilegible, fecha de la copia ilegible o error de E/S), el fichero de marca existe y por tanto SI hubo
-    un purgado; lo que no se sabe es cuando. Se registra y el marcador se deja como esta: no borrarlo es el lado seguro.
+    Nunca propaga: la base ya esta restaurada y un aviso no puede tumbar la restauracion. Si no se puede
+    comparar (marca ilegible o con fecha futura, fecha de la copia ilegible o error de E/S) no se sabe si hubo un
+    purgado posterior a la copia: en la rama de la fecha de la copia ni siquiera se llega a leer la marca. Se registra
+    y el marcador se deja como esta, sin escribirlo ni borrarlo.
     """
     try:
         backup_started = datetime.fromisoformat(backup_started_at)

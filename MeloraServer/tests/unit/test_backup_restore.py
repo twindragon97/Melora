@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import stat
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from melora.backup import restore
+from melora.backup.database_dump import _iso
 from melora.backup.errors import BackupError
 from melora.backup.restore import build_pg_restore_argv, restore_backup
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
@@ -255,6 +257,104 @@ async def test_an_unreadable_watermark_is_logged_and_leaves_the_marker_as_it_is(
     assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso"
     assert "UnreadableWatermarkError" in caplog.text
     assert "esto no es una fecha" not in caplog.text
+
+
+@pytest.mark.parametrize("started_at", ["no es una fecha", "2026-11-20T10:30:05"])
+async def test_an_unusable_backup_date_is_logged_and_leaves_the_marker_as_it_is(
+    harness: _Harness, caplog: pytest.LogCaptureFixture, started_at: str
+) -> None:
+    harness.plan.manifest.started_at = started_at  # mal formada, y valida pero sin zona horaria
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    _pending_marker(harness).write_text("aviso", encoding="utf-8")
+
+    with caplog.at_level("ERROR", logger="melora.backup.restore"):
+        await harness.go()
+
+    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso"
+    assert "ValueError" in caplog.text
+
+
+async def test_an_io_error_reading_the_watermark_is_logged_and_leaves_the_marker_as_it_is(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    (harness.instance / LAST_PURGE_WATERMARK_NAME).mkdir()  # leerlo da OSError (PermissionError o IsADirectoryError)
+    _pending_marker(harness).write_text("aviso", encoding="utf-8")
+
+    with caplog.at_level("ERROR", logger="melora.backup.restore"):
+        await harness.go()
+
+    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso"
+    assert "Error" in caplog.text
+
+
+async def test_a_future_watermark_does_not_write_the_purge_pending_marker(harness: _Harness) -> None:
+    _set_watermark(harness, "2099-01-01T00:00:00+00:00")
+
+    await harness.go()
+
+    assert not _pending_marker(harness).exists()
+
+
+async def test_a_failure_writing_the_warning_does_not_abort_the_restore(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    real_open = os.open
+
+    def failing_open(path, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError("sin permiso")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", failing_open)
+
+    result = await harness.go()
+
+    monkeypatch.undo()
+    assert result.files is not None
+    assert harness.events[-1] == "files"
+    assert not _pending_marker(harness).exists()
+
+
+async def test_a_failure_clearing_the_warning_does_not_abort_the_restore(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_watermark(harness, "2026-11-19T08:00:00+00:00")
+    _pending_marker(harness).write_text("aviso rancio", encoding="utf-8")
+    real_unlink = Path.unlink
+
+    def failing_unlink(self, *args, **kwargs):
+        if self.name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError("sin permiso")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    await harness.go()
+
+    monkeypatch.undo()
+    assert harness.events[-1] == "files"
+    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso rancio"
+
+
+def test_the_dump_date_format_is_read_back_as_the_same_aware_instant() -> None:
+    # Con la forma real del volcado: `fromisoformat` solo acepta la `Z` final desde Python 3.12. Si esto se rompe,
+    # TODA restauracion caeria en la rama de «fecha ilegible» y el aviso no aparecería nunca, en silencio.
+    moment = datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC)
+
+    parsed = datetime.fromisoformat(_iso(moment))
+
+    assert parsed.tzinfo is not None
+    assert parsed == moment
+
+
+async def test_a_backup_date_in_the_dump_format_is_compared_and_writes_the_warning(harness: _Harness) -> None:
+    harness.plan.manifest.started_at = _iso(datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC))
+    _set_watermark(harness, "2026-11-20T10:30:06+00:00")
+
+    await harness.go()
+
+    assert _pending_marker(harness).is_file()
 
 
 async def test_the_purge_pending_marker_is_settled_after_the_database_and_before_the_files(

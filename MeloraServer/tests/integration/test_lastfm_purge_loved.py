@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from melora.platform import config
+from melora.lastfm import instance_purge
 from melora.lastfm.instance_purge import InstancePurgeCounts, purge_instance_lastfm_data
 from melora.lastfm.signal_store import LinkGuard
 from tests.integration.test_loved_purge_paths import lp  # noqa: F401  (`lp` es una fixture; limpia lo de loved)
@@ -23,8 +24,23 @@ STEP_TIMEOUT = 30
 
 @pytest.fixture(autouse=True)
 def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """La marca de agua del purgado va al directorio de instancia, que aqui no es `/data/instance`."""
+    """La marca de agua del purgado va al directorio de instancia, que aqui no es `/data/instance`.
+
+    Tambien dobla el vaciado del diario (igual que `test_lastfm_purge_data.py`): `counts == LOVED_ONLY` implica
+    `journal_flushed`, y este fichero no siembra vinculos, asi que lo que se vacie depende de los vinculos que otras
+    pruebas hayan dejado en la base, o sea del orden de la bateria. Con el doble, `journal_flushed` es siempre
+    verdadero y **el vaciado del diario NO esta cubierto aqui**: esta en
+    `tests/unit/test_lastfm_instance_purge_journal.py`."""
     monkeypatch.setattr(config, "_INSTANCE_ROOT", tmp_path)
+
+    async def flush_everything(engine: object, journal_file: Path) -> int:
+        return 10**6
+
+    async def nothing_pending(engine: object, generations: list[int]) -> list[int]:
+        return []
+
+    monkeypatch.setattr(instance_purge, "flush", flush_everything)
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", nothing_pending)
     return tmp_path
 
 

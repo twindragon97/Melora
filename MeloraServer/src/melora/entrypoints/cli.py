@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -388,7 +389,8 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
         print(PURGE_EXPLANATION)
         return 0
 
-    if (security_journal_directory() / RESTORE_MARKER_NAME).exists():
+    # `lexists`: un enlace simbolico colgante hace que `exists()` diga False y la guarda se eludiria.
+    if os.path.lexists(security_journal_directory() / RESTORE_MARKER_NAME):
         print(
             "No se ha borrado nada: hay una restauración sin cerrar (existe `restore-pending` en el directorio de "
             "instancia). Deja que `api` arranque y reconcilie primero, y vuelve a lanzar el comando.",
@@ -402,11 +404,23 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
             "una copia anterior hasta que `api` las vacíe."
         )
 
+    def print_counts(counts) -> None:  # noqa: ANN001
+        print(
+            f"Borrado: señales {counts.signals}, sincronías {counts.signal_syncs}, readiness {counts.readiness}, "
+            f"filas de caché {counts.cache_rows}, mixes {counts.mixes}, estados de generación "
+            f"{counts.generation_states}, conjuntos de recomendaciones {counts.recommendation_sets}, "
+            f"vínculos {counts.links}, vínculos pendientes {counts.link_pendings}, "
+            f"outbox de scrobbles {counts.scrobble_outbox}, cola de loved {counts.love_queue}, "
+            f"loved enviados {counts.love_sent}, loved importados {counts.loved_items}, "
+            f"sincronías de loved {counts.loved_syncs}, expedientes de loved caducados {counts.loved_cases}; usuarios afectados {counts.affected_users}."
+        )
+
     async def run() -> int:
         engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
         try:
             counts = await purge_instance_lastfm_data(engine)
         except PurgeWatermarkWriteError as error:
+            print_counts(error.counts)
             print(
                 "El purgado SE HIZO, pero no se pudo escribir la marca de agua en el directorio de instancia "
                 "(¿volumen de solo lectura? `worker` lo monta `:ro`: ejecútalo en `api`). Volver a ejecutar el "
@@ -433,14 +447,8 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         finally:
             await engine.dispose()
+        print_counts(counts)
         print(
-            f"Borrado: señales {counts.signals}, sincronías {counts.signal_syncs}, readiness {counts.readiness}, "
-            f"filas de caché {counts.cache_rows}, mixes {counts.mixes}, estados de generación "
-            f"{counts.generation_states}, conjuntos de recomendaciones {counts.recommendation_sets}, "
-            f"vínculos {counts.links}, vínculos pendientes {counts.link_pendings}, "
-            f"outbox de scrobbles {counts.scrobble_outbox}, cola de loved {counts.love_queue}, "
-            f"loved enviados {counts.love_sent}, loved importados {counts.loved_items}, "
-            f"sincronías de loved {counts.loved_syncs}, expedientes de loved caducados {counts.loved_cases}; usuarios afectados {counts.affected_users}.\n"
             "Se han borrado los vínculos con Last.fm y su sesión: todos los usuarios tendrán que volver a vincular. "
             "Se conservan los ajustes y las credenciales del entorno (no se tocan)."
         )

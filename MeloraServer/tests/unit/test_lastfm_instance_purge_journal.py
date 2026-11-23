@@ -78,8 +78,12 @@ def journal(monkeypatch, tmp_path):
         engine._connection.events.append("flush")
         return len(staged)
 
+    async def fake_unjournaled(engine, generations):
+        return []  # el vaciado marca todo por omision; las pruebas que lo necesitan lo sustituyen
+
     monkeypatch.setattr(instance_purge, "stage", fake_stage)
     monkeypatch.setattr(instance_purge, "flush", fake_flush)
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", fake_unjournaled)
     monkeypatch.setattr(instance_purge, "security_journal_directory", lambda: tmp_path)
     return staged
 
@@ -175,15 +179,82 @@ async def test_si_el_vaciado_falla_el_purgado_no_se_aborta_y_se_registra_sin_men
     assert "secreta" not in caplog.text
 
 
-async def test_un_vaciado_que_anexa_menos_de_lo_esperado_no_cuenta_como_completo(journal, monkeypatch):
-    async def short_flush(engine, path):
-        return 0
+async def test_si_una_generacion_propia_sigue_sin_marcar_el_vaciado_no_cuenta_como_completo(journal, monkeypatch):
+    async def still_pending(engine, generations):
+        return [generations[-1]]
 
-    monkeypatch.setattr(instance_purge, "flush", short_flush)
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", still_pending)
 
     counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE, BOB]})))
 
     assert counts.journal_flushed is False
+
+
+async def test_si_otro_vaciador_ya_anexo_mis_lineas_el_vaciado_cuenta_como_completo(journal, monkeypatch):
+    # `flush` devuelve 0 (las filas ya estaban anexadas y marcadas por `api`): con un recuento era una falsa alarma.
+    async def flush_that_appends_nothing(engine, path):
+        return 0
+
+    checked: list = []
+
+    async def all_marked(engine, generations):
+        checked.append(list(generations))
+        return []
+
+    monkeypatch.setattr(instance_purge, "flush", flush_that_appends_nothing)
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", all_marked)
+
+    counts = await purge_instance_lastfm_data(FakeEngine(FakeConnection({_DELETE_LINK: [ALICE, BOB]})))
+
+    assert counts.journal_flushed is True
+    assert checked == [[1, 2]]
+
+
+async def test_la_marca_de_agua_se_escribe_antes_del_vaciado_y_antes_de_borrar_el_marcador(
+    journal, monkeypatch, tmp_path
+):
+    marker = tmp_path / PURGE_PENDING_MARKER_NAME
+    marker.write_text("pendiente", encoding="utf-8")
+    connection = FakeConnection({_DELETE_LINK: [ALICE]})
+    seen_at_flush: list = []
+
+    def fake_watermark(directory, purged_at=None):
+        connection.events.append("watermark")
+        seen_at_flush.append(purged_at)
+
+    async def recording_flush(engine, path):
+        connection.events.append("flush")
+        assert marker.exists()
+        return 1
+
+    monkeypatch.setattr(instance_purge, "write_last_purge_watermark", fake_watermark)
+    monkeypatch.setattr(instance_purge, "flush", recording_flush)
+
+    await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert connection.events.index("commit") < connection.events.index("watermark") < connection.events.index("flush")
+    assert seen_at_flush[0] is not None and seen_at_flush[0].tzinfo is not None
+
+
+async def test_si_la_marca_falla_se_vacia_se_registra_el_purgado_y_el_marcador_se_conserva(
+    journal, monkeypatch, tmp_path, caplog
+):
+    marker = tmp_path / PURGE_PENDING_MARKER_NAME
+    marker.write_text("pendiente", encoding="utf-8")
+    connection = FakeConnection({_DELETE_LINK: [ALICE]})
+
+    def failing_watermark(directory, purged_at=None):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(instance_purge, "write_last_purge_watermark", failing_watermark)
+    caplog.set_level("INFO")
+
+    with pytest.raises(PurgeWatermarkWriteError):
+        await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert "flush" in connection.events
+    assert "lastfm.instance_purged" in caplog.text
+    assert marker.exists()
 
 
 async def test_un_vaciado_completo_o_sin_lineas_que_anexar_cuenta_como_completo(journal):
@@ -197,7 +268,7 @@ async def test_un_vaciado_completo_o_sin_lineas_que_anexar_cuenta_como_completo(
 async def test_la_marca_de_agua_se_escribe_despues_de_confirmar(journal, monkeypatch):
     connection = FakeConnection({_DELETE_LINK: [ALICE]})
 
-    def fake_watermark(directory):
+    def fake_watermark(directory, purged_at=None):
         connection.events.append("watermark")
 
     monkeypatch.setattr(instance_purge, "write_last_purge_watermark", fake_watermark)
@@ -229,7 +300,7 @@ async def test_si_la_transaccion_falla_no_se_escribe_la_marca_de_agua(monkeypatc
 
 
 async def test_si_la_marca_de_agua_no_se_escribe_el_fallo_sale_con_los_recuentos(journal, monkeypatch):
-    def failing_watermark(directory):
+    def failing_watermark(directory, purged_at=None):
         raise PermissionError("read-only")
 
     monkeypatch.setattr(instance_purge, "write_last_purge_watermark", failing_watermark)

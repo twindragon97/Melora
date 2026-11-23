@@ -33,11 +33,20 @@ def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     devuelve; las llamadas directas podrian pasar `instance_directory=`, pero asi cubre las dos vias."""
     monkeypatch.setattr(config, "_INSTANCE_ROOT", tmp_path)
 
+    # Este arnes dobla DOS puntos de costura, no uno: `flush` (que ya no controla nada por si solo, porque el
+    # purgado no mira lo que devuelve) y `_unjournaled_generations` (el que decide `journal_flushed`, comparando con
+    # el techo anexado del espejo). Aqui este ultimo devuelve `[]`: «el vaciado fue completo».
+    # POR TANTO, el `code == 0` de las pruebas de este fichero lo GARANTIZA EL DOBLE, no el vaciado real, y
+    # **el vaciado del diario NO esta cubierto aqui** salvo por `test_con_yes_con_una_generacion_sin_volcar_sale_con_1`
+    # (que solo prueba la reaccion del comando). El vaciado de verdad, con las generaciones reales, esta en
+    # `tests/unit/test_lastfm_instance_purge_journal.py` y en las pruebas del propio `flush`.
+    async def nothing_pending(engine: object, generations: list[int]) -> list[int]:
+        return []
+
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", nothing_pending)
+
     async def flush_everything(engine: object, journal_file: Path) -> int:
-        # ADVERTENCIA AL SIGUIENTE QUE LEA ESTO: este doble dice SIEMPRE que lo vacio todo, asi que en este
-        # fichero `journal_flushed` no puede ser falso nunca y **el vaciado del diario NO esta cubierto aqui**.
-        # Para eso estan `tests/unit/test_lastfm_instance_purge_journal.py` (donde el doble devuelve el numero real
-        # de lineas encoladas, de modo que un vaciado corto SI se detecta) y las pruebas del propio `flush`.
+        # Por que hace falta el doble de `flush`
         #
         # Por que hace falta el doble, verificado por el orquestador leyendo `writer.flush`: `flush` se detiene en
         # el primer hueco y exige que el fichero cuadre con el espejo. Al redirigir el directorio de instancia a un
@@ -185,6 +194,29 @@ async def test_con_yes_desde_la_orden_borra_e_informa(p: P, capsys: pytest.Captu
     ):
         assert expected in out
     assert "Se conservan los ajustes, los vínculos" not in out
+    assert (await p.shape(guard))[:3] == (0, 0, 0)
+
+
+async def test_con_yes_con_una_generacion_sin_volcar_sale_con_1_y_lo_avisa(
+    p: P, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard, _, _ = await _seed_instance(p)
+    received: list[list[int]] = []
+
+    async def one_pending(engine: object, generations: list[int]) -> list[int]:
+        received.append(list(generations))
+        return generations[:1]
+
+    monkeypatch.setattr(instance_purge, "_unjournaled_generations", one_pending)
+
+    code = await asyncio.wait_for(asyncio.to_thread(main, ["lastfm", "purge-data", "--yes"]), STEP_TIMEOUT)
+
+    captured = capsys.readouterr()
+    assert received and len(received[0]) == 2  # una generacion por usuario vinculado: el punto de costura se ejercio
+    assert code == 1
+    assert captured.err.strip()  # el aviso del diario va a stderr
+    assert "Borrado:" in captured.out  # el purgado SI se hizo: solo el vaciado quedo corto
     assert (await p.shape(guard))[:3] == (0, 0, 0)
 
 

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.keyring import KeyPurpose, Keyring
@@ -476,6 +476,21 @@ _MARK_JOURNALED_SQL = text(
     "UPDATE security_journal_entry SET journaled_at = now() "
     "WHERE generation = :generation AND journaled_at IS NULL"
 )
+_SELECT_UNJOURNALED_SQL = text(
+    "SELECT generation FROM security_journal_entry WHERE generation IN :generations AND journaled_at IS NULL"
+).bindparams(bindparam("generations", expanding=True))
+
+
+async def unjournaled_generations(engine: AsyncEngine, generations: Sequence[int]) -> list[int]:
+    """Las `generations` dadas cuya fila del espejo sigue con `journaled_at IS NULL` (aun no volcadas al fichero).
+
+    Es una identidad, no un recuento: `flush` devuelve cuantas lineas anexo EN TOTAL, y las filas que otro vaciador
+    ya anexo no cuentan. Vacia si no queda ninguna (o si no se pregunta por ninguna)."""
+    if not generations:
+        return []
+    async with engine.connect() as connection:
+        rows = await connection.execute(_SELECT_UNJOURNALED_SQL, {"generations": list(generations)})
+        return sorted(int(row.generation) for row in rows.all())
 
 
 @dataclass(frozen=True, slots=True)

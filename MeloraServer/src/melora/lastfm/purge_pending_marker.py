@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,12 @@ LAST_PURGE_WATERMARK_NAME = "lastfm-last-purge"
 # Sin `--yes`: ese flag se salta la explicacion del alcance (vinculos, `sk`, outbox de scrobbles, loves y
 # recomendaciones de TODOS los usuarios), que es lo unico que le dice al operador que el comando es destructivo.
 PURGE_COMMAND = "melora lastfm purge-data"
+
+# Holgura, y no cero, para la fecha de la marca: el reloj de la maquina puede ir ligeramente adelantado (NTP sin
+# sincronizar, una VM recien restaurada) y una marca escrita asi es legitima. Lo que se rechaza es una fecha mucho
+# mas alla del presente (`2099-...`): haria que TODA restauracion escribiera el aviso y empujara al operador a un
+# borrado de instancia que nadie pidio. Una fecha asi se trata como marca ilegible, que es el lado seguro.
+WATERMARK_FUTURE_TOLERANCE = timedelta(days=1)
 
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -97,6 +103,8 @@ def read_last_purge_watermark(instance_directory: Path) -> datetime | None:
         raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es una fecha valida") from error
     if parsed.tzinfo is None:
         raise UnreadableWatermarkError("la marca de agua del ultimo purgado no lleva zona horaria")
+    if parsed > datetime.now(UTC) + WATERMARK_FUTURE_TOLERANCE:
+        raise UnreadableWatermarkError("la marca de agua del ultimo purgado esta en el futuro")
     return parsed.astimezone(UTC)
 
 

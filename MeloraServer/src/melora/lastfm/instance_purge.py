@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -40,7 +41,7 @@ from melora.lastfm.purge_pending_marker import clear_purge_pending_marker, write
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
 from melora.platform.config import security_journal_directory
-from melora.platform.security_journal.writer import flush, journal_path, stage
+from melora.platform.security_journal.writer import flush, journal_path, stage, unjournaled_generations
 
 logger = logging.getLogger(__name__)
 
@@ -230,20 +231,29 @@ async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Pat
             ),
         )
         await _notify_affected(connection, affected, link_holders)
-        await _stage_unlinked(connection, unlinked_users)
-    journal_flushed = await _flush_journal_after_commit(
-        engine, instance_directory, expected_lines=len(unlinked_users)
-    )
-    # Las cachés compartidas ya estan borradas otra vez: el aviso que dejo una restauracion deja de tener sentido.
-    # Va atado al commit y no al vaciado: el aviso depende de la marca de agua, no de las lineas del diario.
-    clear_purge_pending_marker(instance_directory)
-    counts = replace(counts, journal_flushed=journal_flushed)
-    # Despues del commit y sin tragar el fallo: una marca sin purgado haria aparecer avisos falsos en cada
-    # restauracion, y una marca que no se escribe deja a la restauracion sin saber que se purgo.
+        staged_generations = await _stage_unlinked(connection, unlinked_users)
+    # Inmediatamente despues del commit y con la fecha tomada despues de el: el vaciado puede tardar ~10 s (cerrojo
+    # del diario + un `fsync` por linea) y un `SIGKILL` o `Ctrl-C` ahi (`BaseException`) dejaria la base purgada sin
+    # marca. Una fecha anterior al commit crearia falsos negativos; una posterior, a lo sumo un aviso de mas.
+    purged_at = datetime.now(UTC)
+    watermark_error: Exception | None = None
     try:
-        await asyncio.to_thread(write_last_purge_watermark, instance_directory)
-    except Exception as error:
-        raise PurgeWatermarkWriteError(counts) from error
+        await asyncio.to_thread(write_last_purge_watermark, instance_directory, purged_at)
+    except Exception as error:  # noqa: BLE001 - se relanza abajo, tras vaciar el diario y registrar el purgado
+        watermark_error = error
+    journal_flushed = await _flush_journal_after_commit(engine, instance_directory, staged_generations)
+    # Las cachés compartidas ya estan borradas otra vez: el aviso que dejo una restauracion deja de tener sentido.
+    # Si la marca fallo se conserva: el comando sale con error pidiendo reejecutar, y el aviso es lo correcto.
+    if watermark_error is None:
+        clear_purge_pending_marker(instance_directory)
+    counts = replace(counts, journal_flushed=journal_flushed)
+    _log_purge(counts)
+    if watermark_error is not None:
+        raise PurgeWatermarkWriteError(counts) from watermark_error
+    return counts
+
+
+def _log_purge(counts: InstancePurgeCounts) -> None:
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
         "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
@@ -264,7 +274,6 @@ async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Pat
         counts.loved_cases,
         counts.affected_users,
     )
-    return counts
 
 
 async def _delete_returning_users(connection: AsyncConnection, statement, affected: set[UUID]) -> int:  # noqa: ANN001
@@ -273,39 +282,53 @@ async def _delete_returning_users(connection: AsyncConnection, statement, affect
     return len(rows)
 
 
-async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]) -> None:
+async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]) -> list[int]:
     """Una línea de diario por usuario que tenía vínculo, como `unlink`. Sólo es la fila espejo: llega al fichero
     que lee la reconciliación con `_flush_journal_after_commit`; ver ese docstring.
 
     Lo último que bloquea la transacción (N5) y en la misma transacción que el borrado. Orden estable por
-    reproducibilidad de la cadena."""
+    reproducibilidad de la cadena. Devuelve las `generation` de las filas insertadas."""
+    generations: list[int] = []
     for user_id in sorted(unlinked_users, key=str):
-        await stage(
-            connection,
-            EXTERNAL_ACCOUNT_UNLINKED_KIND,
-            {"provider": JOURNAL_PROVIDER},
-            user_id=user_id,
+        generations.append(
+            await stage(
+                connection,
+                EXTERNAL_ACCOUNT_UNLINKED_KIND,
+                {"provider": JOURNAL_PROVIDER},
+                user_id=user_id,
+            )
         )
+    return generations
 
 
-async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: Path, *, expected_lines: int) -> bool:
+async def _unjournaled_generations(engine: AsyncEngine, generations: list[int]) -> list[int]:
+    """Las `generations` propias que aun no estan anexadas. Este modulo no puede nombrar el espejo (arquitectura:
+    solo `security_journal/`): la consulta vive en el paquete del diario."""
+    return await unjournaled_generations(engine, generations)
+
+
+async def _flush_journal_after_commit(engine: AsyncEngine, instance_directory: Path, generations: list[int]) -> bool:
     """Pasa las filas espejo al fichero del diario; un fallo NO deshace el purgado.
 
-    Devuelve si llegaron al fichero al menos las `expected_lines` propias: `flush` se detiene en el primer hueco y
-    puede anexar menos sin lanzar, y eso no es un exito.
+    Devuelve si ninguna de las `generations` propias sigue con `journaled_at IS NULL`. No se compara el recuento de
+    `flush`: cuenta las lineas anexadas en total, y si otro vaciador (`api`) ya anexo las nuestras devuelve 0 aunque
+    todo este bien. `flush` ademas se detiene en el primer hueco y puede anexar menos sin lanzar: eso no es un exito.
 
     `stage` sólo inserta en la base y la reconciliación lee el fichero: con `api` parado y una restauración antes
     de volver a arrancar, las filas pendientes se irían con la base sustituida y los vínculos volverían con su `sk`,
     deshaciendo un borrado que exigen los términos de Last.fm. Misma política que
     `user_deletion._flush_journal_after_commit`. Sólo la clase del error al log: el mensaje puede llevar rutas."""
+    if not generations:
+        return True
     try:
-        appended = await flush(engine, journal_path(instance_directory))
+        await flush(engine, journal_path(instance_directory))
+        pending = await _unjournaled_generations(engine, generations)
     except Exception as exc:  # noqa: BLE001 - el purgado ya está confirmado; ver docstring
         logger.error("lastfm.instance_purge.journal_flush_failed error=%s", type(exc).__name__)
         return False
-    if appended < expected_lines:
+    if pending:
         logger.error(
-            "lastfm.instance_purge.journal_flush_incomplete appended=%d expected=%d", appended, expected_lines
+            "lastfm.instance_purge.journal_flush_incomplete pending=%d expected=%d", len(pending), len(generations)
         )
         return False
     return True
