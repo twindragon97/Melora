@@ -1,15 +1,36 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-23 — P6 en código con la migración 0087; su re-puerta dio BLOQUEO y el arreglo
-> está en curso. P7 ya planificado en `m25-p7-plan.md`.**
+> Última actualización: **2026-11-23 — P6 y P7 cerradas por criterio del orquestador: séptima puerta limpia y
+> batería completa VERDE. Queda el resto de P7 (programador, marca de fallo, barrido de `.partial`, API de
+> administración), P8 y P9.**
 
 ## 0. SIGUIENTE PASO, en orden
 
-**Cabeza de alembic: 0087.** Unidad+arquitectura: **8138 pasan, 10 omitidas** (≈95-117 s). Integración completa:
-**3357 recogidas**, ≈ **2 h 16-2 h 25**.
+**Cabeza de alembic: 0087.** Unidad+arquitectura: **8270 pasan, 14 omitidas** (≈98 s). Integración completa, medida
+sobre **`b8758f05`** y contra **`melora_ci`**: **3360 pasan, 1 omitida** en **2 h 15 m 24 s**, **cero `FAILED` y
+cero `ERROR`**. Cuadra con las 3361 recogidas sobre el mismo árbol. La omitida es condicional y preexistente
+(`conftest.py`, `test_backup_snapshot_readers.py`, `test_delete_user_account_function.py` o
+`test_search_result_materialization_concurrency.py`), no de P6/P7.
 
-1. **Terminar el arreglo del BLOQUEO de la re-puerta de P6.** El marcador de «purgado de Last.fm pendiente» se
+> **La batería va contra `melora_ci` y no contra una alternativa a propósito:** `tests/integration/seed_merged_artist.py:45`
+> y `test_reconciliation_wiring.py` llevan ese nombre de base **escrito a mano**, así que en otra dan rojo sin que
+> haya regresión. Las cinco bases aíslan **datos**, no nombres literales.
+
+1. **Lo que queda de P7**, con los estados y las guardas ya decididos en **§4 quater** de `m25-p7-plan.md`: la
+   **marca de fallo** (fichero del volumen `instance`, escrita **dentro de la clave 15**), el **programador
+   nocturno** en `api` junto a `run_periodic_flush`, el **barrido de `.partial`** (pieza que los docstrings
+   anuncian y que **no existe** en `src`), y la **API de administración**. Dos guardas que las mediciones de hoy
+   obligan: la pasada se niega si hay `restore-pending` —medido: `api` comprueba la compuerta **sólo al arrancar** y
+   `melora restore` **no toma la clave 15**—, y `in_progress` se lee de `pg_locks`, no de memoria.
+2. **Nada de P7 está enganchado a ningún bucle todavía**, así que el servidor del owner **no cambia de
+   comportamiento** con lo comitado hasta `b8758f05`.
+3. **La batería completa, una sola vez al final**, después de los **dos** enganches de `app.py`, no una por
+   enganche.
+
+### Cerrado el 2026-11-23: el arreglo del BLOQUEO de P6
+
+1. El marcador de «purgado de Last.fm pendiente» se
    escribía al reaplicar una línea `external_account_unlinked` y de ahí concluía «hubo un purgado». **Esa línea la
    escriben dos sitios con payload idéntico** —el purgado de instancia y la **desvinculación normal de un
    usuario**—, así que el detector falla en los dos sentidos: falso positivo que hace que el operador borre los

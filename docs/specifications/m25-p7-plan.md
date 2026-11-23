@@ -153,6 +153,63 @@ máquina**, así que la prueba de dos copias consecutivas de punta a punta va po
    que es autoexplicativo, pero el camino es el del operador en un desastre: el procedimiento tiene que decir
    **que no se renombre la copia**, y el mensaje, que si la renombró le devuelva su nombre.
 
+## 4 quater. La marca de fallo y el programador: estados, resolución y guardas (2026-11-23)
+
+Escrito **antes** de encargar las piezas, y el motivo es el defecto que se repitió tres veces el 2026-11-23: **el
+código nombraba menos estados que el problema**, así que cada arreglo abría el hueco siguiente. Aquí van nombrados
+todos antes de que exista una línea.
+
+### 4 quater.1 Donde se escribe la marca — **decisión del orquestador**
+
+**Dentro de la clave 15, ya tomada, justo antes de `create_backup`.** No en el programador ni en el endpoint. El
+motivo es exacto: si la escribiera quien *pide* la pasada, un turno **saltado por cerrojo ocupado** (otra réplica, o
+el botón pulsado durante la nocturna) adelantaría `T` **más allá de la copia que está en curso**, y esa copia —buena
+y recién hecha— ya no resolvería la marca. Quedaría un fallo falso **permanente**.
+
+### 4 quater.2 Cuándo se considera resuelta — **decisión del orquestador, medida**
+
+Resuelta cuando existe una copia buena cuyo instante es `>= T - MANIFEST_NAME_TOLERANCE`.
+
+- **Se compara contra el nombre del directorio**, que es el `started_at`, porque la copia de *este* intento nace
+  después de `T` por construcción; y porque es el instante que `_good_backup_order_key` ya parsea.
+- **La tolerancia es necesaria y es la que ya existe.** Medido hoy: `TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"` y
+  `MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"` **truncan los dos a segundos enteros**, así que el nombre de la
+  copia puede quedar hasta 1 s **por debajo** de una `T` con microsegundos. Se reutiliza
+  `MANIFEST_NAME_TOLERANCE = 2 s`: **no se añade una cuarta tolerancia de reloj** al proyecto, que ya tiene tres
+  contradictorias anotadas en §4 bis.
+
+### 4 quater.3 Los estados, nombrados
+
+| Estado | Cómo se reconoce | Por qué está en la lista |
+|---|---|---|
+| `not_configured` | no hay contraseña de copia | **no es un fallo**; nunca ha corrido nada |
+| `never_run` | sin marca y sin copia buena | distinto de `failed`: no hay nada que haya fallado |
+| `in_progress` | marca presente **y la clave 15 tomada** | sin esto, una pasada de minutos se vería como `failed` — es la regla 4 de `ui-feedback.md`: *una espera nunca se parece a un fallo* |
+| `failed` | marca presente, clave **libre**, sin copia buena desde `T` | el único que alarma |
+| `ok` | copia buena `>= T - tolerancia`; o copia buena **sin marca** | el «sin marca» cubre las copias anteriores a este despliegue |
+| `mark_unreadable` | la marca existe y no se puede leer o parsear | **nunca se degrada a `ok` en silencio**; es la lección de `76aaf0e1` |
+| `mark_in_future` | `T` más allá de `FUTURE_CLOCK_SLACK` | un reloj adelantado no puede fabricar un `ok` eterno |
+
+`in_progress` **no se puede derivar del fichero solo**, así que el lector de estado consulta `pg_locks` para la
+clave 15 (lectura pura; **no** `pg_try_advisory_lock`, que la tomaría). Es correcto entre réplicas, que es lo que
+una bandera en memoria no es.
+
+Un `retention_error` **no es un estado de la marca**: la copia está hecha y es buena. Vive en el resultado de la
+pasada y se asoma aparte. Consecuencia aceptada: el lector derivado del disco **no lo ve**.
+
+### 4 quater.4 Dos guardas que las mediciones de hoy obligan a añadir
+
+1. **La pasada se niega si hay una restauración en curso.** Medido: `api` comprueba la compuerta **sólo al
+   arrancar** (`_require_open_restore_gate` en el `lifespan`), y `melora restore` **no toma la clave 15**. O sea que
+   una restauración empezada con `api` ya en marcha no detiene la nocturna, y volcaría una base **a medio
+   restaurar** — que pasaría por «buena», se convertiría en **origen del enlazado** y **desalojaría una copia
+   real**. La guarda va en `run_backup_pass`, dentro de la clave y antes de volcar, con estado propio
+   (`SKIPPED_RESTORE_PENDING`), para que proteja también al botón. Se lee con `os.path.lexists`, como los otros tres
+   lectores del marcador.
+2. **El barrido de `.partial` no existe en `src`.** Los dos docstrings lo anuncian como «otra pieza» y esa pieza no
+   se escribió: hoy un `.partial` de una copia muerta se queda ahí para siempre. Es una **cuarta pieza** y va bajo
+   la clave 15.
+
 ## 5. Deudas que P7 hereda y no resuelve
 
 - La fila de la clave 15 en `advisory-lock-keys.md` **se comita junto al ayudante que la usa**, no antes: un registro
