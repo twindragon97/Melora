@@ -4566,6 +4566,43 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 90. Reanudé a un agente para corregirle algo que ya había resuelto, y le hice rehacer trabajo bueno (2026-11-23)
+
+Le encargué comprobar que ninguna generación del purgado siguiera sin volcar, y prescribí el remedio: consultar
+`journaled_at IS NULL`. **Mi remedio chocaba con una invariante del repositorio que yo no comprobé antes de
+prescribirlo:** `tests/architecture/test_security_journal_single_writer.py` prohíbe que **cualquier** fichero de
+`src` fuera del paquete del escritor **nombre** `security_journal_entry`, `security_journal_state` o
+`journal.jsonl` — ni en una consulta, ni en un comentario, ni en una cadena.
+
+Lo supe porque **otro** agente, trabajando en otro fichero, mencionó de pasada que en una pasada intermedia había
+visto esa prueba roja. Mandé entonces una corrección ampliando el alcance al paquete del diario.
+
+**Y ahí está mi error: el agente ya lo había resuelto, y mejor que yo.** Había encontrado la invariante solo y, en
+vez de añadir una función, **reutilizó una que ya existía** (`read_appended_ceiling_bounded`, que vive dentro del
+paquete del diario y además trae los límites de tiempo que ya usa el contraste de la copia). Mi mensaje llegó
+después y le hizo tirar eso y escribir la función nueva que yo había pedido.
+
+La función nueva es más directa —no depende de la invariante «lo marcado es un prefijo contiguo»— y me la quedo,
+porque revertir otra vez sería peor. Pero el trabajo rehecho me lo cobré yo solo.
+
+**Dos reglas, y la segunda es la que de verdad ahorra:**
+
+1. **Antes de prescribir un remedio concreto, comprobar que cabe donde lo mandas.** Una prueba de arquitectura es
+   precisamente un sitio donde el repositorio ya decidió algo; prescribir contra ella es hacer trabajar al agente
+   contra una pared que yo podía ver con un `grep`.
+2. **Antes de reanudar a un agente para corregirle, mirar si ya lo ha resuelto.** Una mención de pasada en el
+   informe de **otro** agente no es una medición del estado del árbol. Me costó un ciclo entero de reescritura de
+   algo que ya estaba bien, y además perdí la reutilización, que era la opción que mis propias reglas de estilo
+   prefieren.
+
+### Hueco abierto que sale de aquí, y es de verdad
+
+La función nueva ejecuta SQL con un `bindparam` expansivo y **no se ejecuta nunca contra una base real**: las
+pruebas de integración del purgado doblan ese punto de costura, y las unitarias parchean el seam. O sea que una
+consulta en el camino crítico de una **obligación contractual** iría a producción sin haber tocado PostgreSQL. El
+corto circuito de la lista vacía (`if not generations: return []`) sí está, comprobado por mí, que es la trampa
+clásica de un `IN ()` expansivo. Falta la prueba de integración, y es **pieza inmediata**, no aplazable.
+
 ## 89. Una caída atrás puede volver invisible una mutación (2026-11-23)
 
 Al implementar el enlazado de D-391, un agente aplicó la mutación «enlaza aunque el fichero no esté en la copia
