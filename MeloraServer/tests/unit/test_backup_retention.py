@@ -19,6 +19,7 @@ from melora.backup.manifest import (
 from melora.backup.retention import (
     PURGING_SUFFIX,
     RETAINED_BACKUP_COUNT,
+    latest_good_backup,
     purge_old_backups,
 )
 from tests.unit.test_backup_pass import _FakeConnection, _FakeEngine
@@ -49,6 +50,19 @@ def _make_backup(instance_dir: Path, name: str, *, valid: bool = True) -> Path:
 
 def _names(instance_dir: Path) -> set[str]:
     return {entry.name for entry in instance_dir.iterdir()}
+
+
+def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    instance_dir.mkdir()
+    assert latest_good_backup(instance_dir) is None
+
+    _make_backup(instance_dir, _stamp(3))
+    newest = _make_backup(instance_dir, _stamp(5))
+    _make_backup(instance_dir, _stamp(9), valid=False)
+    (instance_dir / f"{_stamp(10)}.partial").mkdir()
+
+    assert latest_good_backup(instance_dir) == newest
 
 
 def test_the_retained_count_is_seven() -> None:

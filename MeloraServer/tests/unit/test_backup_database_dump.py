@@ -530,6 +530,41 @@ async def test_a_failing_file_copy_leaves_partial_and_no_manifest(harness, tmp_p
     assert not (instance_dir / "20261120T103005Z.partial" / "manifest.json").exists()
 
 
+async def test_the_file_copy_receives_the_latest_good_backup_as_its_link_source(harness, tmp_path: Path) -> None:
+    from tests.unit.test_backup_retention import _make_backup
+
+    instance_dir = tmp_path / INSTANCE_ID
+    _make_backup(instance_dir, "20261101T030000Z")
+    newest = _make_backup(instance_dir, "20261110T030000Z")
+    _make_backup(instance_dir, "20261115T030000Z", valid=False)  # ilegible: no es copia buena
+
+    await _backup(harness, tmp_path)
+
+    assert harness.copy_calls[-1]["link_from"] == newest
+
+
+async def test_with_no_previous_good_backup_the_file_copy_links_from_nothing(harness, tmp_path: Path) -> None:
+    await _backup(harness, tmp_path)
+
+    assert harness.copy_calls[-1]["link_from"] is None
+
+
+async def test_a_failing_search_for_the_previous_backup_still_completes_the_copy_without_linking(
+    harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.backup import retention
+
+    def exploding_search(instance_dir: Path):
+        raise PermissionError("sin permiso")
+
+    monkeypatch.setattr(retention, "latest_good_backup", exploding_search)
+
+    result = await _backup(harness, tmp_path)
+
+    assert (result.directory / "manifest.json").is_file()
+    assert harness.copy_calls[-1]["link_from"] is None
+
+
 async def test_cancelling_the_copy_stops_the_thread_before_the_cancellation_leaves() -> None:
     started = threading.Event()
     finished = threading.Event()

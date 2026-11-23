@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import re
 import threading
@@ -64,6 +65,8 @@ from melora.platform.security_journal.writer import (
     journal_path,
     read_journal_line_hashes,
 )
+
+logger = logging.getLogger(__name__)
 
 DUMP_FILE_NAME = "database.dump"
 DUMP_FORMAT = "custom"
@@ -219,11 +222,14 @@ async def create_database_backup(
         pg_dump_timeout_seconds=pg_dump_timeout_seconds,
         clock=clock,
     )
+    # Fuera de la transaccion de la instantanea: aqui ya no hay nada que mantener abierto mientras se lee disco.
+    link_from = await _find_link_source(dumped.partial_dir.parent)
     copied = await copy_files_in_thread(
         copy_files or copy_backup_files,
         media_root=media_root or DEFAULT_MEDIA_ROOT,
         artwork_root=artwork_root or load_artwork_root(),
         destination=dumped.partial_dir,
+        link_from=link_from,
     )
     missing = await asyncio.to_thread(
         find_missing_available_assets, dumped.available_storage_refs, dumped.partial_dir / MEDIA_SET_NAME
@@ -247,6 +253,18 @@ async def create_database_backup(
         journal_export=build_journal_export_block(exported),
         clock=clock,
     )
+
+
+async def _find_link_source(instance_dir: Path) -> Path | None:
+    """Ultima copia buena de la que enlazar. Enlazar solo ahorra espacio: si buscarla falla, se copia sin enlazar."""
+    # Diferido: `retention` importa `TIMESTAMP_FORMAT` de este modulo, y un import al nivel del modulo seria circular.
+    from melora.backup.retention import latest_good_backup
+
+    try:
+        return await asyncio.to_thread(latest_good_backup, instance_dir)
+    except Exception as error:  # noqa: BLE001 - cualquier fallo aqui cuesta espacio, nunca la copia
+        logger.warning("No se pudo buscar la copia anterior para enlazar (%s); se copia sin enlazar", type(error).__name__)
+        return None
 
 
 async def read_appended_ceiling(settings: Settings, engine: AsyncEngine | None) -> int | None:

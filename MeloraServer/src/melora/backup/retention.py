@@ -92,6 +92,12 @@ def purge_old_backups(
     )
 
 
+def latest_good_backup(instance_dir: Path) -> Path | None:
+    """La copia buena mas reciente de la instancia, o `None` si no hay ninguna (origen del enlazado de ficheros)."""
+    good = _good_backups_newest_first(instance_dir)
+    return good[0] if good else None
+
+
 def _is_backup_name(name: str) -> bool:
     try:
         datetime.strptime(name, TIMESTAMP_FORMAT)
