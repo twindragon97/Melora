@@ -4566,6 +4566,80 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 88. La auditoría del arreglo: ocho BAJAs, y una me enmendó un razonamiento que yo había escrito (2026-11-23)
+
+Auditoría de seguridad sobre `602a924e..33c2ef0e` (el arreglo del bloqueo de §87): **APROBADO, cero BLOCK, cero
+MEDIA, ocho BAJAs**. Mi criterio de cierre, declarado **antes** de leer el informe, era «sólo BAJAs ⇒ cierro». Aun
+así tres de ellas se arreglan, porque son baratas y cambian **el lado** del fallo. Lo que aprendí, por orden de
+valor:
+
+### B4 me enmendó, y el argumento correcto no es el que yo había escrito
+
+Yo había razonado —y lo dejé escrito en §87— que el orden «borrar el aviso y **después** escribir la marca de agua»
+era el seguro, porque el orden inverso, si la marca falla, dejaría puesto un aviso **falso** que ordena un comando
+destructivo de instancia.
+
+La auditoría ve algo más fino: **en ese caso de fallo el operador está siendo invitado a reejecutar el purgado**
+(el comando sale con código distinto de 0 y lo dice), así que un aviso de «purgado pendiente» ahí **no es un falso
+positivo: es exactamente lo correcto**. Y escribir la marca inmediatamente tras el commit **encoge la ventana** de
+hasta ~10 s —el vaciado toma el cerrojo exclusivo del diario con 10 s de límite y hace un `fsync` por línea— a
+microsegundos. En esa ventana un `SIGKILL` o un `Ctrl-C` **no** los atrapa ningún `except Exception`, porque son
+`BaseException`: base purgada, sin marca y sin mensaje, y la restauración siguiente devuelve las cachés en silencio
+y además **borra** el marcador.
+
+O sea que mi argumento era correcto sobre qué residuo es peor y **se equivocaba al suponer que el aviso sobrante
+sería falso**. La lección reutilizable: *al comparar dos órdenes, hay que mirar también qué le está diciendo el
+programa al operador en el caso de fallo*, porque eso cambia si un residuo es una mentira o un acierto.
+
+### B3: una incoherencia dentro de mi propio commit
+
+La negativa del purgado por `restore-pending` usa `.exists()`, mientras **el fichero de al lado, en el mismo
+commit**, usa `os.path.lexists()` **con un comentario que explica exactamente este peligro**. Un `restore-pending`
+que sea un enlace simbólico colgante hace pasar la guarda. Arreglo de una palabra. Y el patrón que delata: cuando
+un commit introduce una cautela en un sitio, hay que buscar los **otros** sitios con la misma forma; no basta con
+arreglar el que te señalaron.
+
+### B6: una alarma que suena en el caso normal enseña a ignorar la de verdad
+
+El purgado compara **cuántas** líneas anexó el vaciado contra cuántas encoló. Pero en `writer._append_pending` las
+filas que ya están en el fichero entran por otra rama, se marcan y **no se cuentan**. Con `api` en marcha —o sea,
+en operación normal, porque `api` tiene vaciado periódico— `appended` puede ser 0 contra N, y el comando imprime
+«las líneas del diario no llegaron al fichero» y sale con error **habiendo ido todo bien**. Un recuento no es una
+identidad. La comprobación exacta está disponible y es barata: `stage` devuelve la `generation`, así que basta
+consultar `journaled_at IS NULL` para ese conjunto.
+
+### Las otras cinco, y lo que se hace con ellas
+
+- **B1.** Una marca de agua con fecha **futura** (quien escriba el volumen `instance`) hace que **toda**
+  restauración ordene el purgado de instancia: un fichero de 30 bytes que induce a destruir datos de todos los
+  usuarios. Está por debajo de H7 (ese acceso ya permite otras cosas), es visible —el marcador imprime la fecha
+  absurda— y es **autocurativo**, porque el purgado siguiente sobrescribe la marca. Se arregla igual: una fecha muy
+  por delante del presente se trata como ilegible, que ya es el lado seguro del diseño.
+- **B2.** La dirección «callar» es **más fácil** que la dirección «gritar»: borrar la marca es más barato que
+  forjarla y sólo deja una ausencia. Queda escrito como asimetría conocida.
+- **B5.** Ejecutar el purgado en el contenedor equivocado (`worker` monta `instance` en `:ro`) confirma en base y
+  falla las tres escrituras de fichero. El comando lo dice y reejecutarlo en `api` lo cura, pero **un sondeo de
+  escritura antes de tocar la base** evitaría la cadena entera. Anotado; hoy el único sitio que dice en qué
+  contenedor ejecutarlo es el **mensaje del camino de fallo**, lo que es poca documentación.
+- **B7.** El aviso **casi no tiene canal**: nadie lo lee en el arranque, no sale en `/healthz`, y el resumen final
+  de `melora backup restore` **no lo menciona**. Viaja sólo como una línea de log entre otras. Para una obligación
+  contractual es un canal fino, y es **trabajo de P7** (la API de administración), ya anotado en `m25-p7-plan.md`.
+- **B8.** `started_at` se escribe truncado a segundos, así que un purgado confirmado **dentro del mismo segundo**
+  compara como «no posterior». Ventana sub-segundo; se queda como nota.
+
+### Y un límite que hay que decirle al owner, no arreglar
+
+**Los purgados anteriores a este commit no dejaron marca de agua**, así que la primera restauración posterior leerá
+«nunca se purgó» y **borrará** el marcador en silencio. Mitigación de una línea: escribir la marca una vez al
+desplegar. Entra en las notas de actualización del paquete de prueba.
+
+### Un hecho que vale guardar: el detector depende de Python 3.12
+
+`started_at` se escribe como `...Z`, y `datetime.fromisoformat` **sólo acepta la `Z` desde 3.12**. El proyecto exige
+`>=3.12` y la imagen es `python:3.12-slim`, así que hoy funciona; pero en 3.10 u 3.11 **toda** restauración caería
+en la rama de «fecha ilegible» y el aviso no aparecería nunca. Es una dependencia implícita entre el formato que
+escribe el volcado y el parser que lee la restauración, y merece quedar fijada por una prueba.
+
 ## 87. El detector preguntaba lo que su señal no podía contestar, y las dos puertas lo vieron por lados opuestos (2026-11-23)
 
 Re-puerta de P6 sobre `44852539..HEAD`. Revisión: **BLOQUEO**. Auditoría: **APROBADO** con dos MEDIA. Y las dos,
