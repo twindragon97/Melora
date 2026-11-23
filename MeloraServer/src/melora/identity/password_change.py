@@ -53,6 +53,9 @@ logger = logging.getLogger(__name__)
 #: `revoke_reason` de las sesiones y familias que cierra un cambio de contraseña.
 REVOKE_REASON_PASSWORD_CHANGED = "password_changed"
 
+#: Mismo rechazo (400 `auth.password_policy`) que una contraseña débil; el mensaje no lleva datos.
+NEW_PASSWORD_SAME_AS_CURRENT_REASON = "La contraseña nueva debe ser distinta de la actual."
+
 _JOURNAL_KIND = "credential_changed"
 _JOURNAL_PAYLOAD = {"via": "self"}
 
@@ -170,6 +173,11 @@ class PasswordChangeService:
         matches = await self._hasher.verify(current_password, verified_hash)
         if not (matches and row["status"] == "active"):
             return CurrentPasswordRejected()
+        # Cambiar la contraseña por la misma limpiaría `credential_state` sin que nada cambiara: la
+        # marca del break-glass dejaría de ser fiable. Se verifica la nueva contra el hash ya
+        # verificado (y no con `==`) para respetar cualquier normalización del hasher.
+        if await self._hasher.verify(new_password, verified_hash):
+            return PasswordPolicyViolated(reason=NEW_PASSWORD_SAME_AS_CURRENT_REASON)
 
         new_hash = await self._hasher.hash(new_password)
         journal_failure = self._preflight()

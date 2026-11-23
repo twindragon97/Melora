@@ -32,8 +32,11 @@ from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome
 from melora.audit.store import record
 from melora.lastfm.link_notify import notify_link_changed
 from melora.lastfm.link_service import HINT_UNLINKED
+from melora.lastfm.link_store import JOURNAL_PROVIDER
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
+from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
+from melora.platform.security_journal.writer import stage
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +156,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         loved_syncs = await _delete_returning_users(connection, _DELETE_LOVED_SYNC, affected)
         loved_cases = await _delete_returning_users(connection, _EXPIRE_LOVED_CASES, affected)
         link_pendings = await _delete_returning_users(connection, _DELETE_PENDING, link_holders)
-        links = await _delete_returning_users(connection, _DELETE_LINK, link_holders)
+        unlinked_users: set[UUID] = set()
+        links = await _delete_returning_users(connection, _DELETE_LINK, unlinked_users)
+        link_holders |= unlinked_users
         affected |= link_holders
 
         cache_rows = 0
@@ -206,6 +211,7 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
             ),
         )
         await _notify_affected(connection, affected, link_holders)
+        await _stage_unlinked(connection, unlinked_users)
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
         "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
@@ -233,6 +239,21 @@ async def _delete_returning_users(connection: AsyncConnection, statement, affect
     rows = (await connection.execute(statement)).all()
     affected.update(row.user_id for row in rows)
     return len(rows)
+
+
+async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]) -> None:
+    """Una línea de diario por usuario que tenía vínculo, como `unlink`: sin ella, restaurar una copia anterior
+    resucitaría los vínculos con su `sk` y deshacería un borrado que exigen los términos de Last.fm.
+
+    Lo último que bloquea la transacción (N5) y en la misma transacción que el borrado. Orden estable por
+    reproducibilidad de la cadena."""
+    for user_id in sorted(unlinked_users, key=str):
+        await stage(
+            connection,
+            EXTERNAL_ACCOUNT_UNLINKED_KIND,
+            {"provider": JOURNAL_PROVIDER},
+            user_id=user_id,
+        )
 
 
 async def _notify_affected(connection: AsyncConnection, affected: set[UUID], link_holders: set[UUID]) -> None:

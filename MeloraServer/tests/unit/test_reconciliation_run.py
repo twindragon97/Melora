@@ -95,7 +95,7 @@ def steps(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
         return ReapplyResult(
             statuses_applied=1, roles_applied=2, permission_diffs_applied=3,
             skipped_unknown_subject=10, skipped_resurrected=20, skipped_protected_owner=300,
-            external_accounts_unlinked=4000,
+            external_accounts_unlinked=4000, credentials_marked_must_change=50000,
         )
 
     async def purge(engine, user_ids):
@@ -169,6 +169,7 @@ async def test_the_external_account_unlinks_reach_the_step_8_counts(steps: _Reco
     await _run()
 
     assert steps.counts.external_accounts_unlinked == 4000
+    assert steps.counts.credentials_marked_must_change == 50000
 
 
 async def test_a_step_5_failure_marks_failed_with_step_5_and_a_valid_code_and_raises(steps: _Recorder) -> None:

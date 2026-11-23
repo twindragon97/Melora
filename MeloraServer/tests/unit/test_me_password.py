@@ -193,6 +193,32 @@ async def test_policy_violation_is_400_and_never_runs_argon2(harness: _Harness) 
     assert harness.engine.calls == []
 
 
+async def test_new_password_equal_to_current_is_400_policy_and_writes_nothing(harness: _Harness) -> None:
+    async with harness.client() as http:
+        response = await http.post(ME_PASSWORD_PATH, json=_body(new="old-password"))
+    assert response.status_code == 400
+    body = response.json()
+    assert body["code"] == "auth.password_policy"
+    assert body["detail"] == module.NEW_PASSWORD_SAME_AS_CURRENT_REASON
+    assert "old-password" not in response.text
+    # Ni hash nuevo, ni `UPDATE` (que es lo que fija `credential_state = 'ok'`), ni sesiones, ni diario.
+    assert harness.writes() == []
+    assert harness.hasher.hash_calls == []
+    assert harness.staged == [] and harness.recorded == []
+    assert harness.journal.flushes == 0
+
+
+async def test_different_new_password_still_changes_it_and_clears_credential_state(
+    harness: _Harness,
+) -> None:
+    async with harness.client() as http:
+        response = await http.post(ME_PASSWORD_PATH, json=_body())
+    assert response.status_code == 204
+    update = next(p for s, p in harness.engine.calls if s is module._UPDATE_PASSWORD_SQL)
+    assert update["password_hash"] == "hash-of-new"
+    assert "credential_state = 'ok'" in str(module._UPDATE_PASSWORD_SQL)
+
+
 async def test_lone_surrogate_in_current_password_is_422_and_never_reaches_the_hasher(
     harness: _Harness,
 ) -> None:

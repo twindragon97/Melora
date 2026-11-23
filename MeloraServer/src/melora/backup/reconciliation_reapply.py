@@ -44,6 +44,11 @@ Reglas de este modulo:
   validan DOS veces, y las dos cuentan: el plan (`reapply_plan`) rechaza antes lo que no sea retirable, con
   `JournalReconciliationError`, y `_catalogued` los vuelve a validar aqui contra `Permission` como defensa en
   profundidad. A una identidad resucitada no se le reaplican.
+* **Operaciones que no tocan rol, estado ni permisos** (ni entran en `retains_owner` ni en `touched_user_ids`):
+  `UnlinkExternalAccount` purga los datos privados del proveedor con la misma funcion que el camino vivo, y
+  `MarkCredentialMustChange` pone `app_user.credential_state = 'must_change'` (D-105: solo informa). Una base
+  restaurada trae hashes antiguos y el diario registra `credential_changed` sin el hash (D-88), asi que marcar es lo unico
+  seguro. A una identidad resucitada no se le reaplica ninguna de las dos.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
 """
 
@@ -67,6 +72,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.reapply_plan import (
     ApplyPermissionDiff,
+    MarkCredentialMustChange,
     SetAccountStatus,
     TransferOwnership,
     UnlinkExternalAccount,
@@ -85,6 +91,10 @@ _COUNT_WITHOUT_DIGEST_SQL = text("SELECT count(*) FROM app_user WHERE digest_key
 _SELECT_OWNER_IDS_SQL = text("SELECT id FROM app_user WHERE role = 'owner'")
 _SELECT_OWNER_ID_AND_STATUS_SQL = text("SELECT id, status FROM app_user WHERE role = 'owner'")
 _LASTFM_PROVIDER = "lastfm"
+# El `WHERE` hace que rowcount distinga «marque a alguien» de «ya estaba marcado»: es lo que se cuenta.
+_MARK_MUST_CHANGE_SQL = text(
+    "UPDATE app_user SET credential_state = 'must_change' WHERE id = :user_id AND credential_state <> 'must_change'"
+)
 _SELECT_REVOKED_PERMISSIONS_SQL = text(
     "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
 )
@@ -108,6 +118,9 @@ class ReapplyResult:
     skipped_protected_owner: int
     #: Con valor por defecto para no romper a quien construye el resultado sin este recuento.
     external_accounts_unlinked: int = 0
+    #: Cuentas que ESTE paso paso de `ok` a `must_change` por un `credential_changed` posterior a la copia. No cuenta
+    #: las que ya estaban marcadas: el recuento mide el efecto, y una segunda ejecucion da 0.
+    credentials_marked_must_change: int = 0
 
 
 async def reapply_security_state(
@@ -144,7 +157,7 @@ async def reapply_security_state(
 
     now = datetime.now(timezone.utc)
     statuses = roles = permission_diffs = unknown = resurrected_skipped = protected_owner_skipped = 0
-    exclusive_revocations = external_unlinks = 0
+    exclusive_revocations = external_unlinks = credentials_marked = 0
     transfers = [operation for operation in operations if isinstance(operation, TransferOwnership)]
     last_transfer = transfers[-1] if transfers else None
     # Usuarios cuyo rol, estado o retirada de un permiso de `OWNER_ONLY_PERMISSIONS` escribio ESTE paso: el invariante
@@ -221,8 +234,17 @@ async def reapply_security_state(
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1
                 continue
-            await _delete_external_credential(connection, user_id, operation.provider)
+            await _purge_external_account_data(connection, user_id, operation.provider)
             external_unlinks += 1
+            continue
+        if isinstance(operation, MarkCredentialMustChange):
+            # Solo informa (D-105): no restringe nada, tampoco al Owner, asi que no entra en `retains_owner` ni en
+            # `touched_user_ids`. Una identidad resucitada se va a purgar: no se le reaplica nada.
+            if user_id in resurrected_user_ids:
+                resurrected_skipped += 1
+                continue
+            marked = await connection.execute(_MARK_MUST_CHANGE_SQL, {"user_id": user_id})
+            credentials_marked += marked.rowcount
             continue
         # Las entradas posteriores a un traspaso presuponen que ocurrio. Si no se pudo aplicar, degradar, desactivar o
         # retirar permisos al que sigue siendo Owner lo deja sin Owner utilizable en cada arranque (un Owner
@@ -309,16 +331,18 @@ async def reapply_security_state(
         resurrected_skipped,
         protected_owner_skipped,
         external_accounts_unlinked=external_unlinks,
+        credentials_marked_must_change=credentials_marked,
     )
     logger.info(
         "reaplicacion de seguridad: %d estado(s), %d rol(es), %d diferencia(s) de permisos, "
-        "%d vinculo(s) externo(s) eliminado(s), "
+        "%d vinculo(s) externo(s) eliminado(s), %d credencial(es) marcada(s) para cambiar, "
         "%d sujeto(s) inexistente(s) omitido(s), %d resucitada(s) omitida(s), "
         "%d sobre el Owner protegido omitida(s)",
         statuses,
         roles,
         permission_diffs,
         external_unlinks,
+        credentials_marked,
         unknown,
         resurrected_skipped,
         protected_owner_skipped,
@@ -326,7 +350,7 @@ async def reapply_security_state(
     return result
 
 
-async def _delete_external_credential(connection: AsyncConnection, user_id: uuid.UUID, provider: str) -> None:
+async def _purge_external_account_data(connection: AsyncConnection, user_id: uuid.UUID, provider: str) -> None:
     """Deja el estado final de `LastFmLinkStore.unlink`: credencial, token pendiente y datos privados de scrobbling.
 
     El plan ya limito `provider` a `_KNOWN_EXTERNAL_PROVIDERS`. La secuencia NO se repite aqui: es la de

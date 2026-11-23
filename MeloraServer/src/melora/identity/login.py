@@ -315,8 +315,8 @@ class AuthenticatedUser:
     username: str
     display_name: str
     # D-105: sólo informa. 'must_change' lo deja un break-glass; el servidor no restringe nada por él,
-    # lo muestra para que el cliente pueda pedir el cambio. Por omisión 'ok': el alta de una cuenta
-    # nueva no pasa por aquí.
+    # lo muestra para que el cliente pueda pedir el cambio. El valor por omisión 'ok' existe para
+    # `issue_session_for_new_user`, que construye el usuario autenticado sin leer el estado de la base.
     credential_state: str = "ok"
 
 

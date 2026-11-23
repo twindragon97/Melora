@@ -307,7 +307,8 @@ class FakeHasher:
         return "new-hash"
 
     async def verify(self, password: str, password_hash: str) -> bool:
-        return True
+        # Solo la actual ("x") coincide con el hash guardado; la nueva es otra contraseña.
+        return password == "x"
 
 
 async def test_cambiar_la_contrasena_avisa_de_las_otras_sesiones(monkeypatch) -> None:

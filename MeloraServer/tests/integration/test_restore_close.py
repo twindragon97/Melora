@@ -143,7 +143,7 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
     await _claim(owner)
 
     await close_reconciliation(
-        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1, 4, 5, 6, 7, 8)
+        app, claimant="test", instance_directory=tmp_path, counts=ReconciliationCounts(3, 2, 1, 4, 5, 6, 7, 8, 9, 10)
     )
 
     assert not (tmp_path / RESTORE_MARKER_NAME).exists()
@@ -179,7 +179,8 @@ async def test_close_deletes_the_marker_audits_once_and_goes_idle(engines, tmp_p
         "permission_diffs_reapplied_count": 6,
         "reapply_skipped_count": 7,
         "reapply_protected_owner_skipped_count": 8,
-        "external_accounts_unlinked_count": 0,
+        "external_accounts_unlinked_count": 9,
+        "credentials_marked_must_change_count": 10,
     }
     assert state.state == "idle"
     assert state.last_reconciled_at is not None

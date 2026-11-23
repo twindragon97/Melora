@@ -4566,6 +4566,99 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 86. P6: un borrado obligado por los términos del proveedor que una restauración deshacía en silencio (2026-11-23)
+
+Las dos puertas de P6 dieron **BLOQUEO** (revisión) y **APROBADO** (auditoría), y entre las dos salieron tres cosas
+que valen más que el esquema que la pieza añade.
+
+### 1. El hueco más serio no era de privacidad, era de cumplimiento
+
+La revisión lo marcó como **MEDIA «no verificado a fondo»**. Al medirlo, una de sus dos mitades resultó ser lo más
+grave del día: **`melora lastfm purge-data` no es una utilidad.** Su propio docstring dice que es *«la copia de
+datos de la que habla la ToS 9.3»*, que alcanza a **todos** los usuarios, y que borra `lastfm_link` con su `sk`, el
+pendiente, la cola y los envíos de «me gusta» y la bandeja de scrobbles, **«como `unlink`»**.
+
+No dejaba **ninguna** línea en el diario. Así que ejecutar ese purgado y restaurar después una copia anterior
+**devolvía todos los vínculos con sus secretos, y nada los volvía a quitar**: una restauración deshacía en silencio
+un borrado **obligado por los términos del proveedor**. Eso no es comodidad del usuario, es cumplimiento.
+
+**Y una distinción que el encargo no hacía y el agente sí:** el conjunto que la purga usa para **avisar** incluye a
+quien sólo tenía un **token pendiente**, mientras la línea del diario debe ir **sólo** por quien tenía vínculo. Se
+separan con un `DELETE ... RETURNING`, y la mutación que lo demuestra es la que registra tres líneas donde debían
+ser dos.
+
+### 2. Registrar el «revincular» como desvincular habría sido activamente incorrecto
+
+Hay un tercer camino que borra el vínculo: el que descarta el viejo al **revincular** con otra cuenta. Parecía el
+mismo hueco, y **no lo es**, por un argumento que no vi hasta que el agente lo dijo: si se registrara como
+`external_account_unlinked` y luego se restaurara una copia anterior, **la reconciliación borraría también el
+vínculo nuevo que el usuario creó a propósito**. O sea que no sería incompleto: sería **peor que no registrarlo**.
+
+**Decisión: no se registra**, porque es un **reemplazo** y no una eliminación. Queda el residuo de que una
+restauración anterior al reemplazo devuelve el `sk` de la cuenta antigua; si algún día se cierra, es con un tipo
+**distinto** (`external_account_replaced`), no con éste. Revisable al cerrar **P9**.
+
+### 3. El segundo escritor que un docstring prometía, y que era media propiedad de seguridad
+
+La auditoría lo trajo **sin severidad**, como nota informativa, y era lo más importante de su informe: el docstring
+de la migración 0087 anunciaba un segundo escritor de `credential_state` **que no existía**. No era un comentario
+mentiroso más:
+
+Una base restaurada trae **hashes antiguos**, así que **la contraseña vieja de quien la cambió después de la copia
+vuelve a funcionar**. El diario registra `credential_changed` pero su payload **no lleva el hash** y **no debe
+llevarlo** (D-88), así que reaplicar no puede restaurar el hash nuevo. Lo único seguro es **marcar** a esos
+usuarios. Sin eso, una restauración **reabría credenciales ya sustituidas** y el inicio de sesión decía `ok`.
+
+**Y la marca sólo vale si es fiable**, que es lo que convirtió una BAJA de la auditoría en trabajo: se podía
+«cambiar» la contraseña **por la misma** y la marca se limpiaba sin que nada cambiara. Ahora se rechaza. En el
+**canje** del restablecimiento **no** se rechaza, y el motivo es bueno: ese endpoint devuelve el mismo error para
+todo fallo, así que un rechazo distinguible **filtraría** a quien sólo tiene un código y gastaría un intento — y
+además el canje **excluye al Owner como objetivo**, que es justo la señal que esto protege.
+
+### Cerrado por medición, no por argumento
+
+La auditoría preguntó si un **token pendiente** restaurado y caducado podía usarse. Medido: **las cinco** consultas
+que lo consumen filtran por `expires_at > now()`. No hay camino. Una pregunta concreta con respuesta medible no se
+discute: se mide.
+
+### Y una aserción vacua mía, encontrada por un agente
+
+Al añadir la clave nueva al diccionario exacto del resumen de auditoría le puse valor **0** — y con 0 la aserción
+pasa **igual si el recuento viaja que si no**. Convertí en vacua la guarda que estaba cerrando. Ahora los diez
+recuentos son valores **distintos**, así que cada uno sólo cuadra si llega el suyo. Es el mismo defecto que llevo
+el día señalando en otros (pruebas que afirman el texto del SQL, dobles cuyo `verify` devuelve `True` siempre), y
+la forma de equivocarse es siempre la misma: **un valor esperado que coincide con el valor por omisión no
+distingue nada.**
+
+## 85. Empaqueté un cambio de integridad dentro de un commit ajeno, y lo encontró una puerta leyendo (2026-11-23)
+
+Error de proceso mío, señalado por la revisión de P6 como hallazgo **MEDIA**, y tiene razón en los dos sentidos.
+
+**Qué hice.** El arreglo del tope del arranque es de **P5**: por encima de `MAX_ATTESTED_WINDOW_LINES` el arranque
+ya **no contrasta** el diario con el espejo, sólo lo registra y arranca. Lo metí en el commit de **P6**, que va de
+otra cosa, y **no lo mencioné en el mensaje**.
+
+**Por qué importa, y no es formalismo.** La regla del repositorio exige que las dos puertas revisen **el árbol que
+se entrega**, y el mecanismo que lo hace posible es que cada cambio esté **dicho**. Un cambio que nadie anuncia es
+un cambio que nadie revisa: el revisor tuvo que **descubrirlo leyendo**, y lo reportó como «fuera de alcance y no
+anunciado». Si hubiera estado en su propio commit, con su motivo, habría llegado a la puerta como lo que es.
+
+**La decisión en sí se mantiene, y aquí queda su motivo para que no haya que volver a deducirlo.** La revisión la
+describe como un debilitamiento de una comprobación de integridad, y lo es. Se eligió a sabiendas porque la
+alternativa era peor, y eso se midió el día anterior: negarse era un **callejón determinista** —mismo diario,
+vence en cada arranque— con un mensaje que mandaba a reintentar algo que no iba a cambiar, y es exactamente el
+«fallando cerrada sin salida» que el docstring de ese módulo dice querer evitar mientras **P9** no exista. Las dos
+puertas coincidieron entonces en que el callejón era peor.
+
+**Lo que acota el riesgo, dicho con su alcance:** el tope son 50 000 líneas de eventos de seguridad —años de uso—,
+el arranque **no firma nada** (quien firma es el vaciado, y ése sí conserva el tope y se niega a avanzar), y
+alcanzar ese estado exige además corromper el checkpoint, que vive en otro volumen. **Revisable al cerrar P9**, con
+la orden de recuperación ya disponible.
+
+**La lección, que es sobre mí y no sobre el código:** un cambio que toca integridad **va en su propio commit**,
+aunque sea de tres líneas y aunque el árbol esté lleno de trabajo de otra pieza. Lo contrario convierte el gate en
+una ceremonia: revisa lo que el mensaje cuenta, no lo que el diff trae.
+
 ## 84. P5 cerrada: lo que queda abierto, y la BAJA que corrigió mi propio juicio (2026-11-22)
 
 **Las dos puertas dieron APROBADO** en la quinta y la sexta lectura de la pieza, y la auditoría lo dijo con las

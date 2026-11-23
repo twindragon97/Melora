@@ -6,9 +6,10 @@ Revises: 0086_claim_jobs_restore_gate
 ### Que falta
 
 1. `melora break-glass` solo avisa de que la contrasena que pone debe cambiarse (D-105); no lo obliga. Obligarlo
-   necesita un estado por usuario. Tendra un segundo escritor: la reconciliacion de restauracion, porque una base
-   restaurada trae hashes antiguos y el diario registra `credential_changed` pero no el hash (D-88), asi que lo unico
-   seguro es marcar a esos usuarios.
+   necesita un estado por usuario. Tiene un segundo escritor: la reconciliacion de restauracion
+   (`backup.reconciliation_reapply`, operacion `MarkCredentialMustChange`), porque una base restaurada trae hashes
+   antiguos y el diario registra `credential_changed` pero no el hash (D-88), asi que lo unico seguro es marcar a esos
+   usuarios.
 2. La 0056 excluyo `external_account_unlinked` a proposito: lo anade M25 con su lector, ampliando el CHECK.
 
 ### Columna

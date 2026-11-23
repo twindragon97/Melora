@@ -24,7 +24,7 @@ KIND_CLASSIFICATION = {
     "role_changed": REAPPLIED,
     "permissions_changed": REAPPLIED,
     "owner_transferred": REAPPLIED,
-    "credential_changed": IGNORED,  # D-88 prohibe hashes en el diario
+    "credential_changed": REAPPLIED,  # D-88 impide restaurar el hash: se marca al sujeto `must_change`
     "tombstones_overridden": IGNORED,
     "external_account_unlinked": REAPPLIED,  # fail safe (ADR-0012): se vuelve a eliminar la credencial restaurada
 }
@@ -50,6 +50,7 @@ def test_la_clasificacion_coincide_con_el_plan() -> None:
         reapply_plan.PERMISSIONS_CHANGED_KIND,
         reapply_plan.OWNER_TRANSFERRED_KIND,
         reapply_plan.EXTERNAL_ACCOUNT_UNLINKED_KIND,
+        reapply_plan.CREDENTIAL_CHANGED_KIND,
     }
     assert reapplied == {kind for kind, category in KIND_CLASSIFICATION.items() if category == REAPPLIED}
     assert set(reapply_plan._NOT_THIS_PIECE_KINDS) == {

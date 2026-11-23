@@ -50,7 +50,7 @@ from melora.platform.security_journal.writer import stage
 logger = logging.getLogger(__name__)
 
 #: Proveedor que lleva el payload de `external_account_unlinked` (ADR-0004, ADR-0044 §377).
-_JOURNAL_PROVIDER = "lastfm"
+JOURNAL_PROVIDER = "lastfm"
 
 #: Vida del token de Last.fm (60 min, oficial): es también la del pendiente.
 PENDING_TTL_SECONDS = 3600
@@ -682,7 +682,7 @@ class LastFmLinkStore:
                 await stage(
                     connection,
                     EXTERNAL_ACCOUNT_UNLINKED_KIND,
-                    {"provider": _JOURNAL_PROVIDER},
+                    {"provider": JOURNAL_PROVIDER},
                     user_id=user_id,
                 )
             return purge.link_deleted or purge.pending_deleted

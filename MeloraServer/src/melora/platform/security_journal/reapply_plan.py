@@ -30,11 +30,10 @@ PERMISSIONS_CHANGED_KIND = "permissions_changed"
 OWNER_TRANSFERRED_KIND = "owner_transferred"
 EXTERNAL_ACCOUNT_UNLINKED_KIND = "external_account_unlinked"
 
-#: Tipos que el planificador ignora a proposito. `user_deleted` lo reaplican los pasos 3 a 5; `credential_changed`
-#: es de P6 (D-88 prohibe hashes en el diario).
-_NOT_THIS_PIECE_KINDS = frozenset(
-    {"journal_initialized", "tombstones_overridden", "user_deleted", "credential_changed"}
-)
+CREDENTIAL_CHANGED_KIND = "credential_changed"
+
+#: Tipos que el planificador ignora a proposito. `user_deleted` lo reaplican los pasos 3 a 5.
+_NOT_THIS_PIECE_KINDS = frozenset({"journal_initialized", "tombstones_overridden", "user_deleted"})
 
 # Proveedores externos con vinculo por usuario. Hoy solo Last.fm (`lastfm_link`); un proveedor nuevo exige decidir aqui
 # y en `reconciliation_reapply` que tabla se vacia, asi que un nombre desconocido falla cerrado.
@@ -133,7 +132,18 @@ class UnlinkExternalAccount:
     generation: int
 
 
-ReapplyOperation = SetAccountStatus | SetRole | ApplyPermissionDiff | TransferOwnership | UnlinkExternalAccount
+@dataclass(frozen=True, slots=True)
+class MarkCredentialMustChange:
+    """Fail safe: la copia trae el hash ANTERIOR al cambio y el diario no lleva el hash (D-88), asi que no se puede
+    restaurar el nuevo; lo unico seguro es marcar al sujeto para que sustituya la contrasena que ha vuelto."""
+
+    subject: SubjectRef
+    generation: int
+
+
+ReapplyOperation = (
+    SetAccountStatus | SetRole | ApplyPermissionDiff | TransferOwnership | UnlinkExternalAccount | MarkCredentialMustChange
+)
 
 
 def plan_security_reapply(
@@ -203,6 +213,9 @@ def _operations_for(kind: str, fields: Mapping[str, Any], generation: int) -> li
         if not isinstance(provider, str) or provider not in _KNOWN_EXTERNAL_PROVIDERS:
             raise JournalReconciliationError(f"{where}: `provider` ausente o no es un proveedor conocido")
         return [UnlinkExternalAccount(subject, provider, generation)]
+    if kind == CREDENTIAL_CHANGED_KIND:
+        # El payload (`via`, etc.) no decide nada y no se lee: la operacion es la misma sea cual sea la via.
+        return [MarkCredentialMustChange(subject, generation)]
     raise JournalReconciliationError(f"{where}: tipo sin reaplicacion definida")
 
 
