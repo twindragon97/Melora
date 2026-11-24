@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from melora.backup.retention import PURGING_SUFFIX, _is_backup_name
+from melora.backup.retention import PURGING_SUFFIX, is_backup_name
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ def _skip_reason(entry: Path, excluded_names: set[str]) -> str | None:
         return "symlink"
     if not entry.is_dir():
         return "not_a_directory"
-    if not _is_backup_name(entry.name.removesuffix(PARTIAL_SUFFIX)):
+    if not is_backup_name(entry.name.removesuffix(PARTIAL_SUFFIX)):
         return "name_not_a_backup"
     return None
 

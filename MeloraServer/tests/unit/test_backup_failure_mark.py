@@ -20,6 +20,7 @@ from melora.backup.failure_mark import (
     write_attempt_mark,
 )
 from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE
+from tests.unit.test_backup_retention import _make_backup
 
 NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
 MARK = NOW - timedelta(minutes=10)
@@ -172,23 +173,40 @@ class TestReadBackupHealth:
             raise AssertionError("no debe leer disco")
 
         monkeypatch.setattr(failure_mark, "latest_good_backup", boom)
-        state = read_backup_health(tmp_path, configured=False, lock_held=False, now=NOW)
+        state = read_backup_health(tmp_path, tmp_path, configured=False, lock_held=False, now=NOW)
         assert state is BackupHealthState.not_configured
 
     def test_unreadable_mark_becomes_state(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(failure_mark, "latest_good_backup", lambda *a, **k: None)
         (tmp_path / ATTEMPT_MARK_NAME).write_text("basura")
-        state = read_backup_health(tmp_path, configured=True, lock_held=False, now=NOW)
+        state = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)
         assert state is BackupHealthState.mark_unreadable
 
     def test_mark_and_no_good_backup_is_failed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(failure_mark, "latest_good_backup", lambda *a, **k: None)
         write_attempt_mark(tmp_path, now=MARK)
-        assert read_backup_health(tmp_path, configured=True, lock_held=False, now=NOW) is BackupHealthState.failed
-        assert read_backup_health(tmp_path, configured=True, lock_held=True, now=NOW) is BackupHealthState.in_progress
+        failed = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)
+        in_progress = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=True, now=NOW)
+        assert failed is BackupHealthState.failed
+        assert in_progress is BackupHealthState.in_progress
 
     def test_good_backup_name_resolves_mark(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         good = tmp_path / (MARK + timedelta(seconds=40)).strftime(failure_mark.TIMESTAMP_FORMAT)
         monkeypatch.setattr(failure_mark, "latest_good_backup", lambda *a, **k: good)
         write_attempt_mark(tmp_path, now=MARK)
-        assert read_backup_health(tmp_path, configured=True, lock_held=False, now=NOW) is BackupHealthState.ok
+        state = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)
+        assert state is BackupHealthState.ok
+
+    def test_mark_in_instance_volume_and_good_backups_in_backup_root_is_ok(self, tmp_path: Path) -> None:
+        """Sin dobles: la marca vive en el volumen de instancia y las copias en `<root>/<instance_id>`. Con un solo
+        directorio esto no se podia expresar, y `read_backup_health` nunca veia ninguna copia buena."""
+        instance_volume = tmp_path / "instance"
+        instance_volume.mkdir()
+        backups = tmp_path / "backups" / "melora-instance"
+        backups.mkdir(parents=True)
+        write_attempt_mark(instance_volume, now=MARK)
+        _make_backup(backups, (MARK + timedelta(seconds=40)).strftime(failure_mark.TIMESTAMP_FORMAT))
+
+        state = read_backup_health(instance_volume, backups, configured=True, lock_held=False, now=NOW)
+
+        assert state is BackupHealthState.ok

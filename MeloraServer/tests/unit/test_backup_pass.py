@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from melora.backup.backup_pass import BackupPassStatus, run_backup_pass
+from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.data.advisory_lock import BACKUP_PASS_LOCK_CLASSID, try_hold_backup_pass_lock
 
 
@@ -64,7 +67,7 @@ class _Backup:
     def __init__(self, *, error: BaseException | None = None) -> None:
         self.calls = 0
         self._error = error
-        self.result = object()
+        self.result = SimpleNamespace(directory=Path("raiz") / "instancia" / "copia-nueva")
 
     async def __call__(self, settings: object, keyring: object, **_options: Any) -> Any:
         self.calls += 1
@@ -73,12 +76,22 @@ class _Backup:
         return self.result
 
 
-async def _run(connection: _FakeConnection, backup: _Backup) -> Any:
+async def _run(
+    connection: _FakeConnection,
+    backup: _Backup,
+    instance_directory: Path,
+    **options: Any,
+) -> Any:
+    options.setdefault("purge", lambda _directory: None)
+    options.setdefault("sweep", lambda _directory, **_kwargs: None)
+    options.setdefault("write_mark", lambda _directory: None)
     return await run_backup_pass(
         _FakeEngine(connection),  # type: ignore[arg-type]
         object(),  # type: ignore[arg-type]
         object(),  # type: ignore[arg-type]
         create_backup=backup,
+        instance_directory=instance_directory,
+        **options,
     )
 
 
@@ -93,45 +106,171 @@ async def test_the_lock_is_session_level_in_autocommit_with_key_15() -> None:
     assert "pg_advisory_unlock" in connection.statements[-1]
 
 
-async def test_busy_lock_skips_the_backup_and_says_so() -> None:
+async def test_busy_lock_skips_the_backup_and_says_so(tmp_path: Path) -> None:
     connection = _FakeConnection(acquired=False)
     backup = _Backup()
-    outcome = await _run(connection, backup)
+    outcome = await _run(connection, backup, tmp_path)
     assert outcome.status is BackupPassStatus.SKIPPED_LOCK_BUSY
     assert backup.calls == 0
     assert outcome.backup is None and outcome.error is None
     assert not any("pg_advisory_unlock" in sql for sql in connection.statements)
 
 
-async def test_free_lock_runs_the_backup_once_and_releases() -> None:
+async def test_free_lock_runs_the_backup_once_and_releases(tmp_path: Path) -> None:
     connection = _FakeConnection(acquired=True)
     backup = _Backup()
-    outcome = await _run(connection, backup)
+    outcome = await _run(connection, backup, tmp_path)
     assert outcome.status is BackupPassStatus.DONE
     assert outcome.backup is backup.result
     assert backup.calls == 1
     assert "pg_advisory_unlock" in connection.statements[-1]
 
 
-async def test_a_failing_backup_is_a_value_and_releases_the_lock() -> None:
+async def test_a_failing_backup_is_a_value_and_releases_the_lock(tmp_path: Path) -> None:
     connection = _FakeConnection(acquired=True)
     boom = OSError("disco lleno")
-    outcome = await _run(connection, _Backup(error=boom))
+    outcome = await _run(connection, _Backup(error=boom), tmp_path)
     assert outcome.status is BackupPassStatus.FAILED
     assert outcome.error is boom
     assert any("pg_advisory_unlock" in sql for sql in connection.statements)
     assert connection.invalidated is False
 
 
-async def test_a_failing_unlock_invalidates_the_connection() -> None:
+async def test_a_failing_unlock_invalidates_the_connection(tmp_path: Path) -> None:
     connection = _FakeConnection(acquired=True, unlock_fails=True)
-    outcome = await _run(connection, _Backup())
+    outcome = await _run(connection, _Backup(), tmp_path)
     assert outcome.status is BackupPassStatus.DONE
     assert connection.invalidated is True
 
 
-async def test_cancellation_propagates_and_releases_the_lock() -> None:
+async def test_cancellation_propagates_and_releases_the_lock(tmp_path: Path) -> None:
     connection = _FakeConnection(acquired=True)
     with pytest.raises(asyncio.CancelledError):
-        await _run(connection, _Backup(error=asyncio.CancelledError()))
+        await _run(connection, _Backup(error=asyncio.CancelledError()), tmp_path)
     assert any("pg_advisory_unlock" in sql for sql in connection.statements)
+
+
+async def test_restore_pending_refuses_the_backup_and_touches_nothing(tmp_path: Path) -> None:
+    (tmp_path / RESTORE_MARKER_NAME).write_text("x")
+    backup = _Backup()
+    events: list[str] = []
+    outcome = await _run(
+        _FakeConnection(acquired=True),
+        backup,
+        tmp_path,
+        sweep=lambda _d, **_k: events.append("sweep"),
+        write_mark=lambda _d: events.append("mark"),
+    )
+    assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING
+    assert backup.calls == 0 and events == []
+
+
+async def test_a_dangling_restore_marker_symlink_still_refuses(tmp_path: Path) -> None:
+    try:
+        (tmp_path / RESTORE_MARKER_NAME).symlink_to(tmp_path / "no-existe")
+    except OSError:
+        pytest.skip("sin permiso para crear enlaces simbolicos")
+    backup = _Backup()
+    outcome = await _run(_FakeConnection(acquired=True), backup, tmp_path)
+    assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING
+    assert backup.calls == 0
+
+
+async def test_order_is_mark_then_dump_then_sweep_then_retention(tmp_path: Path) -> None:
+    events: list[str] = []
+
+    async def recording_backup(settings: object, keyring: object, **options: Any) -> Any:
+        events.append("dump")
+        return SimpleNamespace(directory=tmp_path)
+
+    outcome = await run_backup_pass(
+        _FakeEngine(_FakeConnection(acquired=True)),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        create_backup=recording_backup,
+        sweep=lambda _d, **_k: events.append("sweep"),  # type: ignore[arg-type,return-value]
+        write_mark=lambda _d: events.append("mark"),
+        purge=lambda _d: events.append("purge"),  # type: ignore[arg-type,return-value]
+        instance_directory=tmp_path,
+    )
+    assert outcome.status is BackupPassStatus.DONE
+    assert events == ["mark", "dump", "sweep", "purge"]
+
+
+async def test_the_sweep_always_runs_after_a_good_dump_with_no_directory_from_the_caller(
+    tmp_path: Path,
+) -> None:
+    calls: list[tuple[Path, Path | None]] = []
+
+    def recording_sweep(directory: Path, *, exclude: Path | None = None) -> None:
+        calls.append((directory, exclude))
+
+    backup = _Backup()
+    outcome = await _run(_FakeConnection(acquired=True), backup, tmp_path, sweep=recording_sweep)
+    assert outcome.status is BackupPassStatus.DONE
+    assert len(calls) == 1
+
+
+async def test_the_sweep_gets_the_parent_of_the_new_copy_and_excludes_the_new_copy(
+    tmp_path: Path,
+) -> None:
+    calls: list[tuple[Path, Path | None]] = []
+
+    def recording_sweep(directory: Path, *, exclude: Path | None = None) -> None:
+        calls.append((directory, exclude))
+
+    backup = _Backup()
+    await _run(_FakeConnection(acquired=True), backup, tmp_path, sweep=recording_sweep)
+    assert calls == [(backup.result.directory.parent, backup.result.directory)]
+
+
+async def test_a_failing_dump_does_not_sweep(tmp_path: Path) -> None:
+    calls: list[Path] = []
+    outcome = await _run(
+        _FakeConnection(acquired=True),
+        _Backup(error=OSError("disco lleno")),
+        tmp_path,
+        sweep=lambda directory, **_k: calls.append(directory),
+    )
+    assert outcome.status is BackupPassStatus.FAILED
+    assert calls == []
+
+
+async def test_a_failing_attempt_mark_does_not_cost_the_backup_and_is_named(tmp_path: Path) -> None:
+    boom = OSError("disco de solo lectura")
+
+    def failing_mark(_directory: Path) -> None:
+        raise boom
+
+    backup = _Backup()
+    outcome = await _run(_FakeConnection(acquired=True), backup, tmp_path, write_mark=failing_mark)
+    assert outcome.status is BackupPassStatus.DONE
+    assert backup.calls == 1
+    assert outcome.attempt_mark_error is boom
+
+
+async def test_a_failing_sweep_does_not_fail_the_backup_and_is_named(tmp_path: Path) -> None:
+    boom = OSError("no se puede listar")
+
+    def failing_sweep(_directory: Path, **_kwargs: Any) -> None:
+        raise boom
+
+    backup = _Backup()
+    outcome = await _run(
+        _FakeConnection(acquired=True),
+        backup,
+        tmp_path,
+        sweep=failing_sweep,
+    )
+    assert outcome.status is BackupPassStatus.DONE
+    assert backup.calls == 1
+    assert outcome.partial_sweep_error is boom
+
+
+async def test_a_busy_lock_writes_no_mark(tmp_path: Path) -> None:
+    marks: list[Path] = []
+    outcome = await _run(
+        _FakeConnection(acquired=False), _Backup(), tmp_path, write_mark=marks.append
+    )
+    assert outcome.status is BackupPassStatus.SKIPPED_LOCK_BUSY
+    assert marks == []

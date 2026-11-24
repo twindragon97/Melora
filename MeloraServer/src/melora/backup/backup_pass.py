@@ -2,13 +2,14 @@
 
 La nocturna y el boton «Back up now» llaman a esta misma funcion. El resultado distingue las tres
 salidas para que quien la pide no confunda «no se hizo porque ya habia una» con «se hizo» ni con «fallo».
-Tras una copia hecha aplica la retencion (`retention.py`). No incluye enlazado, barrido de `.partial`, marca de fallo ni programador: son piezas aparte.
+Tras una copia hecha aplica la retencion (`retention.py`). No incluye enlazado ni programador: son piezas aparte.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -18,9 +19,12 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.backup.database_dump import DatabaseBackupResult, create_database_backup
+from melora.backup.failure_mark import write_attempt_mark
+from melora.backup.partial_sweep import PartialSweepResult, sweep_partial_backups
+from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.backup.retention import RetentionResult, purge_old_backups
 from melora.data.advisory_lock import try_hold_backup_pass_lock
-from melora.platform.config import Settings
+from melora.platform.config import Settings, security_journal_directory
 from melora.platform.keyring import Keyring
 
 logger = logging.getLogger(__name__)
@@ -29,6 +33,7 @@ logger = logging.getLogger(__name__)
 class BackupPassStatus(StrEnum):
     DONE = "done"
     SKIPPED_LOCK_BUSY = "skipped_lock_busy"
+    SKIPPED_RESTORE_PENDING = "skipped_restore_pending"
     FAILED = "failed"
 
 
@@ -40,6 +45,35 @@ class BackupPassOutcome:
     # Un fallo del purgado NO convierte la copia en fallida: status sigue DONE y el fallo vive aqui.
     retention: RetentionResult | None = None
     retention_error: Exception | None = None
+    # Igual para el barrido de `.partial`: ni lo hecho ni su fallo cambian el estado.
+    partial_sweep: PartialSweepResult | None = None
+    partial_sweep_error: Exception | None = None
+    # Si la marca del intento no se pudo escribir la copia se intento igual; el fallo se nombra aqui para
+    # que la API lo asome (sin marca, un fallo de esta copia no se vera como fallo).
+    attempt_mark_error: Exception | None = None
+
+
+async def _sweep_after_backup(
+    sweep: Callable[..., PartialSweepResult], backup: DatabaseBackupResult
+) -> tuple[PartialSweepResult | None, Exception | None]:
+    # El directorio de la instancia se deriva de la copia nueva (igual que la retencion): nadie lo pasa, asi
+    # que no se puede olvidar. `exclude` protege la copia recien hecha de ser tomada por un resto.
+    try:
+        return await asyncio.to_thread(sweep, backup.directory.parent, exclude=backup.directory), None
+    except Exception as error:
+        logger.error("El barrido de copias a medias fallo: %s", type(error).__name__)
+        return None, error
+
+
+async def _mark_attempt(
+    write_mark: Callable[[Path], None], instance_directory: Path
+) -> Exception | None:
+    try:
+        await asyncio.to_thread(write_mark, instance_directory)
+    except Exception as error:
+        logger.error("No se pudo escribir la marca del intento de copia: %s", type(error).__name__)
+        return error
+    return None
 
 
 async def _purge_after_backup(
@@ -59,21 +93,53 @@ async def run_backup_pass(
     *,
     create_backup: Callable[..., Awaitable[DatabaseBackupResult]] = create_database_backup,
     purge: Callable[[Path], RetentionResult] = purge_old_backups,
+    sweep: Callable[..., PartialSweepResult] = sweep_partial_backups,
+    write_mark: Callable[[Path], None] = write_attempt_mark,
+    instance_directory: Path | None = None,
     **backup_options: Any,
 ) -> BackupPassOutcome:
     """Ejecuta UNA pasada. Un fallo de la copia vuelve como valor (el llamador es un bucle de `api` que
     no debe morir); la cancelacion y las salidas del proceso si se propagan. La clave 15 se suelta siempre.
     Un fallo al tomar la clave (base caida) tambien es un fallo de la pasada.
+
+    Orden dentro de la clave 15: comprobar `restore-pending` -> marcar el intento -> volcar -> barrer
+    `.partial` -> retencion.
+
+    - `restore-pending` va dentro de la pasada (y no en el programador) para proteger tambien a «Back up now»:
+      `api` mira la compuerta solo al arrancar y `melora restore` no toma la clave 15, asi que una restauracion
+      empezada con `api` en marcha volcaria una base a medio restaurar y la daria por buena.
+    - El barrido va DESPUES de volcar, con el directorio derivado de `backup.directory.parent` y
+      `exclude=backup.directory` para no tocar la copia nueva. Asi no hay parametro que olvidar y el barrido
+      corre siempre que la copia salga. Coste aceptado: si el volcado falla no se barre, y los restos se
+      limpian en la siguiente pasada que funcione (el barrido existe para restos viejos, y la retencion, que
+      libera mucho mas, tambien corre solo tras un volcado bueno). Un fallo del barrido no cambia el estado.
+    - La marca se escribe dentro de la clave (un turno saltado por cerrojo ocupado no la adelanta) y antes de
+      volcar. Si falla, la copia se intenta igual y el fallo vuelve en `attempt_mark_error`.
+
+    `instance_directory` (marca `restore-pending` y marca del intento) por defecto es el volumen de instancia.
     """
+    marker_directory = instance_directory or security_journal_directory()
     try:
         async with try_hold_backup_pass_lock(lock_engine) as held:
             if held is None:
                 return BackupPassOutcome(BackupPassStatus.SKIPPED_LOCK_BUSY)
+            # `lexists` y no `exists`: un enlace simbolico colgante no debe silenciar la guarda.
+            if await asyncio.to_thread(os.path.lexists, marker_directory / RESTORE_MARKER_NAME):
+                logger.warning("Hay una restauracion en curso: la pasada de copia no se hace")
+                return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)
+            attempt_mark_error = await _mark_attempt(write_mark, marker_directory)
             backup = await create_backup(settings, keyring, **backup_options)
+            partial_sweep, partial_sweep_error = await _sweep_after_backup(sweep, backup)
             # Se purga SOLO con la copia nueva ya finalizada: si la copia fallara, no habriamos borrado nada.
             retention, retention_error = await _purge_after_backup(purge, backup)
             return BackupPassOutcome(
-                BackupPassStatus.DONE, backup=backup, retention=retention, retention_error=retention_error
+                BackupPassStatus.DONE,
+                backup=backup,
+                retention=retention,
+                retention_error=retention_error,
+                partial_sweep=partial_sweep,
+                partial_sweep_error=partial_sweep_error,
+                attempt_mark_error=attempt_mark_error,
             )
     except Exception as error:
         # Sin el contenido del error en claro hacia fuera: el llamador decide que persistir.

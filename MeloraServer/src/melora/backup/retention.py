@@ -123,7 +123,7 @@ def _parse_instant(text: str, time_format: str) -> datetime | None:
         return None
 
 
-def _is_backup_name(name: str) -> bool:
+def is_backup_name(name: str) -> bool:
     return _parse_instant(name, TIMESTAMP_FORMAT) is not None
 
 
@@ -206,7 +206,7 @@ def _purging_leftovers(instance_dir: Path) -> list[Path]:
         for entry in instance_dir.iterdir()
         if entry.name.endswith(PURGING_SUFFIX)
         # Sólo restos que este código pudo producir (`<marca de tiempo>.purging`): un `*.purging` ajeno no se borra.
-        and _is_backup_name(entry.name.removesuffix(PURGING_SUFFIX))
+        and is_backup_name(entry.name.removesuffix(PURGING_SUFFIX))
         and not entry.is_symlink()
         and entry.is_dir()
     ]

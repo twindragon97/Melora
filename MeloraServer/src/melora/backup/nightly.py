@@ -1,13 +1,31 @@
-"""Bucle de la copia nocturna (ADR-0044 decision 1; m25-backup.md).
+"""Bucle de la copia nocturna (ADR-0044 decision 1; m25-backup.md; D-393).
 
 Vive en `api`, al lado de `run_periodic_flush`, y se arranca igual (como tarea que se cancela al apagar).
 No toma ningun cerrojo: la exclusion entre replicas la da la clave 15 DENTRO de `run_backup_pass`. Tampoco
 escribe ni lee la marca de fallo: la escribe la pasada.
 
-Cadencia: ni el ADR-0044 ni m25-backup.md fijan una hora de reloj ni un intervalo (solo dicen que la
-ventana la decide el peso de los ficheros, medido en ~3 s). Es una decision PROPIA y pendiente del owner:
-un intervalo inyectado, por omision 24 h, contado desde el arranque (duerme antes de la primera pasada,
-como `run_periodic_flush`). No es una hora de reloj: tras reiniciar, la copia se desplaza.
+Cadencia (D-393, decision del owner): UNA HORA FIJA, las 03:00 HORA LOCAL DEL SERVIDOR (no UTC, no un
+intervalo). Con un intervalo cada reinicio desplazaria la copia hasta caer en horas de uso, y la copia lee
+el volumen de medios entero. Es hora local porque el proposito es «cuando no uso la aplicacion», tambien al
+cambiar la hora en marzo y octubre.
+
+Servidor apagado a las 03:00: AL ARRANCAR se hace la copia si el ultimo hueco de las 03:00 ya pasado no
+tiene copia buena. Como se comprueba: se calcula el INSTANTE del ultimo hueco (la ultima 03:00 local que
+ya paso) y se compara con el instante de la copia buena mas reciente. Se compara en INSTANTES (UTC), no en
+fechas: el nombre de una copia esta en UTC y «hoy» es local, y comparar fechas se equivocaria en las horas
+del borde (p. ej. una copia a las 23:30 UTC es del dia siguiente en un servidor a UTC+2). Sin copias buenas
+(servidor recien instalado) tambien «toca». Si arrancas a las 01:00 y la ultima copia es del hueco de
+anteayer-ayer, el hueco de hoy aun no ha llegado y no se hace nada: se hara a las 03:00. La tolerancia es
+`MANIFEST_NAME_TOLERANCE` (el nombre trunca a segundos); no se define ninguna constante de reloj nueva.
+Si la comprobacion falla, se hace la copia (un duplicado cuesta menos que quedarse sin ninguna).
+
+Cambio de hora (regla PROPIA, simple): el hueco de un dia es «la primera vez que el reloj de pared marca
+`run_hour`». Si esa hora NO EXISTE (salto hacia adelante), se resuelve al instante en que acaba el salto
+(el primer instante real posterior), una sola vez. Si EXISTE DOS VECES (salto hacia atras), se usa la
+primera aparicion, y como tras ejecutarse el siguiente hueco se calcula estrictamente despues de ese
+instante, la segunda aparicion no dispara otra copia. El sueno se calcula como diferencia de instantes UTC,
+asi que nunca depende de cuantas horas tenga el dia. Con 03:00 en Europa o America la hora existe una vez
+y las reglas anteriores solo importan en zonas cuyo cambio cae a esa hora.
 """
 
 from __future__ import annotations
@@ -15,17 +33,64 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus, run_backup_pass
+from melora.backup.database_dump import TIMESTAMP_FORMAT
+from melora.backup.retention import MANIFEST_NAME_TOLERANCE
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
 
 logger = logging.getLogger(__name__)
 
-NIGHTLY_INTERVAL_SECONDS = 24 * 60 * 60
+NIGHTLY_HOUR = 3
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def backup_instant(directory: Path) -> datetime | None:
+    """Instante (UTC) que lleva en el nombre un directorio de copia, o `None` si no es un nombre de copia."""
+    try:
+        return datetime.strptime(directory.name, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def _slot_instant(day: date, run_hour: int, zone: tzinfo | None) -> datetime:
+    """El instante UTC del hueco de ese dia local. `zone=None` es la zona del sistema."""
+    wall = datetime.combine(day, time(run_hour))
+    if zone is None:
+        # Un naive se interpreta en la zona del sistema (con fold=0: primera aparicion; en un hueco, el
+        # offset previo, que cae justo despues del salto).
+        return wall.astimezone(UTC)
+    return wall.replace(tzinfo=zone).astimezone(UTC)
+
+
+def next_run_instant(now: datetime, run_hour: int, zone: tzinfo | None) -> datetime:
+    """El primer hueco ESTRICTAMENTE posterior a `now`, en UTC."""
+    today = now.astimezone(zone).date()
+    for day in (today, today + timedelta(days=1)):
+        slot = _slot_instant(day, run_hour, zone)
+        if slot > now:
+            return slot
+    # Dos candidatos bastan: manana siempre es posterior. Solo se llega aqui con un reloj incoherente.
+    return _slot_instant(today + timedelta(days=2), run_hour, zone)
+
+
+def last_slot_instant(now: datetime, run_hour: int, zone: tzinfo | None) -> datetime:
+    """El ultimo hueco que ya paso (<= `now`), en UTC."""
+    today = now.astimezone(zone).date()
+    for day in (today, today - timedelta(days=1)):
+        slot = _slot_instant(day, run_hour, zone)
+        if slot <= now:
+            return slot
+    return _slot_instant(today - timedelta(days=2), run_hour, zone)
 
 
 def _log_outcome(outcome: BackupPassOutcome) -> None:
@@ -42,27 +107,61 @@ def _log_outcome(outcome: BackupPassOutcome) -> None:
         logger.error("backup.nightly_retention_failed (%s)", type(outcome.retention_error).__name__)
 
 
+async def _is_backup_due(
+    last_good_backup_at: Callable[[], Awaitable[datetime | None]],
+    now: datetime,
+    run_hour: int,
+    zone: tzinfo | None,
+) -> bool:
+    try:
+        last = await last_good_backup_at()
+    except Exception as error:  # noqa: BLE001 - sin saber si hay copia, mejor un duplicado que ninguna
+        logger.error("backup.nightly_startup_check_error (%s)", type(error).__name__)
+        return True
+    if last is None:
+        return True
+    return last < last_slot_instant(now, run_hour, zone) - MANIFEST_NAME_TOLERANCE
+
+
 async def run_nightly_backup_loop(
     lock_engine: AsyncEngine,
     settings: Settings,
     keyring_provider: Callable[[], Keyring],
     *,
+    last_good_backup_at: Callable[[], Awaitable[datetime | None]],
     run_pass: Callable[..., Awaitable[BackupPassOutcome]] = run_backup_pass,
-    interval_seconds: float = NIGHTLY_INTERVAL_SECONDS,
+    run_hour: int = NIGHTLY_HOUR,
+    clock: Callable[[], datetime] = _utc_now,
+    zone: tzinfo | None = None,
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     **backup_options: Any,
 ) -> None:
-    """Copia periodica; se detiene al cancelar la tarea. Un fallo se registra (solo el tipo) y el bucle sigue.
+    """Copia a una hora fija local; se detiene al cancelar la tarea. Un fallo se registra (solo el tipo) y el bucle sigue.
 
-    El llavero entra como PROVEEDOR y se llama en cada vuelta, dentro del `try`: `create_app` es sincrona y
+    `last_good_backup_at` devuelve el instante UTC de la copia buena mas reciente (o `None` si no hay): el
+    directorio de la instancia lo conoce quien monta la app, no este bucle (ver `backup_instant`).
+    `clock` devuelve un instante con zona; `zone=None` es la zona local del sistema.
+
+    El llavero entra como PROVEEDOR y se llama en cada pasada, dentro del `try`: `create_app` es sincrona y
     Uvicorn la llama dentro de un bucle activo, asi que el llavero se carga al primer uso (`_lazy_keyring`)
     y no al construir la app. Un valor ya resuelto obligaria a resolverlo al construir, y quedaria congelado
     mientras viva el servidor. Si cargarlo falla, falla esa pasada y no el bucle. No «simplificar» a un valor.
     """
-    while True:
-        await sleep(interval_seconds)
+
+    async def one_pass() -> None:
         try:
             outcome = await run_pass(lock_engine, settings, keyring_provider(), **backup_options)
             _log_outcome(outcome)
         except Exception as error:  # noqa: BLE001 - ultima linea: un bucle muerto deja al servidor sin copias en silencio
             logger.error("backup.nightly_loop_error (%s)", type(error).__name__)
+
+    if await _is_backup_due(last_good_backup_at, clock(), run_hour, zone):
+        await one_pass()
+    not_before = clock()
+    while True:
+        target = next_run_instant(not_before, run_hour, zone)
+        await sleep(max(0.0, (target - clock()).total_seconds()))
+        await one_pass()
+        # Si el sueno desperto unos ms antes del hueco, el siguiente se calcula desde el hueco, no desde
+        # el reloj: asi no se repite la copia del mismo hueco.
+        not_before = max(clock(), target)

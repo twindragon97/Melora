@@ -151,15 +151,16 @@ def decide_backup_health(
     return BackupHealthState.failed
 
 
-def _latest_good_instant(instance_directory: Path, now: datetime) -> datetime | None:
-    newest = latest_good_backup(instance_directory, now=now)
+def _latest_good_instant(backups_directory: Path, now: datetime) -> datetime | None:
+    newest = latest_good_backup(backups_directory, now=now)
     if newest is None:
         return None
     return datetime.strptime(newest.name, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
 
 
 def read_backup_health(
-    instance_directory: Path,
+    mark_directory: Path,
+    backups_directory: Path,
     *,
     configured: bool,
     lock_held: bool,
@@ -167,12 +168,22 @@ def read_backup_health(
 ) -> BackupHealthState:
     """Lee la marca y la copia buena mas reciente del disco y decide el estado. `configured` y `lock_held` los
     inyecta el llamador: resolver el directorio o consultar `pg_locks` aqui acoplaria el modulo a la configuracion y
-    a la base. Sin contrasena no se toca el disco."""
+    a la base. Sin contrasena no se toca el disco.
+
+    Los dos directorios son DISTINTOS a proposito y ninguno tiene valor por omision; no los unifiques:
+
+    - `mark_directory` es el volumen de instancia (`/data/instance`), donde vive `backup-attempt`. Vive ahi porque una
+      restauracion no se lleva ese volumen y porque, si lo que falla es el destino de las copias, la marca no podria
+      escribirse alli (`m25-p7-plan.md` §2.2).
+    - `backups_directory` es `<backup_root>/<instance_id>`, donde viven las copias. `latest_good_backup` compara el
+      `instance_id` del manifiesto con el NOMBRE de este directorio, asi que solo puede recibir el directorio de
+      copias. Con el de instancia no encontraria nunca ninguna copia buena y el estado saldria `never_run` o
+      `failed` siempre, incluso con copias perfectas."""
     moment = now or datetime.now(UTC)
     if not configured:
         return BackupHealthState.not_configured
     try:
-        mark = read_attempt_mark(instance_directory)
+        mark = read_attempt_mark(mark_directory)
         mark_unreadable = False
     except UnreadableAttemptMarkError:
         mark = None
@@ -182,6 +193,6 @@ def read_backup_health(
         mark=mark,
         mark_unreadable=mark_unreadable,
         lock_held=lock_held,
-        latest_good_at=_latest_good_instant(instance_directory, moment),
+        latest_good_at=_latest_good_instant(backups_directory, moment),
         now=moment,
     )
