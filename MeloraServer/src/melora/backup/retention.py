@@ -2,7 +2,7 @@
 
 Una copia es BUENA si y solo si su directorio no acaba en `.partial` ni en `.purging`, su nombre es una marca de
 tiempo (`TIMESTAMP_FORMAT`) no futura, su `manifest.json` se lee y valida, es coherente con su sitio y su nombre y el
-volcado existe con el tamano que dice el manifiesto (`_good_backup_order_key`). No se recalculan hashes:
+volcado existe con el tamano que dice el manifiesto (`_judge_backup`). No se recalculan hashes:
 rehashear gigabytes cada noche para decidir que borrar gastaria la ventana nocturna en lo que no hace falta.
 
 Lo que NO es una copia buena no se borra aqui (un manifiesto ilegible por un error transitorio no puede
@@ -51,10 +51,33 @@ FUTURE_CLOCK_SLACK = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
+class UncountedBackup:
+    """Un directorio con nombre de copia que NO cuenta como copia buena, y por que.
+
+    `name` es solo el nombre del directorio (nunca una ruta) y `reason` una de las etiquetas cerradas de
+    `_judge_backup`. AVISO para quien lo serialice (la API): el nombre es texto del disco y puede llevar un salto
+    de linea u otros caracteres de control; por eso los registros lo emiten con `%r`. Escaparlo o validarlo antes
+    de ponerlo en una respuesta o en una pagina.
+    """
+
+    name: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class RetentionResult:
+    """Resultado de una pasada de retencion.
+
+    `uncounted` es informacion, no decision: lista los directorios con nombre de copia que ni se cuentan ni se
+    borran (ver `_judge_backup`), para que el operador pueda ver por que la rotacion se queda parada. No incluye
+    basura con otro nombre (`notas`, `*.partial`, `*.purging`) ni ficheros ni enlaces simbolicos: no son
+    «copias que no cuentan», son otra cosa, y mezclarlos con ellas confundiria.
+    """
+
     kept: tuple[str, ...]
     purged: tuple[str, ...]
     failed: tuple[str, ...]
+    uncounted: tuple[UncountedBackup, ...] = ()
 
 
 def purge_old_backups(
@@ -79,7 +102,7 @@ def purge_old_backups(
     for leftover in _purging_leftovers(instance_dir):
         _remove(leftover, remove_tree, failed)
 
-    good = _good_backups_newest_first(instance_dir, now or datetime.now(UTC))
+    good, uncounted = _scan_backups(instance_dir, now or datetime.now(UTC))
     ordered = [path for path in good if path.name == new_backup_dir.name]
     ordered += [path for path in good if path.name != new_backup_dir.name]
     kept = ordered[:retained_count]
@@ -102,6 +125,7 @@ def purge_old_backups(
         kept=tuple(path.name for path in kept),
         purged=tuple(purged),
         failed=tuple(failed),
+        uncounted=tuple(uncounted),
     )
 
 
@@ -109,10 +133,10 @@ def latest_good_backup(instance_dir: Path, *, now: datetime | None = None) -> Pa
     """La copia buena mas reciente de la instancia, o `None` si no hay ninguna (origen del enlazado de ficheros).
 
     De ella heredan TODAS las copias futuras, y «buena» ya exige coherencia con su sitio y su nombre, un nombre no
-    futuro y un volcado presente (ver `_good_backups_newest_first`): un directorio plantado o creado con el reloj
+    futuro y un volcado presente (ver `_scan_backups`): un directorio plantado o creado con el reloj
     adelantado no puede ser `good[0]` para siempre.
     """
-    good = _good_backups_newest_first(instance_dir, now or datetime.now(UTC))
+    good, _ = _scan_backups(instance_dir, now or datetime.now(UTC))
     return good[0] if good else None
 
 
@@ -143,8 +167,12 @@ def _dump_matches_manifest(directory: Path, manifest: BackupManifest) -> bool:
     return stat.S_ISREG(status.st_mode) and status.st_size == manifest.database.bytes
 
 
-def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -> tuple[datetime, str] | None:
-    """Clave de orden de una copia buena, o None si no lo es.
+def _judge_backup(
+    directory: Path, instance_dir: Path, now: datetime
+) -> tuple[tuple[datetime, str] | None, str | None]:
+    """Veredicto `(clave de orden, motivo)`: clave si la copia es buena; motivo si tiene nombre de copia y no lo es.
+
+    `(None, None)` significa que ni siquiera es un directorio de copia (nada que explicar).
 
     Se ordena por `finished_at` del manifiesto y no por el nombre. Pero ninguna fecha sobrevive a un reloj roto,
     asi que lo que de verdad lo acota es la coherencia: el `instance_id` del manifiesto es el de la instancia,
@@ -154,7 +182,7 @@ def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -
     """
     stamped = _parse_instant(directory.name, TIMESTAMP_FORMAT)
     if stamped is None:
-        return None  # no es el directorio de una copia: no hay nada que explicar
+        return None, None  # no es el directorio de una copia: no hay nada que explicar
     if stamped > now + FUTURE_CLOCK_SLACK:
         return _not_good(directory, "future_name")
     try:
@@ -176,16 +204,16 @@ def _good_backup_order_key(directory: Path, instance_dir: Path, now: datetime) -
     # inicio es un manifiesto incoherente. Sin esto, un fin de 2099 seria «la mas nueva» para siempre.
     if finished < started or finished > now + FUTURE_CLOCK_SLACK:
         return _not_good(directory, "finished_at_incoherent")
-    return finished, directory.name
+    return (finished, directory.name), None
 
 
-def _not_good(directory: Path, reason: str) -> None:
+def _not_good(directory: Path, reason: str) -> tuple[None, str]:
     """Deja constancia de por que una copia queda fuera: sin esto la rotacion se para sin avisar.
 
     Solo el nombre del directorio (una marca de tiempo) y una etiqueta: los registros de esta pieza no llevan rutas.
     """
     logger.warning("Copia %r no cuenta como buena (no se borra): %s", directory.name, reason)
-    return None
+    return None, reason
 
 
 def _is_plain_directory(entry: Path) -> bool:
@@ -202,16 +230,21 @@ def _is_plain_directory(entry: Path) -> bool:
         return False
 
 
-def _good_backups_newest_first(instance_dir: Path, now: datetime) -> list[Path]:
+def _scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[UncountedBackup]]:
+    """Copias buenas (la mas reciente primero) y directorios con nombre de copia que no cuentan, en un solo paso."""
     keyed: list[tuple[tuple[datetime, str], Path]] = []
+    uncounted: list[UncountedBackup] = []
     for entry in instance_dir.iterdir():
         if not _is_plain_directory(entry):
             continue
-        key = _good_backup_order_key(entry, instance_dir, now)
+        key, reason = _judge_backup(entry, instance_dir, now)
         if key is not None:
             keyed.append((key, entry))
+        elif reason is not None:
+            uncounted.append(UncountedBackup(name=entry.name, reason=reason))
     keyed.sort(key=lambda pair: pair[0], reverse=True)
-    return [path for _, path in keyed]
+    uncounted.sort(key=lambda item: item.name)
+    return [path for _, path in keyed], uncounted
 
 
 def _purging_leftovers(instance_dir: Path) -> list[Path]:

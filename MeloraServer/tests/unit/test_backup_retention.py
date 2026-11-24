@@ -490,3 +490,82 @@ def test_shutil_is_the_default_remover() -> None:
     import inspect
 
     assert inspect.signature(purge_old_backups).parameters["remove_tree"].default is shutil.rmtree
+
+
+def _uncounted(instance_dir: Path) -> dict[str, str]:
+    result = purge_old_backups(instance_dir / _stamp(20), now=_NOW)
+    return {item.name: item.reason for item in result.uncounted}
+
+
+def test_each_uncounted_directory_comes_back_with_its_own_reason(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, "20261201T030000Z")
+    _make_backup(instance_dir, _stamp(2), valid=False)
+    _make_backup(instance_dir, _stamp(3)).joinpath("database.dump").unlink()
+    _make_backup(instance_dir, _stamp(4)).joinpath("database.dump").write_bytes(b"corto")
+    _make_backup(instance_dir, _stamp(5), instance_id="otra-instancia")
+    _make_backup(instance_dir, _stamp(6), started_at_override="2026-11-05T03:00:00Z")
+    _make_backup(instance_dir, _stamp(7), started_at_override="no es una fecha")
+    _make_backup(instance_dir, _stamp(8), finished_at_override="2099-01-01T00:00:00Z")
+
+    assert _uncounted(instance_dir) == {
+        "20261201T030000Z": "future_name",
+        _stamp(2): "manifest_unreadable",
+        _stamp(3): "dump_missing_or_wrong_size",
+        _stamp(4): "dump_missing_or_wrong_size",
+        _stamp(5): "instance_id_mismatch",
+        _stamp(6): "started_at_not_name",
+        _stamp(7): "manifest_instant_format",
+        _stamp(8): "finished_at_incoherent",
+    }
+
+
+def test_a_good_backup_is_not_listed_as_uncounted(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(18, 21)]
+    result = purge_old_backups(created[-1], now=_NOW)
+    assert result.uncounted == ()
+    assert len(result.kept) == 3
+
+
+def test_junk_with_another_name_is_not_listed_as_an_uncounted_backup(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    _make_backup(instance_dir, _stamp(20))
+    (instance_dir / "notas").mkdir()
+    (instance_dir / f"{_stamp(3)}.partial").mkdir()
+    (instance_dir / f"{_stamp(4)}{PURGING_SUFFIX}.x").mkdir()
+    (instance_dir / _stamp(5)).write_text("un fichero con nombre de copia", encoding="utf-8")
+    (instance_dir / "suelto.txt").write_text("x", encoding="utf-8")
+    assert _uncounted(instance_dir) == {}
+
+
+def test_the_uncounted_list_carries_only_names_never_paths(tmp_path: Path) -> None:
+    instance_dir = tmp_path / "inst"
+    _make_backup(instance_dir, _stamp(20))
+    _make_backup(instance_dir, _stamp(2), valid=False)
+    result = purge_old_backups(instance_dir / _stamp(20), now=_NOW)
+    assert all(item.name == Path(item.name).name and str(tmp_path) not in item.name for item in result.uncounted)
+
+
+def test_uncounted_directories_change_nothing_about_what_is_kept_and_purged(tmp_path: Path) -> None:
+    def build(root: Path, *, with_uncounted: bool) -> Path:
+        instance_dir = root / "inst"
+        created = [_make_backup(instance_dir, _stamp(day)) for day in range(10, 19)]  # 9 buenas
+        if with_uncounted:
+            _make_backup(instance_dir, _stamp(2), valid=False)
+            _make_backup(instance_dir, "20261201T030000Z")
+            _make_backup(instance_dir, _stamp(3)).joinpath("database.dump").unlink()
+        return created[-1]
+
+    control = purge_old_backups(build(tmp_path / "a", with_uncounted=False), now=_NOW)
+    with_junk = purge_old_backups(build(tmp_path / "b", with_uncounted=True), now=_NOW)
+
+    assert with_junk.kept == control.kept
+    assert with_junk.purged == control.purged
+    assert set(with_junk.purged) == {_stamp(10), _stamp(11)}
+    assert with_junk.failed == control.failed == ()
+    assert control.uncounted == ()
+    assert len(with_junk.uncounted) == 3
+    # lo que no cuenta sigue en el disco: informar no es borrar
+    assert {_stamp(2), "20261201T030000Z", _stamp(3)} <= _names(tmp_path / "b" / "inst")
