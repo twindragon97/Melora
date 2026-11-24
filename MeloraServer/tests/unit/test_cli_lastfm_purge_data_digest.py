@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -111,6 +113,35 @@ def test_a_watermark_write_failure_also_prints_the_counts(monkeypatch, capsys, i
     cli._lastfm_purge_data(SETTINGS, YES)
 
     assert "Borrado:" in capsys.readouterr().out
+
+
+def test_an_undeterminable_restore_marker_blocks_the_purge_and_says_so(
+    monkeypatch, capsys, instance_directory
+) -> None:
+    # El EACCES real no se reproduce en este Windows: se simula haciendo que `lstat` falle solo para el marcador.
+    # En Linux (produccion) `os.path.lexists` pasaria por ese `lstat` y daria False: el purgado seguiria adelante.
+    real_lstat = os.lstat
+
+    def lstat_refusing_the_marker(path, *args, **kwargs):
+        if Path(path).name == RESTORE_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat_refusing_the_marker)
+    called = []
+
+    async def purge(engine):
+        called.append(True)
+        return COUNTS
+
+    monkeypatch.setattr(instance_purge, "purge_instance_lastfm_data", purge)
+
+    assert cli._lastfm_purge_data(SETTINGS, YES) == 1
+
+    error = capsys.readouterr().err
+    assert called == []
+    assert "no se pudo comprobar" in error
+    assert str(instance_directory) not in error
 
 
 def test_a_dangling_restore_marker_symlink_still_blocks_the_purge(monkeypatch, capsys, instance_directory) -> None:

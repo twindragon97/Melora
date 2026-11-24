@@ -258,6 +258,28 @@ def test_existing_marker_is_left_untouched(tmp_path: Path) -> None:
     assert [p.name for p in instance.iterdir()] == [RESTORE_MARKER_NAME]
 
 
+def test_undeterminable_marker_raises_and_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # El EACCES real no se reproduce en este Windows: se simula haciendo que `lstat` falle solo para el marcador.
+    # En Linux (produccion) `os.path.lexists` pasaria por ese `lstat` y daria False: se escribiria sin saber.
+    plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    real_lstat = os.lstat
+
+    def lstat_refusing_the_marker(path: object, *args: object, **kwargs: object) -> object:
+        if Path(str(path)).name == RESTORE_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "lstat", lstat_refusing_the_marker)
+
+    with pytest.raises(OSError, match="no se pudo comprobar") as raised:
+        write_restore_marker(instance, plan)
+
+    assert str(tmp_path) not in str(raised.value)
+    assert list(instance.iterdir()) == []
+
+
 def test_dangling_symlink_marker_counts_as_existing(tmp_path: Path) -> None:
     plan = validate_backup(_build_backup(tmp_path / GOOD_NAME))
     instance = tmp_path / "instance"

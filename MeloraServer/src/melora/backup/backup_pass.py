@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -26,6 +25,7 @@ from melora.backup.retention import RetentionResult, purge_old_backups
 from melora.data.advisory_lock import try_hold_backup_pass_lock
 from melora.platform.config import Settings, security_journal_directory
 from melora.platform.keyring import Keyring
+from melora.platform.safe_read import path_presence
 
 logger = logging.getLogger(__name__)
 
@@ -123,8 +123,14 @@ async def run_backup_pass(
         async with try_hold_backup_pass_lock(lock_engine) as held:
             if held is None:
                 return BackupPassOutcome(BackupPassStatus.SKIPPED_LOCK_BUSY)
-            # `lexists` y no `exists`: un enlace simbolico colgante no debe silenciar la guarda.
-            if await asyncio.to_thread(os.path.lexists, marker_directory / RESTORE_MARKER_NAME):
+            # `path_presence` cuenta un enlace colgante como presente y devuelve `None` si no se pudo determinar
+            # (EACCES, montaje a medias). Es una compuerta: no saber = no copiar, porque volcar una base a medio
+            # restaurar la daria por buena. `os.path.lexists` devolvia `False` ante cualquier `OSError`.
+            presence = await asyncio.to_thread(path_presence, marker_directory / RESTORE_MARKER_NAME)
+            if presence is None:
+                logger.error("No se pudo comprobar `restore-pending`: la pasada de copia no se hace")
+                return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)
+            if presence:
                 logger.warning("Hay una restauracion en curso: la pasada de copia no se hace")
                 return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)
             attempt_mark_error = await _mark_attempt(write_mark, marker_directory)

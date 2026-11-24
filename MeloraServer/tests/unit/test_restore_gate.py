@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -88,6 +90,88 @@ async def test_api_gate_reads_a_dangling_symlink_marker_as_present(
     )
 
     assert readings.marker_present is True
+
+
+@pytest.fixture
+def undeterminable_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El EACCES real no se reproduce en este Windows: se simula haciendo que `lstat` falle solo para el marcador.
+    En Linux (produccion) `os.path.lexists` pasaria por ese `lstat` y devolveria False: las pruebas se pondrian rojas."""
+    real_lstat = os.lstat
+
+    def lstat_refusing_the_marker(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).name == RESTORE_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat_refusing_the_marker)
+
+
+async def test_worker_gate_treats_an_undeterminable_marker_as_present_and_logs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    undeterminable_marker: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(restore_gate, "read_journal_generation", _zero)
+
+    with caplog.at_level("ERROR"):
+        result = await restore_gate.evaluate_worker_restore_gate(_FakeConnection(), instance_directory=tmp_path)  # type: ignore[arg-type]
+
+    assert result.signals == (RestoreSignal.S1_MARKER_UNVERIFIABLE,)
+    assert not result.is_open
+    assert "No se pudo comprobar `restore-pending`" in caplog.text
+    assert str(tmp_path) not in caplog.text
+
+
+async def test_api_gate_treats_an_undeterminable_marker_as_present_and_logs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    undeterminable_marker: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Mirror:
+        generation = 0
+
+    async def mirror(_connection: object) -> _Mirror:
+        return _Mirror()
+
+    async def no_versions(_connection: object) -> frozenset[int]:
+        return frozenset()
+
+    monkeypatch.setattr(restore_gate, "read_mirror_state_on", mirror)
+    monkeypatch.setattr(restore_gate, "read_tombstone_key_versions_on", no_versions)
+
+    with caplog.at_level("ERROR"):
+        readings = await restore_gate.read_restore_gate_readings(
+            _FakeConnection(),  # type: ignore[arg-type]
+            instance_directory=tmp_path,
+            keyring=SimpleNamespace(versions=frozenset()),  # type: ignore[arg-type]
+        )
+
+    assert readings.marker_unverifiable is True
+    assert readings.marker_present is False
+    assert evaluate_restore_gate_readings(readings).signals == (RestoreSignal.S1_MARKER_UNVERIFIABLE,)
+    assert "No se pudo comprobar `restore-pending`" in caplog.text
+    assert str(tmp_path) not in caplog.text
+
+
+def test_an_unverifiable_marker_closes_the_gate_and_the_message_names_the_real_cause():
+    result = evaluate_restore_gate_readings(_readings(marker_unverifiable=True))
+
+    assert not result.is_open
+    message = refusal_message(result)
+    assert "reconciliacion de restauracion pendiente" not in message
+    assert "volumen de instancia" in message
+    assert "permisos" in message
+    assert "S1_UNVERIFIABLE" in message
+
+
+def test_an_unverifiable_marker_with_another_signal_names_both_causes():
+    result = evaluate_restore_gate_readings(_readings(marker_unverifiable=True, reconciliation_state="failed"))
+
+    message = refusal_message(result)
+    assert "volumen de instancia" in message
+    assert "reconciliacion de restauracion pendiente" in message
 
 
 def test_ninguna_senal_deja_la_compuerta_abierta():

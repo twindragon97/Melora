@@ -11,7 +11,7 @@ duplicarla daría dos criterios para lo mismo.
 from __future__ import annotations
 
 import asyncio
-import os
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -23,9 +23,12 @@ from melora.audit.tombstone import read_tombstone_key_versions_on
 from melora.backup.restore_plan import RESTORE_MARKER_NAME
 from melora.platform.errors import ConfigurationError
 from melora.platform.keyring import Keyring
+from melora.platform.safe_read import path_presence
 from melora.platform.security_journal.reconcile import read_journal_generation
 from melora.platform.security_journal.startup import read_mirror_state_on
 from melora.platform.security_journal.writer import journal_path, read_journal_tail
+
+logger = logging.getLogger(__name__)
 
 _PENDING_RECONCILIATION_STATES = frozenset({"pending", "running", "failed"})
 _READ_RECONCILIATION_STATE_SQL = text("SELECT state FROM restore_reconciliation WHERE id = 1")
@@ -33,6 +36,9 @@ _READ_RECONCILIATION_STATE_SQL = text("SELECT state FROM restore_reconciliation 
 
 class RestoreSignal(StrEnum):
     S1_MARKER = "S1"
+    # No es una restauracion: no se pudo ni comprobar el marcador. Tiene nombre propio para que el operador no
+    # busque una restauracion que no ocurrio cuando lo que hay que arreglar son los permisos del volumen.
+    S1_MARKER_UNVERIFIABLE = "S1_UNVERIFIABLE"
     S2_DATABASE_BEHIND_JOURNAL = "S2"
     S3_RECONCILIATION_UNFINISHED = "S3"
     S5_MISSING_KEY_VERSION = "S5"
@@ -54,6 +60,9 @@ class RestoreGateReadings:
     reconciliation_state: str
     tombstone_key_versions: frozenset[int]
     keyring_versions: frozenset[int]
+    # `True` si no se pudo determinar si `restore-pending` existe. Cierra la compuerta igual que S1 (falla cerrada),
+    # pero se cuenta aparte para que el mensaje diga la causa real. `marker_present` es entonces `False`.
+    marker_unverifiable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +79,8 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
     signals: list[RestoreSignal] = []
     if readings.marker_present:
         signals.append(RestoreSignal.S1_MARKER)
+    if readings.marker_unverifiable:
+        signals.append(RestoreSignal.S1_MARKER_UNVERIFIABLE)
     # `>` no es S2: el espejo por delante del fichero es la ventana normal de §8.2.
     if readings.mirror_generation < readings.journal_last_generation:
         signals.append(RestoreSignal.S2_DATABASE_BEHIND_JOURNAL)
@@ -86,15 +97,28 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
     return RestoreGateResult(RestoreGateStatus.RECONCILIATION_PENDING, tuple(signals))
 
 
+def _read_marker(instance_directory: Path) -> tuple[bool, bool]:
+    """S1: devuelve `(marker_present, marker_unverifiable)`. Es una compuerta de seguridad y falla CERRADA: si no se
+    puede determinar si `restore-pending` existe (EACCES en el directorio de instancia, montaje a medias) la
+    compuerta se cierra con la senal propia `S1_MARKER_UNVERIFIABLE`. `os.path.lexists` devolvia `False` ante
+    cualquier `OSError` y habria abierto la compuerta sobre una base a medio restaurar."""
+    presence = path_presence(instance_directory / RESTORE_MARKER_NAME)
+    if presence is None:
+        logger.error("No se pudo comprobar `restore-pending`: la compuerta de restauracion se trata como cerrada")
+        return False, True
+    return presence, False
+
+
 async def read_restore_gate_readings(
     connection: AsyncConnection, *, instance_directory: Path, keyring: Keyring
 ) -> RestoreGateReadings:
-    marker_present = os.path.lexists(instance_directory / RESTORE_MARKER_NAME)
+    marker_present, marker_unverifiable = _read_marker(instance_directory)
     mirror = await read_mirror_state_on(connection)
     state = (await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()
     tombstone_versions = await read_tombstone_key_versions_on(connection)
     return RestoreGateReadings(
         marker_present=marker_present,
+        marker_unverifiable=marker_unverifiable,
         mirror_generation=mirror.generation,
         journal_last_generation=await _read_journal_last_generation(instance_directory),
         reconciliation_state=str(state),
@@ -124,8 +148,10 @@ async def evaluate_worker_restore_gate(
     no hace se pasan vacías, y con ellas S5 no puede añadirse. Sólo importa si la compuerta está
     abierta, no cuál de los dos cierres es.
     """
+    marker_present, marker_unverifiable = _read_marker(instance_directory)
     readings = RestoreGateReadings(
-        marker_present=os.path.lexists(instance_directory / RESTORE_MARKER_NAME),
+        marker_present=marker_present,
+        marker_unverifiable=marker_unverifiable,
         mirror_generation=await read_journal_generation(connection),
         journal_last_generation=await _read_journal_last_generation(instance_directory),
         reconciliation_state=str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()),
@@ -141,11 +167,19 @@ class RestoreGateClosed(ConfigurationError):
 
 def refusal_message(result: RestoreGateResult) -> str:
     signals = ", ".join(signal.value for signal in result.signals)
-    kind = (
-        "fallo cerrado (falta una version de clave del llavero)"
-        if result.status is RestoreGateStatus.CLOSED_FAILURE
-        else "reconciliacion de restauracion pendiente"
-    )
+    causes: list[str] = []
+    if RestoreSignal.S1_MARKER_UNVERIFIABLE in result.signals:
+        causes.append(
+            "no se pudo comprobar si existe el marcador `restore-pending` en el volumen de instancia: "
+            "revisa los permisos y el montaje de ese volumen (puede que no haya ninguna restauracion pendiente)"
+        )
+    if any(signal is not RestoreSignal.S1_MARKER_UNVERIFIABLE for signal in result.signals):
+        causes.append(
+            "fallo cerrado (falta una version de clave del llavero)"
+            if result.status is RestoreGateStatus.CLOSED_FAILURE
+            else "reconciliacion de restauracion pendiente"
+        )
+    kind = "; ".join(causes)
     return (
         f"compuerta de restauracion cerrada: {kind}; senales activas: {signals}. "
         "`api` no sirve hasta que la compuerta este abierta."

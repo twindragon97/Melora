@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from melora.backup.retention import PURGING_SUFFIX, is_backup_name
+from melora.platform.safe_read import path_presence
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,13 @@ def _sweep_one(entry: Path, remove_tree: Callable[[Path], None]) -> bool:
     # En POSIX `rename` sobre un directorio DESTINO VACIO lo reemplaza sin avisar; un `.purging` previo con la misma
     # marca no es nuestro para pisarlo. Se deja el `.partial`: `purge_old_backups` termina el `.purging` y la
     # proxima pasada barre el `.partial`.
-    if os.path.lexists(doomed):
+    # `path_presence` y no `os.path.lexists`, que devuelve `False` ante cualquier `OSError`: con `None` (no se pudo
+    # determinar) NO se renombra, porque podria pisar un `.purging` ajeno. Va a `failed` con rastro, como las demas ramas.
+    presence = path_presence(doomed)
+    if presence is None:
+        logger.error("No se marca %s para borrar: no se pudo comprobar si existe %s", entry.name, doomed.name)
+        return False
+    if presence:
         logger.error("No se marca %s para borrar: ya existe %s", entry.name, doomed.name)
         return False
     try:

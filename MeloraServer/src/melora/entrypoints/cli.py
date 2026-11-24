@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
-import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -392,14 +391,24 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
         purge_instance_lastfm_data,
     )
     from melora.platform.config import security_journal_directory
+    from melora.platform.safe_read import path_presence
     from melora.platform.security_journal.format import JournalFormatError
 
     if not args.yes:
         print(PURGE_EXPLANATION)
         return 0
 
-    # `lexists`: un enlace simbolico colgante hace que `exists()` diga False y la guarda se eludiria.
-    if os.path.lexists(security_journal_directory() / RESTORE_MARKER_NAME):
+    # `path_presence`: cuenta un enlace colgante como presente y devuelve `None` si no se pudo determinar. Es una
+    # compuerta y falla CERRADA: no saber = no borrar. `os.path.lexists` devolvia `False` ante cualquier `OSError`.
+    marker_presence = path_presence(security_journal_directory() / RESTORE_MARKER_NAME)
+    if marker_presence is None:
+        print(
+            "No se ha borrado nada: no se pudo comprobar si hay una restauración sin cerrar (`restore-pending` en el "
+            "directorio de instancia). Revisa los permisos del directorio y vuelve a lanzar el comando.",
+            file=sys.stderr,
+        )
+        return 1
+    if marker_presence:
         print(
             "No se ha borrado nada: hay una restauración sin cerrar (existe `restore-pending` en el directorio de "
             "instancia). Deja que `api` arranque y reconcilie primero, y vuelve a lanzar el comando.",

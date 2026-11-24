@@ -30,6 +30,7 @@ from melora.backup.database_dump import (
 from melora.backup.errors import BackupError
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
 from melora.backup.retention import MANIFEST_NAME_TOLERANCE, PURGING_SUFFIX
+from melora.platform.safe_read import path_presence
 
 ARTWORK_SET_NAME = "artwork"
 AVATARS_SET_NAME = "avatars"
@@ -107,8 +108,14 @@ def write_restore_marker(
     antes, y perder esa informacion seria peor que no registrar esta. El llamador lo ve en `created=False`.
     """
     marker = instance_directory / RESTORE_MARKER_NAME
-    # `lexists` y no `exists`: `exists` sigue el enlace y ve "no existe" ante un enlace simbolico colgante.
-    if os.path.lexists(marker):
+    # `path_presence` y no `exists`/`lexists`: `exists` sigue el enlace y ve "no existe" ante uno colgante, y `lexists`
+    # devuelve `False` ante cualquier `OSError`. Con `None` (no se pudo determinar) NO se puede dar por ausente, que
+    # es lo que haria escribir encima de un marcador; y tampoco devolver `created=False`, porque `restore` ignora ese
+    # valor y seguiria hacia `pg_restore`. Se lanza `OSError`: `restore` ya lo traduce a `BackupError` sin tocar la base.
+    presence = path_presence(marker)
+    if presence is None:
+        raise OSError("no se pudo comprobar si ya existe `restore-pending`")
+    if presence:
         return RestoreMarkerResult(path=marker, created=False)
 
     content = (

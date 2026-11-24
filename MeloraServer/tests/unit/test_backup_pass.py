@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -174,6 +175,35 @@ async def test_a_dangling_restore_marker_symlink_still_refuses(tmp_path: Path) -
     outcome = await _run(_FakeConnection(acquired=True), backup, tmp_path)
     assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING
     assert backup.calls == 0
+
+
+async def test_an_undeterminable_restore_marker_refuses_the_backup_and_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # El EACCES real no se reproduce en este Windows: se simula haciendo que `lstat` falle solo para el marcador.
+    # En Linux (produccion) `os.path.lexists` pasaria por ese `lstat` y devolveria False: la prueba se pondria roja.
+    real_lstat = os.lstat
+
+    def lstat_refusing_the_marker(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).name == RESTORE_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat_refusing_the_marker)
+    backup = _Backup()
+    events: list[str] = []
+    with caplog.at_level("ERROR"):
+        outcome = await _run(
+            _FakeConnection(acquired=True),
+            backup,
+            tmp_path,
+            sweep=lambda _d, **_k: events.append("sweep"),
+            write_mark=lambda _d: events.append("mark"),
+        )
+    assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING
+    assert backup.calls == 0 and events == []
+    assert "No se pudo comprobar `restore-pending`" in caplog.text
+    assert str(tmp_path) not in caplog.text
 
 
 async def test_order_is_mark_then_dump_then_sweep_then_retention(tmp_path: Path) -> None:

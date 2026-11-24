@@ -192,6 +192,33 @@ def test_existing_empty_purging_is_not_replaced(tmp_path: Path) -> None:
     assert purging.exists()
 
 
+def test_undeterminable_purging_goes_to_failed_with_a_trace_and_nothing_is_renamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # El EACCES real no se reproduce en este Windows: se simula haciendo que `lstat` falle solo para el `.purging`.
+    # En Linux (produccion) `os.path.lexists` pasaria por ese `lstat` y daria False: se renombraria y se borraria.
+    partial = _make_partial(tmp_path, DEAD + ".partial")
+    real_lstat = os.lstat
+
+    def lstat_refusing_purging(path: object, *args: object, **kwargs: object) -> object:
+        if str(path).endswith(".purging"):
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "lstat", lstat_refusing_purging)
+    removed: list[Path] = []
+
+    with caplog.at_level("ERROR"):
+        result = sweep_partial_backups(tmp_path, remove_tree=removed.append)
+
+    assert result.failed == (DEAD + ".partial",)
+    assert result.swept == ()
+    assert removed == []
+    assert partial.exists()
+    assert "no se pudo comprobar si existe" in caplog.text
+    assert str(tmp_path) not in caplog.text
+
+
 def test_purging_that_became_a_symlink_is_reported_and_not_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
