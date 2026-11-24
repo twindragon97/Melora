@@ -11,6 +11,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from pathlib import Path
+
 from melora.lastfm import purge_pending_marker as module
 from melora.lastfm.purge_pending_marker import (
     LAST_PURGE_WATERMARK_NAME,
@@ -391,14 +393,14 @@ def test_the_suppression_log_tells_unreadable_from_no_kind_line(tmp_path, caplog
 
 def test_the_suppression_log_says_unreadable_for_an_io_error_reading_the_kind(tmp_path, monkeypatch, caplog) -> None:
     (tmp_path / PURGE_PENDING_MARKER_NAME).write_text("tipo-de-aviso: confirmado\n", encoding="utf-8")
-    real_open = module.Path.open
+    real_open = os.open
 
-    def refuse_marker_read(self, *args, **kwargs):
-        if self.name == PURGE_PENDING_MARKER_NAME:
+    def refuse_marker_read(path, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
             raise PermissionError("bloqueado")
-        return real_open(self, *args, **kwargs)
+        return real_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(module.Path, "open", refuse_marker_read)
+    monkeypatch.setattr(module.os, "open", refuse_marker_read)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
         assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
@@ -482,35 +484,162 @@ def test_a_fifo_watermark_is_unreadable_and_does_not_block(tmp_path) -> None:
         signal.signal(signal.SIGALRM, previous)
 
 
-@pytest.mark.parametrize("predicate", ["is_symlink", "is_file", "exists"])
-def test_a_pathlib_predicate_that_raises_eacces_is_unreadable_not_a_crash(tmp_path, monkeypatch, caplog, predicate) -> None:
-    # En Python 3.12 (produccion) estos predicados relanzan EACCES; en 3.14 devuelven False. Aqui se SIMULA el 3.12
-    # parcheando el predicado: este Windows no puede reproducir el PermissionError real.
-    # Con un marcador ya existente, para ejercitar la rama de sustitucion y no solo la de creacion.
+def test_an_lstat_that_raises_eacces_is_unreadable_not_a_crash(tmp_path, monkeypatch, caplog) -> None:
+    # El tipo se lee por `os.lstat`/`os.open`, no por predicados de `pathlib`. Se SIMULA el EACCES: este Windows no
+    # puede reproducir el PermissionError real. Con un marcador ya existente, para ejercitar la rama de sustitucion.
     assert (
         write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP, now=_NOW)
         is MarkerOnDisk.WRITTEN
     )
+    real_lstat = os.lstat
 
-    def refuse(self, *args, **kwargs):
-        if self.name == PURGE_PENDING_MARKER_NAME:
+    def refuse(path, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
             raise PermissionError(13, "denegado")
-        return real(self, *args, **kwargs)
+        return real_lstat(path, *args, **kwargs)
 
-    real = getattr(module.Path, predicate)
-    monkeypatch.setattr(module.Path, predicate, refuse)
+    monkeypatch.setattr(module.os, "lstat", refuse)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
         written = _write(tmp_path)
         clear_purge_pending_marker(tmp_path)
 
-    if predicate == "exists":
-        # `exists` solo se consulta si es un enlace: aqui no lo es, asi que la escritura sustituye con normalidad.
-        assert written is MarkerOnDisk.WRITTEN
-    else:
-        assert written is MarkerOnDisk.NOT_PERSISTED
-        assert "existing=unreadable" in caplog.text
-        assert "not-a-regular-file" not in caplog.text
+    assert written is MarkerOnDisk.NOT_PERSISTED
+    assert "existing=unreadable" in caplog.text
+    assert "not-a-regular-file" not in caplog.text
+
+
+def test_marker_presence_only_treats_file_not_found_as_absent(tmp_path, monkeypatch) -> None:
+    marker = tmp_path / PURGE_PENDING_MARKER_NAME
+    assert module._marker_presence(marker) is False
+    marker.write_text("x", encoding="utf-8")
+    assert module._marker_presence(marker) is True
+
+    def refuse(path, *args, **kwargs):
+        raise PermissionError(13, "denegado")
+
+    monkeypatch.setattr(module.os, "lstat", refuse)
+    assert module._marker_presence(marker) is None
+
+
+def test_a_marker_that_appears_between_the_check_and_the_creation_is_classified_not_unknown(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    # El marcador esta en disco, pero la comprobacion de ausencia dice que no hay nada: simula la carrera.
+    _seed_confirmed_marker(tmp_path)
+    monkeypatch.setattr(module, "_marker_presence", lambda path: False)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        written = _write(tmp_path)
+
+    assert written is MarkerOnDisk.ALREADY_PRESENT
+    assert "existing=confirmado appeared_after_check=yes" in caplog.text
+    assert "existing=unknown" not in caplog.text
+
+
+def test_an_undeterminable_presence_over_an_existing_marker_is_suppressed_as_unreadable_and_keeps_it(
+    tmp_path, monkeypatch, caplog
+) -> None:
+    # Sembrado en disco: con el directorio vacio este caso no ejercitaria nada.
+    _seed_confirmed_marker(tmp_path)
+    before = (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes()
+    monkeypatch.setattr(module, "_marker_presence", lambda path: None)
+    real_lstat = os.lstat
+
+    def refuse(path, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "lstat", refuse)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        written = _write(tmp_path)
+
+    assert written is MarkerOnDisk.NOT_PERSISTED
+    assert "existing=unreadable" in caplog.text
+    assert "existing=unknown" not in caplog.text
+    assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes() == before
+
+
+def _seed_confirmed_marker(directory) -> None:
+    (directory / PURGE_PENDING_MARKER_NAME).write_text("tipo-de-aviso: confirmado\n", encoding="utf-8")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="las FIFO solo existen en POSIX")
+def test_a_fifo_marker_is_not_a_notice_and_does_not_block_write_or_clear(tmp_path) -> None:
+    import signal
+
+    os.mkfifo(tmp_path / PURGE_PENDING_MARKER_NAME)
+
+    def give_up(*_args) -> None:
+        raise AssertionError("la lectura del marcador se ha bloqueado")
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(5)  # si el codigo vuelve a ser vulnerable, esto da rojo en vez de colgar la bateria
+    try:
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
+        clear_purge_pending_marker(tmp_path)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_a_marker_replaced_after_the_lstat_is_not_read_as_a_regular_file(tmp_path, monkeypatch, caplog) -> None:
+    # Mitad anti-carrera: el `lstat` ve un fichero corriente y el `fstat` del descriptor ya abierto ve otra cosa
+    # (el nombre se cambio entre medias). Sin la comprobacion con `fstat` se leeria como un confirmado valido.
+    _seed_confirmed_marker(tmp_path)
+    monkeypatch.setattr(module.os, "fstat", lambda _descriptor: os.stat_result((stat.S_IFIFO | 0o600,) + (0,) * 9))
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
+
+    assert "existing=not-a-regular-file" in caplog.text
+
+
+def test_the_marker_is_opened_without_following_links_or_blocking(tmp_path, monkeypatch) -> None:
+    _seed_confirmed_marker(tmp_path)
+    real_open = os.open
+    seen_flags = []
+
+    def spy(path, flags, *args, **kwargs):
+        if Path(path).name == PURGE_PENDING_MARKER_NAME and flags & os.O_WRONLY == 0:
+            seen_flags.append(flags)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "open", spy)
+
+    assert _write(tmp_path) is MarkerOnDisk.ALREADY_PRESENT
+
+    assert len(seen_flags) == 1
+    for name in ("O_NOFOLLOW", "O_NONBLOCK"):
+        if hasattr(os, name):
+            assert seen_flags[0] & getattr(os, name)
+
+
+def test_the_descriptor_is_closed_when_fdopen_fails_reading_the_marker(tmp_path, monkeypatch) -> None:
+    _seed_confirmed_marker(tmp_path)
+    real_open = os.open
+    descriptors = []
+
+    def spy(path, *args, **kwargs):
+        descriptor = real_open(path, *args, **kwargs)
+        if Path(path).name == PURGE_PENDING_MARKER_NAME:
+            descriptors.append(descriptor)
+        return descriptor
+
+    def refuse_fdopen(*_args, **_kwargs):
+        raise IsADirectoryError("ahora es un directorio")
+
+    monkeypatch.setattr(module.os, "open", spy)
+    monkeypatch.setattr(module.os, "fdopen", refuse_fdopen)
+
+    with pytest.raises(IsADirectoryError):
+        module._read_regular_file_capped(tmp_path / PURGE_PENDING_MARKER_NAME, 256)
+
+    assert len(descriptors) == 1
+    with pytest.raises(OSError):
+        os.fstat(descriptors[0])  # cerrado: si sigue abierto, el descriptor se filtro
 
 
 def test_a_dangling_symlink_check_that_raises_eacces_does_not_crash(tmp_path, monkeypatch) -> None:

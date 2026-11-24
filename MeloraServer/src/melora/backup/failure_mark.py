@@ -114,7 +114,13 @@ def _read_mark_bytes(mark: Path) -> bytes | None:
     flags = os.O_RDONLY | _O_BINARY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         descriptor = os.open(mark, flags)
-        with os.fdopen(descriptor, "rb") as handle:
+        try:
+            handle = os.fdopen(descriptor, "rb")
+        except BaseException:
+            # `fdopen` lanza, por ejemplo, si el nombre paso a ser un directorio: sin esto el descriptor se filtra.
+            os.close(descriptor)
+            raise
+        with handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente")
             raw = handle.read(_MARK_READ_LIMIT + 1)

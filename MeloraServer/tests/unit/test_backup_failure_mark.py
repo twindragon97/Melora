@@ -220,6 +220,30 @@ class TestHardenedRead:
         (tmp_path / ATTEMPT_MARK_NAME).write_bytes(b"2026-11-23T09:00:00+00:00" + b" " * (256 - 25))
         assert read_attempt_mark(tmp_path) == datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
 
+    def test_descriptor_is_closed_when_fdopen_fails(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        (tmp_path / ATTEMPT_MARK_NAME).write_text("2026-11-23T09:00:00+00:00\n")
+        real_open = os.open
+        descriptors: list[int] = []
+
+        def spy(path: object, *args: object, **kwargs: object) -> int:
+            descriptor = real_open(path, *args, **kwargs)
+            if Path(str(path)).name == ATTEMPT_MARK_NAME:
+                descriptors.append(descriptor)
+            return descriptor
+
+        def refuse_fdopen(*_args: object, **_kwargs: object) -> None:
+            raise IsADirectoryError("ahora es un directorio")
+
+        monkeypatch.setattr(failure_mark.os, "open", spy)
+        monkeypatch.setattr(failure_mark.os, "fdopen", refuse_fdopen)
+
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+        assert len(descriptors) == 1
+        with pytest.raises(OSError):
+            os.fstat(descriptors[0])  # cerrado: si sigue abierto, el descriptor se filtro
+
     @pytest.mark.skipif(os.name == "nt", reason="los enlaces simbolicos exigen privilegios en Windows")
     def test_symlink_is_unreadable(self, tmp_path: Path) -> None:
         target = tmp_path / "otro"

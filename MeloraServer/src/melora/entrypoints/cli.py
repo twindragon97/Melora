@@ -277,7 +277,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.backup.errors import BackupError
-    from melora.backup.restore import PurgeNoticeStatus, restore_backup
+    from melora.backup.restore import UNSETTLED_NOTICE_STATUSES, purge_notice_message, restore_backup
     from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.backup.restore_plan import validate_backup
 
@@ -327,14 +327,13 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
 
-    notice_unsettled = result.purge_notice is not PurgeNoticeStatus.SETTLED
-    if notice_unsettled:
-        print(
-            "ATENCIÓN: no se pudo comprobar ni dejar con seguridad el aviso de purgado de Last.fm. Si hubo un "
-            "purgado posterior a la copia, las cachés de Last.fm restauradas pueden contener datos ya purgados: "
-            "revisa el registro y, si es el caso, ejecuta `melora lastfm purge-data`.",
-            file=sys.stderr,
-        )
+    notice_unsettled = result.purge_notice in UNSETTLED_NOTICE_STATUSES
+    notice_message = purge_notice_message(
+        result.purge_notice, result.purge_backup_taken_at, result.purge_last_purge_at
+    )
+    if notice_message is not None:
+        # Informativo (sin marca de agua) va a stdout y sale 0; el resto es una obligacion y va a stderr.
+        print(notice_message, file=sys.stderr if notice_unsettled else sys.stdout)
     print(
         f"Restaurada la copia {backup_directory} (revisión de Alembic {result.plan.manifest.database.alembic_revision}). "
         f"Ficheros devueltos: media {result.files.media}, carátulas {result.files.artwork}, "

@@ -257,6 +257,44 @@ async def test_three_outcomes_are_logged_distinguishably(caplog):
     assert by_message["backup.nightly_failed (ValueError)"] == logging.ERROR
 
 
+# Cada miembro de BackupPassStatus tiene su mensaje y su nivel. Anadir un miembro sin entrada aqui rompe
+# `test_every_status_has_an_expected_log_entry`; anadirlo aqui sin rama en el bucle rompe la parametrizada.
+_EXPECTED_LOG_BY_STATUS = {
+    BackupPassStatus.DONE: ("backup.nightly_done", logging.INFO),
+    BackupPassStatus.SKIPPED_LOCK_BUSY: ("backup.nightly_skipped_lock_busy", logging.INFO),
+    BackupPassStatus.SKIPPED_RESTORE_PENDING: ("backup.nightly_skipped_restore_pending", logging.WARNING),
+    BackupPassStatus.FAILED: ("backup.nightly_failed (ValueError)", logging.ERROR),
+}
+
+
+def test_every_status_has_an_expected_log_entry():
+    assert set(_EXPECTED_LOG_BY_STATUS) == set(BackupPassStatus)
+
+
+@pytest.mark.parametrize("status", list(BackupPassStatus))
+async def test_every_status_is_logged_with_its_own_event(status, caplog):
+    caplog.set_level(logging.INFO)
+    error = ValueError("x") if status is BackupPassStatus.FAILED else None
+    sim = _up_to_date_sim(outcomes=[BackupPassOutcome(status, error=error)])
+    await _run(sim, 1)
+    message, level = _EXPECTED_LOG_BY_STATUS[status]
+    records = [(record.getMessage(), record.levelno) for record in caplog.records if "nightly" in record.getMessage()]
+    assert records == [(message, level)]
+
+
+async def test_attempt_mark_and_partial_sweep_errors_are_logged_without_failing_the_pass(caplog):
+    caplog.set_level(logging.INFO)
+    outcome = BackupPassOutcome(
+        BackupPassStatus.DONE, attempt_mark_error=OSError("x"), partial_sweep_error=PermissionError("secreto")
+    )
+    await _run(_up_to_date_sim(outcomes=[outcome]), 1)
+    assert "backup.nightly_done" in caplog.text
+    assert "backup.nightly_failed" not in caplog.text
+    assert "backup.nightly_attempt_mark_failed (OSError)" in caplog.text
+    assert "backup.nightly_partial_sweep_failed (PermissionError)" in caplog.text
+    assert "secreto" not in caplog.text
+
+
 async def test_retention_error_is_logged_without_failing_the_pass(caplog):
     caplog.set_level(logging.INFO)
     sim = _up_to_date_sim(outcomes=[BackupPassOutcome(BackupPassStatus.DONE, retention_error=OSError("x"))])

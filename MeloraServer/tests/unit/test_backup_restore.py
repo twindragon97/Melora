@@ -240,13 +240,32 @@ async def test_a_purge_after_the_backup_writes_the_purge_pending_marker(harness:
     assert _pending_marker(harness).is_file()
 
 
-async def test_a_backup_taken_after_the_purge_clears_a_stale_purge_pending_marker(harness: _Harness) -> None:
+async def test_a_restore_never_deletes_the_marker_even_when_the_backup_looks_newer_than_the_purge(
+    harness: _Harness,
+) -> None:
+    # Reloj adelantado D al tomar la copia: el volcado es real de T, pero nombre y manifiesto dicen T+D (coherentes).
+    # El purgado real fue en T+1, posterior al volcado: el purgado se debe. Una semana despues T+D ya es PASADO, asi
+    # que la guarda de fecha futura no dispara, y `last_purge < backup_started` parece «la copia es posterior».
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    await harness.go()  # deja un confirmado REAL en disco
+    confirmed = _pending_marker(harness).read_text(encoding="utf-8")
+    harness.plan.manifest.started_at = "2026-11-22T10:00:00Z"  # coherente y ya pasada (hoy es posterior)
+
+    result = await asyncio.wait_for(harness.go(), timeout=5)
+
+    assert _pending_marker(harness).read_text(encoding="utf-8") == confirmed
+    assert result.purge_notice is restore.PurgeNoticeStatus.SETTLED
+
+
+async def test_a_restore_does_not_delete_a_seeded_notice_when_the_backup_is_after_the_purge(
+    harness: _Harness,
+) -> None:
     _set_watermark(harness, "2026-11-19T08:00:00+00:00")
     _pending_marker(harness).write_text("aviso rancio", encoding="utf-8")
 
     await harness.go()
 
-    assert not _pending_marker(harness).exists()
+    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso rancio"
 
 
 async def test_no_purge_watermark_never_deletes_a_confirmed_notice(harness: _Harness) -> None:
@@ -260,13 +279,20 @@ async def test_no_purge_watermark_never_deletes_a_confirmed_notice(harness: _Har
     result = await harness.go()
 
     assert _pending_marker(harness).read_text(encoding="utf-8") == confirmed
-    assert result.purge_notice is restore.PurgeNoticeStatus.SETTLED
+    assert result.purge_notice is restore.PurgeNoticeStatus.NO_WATERMARK
 
 
-async def test_no_purge_watermark_and_no_marker_leaves_nothing(harness: _Harness) -> None:
-    await harness.go()
+async def test_no_purge_watermark_and_no_marker_leaves_nothing_but_is_not_silent(
+    harness: _Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING", logger="melora.backup.restore"):
+        result = await harness.go()
 
     assert not _pending_marker(harness).exists()
+    assert result.purge_notice is restore.PurgeNoticeStatus.NO_WATERMARK
+    # Con el nivel de produccion normal (WARNING) la linea tiene que salir.
+    assert "no hay marca de agua" in caplog.text
+    assert PURGE_COMMAND in caplog.text
 
 
 async def test_a_coherent_future_backup_never_deletes_a_confirmed_notice(harness: _Harness) -> None:
@@ -465,7 +491,8 @@ async def test_the_confirmed_path_logs_written_then_not_written_without_claiming
     _pending_marker(harness).write_text("fichero de tipo desconocido", encoding="utf-8")
     with caplog.at_level("WARNING", logger="melora.backup.restore"):
         await harness.go()
-    assert "aviso NO escrito" in caplog.text
+    assert "NO quedo en disco" in caplog.text
+    assert "esta PENDIENTE" in caplog.text
     assert "ya habia uno confirmado" not in caplog.text
 
 
@@ -535,27 +562,6 @@ async def test_a_failure_writing_the_warning_does_not_abort_the_restore(
     assert not _pending_marker(harness).exists()
 
 
-async def test_a_failure_clearing_the_warning_does_not_abort_the_restore(
-    harness: _Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _set_watermark(harness, "2026-11-19T08:00:00+00:00")
-    _pending_marker(harness).write_text("aviso rancio", encoding="utf-8")
-    real_unlink = Path.unlink
-
-    def failing_unlink(self, *args, **kwargs):
-        if self.name == PURGE_PENDING_MARKER_NAME:
-            raise PermissionError("sin permiso")
-        return real_unlink(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "unlink", failing_unlink)
-
-    await harness.go()
-
-    monkeypatch.undo()
-    assert harness.events[-1] == "files"
-    assert _pending_marker(harness).read_text(encoding="utf-8") == "aviso rancio"
-
-
 def test_the_dump_date_format_is_read_back_as_the_same_aware_instant() -> None:
     # Con la forma real del volcado: `fromisoformat` solo acepta la `Z` final desde Python 3.12. Si esto se rompe,
     # TODA restauracion caeria en la rama de «fecha ilegible» y el aviso no aparecería nunca, en silencio.
@@ -581,7 +587,7 @@ async def test_the_purge_pending_marker_is_settled_after_the_database_and_before
 ) -> None:
     def settle(*args):
         harness.events.append("marker")
-        return restore.PurgeNoticeStatus.SETTLED
+        return restore.PurgeNoticeOutcome(restore.PurgeNoticeStatus.SETTLED)
 
     monkeypatch.setattr(restore, "_settle_purge_pending_marker", settle)
 
@@ -646,18 +652,44 @@ async def test_a_failed_confirmed_write_is_not_settled_and_the_files_still_resto
 
     result = await harness.go()
 
-    assert result.purge_notice is restore.PurgeNoticeStatus.NOT_WRITTEN
+    # La obligacion es CIERTA (se comprobo): estado propio, con las dos fechas, distinto del de «no se pudo determinar».
+    assert result.purge_notice is restore.PurgeNoticeStatus.OWED_NOT_WRITTEN
+    assert result.purge_backup_taken_at == datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC)
+    assert result.purge_last_purge_at == datetime(2026, 11, 21, 8, 0, 0, tzinfo=UTC)
     assert harness.events[-1] == "files"
 
 
-async def test_an_unrecognised_marker_on_disk_makes_the_real_suppression_not_settled(harness: _Harness) -> None:
+def test_the_owed_message_is_unconditional_and_names_both_dates_and_the_command() -> None:
+    message = restore.purge_notice_message(
+        restore.PurgeNoticeStatus.OWED_NOT_WRITTEN,
+        datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC),
+        datetime(2026, 11, 21, 8, 0, 0, tzinfo=UTC),
+    )
+
+    assert message is not None
+    assert "2026-11-20T10:30:05+00:00" in message
+    assert "2026-11-21T08:00:00+00:00" in message
+    assert "ESTÁ PENDIENTE" in message
+    assert PURGE_COMMAND in message
+    assert "Si hubo" not in message
+    assert "no se pudo comprobar" not in message
+
+
+def test_the_undetermined_message_stays_conditional() -> None:
+    message = restore.purge_notice_message(restore.PurgeNoticeStatus.NOT_WRITTEN, None, None)
+
+    assert message is not None
+    assert "Si hubo" in message
+
+
+async def test_an_unrecognised_marker_on_disk_makes_the_real_suppression_owed_not_written(harness: _Harness) -> None:
     # Sin dobles: el modulo del marcador suprime ante un fichero de tipo desconocido, que NO es un aviso.
     _set_watermark(harness, "2026-11-21T08:00:00+00:00")
     _pending_marker(harness).write_text("tipo-de-aviso: inventado\n", encoding="utf-8")
 
     result = await harness.go()
 
-    assert result.purge_notice is restore.PurgeNoticeStatus.NOT_WRITTEN
+    assert result.purge_notice is restore.PurgeNoticeStatus.OWED_NOT_WRITTEN
 
 
 async def test_two_restores_in_a_row_with_the_same_confirmed_notice_do_not_warn_the_second_time(
@@ -690,8 +722,9 @@ async def test_a_failure_in_the_files_still_reports_an_unsettled_notice_in_the_e
         await harness.go()
 
     is_unsettled = seeded == "unknown-kind"
-    assert ("ATENCION" in str(caught.value)) is is_unsettled
+    assert ("ATENCIÓN" in str(caught.value)) is is_unsettled
     assert PURGE_COMMAND in str(caught.value) or not is_unsettled
+    assert ("ESTÁ PENDIENTE" in str(caught.value)) is is_unsettled
 
 
 async def test_a_settled_notice_adds_nothing_to_a_files_error(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -700,7 +733,31 @@ async def test_a_settled_notice_adds_nothing_to_a_files_error(harness: _Harness,
     with pytest.raises(BackupError, match="no se pudo restaurar x") as caught:
         await harness.go()
 
-    assert "ATENCION" not in str(caught.value)
+    assert "ATENCIÓN" not in str(caught.value)
+
+
+async def test_a_configuration_error_resolving_the_roots_fails_before_touching_anything(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.platform import config
+    from melora.platform.errors import ConfigurationError
+
+    monkeypatch.setattr(config, "load_artwork_root", _failing(ConfigurationError("sin raiz de caratulas")))
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+
+    with pytest.raises(ConfigurationError):
+        await asyncio.wait_for(
+            restore_backup(
+                harness.backup, _settings(), media_root=harness.media_root, run=harness.run,
+                instance_directory=harness.instance,
+            ),
+            timeout=5,
+        )
+
+    # Ni S1, ni pg_restore, ni aviso: la base no se toco, asi que no hay aviso que se pueda perder.
+    assert harness.events == []
+    assert not harness.marker.exists()
+    assert not _pending_marker(harness).exists()
 
 
 async def test_the_last_resort_is_suppressed_by_a_confirmed_notice_on_disk(
@@ -717,7 +774,10 @@ async def test_the_last_resort_is_suppressed_by_a_confirmed_notice_on_disk(
     assert _pending_marker(harness).read_text(encoding="utf-8") == confirmed
 
 
-@pytest.mark.parametrize(("notice", "exit_code"), [("settled", 0), ("failed", 3), ("not_written", 3)])
+@pytest.mark.parametrize(
+    ("notice", "exit_code"),
+    [("settled", 0), ("failed", 3), ("not_written", 3), ("owed_not_written", 3), ("no_watermark", 0)],
+)
 def test_the_cli_exit_code_is_3_when_the_notice_is_not_settled(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], notice: str, exit_code: int
 ) -> None:
@@ -738,7 +798,13 @@ def test_the_cli_exit_code_is_3_when_the_notice_is_not_settled(
 
     async def fake_restore(directory, settings):
         files = SimpleNamespace(media=0, artwork=0, avatars=0)
-        return SimpleNamespace(plan=plan, files=files, purge_notice=status)
+        return SimpleNamespace(
+            plan=plan,
+            files=files,
+            purge_notice=status,
+            purge_backup_taken_at=datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC),
+            purge_last_purge_at=datetime(2026, 11, 21, 8, 0, 0, tzinfo=UTC),
+        )
 
     monkeypatch.setattr(restore_plan, "validate_backup", lambda directory: plan)
     monkeypatch.setattr(restore_guard, "count_application_connections", zero_connections)
@@ -746,8 +812,13 @@ def test_the_cli_exit_code_is_3_when_the_notice_is_not_settled(
 
     code = cli._restore(_settings(), Namespace(backup_directory=str(harness.backup), yes=True))
 
+    captured = capsys.readouterr()
     assert code == exit_code
-    assert ("ATENCIÓN" in capsys.readouterr().err) is (exit_code == 3)
+    assert ("ATENCIÓN" in captured.err) is (exit_code == 3)
+    assert ("ESTÁ PENDIENTE" in captured.err) is (notice == "owed_not_written")
+    assert ("Si hubo" in captured.err) is (notice in ("failed", "not_written"))
+    # Sin marca de agua: linea informativa en stdout, no una orden, y salida 0.
+    assert ("no tiene marca de agua" in captured.out) is (notice == "no_watermark")
 
 
 @pytest.mark.parametrize("error", [asyncio.CancelledError(), KeyboardInterrupt()])

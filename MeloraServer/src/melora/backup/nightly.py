@@ -99,12 +99,23 @@ def _log_outcome(outcome: BackupPassOutcome) -> None:
     elif outcome.status is BackupPassStatus.SKIPPED_LOCK_BUSY:
         # Normal con varias replicas: otra tiene la clave 15.
         logger.info("backup.nightly_skipped_lock_busy")
-    else:
+    elif outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING:
+        # Correcto y esperado (la guarda protege la restauracion), pero la copia de esa noche NO se hizo:
+        # mas que rutina y menos que fallo, asi que warning. Con error se gastaria la senal de nightly_failed.
+        logger.warning("backup.nightly_skipped_restore_pending")
+    elif outcome.status is BackupPassStatus.FAILED:
         error_type = type(outcome.error).__name__ if outcome.error is not None else "unknown"
         logger.error("backup.nightly_failed (%s)", error_type)
+    else:
+        # Un estado nuevo sin rama no debe pasar por fallo de copia: se dice que es un estado sin tratar.
+        logger.error("backup.nightly_unhandled_status (%s)", outcome.status)
+    # Ninguno de los tres convierte la copia en fallida: solo se deja constancia.
     if outcome.retention_error is not None:
-        # No convierte la copia en fallida: solo se deja constancia.
         logger.error("backup.nightly_retention_failed (%s)", type(outcome.retention_error).__name__)
+    if outcome.attempt_mark_error is not None:
+        logger.error("backup.nightly_attempt_mark_failed (%s)", type(outcome.attempt_mark_error).__name__)
+    if outcome.partial_sweep_error is not None:
+        logger.error("backup.nightly_partial_sweep_failed (%s)", type(outcome.partial_sweep_error).__name__)
 
 
 async def _is_backup_due(

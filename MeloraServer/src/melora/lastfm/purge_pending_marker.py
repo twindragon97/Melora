@@ -125,29 +125,51 @@ def write_last_purge_watermark(instance_directory: Path, purged_at: datetime | N
     _fsync_directory(instance_directory)
 
 
-def _read_watermark_bytes(watermark: Path) -> bytes | None:
-    """Contenido de la marca, o `None` si no existe. Solo se lee un fichero corriente y con tope: un enlace, una FIFO
-    o un fichero enorme plantados con ese nombre son ilegibles, no un cuelgue ni un `MemoryError`.
+class _NotARegularFileError(Exception):
+    """El nombre existe pero no es un fichero corriente (enlace, FIFO, directorio...). Interno: cada llamador lo
+    traduce a su propia clasificacion."""
+
+
+def _read_regular_file_capped(path: Path, limit: int) -> bytes | None:
+    """Lee como mucho `limit + 1` bytes de un fichero corriente, o devuelve `None` si no existe. UNICO camino de
+    lectura de los ficheros de este modulo que alguien con escritura en el volumen puede plantar (marca de agua y
+    marcador): un enlace, una FIFO o un fichero enorme con ese nombre no son un cuelgue ni un `MemoryError`.
 
     `lstat` ANTES de abrir: una FIFO bloquea en el `open()`, no en el `read`, asi que un tope de tamano no basta. El
     `open` lleva ademas `O_NOFOLLOW` y `O_NONBLOCK` (donde existen) y se vuelve a comprobar con `fstat`, por si el
-    nombre se cambia entre la comprobacion y la apertura."""
+    nombre se cambia entre la comprobacion y la apertura. Lanza `_NotARegularFileError` si no es un fichero corriente;
+    los errores de E/S salen tal cual. Quien lea `limit + 1` bytes sabe que el fichero superaba el tope."""
     try:
-        status = os.lstat(watermark)
+        status = os.lstat(path)
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(status.st_mode):
-        raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es un fichero corriente")
+        raise _NotARegularFileError
     flags = os.O_RDONLY | _O_BINARY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        descriptor = os.open(watermark, flags)
+        descriptor = os.open(path, flags)
     except FileNotFoundError:
         return None
-    with os.fdopen(descriptor, "rb") as handle:
+    try:
+        handle = os.fdopen(descriptor, "rb")
+    except BaseException:
+        # `fdopen` lanza, por ejemplo, si el nombre paso a ser un directorio: sin esto el descriptor se filtra.
+        os.close(descriptor)
+        raise
+    with handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es un fichero corriente")
-        raw = handle.read(_WATERMARK_READ_LIMIT + 1)
-    if len(raw) > _WATERMARK_READ_LIMIT:
+            raise _NotARegularFileError
+        return handle.read(limit + 1)
+
+
+def _read_watermark_bytes(watermark: Path) -> bytes | None:
+    """Contenido de la marca, o `None` si no existe. Ilegible (`UnreadableWatermarkError`) si no es un fichero
+    corriente o supera el tope; la lectura endurecida esta en `_read_regular_file_capped`."""
+    try:
+        raw = _read_regular_file_capped(watermark, _WATERMARK_READ_LIMIT)
+    except _NotARegularFileError:
+        raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es un fichero corriente") from None
+    if raw is not None and len(raw) > _WATERMARK_READ_LIMIT:
         raise UnreadableWatermarkError("la marca de agua del ultimo purgado es demasiado grande")
     return raw
 
@@ -264,15 +286,18 @@ def _existing_marker_kind(marker: Path) -> str:
     transitorio (reintentar puede dar otro resultado); `no-kind-line` y `unrecognised-kind` son estables (fichero
     ajeno, de un formato anterior o truncado); `not-a-regular-file` es un enlace o algo que no es un fichero.
 
-    Los predicados de `pathlib` van dentro del `try`: en Python 3.12 (el de produccion) `is_symlink`/`is_file`/`exists`
-    relanzan `EACCES`, y en 3.14 devuelven `False`. Un fallo ahi es `unreadable` (transitorio), no `not-a-regular-file`."""
+    Lee por `_read_regular_file_capped`, el mismo camino endurecido que la marca de agua: una FIFO o un enlace plantados
+    en el marcador no cuelgan una restauracion ni se siguen. Un fallo de E/S (EACCES...) es `unreadable`
+    (transitorio), no `not-a-regular-file`. Si el nombre desaparece entre medias no es un fichero corriente."""
     try:
-        if marker.is_symlink() or not marker.is_file():
-            return _KIND_NOT_A_REGULAR_FILE
-        with marker.open("rb") as handle:
-            first_line = handle.readline(256).decode("utf-8", errors="replace").strip()
+        raw = _read_regular_file_capped(marker, _WATERMARK_READ_LIMIT)
+    except _NotARegularFileError:
+        return _KIND_NOT_A_REGULAR_FILE
     except OSError:
         return _KIND_UNREADABLE
+    if raw is None:
+        return _KIND_NOT_A_REGULAR_FILE
+    first_line = raw[:_WATERMARK_READ_LIMIT].split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
     if not first_line.startswith(_KIND_LINE_PREFIX):
         return _KIND_NO_KIND_LINE
     kind = first_line[len(_KIND_LINE_PREFIX) :]
@@ -288,6 +313,45 @@ def _is_dangling_symlink(marker: Path) -> bool:
         return False
 
 
+def _marker_presence(path: Path) -> bool | None:
+    """`True` si hay algo con ese nombre (un enlace colgante cuenta), `False` si no, `None` si no se pudo determinar.
+    Mismo criterio que `_read_regular_file_capped`: solo `FileNotFoundError` significa ausente; cualquier otro
+    `OSError` es «no se sabe». Sustituye a `os.path.lexists`, que devuelve `False` ante CUALQUIER `OSError` (EACCES en un
+    directorio ilegible) y por tanto fallaba abierto."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    return True
+
+
+def _resolve_existing_marker(
+    instance_directory: Path, marker: Path, content: str, kind: str, *, appeared_after_check: bool
+) -> MarkerOnDisk:
+    """Decide que hacer con un nombre ya ocupado. `appeared_after_check` solo afecta al registro: el nombre aparecio
+    entre la comprobacion de ausencia y la creacion (o la comprobacion no pudo verlo); la etiqueta `existing` es
+    siempre la clasificacion real del contenido, nunca un `unknown` ciego."""
+    if _is_dangling_symlink(marker):
+        logger.error("lastfm.purge_pending_marker.dangling_symlink")
+        return MarkerOnDisk.NOT_PERSISTED
+    existing_kind = _existing_marker_kind(marker)
+    if existing_kind != _KIND_UNDETERMINED:
+        logger.warning(
+            "lastfm.purge_pending_marker.suppressed kind=%s existing=%s appeared_after_check=%s",
+            kind,
+            existing_kind,
+            "yes" if appeared_after_check else "no",
+        )
+        # Solo un confirmado valido es un aviso que sigue ahi; lo demas (ilegible, ajeno, no es fichero) no lo es.
+        return MarkerOnDisk.ALREADY_PRESENT if existing_kind == _KIND_CONFIRMED else MarkerOnDisk.NOT_PERSISTED
+    if _write_marker_atomically(instance_directory, marker, content):
+        logger.warning("lastfm.purge_pending_marker.replaced existing=%s kind=%s", existing_kind, kind)
+        return MarkerOnDisk.WRITTEN
+    return MarkerOnDisk.NOT_PERSISTED
+
+
 def _create_marker_file(instance_directory: Path, content: str, kind: str) -> MarkerOnDisk:
     """Crea el marcador. Un marcador de «no se pudo determinar» existente se SUSTITUYE por cualquier aviso nuevo: el
     confirmado manda, y otro «no determinado» describe la restauracion actual (el viejo habla de OTRA copia). Un
@@ -295,20 +359,15 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> Ma
     escritura, supresion y sustitucion se registra: un aviso que se calla sin rastro fue lo que hizo invisible este
     defecto."""
     marker = instance_directory / PURGE_PENDING_MARKER_NAME
-    # `lexists` y no `exists`: un enlace simbolico colgante hace que `exists()` diga False y silenciaria el aviso.
-    if os.path.lexists(marker):
-        if _is_dangling_symlink(marker):
-            logger.error("lastfm.purge_pending_marker.dangling_symlink")
-            return MarkerOnDisk.NOT_PERSISTED
-        existing_kind = _existing_marker_kind(marker)
-        if existing_kind != _KIND_UNDETERMINED:
-            logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=%s", kind, existing_kind)
-            # Solo un confirmado valido es un aviso que sigue ahi; lo demas (ilegible, ajeno, no es fichero) no lo es.
-            return MarkerOnDisk.ALREADY_PRESENT if existing_kind == _KIND_CONFIRMED else MarkerOnDisk.NOT_PERSISTED
-        if _write_marker_atomically(instance_directory, marker, content):
-            logger.warning("lastfm.purge_pending_marker.replaced existing=%s kind=%s", existing_kind, kind)
-            return MarkerOnDisk.WRITTEN
-        return MarkerOnDisk.NOT_PERSISTED
+    # `True` (hay algo con ese nombre, incluso un enlace colgante), `False` (ausente) o `None` (no se pudo determinar).
+    presence = _marker_presence(marker)
+    if presence:
+        return _resolve_existing_marker(instance_directory, marker, content, kind, appeared_after_check=False)
+    # Ausente y «no se pudo determinar» van por el mismo camino, y es a proposito: `os.path.lexists` trataba cualquier
+    # `OSError` como «no existe», que es fallar abierto (la guarda creia no haber marcador). Aqui «no se sabe» NO se
+    # da por ausente: se INTENTA crear con `O_EXCL`, que nunca pisa nada. Si no habia marcador, el aviso queda
+    # escrito (el lado util); si lo habia, `FileExistsError` lo detecta y se clasifica con el lector endurecido, asi
+    # que el aviso que ya hubiera se respeta y la etiqueta (`unreadable`...) dice lo que de verdad paso.
     # `O_CREAT|O_EXCL` directo sobre el marcador, no temporal + `os.link`: `link` falla con EPERM/ENOTSUP en
     # sistemas de ficheros sin enlaces duros y se perdia el unico aviso persistente. `O_EXCL` tampoco pisa un
     # fichero (ni sigue un enlace) creado entre la comprobacion y aqui.
@@ -316,9 +375,11 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> Ma
         try:
             descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
         except FileExistsError:
-            logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=unknown", kind)
-            # Carrera: otro proceso creo ese nombre entre la comprobacion y aqui; no se sabe que es.
-            return MarkerOnDisk.NOT_PERSISTED
+            # Ahora SI hay algo con ese nombre: o aparecio tras la comprobacion (`presence` era `False`) o la
+            # comprobacion no pudo verlo (`None`). En ambos casos se clasifica; `appeared_after_check` lo deja dicho.
+            return _resolve_existing_marker(
+                instance_directory, marker, content, kind, appeared_after_check=presence is False
+            )
         try:
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(content.encode("utf-8"))
@@ -374,7 +435,8 @@ def clear_purge_pending_marker(instance_directory: Path) -> None:
     registra que se borra y de que tipo, antes de borrarlo."""
     marker = instance_directory / PURGE_PENDING_MARKER_NAME
     try:
-        if os.path.lexists(marker):
+        # Solo «ausente» calla: si no se pudo determinar, se registra (con la etiqueta `unreadable`) y se intenta borrar.
+        if _marker_presence(marker) is not False:
             logger.warning("lastfm.purge_pending_marker.clearing existing=%s", _existing_marker_kind(marker))
         marker.unlink(missing_ok=True)
     except OSError as error:
