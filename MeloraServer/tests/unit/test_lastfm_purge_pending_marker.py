@@ -385,6 +385,110 @@ def test_clearing_an_absent_marker_logs_nothing(tmp_path, caplog) -> None:
     assert caplog.text == ""
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"0001-01-01T00:00:00+05:00\n",  # el extremo inferior: `astimezone` desborda y no es ValueError
+        b"9999-12-31T23:59:59-05:00\n",  # el superior: tambien desborda al convertir
+    ],
+)
+def test_a_watermark_out_of_range_is_unreadable_and_does_not_overflow(tmp_path, content) -> None:
+    (tmp_path / LAST_PURGE_WATERMARK_NAME).write_bytes(content)
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
+def test_a_watermark_directory_is_unreadable(tmp_path) -> None:
+    (tmp_path / LAST_PURGE_WATERMARK_NAME).mkdir()
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
+def test_a_watermark_symlink_is_unreadable_and_not_followed(tmp_path) -> None:
+    target = tmp_path / "otro"
+    target.write_text(_PURGE.isoformat(), encoding="utf-8")
+    try:
+        (tmp_path / LAST_PURGE_WATERMARK_NAME).symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("este sistema no crea enlaces simbolicos")
+
+    with pytest.raises(UnreadableWatermarkError):
+        read_last_purge_watermark(tmp_path)
+
+
+def test_an_oversized_watermark_is_unreadable_and_is_not_read_whole(tmp_path) -> None:
+    (tmp_path / LAST_PURGE_WATERMARK_NAME).write_bytes(b"2" * (module._WATERMARK_READ_LIMIT + 1))
+
+    with pytest.raises(UnreadableWatermarkError, match="demasiado grande"):
+        read_last_purge_watermark(tmp_path)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="las FIFO solo existen en POSIX")
+def test_a_fifo_watermark_is_unreadable_and_does_not_block(tmp_path) -> None:
+    import signal
+
+    os.mkfifo(tmp_path / LAST_PURGE_WATERMARK_NAME)
+
+    def give_up(*_args) -> None:
+        raise AssertionError("la lectura de la FIFO se ha bloqueado")
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    signal.alarm(5)  # si el codigo vuelve a ser vulnerable, esto da rojo en vez de colgar la bateria
+    try:
+        with pytest.raises(UnreadableWatermarkError):
+            read_last_purge_watermark(tmp_path)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize("predicate", ["is_symlink", "is_file", "exists"])
+def test_a_pathlib_predicate_that_raises_eacces_is_unreadable_not_a_crash(tmp_path, monkeypatch, caplog, predicate) -> None:
+    # En Python 3.12 (produccion) estos predicados relanzan EACCES; en 3.14 devuelven False. Aqui se SIMULA el 3.12
+    # parcheando el predicado: este Windows no puede reproducir el PermissionError real.
+    # Con un marcador ya existente, para ejercitar la rama de sustitucion y no solo la de creacion.
+    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP, now=_NOW) is True
+
+    def refuse(self, *args, **kwargs):
+        if self.name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real(self, *args, **kwargs)
+
+    real = getattr(module.Path, predicate)
+    monkeypatch.setattr(module.Path, predicate, refuse)
+
+    with caplog.at_level(logging.WARNING, logger=module.logger.name):
+        written = _write(tmp_path)
+        clear_purge_pending_marker(tmp_path)
+
+    if predicate == "exists":
+        # `exists` solo se consulta si es un enlace: aqui no lo es, asi que la escritura sustituye con normalidad.
+        assert written is True
+    else:
+        assert written is False
+        assert "existing=unreadable" in caplog.text
+        assert "not-a-regular-file" not in caplog.text
+
+
+def test_a_dangling_symlink_check_that_raises_eacces_does_not_crash(tmp_path, monkeypatch) -> None:
+    try:
+        (tmp_path / PURGE_PENDING_MARKER_NAME).symlink_to(tmp_path / "no-existe")
+    except (OSError, NotImplementedError):
+        pytest.skip("este sistema no crea enlaces simbolicos")
+    real = module.Path.exists
+
+    def refuse(self, *args, **kwargs):
+        if self.name == PURGE_PENDING_MARKER_NAME:
+            raise PermissionError(13, "denegado")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.Path, "exists", refuse)
+
+    assert _write(tmp_path) is False
+
+
 def test_clearing_removes_the_marker_and_tolerates_its_absence(tmp_path) -> None:
     _write(tmp_path)
 

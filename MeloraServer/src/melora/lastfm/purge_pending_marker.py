@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import stat
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -63,6 +64,8 @@ _KIND_NO_KIND_LINE = "no-kind-line"
 _KIND_UNRECOGNISED = "unrecognised-kind"
 _KIND_NOT_A_REGULAR_FILE = "not-a-regular-file"
 
+# La marca real ocupa ~32 bytes; el tope solo acota lo que alguien plante con ese nombre.
+_WATERMARK_READ_LIMIT = 256
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
@@ -110,22 +113,54 @@ def write_last_purge_watermark(instance_directory: Path, purged_at: datetime | N
     _fsync_directory(instance_directory)
 
 
+def _read_watermark_bytes(watermark: Path) -> bytes | None:
+    """Contenido de la marca, o `None` si no existe. Solo se lee un fichero corriente y con tope: un enlace, una FIFO
+    o un fichero enorme plantados con ese nombre son ilegibles, no un cuelgue ni un `MemoryError`.
+
+    `lstat` ANTES de abrir: una FIFO bloquea en el `open()`, no en el `read`, asi que un tope de tamano no basta. El
+    `open` lleva ademas `O_NOFOLLOW` y `O_NONBLOCK` (donde existen) y se vuelve a comprobar con `fstat`, por si el
+    nombre se cambia entre la comprobacion y la apertura."""
+    try:
+        status = os.lstat(watermark)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(status.st_mode):
+        raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es un fichero corriente")
+    flags = os.O_RDONLY | _O_BINARY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(watermark, flags)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(descriptor, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es un fichero corriente")
+        raw = handle.read(_WATERMARK_READ_LIMIT + 1)
+    if len(raw) > _WATERMARK_READ_LIMIT:
+        raise UnreadableWatermarkError("la marca de agua del ultimo purgado es demasiado grande")
+    return raw
+
+
 def read_last_purge_watermark(instance_directory: Path) -> datetime | None:
     """Fecha UTC (con zona) del ultimo purgado, o `None` si no hay marca (nunca se purgo). Si el contenido no se
-    puede interpretar lanza `UnreadableWatermarkError`; los errores de E/S (permisos...) salen tal cual."""
-    try:
-        raw = (instance_directory / LAST_PURGE_WATERMARK_NAME).read_bytes()
-    except FileNotFoundError:
+    puede interpretar lanza `UnreadableWatermarkError`; los errores de E/S (permisos...) salen tal cual.
+
+    Ilegible incluye lo que no es un fichero corriente (enlace, FIFO...), lo que supera el tope de lectura y una fecha
+    fuera de rango: una fecha fuera de rango es ilegible, no un fallo del modulo. La conversion a UTC va DENTRO del
+    `try` del parseo (`0001-01-01T00:00:00+05:00` lanza `OverflowError`, que no es `ValueError`), asi que el resto
+    del modulo solo ve fechas con zona UTC que ya se pueden convertir y formatear sin desbordar."""
+    raw = _read_watermark_bytes(instance_directory / LAST_PURGE_WATERMARK_NAME)
+    if raw is None:
         return None
     try:
         parsed = datetime.fromisoformat(raw.decode("utf-8").strip())
-    except ValueError as error:  # UnicodeDecodeError es ValueError
+        if parsed.tzinfo is None:
+            raise UnreadableWatermarkError("la marca de agua del ultimo purgado no lleva zona horaria")
+        in_utc = parsed.astimezone(UTC)
+    except (ValueError, OverflowError) as error:  # UnicodeDecodeError es ValueError
         raise UnreadableWatermarkError("la marca de agua del ultimo purgado no es una fecha valida") from error
-    if parsed.tzinfo is None:
-        raise UnreadableWatermarkError("la marca de agua del ultimo purgado no lleva zona horaria")
-    if parsed > datetime.now(UTC) + WATERMARK_FUTURE_TOLERANCE:
+    if in_utc > datetime.now(UTC) + WATERMARK_FUTURE_TOLERANCE:
         raise UnreadableWatermarkError("la marca de agua del ultimo purgado esta en el futuro")
-    return parsed.astimezone(UTC)
+    return in_utc
 
 
 def write_purge_pending_marker(
@@ -215,10 +250,13 @@ def _existing_marker_kind(marker: Path) -> str:
 
     Las etiquetas distinguen causas con consecuencias distintas: `unreadable` es un error de E/S, posiblemente
     transitorio (reintentar puede dar otro resultado); `no-kind-line` y `unrecognised-kind` son estables (fichero
-    ajeno, de un formato anterior o truncado); `not-a-regular-file` es un enlace o algo que no es un fichero."""
-    if marker.is_symlink() or not marker.is_file():
-        return _KIND_NOT_A_REGULAR_FILE
+    ajeno, de un formato anterior o truncado); `not-a-regular-file` es un enlace o algo que no es un fichero.
+
+    Los predicados de `pathlib` van dentro del `try`: en Python 3.12 (el de produccion) `is_symlink`/`is_file`/`exists`
+    relanzan `EACCES`, y en 3.14 devuelven `False`. Un fallo ahi es `unreadable` (transitorio), no `not-a-regular-file`."""
     try:
+        if marker.is_symlink() or not marker.is_file():
+            return _KIND_NOT_A_REGULAR_FILE
         with marker.open("rb") as handle:
             first_line = handle.readline(256).decode("utf-8", errors="replace").strip()
     except OSError:
@@ -227,6 +265,15 @@ def _existing_marker_kind(marker: Path) -> str:
         return _KIND_NO_KIND_LINE
     kind = first_line[len(_KIND_LINE_PREFIX) :]
     return kind if kind in (_KIND_CONFIRMED, _KIND_UNDETERMINED) else _KIND_UNRECOGNISED
+
+
+def _is_dangling_symlink(marker: Path) -> bool:
+    """Enlace colgante. Si el predicado falla (en 3.12 relanza `EACCES`) devuelve `False`: `_existing_marker_kind`
+    lo clasificara como `unreadable` y el aviso nuevo se suprime con rastro, sin tumbar la restauracion."""
+    try:
+        return marker.is_symlink() and not marker.exists()
+    except OSError:
+        return False
 
 
 def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bool:
@@ -238,7 +285,7 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
     marker = instance_directory / PURGE_PENDING_MARKER_NAME
     # `lexists` y no `exists`: un enlace simbolico colgante hace que `exists()` diga False y silenciaria el aviso.
     if os.path.lexists(marker):
-        if marker.is_symlink() and not marker.exists():
+        if _is_dangling_symlink(marker):
             logger.error("lastfm.purge_pending_marker.dangling_symlink")
             return False
         existing_kind = _existing_marker_kind(marker)

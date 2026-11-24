@@ -18,6 +18,7 @@ import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 
 from melora.backup.database_dump import _clip, build_pg_dump_env, run_subprocess
@@ -53,10 +54,23 @@ class RestoredFiles:
     avatars: int
 
 
+class PurgeNoticeStatus(StrEnum):
+    """Que paso con el aviso de «purgado de Last.fm pendiente» al restaurar.
+
+    Es un estado con nombre y no un `bool` para que `cli.py` pueda decirlo en la terminal sin adivinar: un registro
+    no basta, el operador no lo esta leyendo. `FAILED` significa que algo inesperado impidio decidir o dejar el
+    aviso; entonces se intento dejar el de «no se pudo determinar», pero no se puede garantizar que quedara.
+    """
+
+    SETTLED = "settled"
+    FAILED = "failed"
+
+
 @dataclass(frozen=True, slots=True)
 class RestoreResult:
     plan: RestorePlan
     files: RestoredFiles
+    purge_notice: PurgeNoticeStatus = PurgeNoticeStatus.SETTLED
 
 
 def build_pg_restore_argv(executable: str, settings: Settings, dump_file: Path) -> list[str]:
@@ -134,15 +148,51 @@ async def restore_backup(
 
     # Antes de los ficheros: las cachés compartidas de Last.fm viven en la base, y en cuanto esta esta restaurada el
     # aviso ya es cierto. Esperar al final convertiria un fallo de la copia de ficheros en un aviso que nunca se escribe.
-    await asyncio.to_thread(_settle_purge_pending_marker, state_directory, plan.manifest.started_at)
+    purge_notice = await asyncio.to_thread(_settle_purge_pending_marker, state_directory, plan.manifest.started_at)
 
     files = await asyncio.to_thread(
         restore_files, plan, media_root=media_root or DEFAULT_MEDIA_ROOT, artwork_root=artwork_root or load_artwork_root()
     )
-    return RestoreResult(plan=plan, files=files)
+    return RestoreResult(plan=plan, files=files, purge_notice=purge_notice)
 
 
-def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: str) -> None:
+def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: str) -> PurgeNoticeStatus:
+    """Guarda de la frontera: ninguna excepcion sale de aqui, y si una se traga, el operador se entera.
+
+    La garantia «un aviso no puede tumbar una restauracion» es una propiedad de ESTE punto (la base ya esta
+    restaurada y los ficheros aun no), y una lista de clases dentro del modulo del marcador no la puede sostener:
+    cualquier clase nueva (`OverflowError`, `TypeError`...) se escaparia y dejaria la base restaurada y los ficheros
+    sin restaurar. Por eso se atrapa `Exception` a secas, y NO `BaseException`: `KeyboardInterrupt` y
+    `asyncio.CancelledError` siguen propagandose.
+
+    No es silencio: se registra, se intenta dejar el aviso de «no se pudo determinar» (que NO ordena borrar) con
+    `backup_taken_at=None` para que no dependa de ninguna fecha, y ese ultimo intento tambien esta envuelto. Se
+    devuelve `FAILED` y `cli.py` lo dice en la terminal.
+    """
+    try:
+        _compare_purge_and_settle_marker(instance_directory, backup_started_at)
+    except Exception as error:
+        logger.error(
+            "restauracion: fallo inesperado al dejar el aviso de purgado de Last.fm (%s); se intenta dejar el aviso "
+            "de «no se pudo determinar»",
+            type(error).__name__,
+        )
+        try:
+            write_purge_undetermined_marker(
+                instance_directory,
+                reason=f"fallo inesperado al comparar el ultimo purgado con la copia ({type(error).__name__})",
+                backup_taken_at=None,
+            )
+        except Exception as last_resort_error:
+            logger.error(
+                "restauracion: tampoco se pudo dejar el aviso de «no se pudo determinar» (%s)",
+                type(last_resort_error).__name__,
+            )
+        return PurgeNoticeStatus.FAILED
+    return PurgeNoticeStatus.SETTLED
+
+
+def _compare_purge_and_settle_marker(instance_directory: Path, backup_started_at: str) -> None:
     """Deja el marcador de «purgado de Last.fm pendiente» cierto para la copia que acaba de restaurarse.
 
     Se compara con `started_at` y NO con `finished_at`: el volcado toma su instantanea al empezar, y `finished_at`
@@ -152,13 +202,15 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
     Dos direcciones. Purgado posterior a la copia: se escribe. Ausente o no posterior: se BORRA si lo hubiera, porque
     un aviso rancio de una restauracion anterior volveria a ordenar al operador borrar los datos de toda la instancia.
 
-    Nunca propaga: la base ya esta restaurada y un aviso no puede tumbar la restauracion. Si no se puede
-    comparar (marca ilegible o con fecha futura, fecha de la copia ilegible o error de E/S) no se sabe si hubo un
-    purgado posterior a la copia: se registra y se escribe el aviso de «no se pudo determinar», que NO ordena
-    borrar. Callar incumpliria la obligacion de avisar; el texto prescriptivo empujaria a un borrado de toda la
-    instancia a ciegas. Si ya hay un marcador, el aviso nuevo no lo pisa salvo que sea el confirmado y el existente el
-    de «no se pudo determinar» (el confirmado manda). Ese caso y toda supresion los registra el propio modulo del
-    marcador; aqui no se borra nada: no se sabe si el existente sigue vigente.
+    Esta funcion NO garantiza por si sola que no propaga: solo atrapa las clases que conoce. La garantia la impone
+    `_settle_purge_pending_marker`, que la envuelve. Si no se puede comparar (marca ilegible o con fecha futura,
+    fecha de la copia ilegible o error de E/S) no se sabe si hubo un purgado posterior a la copia: se registra y se
+    escribe el aviso de «no se pudo determinar», que NO ordena borrar. Callar incumpliria la obligacion de avisar;
+    el texto prescriptivo empujaria a un borrado de toda la instancia a ciegas.
+
+    Precedencia si ya hay un marcador (la decide el modulo del marcador): un «no determinado» existente se
+    sustituye por CUALQUIER aviso nuevo; un confirmado existente y uno de tipo desconocido no se pisan. Esos casos
+    y toda supresion los registra el propio modulo; aqui no se borra nada: no se sabe si el existente sigue vigente.
     """
     try:
         backup_started = datetime.fromisoformat(backup_started_at)
@@ -260,6 +312,7 @@ def _overwrite_file(source: Path, target: Path) -> None:
 
 
 __all__ = [
+    "PurgeNoticeStatus",
     "RestoreResult",
     "RestoredFiles",
     "build_pg_restore_argv",

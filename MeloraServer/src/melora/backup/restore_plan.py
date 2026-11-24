@@ -20,10 +20,16 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import melora
 
-from melora.backup.database_dump import DUMP_MAGIC, MEDIA_SET_NAME, PARTIAL_SUFFIX, TIMESTAMP_FORMAT
+from melora.backup.database_dump import (
+    DUMP_MAGIC,
+    MANIFEST_INSTANT_FORMAT,
+    MEDIA_SET_NAME,
+    PARTIAL_SUFFIX,
+    TIMESTAMP_FORMAT,
+)
 from melora.backup.errors import BackupError
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
-from melora.backup.retention import PURGING_SUFFIX
+from melora.backup.retention import MANIFEST_NAME_TOLERANCE, PURGING_SUFFIX
 
 ARTWORK_SET_NAME = "artwork"
 AVATARS_SET_NAME = "avatars"
@@ -75,6 +81,7 @@ def validate_backup(backup_directory: Path) -> RestorePlan:
     """Valida una copia sin tocar nada. Cada rechazo es un `BackupError` con su propio mensaje."""
     _check_directory_name(backup_directory)
     manifest = _read_manifest(backup_directory)
+    _check_started_at(backup_directory, manifest)
     dump_file = _check_dump(backup_directory, manifest)
     _check_alembic_revision(manifest)
     journal_file = _check_journal_export(backup_directory, manifest)
@@ -160,6 +167,24 @@ def _read_manifest(backup_directory: Path) -> BackupManifest:
         return read_manifest(path)
     except (ManifestError, OSError, UnicodeDecodeError) as error:
         raise BackupError(f"no se puede leer {MANIFEST_FILE_NAME} de la copia: {error}") from error
+
+
+def _check_started_at(backup_directory: Path, manifest: BackupManifest) -> None:
+    """`started_at` viene del directorio de la copia (limite de confianza) y la restauracion lo compara con la
+    marca de agua del purgado de Last.fm: uno lejano en UTC no desborda y haria borrar un aviso confirmado valido.
+    Misma regla que `retention`: el nombre y `started_at` son el mismo instante, con su tolerancia de redondeo."""
+    try:
+        started = datetime.strptime(manifest.started_at, MANIFEST_INSTANT_FORMAT)
+    except ValueError as error:
+        raise BackupError(
+            f"started_at del manifiesto no tiene el formato {MANIFEST_INSTANT_FORMAT}: no es una copia valida"
+        ) from error
+    stamped = datetime.strptime(backup_directory.name, TIMESTAMP_FORMAT)
+    if abs(started - stamped) > MANIFEST_NAME_TOLERANCE:
+        raise BackupError(
+            f"started_at del manifiesto no coincide con el nombre {backup_directory.name}: el nombre "
+            f"({TIMESTAMP_FORMAT}) y started_at ({MANIFEST_INSTANT_FORMAT}) tienen que ser el mismo instante"
+        )
 
 
 def _check_dump(backup_directory: Path, manifest: BackupManifest) -> Path:

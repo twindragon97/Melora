@@ -277,7 +277,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.backup.errors import BackupError
-    from melora.backup.restore import restore_backup
+    from melora.backup.restore import PurgeNoticeStatus, restore_backup
     from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.backup.restore_plan import validate_backup
 
@@ -327,6 +327,13 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
 
+    if result.purge_notice is PurgeNoticeStatus.FAILED:
+        print(
+            "ATENCIÓN: no se pudo comprobar ni dejar con seguridad el aviso de purgado de Last.fm. Si hubo un "
+            "purgado posterior a la copia, las cachés de Last.fm restauradas pueden contener datos ya purgados: "
+            "revisa el registro y, si es el caso, ejecuta `melora lastfm purge-data`.",
+            file=sys.stderr,
+        )
     print(
         f"Restaurada la copia {backup_directory} (revisión de Alembic {result.plan.manifest.database.alembic_revision}). "
         f"Ficheros devueltos: media {result.files.media}, carátulas {result.files.artwork}, "

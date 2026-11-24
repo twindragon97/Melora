@@ -4566,6 +4566,54 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 94. Las pruebas corren en Python 3.14 y el servidor en 3.12, y hay comportamientos que difieren (2026-11-24)
+
+**Estado: abierto, y es un riesgo del proyecto entero, no de una pieza.** Salió como agravante de un hallazgo de
+§93, y vale más que el hallazgo.
+
+### Lo medido, por mí, en los dos sitios
+
+| | versión | `_ignore_error(EACCES)` | `is_file()` sobre un fichero en un directorio sin permisos |
+|---|---|---|---|
+| **venv local, donde corre la batería** | **3.14.0** | — (delega en `os.path.*`, que se traga todo) | **`False`, en silencio** |
+| **imagen de producción** (`python:3.12-slim`, uid **999**) | **3.12.16** | **`False`** | **`PermissionError` (errno 13)** |
+
+Medido con el contenedor real: `is_file`, `is_symlink` y `exists` **los tres lanzan** `PermissionError`. En 3.12
+`Path.exists/is_file/is_symlink` hacen `stat` y relanzan lo que `_ignore_error` no cubre, y `_IGNORED_ERRNOS` sólo
+tiene `ENOENT, ENOTDIR, EBADF, ELOOP`; en 3.14 delegan en `os.path.*`.
+
+`pyproject.toml:6` dice `requires-python = ">=3.12"`, así que **3.14 no es una mala configuración**: está permitido.
+Lo que no está escrito en ninguna parte es que **el entorno donde se verifica no es el entorno donde se ejecuta**.
+
+### Por qué importa más de lo que parece
+
+**La consecuencia no es «una prueba falla distinto»: es que una clase entera de defecto es invisible aquí.** El
+hallazgo de §93 es exactamente eso — tres predicados fuera de un `try` que en producción tumban una restauración y
+en el portátil devuelven `False` sin ruido—, y **lo encontró una puerta leyendo, no la batería ejecutando**. Ninguna
+de las 8318 pruebas podía verlo.
+
+Y no es sólo `pathlib`. Entre 3.12 y 3.14 cambian cosas que este proyecto usa a diario: comportamiento de
+`asyncio`, mensajes y clases de excepción, orden de resolución en algunos módulos de la biblioteca estándar. Cada
+diferencia es un sitio donde «verde aquí» no implica «verde allí».
+
+**Agravante que ya está medido aparte:** hay **9 ficheros** con pruebas que se **saltan por plataforma**
+(`posix_only` / `skipif win32`), y la receta para ejecutarlas de verdad en Linux ya está escrita
+(`m25-p7-plan.md` §4bis). O sea que el proyecto ya tiene **dos** huecos del mismo tipo: la plataforma y la versión.
+La receta cubre el primero y **no** el segundo.
+
+### Las salidas, con su coste
+
+1. **Alinear el venv local a 3.12.** Lo que se verifica pasa a ser lo que se ejecuta, y el hueco desaparece de
+   golpe. Cuesta recrear el entorno en la máquina del owner y volver a medir los tiempos de las baterías.
+2. **Dejar 3.14 y ejecutar en el contenedor las pruebas sensibles a versión.** Barato por prueba, pero exige
+   **saber cuáles son sensibles**, y el hallazgo de hoy demuestra que eso no se sabe de antemano — es justo lo que
+   se nos escapó.
+3. **Las dos versiones, en una pasada de verificación aparte.** Lo correcto y lo más caro: la batería de
+   integración son **2 h 15** por pasada.
+
+**Mi recomendación es la 1**, porque las otras dos dependen de adivinar qué es sensible, y hoy ya falló esa
+suposición. **Es decisión del owner**, porque le toca el entorno de su máquina.
+
 ## 93. La octava ronda: el arreglo que cerraba «un aviso no puede tumbar una restauración» deja tres caminos que sí (2026-11-23)
 
 **Estado: abierto. BLOQUEO por las dos puertas, convergido, y una pieza medida por mí.** La batería completa pasó

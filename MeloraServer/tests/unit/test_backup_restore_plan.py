@@ -41,6 +41,7 @@ def _build_backup(
     journal_sha: str | None = None,
     with_journal_block: bool = True,
     manifest_version: int = 1,
+    started_at: str = "2026-11-21T10:01:00Z",
 ) -> Path:
     directory.mkdir(parents=True)
     body = DUMP_BYTES if dump is None else dump
@@ -51,8 +52,8 @@ def _build_backup(
     manifest = {
         "manifest_version": manifest_version,
         "instance_id": "instancia-de-prueba",
-        "started_at": "2026-11-21T10:00:00Z",
-        "finished_at": "2026-11-21T10:01:00Z",
+        "started_at": started_at,
+        "finished_at": "2026-11-21T10:02:00Z",
         "database": {
             "file": "database.dump",
             "format": "custom",
@@ -112,6 +113,33 @@ def test_unfinished_backup_is_refused(tmp_path: Path) -> None:
 def test_directory_not_named_as_timestamp_is_refused(tmp_path: Path, name: str) -> None:
     backup = _build_backup(tmp_path / name)
     with pytest.raises(BackupError, match="no se llama como una marca de tiempo"):
+        validate_backup(backup)
+
+
+def test_far_future_utc_started_at_is_refused(tmp_path: Path) -> None:
+    # Un started_at lejano en UTC no desborda y haria borrar un aviso de purgado de Last.fm confirmado y valido.
+    backup = _build_backup(tmp_path / GOOD_NAME, started_at="9999-12-31T23:59:59Z")
+    with pytest.raises(BackupError, match="mismo instante"):
+        validate_backup(backup)
+
+
+@pytest.mark.parametrize("started_at", ["ayer", "2026-11-21T10:01:00+00:00", "2026-11-21 10:01:00"])
+def test_unparseable_started_at_is_refused(tmp_path: Path, started_at: str) -> None:
+    backup = _build_backup(tmp_path / GOOD_NAME, started_at=started_at)
+    with pytest.raises(BackupError, match="started_at del manifiesto no tiene el formato"):
+        validate_backup(backup)
+
+
+@pytest.mark.parametrize("started_at", ["2026-11-21T10:00:59Z", "2026-11-21T10:01:00Z", "2026-11-21T10:01:02Z"])
+def test_started_at_within_rounding_tolerance_is_accepted(tmp_path: Path, started_at: str) -> None:
+    backup = _build_backup(tmp_path / GOOD_NAME, started_at=started_at)
+    assert validate_backup(backup).backup_directory == backup
+
+
+@pytest.mark.parametrize("started_at", ["2026-11-21T10:01:03Z", "2026-11-21T10:00:00Z", "2026-11-21T10:05:00Z"])
+def test_started_at_minutes_away_from_name_is_refused(tmp_path: Path, started_at: str) -> None:
+    backup = _build_backup(tmp_path / GOOD_NAME, started_at=started_at)
+    with pytest.raises(BackupError, match="mismo instante"):
         validate_backup(backup)
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import stat
 from datetime import UTC, datetime
@@ -193,6 +194,12 @@ async def test_an_absent_set_is_zero_files_and_no_error(harness: _Harness) -> No
 
 @POSIX_ONLY
 async def test_modes_are_0600_for_files_and_0700_for_directories_including_intermediates(harness: _Harness) -> None:
+    # La raiz de caratulas se crea aqui a proposito: `make_directories` exige que su base EXISTA, y en produccion
+    # `/data/artwork` es un punto de montaje de volumen, asi que existe siempre. Sin esta linea la prueba fallaba
+    # en Linux con ENOENT -- medido el 2026-11-24 en el contenedor, y fallaba igual en el commit anterior, asi que
+    # no era una regresion: es que al estar marcada «solo POSIX» no se habia ejecutado NUNCA en ninguna parte. Las
+    # otras pruebas no lo notan porque escriben antes en `artwork/...`, que crea la raiz de rebote.
+    harness.artwork_root.mkdir(parents=True, exist_ok=True)
     _write(harness.backup / "media" / "a" / "b" / "c.mp3", b"new")
     _write(harness.media_root / "a" / "b" / "c.mp3", b"old")
     (harness.media_root / "a" / "b" / "c.mp3").chmod(0o644)
@@ -336,14 +343,19 @@ async def test_an_unusable_backup_date_without_a_prior_notice_writes_the_undeter
     assert "no es una fecha" not in content
 
 
-async def test_an_io_error_reading_the_watermark_without_a_prior_notice_writes_the_undetermined_notice(
+async def test_a_watermark_that_is_a_directory_without_a_prior_notice_writes_the_undetermined_notice(
     harness: _Harness,
 ) -> None:
+    # El motivo cambio al acotar el lector (2026-11-24): un directorio ya NO llega como error de E/S, porque
+    # `read_last_purge_watermark` comprueba con `lstat` que sea un fichero corriente ANTES de abrir -- lo que
+    # ademas impide que una FIFO plantada aqui cuelgue la restauracion para siempre. El comportamiento que
+    # importa no cambia (se deja el aviso de «no se pudo determinar»); lo que mejora es el motivo, que ahora
+    # dice QUE pasa y no solo que no se pudo leer.
     (harness.instance / LAST_PURGE_WATERMARK_NAME).mkdir()
 
     await harness.go()
 
-    _assert_undetermined_notice(harness, reason_fragment="no se pudo leer la marca de agua")
+    _assert_undetermined_notice(harness, reason_fragment="no es un fichero corriente")
 
 
 async def test_the_determined_and_undetermined_notices_use_different_texts(harness: _Harness) -> None:
@@ -516,8 +528,85 @@ async def test_a_backup_date_in_the_dump_format_is_compared_and_writes_the_warni
 async def test_the_purge_pending_marker_is_settled_after_the_database_and_before_the_files(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(restore, "_settle_purge_pending_marker", lambda *args: harness.events.append("marker"))
+    def settle(*args):
+        harness.events.append("marker")
+        return restore.PurgeNoticeStatus.SETTLED
+
+    monkeypatch.setattr(restore, "_settle_purge_pending_marker", settle)
 
     await harness.go()
 
     assert harness.events == ["validate", "S1", "pg_restore", "marker", "files"]
+
+
+def _failing(error: BaseException):
+    def fail(*args, **kwargs):
+        raise error
+
+    return fail
+
+
+@pytest.mark.parametrize("error", [RuntimeError("boom"), TypeError("futuro"), OverflowError("fecha")])
+async def test_an_unexpected_error_in_the_marker_does_not_abort_the_restore_and_is_reported(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    monkeypatch.setattr(restore, "read_last_purge_watermark", _failing(error))
+
+    result = await harness.go()
+
+    assert harness.events[-1] == "files"
+    assert result.purge_notice is restore.PurgeNoticeStatus.FAILED
+    # El ultimo recurso dejo el aviso de «no se pudo determinar».
+    assert _pending_marker(harness).is_file()
+
+
+async def test_when_the_last_resort_also_fails_the_restore_still_finishes(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(restore, "read_last_purge_watermark", _failing(RuntimeError("boom")))
+    monkeypatch.setattr(restore, "write_purge_undetermined_marker", _failing(TypeError("tambien")))
+    monkeypatch.setattr(restore, "write_purge_pending_marker", _failing(TypeError("tambien")))
+
+    result = await harness.go()
+
+    assert harness.events[-1] == "files"
+    assert result.purge_notice is restore.PurgeNoticeStatus.FAILED
+    assert "tampoco se pudo dejar el aviso" in caplog.text
+
+
+async def test_the_last_resort_does_not_depend_on_any_date(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(restore, "read_last_purge_watermark", _failing(RuntimeError("boom")))
+    monkeypatch.setattr(restore, "write_purge_undetermined_marker", lambda *a, **kw: calls.append(kw) or True)
+
+    await harness.go()
+
+    assert [call["backup_taken_at"] for call in calls] == [None]
+
+
+@pytest.mark.parametrize("error", [asyncio.CancelledError(), KeyboardInterrupt()])
+async def test_cancellation_and_keyboard_interrupt_still_propagate(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    # Sin tope, una prueba de cancelacion se cuelga en vez de dar rojo.
+    monkeypatch.setattr(restore, "read_last_purge_watermark", _failing(error))
+
+    with pytest.raises(type(error)):
+        await asyncio.wait_for(asyncio.to_thread(restore._settle_purge_pending_marker, harness.instance, "2026-11-20T10:30:05Z"), timeout=5)
+
+
+async def test_the_normal_path_does_not_fire_the_last_resort(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Sin esto, un `TypeError` futuro se disfrazaria de aviso «no determinado» y nadie lo veria.
+    _set_watermark(harness, "2026-11-19T08:00:00+00:00")
+    calls: list[dict] = []
+    monkeypatch.setattr(restore, "write_purge_undetermined_marker", lambda *a, **kw: calls.append(kw) or True)
+
+    result = await harness.go()
+
+    assert calls == []
+    assert result.purge_notice is restore.PurgeNoticeStatus.SETTLED

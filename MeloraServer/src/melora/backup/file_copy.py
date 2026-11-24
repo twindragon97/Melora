@@ -78,7 +78,13 @@ def _open_source(path: Path) -> int:
 
 
 def make_directories(base: Path, relative_parts: tuple[str, ...]) -> Path:
-    """Crea cada nivel con modo explícito: `parents=True` dejaría 0755 los intermedios."""
+    """Crea cada nivel con modo explícito: `parents=True` dejaría 0755 los intermedios.
+
+    **Exige que `base` ya exista**: no se crea aquí a propósito. Los dos `base` reales (`/data/media` y
+    `/data/artwork`) son puntos de montaje de volumen, así que existen siempre, y fijarles el modo desde aquí
+    pisaría los permisos que decide el despliegue. Si `base` no existe, el primer nivel falla con `ENOENT` y la
+    copia o la restauración se detienen con el nombre del directorio en el error.
+    """
     current = base
     for part in relative_parts:
         current = current / part
