@@ -92,7 +92,7 @@ def purge_old_backups(
         try:
             os.rename(path, doomed)
         except OSError as error:
-            logger.error("No se pudo marcar para borrar %s: %s", path.name, type(error).__name__)
+            logger.error("No se pudo marcar para borrar %r: %s", path.name, type(error).__name__)
             failed.append(path.name)
             continue
         if _remove(doomed, remove_tree, failed):
@@ -184,14 +184,28 @@ def _not_good(directory: Path, reason: str) -> None:
 
     Solo el nombre del directorio (una marca de tiempo) y una etiqueta: los registros de esta pieza no llevan rutas.
     """
-    logger.warning("Copia %s no cuenta como buena (no se borra): %s", directory.name, reason)
+    logger.warning("Copia %r no cuenta como buena (no se borra): %s", directory.name, reason)
     return None
+
+
+def _is_plain_directory(entry: Path) -> bool:
+    """True si la entrada es un directorio que no es enlace simbolico.
+
+    En Python 3.12 `is_symlink`/`is_dir` LANZAN `PermissionError` sobre una entrada ilegible (en 3.14 devuelven
+    False): sin este `try`, una sola entrada ilegible abortaria la retencion entera, que corre dentro de la pasada
+    de copia. Se salta, pero con rastro.
+    """
+    try:
+        return not entry.is_symlink() and entry.is_dir()
+    except OSError as error:
+        logger.warning("Entrada %r no se pudo inspeccionar (se salta): %s", entry.name, type(error).__name__)
+        return False
 
 
 def _good_backups_newest_first(instance_dir: Path, now: datetime) -> list[Path]:
     keyed: list[tuple[tuple[datetime, str], Path]] = []
     for entry in instance_dir.iterdir():
-        if entry.is_symlink() or not entry.is_dir():
+        if not _is_plain_directory(entry):
             continue
         key = _good_backup_order_key(entry, instance_dir, now)
         if key is not None:
@@ -201,22 +215,31 @@ def _good_backups_newest_first(instance_dir: Path, now: datetime) -> list[Path]:
 
 
 def _purging_leftovers(instance_dir: Path) -> list[Path]:
-    return [
-        entry
-        for entry in instance_dir.iterdir()
-        if entry.name.endswith(PURGING_SUFFIX)
+    leftovers: list[Path] = []
+    for entry in instance_dir.iterdir():
         # Sólo restos que este código pudo producir (`<marca de tiempo>.purging`): un `*.purging` ajeno no se borra.
-        and is_backup_name(entry.name.removesuffix(PURGING_SUFFIX))
-        and not entry.is_symlink()
-        and entry.is_dir()
-    ]
+        if not entry.name.endswith(PURGING_SUFFIX) or not is_backup_name(entry.name.removesuffix(PURGING_SUFFIX)):
+            continue
+        try:
+            is_symlink = entry.is_symlink()
+        except OSError as error:
+            logger.warning("Resto %r no se pudo inspeccionar (se salta): %s", entry.name, type(error).__name__)
+            continue
+        if is_symlink:
+            # No se sigue ni se borra (un enlace nunca debe llevar el borrado fuera del arbol), pero tampoco se
+            # descarta en silencio: nadie mas lo mira y se quedaria ahi para siempre sin que el operador lo sepa.
+            logger.warning("Resto %r es un enlace simbolico y no se borra: revisar a mano (symlink_purging)", entry.name)
+            continue
+        if _is_plain_directory(entry):
+            leftovers.append(entry)
+    return leftovers
 
 
 def _remove(directory: Path, remove_tree: Callable[[Path], None], failed: list[str]) -> bool:
     try:
         remove_tree(directory)
     except OSError as error:
-        logger.error("No se pudo terminar de borrar %s: %s", directory.name, type(error).__name__)
+        logger.error("No se pudo terminar de borrar %r: %s", directory.name, type(error).__name__)
         failed.append(directory.name)
         return False
     return True

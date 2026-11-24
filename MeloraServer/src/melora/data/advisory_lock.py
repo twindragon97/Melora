@@ -469,12 +469,20 @@ async def backup_pass_lock_is_held(engine: AsyncEngine) -> bool:
 
     Un cerrojo de dos enteros vive en `pg_locks` con `classid`/`objid` y `objsubid = 2`.
     Solo cuentan los concedidos: quien espera no la tiene.
+
+    El filtro por `database` NO se debe quitar por «simplificar». Los cerrojos
+    consultivos son **por base de datos**, pero `pg_locks` es **del cluster**: sin el
+    filtro, un cerrojo con la misma clave tomado desde otra base del cluster se leeria
+    como «tomada». En pruebas da rojas falsas (hay seis bases de Melora). En
+    produccion es peor: un `in_progress` falso taparia un `failed` en el estado de
+    salud de las copias, y el owner creeria que la copia esta en marcha cuando fallo.
     """
     statement = text(
         "SELECT EXISTS ("
         "SELECT 1 FROM pg_locks "
         "WHERE locktype = 'advisory' AND classid = :classid AND objid = :objid "
-        "AND objsubid = 2 AND granted)"
+        "AND objsubid = 2 AND granted "
+        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
     )
     params = {"classid": BACKUP_PASS_LOCK_CLASSID, "objid": BACKUP_PASS_LOCK_OBJID}
     async with engine.connect() as connection:

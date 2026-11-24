@@ -356,6 +356,79 @@ def test_symlinks_are_not_followed(tmp_path: Path) -> None:
     assert (instance_dir / _stamp(1)).is_symlink()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="los enlaces simbolicos exigen privilegios en Windows")
+def test_a_purging_entry_that_is_a_symlink_is_not_followed_and_leaves_a_trace(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    instance_dir = tmp_path / "inst"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious").write_text("x")
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 8)]
+    link = instance_dir / (_stamp(20) + PURGING_SUFFIX)
+    os.symlink(outside, link)
+    with caplog.at_level(logging.WARNING, logger="melora.backup.retention"):
+        purge_old_backups(created[-1], now=_NOW)
+    assert (outside / "precious").exists()
+    assert link.is_symlink()
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(link.name in m and "symlink_purging" in m for m in messages)
+
+
+def test_an_unreadable_entry_is_skipped_with_a_trace_and_the_rest_is_still_purged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 10)]
+    unreadable = instance_dir / _stamp(15)
+    unreadable.mkdir()
+    unreadable_leftover = instance_dir / (_stamp(16) + PURGING_SUFFIX)
+    unreadable_leftover.mkdir()
+    real_is_symlink = Path.is_symlink
+
+    # Este Windows no reproduce el EACCES de Python 3.12 sobre una entrada ilegible: se simula parcheando el predicado.
+    def is_symlink(self: Path) -> bool:
+        if self.name in {unreadable.name, unreadable_leftover.name}:
+            raise PermissionError(13, "Permission denied")
+        return real_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    with caplog.at_level(logging.WARNING, logger="melora.backup.retention"):
+        result = purge_old_backups(created[-1], now=_NOW)
+    assert result.kept == tuple(_stamp(day) for day in range(9, 2, -1))
+    assert result.purged == (_stamp(2), _stamp(1))
+    assert unreadable.exists()
+    assert unreadable_leftover.exists()
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(unreadable.name in m and "PermissionError" in m for m in messages)
+    assert any(unreadable_leftover.name in m and "PermissionError" in m for m in messages)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="un salto de linea no se puede usar en un nombre en Windows")
+def test_a_directory_name_with_a_newline_cannot_forge_a_log_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    instance_dir = tmp_path / "inst"
+    honest = _make_backup(instance_dir, _stamp(20))
+    hostile = instance_dir / "falso\nERROR inventado"
+    hostile.mkdir()
+    real_is_symlink = Path.is_symlink
+
+    # Los nombres que no son marca de tiempo no se registran por el camino normal: se fuerza el aviso de entrada
+    # ilegible, que si emite el nombre de cualquier entrada.
+    def is_symlink(self: Path) -> bool:
+        if self.name == hostile.name:
+            raise PermissionError(13, "Permission denied")
+        return real_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    with caplog.at_level(logging.WARNING, logger="melora.backup.retention"):
+        purge_old_backups(honest, now=_NOW)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("falso" in m for m in messages)
+    assert all("\n" not in m for m in messages)
+
+
 def test_hard_links_survive_the_purge_of_the_oldest_backup(tmp_path: Path) -> None:
     instance_dir = tmp_path / "inst"
     created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 9)]

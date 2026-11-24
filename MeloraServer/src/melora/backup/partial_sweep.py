@@ -17,6 +17,14 @@ Como `purge_old_backups`, se RENOMBRA primero a `<marca>.purging` (atomico) y so
 borrado interrumpido no deja algo que pase por otra cosa, y `purge_old_backups` termina esos `.purging` despues.
 
 Solo se mira el contenido directo de `instance_dir`; no se sube de nivel.
+
+PREMISA DE SEGURIDAD (revisar este modulo si deja de ser cierta): hoy existe UN SOLO creador de `.partial`,
+`dump_database`, llamado solo desde `create_database_backup`, llamado solo desde la pasada de copia, que toma la
+clave 15. Por eso un `.partial` que no es el `exclude` es un resto muerto. En cuanto alguien anada otro creador
+(una copia manual por CLI, por ejemplo) que no tome la clave 15, este barrido podria borrar una copia VIVA.
+
+Tolerancia a fallos de lectura: en Python 3.12 (produccion) `is_symlink`, `is_dir` y `exists` RELANZAN `EACCES`;
+en 3.14 devuelven `False` en silencio. Una entrada ilegible se salta (`unreadable`) y el barrido sigue con el resto.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ class PartialSweepResult:
     swept: tuple[str, ...]
     skipped: tuple[str, ...]
     failed: tuple[str, ...]
+    listing_failed: bool = False
 
 
 def sweep_partial_backups(
@@ -62,12 +71,22 @@ def sweep_partial_backups(
     skipped: list[str] = []
     failed: list[str] = []
 
-    for entry in sorted(instance_dir.iterdir(), key=lambda path: path.name):
+    # Si no se puede ni listar el directorio no hay nada que barrer: se registra y se devuelve vacio en lugar de
+    # propagar, porque el barrido va dentro de la pasada de copia y limpiar nunca debe tumbar la copia.
+    # `sorted` consume el iterador aqui dentro, asi que un fallo a mitad del listado tambien cae en este `try`.
+    try:
+        entries = sorted(instance_dir.iterdir(), key=lambda path: path.name)
+    except OSError as error:
+        logger.error("No se pudo listar el directorio de copias para barrer: %s", type(error).__name__)
+        return PartialSweepResult(swept=(), skipped=(), failed=(), listing_failed=True)
+
+    for entry in entries:
         if not entry.name.endswith(PARTIAL_SUFFIX):
             continue
         reason = _skip_reason(entry, excluded_names)
         if reason is not None:
-            logger.warning("Resto %s no se borra: %s", entry.name, reason)
+            # `!r`: el nombre aun no esta validado y un salto de linea dentro falsificaria una linea del registro.
+            logger.warning("Resto %r no se borra: %s", entry.name, reason)
             skipped.append(entry.name)
             continue
         if _sweep_one(entry, remove_tree):
@@ -81,10 +100,13 @@ def sweep_partial_backups(
 def _skip_reason(entry: Path, excluded_names: set[str]) -> str | None:
     if entry.name in excluded_names:
         return "in_progress"
-    if entry.is_symlink():
-        return "symlink"
-    if not entry.is_dir():
-        return "not_a_directory"
+    try:
+        if entry.is_symlink():
+            return "symlink"
+        if not entry.is_dir():
+            return "not_a_directory"
+    except OSError:
+        return "unreadable"
     if not is_backup_name(entry.name.removesuffix(PARTIAL_SUFFIX)):
         return "name_not_a_backup"
     return None
@@ -93,10 +115,21 @@ def _skip_reason(entry: Path, excluded_names: set[str]) -> str | None:
 def _sweep_one(entry: Path, remove_tree: Callable[[Path], None]) -> bool:
     # Renombrar PRIMERO: tras esta linea el nombre `.partial` ya no existe, pase lo que pase al borrar.
     doomed = entry.with_name(entry.name.removesuffix(PARTIAL_SUFFIX) + PURGING_SUFFIX)
+    # En POSIX `rename` sobre un directorio DESTINO VACIO lo reemplaza sin avisar; un `.purging` previo con la misma
+    # marca no es nuestro para pisarlo. Se deja el `.partial`: `purge_old_backups` termina el `.purging` y la
+    # proxima pasada barre el `.partial`.
+    if os.path.lexists(doomed):
+        logger.error("No se marca %s para borrar: ya existe %s", entry.name, doomed.name)
+        return False
     try:
         os.rename(entry, doomed)
     except OSError as error:
         logger.error("No se pudo marcar para borrar %s: %s", entry.name, type(error).__name__)
+        return False
+    # Si entre la comprobacion y el rename alguien cambio la entrada por un enlace, queda un `.purging` que es un
+    # enlace y que `retention` descarta por `is_symlink`: inerte pero permanente. Aqui solo se hace visible.
+    if os.path.islink(doomed):
+        logger.error("%s quedo como enlace simbolico y nadie lo borrara; revisar a mano", doomed.name)
         return False
     try:
         # Seguro con enlaces duros dentro: `unlink` sobre un enlace solo baja el contador y el dato sobrevive

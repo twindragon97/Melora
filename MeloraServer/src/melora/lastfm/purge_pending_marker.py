@@ -34,6 +34,7 @@ import os
 import secrets
 import stat
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,17 @@ _KIND_NOT_A_REGULAR_FILE = "not-a-regular-file"
 _WATERMARK_READ_LIMIT = 256
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
+
+
+class MarkerOnDisk(StrEnum):
+    """Estado del aviso en disco tras intentar escribirlo. Dice lo que HAY, no lo que hizo la funcion.
+
+    Ningun miembro es falsy: un `if resultado:` seria siempre verdadero y cambiaria de sentido en silencio. Quien
+    llame debe comparar con un miembro."""
+
+    WRITTEN = "written"  # escrito, o sustituyendo a uno de «no determinado»: queda el aviso nuevo
+    ALREADY_PRESENT = "already-present"  # benigno: ya habia un confirmado valido y queda ese
+    NOT_PERSISTED = "not-persisted"  # no queda aviso: fallo de escritura o el nombre lo ocupa algo que no es un aviso
 
 
 class UnreadableWatermarkError(Exception):
@@ -169,10 +181,10 @@ def write_purge_pending_marker(
     backup_taken_at: datetime,
     last_purge_at: datetime,
     now: datetime | None = None,
-) -> bool:
+) -> MarkerOnDisk:
     """Escribe el marcador confirmado, modo 0600. Sustituye a uno de «no se pudo determinar»; un confirmado
-    existente se deja intacto (conserva la fecha de la primera deteccion). Devuelve `False` si no se escribio
-    (suprimido, o un fallo; ambos se registran y no se propagan: es un aviso)."""
+    existente se deja intacto (conserva la fecha de la primera deteccion). Devuelve el estado del disco
+    (`MarkerOnDisk`); una supresion o un fallo se registran y no se propagan: es un aviso."""
     detected = (now or datetime.now(UTC)).isoformat()
     content = (
         f"{_KIND_LINE_PREFIX}{_KIND_CONFIRMED}\n"
@@ -198,7 +210,7 @@ def write_purge_undetermined_marker(
     reason: str,
     backup_taken_at: datetime | None,
     now: datetime | None = None,
-) -> bool:
+) -> MarkerOnDisk:
     """Escribe el marcador cuando NO se pudo determinar si la copia es anterior a un purgado. Misma ruta, modo y
     reglas que `write_purge_pending_marker` (sustituye a otro «no determinado», no pisa un confirmado, no
     propaga fallos), pero el texto NO ordena
@@ -276,7 +288,7 @@ def _is_dangling_symlink(marker: Path) -> bool:
         return False
 
 
-def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bool:
+def _create_marker_file(instance_directory: Path, content: str, kind: str) -> MarkerOnDisk:
     """Crea el marcador. Un marcador de «no se pudo determinar» existente se SUSTITUYE por cualquier aviso nuevo: el
     confirmado manda, y otro «no determinado» describe la restauracion actual (el viejo habla de OTRA copia). Un
     confirmado existente no se pisa (conserva la fecha de la primera deteccion), ni uno de tipo desconocido. Cada
@@ -287,15 +299,16 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
     if os.path.lexists(marker):
         if _is_dangling_symlink(marker):
             logger.error("lastfm.purge_pending_marker.dangling_symlink")
-            return False
+            return MarkerOnDisk.NOT_PERSISTED
         existing_kind = _existing_marker_kind(marker)
         if existing_kind != _KIND_UNDETERMINED:
             logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=%s", kind, existing_kind)
-            return False
+            # Solo un confirmado valido es un aviso que sigue ahi; lo demas (ilegible, ajeno, no es fichero) no lo es.
+            return MarkerOnDisk.ALREADY_PRESENT if existing_kind == _KIND_CONFIRMED else MarkerOnDisk.NOT_PERSISTED
         if _write_marker_atomically(instance_directory, marker, content):
             logger.warning("lastfm.purge_pending_marker.replaced existing=%s kind=%s", existing_kind, kind)
-            return True
-        return False
+            return MarkerOnDisk.WRITTEN
+        return MarkerOnDisk.NOT_PERSISTED
     # `O_CREAT|O_EXCL` directo sobre el marcador, no temporal + `os.link`: `link` falla con EPERM/ENOTSUP en
     # sistemas de ficheros sin enlaces duros y se perdia el unico aviso persistente. `O_EXCL` tampoco pisa un
     # fichero (ni sigue un enlace) creado entre la comprobacion y aqui.
@@ -304,7 +317,8 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
             descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_BINARY, _FILE_MODE)
         except FileExistsError:
             logger.warning("lastfm.purge_pending_marker.suppressed kind=%s existing=unknown", kind)
-            return False
+            # Carrera: otro proceso creo ese nombre entre la comprobacion y aqui; no se sabe que es.
+            return MarkerOnDisk.NOT_PERSISTED
         try:
             with os.fdopen(descriptor, "wb") as handle:
                 handle.write(content.encode("utf-8"))
@@ -316,9 +330,9 @@ def _create_marker_file(instance_directory: Path, content: str, kind: str) -> bo
         _fsync_directory(instance_directory)
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.write_failed error=%s", type(error).__name__)
-        return False
+        return MarkerOnDisk.NOT_PERSISTED
     logger.warning("lastfm.purge_pending_marker.written kind=%s", kind)
-    return True
+    return MarkerOnDisk.WRITTEN
 
 
 def _write_marker_atomically(instance_directory: Path, marker: Path, content: str) -> bool:

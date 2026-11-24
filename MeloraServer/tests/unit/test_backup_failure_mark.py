@@ -167,6 +167,86 @@ class TestMarkIo:
             read_attempt_mark(tmp_path)
 
 
+class TestExtremeDates:
+    """Las fechas del ano 1 y del 9999 revientan la aritmetica con `timedelta` (`OverflowError`)."""
+
+    YEAR_ONE = datetime(1, 1, 1, tzinfo=UTC)
+    YEAR_9999 = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
+
+    def test_year_one_mark_does_not_overflow(self) -> None:
+        assert _decide(mark=self.YEAR_ONE) is BackupHealthState.failed
+        assert _decide(mark=self.YEAR_ONE, latest_good_at=NOW) is BackupHealthState.ok
+
+    def test_year_9999_mark_is_in_future(self) -> None:
+        assert _decide(mark=self.YEAR_9999, latest_good_at=NOW) is BackupHealthState.mark_in_future
+
+    def test_year_9999_now_does_not_overflow(self) -> None:
+        assert _decide(now=self.YEAR_9999, mark=self.YEAR_9999) is BackupHealthState.failed
+
+    def test_year_9999_good_backup_does_not_overflow(self) -> None:
+        assert _decide(latest_good_at=self.YEAR_9999) is BackupHealthState.ok
+
+    def test_out_of_range_offset_is_unreadable(self, tmp_path: Path) -> None:
+        (tmp_path / ATTEMPT_MARK_NAME).write_text("0001-01-01T00:00:00+05:00\n")
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+    def test_conversion_overflow_is_unreadable_even_if_parse_succeeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`astimezone` fuera del `try` se escapaba como `OverflowError`; esto lo fija en cualquier version de Python."""
+
+        class Overflowing(datetime):
+            def astimezone(self, tz: object = None) -> datetime:  # type: ignore[override]
+                raise OverflowError("fuera de rango")
+
+        monkeypatch.setattr(
+            failure_mark,
+            "datetime",
+            type("D", (), {"fromisoformat": staticmethod(lambda text: Overflowing(2026, 1, 1, tzinfo=UTC))}),
+        )
+        (tmp_path / ATTEMPT_MARK_NAME).write_text("2026-01-01T00:00:00+00:00\n")
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+
+class TestHardenedRead:
+    def test_oversized_mark_is_unreadable(self, tmp_path: Path) -> None:
+        (tmp_path / ATTEMPT_MARK_NAME).write_bytes(b"2" * 257)
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+    def test_mark_at_limit_is_read(self, tmp_path: Path) -> None:
+        (tmp_path / ATTEMPT_MARK_NAME).write_bytes(b"2026-11-23T09:00:00+00:00" + b" " * (256 - 25))
+        assert read_attempt_mark(tmp_path) == datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
+
+    @pytest.mark.skipif(os.name == "nt", reason="los enlaces simbolicos exigen privilegios en Windows")
+    def test_symlink_is_unreadable(self, tmp_path: Path) -> None:
+        target = tmp_path / "otro"
+        target.write_text("2026-11-23T09:00:00+00:00\n")
+        (tmp_path / ATTEMPT_MARK_NAME).symlink_to(target)
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="las FIFO solo existen en POSIX")
+    def test_fifo_is_unreadable_and_does_not_block(self, tmp_path: Path) -> None:
+        """Si el codigo vuelve a ser vulnerable el `open()` se cuelga: la alarma lo convierte en rojo."""
+        import signal
+
+        def timed_out(signum: int, frame: object) -> None:
+            raise AssertionError("read_attempt_mark se colgo con una FIFO")
+
+        os.mkfifo(tmp_path / ATTEMPT_MARK_NAME)
+        previous = signal.signal(signal.SIGALRM, timed_out)
+        signal.alarm(5)
+        try:
+            with pytest.raises(UnreadableAttemptMarkError):
+                read_attempt_mark(tmp_path)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+
 class TestReadBackupHealth:
     def test_not_configured_does_not_touch_disk(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         def boom(*args: object, **kwargs: object) -> None:

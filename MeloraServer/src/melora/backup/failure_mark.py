@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import stat
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -28,6 +29,7 @@ ATTEMPT_MARK_NAME = "backup-attempt"
 
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
+_MARK_READ_LIMIT = 256  # el mismo tope que la marca de agua del purgado: una fecha ISO cabe de sobra
 
 
 class UnreadableAttemptMarkError(Exception):
@@ -94,23 +96,57 @@ def write_attempt_mark(instance_directory: Path, *, now: datetime | None = None)
     _fsync_directory(instance_directory)
 
 
-def read_attempt_mark(instance_directory: Path) -> datetime | None:
-    """Instante UTC (con zona) del ultimo intento, o `None` si no hay marca. Si existe y no se puede leer o
-    interpretar, o es naive, lanza `UnreadableAttemptMarkError`: nunca se degrada un ilegible a `None`."""
-    mark = instance_directory / ATTEMPT_MARK_NAME
+def _read_mark_bytes(mark: Path) -> bytes | None:
+    """Contenido de la marca, o `None` si no existe. Solo se lee un fichero corriente y con tope: un enlace, una FIFO
+    o un fichero enorme plantados con ese nombre son ilegibles, no un cuelgue ni un `MemoryError`.
+
+    `lstat` ANTES de abrir: una FIFO bloquea en el `open()`, no en el `read`, asi que un tope de tamano no basta. El
+    `open` lleva ademas `O_NOFOLLOW` y `O_NONBLOCK` (donde existen) y se vuelve a comprobar con `fstat`, por si el
+    nombre se cambia entre la comprobacion y la apertura."""
     try:
-        raw = mark.read_bytes()
+        status = os.lstat(mark)
     except FileNotFoundError:
         return None
     except OSError as error:
         raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer") from error
+    if not stat.S_ISREG(status.st_mode):
+        raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente")
+    flags = os.O_RDONLY | _O_BINARY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(mark, flags)
+        with os.fdopen(descriptor, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente")
+            raw = handle.read(_MARK_READ_LIMIT + 1)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer") from error
+    if len(raw) > _MARK_READ_LIMIT:
+        raise UnreadableAttemptMarkError("la marca de intento de copia es demasiado grande")
+    return raw
+
+
+def read_attempt_mark(instance_directory: Path) -> datetime | None:
+    """Instante UTC (con zona) del ultimo intento, o `None` si no hay marca. Si existe y no se puede leer o
+    interpretar, o es naive, lanza `UnreadableAttemptMarkError`: nunca se degrada un ilegible a `None`.
+
+    GEMELO de `read_last_purge_watermark` (`melora/lastfm/purge_pending_marker.py`): mismo directorio, mismo modelo de
+    amenaza, mismo tope de 256 bytes. Los dos endurecimientos tienen que ir JUNTOS: el defecto de 2026-11-24 fue
+    endurecer uno y dejar el otro. Si cambias uno, cambia el otro.
+
+    La conversion a UTC va DENTRO del `try` (`0001-01-01T00:00:00+05:00` lanza `OverflowError`, que no es
+    `ValueError`)."""
+    raw = _read_mark_bytes(instance_directory / ATTEMPT_MARK_NAME)
+    if raw is None:
+        return None
     try:
         parsed = datetime.fromisoformat(raw.decode("utf-8").strip())
-    except ValueError as error:  # UnicodeDecodeError es ValueError
+        if parsed.tzinfo is None:
+            raise UnreadableAttemptMarkError("la marca de intento de copia no lleva zona horaria")
+        return parsed.astimezone(UTC)
+    except (ValueError, OverflowError) as error:  # UnicodeDecodeError es ValueError
         raise UnreadableAttemptMarkError("la marca de intento de copia no es una fecha valida") from error
-    if parsed.tzinfo is None:
-        raise UnreadableAttemptMarkError("la marca de intento de copia no lleva zona horaria")
-    return parsed.astimezone(UTC)
 
 
 def decide_backup_health(
@@ -123,6 +159,10 @@ def decide_backup_health(
     now: datetime,
 ) -> BackupHealthState:
     """Estado de salud a partir de lecturas ya hechas. Pura: no toca disco ni base.
+
+    A prueba de fechas extremas: toda la aritmetica es resta entre fechas (ver abajo), asi que una marca del ano 1 o
+    del 9999, llegue de donde llegue (el lector la filtra, pero esta funcion es inyectable), da un estado y no un
+    `OverflowError`. No anade ninguna constante de reloj.
 
     Precedencia, y por que:
 
@@ -142,9 +182,12 @@ def decide_backup_health(
         return BackupHealthState.mark_unreadable
     if mark is None:
         return BackupHealthState.never_run if latest_good_at is None else BackupHealthState.ok
-    if mark > now + FUTURE_CLOCK_SLACK:
+    # Solo restas entre fechas: `datetime - datetime` da un `timedelta` y no desborda nunca, mientras que
+    # `datetime +/- timedelta` lanza `OverflowError` en los extremos (`0001-01-01 - tolerancia`, `9999-12-31 +
+    # holgura`). Es equivalente a `mark > now + holgura` y a `latest_good_at >= mark - tolerancia`, al microsegundo.
+    if mark - now > FUTURE_CLOCK_SLACK:
         return BackupHealthState.mark_in_future
-    if latest_good_at is not None and latest_good_at >= mark - MANIFEST_NAME_TOLERANCE:
+    if latest_good_at is not None and latest_good_at - mark >= -MANIFEST_NAME_TOLERANCE:
         return BackupHealthState.ok
     if lock_held:
         return BackupHealthState.in_progress

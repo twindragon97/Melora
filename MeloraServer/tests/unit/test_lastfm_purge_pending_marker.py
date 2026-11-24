@@ -16,6 +16,7 @@ from melora.lastfm.purge_pending_marker import (
     LAST_PURGE_WATERMARK_NAME,
     PURGE_COMMAND,
     PURGE_PENDING_MARKER_NAME,
+    MarkerOnDisk,
     UnreadableWatermarkError,
     clear_purge_pending_marker,
     read_last_purge_watermark,
@@ -29,7 +30,7 @@ _BACKUP = datetime(2026, 11, 1, 3, 0, tzinfo=UTC)
 _PURGE = datetime(2026, 11, 10, 8, 30, tzinfo=UTC)
 
 
-def _write(directory, *, now=_NOW) -> bool:
+def _write(directory, *, now=_NOW) -> MarkerOnDisk:
     return write_purge_pending_marker(directory, backup_taken_at=_BACKUP, last_purge_at=_PURGE, now=now)
 
 
@@ -111,7 +112,7 @@ def test_watermark_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
 
 
 def test_writes_the_marker_with_what_the_operator_needs(tmp_path) -> None:
-    assert _write(tmp_path) is True
+    assert _write(tmp_path) is MarkerOnDisk.WRITTEN
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert f"Ejecuta: {PURGE_COMMAND}\n" in content
@@ -143,7 +144,7 @@ def test_the_marker_is_private_and_leaves_no_temporary_file(tmp_path) -> None:
 def test_an_existing_marker_is_kept_with_its_first_detection_date(tmp_path) -> None:
     _write(tmp_path)
 
-    assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is False
+    assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is MarkerOnDisk.ALREADY_PRESENT
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert "2026-11-23" in content and "2027" not in content
@@ -157,7 +158,7 @@ def test_a_dangling_symlink_is_not_silent_and_is_not_followed(tmp_path, caplog) 
         pytest.skip("este sistema no permite crear enlaces simbolicos")
 
     with caplog.at_level(logging.ERROR, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert "dangling_symlink" in caplog.text
     assert not (tmp_path / "no-existe").exists()
@@ -174,7 +175,7 @@ def test_a_failing_filesystem_is_logged_and_does_not_raise(tmp_path, monkeypatch
     monkeypatch.setattr(module.os, "open", refuse_marker)
 
     with caplog.at_level(logging.ERROR, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert "write_failed error=PermissionError" in caplog.text
     assert list(tmp_path.iterdir()) == []
@@ -186,12 +187,13 @@ def test_the_marker_does_not_depend_on_hard_links(tmp_path, monkeypatch) -> None
 
     monkeypatch.setattr(module.os, "link", no_hard_links, raising=False)
 
-    assert _write(tmp_path) is True
+    assert _write(tmp_path) is MarkerOnDisk.WRITTEN
     assert (tmp_path / PURGE_PENDING_MARKER_NAME).exists()
 
 
 def test_the_undetermined_notice_does_not_order_the_destructive_command(tmp_path) -> None:
-    assert write_purge_undetermined_marker(tmp_path, reason="motivo fijo", backup_taken_at=_BACKUP, now=_NOW) is True
+    written = write_purge_undetermined_marker(tmp_path, reason="motivo fijo", backup_taken_at=_BACKUP, now=_NOW)
+    assert written is MarkerOnDisk.WRITTEN
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert "NO SE PUDO DETERMINAR" in content
@@ -214,7 +216,7 @@ def test_the_undetermined_notice_tolerates_an_unreadable_backup_date_and_carries
 def test_the_undetermined_notice_does_not_overwrite_an_existing_marker(tmp_path) -> None:
     _write(tmp_path)
 
-    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
+    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is MarkerOnDisk.ALREADY_PRESENT
 
     assert f"Ejecuta: {PURGE_COMMAND}" in (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
 
@@ -223,7 +225,7 @@ def test_the_confirmed_notice_replaces_an_undetermined_one(tmp_path, caplog) -> 
     write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=None, now=_NOW)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
-        assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is True
+        assert _write(tmp_path, now=datetime(2027, 1, 1, tzinfo=UTC)) is MarkerOnDisk.WRITTEN
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert f"Ejecuta: {PURGE_COMMAND}" in content and "NO SE PUDO DETERMINAR" not in content
@@ -239,7 +241,7 @@ def test_an_undetermined_notice_replaces_an_earlier_undetermined_one_so_it_descr
     write_purge_undetermined_marker(tmp_path, reason="primero", backup_taken_at=_BACKUP, now=_NOW)
     later_backup = datetime(2026, 11, 5, tzinfo=UTC)
 
-    assert write_purge_undetermined_marker(tmp_path, reason="segundo", backup_taken_at=later_backup) is True
+    assert write_purge_undetermined_marker(tmp_path, reason="segundo", backup_taken_at=later_backup) is MarkerOnDisk.WRITTEN
 
     content = (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert "motivo: segundo" in content and "primero" not in content
@@ -252,7 +254,7 @@ def test_a_confirmed_notice_is_never_replaced_by_an_undetermined_one_and_the_sup
     _write(tmp_path)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
-        assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
+        assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is MarkerOnDisk.ALREADY_PRESENT
 
     assert f"Ejecuta: {PURGE_COMMAND}" in (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8")
     assert "suppressed kind=no-determinado existing=confirmado" in caplog.text
@@ -276,9 +278,43 @@ def test_the_undetermined_orientation_matches_the_branch_and_qualifies_the_water
 def test_a_marker_of_unknown_kind_is_never_replaced(tmp_path) -> None:
     (tmp_path / PURGE_PENDING_MARKER_NAME).write_text("aviso ajeno", encoding="utf-8")
 
-    assert _write(tmp_path) is False
+    assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_text(encoding="utf-8") == "aviso ajeno"
+
+
+@pytest.mark.parametrize(
+    ("seed", "expected_log"),
+    [
+        (b"tipo-de-aviso: inventado\n", "existing=unrecognised-kind"),
+        (b"sin linea de tipo\n", "existing=no-kind-line"),
+    ],
+)
+def test_a_foreign_file_with_the_marker_name_is_not_a_notice_for_either_writer(tmp_path, caplog, seed, expected_log) -> None:
+    marker = tmp_path / PURGE_PENDING_MARKER_NAME
+
+    for write in (
+        lambda: _write(tmp_path),
+        lambda: write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP),
+    ):
+        marker.write_bytes(seed)
+        with caplog.at_level(logging.WARNING, logger=module.logger.name):
+            assert write() is MarkerOnDisk.NOT_PERSISTED
+        assert marker.read_bytes() == seed
+    assert expected_log in caplog.text
+
+
+def test_a_directory_with_the_marker_name_is_not_a_notice(tmp_path) -> None:
+    (tmp_path / PURGE_PENDING_MARKER_NAME).mkdir()
+
+    assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
+    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is MarkerOnDisk.NOT_PERSISTED
+
+
+def test_the_three_states_are_distinct_and_none_is_falsy() -> None:
+    # Un `if resultado:` seria siempre verdadero: los llamadores deben comparar con un miembro.
+    assert len(set(MarkerOnDisk)) == 3
+    assert all(bool(state) for state in MarkerOnDisk)
 
 
 def test_a_failing_filesystem_does_not_raise_when_writing_the_undetermined_notice(tmp_path, monkeypatch) -> None:
@@ -287,7 +323,9 @@ def test_a_failing_filesystem_does_not_raise_when_writing_the_undetermined_notic
 
     monkeypatch.setattr(module.os, "open", refuse)
 
-    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is False
+    assert (
+        write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP) is MarkerOnDisk.NOT_PERSISTED
+    )
 
 
 def test_a_failing_replace_returns_not_written_keeps_the_previous_marker_and_does_not_raise(
@@ -302,7 +340,7 @@ def test_a_failing_replace_returns_not_written_keeps_the_previous_marker_and_doe
     monkeypatch.setattr(module.os, "replace", refuse_replace)
 
     with caplog.at_level(logging.ERROR, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes() == before
     assert "write_failed error=PermissionError" in caplog.text
@@ -329,7 +367,7 @@ def test_a_failing_temporary_cleanup_does_not_propagate_even_when_replace_failed
     monkeypatch.setattr(module.Path, "unlink", refuse_temporary_unlink)
 
     with caplog.at_level(logging.ERROR, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes() == before
     assert "temporary_cleanup_failed error=PermissionError" in caplog.text
@@ -346,7 +384,7 @@ def test_the_suppression_log_tells_unreadable_from_no_kind_line(tmp_path, caplog
     (tmp_path / PURGE_PENDING_MARKER_NAME).write_bytes(content)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert f"existing={expected}" in caplog.text
 
@@ -363,7 +401,7 @@ def test_the_suppression_log_says_unreadable_for_an_io_error_reading_the_kind(tm
     monkeypatch.setattr(module.Path, "open", refuse_marker_read)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
-        assert _write(tmp_path) is False
+        assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
     assert "existing=unreadable" in caplog.text
 
@@ -449,7 +487,10 @@ def test_a_pathlib_predicate_that_raises_eacces_is_unreadable_not_a_crash(tmp_pa
     # En Python 3.12 (produccion) estos predicados relanzan EACCES; en 3.14 devuelven False. Aqui se SIMULA el 3.12
     # parcheando el predicado: este Windows no puede reproducir el PermissionError real.
     # Con un marcador ya existente, para ejercitar la rama de sustitucion y no solo la de creacion.
-    assert write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP, now=_NOW) is True
+    assert (
+        write_purge_undetermined_marker(tmp_path, reason="x", backup_taken_at=_BACKUP, now=_NOW)
+        is MarkerOnDisk.WRITTEN
+    )
 
     def refuse(self, *args, **kwargs):
         if self.name == PURGE_PENDING_MARKER_NAME:
@@ -465,9 +506,9 @@ def test_a_pathlib_predicate_that_raises_eacces_is_unreadable_not_a_crash(tmp_pa
 
     if predicate == "exists":
         # `exists` solo se consulta si es un enlace: aqui no lo es, asi que la escritura sustituye con normalidad.
-        assert written is True
+        assert written is MarkerOnDisk.WRITTEN
     else:
-        assert written is False
+        assert written is MarkerOnDisk.NOT_PERSISTED
         assert "existing=unreadable" in caplog.text
         assert "not-a-regular-file" not in caplog.text
 
@@ -486,7 +527,7 @@ def test_a_dangling_symlink_check_that_raises_eacces_does_not_crash(tmp_path, mo
 
     monkeypatch.setattr(module.Path, "exists", refuse)
 
-    assert _write(tmp_path) is False
+    assert _write(tmp_path) is MarkerOnDisk.NOT_PERSISTED
 
 
 def test_clearing_removes_the_marker_and_tolerates_its_absence(tmp_path) -> None:

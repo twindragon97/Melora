@@ -17,7 +17,7 @@ import os
 import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -30,8 +30,10 @@ from melora.backup.restore_plan import (
     validate_backup,
     write_restore_marker,
 )
+from melora.backup.retention import FUTURE_CLOCK_SLACK
 from melora.lastfm.purge_pending_marker import (
     PURGE_COMMAND,
+    MarkerOnDisk,
     UnreadableWatermarkError,
     clear_purge_pending_marker,
     read_last_purge_watermark,
@@ -60,10 +62,13 @@ class PurgeNoticeStatus(StrEnum):
     Es un estado con nombre y no un `bool` para que `cli.py` pueda decirlo en la terminal sin adivinar: un registro
     no basta, el operador no lo esta leyendo. `FAILED` significa que algo inesperado impidio decidir o dejar el
     aviso; entonces se intento dejar el de «no se pudo determinar», pero no se puede garantizar que quedara.
+    `NOT_WRITTEN`: se decidio dejar un aviso y la escritura devolvio `False`. Puede ser benigno (ya habia un
+    confirmado valido) o danino; el modulo del marcador no lo distingue y se avisa de mas (lado seguro).
     """
 
     SETTLED = "settled"
     FAILED = "failed"
+    NOT_WRITTEN = "not-written"
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,9 +155,24 @@ async def restore_backup(
     # aviso ya es cierto. Esperar al final convertiria un fallo de la copia de ficheros en un aviso que nunca se escribe.
     purge_notice = await asyncio.to_thread(_settle_purge_pending_marker, state_directory, plan.manifest.started_at)
 
-    files = await asyncio.to_thread(
-        restore_files, plan, media_root=media_root or DEFAULT_MEDIA_ROOT, artwork_root=artwork_root or load_artwork_root()
-    )
+    try:
+        files = await asyncio.to_thread(
+            restore_files,
+            plan,
+            media_root=media_root or DEFAULT_MEDIA_ROOT,
+            artwork_root=artwork_root or load_artwork_root(),
+        )
+    except (BackupError, OSError) as error:
+        # Si el aviso no quedo bien y los ficheros fallan, no hay `RestoreResult` que lo lleve: viaja en el error
+        # para que la terminal lo diga. Un `OSError` suelto (p. ej. de `make_directories`) tambien se convierte,
+        # porque el CLI solo atrapa `BackupError`.
+        detail = str(error) if isinstance(error, BackupError) else f"no se pudieron restaurar los ficheros ({type(error).__name__})"
+        if purge_notice is not PurgeNoticeStatus.SETTLED:
+            detail += (
+                f"; ATENCION: el aviso de purgado de Last.fm no se pudo dejar con seguridad ({purge_notice.value}); "
+                f"si hubo un purgado posterior a la copia, ejecuta `{PURGE_COMMAND}`"
+            )
+        raise BackupError(detail) from error
     return RestoreResult(plan=plan, files=files, purge_notice=purge_notice)
 
 
@@ -170,7 +190,7 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
     devuelve `FAILED` y `cli.py` lo dice en la terminal.
     """
     try:
-        _compare_purge_and_settle_marker(instance_directory, backup_started_at)
+        return _compare_purge_and_settle_marker(instance_directory, backup_started_at)
     except Exception as error:
         logger.error(
             "restauracion: fallo inesperado al dejar el aviso de purgado de Last.fm (%s); se intenta dejar el aviso "
@@ -189,18 +209,28 @@ def _settle_purge_pending_marker(instance_directory: Path, backup_started_at: st
                 type(last_resort_error).__name__,
             )
         return PurgeNoticeStatus.FAILED
-    return PurgeNoticeStatus.SETTLED
 
 
-def _compare_purge_and_settle_marker(instance_directory: Path, backup_started_at: str) -> None:
+def _compare_purge_and_settle_marker(instance_directory: Path, backup_started_at: str) -> PurgeNoticeStatus:
     """Deja el marcador de «purgado de Last.fm pendiente» cierto para la copia que acaba de restaurarse.
 
     Se compara con `started_at` y NO con `finished_at`: el volcado toma su instantanea al empezar, y `finished_at`
     se toma despues de copiar los ficheros, asi que un purgado confirmado durante la copia parecería anterior a ella
     aunque el volcado si lleve las cachés.
 
-    Dos direcciones. Purgado posterior a la copia: se escribe. Ausente o no posterior: se BORRA si lo hubiera, porque
-    un aviso rancio de una restauracion anterior volveria a ordenar al operador borrar los datos de toda la instancia.
+    Regla: SOLO se borra el aviso cuando se SABE que no hace falta, es decir, cuando la marca de agua se leyo, es
+    `<= started_at` Y la fecha de la copia es plausible (no posterior a ahora + `FUTURE_CLOCK_SLACK`). Una copia
+    tomada con el reloj adelantado es coherente consigo misma (nombre de directorio y manifiesto salen del mismo
+    valor), asi que `validate_backup` no la puede cazar y ninguna marca de agua real seria posterior a ella: sin
+    esta guarda borraria un aviso confirmado. Endurecer la validacion dejaria irrestaurable una copia real.
+    Fecha implausible => aviso de «no se pudo determinar», que no ordena borrar.
+
+    Marca de agua ausente (`None`): NO borra y NO escribe, el marcador queda como esta. Borrar exige saber, y un
+    fichero perdido no se distingue de «nunca se purgo». Ver el comentario en el codigo.
+
+    Devuelve `NOT_WRITTEN` si se decidio dejar un aviso y no queda ninguno en disco (`MarkerOnDisk.NOT_PERSISTED`:
+    disco lleno, ilegible, tipo desconocido, no es fichero). Un confirmado valido ya existente
+    (`MarkerOnDisk.ALREADY_PRESENT`) es benigno: el aviso esta, y no se avisa de mas en una segunda restauracion.
 
     Esta funcion NO garantiza por si sola que no propaga: solo atrapa las clases que conoce. La garantia la impone
     `_settle_purge_pending_marker`, que la envuelve. Si no se puede comparar (marca ilegible o con fecha futura,
@@ -217,39 +247,51 @@ def _compare_purge_and_settle_marker(instance_directory: Path, backup_started_at
         if backup_started.tzinfo is None:
             raise ValueError("la fecha de la copia no lleva zona horaria")  # compararla con una aware lanzaria
     except ValueError as error:
-        _write_undetermined(instance_directory, "la fecha de la copia restaurada no se pudo leer", None, error)
-        return
+        return _write_undetermined(
+            instance_directory, "la fecha de la copia restaurada no se pudo leer", None, error
+        )
+    if backup_started > datetime.now(UTC) + FUTURE_CLOCK_SLACK:
+        return _write_undetermined(
+            instance_directory, "la fecha de la copia restaurada es futura (reloj adelantado al tomarla)", None, None
+        )
     try:
         last_purge = read_last_purge_watermark(instance_directory)
     except UnreadableWatermarkError as error:
-        _write_undetermined(instance_directory, str(error), backup_started, error)
-        return
+        return _write_undetermined(instance_directory, str(error), backup_started, error)
     except OSError as error:
         reason = f"no se pudo leer la marca de agua del ultimo purgado ({type(error).__name__})"
-        _write_undetermined(instance_directory, reason, backup_started, error)
-        return
-    if last_purge is not None and last_purge > backup_started:
+        return _write_undetermined(instance_directory, reason, backup_started, error)
+    if last_purge is None:
+        # Nunca se purgo, o el fichero de la marca de agua se perdio (volumen recreado, borrado a mano): desde aqui
+        # no se distinguen. Borrar es la accion destructiva y exige SABER; no saber no puede borrar. Tampoco se
+        # escribe nada (una instancia nueva restaurada daria un aviso en TODA restauracion): se deja el marcador
+        # como esta. El coste es que un aviso rancio de una restauracion anterior sobrevive hasta `purge-data`.
+        logger.info("restauracion: no hay marca de agua del ultimo purgado; el aviso de purgado se deja como esta")
+        return PurgeNoticeStatus.SETTLED
+    if last_purge > backup_started:
         written = write_purge_pending_marker(
             instance_directory, backup_taken_at=backup_started, last_purge_at=last_purge
         )
-        if written:
+        if written is not MarkerOnDisk.NOT_PERSISTED:
             logger.warning(
-                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso escrito, ejecuta `%s`",
+                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso %s, ejecuta `%s`",
+                "escrito" if written is MarkerOnDisk.WRITTEN else "ya en disco",
                 PURGE_COMMAND,
             )
-        else:
-            logger.warning(
-                "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso NO escrito (el motivo esta "
-                "en el registro lastfm.purge_pending_marker); ejecuta `%s`",
-                PURGE_COMMAND,
-            )
-        return
+            return PurgeNoticeStatus.SETTLED
+        logger.warning(
+            "restauracion: la copia es anterior al ultimo purgado de Last.fm; aviso NO escrito (el motivo esta "
+            "en el registro lastfm.purge_pending_marker); ejecuta `%s`",
+            PURGE_COMMAND,
+        )
+        return PurgeNoticeStatus.NOT_WRITTEN
     clear_purge_pending_marker(instance_directory)
+    return PurgeNoticeStatus.SETTLED
 
 
 def _write_undetermined(
-    instance_directory: Path, reason: str, backup_taken_at: datetime | None, error: Exception
-) -> None:
+    instance_directory: Path, reason: str, backup_taken_at: datetime | None, error: Exception | None
+) -> PurgeNoticeStatus:
     # Se registra DESPUES de intentarlo y segun el resultado: el aviso puede suprimirse (ya habia un confirmado) o
     # fallar, y un registro que afirmara «se escribe» antes de saberlo mentiria. El detalle (escrito, sustituido,
     # suprimido, fallido) lo registra el modulo del marcador. Sólo la clase del error: un OSError puede llevar rutas.
@@ -257,9 +299,12 @@ def _write_undetermined(
     logger.error(
         "restauracion: no se pudo comparar el ultimo purgado de Last.fm con la copia (%s); aviso de «no se pudo "
         "determinar» %s",
-        type(error).__name__,
-        "escrito" if written else "NO escrito (el motivo esta en el registro lastfm.purge_pending_marker)",
+        type(error).__name__ if error is not None else "fecha de la copia implausible",
+        "NO escrito (el motivo esta en el registro lastfm.purge_pending_marker)"
+        if written is MarkerOnDisk.NOT_PERSISTED
+        else "escrito" if written is MarkerOnDisk.WRITTEN else "ya en disco (benigno: el confirmado existente manda)",
     )
+    return PurgeNoticeStatus.NOT_WRITTEN if written is MarkerOnDisk.NOT_PERSISTED else PurgeNoticeStatus.SETTLED
 
 
 def restore_files(plan: RestorePlan, *, media_root: Path, artwork_root: Path) -> RestoredFiles:

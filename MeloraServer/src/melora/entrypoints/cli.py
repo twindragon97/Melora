@@ -327,7 +327,8 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
 
-    if result.purge_notice is PurgeNoticeStatus.FAILED:
+    notice_unsettled = result.purge_notice is not PurgeNoticeStatus.SETTLED
+    if notice_unsettled:
         print(
             "ATENCIÓN: no se pudo comprobar ni dejar con seguridad el aviso de purgado de Last.fm. Si hubo un "
             "purgado posterior a la copia, las cachés de Last.fm restauradas pueden contener datos ya purgados: "
@@ -341,7 +342,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         "El marcador S1 (restore-pending) está puesto y la instancia NO está lista todavía: la reconciliación "
         "se hará al arrancar `api`. No uses la instancia hasta que termine."
     )
-    return 0
+    # 0 limpia, 1 fallida, 2 rechazada sin tocar nada, 3 completada pero con la obligacion de purgado sin dejar en
+    # disco: un script que solo mira el codigo no puede tratarla como un exito, y tampoco como un fallo que repetir.
+    return 3 if notice_unsettled else 0
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:

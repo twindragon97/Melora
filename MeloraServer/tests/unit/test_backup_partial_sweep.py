@@ -138,6 +138,89 @@ def test_removal_failure_is_accumulated_and_does_not_stop_the_sweep(tmp_path: Pa
     assert not (tmp_path / (DEAD + ".partial")).exists()
 
 
+def test_unreadable_entry_is_skipped_and_the_rest_is_still_swept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Simulado: en el Python 3.12 de produccion `is_symlink` relanza EACCES; en este Windows/3.14 no se puede
+    # reproducir el error real, asi que se parchea el predicado para que lance solo con la entrada ilegible.
+    unreadable_name = "20260103T020000Z.partial"
+    _make_partial(tmp_path, "20260101T020000Z.partial")
+    unreadable = _make_partial(tmp_path, unreadable_name)
+    _make_partial(tmp_path, "20260105T020000Z.partial")
+    real_is_symlink = Path.is_symlink
+
+    def flaky_is_symlink(self: Path) -> bool:
+        if self.name == unreadable_name:
+            raise PermissionError(13, "denied")
+        return real_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", flaky_is_symlink)
+
+    result = sweep_partial_backups(tmp_path)
+
+    assert result.skipped == (unreadable_name,)
+    assert result.swept == ("20260101T020000Z.partial", "20260105T020000Z.partial")
+    assert result.failed == ()
+    assert unreadable.exists()
+
+
+def test_listing_failure_does_not_propagate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Simulado por el mismo motivo: `iterdir` lanza EACCES si el directorio no se puede leer.
+    def denied(self: Path) -> object:
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(Path, "iterdir", denied)
+
+    result = sweep_partial_backups(tmp_path)
+
+    assert result.listing_failed is True
+    assert result.swept == () and result.skipped == () and result.failed == ()
+
+
+def test_existing_empty_purging_is_not_replaced(tmp_path: Path) -> None:
+    partial = _make_partial(tmp_path, DEAD + ".partial")
+    purging = tmp_path / (DEAD + ".purging")
+    purging.mkdir()  # vacio: en POSIX `rename` lo reemplazaria sin avisar
+    removed: list[Path] = []
+
+    result = sweep_partial_backups(tmp_path, remove_tree=removed.append)
+
+    assert result.failed == (DEAD + ".partial",)
+    assert result.swept == ()
+    assert removed == []
+    assert partial.exists()
+    assert purging.exists()
+
+
+def test_purging_that_became_a_symlink_is_reported_and_not_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _make_partial(tmp_path, DEAD + ".partial")
+    removed: list[Path] = []
+    monkeypatch.setattr(os.path, "islink", lambda path: str(path).endswith(".purging"))
+
+    with caplog.at_level("ERROR"):
+        result = sweep_partial_backups(tmp_path, remove_tree=removed.append)
+
+    assert result.failed == (DEAD + ".partial",)
+    assert removed == []
+    assert "enlace simbolico" in caplog.text
+
+
+def test_unvalidated_name_is_logged_escaped(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    hostile = "x\nFAKE LINE.partial"
+    try:
+        _make_partial(tmp_path, hostile)
+    except OSError:
+        pytest.skip("este sistema de ficheros no admite saltos de linea en nombres")
+
+    with caplog.at_level("WARNING"):
+        sweep_partial_backups(tmp_path)
+
+    assert "\nFAKE LINE" not in caplog.text
+    assert "\\n" in caplog.text
+
+
 def test_logs_do_not_contain_absolute_paths(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     _make_partial(tmp_path, "foo.partial")
 
