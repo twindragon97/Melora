@@ -39,7 +39,8 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
-from collections.abc import AsyncIterator, Callable
+import os
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Protocol
 import time
@@ -310,9 +311,12 @@ from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
 from melora.platform.security_journal.health import read_journal_health
+from melora.backup.nightly import backup_instant, run_nightly_backup_loop
+from melora.backup.retention import latest_good_backup
 from melora.platform.security_journal.startup import (
     default_checkpoint_file,
     flush_and_checkpoint,
+    read_mirror_state,
     run_periodic_flush,
 )
 from melora.platform.security_journal.writer import KindClass, journal_path, preflight
@@ -558,6 +562,51 @@ def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(flush_loop(), name="security-journal-flush")
 
 
+NIGHTLY_BACKUP_ENABLED_ENV = "MELORA_NIGHTLY_BACKUP_ENABLED"
+_TRUE_FLAG_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def nightly_backup_enabled() -> bool:
+    """Si `api` arranca la copia nocturna; APAGADA por omision (M25 P7).
+
+    Puerta propia y no «hay contrasena de copia»: la contrasena puede estar en el entorno de las pruebas
+    (las de lectores de copia la leen), y una sola prueba que construya la app dispararia una copia real.
+    El despliegue la enciende a proposito.
+    """
+    return os.environ.get(NIGHTLY_BACKUP_ENABLED_ENV, "").strip().lower() in _TRUE_FLAG_VALUES
+
+
+def build_last_good_backup_at(
+    engine: AsyncEngine, backup_dir: str
+) -> Callable[[], Awaitable[datetime | None]]:
+    """Instante UTC de la ultima copia buena de ESTA instancia, o `None` si no hay ninguna.
+
+    El `instance_id` se lee del espejo en cada llamada y no una vez al arrancar: una restauracion
+    cambia el espejo y un valor congelado apuntaria al directorio de la instancia anterior.
+    """
+
+    def newest_instant(instance_dir: Path) -> datetime | None:
+        # Antes de la primera copia el directorio de la instancia no existe: es «no hay copia», no un fallo.
+        if not instance_dir.is_dir():
+            return None
+        newest = latest_good_backup(instance_dir)
+        return None if newest is None else backup_instant(newest)
+
+    async def last_good_backup_at() -> datetime | None:
+        mirror = await read_mirror_state(engine)
+        return await asyncio.to_thread(newest_instant, Path(backup_dir) / mirror.instance_id)
+
+    return last_good_backup_at
+
+
+def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el bucle de la copia nocturna si la puerta lo permite (M25 P7)."""
+    nightly_loop = getattr(app.state, "nightly_backup_loop", None)
+    if nightly_loop is None:
+        return None
+    return asyncio.create_task(nightly_loop(), name="nightly-backup")
+
+
 def _start_restore_state_watch(app: FastAPI) -> "asyncio.Task[None] | None":
     """Arranca la defensa `LISTEN` de ADR-0010 §3.3.1 si está activada (M25 P4)."""
     watcher: RestoreStateWatcher | None = getattr(app.state, "restore_state_watcher", None)
@@ -690,6 +739,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     janitor_task = _start_artwork_janitor(app)
     journal_flush_task = _start_security_journal_flush(app)
     avatar_sweeper_task = _start_avatar_sweeper(app)
+    nightly_backup_task = _start_nightly_backup(app)
     artwork_fetcher:ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -732,6 +782,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(nightly_backup_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar la copia nocturna al apagar (%s).", type(exc).__name__
             )
         try:
             await _stop_task(journal_flush_task)
@@ -1689,6 +1745,21 @@ def create_app(
     )
     # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
     app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
+    # M25 P7. Copia nocturna. Si resolver el `instance_id` falla, `run_nightly_backup_loop` lo trata como
+    # «no se sabe» y hace la pasada (que lo resuelve ella), asi que el arranque nunca depende de la base.
+    app.state.nightly_backup_loop = (
+        (
+            lambda: run_nightly_backup_loop(
+                app_engine,
+                resolved_settings,
+                keyring_provider,
+                last_good_backup_at=build_last_good_backup_at(app_engine, resolved_settings.backup_dir),
+                zone=resolved_settings.backup_timezone,
+            )
+        )
+        if nightly_backup_enabled()
+        else None
+    )
     app.state.artwork_fetcher = ArtworkFetcher(
         store=artwork_fetch_store,
         fetcher=app.state.image_fetcher,
