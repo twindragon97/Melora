@@ -66,9 +66,22 @@ class PurgeNoticeStatus(StrEnum):
     `OWED_NOT_WRITTEN`: se COMPROBO que el purgado se debe (marca de agua posterior a la copia) y el aviso
     confirmado NO quedo en disco. Es un hecho cierto: el texto no lleva condicional.
     `NO_WATERMARK`: no hay marca de agua; el marcador se deja como esta. Sale 0, pero no en silencio.
+    `ASSUMED_AFTER_PURGE`: la copia se dio por posterior al ultimo purgado SEGUN SU PROPIA fecha declarada. No es un
+    hecho comprobado (ver `_compare_purge_and_settle_marker`): el texto es condicional. Sale 0 y no en silencio.
+    `NOTICE_WRITTEN`: se COMPROBO que el purgado se debe y el aviso confirmado quedo (o ya estaba) en disco. Es una
+    tarea pendiente anotada, no una duda: el texto afirma el hecho con su fecha y dice que esta anotado. Sale 0 (la
+    restauracion fue bien y no hay nada que reintentar; NO subirlo): pero nadie lee el fichero del aviso, asi que
+    la terminal lo dice. `SETTLED` queda para «no hay nada que decir» y la rama de produccion ya no lo devuelve.
+    `UNDETERMINED_NOTICE_LEFT`: no se pudo determinar, pero el aviso de «no se pudo determinar» quedo (o ya habia
+    un confirmado). El aviso en disco no lo lee nadie, asi que la terminal lo dice. Sale 0: el aviso esta dejado.
+
+    Criterio: una rama que afecta a una obligacion de los ToS no puede terminar sin que el operador vea algo.
     """
 
     SETTLED = "settled"
+    NOTICE_WRITTEN = "notice-written"
+    ASSUMED_AFTER_PURGE = "assumed-after-purge"
+    UNDETERMINED_NOTICE_LEFT = "undetermined-notice-left"
     FAILED = "failed"
     NOT_WRITTEN = "not-written"
     OWED_NOT_WRITTEN = "owed-not-written"
@@ -99,13 +112,44 @@ UNSETTLED_NOTICE_STATUSES = frozenset(
 )
 
 
+class RestoreFilesFailedWithNoticeError(BackupError):
+    """Los ficheros fallaron con la base ya restaurada Y la obligacion de purgado sin dejar en disco.
+
+    Es el peor estado posible. El CLI lo distingue de un `BackupError` corriente para salir 3 y no 1: con 1 («fallo
+    repetible») un envoltorio que reintente ante ≠0 repetiria una restauracion destructiva, y aqui lo urgente es
+    ejecutar `purge-data`, no repetir.
+    """
+
+
 def purge_notice_message(
     status: PurgeNoticeStatus, backup_taken_at: datetime | None, last_purge_at: datetime | None
 ) -> str | None:
     """Texto para el operador, o `None` si no hay nada que decir. Lo usan el CLI y el error de ficheros.
 
     Solo `OWED_NOT_WRITTEN` habla sin condicional, porque es el unico estado en que el hecho esta comprobado.
+    Solo `SETTLED` devuelve `None`: es el unico en que el aviso confirmado quedo en disco o ya estaba.
     """
+    if status is PurgeNoticeStatus.NOTICE_WRITTEN:
+        return (
+            f"Pendiente anotado: la copia (tomada el {_format_moment(backup_taken_at)}) es anterior a un purgado de "
+            f"Last.fm del {_format_moment(last_purge_at)}, así que sus cachés de Last.fm pueden contener datos ya "
+            f"purgados. El aviso quedó registrado en disco; ejecuta `{PURGE_COMMAND}` para cerrarlo."
+        )
+    if status is PurgeNoticeStatus.ASSUMED_AFTER_PURGE:
+        return (
+            f"Aviso: la copia se dio por posterior al último purgado de Last.fm ({_format_moment(last_purge_at)}) "
+            f"según la fecha que declara la propia copia ({_format_moment(backup_taken_at)}), así que no se dejó "
+            "aviso de purgado. Esa fecha la escribió el servidor al tomarla: si su reloj iba adelantado, la copia "
+            "pudo ser anterior al purgado y las cachés de Last.fm restauradas pueden contener datos ya purgados. "
+            f"Si lo dudas, valora ejecutar `{PURGE_COMMAND}`."
+        )
+    if status is PurgeNoticeStatus.UNDETERMINED_NOTICE_LEFT:
+        return (
+            "Aviso: no se pudo comprobar si la copia es anterior al último purgado de Last.fm. Se dejó en disco un "
+            "aviso de purgado «no determinado», pero ningún proceso se lo muestra a nadie: si hubo un purgado "
+            "posterior a la copia, las cachés de Last.fm restauradas pueden contener datos ya purgados. Revisa el "
+            f"registro y valora ejecutar `{PURGE_COMMAND}`."
+        )
     if status is PurgeNoticeStatus.OWED_NOT_WRITTEN:
         return (
             f"ATENCIÓN: la copia (tomada el {_format_moment(backup_taken_at)}) es anterior a un purgado de Last.fm "
@@ -222,8 +266,11 @@ async def restore_backup(
         # para que la terminal lo diga. Un `OSError` suelto (p. ej. de `make_directories`) tambien se convierte,
         # porque el CLI solo atrapa `BackupError`.
         detail = str(error) if isinstance(error, BackupError) else f"no se pudieron restaurar los ficheros ({type(error).__name__})"
+        notice_message = purge_notice_message(outcome.status, outcome.backup_taken_at, outcome.last_purge_at)
+        if notice_message is not None:
+            detail += f"; {notice_message}"
         if outcome.status in UNSETTLED_NOTICE_STATUSES:
-            detail += f"; {purge_notice_message(outcome.status, outcome.backup_taken_at, outcome.last_purge_at)}"
+            raise RestoreFilesFailedWithNoticeError(detail) from error
         raise BackupError(detail) from error
     return RestoreResult(
         plan=plan,
@@ -349,15 +396,26 @@ def _compare_purge_and_settle_marker(instance_directory: Path, backup_started_at
                 "escrito" if written is MarkerOnDisk.WRITTEN else "ya en disco",
                 PURGE_COMMAND,
             )
-            return PurgeNoticeOutcome(PurgeNoticeStatus.SETTLED)
+            return PurgeNoticeOutcome(PurgeNoticeStatus.NOTICE_WRITTEN, backup_started, last_purge)
         logger.error(
             "restauracion: la copia es anterior al ultimo purgado de Last.fm: el purgado esta PENDIENTE y el aviso "
             "NO quedo en disco (el motivo esta en el registro lastfm.purge_pending_marker); ejecuta `%s`",
             PURGE_COMMAND,
         )
         return PurgeNoticeOutcome(PurgeNoticeStatus.OWED_NOT_WRITTEN, backup_started, last_purge)
-    # La copia es posterior o igual al ultimo purgado: nada comprobado que avisar. Y NO se borra el marcador.
-    return PurgeNoticeOutcome(PurgeNoticeStatus.SETTLED)
+    # Rama final: «posterior o igual» SOLO segun la fecha que declara la copia, que no es verificable (reloj del
+    # servidor adelantado al tomarla: nombre y manifiesto coherentes, y un purgado real posterior al volcado parece
+    # anterior). No se escribe marcador ni se borra nada, pero tampoco se calla: una rama que afecta a una obligacion
+    # de los ToS no termina sin que el operador vea algo. MEDIDA PROVISIONAL: la definitiva es que `purge-data`
+    # grabe un recibo en la base ademas de la marca de agua; «la marca dice purgado en P» + «la base restaurada no
+    # trae el recibo de P» probaria que la copia es anterior sin depender de ningun reloj.
+    logger.warning(
+        "restauracion: la copia se dio por posterior al ultimo purgado de Last.fm segun su propia fecha declarada; "
+        "no es un hecho comprobado (si el reloj del servidor iba adelantado al tomarla, puede ser anterior). "
+        "Valora ejecutar `%s`",
+        PURGE_COMMAND,
+    )
+    return PurgeNoticeOutcome(PurgeNoticeStatus.ASSUMED_AFTER_PURGE, backup_started, last_purge)
 
 
 def _write_undetermined(
@@ -377,7 +435,8 @@ def _write_undetermined(
     )
     if written is MarkerOnDisk.NOT_PERSISTED:
         return PurgeNoticeOutcome(PurgeNoticeStatus.NOT_WRITTEN)
-    return PurgeNoticeOutcome(PurgeNoticeStatus.SETTLED)
+    # El aviso quedo (o ya habia un confirmado), pero el del disco no lo lee nadie: la terminal lo tiene que decir.
+    return PurgeNoticeOutcome(PurgeNoticeStatus.UNDETERMINED_NOTICE_LEFT)
 
 
 def restore_files(plan: RestorePlan, *, media_root: Path, artwork_root: Path) -> RestoredFiles:
@@ -433,6 +492,7 @@ __all__ = [
     "UNSETTLED_NOTICE_STATUSES",
     "PurgeNoticeOutcome",
     "PurgeNoticeStatus",
+    "RestoreFilesFailedWithNoticeError",
     "RestoreResult",
     "RestoredFiles",
     "build_pg_restore_argv",

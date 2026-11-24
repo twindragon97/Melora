@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -73,6 +74,11 @@ DUMP_FORMAT = "custom"
 PARTIAL_SUFFIX = ".partial"
 #: Subdirectorio de la copia donde `file_copy` deja los medios, con la misma estructura que `storage_ref`.
 MEDIA_SET_NAME = "media"
+# Cuatro listas crecen con la biblioteca (desaparecidos de los tres conjuntos y activos que faltan). 128 KiB cada una
+# son 512 KiB como mucho: la mitad del tope de lectura del manifiesto (`MANIFEST_READ_LIMIT`), con holgura para el resto.
+_LISTING_BUDGET_BYTES = 128 * 1024
+# Sangria (indent=2, hasta 8 espacios), coma y salto de linea que anade cada entrada al serializar; se cuenta por exceso.
+_LISTING_ENTRY_OVERHEAD_BYTES = 16
 TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 #: Formato de `started_at`/`finished_at` del manifiesto. Su único dueño es este módulo: la retención lo importa, y
 #: si divergieran ninguna copia contaría como buena (sin rotación, sin origen de enlaces y sin aviso).
@@ -404,18 +410,43 @@ def build_files_block(copied: CopiedFiles, missing_available_assets: Iterable[st
     `missing_available_assets` sale de comparar la base con la copia; no es `vanished` (ficheros que se vieron
     desaparecer al abrirlos): es mas fuerte y pilla tambien los que ya no estaban al empezar.
     """
+    sets: dict[str, Any] = {}
+    for name, counted in (("media", copied.media), ("artwork", copied.artwork), ("avatars", copied.avatars)):
+        vanished, vanished_total = _bound_listing(counted.vanished)
+        sets[name] = {
+            "root": name,
+            "files": counted.files,
+            "bytes": counted.bytes,
+            "vanished": vanished,
+            "vanished_total": vanished_total,
+            "vanished_truncated": len(vanished) < vanished_total,
+        }
+    missing, missing_total = _bound_listing(sorted(missing_available_assets))
     return {
-        "sets": {
-            name: {
-                "root": name,
-                "files": counted.files,
-                "bytes": counted.bytes,
-                "vanished": list(counted.vanished),
-            }
-            for name, counted in (("media", copied.media), ("artwork", copied.artwork), ("avatars", copied.avatars))
-        },
-        "missing_available_assets": sorted(missing_available_assets),
+        "sets": sets,
+        "missing_available_assets": missing,
+        "missing_available_assets_total": missing_total,
+        "missing_available_assets_truncated": len(missing) < missing_total,
     }
+
+
+def _bound_listing(entries: Iterable[str]) -> tuple[list[str], int]:
+    """Los primeros `entries` que caben en `_LISTING_BUDGET_BYTES`, y el recuento TOTAL.
+
+    El manifiesto tiene un tope de lectura y una copia que lo supere es irrestaurable. Estas listas son lo unico que
+    crece con la biblioteca (con el volumen de medios desmontado la de desaparecidos lleva todos los refs), asi que
+    se acotan por bytes y no por numero de entradas: un nombre largo no puede romper la cota. Lo que se pierde son
+    los NOMBRES mas alla del presupuesto; el recuento total se conserva y el bloque declara el truncado.
+    """
+    kept: list[str] = []
+    used = 0
+    total = 0
+    for entry in entries:
+        total += 1
+        used += len(json.dumps(entry)) + _LISTING_ENTRY_OVERHEAD_BYTES
+        if used <= _LISTING_BUDGET_BYTES:
+            kept.append(entry)
+    return kept, total
 
 
 async def copy_files_in_thread(copy: Callable[..., Any], **arguments: Any) -> Any:

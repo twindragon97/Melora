@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tests.integration import conftest as integration_conftest
@@ -30,7 +32,7 @@ def test_accepts_ci_and_test_suffixes() -> None:
 
 
 def test_test_settings_fixture_fails_when_names_coincide(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("MELORA_TEST_DB_NAME", "melora")
     monkeypatch.setenv("MELORA_DB_NAME", "melora")
@@ -40,7 +42,7 @@ def test_test_settings_fixture_fails_when_names_coincide(
     monkeypatch.setenv("MELORA_DB_APP_USER", "a")
     monkeypatch.setenv("MELORA_DB_WORKER_USER", "w")
     with pytest.raises(_FAILED, match="producción"):
-        integration_conftest.test_settings.__wrapped__()
+        integration_conftest.test_settings.__wrapped__(tmp_path)
 
 
 def test_refuses_connection_to_unexpected_database() -> None:

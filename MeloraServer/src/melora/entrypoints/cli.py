@@ -276,7 +276,12 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.backup.errors import BackupError
-    from melora.backup.restore import UNSETTLED_NOTICE_STATUSES, purge_notice_message, restore_backup
+    from melora.backup.restore import (
+        UNSETTLED_NOTICE_STATUSES,
+        RestoreFilesFailedWithNoticeError,
+        purge_notice_message,
+        restore_backup,
+    )
     from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.backup.restore_plan import validate_backup
 
@@ -322,6 +327,11 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
 
     try:
         result = asyncio.run(restore_backup(backup_directory, settings))
+    except RestoreFilesFailedWithNoticeError as exc:
+        # Base ya restaurada, ficheros sin restaurar y obligacion de purgado sin dejar: no es un fallo que repetir
+        # (un reintento ante «≠0» repetiria una restauracion destructiva), asi que sale 3 como el resto de avisos.
+        print(f"Restauración incompleta: {exc}", file=sys.stderr)
+        return 3
     except (BackupError, ConfigurationError) as exc:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
@@ -331,7 +341,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         result.purge_notice, result.purge_backup_taken_at, result.purge_last_purge_at
     )
     if notice_message is not None:
-        # Informativo (sin marca de agua) va a stdout y sale 0; el resto es una obligacion y va a stderr.
+        # Informativo (sin marca de agua, copia dada por posterior, indeterminado con aviso dejado) va a stdout y
+        # sale 0: cambiar el codigo haria que la restauracion sana, que es la rama mas comun, saliera 3. El resto
+        # es una obligacion sin dejar y va a stderr.
         print(notice_message, file=sys.stderr if notice_unsettled else sys.stdout)
     print(
         f"Restaurada la copia {backup_directory} (revisión de Alembic {result.plan.manifest.database.alembic_revision}). "

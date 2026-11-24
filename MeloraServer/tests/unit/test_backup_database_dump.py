@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import threading
@@ -460,11 +461,34 @@ async def test_manifest_carries_the_files_block_with_the_three_sets(harness, tmp
     files = read_manifest(result.directory / "manifest.json").files
     assert files == {
         "sets": {
-            "media": {"root": "media", "files": 3, "bytes": 300, "vanished": ["media/ab/gone.opus"]},
-            "artwork": {"root": "artwork", "files": 2, "bytes": 20, "vanished": []},
-            "avatars": {"root": "avatars", "files": 0, "bytes": 0, "vanished": []},
+            "media": {
+                "root": "media",
+                "files": 3,
+                "bytes": 300,
+                "vanished": ["media/ab/gone.opus"],
+                "vanished_total": 1,
+                "vanished_truncated": False,
+            },
+            "artwork": {
+                "root": "artwork",
+                "files": 2,
+                "bytes": 20,
+                "vanished": [],
+                "vanished_total": 0,
+                "vanished_truncated": False,
+            },
+            "avatars": {
+                "root": "avatars",
+                "files": 0,
+                "bytes": 0,
+                "vanished": [],
+                "vanished_total": 0,
+                "vanished_truncated": False,
+            },
         },
         "missing_available_assets": [],
+        "missing_available_assets_total": 0,
+        "missing_available_assets_truncated": False,
     }
     call = harness.copy_calls[0]
     assert call["destination"] == tmp_path / INSTANCE_ID / "20261120T103005Z.partial"
@@ -510,6 +534,29 @@ async def test_a_storage_ref_that_escapes_counts_as_missing_and_is_not_looked_at
     harness.available_refs = [escaping_ref]
 
     assert await _manifest_missing(harness, tmp_path) == [escaping_ref]
+
+
+def test_a_listing_over_the_budget_is_truncated_and_declares_the_full_count() -> None:
+    refs = [f"audio/aa/{index:08d}.opus" for index in range(50_000)]
+    empty = CopiedSet(files=0, bytes=0, vanished=())
+    block = database_dump.build_files_block(CopiedFiles(media=empty, artwork=empty, avatars=empty), refs)
+
+    assert block["missing_available_assets_total"] == 50_000
+    assert block["missing_available_assets_truncated"] is True
+    assert block["missing_available_assets"] == refs[: len(block["missing_available_assets"])]
+    assert 0 < len(block["missing_available_assets"]) < 50_000
+
+
+def test_a_long_name_cannot_break_the_bound() -> None:
+    long_names = tuple(f"{index}-" + "é" * 250 for index in range(5_000))  # cada uno se escapa a ~1500 bytes
+    media = CopiedSet(files=0, bytes=0, vanished=long_names)
+    empty = CopiedSet(files=0, bytes=0, vanished=())
+    block = database_dump.build_files_block(CopiedFiles(media=media, artwork=empty, avatars=empty))
+
+    kept = block["sets"]["media"]["vanished"]
+    assert block["sets"]["media"]["vanished_total"] == 5_000
+    assert block["sets"]["media"]["vanished_truncated"] is True
+    assert sum(len(json.dumps(name)) for name in kept) <= database_dump._LISTING_BUDGET_BYTES
 
 
 def test_missing_assets_are_sorted_and_deduplicated(tmp_path: Path) -> None:

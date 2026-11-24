@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -31,18 +32,29 @@ def _test_database_name() -> str | None:
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path: Path) -> Settings:
     """`Settings` apuntando a la base de pruebas (`MELORA_TEST_DB_NAME`).
 
     Se omite si la variable no está definida: es opcional a propósito
     (README) porque ni `melora api` ni `melora worker` la usan nunca.
+
+    `backup_dir` se redirige a un temporal: una prueba que arranque el bucle de copias
+    o llame a un servicio de copia con estos ajustes escribiria una copia real en
+    `/backups`, que es el volumen del owner (puede ser su disco externo). `backup_dir` es
+    un valor por defecto del dataclass y no se lee del entorno, asi que solo se puede
+    redirigir aqui. Quien construya `Settings` por otro camino debe hacerlo tambien.
     """
     test_db_name = _test_database_name()
     if not test_db_name:
         pytest.skip("MELORA_TEST_DB_NAME no está definida: se omiten las pruebas de integración")
     production_settings = load_settings()
     _refuse_production_database(test_db_name, production_settings.db_name)
-    return dataclasses.replace(production_settings, db_name=test_db_name)
+    return dataclasses.replace(
+        production_settings,
+        db_name=test_db_name,
+        backup_dir=str(tmp_path / "backups-volume"),
+        nightly_backup_enabled=False,
+    )
 
 
 def _refuse_production_database(test_db_name: str, production_db_name: str) -> None:
@@ -191,6 +203,21 @@ def _restore_watch_off(monkeypatch: pytest.MonkeyPatch) -> None:
     Las pruebas de la defensa la activan a propósito con `monkeypatch.setenv`.
     """
     monkeypatch.setenv("MELORA_RESTORE_WATCH_ENABLED", "false")
+
+
+@pytest.fixture(autouse=True)
+def _nightly_backup_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ninguna prueba que entre al `lifespan` arranca la copia nocturna (M25 P7).
+
+    Una prueba que arranque el bucle escribiria una copia real en el volumen del owner:
+    `docker-compose.yml` pasa `MELORA_NIGHTLY_BACKUP_ENABLED=true` al servicio `api`, la
+    primera vuelta hace un `pg_dump` si no hay ninguna copia buena (en una base de pruebas
+    nunca la hay), toma la clave 15 y compite con la nocturna real. No quitar por limpieza.
+    La prueba de `tests/integration/test_backup_volume_is_never_the_real_one.py` falla
+    si esta fixture o la redireccion de `backup_dir` de `test_settings` desaparecen.
+    Las pruebas del enganche la activan a proposito con `replace(..., nightly_backup_enabled=True)`.
+    """
+    monkeypatch.setenv("MELORA_NIGHTLY_BACKUP_ENABLED", "false")
 
 
 @pytest.fixture(autouse=True)

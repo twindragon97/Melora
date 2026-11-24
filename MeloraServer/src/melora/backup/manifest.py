@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -27,6 +28,9 @@ MANIFEST_VERSION = 1
 # Un manifiesto real ocupa ~1 KB (la seccion `files` guarda recuentos y la lista de desaparecidos, no un fichero por
 # entrada). 1 MiB es ~1000 veces eso: holgura de sobra para una lista de desaparecidos larga y aun asi acotado.
 MANIFEST_READ_LIMIT = 1024 * 1024
+# Los campos de texto se imprimen en pantalla (aviso de `restore`): longitud acotada y sin controles.
+MAX_STRING_LENGTH = 256
+_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
@@ -124,8 +128,11 @@ def parse_manifest(text: str) -> BackupManifest:
     """Lee y valida un manifiesto. Comprueba `manifest_version` antes que nada y se niega si no lo entiende."""
     try:
         raw = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ManifestError(f"el manifiesto no es JSON valido: {error}") from error
+    except (ValueError, RecursionError) as error:
+        # `JSONDecodeError` es un `ValueError`, pero un manifiesto plantado tambien da `RecursionError` (anidamiento
+        # profundo) o un `ValueError` pelado (entero de mas de 4300 digitos). Ninguno debe escapar como excepcion
+        # ajena: la retencion solo atrapa `ManifestError` y un fallo distinto abortaria la purga.
+        raise ManifestError(f"el manifiesto no es JSON valido: {type(error).__name__}") from error
     if not isinstance(raw, dict):
         raise ManifestError("el manifiesto debe ser un objeto JSON")
 
@@ -198,6 +205,10 @@ def write_manifest_atomically(directory: Path, manifest: BackupManifest) -> Path
     que alli no existe. Modo 0600.
     """
     content = manifest.to_json()
+    if len(content.encode("utf-8")) > MANIFEST_READ_LIMIT:
+        # Red de seguridad: quien construye `files` debe acotar sus listas, pero una copia que su propio lector
+        # rechazaria es irrestaurable y nadie lo veria hasta necesitarla.
+        raise ManifestError(f"el manifiesto supera el tope de lectura de {MANIFEST_READ_LIMIT} bytes")
     # Se valida lo que se va a escribir con el mismo lector: un manifiesto que no se pudiera leer no debe existir.
     parse_manifest(content)
     path = directory / MANIFEST_FILE_NAME
@@ -250,8 +261,18 @@ def _require_optional_object(value: Any, where: str) -> dict[str, Any] | None:
 
 
 def _require_str(value: Any, where: str) -> str:
+    """Cadena no vacia, acotada y sin caracteres de control: el CLI imprime estos campos en el aviso de `restore`.
+
+    Un manifiesto ajeno (disco externo, copia recibida) con secuencias de escape o saltos de linea podria borrar la
+    pantalla y reescribir el aviso de que la restauracion sobrescribe la base. Se rechaza aqui, en el unico sitio
+    por donde pasa todo lo que luego se imprime. Los de categoria Cf cubren los controles bidireccionales.
+    """
     if not isinstance(value, str) or not value:
         raise ManifestError(f"{where} debe ser una cadena no vacia")
+    if len(value) > MAX_STRING_LENGTH:
+        raise ManifestError(f"{where} supera los {MAX_STRING_LENGTH} caracteres")
+    if any(unicodedata.category(character) in _FORBIDDEN_CATEGORIES for character in value):
+        raise ManifestError(f"{where} contiene caracteres de control")
     return value
 
 

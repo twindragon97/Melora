@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import os
 import stat
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from melora.backup import manifest as manifest_module
+from melora.backup.database_dump import build_files_block
+from melora.backup.file_copy import CopiedFiles, CopiedSet
 from melora.backup.manifest import (
     MANIFEST_FILE_NAME,
     BackupManifest,
@@ -201,9 +204,69 @@ def test_a_manifest_over_the_cap_is_invalid(tmp_path: Path) -> None:
         read_manifest(tmp_path / MANIFEST_FILE_NAME)
 
 
-def test_a_real_manifest_fits_far_below_the_cap(tmp_path: Path) -> None:
-    path = write_manifest_atomically(tmp_path, _manifest())
-    assert path.stat().st_size * 100 < manifest_module.MANIFEST_READ_LIMIT
+def _manifest_with_files(files: dict) -> BackupManifest:
+    return replace(_manifest(), files=files)
+
+
+def _disaster_files_block() -> dict:
+    """Escenario de desastre: volumen de medios vacio, asi que desaparece y falta TODO. 300 mil refs por lista."""
+    refs = [f"audio/{index % 256:02x}/{index:08d}-pista-con-nombre-largo.opus" for index in range(300_000)]
+    copied = CopiedFiles(
+        media=CopiedSet(files=0, bytes=0, vanished=tuple(refs)),
+        artwork=CopiedSet(files=0, bytes=0, vanished=tuple(refs)),
+        avatars=CopiedSet(files=0, bytes=0, vanished=tuple(refs)),
+    )
+    return build_files_block(copied, refs)
+
+
+def test_a_real_manifest_with_a_disaster_sized_files_block_is_written_and_read_back(tmp_path: Path) -> None:
+    files = _disaster_files_block()
+    path = write_manifest_atomically(tmp_path, _manifest_with_files(files))
+
+    assert path.stat().st_size < manifest_module.MANIFEST_READ_LIMIT
+    read_back = read_manifest(path)
+    assert read_back.files["missing_available_assets_total"] == 300_000
+    assert read_back.files["missing_available_assets_truncated"] is True
+    assert len(read_back.files["missing_available_assets"]) < 300_000
+    assert read_back.files["sets"]["media"]["vanished_total"] == 300_000
+
+
+def test_writing_a_manifest_the_reader_would_refuse_fails_instead_of_producing_an_unrestorable_copy(
+    tmp_path: Path,
+) -> None:
+    unbounded = {"missing_available_assets": [f"audio/{index:08d}.opus" for index in range(100_000)]}
+    with pytest.raises(ManifestError, match="tope"):
+        write_manifest_atomically(tmp_path, _manifest_with_files(unbounded))
+    assert not (tmp_path / MANIFEST_FILE_NAME).exists()
+
+
+def test_deep_nesting_is_a_manifest_error_not_a_recursion_error() -> None:
+    with pytest.raises(ManifestError):
+        parse_manifest("[" * 200_000)
+
+
+def test_a_huge_integer_is_a_manifest_error_not_a_bare_value_error() -> None:
+    text = '{"manifest_version": ' + "9" * 5000 + "}"
+    with pytest.raises(ManifestError):
+        parse_manifest(text)
+
+
+@pytest.mark.parametrize("field", ["instance_id", "started_at", "finished_at"])
+@pytest.mark.parametrize("hostile", ["\x1b[2J\x1b[Hfalso aviso", "uno\ndos", "a\rb", "x‮y", "x y", "x\x00y"])
+def test_printed_fields_with_control_characters_are_refused(field: str, hostile: str) -> None:
+    data = _manifest().to_dict()
+    data[field] = hostile
+    with pytest.raises(ManifestError, match="control"):
+        parse_manifest(json.dumps(data))
+
+
+def test_printed_fields_over_the_length_limit_are_refused() -> None:
+    data = _manifest().to_dict()
+    data["instance_id"] = "a" * (manifest_module.MAX_STRING_LENGTH + 1)
+    with pytest.raises(ManifestError, match="caracteres"):
+        parse_manifest(json.dumps(data))
+    data["instance_id"] = "a" * manifest_module.MAX_STRING_LENGTH
+    assert parse_manifest(json.dumps(data)).instance_id == data["instance_id"]
 
 
 def test_a_manifest_exactly_at_the_cap_is_read_not_refused_for_size(tmp_path: Path) -> None:
