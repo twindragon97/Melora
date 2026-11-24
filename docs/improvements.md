@@ -4566,6 +4566,89 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 95. La novena ronda: endurecí un lector y creé su gemelo sin endurecer el mismo día (2026-11-24)
+
+**Estado: en arreglo. BLOQUEO por las dos puertas, convergido otra vez.** Es la **tercera** vez en tres días que
+las dos puertas independientes aterrizan en el mismo sitio, y vuelve a valer lo de §79: cuando eso pasa, el sitio es
+el defecto.
+
+### El BLOQUEO: mi arreglo de la mañana cerró el caso equivocado
+
+Esta mañana añadí `_check_started_at` para que una fecha disparatada no llegara al comparador del aviso de purgado.
+**No basta, y la razón la confirmé yo leyendo el código:** `database_dump.py:490` construye **el nombre del
+directorio** a partir de `started`, y `:545` escribe **`started_at`** a partir de `dumped.started`. **Es el mismo
+valor.**
+
+O sea que mi comprobación compara **dos proyecciones de un solo dato**. Caza un directorio renombrado o un
+manifiesto reescrito a mano — y **no caza un reloj disparatado**, que es el escenario que de verdad importa porque
+**no necesita atacante**: una máquina virtual recién restaurada sin NTP produce una copia llamada
+`20991231T235959Z` cuyo manifiesto dice lo mismo. **Coherente**, así que pasa; y luego
+`last_purge > backup_started` sale falso y se cae en `clear_purge_pending_marker`, que **borra un aviso de purgado
+CONFIRMADO y válido**. El operador ve «Restaurada la copia…» y código de salida **0**.
+
+**La lección, y es más general que el defecto:** *validar la coherencia entre dos campos no es validar su
+plausibilidad, y si los dos campos salen del mismo sitio, la coherencia no prueba nada sobre el mundo.* Hay que
+mirar **de dónde viene cada dato**, no sólo si cuadran entre sí.
+
+**Y el remedio correcto no era el que yo iba a aplicar.** Endurecer `validate_backup` dejaría **irrestaurable una
+copia real con el reloj torcido**, que es un daño peor que el defecto. La regla que sí lo cierra es más simple:
+**sólo se borra el aviso cuando se SABE que no hace falta** — marca de agua legible, purgado anterior a la copia,
+y fecha de la copia plausible. Todo lo demás deja el aviso de «no se pudo determinar». La auditoría añadió, y lo
+acepto, que `last_purge is None` («nunca se purgó») cae hoy en el mismo borrado: si el fichero de la marca de agua
+**se pierde** con un aviso sin atender, la restauración lo borra. **Borrar es la acción destructiva, así que exige
+saber; no saber nunca debe borrar.**
+
+### El gemelo: endurecer uno y crear el otro, el mismo día
+
+Por la mañana cerré en `read_last_purge_watermark` los tres caminos de escape de §93 — `lstat` y fichero corriente
+antes de abrir (porque **una FIFO bloquea en el `open`, no en el `read`**), tope de 256 bytes, y la conversión de
+fecha dentro del `try`. **`read_attempt_mark`, creado el día anterior, vive en el MISMO directorio con el MISMO
+modelo de amenaza y no tenía ninguna de las tres.** Las dos puertas lo vieron por separado.
+
+**Y lo peor está en la función que yo diseñé como la segura.** Medido por mí:
+
+```
+mark = 0001-01-01T00:00:00+00:00
+mark > now + FUTURE_CLOCK_SLACK  ->  False     (el tope de futuro no la caza)
+mark - MANIFEST_NAME_TOLERANCE   ->  OverflowError
+```
+
+`decide_backup_health` es **pura e inyectable**, y revienta con una fecha del año 1. Nombrar siete estados no sirve
+si la aritmética que los decide puede lanzar.
+
+**Lo que esto obliga a cambiar en cómo trabajo:** cuando un arreglo endurece un lector, **hay que buscar sus
+gemelos en el mismo commit y en el mismo directorio**. El patrón no es «arreglar el fichero del hallazgo», es
+«arreglar la clase de fichero». Queda un comentario en el código diciendo que los dos lectores son gemelos y que
+sus endurecimientos van juntos — porque la tercera aparición sería por olvidarlo otra vez.
+
+### El resto de lo que encontraron
+
+- **`SETTLED` se devolvía aunque el aviso no se hubiera escrito.** El `bool` del módulo del marcador **mezcla** un
+  caso benigno (suprimido porque ya hay un confirmado válido: el aviso existe) con tres dañinos (disco lleno, o
+  supresión por un fichero ajeno con ese nombre: **no queda aviso**). Los cuatro acababan en «todo bien» y el CLI
+  callaba **justo en la rama donde el aviso es prescriptivo**.
+- **El aviso se pierde si falla la restauración de ficheros:** el estado viaja sólo dentro del resultado, y
+  `restore_files` lanza `OSError`, que el CLI no atrapa. Y cuando sí se imprime el aviso, **el CLI devuelve 0**.
+- **Una entrada ilegible aborta el barrido entero**, y como ya está enganchado dentro de la pasada, se lleva la
+  pasada por delante. Mismo `EACCES` de 3.12, en código nuevo. **Invisible en la batería local**, que es §94.
+- **El lector de `pg_locks` no filtra por base** — ya me lo había autorregistrado, y la auditoría añadió un matiz
+  que lo empeora: no es sólo ruido de pruebas, porque si algún día hay otra base en el clúster un `in_progress`
+  falso **taparía** un `failed`.
+- **El vicio del directorio vacío es REINCIDENTE.** Lo anoté en §93 y las pruebas nuevas volvieron a caer en él:
+  arrancan con el directorio de instancia vacío, así que no ejercitan la rama de sustitución ni la de supresión.
+- **Dos pruebas que prometen más de lo que miden:** las de la FIFO y el enlace **se resuelven en el `lstat`**, así
+  que se puede borrar toda la mitad anti-carrera (`O_NOFOLLOW`, `O_NONBLOCK`, `fstat`) y siguen verdes; y la de
+  cancelación **lanza dentro del hilo**, que no es cancelar un `await`.
+
+### Lo que las puertas dejaron limpio, y conviene no volver a mirar
+
+La guarda de la frontera **no deja ningún camino**: los cinco puntos que tocan el marcador están dentro, el último
+recurso está envuelto, y `BaseException` propaga de verdad. **La regla nueva no rechaza copias legítimas**:
+verificado contra el único escritor del manifiesto, la diferencia real entre nombre y `started_at` es **0**, muy
+dentro de los 2 s — el único efecto nuevo es que un directorio **renombrado a mano** se rechaza, con mensaje claro.
+El barrido **no puede salirse** del directorio ni borrar una copia buena. Y **cero fugas** en registros y ficheros:
+sólo clases de excepción, nombres de directorio y etiquetas fijas.
+
 ## 94. Las pruebas corren en Python 3.14 y el servidor en 3.12, y hay comportamientos que difieren (2026-11-24)
 
 **Estado: abierto, y es un riesgo del proyecto entero, no de una pieza.** Salió como agravante de un hallazgo de
