@@ -4566,6 +4566,70 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 96. La décima ronda: mi guarda sólo protegía mientras la fecha siguiera siendo futura (2026-11-24)
+
+**Cuarta ronda del día en que las dos puertas convergen solas**, y esta vez el blanco era mi arreglo de la mañana.
+
+### El BLOQUEO, y por qué mi guarda no servía
+
+Puse una guarda de plausibilidad: si la fecha de la copia es futura, no se borra el aviso. La auditoría demostró
+que **sólo protege mientras siga siendo futura**:
+
+1. el reloj del servidor va adelantado D, y una copia nace con nombre y manifiesto **coherentes** en T+D;
+2. en T+1 real el operador purga, así que el purgado **es obligado** para esa copia;
+3. se restaura **una semana después**, cuando el reloj real ya pasó T+D: mi guarda **ya no dispara**;
+4. `last_purge (T+1) > backup_started (T+D)` es falso ⇒ se borra el aviso ⇒ éxito y **salida 0**.
+
+**Lo que lo cierra de verdad es una regla, no una guarda: una restauración NO BORRA NINGÚN AVISO, nunca.** Borrar
+exige **saber**, y la restauración no puede saber porque toda su evidencia sobre fechas viene de la copia, que es un
+límite de confianza. Quien sabe es `purge-data`, que ya lo borra al terminar. Coste aceptado y uniforme: un aviso de
+una restauración anterior sobrevive hasta que se ejecute el comando.
+
+**La lección, que es la misma de §95 vista por otro lado:** una guarda que depende de *cuándo se mire* no es una
+guarda. Y el remedio correcto fue **quitarle la decisión al código que no puede tomarla**, no añadirle una
+comprobación más.
+
+### Un defecto mío por no avisar
+
+Añadí `SKIPPED_RESTORE_PENDING` a la pasada y **no se lo dije a quien escribió el bucle nocturno**, cuyo
+`if/elif/else` tenía tres ramas. Resultado: una omisión **correcta y esperada** —hay una restauración en curso, que
+es justo lo que la guarda protege— se registraba como **`ERROR backup.nightly_failed (unknown)`**. Alarma falsa,
+sin causa, en el camino que se añadió para proteger.
+
+**Lo que lo arregla no es la rama, es la prueba:** ahora está parametrizada sobre **todos** los miembros del enum,
+así que **un quinto miembro sin rama rompe la prueba**. Convertir el defecto en imposible vale más que arreglarlo
+una vez.
+
+### El contenedor cazó una roja que aquí es verde
+
+Al verificar en producción, `test_an_lstat_that_raises_eacces_is_unreadable_not_a_crash` **falló en Linux y pasaba
+en Windows**. No era la prueba: **`os.path.lexists` devuelve `False` ante CUALQUIER `OSError`**, no sólo `ENOENT`.
+Así que con el directorio ilegible el código cree que no hay marcador, va a crearlo, choca con el que sí existe y
+**suprime el aviso etiquetándolo `unknown`** — la etiqueta que miente, y además la quinta que un commit anterior
+decía haber sustituido por cuatro.
+
+**Una guarda de seguridad que falla ABIERTA va en la dirección equivocada.** Y esto es la justificación empírica de
+D-394: la diferencia de versión no es teórica, hoy ha escondido un defecto **tres veces**.
+
+### Dos cosas que los agentes resolvieron mejor que mi encargo
+
+1. Para el error de configuración que se saltaba el aviso, yo ofrecí **ensanchar el `except`**. El agente resolvió
+   las rutas **al principio**, antes de validar y antes de `pg_restore`: así ese error **no deja nada tocado**,
+   mientras mi opción habría fallado con la base ya restaurada. Estrictamente mejor.
+2. Para la puerta de arranque de la nocturna yo propuse «hay contraseña de copia configurada». El agente midió que
+   **no sirve**: una prueba lee esa contraseña del entorno, así que podría estar presente en la batería — y como la
+   primera vuelta copia si no hay ninguna copia, **una prueba habría disparado una copia real**.
+
+### Y el resto de lo que encontraron
+
+- **`NOT_WRITTEN` mezclaba «no lo sé» con «lo sé y no pude dejarlo»**, y el mensaje decía *«Si hubo un purgado…»*
+  para el único caso en que la obligación es **cierta**. Un operador que lee eso concluye «no hubo» y no purga.
+  Ahora son estados distintos y el texto nombra las dos fechas sin condicional.
+- **La rama sin marca de agua era la única que no se veía:** `logger.info`, invisible con el nivel de producción, y
+  salida 0. Subida a `warning` con línea en la terminal.
+- **Fuga de descriptor en los dos gemelos** si `fdopen` lanza, y **el tercer lector sin endurecer en el mismo
+  fichero** — eso último es lo que motivó **D-396**.
+
 ## 95. La novena ronda: endurecí un lector y creé su gemelo sin endurecer el mismo día (2026-11-24)
 
 **Estado: en arreglo. BLOQUEO por las dos puertas, convergido otra vez.** Es la **tercera** vez en tres días que
