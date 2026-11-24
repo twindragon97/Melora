@@ -10,9 +10,11 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
+from datetime import UTC, tzinfo
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.engine import URL
 
@@ -55,6 +57,12 @@ BACKUP_USER = "melora_backup"
 # permitiría ponerla dentro de `/data` o en la capa efímera del contenedor. La
 # redirección a un disco externo se hace en el compose, no aquí.
 BACKUP_DIR = "/backups"
+
+# Zona horaria en que se interpreta la hora de la copia nocturna (D-395). Un
+# ajuste propio y no `TZ` del servicio, que cambiaria la hora de todos los
+# registros; y no una zona fija en el codigo, porque Melora es autoalojada.
+BACKUP_TIMEZONE_ENV = f"{_ENV_PREFIX}BACKUP_TIMEZONE"
+_DEFAULT_BACKUP_TIMEZONE = "UTC"
 
 # Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
 # mismo motivo que los de arriba, para que nadie los reescriba a mano.
@@ -423,6 +431,9 @@ class Settings:
         user=BACKUP_USER, password=None
     )
     backup_dir: str = BACKUP_DIR
+    # Con valor por defecto por el mismo motivo que los demas: las pruebas
+    # construyen `Settings` a mano. Ya resuelto a `tzinfo`, no una cadena.
+    backup_timezone: tzinfo = UTC
 
     @property
     def is_development(self) -> bool:
@@ -485,6 +496,32 @@ class Settings:
         return self._database_url(self.db_backup, BACKUP_PASSWORD_ENV)
 
 
+def parse_backup_timezone(raw: str) -> tzinfo:
+    """`MELORA_BACKUP_TIMEZONE` -> `tzinfo`; un nombre invalido lanza `ConfigurationError`.
+
+    Ausente o vacia ya llega aqui como `UTC` (`_optional`), sin ruido: el
+    servidor del owner no tiene la variable y no debe dejar de arrancar por
+    ello. Presente y mal escrita es otra cosa: es un error del operador, y
+    caer en silencio a UTC (o dejar la copia sin programar) se veria solo
+    cuando faltase una copia. Por eso se niega a arrancar, igual que
+    `parse_int_env`: el fallo sale en el primer arranque tras el cambio, con
+    el nombre de la variable, y no semanas despues. Tambien falla si la
+    imagen no trae `tzdata`, lo cual es lo correcto: la zona pedida no se
+    puede honrar.
+
+    `UTC` se resuelve sin `tzdata` (zona fija de la libreria estandar).
+    """
+    if raw == _DEFAULT_BACKUP_TIMEZONE:
+        return UTC
+    try:
+        return ZoneInfo(raw)
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+        raise ConfigurationError(
+            f"{BACKUP_TIMEZONE_ENV}={raw!r} no es una zona horaria IANA valida "
+            "(por ejemplo 'Europe/Madrid'), o la imagen no incluye tzdata."
+        ) from exc
+
+
 def load_settings() -> Settings:
     """Construye `Settings` a partir del entorno del proceso, cargando `.env` antes."""
     load_dotenv_into_environ()
@@ -528,6 +565,9 @@ def load_settings() -> Settings:
                 AUDIT_PURGE_INTERVAL_SECONDS_ENV, str(_DEFAULT_AUDIT_PURGE_INTERVAL_SECONDS)
             ),
             minimum=1,
+        ),
+        backup_timezone=parse_backup_timezone(
+            _optional(BACKUP_TIMEZONE_ENV, _DEFAULT_BACKUP_TIMEZONE)
         ),
     )
 

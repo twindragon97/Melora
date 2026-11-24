@@ -261,6 +261,13 @@ services:
       MELORA_PASSWORD_ARGON2_TIME_COST: ${MELORA_PASSWORD_ARGON2_TIME_COST:-}
       MELORA_PASSWORD_ARGON2_PARALLELISM: ${MELORA_PASSWORD_ARGON2_PARALLELISM:-}
       MELORA_PASSWORD_HASH_MAX_CONCURRENCY: ${MELORA_PASSWORD_HASH_MAX_CONCURRENCY:-}
+      # Zona horaria de la copia nocturna (D-395). Sólo decide a qué hora corre
+      # la copia: NO se usa `TZ`, que cambiaría la hora de todos los registros
+      # del servidor. Vacía o ausente ⇒ UTC, y entonces la copia es a las 03:00
+      # UTC. Acepta un nombre de zona IANA (`Europe/Madrid`); mal escrita, el
+      # servidor no arranca y dice cuál es, porque una copia a una hora que
+      # nadie pidió es peor que un fallo visible.
+      MELORA_BACKUP_TIMEZONE: ${MELORA_BACKUP_TIMEZONE:-}
       # Clave maestra (ADR-0006 §10). Ambas opcionales: sin ninguna, el primer
       # arranque genera una en `/keyring/secret.key` y avisa en el log de que
       # hay que respaldarla. `MELORA_SECRET_KEY_FILE` gana si están las dos.

@@ -182,6 +182,7 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_DB_WORKER_PASSWORD` | Solo en `worker` | Contraseña del rol `melora_worker` |
 | `MELORA_DB_BACKUP_PASSWORD` | Solo en `api` (y `postgres`, para crear el rol) | Contraseña del rol `melora_backup`; nunca en `worker` |
 | `MELORA_BACKUP_HOST_PATH` | No (vacía = volumen `backups` gestionado por Docker) | Ruta del anfitrión (p. ej. un disco externo) donde `api` deja las copias, montada como bind en `/backups`. Solo la lee `docker-compose.yml`; dentro del contenedor el destino es siempre `/backups` (ADR-0044 §3) |
+| `MELORA_BACKUP_TIMEZONE` | No (por defecto `UTC`: la copia nocturna es a las 03:00 UTC) | Nombre de zona IANA (p. ej. `Europe/Madrid`) en que se interpreta la hora de la copia nocturna; solo afecta a la copia, no a los registros. Un valor mal escrito impide arrancar (D-395) |
 | `MELORA_TEST_DB_NAME` | No | Base de datos separada para la batería de pruebas (no la usa `melora api`/`melora worker`; la usan los tests) |
 | `MELORA_API_HOST` | No (por defecto `127.0.0.1`) | Interfaz donde escucha Uvicorn |
 | `MELORA_API_PORT` | No (por defecto `8000`) | Puerto donde escucha Uvicorn |
