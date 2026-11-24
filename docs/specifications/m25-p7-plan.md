@@ -301,6 +301,31 @@ De paso, una afirmación del informe que **corrijo**: el agente dijo que puso `o
 no lo midió. Sí está medido, sólo que indirectamente y por una prueba más fuerte: su prueba toma la clave de verdad
 y la ve desde **otra conexión**, así que **si `objsubid` fuera otro, esa prueba estaría roja**.
 
+### 2026-11-24: dos errores de diseño MÍOS que encontraron los agentes al implementar
+
+**1. `read_backup_health` usaba UN directorio para dos cosas que viven en sitios distintos.** Mi §4 quater decía
+que la marca vive en el volumen de instancia (correcto: una restauración no se lo lleva), pero la misma función
+llamaba a `latest_good_backup` con ese mismo directorio — y `retention._good_backup_order_key` **compara el
+`instance_id` del manifiesto con el NOMBRE del directorio**, así que ése sólo puede ser `<backup_root>/<instance_id>`.
+Con un solo parámetro, la función **nunca** habría encontrado una copia buena: `never_run` o `failed` **siempre**,
+incluso con copias perfectas, y la pantalla de administración mintiendo.
+Arreglado con dos parámetros **sin valor por omisión** (`mark_directory`, `backups_directory`) y el motivo escrito
+en el docstring. **La prueba que lo caza es la que pone la marca en un sitio y copias buenas reales en otro** — y es
+la prueba que con un solo parámetro **era imposible de expresar**, que es exactamente por lo que el defecto existió.
+
+**2. El barrido de `.partial` se saltaba en silencio.** Mi encargo le dio al enganche un parámetro
+`backup_instance_directory` opcional, y cuando faltaba la función devolvía `(None, None)`: ni error ni estado. Un
+parámetro cuyo olvido no produce nada es **la misma clase de defecto** que llevo tres días cerrando.
+Arreglado **quitando la ocasión en vez de añadiendo un estado**: el directorio se **deriva** de
+`backup.directory.parent` y el barrido pasa a correr **después** del volcado con `exclude=backup.directory`, que es
+para lo que ese parámetro se diseñó. Coste aceptado y escrito: una pasada cuyo volcado falla no barre, así que los
+restos se limpian en la pasada siguiente que funcione — tolerable porque el barrido existe para restos **viejos** y
+porque la retención, que libera mucho más espacio, también corre después del volcado.
+
+**Lo que los dos tienen en común, y es la lección:** los dos los encontró **un agente implementando**, no una
+puerta revisando ni la batería ejecutando. Un encargo que obliga a escribir una prueba del caso real obliga a
+tropezar con el diseño que no cabe.
+
 ### Residuo de método anotado hoy
 
 Una mutación puede dar **cuelgue en vez de rojo** y entonces no sirve como evidencia: la del bucle se tragaba

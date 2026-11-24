@@ -4699,6 +4699,33 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-395 · La zona horaria de la copia nocturna es un ajuste propio, por omisión UTC (2026-11-24, decidida)
+
+**Por qué existió la pregunta, y es una corrección de D-393.** El owner decidió «03:00, **hora local** del
+servidor». Al implementarlo medí el contenedor y resultó que **su servidor corre en UTC**: `TZ` sin definir,
+`time.tzname == ('UTC','UTC')`, desplazamiento **0**. O sea que «hora local» tal cual **habría significado UTC en
+silencio**, contradiciendo el propósito que él mismo dio («que pase cuando no estoy usando la aplicación»).
+
+Medido también lo que sí se puede hacer: la imagen **trae `tzdata`** (`/usr/share/zoneinfo` existe) y con
+`TZ=Europe/Madrid` el intérprete resuelve la zona y aplica el cambio de hora correctamente — `03:00` de Madrid son
+`02:00Z` en enero y `01:00Z` en julio. **El fallo de `ZoneInfo` que reportó un agente era en Windows, no en el
+contenedor.**
+
+**Respuesta del owner:** un **ajuste propio para la copia**, por omisión **UTC**.
+
+**Consecuencias:**
+
+1. Una variable nueva en su `.env` (del estilo `MELORA_BACKUP_TIMEZONE=Europe/Madrid`) que decide **sólo** la hora
+   de la copia. Ya tiene que añadir las `MELORA_BACKUP_*`, así que es una línea más.
+2. **Sin ponerla, la copia es a las 03:00 UTC**, que para él son las **04:00 o las 05:00** — de noche igual, así que
+   el propósito se cumple por omisión y nada queda roto si no la configura.
+3. **Descartado poner `TZ` al servicio entero**, que era el mecanismo más corto, por un efecto secundario que le
+   dije antes de que eligiera: cambiaría la hora de **todos los registros del servidor**, y las fechas de los logs
+   viejos y los nuevos dejarían de ser comparables.
+4. **Melora sigue sirviendo para alguien en otra zona**, que es lo que un valor fijo en el código habría impedido.
+5. El ajuste tiene que **validarse al arrancar**: una zona mal escrita no puede dejar la copia sin programar en
+   silencio.
+
 ### D-394 · El entorno local se alinea a Python 3.12, el de producción (2026-11-24, decidida)
 
 **Pregunta.** Las pruebas corren en **Python 3.14.0** y el servidor en **`python:3.12-slim`**. No es una mala
