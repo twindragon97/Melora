@@ -17,6 +17,36 @@ cero `ERROR`**. Cuadra con las 3361 recogidas sobre el mismo árbol. La omitida 
 > y `test_reconciliation_wiring.py` llevan ese nombre de base **escrito a mano**, así que en otra dan rojo sin que
 > haya regresión. Las cinco bases aíslan **datos**, no nombres literales.
 
+### 2026-11-24: BLOQUEO de §93 CERRADO (`26fded61`), y las tres decisiones de la mañana
+
+**Medido por mí:** **8345 pasan, 16 omitidas** en unidad+arquitectura, cero rojas. Y la evidencia que importa:
+**177 pasan en el contenedor de producción** (Python **3.12.16**, uid 999) para los cinco ficheros tocados, **cero
+rojas y cero omitidas** — primera vez que se ejecutan completos allí.
+
+- **La garantía se mudó a la frontera.** Estaba impuesta por una lista de clases **dentro** del módulo del
+  marcador, cuando es una propiedad del punto de la restauración. Ahora hay guarda en `restore.py`, atrapa
+  `Exception` y **nunca** `BaseException`, y **no se convierte en silencio**: el último recurso deja el aviso de «no
+  se pudo determinar» con `backup_taken_at=None`, y el estado viaja en el resultado hasta un mensaje del CLI por
+  `stderr`, porque el operador está en esa terminal.
+- **Las tres causas raíz, cerradas donde nacen:** el `OverflowError` de `astimezone` (una fecha fuera de rango pasa
+  a ser ilegible), el lector de la marca de agua acotado con `lstat` + `O_NOFOLLOW` + `fstat` (**una FIFO bloquea en
+  el `open`**, así que un tope de tamaño no bastaba), y los predicados de `pathlib` dentro del `try`.
+- **Y un hallazgo peor que el aborto porque era silencioso:** un `started_at` lejano **en UTC** no desborda, sale
+  «posterior a cualquier purgado» y acababa **borrando** un aviso confirmado válido. `validate_backup` ahora lo
+  **rechaza antes de `pg_restore`**, reutilizando la regla de `retention` (el `started_at` es el instante del
+  nombre, con la tolerancia de 2 s que ya existía).
+- **Una prueba «sólo POSIX» que no se había ejecutado nunca en ninguna parte** fallaba en Linux con `ENOENT`.
+  Comprobado en un árbol auxiliar que fallaba igual en `536f4bbd`: **no era regresión**. `make_directories` exige
+  que su base exista y en producción los dos base son **puntos de montaje de volumen**; queda el contrato escrito y
+  la prueba reflejando producción, y con eso sus aserciones de modos `0700`/`0600` corren por primera vez.
+
+**Decisiones del owner (2026-11-24), todas registradas:**
+
+1. **Alinear el entorno local a Python 3.12** (mejoras **§94**). Medido: en su máquina sólo hay **3.14** y no hay
+   `uv`, así que **hace falta instalar 3.12** — es un paso suyo. `winget` está disponible (v1.29).
+2. **La nocturna se hace al arrancar si ese día no se hizo** (D-393).
+3. **Las 03:00 son hora local del servidor**, no UTC (D-393).
+
 1. **Lo que queda de P7**, con los estados y las guardas ya decididos en **§4 quater** de `m25-p7-plan.md`: la
    **marca de fallo** (fichero del volumen `instance`, escrita **dentro de la clave 15**), el **programador
    nocturno** en `api` junto a `run_periodic_flush`, el **barrido de `.partial`** (pieza que los docstrings

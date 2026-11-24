@@ -4699,6 +4699,35 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-394 · El entorno local se alinea a Python 3.12, el de producción (2026-11-24, decidida)
+
+**Pregunta.** Las pruebas corren en **Python 3.14.0** y el servidor en **`python:3.12-slim`**. No es una mala
+configuración (`pyproject.toml` pide `>=3.12`), pero significa que **el entorno donde se verifica no es el entorno
+donde se ejecuta**.
+
+**Lo que la hizo necesaria, medido por mí el 2026-11-24 en el contenedor real:** en 3.12 (uid 999)
+`Path.is_file/is_symlink/exists` **lanzan `PermissionError`** sobre un fichero en un directorio sin permisos,
+mientras en 3.14 devuelven **`False` en silencio**. Por ese hueco pasó uno de los tres caminos del BLOQUEO de
+mejoras §93, **y lo encontró una puerta leyendo, no la batería ejecutando**: ninguna de las 8345 pruebas podía
+verlo.
+
+**Respuesta del owner:** alinear el entorno local a **3.12**, que era mi recomendación. Descartó «probar sólo en el
+contenedor lo sensible» porque exige **saber de antemano qué es sensible**, y el fallo de hoy demuestra que no se
+sabe; y descartó probar en las dos versiones por coste (la batería de integración son **2 h 15** por pasada).
+
+**Consecuencias, medidas:**
+
+1. En su máquina sólo hay **3.14** registrado (`py -0p`) y **no hay `uv`**, así que **hay que instalar Python
+   3.12**. `winget` está disponible (**v1.29.380**). **Instalarlo es paso suyo**; recrear el entorno virtual y
+   volver a medir las baterías es mío.
+2. **Riesgo de dependencias: bajo.** Las de `pyproject.toml` son todas corrientes y **3.12 es más antigua que
+   3.14**, así que la disponibilidad de ruedas es mejor, no peor.
+3. **Hay que volver a medir los tiempos de las dos baterías** después: los costes anotados (≈100 s y ≈2 h 15) son
+   de 3.14.
+4. **Lo que esto NO cierra:** las **9 ficheros** con pruebas que se saltan por plataforma (`posix_only`). Alinear la
+   versión arregla el hueco de **versión**; el de **plataforma** sigue necesitando la receta del contenedor
+   (`m25-p7-plan.md` §4bis). Son dos huecos distintos del mismo tipo.
+
 ### D-393 · La copia nocturna corre a una hora fija: 03:00 (2026-11-23, decidida)
 
 **Pregunta.** Ni ADR-0044 ni `m25-backup.md` fijaban **cuándo** corre la nocturna: sólo que la programa `api`
@@ -4716,14 +4745,20 @@ distinto.
 2. **Lo que el owner descartó, descartado por un motivo concreto:** con un intervalo, **cada reinicio desplaza la
    copia**, así que con reinicios frecuentes acabaría ejecutándose a mediodía — y la copia lee el volumen de medios
    entero mientras él usa la aplicación.
-3. **Queda una pieza de la propuesta sin confirmar explícitamente:** qué pasa si el servidor estaba **apagado** a
-   las 03:00. Mi propuesta, escrita en la opción que eligió, era **hacerla al arrancar si ese día no se hizo**, y es
-   derivable del estado que ya existe (la marca de intento más la copia buena más reciente de §4 quater). Lo
-   implemento así y **se lo digo al entregar**; si no lo quiere, es un cambio de una condición.
-4. **La zona horaria no está decidida.** «03:00» de quién: UTC o la hora local del servidor. Todo el sistema de
-   copias trabaja en **UTC** (los nombres de los directorios acaban en `Z`), pero una hora que el owner eligió
-   pensando en «de noche» es **hora local**. Lo implemento como **hora local del servidor**, porque el propósito de
-   la decisión es «cuando no estoy usando la aplicación», y lo anoto como precisión a confirmar.
+3. **Si el servidor estaba apagado a las 03:00: se hace AL ARRANCAR, si ese día no se hizo.** **Confirmado por el
+   owner el 2026-11-24**, preguntado aparte. Su motivo: él apaga el servidor, y con la otra opción podría quedarse
+   **sin ninguna copia** y sin que nada avisara. Es derivable del estado que ya existe (la marca de intento más la
+   copia buena más reciente de §4 quater), así que no añade mecanismo.
+   Y una trampa que el implementador tiene que resolver: **la fecha de la copia está en UTC y «hoy» es local**, así
+   que la comparación tiene que hacerse en el mismo marco.
+4. **Las 03:00 son HORA LOCAL del servidor, no UTC.** **Confirmado por el owner el 2026-11-24**, preguntado
+   aparte. El sistema de copias trabaja internamente en **UTC** (los nombres de los directorios acaban en `Z`), así
+   que UTC habría sido más coherente con el código y no tendría el caso raro del cambio de hora; pero el propósito
+   de la decisión es «que pase cuando no estoy usando la aplicación», y eso **sólo lo garantiza la hora local**
+   —también en marzo y octubre—.
+   **Consecuencia que el implementador tiene que resolver y decir:** el día del cambio de hora las 03:00 pueden
+   **no existir** (salto adelante) o **existir dos veces** (salto atrás). Lo inaceptable es colgarse, saltarse la
+   copia de ese día o hacerla dos veces.
 
 **No decidido y no preguntado:** que la hora sea **configurable** por `.env`. Era la tercera opción y no la eligió,
 así que la hora va fija en el código.
