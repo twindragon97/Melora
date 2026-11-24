@@ -4699,6 +4699,39 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-396 · Se cierra la clase entera: un lector endurecido común para los ficheros de los volúmenes (2026-11-24, decidida)
+
+**Por qué existió la pregunta.** Al endurecer dos lectores de ficheros del volumen de instancia, las dos puertas
+encontraron que **la clase no estaba cerrada**: quedaban ~6 lectores del mismo patrón, uno de ellos **en el mismo
+fichero, tres funciones por debajo** del que acababa de endurecerse. Y el reviewer lo planteó como decisión de
+alcance, no como un parche más: *«mantener dos protegidos y seis no es media clase cerrada, es la falsa sensación
+de que la clase está cubierta»*.
+
+**El caso que decidió la respuesta**, y conviene no volver a razonarlo: `backup/manifest.py` lee `manifest.json` con
+`read_text()`, sin tope y siguiendo enlaces, **en el volumen de copias** —que la cabecera de `retention.py` ya
+reconoce compartido con copias ajenas y con discos externos—. Lo lee la retención **cada noche dentro de la clave
+15**. Un fichero especial (FIFO) llamado `manifest.json` **no lanza: bloquea en el `open`**, así que la clave 15 se
+queda tomada y **no vuelve a hacerse ninguna copia, nunca, sin ningún error**. Para una función cuyo trabajo es
+garantizar copias, es el peor final posible.
+
+**Respuesta del owner:** cerrar la clase entera con **un lector común**.
+
+**Alcance, con lo medido:**
+
+1. **Un único lector endurecido** —`lstat` → exigir fichero corriente → `os.open` con `O_NOFOLLOW|O_NONBLOCK` →
+   `fstat` para cerrar la carrera → lectura con tope— que usen **todos**: el marcador de purgado y su marca de agua,
+   la marca de intento de copia, el **manifiesto** de cada copia, el **diario de seguridad** (`writer.py`,
+   `reconcile.py`, `export.py`) y su **punto de control** (`checkpoint.py`).
+2. **El patrón ya está duplicado dos veces hoy.** Duplicarlo una tercera era garantizar la cuarta divergencia: el
+   helper se **extrae**, no se copia.
+3. **Cuidado con la prueba de arquitectura del escritor único:** ningún módulo fuera de `platform/security_journal/`
+   puede **nombrar** el espejo ni el fichero del diario. Un helper **neutro** que el diario *use* no lo nombra, así
+   que cabe; lo que no cabe es mover código del diario fuera de su paquete.
+4. **Lo descartado y por qué:** cerrar sólo restauración y copias dejaría la media clase que el reviewer señala; y
+   declarar los volúmenes de confianza era legítimo, pero entonces habría que **quitar** el endurecimiento ya
+   puesto, porque dos protegidos y seis no lo es la peor de las tres salidas.
+5. **Coste aceptado:** un par de encargos más y el cierre de P7 pasa al día siguiente.
+
 ### D-395 · La zona horaria de la copia nocturna es un ajuste propio, por omisión UTC (2026-11-24, decidida)
 
 **Por qué existió la pregunta, y es una corrección de D-393.** El owner decidió «03:00, **hora local** del
