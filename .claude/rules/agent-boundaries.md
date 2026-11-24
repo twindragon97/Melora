@@ -41,12 +41,21 @@ cuello **no es git**: son dos cosas, y las dos tienen solución.
 
    **Las cinco bases aíslan los DATOS, no los nombres escritos a mano.** Hay pruebas que llevan `melora_ci`
    **literal** y por tanto **sólo pasan en esa base**; en cualquier otra dan una roja que parece una regresión y no
-   lo es. Medidas hasta ahora, dos:
+   lo es. Medidas hasta ahora, **tres** — y el número **crece cada vez que alguien escribe una prueba nueva que
+   nombra una base**, así que convine contarlas en vez de decir «un par»:
 
    - `tests/integration/seed_merged_artist.py:45` — **lanza** si la base no es `melora_ci`, así que
      `test_admin_catalog_merges_artists.py` (5 pruebas) sólo corre ahí.
    - `tests/integration/test_reconciliation_wiring.py` — compara contra `[("melora_ci", "melora_owner")]`, así que
      falla con cualquier otro nombre (medido el 2026-11-23: rojo en `melora_b_ci`, verde en `melora_ci`).
+   - `tests/integration/test_backup_pass_lock_reader.py` (añadida el **2026-11-24**) — necesita **dos** bases: la
+     asignada y **otra** del clúster, para demostrar que el lector de la clave 15 filtra por base. Lleva
+     **`melora_e_ci` literal** como «la otra», así que **falla si la base asignada ES `melora_e_ci`** (el cerrojo se
+     tomaría y se leería en la misma). No es un defecto del lector: es el reparto.
+
+   **Lo que esta tercera enseña y las dos primeras no:** una prueba puede necesitar **dos** bases a la vez, así que
+   repartir «una base por agente» no basta — hay que mirar si la prueba abre una segunda. Y de las cinco bases,
+   **`melora_e_ci` ya no es libre para asignar** mientras esa prueba exista.
 
    Consecuencia práctica para repartir: **al agente que vaya a tocar esos caminos se le asigna `melora_ci`**, y
    antes de diagnosticar una roja en una base alternativa conviene repetirla en `melora_ci`. Y tampoco aíslan
