@@ -20,8 +20,13 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
+
 MANIFEST_FILE_NAME = "manifest.json"
 MANIFEST_VERSION = 1
+# Un manifiesto real ocupa ~1 KB (la seccion `files` guarda recuentos y la lista de desaparecidos, no un fichero por
+# entrada). 1 MiB es ~1000 veces eso: holgura de sobra para una lista de desaparecidos larga y aun asi acotado.
+MANIFEST_READ_LIMIT = 1024 * 1024
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
@@ -166,7 +171,24 @@ def parse_manifest(text: str) -> BackupManifest:
 
 
 def read_manifest(path: Path) -> BackupManifest:
-    return parse_manifest(path.read_text(encoding="utf-8"))
+    """Lee un manifiesto del volumen de copias, que comparte sitio con copias ajenas y discos externos: el nombre
+    puede estar plantado. Por eso va por el lector endurecido (`melora.platform.safe_read`): una FIFO llamada
+    `manifest.json` bloquearia en el `open` y dejaria tomada para siempre la clave de la nocturna, y un fichero
+    enorme daria `MemoryError`, que no es `OSError`. Un manifiesto que no sea un fichero corriente o supere el tope es
+    invalido (`ManifestError`); un fallo de E/S sale como `OSError`; un fichero ausente, `FileNotFoundError`."""
+    try:
+        raw = read_regular_file_capped(path, MANIFEST_READ_LIMIT)
+    except NotARegularFileError:
+        raise ManifestError("el manifiesto no es un fichero corriente") from None
+    if raw is None:
+        raise FileNotFoundError(f"no existe {path.name}")
+    if len(raw) > MANIFEST_READ_LIMIT:
+        raise ManifestError(f"el manifiesto supera el tope de {MANIFEST_READ_LIMIT} bytes")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ManifestError("el manifiesto no es UTF-8 valido") from error
+    return parse_manifest(text)
 
 
 def write_manifest_atomically(directory: Path, manifest: BackupManifest) -> Path:

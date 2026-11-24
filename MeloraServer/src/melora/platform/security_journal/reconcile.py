@@ -37,6 +37,7 @@ from melora.platform.security_journal.writer import (
     ReconciliationFlush,
     _LOCK_POLL_SECONDS,
     flush,
+    open_journal_for_read,
 )
 
 USER_DELETED_KIND = "user_deleted"
@@ -71,7 +72,7 @@ def _read_journal_bytes(journal_file: Path, timeout_seconds: float | None = None
 
     `JournalLockTimeout` (L5) si el escritor retiene el cerrojo mas de `LOCK_TIMEOUT_SECONDS`.
     """
-    descriptor = os.open(journal_file, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    descriptor = open_journal_for_read(journal_file)
     try:
         if sys.platform == "win32":
             return _read_all(descriptor)
@@ -112,7 +113,7 @@ def read_journal_fields(journal_file: Path) -> list[dict[str, Any]]:
         lines = _read_journal_bytes(journal_file).decode("utf-8").splitlines()
     except JournalLockTimeout as error:
         raise JournalReconciliationError(f"no se puede leer el diario de seguridad: {error}") from error
-    except (OSError, UnicodeDecodeError) as error:
+    except (OSError, UnicodeDecodeError, JournalCorrupt) as error:
         raise JournalReconciliationError(
             f"no se puede leer el diario de seguridad ({type(error).__name__})"
         ) from error

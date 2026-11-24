@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from melora.platform import config as platform_config
 from melora.platform.config import ARTWORK_ROOT_ENV, SECRET_KEY_FILE_ENV, load_artwork_root
 from melora.platform.errors import ConfigurationError
 
@@ -45,6 +46,18 @@ def test_la_carpeta_del_fichero_de_clave_configurado_se_reserva(
         load_artwork_root()
 
 
+def test_una_carpeta_del_volumen_de_instancia_se_rechaza(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Contrato del volumen: la guarda de `tests/conftest.py` redirige `_INSTANCE_ROOT` a un temporal, asi que
+    # aqui se repone la ruta real SOLO para comparar rutas; esta prueba no escribe en ella.
+    monkeypatch.setattr(platform_config, "_INSTANCE_ROOT", Path("/data/instance"))
+    monkeypatch.setenv(ARTWORK_ROOT_ENV, "/data/instance/x")
+    with pytest.raises(ConfigurationError) as raised:
+        load_artwork_root()
+    assert ARTWORK_ROOT_ENV in str(raised.value)
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -52,7 +65,6 @@ def test_la_carpeta_del_fichero_de_clave_configurado_se_reserva(
         "./artwork",
         "/data/media",
         "/data/media/artwork",
-        "/data/instance/x",
         "/keyring",
         "/",
         "/app/art",

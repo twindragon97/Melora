@@ -174,3 +174,51 @@ def test_directory_fsync_is_skipped_on_windows(tmp_path: Path, monkeypatch: pyte
 
     monkeypatch.setattr(manifest_module.os, "open", guarded_open)
     write_manifest_atomically(tmp_path, _manifest())
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="sin FIFO en esta plataforma")
+def test_a_fifo_named_manifest_does_not_hang_the_reader(tmp_path: Path) -> None:
+    import signal
+
+    os.mkfifo(tmp_path / MANIFEST_FILE_NAME)
+
+    def timed_out(*_args: object) -> None:
+        raise TimeoutError("read_manifest se quedo bloqueado en la FIFO")
+
+    previous = signal.signal(signal.SIGALRM, timed_out)
+    signal.alarm(5)
+    try:
+        with pytest.raises(ManifestError, match="fichero corriente"):
+            read_manifest(tmp_path / MANIFEST_FILE_NAME)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def test_a_manifest_over_the_cap_is_invalid(tmp_path: Path) -> None:
+    (tmp_path / MANIFEST_FILE_NAME).write_bytes(b" " * (manifest_module.MANIFEST_READ_LIMIT + 1))
+    with pytest.raises(ManifestError, match="tope"):
+        read_manifest(tmp_path / MANIFEST_FILE_NAME)
+
+
+def test_a_real_manifest_fits_far_below_the_cap(tmp_path: Path) -> None:
+    path = write_manifest_atomically(tmp_path, _manifest())
+    assert path.stat().st_size * 100 < manifest_module.MANIFEST_READ_LIMIT
+
+
+def test_a_manifest_exactly_at_the_cap_is_read_not_refused_for_size(tmp_path: Path) -> None:
+    body = _manifest().to_json().encode()
+    padded = body + b" " * (manifest_module.MANIFEST_READ_LIMIT - len(body))
+    (tmp_path / MANIFEST_FILE_NAME).write_bytes(padded)
+    assert read_manifest(tmp_path / MANIFEST_FILE_NAME) == _manifest()
+
+
+def test_a_missing_manifest_is_file_not_found(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        read_manifest(tmp_path / MANIFEST_FILE_NAME)
+
+
+def test_a_non_utf8_manifest_is_invalid(tmp_path: Path) -> None:
+    (tmp_path / MANIFEST_FILE_NAME).write_bytes(b"\xff\xfe{")
+    with pytest.raises(ManifestError, match="UTF-8"):
+        read_manifest(tmp_path / MANIFEST_FILE_NAME)

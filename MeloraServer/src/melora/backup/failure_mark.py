@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import os
 import secrets
-import stat
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
 from melora.backup.database_dump import TIMESTAMP_FORMAT
 from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE, latest_good_backup
+from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
 
 ATTEMPT_MARK_NAME = "backup-attempt"
 
@@ -98,36 +98,16 @@ def write_attempt_mark(instance_directory: Path, *, now: datetime | None = None)
 
 def _read_mark_bytes(mark: Path) -> bytes | None:
     """Contenido de la marca, o `None` si no existe. Solo se lee un fichero corriente y con tope: un enlace, una FIFO
-    o un fichero enorme plantados con ese nombre son ilegibles, no un cuelgue ni un `MemoryError`.
-
-    `lstat` ANTES de abrir: una FIFO bloquea en el `open()`, no en el `read`, asi que un tope de tamano no basta. El
-    `open` lleva ademas `O_NOFOLLOW` y `O_NONBLOCK` (donde existen) y se vuelve a comprobar con `fstat`, por si el
-    nombre se cambia entre la comprobacion y la apertura."""
+    o un fichero enorme plantados con ese nombre son ilegibles, no un cuelgue ni un `MemoryError`. La lectura
+    endurecida esta en `melora.platform.safe_read`."""
     try:
-        status = os.lstat(mark)
-    except FileNotFoundError:
-        return None
+        raw = read_regular_file_capped(mark, _MARK_READ_LIMIT)
+    except NotARegularFileError:
+        raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente") from None
     except OSError as error:
         raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer") from error
-    if not stat.S_ISREG(status.st_mode):
-        raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente")
-    flags = os.O_RDONLY | _O_BINARY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    try:
-        descriptor = os.open(mark, flags)
-        try:
-            handle = os.fdopen(descriptor, "rb")
-        except BaseException:
-            # `fdopen` lanza, por ejemplo, si el nombre paso a ser un directorio: sin esto el descriptor se filtra.
-            os.close(descriptor)
-            raise
-        with handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente")
-            raw = handle.read(_MARK_READ_LIMIT + 1)
-    except FileNotFoundError:
+    if raw is None:
         return None
-    except OSError as error:
-        raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer") from error
     if len(raw) > _MARK_READ_LIMIT:
         raise UnreadableAttemptMarkError("la marca de intento de copia es demasiado grande")
     return raw
@@ -138,8 +118,8 @@ def read_attempt_mark(instance_directory: Path) -> datetime | None:
     interpretar, o es naive, lanza `UnreadableAttemptMarkError`: nunca se degrada un ilegible a `None`.
 
     GEMELO de `read_last_purge_watermark` (`melora/lastfm/purge_pending_marker.py`): mismo directorio, mismo modelo de
-    amenaza, mismo tope de 256 bytes. Los dos endurecimientos tienen que ir JUNTOS: el defecto de 2026-11-24 fue
-    endurecer uno y dejar el otro. Si cambias uno, cambia el otro.
+    amenaza, mismo tope de 256 bytes, y desde D-396 el mismo lector (`melora.platform.safe_read`), asi que un
+    endurecimiento ya no puede quedarse en una sola copia.
 
     La conversion a UTC va DENTRO del `try` (`0001-01-01T00:00:00+05:00` lanza `OverflowError`, que no es
     `ValueError`)."""

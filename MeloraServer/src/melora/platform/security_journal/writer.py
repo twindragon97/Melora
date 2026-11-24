@@ -39,6 +39,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.keyring import KeyPurpose, Keyring
+from melora.platform.safe_read import NotARegularFileError, open_regular_file_descriptor
 from melora.platform.security_journal.format import (
     GENESIS_PREV,
     JOURNAL_KINDS,
@@ -66,6 +67,16 @@ class JournalLockTimeout(JournalUnavailable):
 
 class JournalCorrupt(Exception):
     """El fichero existente no cumple el formato; el escritor no lo toca."""
+
+
+def open_journal_for_read(journal_file: Path) -> int:
+    """Descriptor de solo lectura del diario, sin seguir enlaces y comprobado como fichero corriente. El diario crece
+    sin limite, asi que se abre el descriptor y se recorre; no se carga con tope. Lanza `FileNotFoundError`/`OSError`
+    tal cual y `JournalCorrupt` si el nombre no es un fichero corriente (enlace, FIFO...)."""
+    try:
+        return open_regular_file_descriptor(journal_file)
+    except NotARegularFileError as error:
+        raise JournalCorrupt("el diario de seguridad no es un fichero corriente") from error
 
 
 class KindClass(StrEnum):
@@ -326,7 +337,7 @@ def read_journal_tail(journal_file: Path) -> _FileTail:
     H2: se lee bajo el mismo bloqueo exclusivo que usa `flush`, para no ver una linea a medias de otro proceso.
     Bloquea hasta `LOCK_TIMEOUT_SECONDS`: desde asyncio, llamarlo con `asyncio.to_thread`.
     """
-    descriptor = os.open(journal_file, os.O_RDONLY | _O_BINARY)
+    descriptor = open_journal_for_read(journal_file)
     try:
         lock = _ExclusiveFileLock(descriptor)
         lock.acquire()
@@ -554,7 +565,7 @@ def read_journal_line_hashes(journal_file: Path, first: int, last: int) -> dict[
     Es el lector del arranque (que no tiene ya el cerrojo); `flush` da al callback el equivalente por el
     descriptor que ya lo tiene. Bloquea hasta `LOCK_TIMEOUT_SECONDS`: desde asyncio, con `asyncio.to_thread`.
     """
-    descriptor = os.open(journal_file, os.O_RDONLY | _O_BINARY)
+    descriptor = open_journal_for_read(journal_file)
     try:
         lock = _ExclusiveFileLock(descriptor)
         lock.acquire()

@@ -23,6 +23,7 @@ from enum import Enum
 from pathlib import Path
 
 from melora.platform.keyring import KeyPurpose, Keyring
+from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,9 @@ class CheckpointReading:
 
 _ABSENT = CheckpointReading(CheckpointState.ABSENT)
 
+# El punto de control real ocupa unos cientos de bytes; el tope solo impide que un fichero plantado agote la memoria.
+_MAX_CHECKPOINT_BYTES = 64 * 1024
+
 
 def _unverifiable(reason: UnverifiableReason) -> CheckpointReading:
     return CheckpointReading(CheckpointState.UNVERIFIABLE, reason=reason)
@@ -105,10 +109,12 @@ def _unverifiable(reason: UnverifiableReason) -> CheckpointReading:
 def read_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> CheckpointReading:
     """Lee el checkpoint sin mezclar casos: usable (MAC valida), ausente o inverificable con su razon."""
     try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
+        raw = read_regular_file_capped(path, _MAX_CHECKPOINT_BYTES)
+    except (OSError, NotARegularFileError):
+        return _unverifiable(UnverifiableReason.UNREADABLE)
+    if raw is None:
         return _ABSENT
-    except OSError:
+    if len(raw) > _MAX_CHECKPOINT_BYTES:
         return _unverifiable(UnverifiableReason.UNREADABLE)
     try:
         stored = json.loads(raw)

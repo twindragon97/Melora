@@ -511,15 +511,15 @@ def test_an_lstat_that_raises_eacces_is_unreadable_not_a_crash(tmp_path, monkeyp
 
 def test_marker_presence_only_treats_file_not_found_as_absent(tmp_path, monkeypatch) -> None:
     marker = tmp_path / PURGE_PENDING_MARKER_NAME
-    assert module._marker_presence(marker) is False
+    assert module.path_presence(marker) is False
     marker.write_text("x", encoding="utf-8")
-    assert module._marker_presence(marker) is True
+    assert module.path_presence(marker) is True
 
     def refuse(path, *args, **kwargs):
         raise PermissionError(13, "denegado")
 
     monkeypatch.setattr(module.os, "lstat", refuse)
-    assert module._marker_presence(marker) is None
+    assert module.path_presence(marker) is None
 
 
 def test_a_marker_that_appears_between_the_check_and_the_creation_is_classified_not_unknown(
@@ -527,7 +527,7 @@ def test_a_marker_that_appears_between_the_check_and_the_creation_is_classified_
 ) -> None:
     # El marcador esta en disco, pero la comprobacion de ausencia dice que no hay nada: simula la carrera.
     _seed_confirmed_marker(tmp_path)
-    monkeypatch.setattr(module, "_marker_presence", lambda path: False)
+    monkeypatch.setattr(module, "path_presence", lambda path: False)
 
     with caplog.at_level(logging.WARNING, logger=module.logger.name):
         written = _write(tmp_path)
@@ -543,7 +543,7 @@ def test_an_undeterminable_presence_over_an_existing_marker_is_suppressed_as_unr
     # Sembrado en disco: con el directorio vacio este caso no ejercitaria nada.
     _seed_confirmed_marker(tmp_path)
     before = (tmp_path / PURGE_PENDING_MARKER_NAME).read_bytes()
-    monkeypatch.setattr(module, "_marker_presence", lambda path: None)
+    monkeypatch.setattr(module, "path_presence", lambda path: None)
     real_lstat = os.lstat
 
     def refuse(path, *args, **kwargs):
@@ -635,7 +635,7 @@ def test_the_descriptor_is_closed_when_fdopen_fails_reading_the_marker(tmp_path,
     monkeypatch.setattr(module.os, "fdopen", refuse_fdopen)
 
     with pytest.raises(IsADirectoryError):
-        module._read_regular_file_capped(tmp_path / PURGE_PENDING_MARKER_NAME, 256)
+        module.read_regular_file_capped(tmp_path / PURGE_PENDING_MARKER_NAME, 256)
 
     assert len(descriptors) == 1
     with pytest.raises(OSError):

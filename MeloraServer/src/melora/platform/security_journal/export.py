@@ -14,6 +14,7 @@ from pathlib import Path
 
 from melora.backup.errors import BackupError
 from melora.platform.keyring import Keyring
+from melora.platform.safe_read import NotARegularFileError, open_regular_file_descriptor
 from melora.platform.security_journal.checkpoint import checkpoint_mac
 from melora.platform.security_journal.format import JournalFormatError, validate_chain
 from melora.platform.security_journal.writer import (
@@ -54,7 +55,7 @@ def export_journal(
         sha256 = _copy_under_lock(source_file, destination)
     except FileNotFoundError as error:
         raise BackupError("no hay diario de seguridad que exportar") from error
-    except (OSError, JournalUnavailable) as error:
+    except (OSError, JournalUnavailable, NotARegularFileError) as error:
         raise BackupError(f"no se pudo copiar el diario de seguridad: {error}") from error
 
     lines = destination.read_bytes().decode("utf-8").splitlines()
@@ -79,7 +80,7 @@ def export_journal(
 
 def _copy_under_lock(source_file: Path, destination: Path) -> str:
     """Copia con modo 0600 (sin heredar el del origen) y devuelve el sha256 del fichero copiado."""
-    source = os.open(source_file, os.O_RDONLY | _O_BINARY)
+    source = open_regular_file_descriptor(source_file)
     try:
         lock = _ExclusiveFileLock(source)
         lock.acquire()

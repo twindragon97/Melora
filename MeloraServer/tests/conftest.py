@@ -55,6 +55,32 @@ def _no_real_lastfm_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(platform_config, "_lastfm_credentials_loaded", None)
 
 
+@pytest.fixture(autouse=True)
+def _instance_volume_is_never_the_real_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Ninguna prueba puede escribir en el volumen real de instancia (`/data/instance`).
+
+    Varias funciones resuelven el directorio de instancia por omision con
+    `platform/config.py::security_journal_directory()`, que devuelve `_INSTANCE_ROOT`.
+    En Windows `/data/instance` no existe y el descuido es invisible; en Linux, dentro
+    del contenedor, existe y es escribible, y una prueba escribio ahi un `backup-attempt`
+    real en el servidor del owner (2026-11-24). Se redirige la constante a un temporal
+    durante TODA la bateria para que el accidente sea imposible, no detectado despues.
+
+    ESTA GUARDA PROTEGE LOS DATOS DEL OWNER; NO SUSTITUYE A INYECTAR EL DIRECTORIO.
+    Si una funcion deberia recibir el directorio y no lo recibe, con la guarda la prueba
+    pasa escribiendo en un temporal y el defecto de produccion sigue ahi. Quien escriba
+    una prueba nueva sigue inyectando el directorio de forma explicita.
+
+    Una prueba que necesite la ruta real (el contrato del volumen) la repone dentro de
+    la propia prueba con `monkeypatch.setattr(config, "_INSTANCE_ROOT", Path("/data/instance"))`,
+    sin escribir nada en ella; ver `tests/unit/test_artwork_root_config.py`.
+    `tests/architecture/test_instance_root_is_redirected.py` falla si esta fixture desaparece.
+    """
+    monkeypatch.setattr(platform_config, "_INSTANCE_ROOT", tmp_path / "instance-volume")
+
+
 def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Corta el acceso de `load_dotenv_into_environ()` a cualquier `.env` real.
 
