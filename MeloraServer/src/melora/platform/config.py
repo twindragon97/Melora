@@ -63,6 +63,7 @@ BACKUP_DIR = "/backups"
 # registros; y no una zona fija en el codigo, porque Melora es autoalojada.
 BACKUP_TIMEZONE_ENV = f"{_ENV_PREFIX}BACKUP_TIMEZONE"
 _DEFAULT_BACKUP_TIMEZONE = "UTC"
+NIGHTLY_BACKUP_ENABLED_ENV = f"{_ENV_PREFIX}NIGHTLY_BACKUP_ENABLED"
 
 # Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
 # mismo motivo que los de arriba, para que nadie los reescriba a mano.
@@ -434,6 +435,9 @@ class Settings:
     # Con valor por defecto por el mismo motivo que los demas: las pruebas
     # construyen `Settings` a mano. Ya resuelto a `tzinfo`, no una cadena.
     backup_timezone: tzinfo = UTC
+    # APAGADO por omision en codigo: las pruebas construyen la app sin pasar por el compose y la primera
+    # vuelta del bucle hace una copia si no hay ninguna. Es `docker-compose.yml` quien lo enciende.
+    nightly_backup_enabled: bool = False
 
     @property
     def is_development(self) -> bool:
@@ -569,6 +573,7 @@ def load_settings() -> Settings:
         backup_timezone=parse_backup_timezone(
             _optional(BACKUP_TIMEZONE_ENV, _DEFAULT_BACKUP_TIMEZONE)
         ),
+        nightly_backup_enabled=_flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False),
     )
 
 

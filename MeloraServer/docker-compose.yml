@@ -268,6 +268,14 @@ services:
       # servidor no arranca y dice cuál es, porque una copia a una hora que
       # nadie pidió es peor que un fallo visible.
       MELORA_BACKUP_TIMEZONE: ${MELORA_BACKUP_TIMEZONE:-}
+      # Copia nocturna automatica (M25 P7). ESTE lleva `:-true` y los demas `:-`
+      # vacio a proposito: en codigo el valor por omision es APAGADO (las pruebas
+      # construyen la app sin pasar por el compose y la primera vuelta del bucle
+      # hace una copia si no hay ninguna), asi que esta linea es lo unico que
+      # enciende las copias en produccion. NO la uniformes a `:-`: el despliegue
+      # se quedaria sin copia nocturna y sin ningun error que lo diga. `false`
+      # la desactiva; el boton de copia manual no depende de ella.
+      MELORA_NIGHTLY_BACKUP_ENABLED: ${MELORA_NIGHTLY_BACKUP_ENABLED:-true}
       # Clave maestra (ADR-0006 §10). Ambas opcionales: sin ninguna, el primer
       # arranque genera una en `/keyring/secret.key` y avisa en el log de que
       # hay que respaldarla. `MELORA_SECRET_KEY_FILE` gana si están las dos.

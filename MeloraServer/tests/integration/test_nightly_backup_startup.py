@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import pytest
 
@@ -27,7 +28,7 @@ async def test_sin_la_puerta_create_app_no_monta_el_bucle_ni_el_lifespan_lo_arra
 ) -> None:
     from melora.interfaces.http.app import create_app
 
-    monkeypatch.delenv("MELORA_NIGHTLY_BACKUP_ENABLED", raising=False)
+    assert migrated.nightly_backup_enabled is False
     app = create_app(migrated)
     assert app.state.nightly_backup_loop is None
     async with app.router.lifespan_context(app):
@@ -39,8 +40,7 @@ async def test_con_la_puerta_abierta_el_lifespan_arranca_la_tarea_y_la_cancela_a
 ) -> None:
     from melora.interfaces.http.app import create_app
 
-    monkeypatch.setenv("MELORA_NIGHTLY_BACKUP_ENABLED", "true")
-    app = create_app(migrated)
+    app = create_app(replace(migrated, nightly_backup_enabled=True))
     assert app.state.nightly_backup_loop is not None
     started = asyncio.Event()
 

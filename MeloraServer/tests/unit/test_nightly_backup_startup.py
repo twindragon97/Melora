@@ -11,13 +11,13 @@ import pytest
 
 from melora.interfaces.http import app as app_module
 from melora.interfaces.http.app import (
-    NIGHTLY_BACKUP_ENABLED_ENV,
     _start_nightly_backup,
     _stop_task,
     build_last_good_backup_at,
-    nightly_backup_enabled,
 )
+from melora.platform.config import NIGHTLY_BACKUP_ENABLED_ENV, ConfigurationError, _flag
 from tests.unit.test_backup_retention import _make_backup, _stamp
+from tests.unit.test_backup_timezone_setting import _settings_sin_la_variable
 
 _WAIT_SECONDS = 5
 
@@ -29,18 +29,28 @@ def _fake_mirror(instance_id: str):
     return read_mirror_state
 
 
-def test_la_puerta_esta_cerrada_por_omision_y_con_valores_ajenos(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_se_construye_sin_la_variable_y_sale_apagado() -> None:
+    assert _settings_sin_la_variable().nightly_backup_enabled is False
+
+
+def test_la_puerta_esta_cerrada_por_omision_y_con_valores_vacios(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(NIGHTLY_BACKUP_ENABLED_ENV, raising=False)
-    assert nightly_backup_enabled() is False
-    for value in ("", "0", "false", "no", "off", "talvez"):
+    assert _flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False) is False
+    for value in ("", "0", "false", "no", "off"):
         monkeypatch.setenv(NIGHTLY_BACKUP_ENABLED_ENV, value)
-        assert nightly_backup_enabled() is False, value
+        assert _flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False) is False, value
 
 
 def test_la_puerta_se_abre_con_un_valor_afirmativo(monkeypatch: pytest.MonkeyPatch) -> None:
     for value in ("1", "true", "TRUE", " yes ", "on"):
         monkeypatch.setenv(NIGHTLY_BACKUP_ENABLED_ENV, value)
-        assert nightly_backup_enabled() is True, value
+        assert _flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False) is True, value
+
+
+def test_un_valor_ajeno_impide_arrancar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(NIGHTLY_BACKUP_ENABLED_ENV, "talvez")
+    with pytest.raises(ConfigurationError):
+        _flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False)
 
 
 async def test_con_la_puerta_cerrada_no_se_arranca_ninguna_tarea() -> None:

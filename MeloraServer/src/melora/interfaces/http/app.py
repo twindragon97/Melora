@@ -39,7 +39,6 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
-import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Protocol
@@ -560,20 +559,6 @@ def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
     if flush_loop is None:
         return None
     return asyncio.create_task(flush_loop(), name="security-journal-flush")
-
-
-NIGHTLY_BACKUP_ENABLED_ENV = "MELORA_NIGHTLY_BACKUP_ENABLED"
-_TRUE_FLAG_VALUES = frozenset({"1", "true", "yes", "on"})
-
-
-def nightly_backup_enabled() -> bool:
-    """Si `api` arranca la copia nocturna; APAGADA por omision (M25 P7).
-
-    Puerta propia y no «hay contrasena de copia»: la contrasena puede estar en el entorno de las pruebas
-    (las de lectores de copia la leen), y una sola prueba que construya la app dispararia una copia real.
-    El despliegue la enciende a proposito.
-    """
-    return os.environ.get(NIGHTLY_BACKUP_ENABLED_ENV, "").strip().lower() in _TRUE_FLAG_VALUES
 
 
 def build_last_good_backup_at(
@@ -1757,7 +1742,7 @@ def create_app(
                 zone=resolved_settings.backup_timezone,
             )
         )
-        if nightly_backup_enabled()
+        if resolved_settings.nightly_backup_enabled
         else None
     )
     app.state.artwork_fetcher = ArtworkFetcher(
