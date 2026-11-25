@@ -478,37 +478,66 @@ def build_admin_backup_router(
                 request_id=request_id,
             )
 
-        async def interval_refusal(request_id: str | None) -> JSONResponse | None:
+        async def read_attempt_mark(request_id: str | None) -> tuple[datetime | None, JSONResponse | None]:
+            """(marca, None) o (None, respuesta 503). Una marca basura se descarta: (None, None)."""
             try:
-                last_good_backup_at = await read_last_good_backup_at()
-                last_attempt_at = await read_last_attempt_at()
+                return await read_last_attempt_at(), None
             except GarbageAttemptMarkError:
                 # Contenido basura: solo una pasada lo cura, y el camino manual se niega si no puede escribir la
-                # marca, asi que descartarla no abre un bucle de pulsaciones. La copia buena ya esta leida: se lee
-                # antes que la marca, y por eso esta asignada cuando la marca lanza.
+                # marca, asi que descartarla no abre un bucle de pulsaciones.
                 logger.warning("admin.backup: se descarta una marca de intento ilegible (request_id=%s)", request_id)
-                last_attempt_at = None
+                return None, None
             except AttemptMarkIOError as error:
                 logger.error(
                     "admin.backup: fallo de E/S al leer la marca del ultimo intento (cause=%s) (request_id=%s)",
                     type(error.__cause__).__name__,
                     request_id,
                 )
-                return interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
+                return None, interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
             except DatabaseUnavailableError as error:
                 logger.error(
                     "admin.backup: base no disponible al comprobar el intervalo (cause=%s) (request_id=%s)",
                     type(error.__cause__).__name__,
                     request_id,
                 )
-                return _database_unavailable_response(request_id)
+                return None, _database_unavailable_response(request_id)
             except Exception as error:  # noqa: BLE001 - solo la clase al log: el mensaje puede llevar rutas
                 logger.error(
                     "admin.backup: no se pudo comprobar el ultimo intento (%s) (request_id=%s)",
                     type(error).__name__,
                     request_id,
                 )
-                return interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
+                return None, interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
+
+        async def read_good_backup(request_id: str | None) -> tuple[datetime | None, JSONResponse | None]:
+            """(copia buena, None) o (None, respuesta 503 que solo se usa si la marca no basta)."""
+            try:
+                return await read_last_good_backup_at(), None
+            except DatabaseUnavailableError as error:
+                logger.error(
+                    "admin.backup: base no disponible al comprobar el intervalo (cause=%s) (request_id=%s)",
+                    type(error.__cause__).__name__,
+                    request_id,
+                )
+                return None, _database_unavailable_response(request_id)
+            except Exception as error:  # noqa: BLE001 - solo la clase al log: el mensaje puede llevar rutas
+                logger.error(
+                    "admin.backup: no se pudo comprobar la ultima copia buena (%s) (request_id=%s)",
+                    type(error).__name__,
+                    request_id,
+                )
+                return None, interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
+
+        async def interval_refusal(request_id: str | None) -> JSONResponse | None:
+            # La marca es la referencia principal (D-397: el intervalo cuenta desde el ULTIMO INTENTO) y su fallo de
+            # E/S niega siempre: un intento fallido no deja copia buena, asi que la copia buena no acota los
+            # intentos. La copia buena es solo respaldo para cuando la marca se perdio: si ella falla y la marca es
+            # legible, se usa la marca; si falla y no hay marca utilizable, ausente + ciego no se distingue de
+            # «la marca se perdio en una restauracion», y niega.
+            last_attempt_at, mark_failure = await read_attempt_mark(request_id)
+            if mark_failure is not None:
+                return mark_failure
+            last_good_backup_at, good_failure = await read_good_backup(request_id)
             now = datetime.now(UTC)
             # Un instante mas alla de la holgura que el estado llama «futuro» es basura, no una incognita: se
             # descarta y la referencia sale de los que quedan. Sin ninguno no hay bloqueo, y la pulsacion aceptada
@@ -519,22 +548,29 @@ def build_admin_backup_router(
                 last_attempt_at is not None and last_attempt_at > limit
             ):
                 logger.warning("admin.backup: se descarta un intento con fecha futura (request_id=%s)", request_id)
-            reference = latest_attempt_evidence(
-                *(
-                    instant
-                    for instant in (last_good_backup_at, last_attempt_at)
-                    if instant is not None and instant <= limit
-                )
+            usable_mark = last_attempt_at if last_attempt_at is not None and last_attempt_at <= limit else None
+            if good_failure is not None and usable_mark is None:
+                return good_failure
+            usable_good = (
+                last_good_backup_at if last_good_backup_at is not None and last_good_backup_at <= limit else None
             )
+            reference = latest_attempt_evidence(usable_good, usable_mark)
             wait = remaining_wait(reference, now)
             if wait is None:
                 return None
             seconds = math.ceil(wait.total_seconds())
+            if usable_mark is not None and usable_mark == reference:
+                detail = (
+                    "El ultimo intento de copia de seguridad es demasiado reciente (puede no haber dejado ninguna "
+                    "copia): espera antes de hacer otra manual."
+                )
+            else:
+                detail = "La ultima copia de seguridad es demasiado reciente: espera antes de hacer otra manual."
             response = problem_response(
                 status_code=409,
                 title="Conflicto",
                 code=TOO_RECENT_CODE,
-                detail="La ultima copia de seguridad es demasiado reciente: espera antes de hacer otra manual.",
+                detail=detail,
                 request_id=request_id,
                 retry_after_s=seconds,
                 extra={"next_allowed_at": _isoformat(now + wait)},

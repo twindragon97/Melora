@@ -529,6 +529,94 @@ async def test_copia_buena_ilegible_sigue_nombrando_el_volumen_de_copias() -> No
     assert "volumen de copias" in response.json()["detail"]
 
 
+async def _unreadable_good_backup() -> datetime | None:
+    raise BackupRootMissingError("raiz ausente")
+
+
+async def _io_failure_mark() -> datetime | None:
+    raise AttemptMarkIOError("la marca de intento de copia no se pudo leer")
+
+
+async def test_copia_buena_ilegible_con_marca_reciente_responde_409_con_el_plazo_real() -> None:
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(
+            _runner(run_pass),
+            last_good=_unreadable_good_backup,
+            last_attempt=_last_good_ago(timedelta(minutes=10)),
+        )
+    )
+
+    assert response.status_code == 409
+    body = response.json()
+    assert body["code"] == TOO_RECENT_CODE
+    assert 49 * 60 <= body["retry_after_s"] <= 50 * 60 + 1
+    assert run_pass.calls == 0
+
+
+async def test_copia_buena_ilegible_con_marca_antigua_arranca() -> None:
+    run_pass = _Pass(hold=True)
+    runner = _runner(run_pass)
+
+    response = await _post(
+        _app(
+            runner,
+            last_good=_unreadable_good_backup,
+            last_attempt=_last_good_ago(MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS + timedelta(minutes=1)),
+        )
+    )
+
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+    await runner.stop()
+
+
+async def test_marca_ausente_y_copia_buena_ilegible_es_503_no_instalacion_nueva() -> None:
+    run_pass = _Pass()
+
+    response = await _post(_app(_runner(run_pass), last_good=_unreadable_good_backup, last_attempt=_no_good_backup_yet))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert run_pass.calls == 0
+
+
+async def test_marca_basura_y_copia_buena_ilegible_es_503() -> None:
+    run_pass = _Pass()
+
+    response = await _post(_app(_runner(run_pass), last_good=_unreadable_good_backup, last_attempt=_garbage_mark))
+
+    assert response.status_code == 503
+    assert run_pass.calls == 0
+
+
+async def test_marca_con_fallo_de_es_es_503_aunque_la_copia_buena_sea_legible_y_reciente() -> None:
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(_runner(run_pass), last_good=_last_good_ago(timedelta(minutes=10)), last_attempt=_io_failure_mark)
+    )
+
+    assert response.status_code == 503
+    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert "volumen de instancia" in response.json()["detail"]
+    assert run_pass.calls == 0
+
+
+async def test_el_detalle_del_409_distingue_intento_de_copia_buena() -> None:
+    from_attempt = await _post(
+        _app(_runner(_Pass()), last_attempt=_last_good_ago(timedelta(minutes=10)))
+    )
+    from_good = await _post(_app(_runner(_Pass()), last_good=_last_good_ago(timedelta(minutes=10))))
+
+    assert from_attempt.status_code == from_good.status_code == 409
+    assert "intento" in from_attempt.json()["detail"]
+    assert "ultima copia de seguridad es demasiado reciente" not in from_attempt.json()["detail"]
+    assert "ultima copia de seguridad es demasiado reciente" in from_good.json()["detail"]
+    assert "intento" not in from_good.json()["detail"]
+
+
 @pytest.mark.parametrize("reader", ["good", "attempt"])
 async def test_base_caida_al_comprobar_el_intervalo_es_transitoria_y_lleva_plazo(reader: str) -> None:
     run_pass = _Pass()
