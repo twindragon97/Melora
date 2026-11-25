@@ -680,6 +680,32 @@ async def flush(
         os.close(descriptor)
 
 
+def append_lines_to_journal(journal_file: Path, build_lines: Callable[[_FileTail], Sequence[str]]) -> None:
+    """Anexa al fichero las lineas que `build_lines(cola)` devuelve: cerrojo exclusivo, cola, escritura y `fsync`.
+
+    Es la UNICA via publica de escribir el fichero fuera de `flush` (ADR-0044 decision 9). No sabe nada de tipos ni
+    digests: quien llama decide QUE se escribe y construye las lineas (ya sin salto final) a partir de la cola leida
+    BAJO el cerrojo, de modo que `generation` y `prev` continuan la cola real. El fichero tiene que existir.
+
+    Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`). Lanza `OSError`, `JournalLockTimeout` o `JournalCorrupt`.
+    Si `build_lines` lanza o devuelve una lista vacia, no se escribe nada.
+    """
+    descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | _O_BINARY)
+    lock = _ExclusiveFileLock(descriptor)
+    try:
+        lock.acquire()
+        try:
+            lines = build_lines(_read_tail(descriptor))
+            if lines:
+                _write_fully(descriptor, ("\n".join(lines) + "\n").encode("utf-8"))
+                os.fsync(descriptor)
+        finally:
+            lock.release()
+    finally:
+        lock.cancel()
+        os.close(descriptor)
+
+
 def _require_same_instance(tail: _FileTail, instance_id: object) -> None:
     """H1/B2: el fichero solo vale si es el de esta base. Sin datos en el mensaje."""
     if tail.instance_id is not None and tail.instance_id != str(instance_id):

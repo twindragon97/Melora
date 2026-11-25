@@ -29,13 +29,15 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.tombstone import compute_subject_digest
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
+from melora.platform.security_journal.format import JournalFormatError, build_line, parse_line, validate_chain
 from melora.platform.security_journal.writer import (
     LOCK_TIMEOUT_SECONDS,
     JournalCorrupt,
     JournalLockTimeout,
     ReconciliationFlush,
     _LOCK_POLL_SECONDS,
+    _FileTail,
+    append_lines_to_journal,
     flush,
     open_journal_for_read,
 )
@@ -229,6 +231,96 @@ def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> l
         )
         for version, members in sorted(by_version.items())
     ]
+
+
+def append_overridden_to_journal(
+    journal_file: Path, keyring: Keyring, generations: Iterable[int], *, at: datetime | None = None
+) -> list[int]:
+    """Anexa AL FICHERO uno o varios `tombstones_overridden` que superan los `user_deleted` de esas generaciones.
+
+    El llamador elige REGISTROS del diario por su generacion (la linea N es la generacion N), no digests sueltos.
+    Los digests salen del `payload["tombstone"]` de cada `user_deleted` vigente (`read_effective_records`, que es la
+    autoridad) y se pasan por `plan_overridden_records`. **Propiedad que se impone aqui, y solo aqui:** todo digest
+    que supera una linea nueva (el del sujeto y los del payload) es el de un `user_deleted` vigente elegido; si
+    alguno no casa, o una generacion elegida no es un `user_deleted` vigente, fallo cerrado antes de escribir nada.
+
+    La generacion y el `prev` de las lineas nuevas salen de la COLA DEL FICHERO, no del contador de la base: con una
+    base restaurada el contador va por detras del fichero y la generacion estaria ya ocupada (ficha P9 §0.3).
+
+    NO toca el espejo (`security_journal_entry`): llega alli por la reproduccion del paso 8. NO toca el punto de
+    control, igual que `append_missing_tombstones`.
+
+    Los vigentes se leen ANTES de tomar el cerrojo exclusivo (`writer.append_lines_to_journal`, que es quien escribe
+    el fichero): `read_effective_records` toma uno compartido sobre otro descriptor y, en Linux, se bloquearia contra
+    el nuestro. Esa ventana entre la lectura y el cerrojo NO EXISTE en la practica: esta orden corre con `api` y
+    `worker` parados (§8.6, la guarda esta en la consola), asi que no hay escritor concurrente. Y aunque lo hubiera
+    seria inocua: la cadena se continua desde la cola real y a lo sumo la linea supera algo ya superado, que la
+    union del lector hace idempotente. Limite conocido: NO se ha probado en Linux (solo en Windows, donde el lector
+    no toma cerrojo).
+
+    Devuelve las generaciones escritas. Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`): desde asyncio, usar
+    `asyncio.to_thread`. Los mensajes llevan recuentos, nunca digests.
+    """
+    wanted = set(generations)
+    effective = {record.generation: record for record in read_effective_records(journal_file, keyring)}
+    if not effective:
+        raise JournalReconciliationError("el diario no tiene ningun user_deleted vigente que anular")
+    unknown = wanted - effective.keys()
+    if unknown:
+        raise JournalReconciliationError(
+            f"{len(unknown)} generacion(es) elegida(s) no son un user_deleted vigente del diario"
+        )
+
+    chosen: list[tuple[uuid.UUID, bytes, int]] = []
+    for generation in sorted(wanted):
+        values = _tombstone_values(effective[generation])
+        chosen.append((values.id, values.subject_digest, values.digest_key_version))
+    plan = plan_overridden_records(chosen)
+
+    allowed = {(digest, version) for _, digest, version in chosen}
+    digest_by_id = {tombstone_id: digest for tombstone_id, digest, _ in chosen}
+    for record in plan:
+        superseded = {digest_by_id[record.subject_tombstone_id].hex(), *record.payload["subject_digests"]}
+        stray = {digest for digest in superseded if (bytes.fromhex(digest), record.digest_key_version) not in allowed}
+        if stray:
+            raise JournalReconciliationError(
+                f"{len(stray)} digest(s) a superar no son de un user_deleted vigente elegido"
+            )
+
+    moment = datetime.now(timezone.utc) if at is None else at
+    written: list[int] = []
+
+    # El tipo de la cola, y no `Any`: es la frontera con `append_lines_to_journal`, y un `Any` ahi dejaria de
+    # comprobar justo lo que se cruza. `_FileTail` es privado del MODULO pero convencion del PAQUETE —`startup.py`
+    # lo anota igual en cinco sitios—, asi que anotarlo es lo consistente y renombrarlo seria ruido en tres ficheros.
+    def build_lines(tail: _FileTail) -> list[str]:
+        if tail.instance_id is None:
+            raise JournalReconciliationError("el diario no tiene ninguna linea de la que continuar")
+        lines: list[str] = []
+        generation, previous_hash = tail.last_generation, tail.last_sha256
+        for record in plan:
+            generation += 1
+            line, previous_hash = build_line(
+                kind=TOMBSTONES_OVERRIDDEN_KIND,
+                instance_id=uuid.UUID(tail.instance_id),
+                generation=generation,
+                at=moment,
+                subject_digest=digest_by_id[record.subject_tombstone_id],
+                digest_key_version=record.digest_key_version,
+                payload=record.payload,
+                prev=previous_hash,
+            )
+            lines.append(line)
+            written.append(generation)
+        return lines
+
+    try:
+        append_lines_to_journal(journal_file, build_lines)
+    except (OSError, JournalLockTimeout, JournalCorrupt) as error:
+        raise JournalReconciliationError(
+            f"no se puede escribir el diario de seguridad ({type(error).__name__})"
+        ) from error
+    return written
 
 
 async def append_missing_tombstones(engine: AsyncEngine, journal_file: Path) -> int:
