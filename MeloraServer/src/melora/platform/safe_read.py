@@ -64,9 +64,13 @@ def read_regular_file_capped(path: Path, limit: int) -> bytes | None:
     except BaseException:
         # `io.open` NO cierra el descriptor si falla al construir el `FileIO` sobre el (sin esto se filtra), pero SI lo
         # cierra si falla despues de crearlo (el `fstat` de `st_blksize`, un `MemoryError` al crear el buffer). En ese
-        # segundo caso el `os.close` es un segundo cierre: su `OSError` taparia la excepcion verdadera y, si otro hilo
-        # ya reutilizo el numero, cerraria un descriptor ajeno. Por eso se traga el `OSError`. NO es por un cambio de
-        # tipo del fichero: el descriptor ya se comprobo con `fstat` y un descriptor no cambia de tipo.
+        # segundo caso el `os.close` es un segundo cierre, y hace dos danos distintos. El `OSError` taparia la
+        # excepcion verdadera, y de eso protege tragarlo: lo que sale es siempre la original, porque el `raise` de
+        # abajo es incondicional. Lo que NO arregla tragarlo es el otro: si otro hilo ya reutilizo el numero, el
+        # cierre del descriptor ajeno ocurre igual y con exito. Queda como riesgo residual, acotado porque el unico
+        # llamador de consola es de un solo hilo.
+        # NO es por un cambio de tipo del fichero: el descriptor ya se comprobo con `fstat` y un descriptor no
+        # cambia de tipo.
         try:
             os.close(descriptor)
         except OSError:
