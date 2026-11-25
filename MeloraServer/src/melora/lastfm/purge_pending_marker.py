@@ -490,7 +490,13 @@ def _read_dismissal_entries(ledger: Path) -> list[str]:
         return []
     except NotARegularFileError:
         raise OSError("el fichero de retiradas no es un fichero corriente") from None
-    with os.fdopen(descriptor, "rb") as handle:
+    try:
+        handle = os.fdopen(descriptor, "rb")
+    except BaseException:
+        # `fdopen` lanza, por ejemplo, si el nombre paso a ser un directorio: sin esto el descriptor se filtra.
+        os.close(descriptor)
+        raise
+    with handle:
         size = os.fstat(handle.fileno()).st_size
         offset = max(0, size - _DISMISSALS_READ_LIMIT)
         handle.seek(offset)

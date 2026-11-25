@@ -555,6 +555,60 @@ def test_junk_and_overlong_lines_in_the_ledger_are_dropped_instead_of_blocking(t
     assert _ledger_entries(tmp_path) == [good, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
 
 
+def _spy_on_ledger_descriptor(monkeypatch) -> tuple[list[int], list[int]]:
+    """Devuelve (descriptores abiertos para el historial, descriptores cerrados con `os.close`)."""
+    opened: list[int] = []
+    closed: list[int] = []
+    real_open = module.open_regular_file_descriptor
+    real_close = os.close
+
+    def spy_open(path):
+        descriptor = real_open(path)
+        opened.append(descriptor)
+        return descriptor
+
+    def spy_close(descriptor):
+        closed.append(descriptor)
+        real_close(descriptor)
+
+    monkeypatch.setattr(module, "open_regular_file_descriptor", spy_open)
+    monkeypatch.setattr(os, "close", spy_close)
+    return opened, closed
+
+
+def test_a_descriptor_is_closed_once_when_fdopen_raises(tmp_path, monkeypatch) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    ledger.write_text("2026-11-24T10:00:00+00:00 retirado tipo=confirmado\n", encoding="utf-8")
+    opened, closed = _spy_on_ledger_descriptor(monkeypatch)
+
+    def failing_fdopen(*args, **kwargs):
+        raise IsADirectoryError
+
+    monkeypatch.setattr(os, "fdopen", failing_fdopen)
+
+    with pytest.raises(IsADirectoryError):
+        module._read_dismissal_entries(ledger)
+
+    assert len(opened) == 1
+    assert closed == opened
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
+
+
+def test_the_normal_read_does_not_close_the_descriptor_a_second_time(tmp_path, monkeypatch) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    good = "2026-11-24T10:00:00+00:00 retirado tipo=confirmado"
+    ledger.write_text(f"{good}\n", encoding="utf-8")
+    opened, closed = _spy_on_ledger_descriptor(monkeypatch)
+
+    assert module._read_dismissal_entries(ledger) == [good]
+
+    assert len(opened) == 1
+    assert closed == []  # lo cierra el manejador, no `os.close`
+    with pytest.raises(OSError):
+        os.fstat(opened[0])
+
+
 def test_an_oversized_ledger_does_not_block_every_later_dismissal(tmp_path) -> None:
     ledger = tmp_path / DISMISSALS_LEDGER_NAME
     ledger.write_bytes(b"x" * (module._DISMISSALS_READ_LIMIT * 3))
