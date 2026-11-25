@@ -13,6 +13,7 @@ from fastapi import FastAPI
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.failure_mark import write_attempt_mark
+from melora.backup.nightly import NightlyResultMemory
 from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Role
@@ -62,9 +63,14 @@ async def _permissions(role: Role) -> EffectivePermissions:
     return EffectivePermissions(permissions=ROLE_PACKAGES[role], version=1)
 
 
-def _app(read_status, role: Role = Role.ADMIN, runner: ManualBackupRunner | None = None) -> FastAPI:
+def _app(
+    read_status,
+    role: Role = Role.ADMIN,
+    runner: ManualBackupRunner | None = None,
+    nightly_memory: NightlyResultMemory | None = None,
+) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_admin_backup_router(read_status, runner))
+    app.include_router(build_admin_backup_router(read_status, runner, nightly_memory))
     app.state.permission_store = SimpleNamespace(load=lambda *_a: _permissions(role))
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),
@@ -280,6 +286,39 @@ async def test_un_fallo_anterior_a_la_marca_llega_a_la_ruta_de_estado(
     assert body["state"] == "never_run"  # el disco no vio nada: solo la memoria lo sabe
     assert body["last_manual_result_in_memory"]["status"] == "failed"
     assert body["last_manual_result_in_memory"]["error"] == "ConnectionError"
+
+
+async def test_sin_vuelta_nocturna_el_campo_en_memoria_es_null(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    app = _app(_reader(tmp_path, directories[0]), nightly_memory=NightlyResultMemory())
+
+    body = (await _get(app)).json()
+
+    assert body["last_nightly_result_in_memory"] is None
+
+
+async def test_un_fallo_nocturno_llega_a_la_ruta_con_solo_la_clase(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    memory = NightlyResultMemory()
+    memory.record(
+        BackupPassOutcome(
+            BackupPassStatus.FAILED,
+            error=ConnectionError("/data/secreto"),
+            retention_error=PermissionError("/data/backups/otro"),
+        ),
+        NOW,
+    )
+
+    body = (await _get(_app(_reader(tmp_path, directories[0]), nightly_memory=memory))).json()
+
+    result = body["last_nightly_result_in_memory"]
+    assert body["state"] == "never_run"  # el disco no vio nada: solo la memoria lo sabe
+    assert result["status"] == "failed"
+    assert result["error"] == "ConnectionError"
+    assert result["retention_error"] == "PermissionError"
+    assert "secreto" not in str(body) and "/data/" not in str(body)
 
 
 def test_display_name_deja_igual_un_nombre_normal() -> None:

@@ -38,7 +38,7 @@ from melora.backup.failure_mark import (
     read_attempt_mark,
     read_backup_health,
 )
-from melora.backup.nightly import backup_instant
+from melora.backup.nightly import NightlyResultMemory, backup_instant, result_body
 from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup, scan_backups
 from melora.data.advisory_lock import backup_pass_lock_is_held
 from melora.identity.permissions import Permission
@@ -155,20 +155,9 @@ GATE_WINDOW_SECONDS = 3.0
 LAST_RESULT_FIELD = "last_manual_result_in_memory"
 
 
-def _error_class(error: Exception | None) -> str | None:
-    """Solo la CLASE: el mensaje de una excepcion de disco o de `pg_dump` puede llevar rutas."""
-    return None if error is None else type(error).__name__
-
-
-def _result_body(outcome: BackupPassOutcome, finished_at: datetime) -> dict[str, Any]:
-    return {
-        "status": outcome.status.value,
-        "finished_at": _isoformat(finished_at),
-        "error": _error_class(outcome.error),
-        "attempt_mark_error": _error_class(outcome.attempt_mark_error),
-        "retention_error": _error_class(outcome.retention_error),
-        "partial_sweep_error": _error_class(outcome.partial_sweep_error),
-    }
+#: Campo con el ultimo resultado de la copia NOCTURNA. Mismo criterio de sufijo: vive en la memoria de `api`
+#: y se pierde al reiniciarlo. Un salto por cerrojo ocupado no pisa un resultado anterior (ver `NightlyResultMemory`).
+LAST_NIGHTLY_RESULT_FIELD = "last_nightly_result_in_memory"
 
 
 class ManualBackupRunner:
@@ -231,7 +220,7 @@ class ManualBackupRunner:
             outcome = BackupPassOutcome(BackupPassStatus.FAILED, error=error)
         else:
             logger.info("admin.backup: pasada manual terminada (%s)", outcome.status.value)
-        self._last_result = _result_body(outcome, datetime.now(UTC))
+        self._last_result = result_body(outcome, datetime.now(UTC))
         return outcome
 
     async def stop(self) -> None:
@@ -246,7 +235,9 @@ class ManualBackupRunner:
 
 
 def build_admin_backup_router(
-    read_status: Callable[[], Awaitable[dict[str, Any]]], runner: ManualBackupRunner | None = None
+    read_status: Callable[[], Awaitable[dict[str, Any]]],
+    runner: ManualBackupRunner | None = None,
+    nightly_memory: NightlyResultMemory | None = None,
 ) -> APIRouter:
     """`runner` es opcional para que la ruta de estado se pueda montar sola.
 
@@ -261,6 +252,7 @@ def build_admin_backup_router(
 
     Con `runner`, la ruta de estado anade `last_manual_result_in_memory` (`null` si no ha habido pasada manual desde
     que arranco `api`). SOLO EN MEMORIA: se pierde al reiniciar `api` y no cubre las pasadas nocturnas.
+    Con `nightly_memory`, anade `last_nightly_result_in_memory` con la misma forma y la misma salvedad.
     """
     router = APIRouter()
 
@@ -317,6 +309,8 @@ def build_admin_backup_router(
             )
         if runner is not None:
             body = {**body, LAST_RESULT_FIELD: runner.last_result}
+        if nightly_memory is not None:
+            body = {**body, LAST_NIGHTLY_RESULT_FIELD: nightly_memory.last_result}
         return JSONResponse(status_code=200, content=body)
 
     return router

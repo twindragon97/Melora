@@ -316,7 +316,7 @@ from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
 from melora.platform.security_journal.health import read_journal_health
-from melora.backup.nightly import backup_instant, run_nightly_backup_loop
+from melora.backup.nightly import NightlyResultMemory, backup_instant, run_nightly_backup_loop
 from melora.backup.retention import latest_good_backup
 from melora.platform.security_journal.startup import (
     default_checkpoint_file,
@@ -1542,12 +1542,14 @@ def create_app(
         configured=resolved_settings.db_backup.password is not None,
     )
     app.state.manual_backup_runner = manual_backup_runner
+    nightly_backup_memory = NightlyResultMemory()
     app.include_router(
         build_admin_backup_router(
             build_backup_status_reader(
                 app_engine, resolved_settings, security_journal_directory()
             ),
             manual_backup_runner,
+            nightly_backup_memory,
         )
     )
     app.include_router(
@@ -1766,6 +1768,7 @@ def create_app(
                 keyring_provider,
                 last_good_backup_at=build_last_good_backup_at(app_engine, resolved_settings.backup_dir),
                 zone=resolved_settings.backup_timezone,
+                memory=nightly_backup_memory,
             )
         )
         if resolved_settings.nightly_backup_enabled

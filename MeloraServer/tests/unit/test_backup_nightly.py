@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
-from melora.backup.nightly import backup_instant, run_nightly_backup_loop
+from melora.backup.nightly import NightlyResultMemory, backup_instant, run_nightly_backup_loop
 
 _TIMEOUT_SECONDS = 5
 _DONE = BackupPassOutcome(BackupPassStatus.DONE)
@@ -96,7 +96,9 @@ class _Simulation:
         return sleep
 
 
-async def _run(sim: _Simulation, allowed_sleeps: int, *, zone=_PLUS_TWO, run_hour=3, keyring_provider=None):
+async def _run(
+    sim: _Simulation, allowed_sleeps: int, *, zone=_PLUS_TWO, run_hour=3, keyring_provider=None, memory=None
+):
     with pytest.raises(_Stop):
         await asyncio.wait_for(
             run_nightly_backup_loop(
@@ -109,6 +111,7 @@ async def _run(sim: _Simulation, allowed_sleeps: int, *, zone=_PLUS_TWO, run_hou
                 clock=sim.clock,
                 zone=zone,
                 sleep=sim.sleeper(allowed_sleeps),
+                memory=memory,
             ),
             timeout=_TIMEOUT_SECONDS,
         )
@@ -350,6 +353,76 @@ async def test_keyring_provider_is_called_every_pass_and_its_failure_does_not_ki
     assert len(laps) == 3
     assert sim.keyrings == ["keyring2", "keyring3"]
     assert "backup.nightly_loop_error (RuntimeError)" in caplog.text
+
+
+def test_memory_is_null_before_the_first_lap():
+    assert NightlyResultMemory().last_result is None
+
+
+async def test_a_failed_lap_is_remembered_with_only_the_class_of_each_error():
+    memory = NightlyResultMemory()
+    outcome = BackupPassOutcome(
+        BackupPassStatus.FAILED,
+        error=ConnectionError("/data/instance/secreto"),
+        attempt_mark_error=FileNotFoundError("/data/marca"),
+        retention_error=PermissionError("/data/backups/uno"),
+        partial_sweep_error=OSError("/data/backups/dos"),
+    )
+    await _run(_up_to_date_sim(outcomes=[outcome]), 1, memory=memory)
+    result = memory.last_result
+    assert result is not None
+    assert result["status"] == "failed"
+    assert result["error"] == "ConnectionError"
+    assert result["attempt_mark_error"] == "FileNotFoundError"
+    assert result["retention_error"] == "PermissionError"
+    assert result["partial_sweep_error"] == "OSError"
+    assert "/data/" not in str(result) and "secreto" not in str(result)
+
+
+async def test_a_good_lap_is_remembered_as_done():
+    memory = NightlyResultMemory()
+    await _run(_up_to_date_sim(outcomes=[BackupPassOutcome(BackupPassStatus.DONE)]), 1, memory=memory)
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == "done"
+    assert memory.last_result["error"] is None
+
+
+async def test_an_exception_in_the_pass_is_remembered_as_failed_by_class_only():
+    memory = NightlyResultMemory()
+    await _run(_up_to_date_sim(outcomes=[RuntimeError("/data/secreto")]), 1, memory=memory)
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == "failed"
+    assert memory.last_result["error"] == "RuntimeError"
+    assert "secreto" not in str(memory.last_result)
+
+
+async def test_a_lock_busy_skip_does_not_erase_an_earlier_failure():
+    memory = NightlyResultMemory()
+    sim = _up_to_date_sim(
+        outcomes=[
+            BackupPassOutcome(BackupPassStatus.FAILED, error=ValueError("x")),
+            BackupPassOutcome(BackupPassStatus.SKIPPED_LOCK_BUSY),
+        ]
+    )
+    await _run(sim, 2, memory=memory)
+    assert sim.events.count("pass") == 2
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == "failed"
+
+
+async def test_a_lock_busy_skip_is_remembered_when_there_is_nothing_earlier():
+    memory = NightlyResultMemory()
+    await _run(_up_to_date_sim(outcomes=[BackupPassOutcome(BackupPassStatus.SKIPPED_LOCK_BUSY)]), 1, memory=memory)
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == "skipped_lock_busy"
+
+
+async def test_a_restore_pending_skip_does_replace_an_earlier_result():
+    memory = NightlyResultMemory()
+    sim = _up_to_date_sim(outcomes=[_DONE, BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)])
+    await _run(sim, 2, memory=memory)
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == BackupPassStatus.SKIPPED_RESTORE_PENDING.value
 
 
 def test_backup_instant_reads_the_utc_directory_name():

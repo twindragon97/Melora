@@ -93,6 +93,48 @@ def last_slot_instant(now: datetime, run_hour: int, zone: tzinfo | None) -> date
     return _slot_instant(today - timedelta(days=2), run_hour, zone)
 
 
+def error_class(error: Exception | None) -> str | None:
+    """Solo la CLASE: el mensaje de una excepcion de disco o de `pg_dump` puede llevar rutas."""
+    return None if error is None else type(error).__name__
+
+
+def result_body(outcome: BackupPassOutcome, finished_at: datetime) -> dict[str, Any]:
+    """Cuerpo de un resultado de pasada para la ruta de estado: `status` y la CLASE de cada error, nada mas."""
+    return {
+        "status": outcome.status.value,
+        "finished_at": finished_at.astimezone(UTC).isoformat(),
+        "error": error_class(outcome.error),
+        "attempt_mark_error": error_class(outcome.attempt_mark_error),
+        "retention_error": error_class(outcome.retention_error),
+        "partial_sweep_error": error_class(outcome.partial_sweep_error),
+    }
+
+
+class NightlyResultMemory:
+    """Recuerda el ULTIMO resultado de la copia nocturna, SOLO EN MEMORIA: se pierde al reiniciar `api`.
+
+    Existe porque un fallo anterior a la marca del intento (la base caida al tomar la clave 15, un
+    `restore-pending` ilegible) no deja rastro en disco, y la nocturna corre de madrugada sin que nadie mire.
+    Es la hermana de `ManualBackupRunner.last_result`: misma forma de cuerpo.
+
+    Un salto por cerrojo ocupado NO pisa un resultado ya recordado: es normal con varias replicas, no hizo nada
+    y borraria la unica senal de un fallo anterior. Solo se recuerda si aun no hay ninguno. Cualquier otro
+    estado (incluido `restore-pending`, que es una copia no hecha) si pisa.
+    """
+
+    def __init__(self) -> None:
+        self._last_result: dict[str, Any] | None = None
+
+    @property
+    def last_result(self) -> dict[str, Any] | None:
+        return self._last_result
+
+    def record(self, outcome: BackupPassOutcome, finished_at: datetime) -> None:
+        if outcome.status is BackupPassStatus.SKIPPED_LOCK_BUSY and self._last_result is not None:
+            return
+        self._last_result = result_body(outcome, finished_at)
+
+
 def _log_outcome(outcome: BackupPassOutcome) -> None:
     if outcome.status is BackupPassStatus.DONE:
         logger.info("backup.nightly_done")
@@ -145,6 +187,7 @@ async def run_nightly_backup_loop(
     clock: Callable[[], datetime] = _utc_now,
     zone: tzinfo | None = None,
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    memory: NightlyResultMemory | None = None,
     **backup_options: Any,
 ) -> None:
     """Copia a una hora fija local; se detiene al cancelar la tarea. Un fallo se registra (solo el tipo) y el bucle sigue.
@@ -165,6 +208,9 @@ async def run_nightly_backup_loop(
             _log_outcome(outcome)
         except Exception as error:  # noqa: BLE001 - ultima linea: un bucle muerto deja al servidor sin copias en silencio
             logger.error("backup.nightly_loop_error (%s)", type(error).__name__)
+            outcome = BackupPassOutcome(BackupPassStatus.FAILED, error=error)
+        if memory is not None:
+            memory.record(outcome, clock())
 
     if await _is_backup_due(last_good_backup_at, clock(), run_hour, zone):
         await one_pass()
