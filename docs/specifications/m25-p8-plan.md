@@ -189,3 +189,30 @@ produce una prueba vacua (es el CF6 de M20, en `pruebas-con-formas-reales`).
 **Re-cierre obligado:** todo esto es código **posterior** a las puertas de revisión y auditoría de la ronda 16, así que
 su diff vuelve a pasar por `code-reviewer` y `security-auditor` antes de cualquier APROBADO
 (`.claude/rules/milestone-gates.md`).
+
+## 7. Lo que C1 ya entregó (commit `556b250d`) — C2 y C3 parten de aquí
+
+Escrito para que las piezas siguientes **no lo re-deriven**: leer cuesta turnos, y es la causa medida de los encargos
+que se quedan sin presupuesto.
+
+- Provider: **`backupStatusProvider`**, `FutureProvider.autoDispose<BackupStatusResult>`. **Se reintenta y se sondea
+  con `invalidate`.** Sin sesión devuelve `BackupStatusFailure()`.
+- **`sealed BackupStatusResult`** con dos casos: `BackupStatusApplied(status)` y `BackupStatusFailure({int? statusCode})`,
+  este con el getter **`isUnavailable`** (`statusCode == 503`). Todo fallo —excepción de red, 503, 403, cuerpo que no
+  cumple el contrato— llega como `BackupStatusFailure`.
+- Modelo **`BackupStatus`**: `state`, **`rawState`**, `lastBackupAt`, `attemptStartedAt`, `retainedCount`,
+  `notCounted`, `notCountedTotal`, `lastfmPurge`, `nightlyEnabled`, `nightlyRunHour`, `nightlyTimezone`.
+  **Los tres de la nocturna son nullable** a propósito, por si el servidor es anterior a ellos.
+- **`BackupHealthState`**: los siete literales **más `unknown`**. **C2 necesita rama por defecto para `unknown`**, y
+  `rawState` conserva el texto para poder decirlo.
+- **`LastfmPurgeState { pending, notPending, unverifiable }`**. `unverifiable` es el `null` del servidor y es un caso
+  propio: **no se pinta como «no hay nada pendiente»**.
+- **`BackupNotCounted`** con `name`, `reason` (enum) y **`rawReason`**. Los ocho motivos, **verificados uno a uno contra
+  `retention.py`**: `unreadable`, `future_name`, `manifest_unreadable`, `manifest_instant_format`,
+  `instance_id_mismatch`, `started_at_not_name`, `dump_missing_or_wrong_size`, `finished_at_incoherent`.
+- El campo de la zona se llama **`nightly_timezone`** en el cuerpo (medido sobre el servidor, no supuesto).
+
+**Trampa nueva, que no estaba en §4 y la encontré al verificar C1:** el `name` de `not_counted` es **texto del disco**,
+y el propio `UncountedBackup` del servidor avisa en su docstring de que puede llevar **saltos de línea o caracteres de
+control**. El servidor ya lo pasa por `display_name`, pero C2 **no debe** meterlo en una línea de texto sin acotar: un
+nombre con saltos de línea rompe la fila. Acótalo a una línea con elipsis.
