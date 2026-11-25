@@ -90,6 +90,7 @@ class BackupStatus {
     required this.lastBackupAt,
     required this.attemptStartedAt,
     required this.retainedCount,
+    required this.retentionLimit,
     required this.notCounted,
     required this.notCountedTotal,
     required this.lastfmPurge,
@@ -105,6 +106,10 @@ class BackupStatus {
   final DateTime? lastBackupAt;
   final DateTime? attemptStartedAt;
   final int retainedCount;
+
+  /// Tope de copias que el servidor conserva; `null` si es anterior a este
+  /// campo. Sin él, [retainedCount] a solas no dice si falta o sobra algo.
+  final int? retentionLimit;
 
   /// Recortada por el servidor: [notCountedTotal] puede ser mayor que su largo.
   final List<BackupNotCounted> notCounted;
@@ -155,6 +160,7 @@ class BackupStatus {
         ),
       );
     }
+    final Object? limit = json['retention_limit'];
     final Object? purge = json['lastfm_purge_pending'];
     final Object? enabled = json['nightly_enabled'];
     final Object? hour = json['nightly_run_hour'];
@@ -165,6 +171,7 @@ class BackupStatus {
       lastBackupAt: lastBackupAt,
       attemptStartedAt: attemptStartedAt,
       retainedCount: retained,
+      retentionLimit: limit is int ? limit : null,
       notCounted: notCounted,
       notCountedTotal: total,
       lastfmPurge: purge is bool
@@ -191,7 +198,8 @@ class BackupStatusApplied extends BackupStatusResult {
 }
 
 /// Sin lectura utilizable. [statusCode] es el HTTP si hubo respuesta (503
-/// `backup_status_unavailable`, 403...) y `null` si fue red o cuerpo raro.
+/// `backup_status_unavailable`, 403...) y `null` si no hubo respuesta (red).
+/// Un 200 con cuerpo que no es el contrato también lleva su código (200).
 class BackupStatusFailure extends BackupStatusResult {
   const BackupStatusFailure({this.statusCode});
 

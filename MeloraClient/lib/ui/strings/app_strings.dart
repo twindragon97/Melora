@@ -2335,6 +2335,98 @@ abstract final class AppStrings {
   static const String storageLastfmLabel = 'Last.fm cache';
   static const String storageMeasuring = 'Measuring…';
   static const String storageTryAgain = 'Try again';
+
+  // Bloque de copias de seguridad de Storage (M25 P8 C2, solo lectura).
+  static const String backupGroupLabel = 'Backups';
+  static const String backupLoadFailed = "Couldn't load the backup status";
+  static const String backupLoadUnavailable =
+      "The server couldn't read its backups folder";
+  static const String backupNotConfiguredTitle = 'Backups are off';
+  static const String backupNotConfiguredDetail =
+      'No backup password is set, so nothing has run and nothing can. It is '
+      'set in the server environment.';
+  static const String backupNeverRunTitle = 'No backup yet';
+  static const String backupNeverRunDetail =
+      'Backups are set up, but none has finished.';
+  static const String backupInProgressTitle = 'Backing up…';
+  static const String backupInProgressDetail = 'A backup is running now.';
+  static const String backupFailedTitle = 'The last backup failed';
+  static const String backupFailedDetail =
+      'The last attempt did not finish and left no new backup.';
+  static const String backupUnreadableTitle = 'Backup status unknown';
+  static const String backupUnreadableDetail =
+      "The server can't read when the last attempt ran. The next backup "
+      'fixes that.';
+  static const String backupInFutureTitle = 'Backup status unclear';
+  static const String backupInFutureDetail =
+      "The server's record of the last attempt is dated in the future, so "
+      "it can't tell whether it worked. The next backup fixes that.";
+  static const String backupUnknownDetail =
+      "This server reports a backup state this app doesn't know. Updating the "
+      'app should fix it.';
+  static const String backupLastGoodUnknownTime = 'Last backup: time unknown';
+  static String backupUnknownTitle(String rawState) =>
+      'Backup status: $rawState';
+  static String backupLastGood(Duration age) => 'Last backup ${backupAgo(age)}';
+  static String backupRetained(int count, int? limit) {
+    if (limit != null) {
+      return '$count of $limit backups kept';
+    }
+    return count == 1 ? '1 backup kept' : '$count backups kept';
+  }
+  static String backupAgo(Duration age) {
+    if (age.inMinutes < 1) {
+      return 'just now';
+    }
+    if (age.inHours < 1) {
+      return '${age.inMinutes} min ago';
+    }
+    if (age.inDays < 1) {
+      return '${age.inHours} h ago';
+    }
+    return '${age.inDays} d ago';
+  }
+
+  static const String backupNightlyLabel = 'Nightly backup';
+  static const String backupNightlyHint =
+      'Changed in the server environment, not here.';
+  static const String backupNightlyOff = 'Off';
+  static String backupNightlyOn(int? hour, String? timezone) =>
+      hour == null || timezone == null
+      ? 'On'
+      : 'On · ${hour.toString().padLeft(2, '0')}:00 $timezone';
+
+  static const String backupPurgePendingTitle = 'Last.fm data deletion pending';
+  static const String backupPurgePendingDetail =
+      "Last.fm's terms require some of the Last.fm data Melora keeps to be "
+      'deleted. That deletion is still pending.';
+  static const String backupPurgeUnverifiableTitle =
+      "Couldn't check for a pending Last.fm deletion";
+  static const String backupPurgeUnverifiableDetail =
+      "Last.fm's terms can require deleting some of its data. The server "
+      "couldn't tell whether a deletion is pending, so it is not confirmed "
+      'either way.';
+  static String backupNotCountedTitle(int total) => total == 1
+      ? "1 folder doesn't count as a backup"
+      : "$total folders don't count as backups";
+  static const String backupNotCountedDetail =
+      'These folders in the backups location are not counted as a good '
+      'backup. Until they are fixed or removed, old backups may not be '
+      'cleaned up.';
+  static String backupNotCountedMore(int hidden) => 'and $hidden more';
+  static String backupNotCountedReason(String label, String rawReason) =>
+      switch (label) {
+        'unreadable' => "can't be read",
+        'future_name' => 'is dated in the future',
+        'manifest_unreadable' => "its manifest can't be read",
+        'manifest_instant_format' => 'its manifest has a bad date',
+        'instance_id_mismatch' => 'belongs to another Melora instance',
+        'started_at_not_name' => "its manifest doesn't match its name",
+        'dump_missing_or_wrong_size' =>
+          'its database dump is missing or the wrong size',
+        'finished_at_incoherent' => "its manifest times don't add up",
+        _ => 'unrecognised reason: $rawReason',
+      };
   static const String storageDiskHint = 'Whole disk, including other files';
   static const String storageDiskFailed = "Couldn't measure the disk";
   static const String storageLibraryFailed = "Couldn't load the library counts";

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/backup_status_repository.dart';
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
 import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
@@ -96,6 +97,24 @@ class _FakeStats implements ServerStatsRepository {
       ServerStatsApplied(ServerStats.fromJson(_statsBody())!);
 }
 
+/// El bloque de copias tiene sus propias pruebas (admin_backup_block_test);
+/// aquí solo hace falta que no ponga texto que choque con estas.
+class _FakeBackup implements BackupStatusRepository {
+  @override
+  Future<BackupStatusResult> fetchStatus({required String baseUrl}) async =>
+      BackupStatusApplied(
+        BackupStatus.fromJson(<String, dynamic>{
+          'state': 'never_run',
+          'last_backup_at': null,
+          'attempt_started_at': null,
+          'retained_count': 0,
+          'not_counted': <dynamic>[],
+          'not_counted_total': 0,
+          'lastfm_purge_pending': false,
+        })!,
+      );
+}
+
 late _FakeStorage _storage;
 late _FakeCache _cache;
 
@@ -115,6 +134,7 @@ Future<void> _pump(
     serverStorageRepositoryProvider.overrideWithValue(_storage),
     lastfmCacheRepositoryProvider.overrideWithValue(_cache),
     serverStatsRepositoryProvider.overrideWithValue(_FakeStats()),
+    backupStatusRepositoryProvider.overrideWithValue(_FakeBackup()),
   ];
   await tester.pumpWidget(
     ProviderScope(

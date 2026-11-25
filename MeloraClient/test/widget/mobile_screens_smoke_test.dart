@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/data/api/server_settings_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
+import 'package:melora_client/data/api/backup_status_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -145,6 +146,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       ),
       lastfmCacheRepositoryProvider.overrideWithValue(
         FakeLastfmCacheRepository(),
+      ),
+      backupStatusRepositoryProvider.overrideWithValue(
+        FakeBackupStatusRepository(),
       ),
       serverSettingsRepositoryProvider.overrideWithValue(
         FakeServerSettingsRepository(),

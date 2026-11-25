@@ -24,6 +24,7 @@ import '../../state/server_stats_provider.dart';
 import '../../state/server_storage_providers.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'admin_backup_block.dart';
 import 'admin_server_hub.dart' show ServerBreadcrumb;
 
 /// Altura mínima del área pulsable de «Try again».
@@ -65,10 +66,22 @@ class AdminStorageView extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 20),
-              Expanded(child: cache),
+              Expanded(
+                child: Column(
+                  children: <Widget>[
+                    cache,
+                    const AdminBackupBlock(isDesktop: true),
+                  ],
+                ),
+              ),
             ],
           )
-        else ...<Widget>[disk, library, cache],
+        else ...<Widget>[
+          disk,
+          library,
+          cache,
+          const AdminBackupBlock(isDesktop: false),
+        ],
       ],
     );
   }

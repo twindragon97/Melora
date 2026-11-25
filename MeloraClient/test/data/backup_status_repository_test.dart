@@ -5,28 +5,35 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/backup_status_repository.dart';
 
-/// Cuerpo con la forma que emite `routes/admin_backup.py` (`_read_disk` más
-/// los tres campos de la nocturna), no un mapa inventado.
+/// Cuerpo con las ocho claves que emite `routes/admin_backup.py` más los tres
+/// campos de la nocturna. `last_backup_at` sale del nombre del directorio
+/// (`%Y%m%dT%H%M%SZ`): segundos, sin fracción. La marca de intento sí lleva
+/// microsegundos.
 Map<String, dynamic> serverBody({
   String state = 'ok',
-  Object? lastBackupAt = '2026-11-25T03:00:01.123456+00:00',
+  Object? lastBackupAt = '2026-11-25T03:00:01+00:00',
   Object? attemptStartedAt = '2026-11-25T03:00:00.000123+00:00',
   int retainedCount = 3,
+  int? retentionLimit = 7,
   List<Map<String, String>> notCounted = const <Map<String, String>>[],
   int? notCountedTotal,
   Object? lastfmPurgePending = false,
+  bool withNightly = true,
 }) {
   return <String, dynamic>{
     'state': state,
     'last_backup_at': lastBackupAt,
     'attempt_started_at': attemptStartedAt,
     'retained_count': retainedCount,
+    'retention_limit': ?retentionLimit,
     'not_counted': notCounted,
     'not_counted_total': notCountedTotal ?? notCounted.length,
     'lastfm_purge_pending': lastfmPurgePending,
-    'nightly_enabled': true,
-    'nightly_run_hour': 3,
-    'nightly_timezone': 'Europe/Madrid',
+    if (withNightly) ...<String, dynamic>{
+      'nightly_enabled': true,
+      'nightly_run_hour': 3,
+      'nightly_timezone': 'Europe/Madrid',
+    },
   };
 }
 
@@ -168,10 +175,23 @@ void main() {
   });
 
   group('instantes', () {
-    test('se exponen sin compararlos: microsegundos intactos', () {
+    test('la marca de intento lleva microsegundos y el nombre, segundos', () {
       final BackupStatus status = parse(serverBody());
       expect(status.attemptStartedAt!.microsecond, 123);
-      expect(status.lastBackupAt!.microsecondsSinceEpoch % 1000000, 123456);
+      expect(status.lastBackupAt!.microsecond, 0);
+      expect(status.lastBackupAt!.millisecond, 0);
+    });
+  });
+
+  group('retention_limit', () {
+    test('se guarda junto a la cuenta', () {
+      final BackupStatus status = parse(serverBody());
+      expect(status.retainedCount, 3);
+      expect(status.retentionLimit, 7);
+    });
+
+    test('ausente en un servidor anterior es null', () {
+      expect(parse(serverBody(retentionLimit: null)).retentionLimit, isNull);
     });
   });
 
@@ -181,6 +201,16 @@ void main() {
       expect(status.nightlyEnabled, isTrue);
       expect(status.nightlyRunHour, 3);
       expect(status.nightlyTimezone, 'Europe/Madrid');
+    });
+
+    test('un servidor anterior, sin nocturna ni tope, da nulos', () {
+      final BackupStatus status = parse(
+        serverBody(withNightly: false, retentionLimit: null),
+      );
+      expect(status.nightlyEnabled, isNull);
+      expect(status.nightlyRunHour, isNull);
+      expect(status.nightlyTimezone, isNull);
+      expect(status.retentionLimit, isNull);
     });
   });
 
@@ -225,6 +255,7 @@ void main() {
           <String, dynamic>{'hola': 1},
         ).fetchStatus(baseUrl: 'http://srv');
         expect(result, isA<BackupStatusFailure>());
+        expect((result as BackupStatusFailure).statusCode, 200);
       },
     );
   });
