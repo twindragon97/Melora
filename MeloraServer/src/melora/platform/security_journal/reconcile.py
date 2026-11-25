@@ -22,9 +22,9 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.tombstone import compute_subject_digest
@@ -32,6 +32,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
 from melora.platform.security_journal.writer import (
     LOCK_TIMEOUT_SECONDS,
+    stage,
     JournalCorrupt,
     JournalLockTimeout,
     ReconciliationFlush,
@@ -173,6 +174,92 @@ def _overridden_digests(fields: dict[str, Any]) -> set[str]:
         raise JournalReconciliationError("tombstones_overridden con subject_digests mal formado")
     digests.update(item.lower() for item in listed)
     return digests
+
+
+@dataclass(frozen=True, slots=True)
+class OverrideRecord:
+    """Un `tombstones_overridden` por construir: el sujeto de la linea, su version y todos los digests que supera."""
+
+    subject_tombstone_id: uuid.UUID
+    digest_key_version: int
+    payload: dict[str, Any]
+
+
+def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> list[OverrideRecord]:
+    """Reparte los tombstones elegidos `(id, subject_digest, digest_key_version)` en un registro por version.
+
+    Los digests y las versiones los LEE de `user_tombstone` quien llama (`stage_tombstones_overridden`); esta funcion
+    no los inventa ni los recibe del operador.
+
+    Una linea lleva UN sujeto con UNA `digest_key_version`. Una linea por version, de la menor a la mayor, porque
+    asi el campo `digest_key_version` no miente sobre los digests que acompana. OJO con lo que eso NO es: el lector
+    (`_overridden_digests`) une los digests SIN mirar la version, asi que una sola linea con versiones mezcladas
+    daria el mismo resultado observable; ninguna prueba lo distingue. Es una decision de veracidad del campo, no un
+    comportamiento que el lector exija.
+
+    Sujeto de cada linea: el tombstone de menor digest de su version (orden de bytes, que es el del hex en
+    minusculas; a igualdad, el menor id). TODOS los digests de la version van en `payload["subject_digests"]`,
+    ordenados y con el del sujeto incluido (la union del lector lo hace idempotente). Determinista.
+
+    Fallo cerrado (`JournalReconciliationError`) con seleccion vacia, id que no sea `UUID`, digest que no sea
+    `bytes` de 32 o version que no sea un entero >= 1. Los mensajes no llevan digests.
+    """
+    by_version: dict[int, set[tuple[bytes, uuid.UUID]]] = {}
+    for position, (tombstone_id, digest, version) in enumerate(chosen):
+        if not isinstance(tombstone_id, uuid.UUID):
+            raise JournalReconciliationError(f"tombstone elegido {position}: el id no es un UUID")
+        if not isinstance(digest, bytes) or len(digest) != _SUBJECT_DIGEST_BYTES:
+            raise JournalReconciliationError(f"tombstone elegido {position}: el digest no mide {_SUBJECT_DIGEST_BYTES} bytes")
+        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+            raise JournalReconciliationError(f"tombstone elegido {position}: digest_key_version no es un entero >= 1")
+        by_version.setdefault(version, set()).add((digest, tombstone_id))
+    if not by_version:
+        raise JournalReconciliationError("no hay tombstones que anular")
+    return [
+        OverrideRecord(
+            subject_tombstone_id=min(members)[1],
+            digest_key_version=version,
+            payload={"subject_digests": sorted({digest.hex() for digest, _ in members})},
+        )
+        for version, members in sorted(by_version.items())
+    ]
+
+
+_SELECT_CHOSEN_TOMBSTONES_SQL = text(
+    "SELECT id, subject_digest, digest_key_version FROM public.user_tombstone WHERE id IN :tombstone_ids"
+).bindparams(bindparam("tombstone_ids", expanding=True))
+
+
+async def stage_tombstones_overridden(
+    connection: AsyncConnection, tombstone_ids: Iterable[uuid.UUID], *, now: datetime | None = None
+) -> list[int]:
+    """Prepara en el espejo un `tombstones_overridden` por version de clave y devuelve sus `generation`.
+
+    Recibe IDENTIFICADORES de tombstone, no digests: los digests y versiones se leen de `user_tombstone`, asi que
+    todo digest que entra al diario viene de una fila de esa tabla (misma propiedad que `writer.stage`). Un id
+    que no existe falla cerrado. Cada linea se anexa con `writer.stage`, cuyo sujeto es el tombstone elegido.
+
+    El vaciado al fichero es el de siempre (`writer.flush`); aqui no se toca el fichero.
+    """
+    ids = sorted(set(tombstone_ids))
+    if not ids:
+        raise JournalReconciliationError("no hay tombstones que anular")
+    rows = (await connection.execute(_SELECT_CHOSEN_TOMBSTONES_SQL, {"tombstone_ids": ids})).all()
+    if len(rows) != len(ids):
+        raise JournalReconciliationError("algun tombstone elegido no existe")
+    records = plan_overridden_records(
+        (row.id, bytes(row.subject_digest), int(row.digest_key_version)) for row in rows
+    )
+    return [
+        await stage(
+            connection,
+            TOMBSTONES_OVERRIDDEN_KIND,
+            record.payload,
+            tombstone_id=record.subject_tombstone_id,
+            now=now,
+        )
+        for record in records
+    ]
 
 
 async def append_missing_tombstones(engine: AsyncEngine, journal_file: Path) -> int:

@@ -4566,6 +4566,29 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 103. La guarda de los volúmenes reales casa por NOMBRE, y un helper de prueba la pone roja (2026-11-25)
+
+Salió en P9 S1: la batería dio una roja en
+`tests/architecture/test_session_fixtures_do_not_see_real_volumes.py` por un **helper de prueba llamado `_row`**, que
+entró en el grafo de llamadas de esa guarda. Renombrarlo a `_fake_row` la dejó verde.
+
+**Verificado por mí, no copiado del informe:** la guarda resuelve con `_simple_name` y construye el grafo **por
+nombre** (`:69`, `:154-161`), y su propio docstring (`:32`) ya admite el límite de la indirección — una función pasada
+como valor se le escapa.
+
+**Las dos caras, y la segunda es la que importa:**
+
+- **Falso positivo**, que es el que se vio: un helper de prueba cuyo nombre coincida con un símbolo vigilado la pone
+  roja sin que haya nada mal. Barato: se renombra el helper.
+- **Falso negativo**, que es el peligroso y ya está en su docstring: la indirección se le escapa, así que una fixture
+  que llegue al volumen real **por una función pasada como valor** no la vería.
+
+**Por qué se aplaza:** resolver nombres de verdad exige análisis de alcances, y la guarda cumple su función para el
+patrón directo, que es el que se ha dado. Queda anotado para que la próxima roja de esta guarda **se diagnostique
+mirando los nombres antes que el código**, que es lo que costó turnos.
+
+**Para los encargos:** cuidado con helpers de prueba llamados `_row`, `execute` y similares.
+
 ## 102. Frontera del cliente: dos textos del servidor sin tope de longitud ni bidi (2026-11-25)
 
 Lo encontró la re-auditoría de P8. **Lo que de verdad rompía ya está arreglado** y no era «bajo»: la zona horaria de

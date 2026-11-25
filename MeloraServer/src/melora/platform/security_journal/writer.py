@@ -164,6 +164,9 @@ _READ_USER_DIGEST_SQL = text(
 _READ_TOMBSTONE_DIGEST_SQL = text(
     "SELECT subject_digest, digest_key_version FROM public.user_tombstone WHERE id = :tombstone_id"
 )
+# Tipos cuyo sujeto es un tombstone: el digest sale de `user_tombstone`, nunca de un parametro. Un
+# `tombstones_overridden` supera tombstones, asi que su sujeto es uno de ellos (M25 P9).
+_TOMBSTONE_SUBJECT_KINDS = frozenset({"user_deleted", "tombstones_overridden"})
 _INSERT_ENTRY_SQL = text(
     "INSERT INTO security_journal_entry "
     "(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at) "
@@ -248,9 +251,9 @@ async def _read_subject(
         if user_id is not None or tombstone_id is not None:
             raise ValueError(f"{kind} no lleva sujeto")
         return None, None
-    if kind == "user_deleted":
+    if kind in _TOMBSTONE_SUBJECT_KINDS:
         if tombstone_id is None:
-            raise ValueError("user_deleted exige tombstone_id")
+            raise ValueError(f"{kind} exige tombstone_id")
         row = (await connection.execute(_READ_TOMBSTONE_DIGEST_SQL, {"tombstone_id": tombstone_id})).first()
     else:
         if user_id is None:
