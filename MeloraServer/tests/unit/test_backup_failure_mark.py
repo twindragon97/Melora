@@ -13,6 +13,7 @@ from melora.backup import failure_mark
 from melora.backup.failure_mark import (
     ATTEMPT_MARK_NAME,
     AttemptMarkIOError,
+    AttemptMarkNameOccupiedError,
     BackupHealthState,
     GarbageAttemptMarkError,
     UnreadableAttemptMarkError,
@@ -292,12 +293,32 @@ def _plant_cause(cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         monkeypatch.setattr(failure_mark, "read_regular_file_capped", failing_read)
 
 
-GARBAGE_CAUSES = ["not_regular", "too_big", "naive", "not_a_date"]
-ALL_CAUSES = [*GARBAGE_CAUSES, "io_error"]
+GARBAGE_CAUSES = ["too_big", "naive", "not_a_date"]
+ALL_CAUSES = [*GARBAGE_CAUSES, "not_regular", "io_error"]
 
 
 class TestCauseClasses:
-    """Cuatro causas son contenido basura (las cura una pasada) y una es E/S (la cura el operador)."""
+    """Tres causas son contenido basura (las cura una pasada), un directorio ocupa el nombre y una es E/S (las dos
+    ultimas las cura el operador)."""
+
+    def test_directory_is_name_occupied_and_not_garbage(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _plant_cause("not_regular", tmp_path, monkeypatch)
+        with pytest.raises(AttemptMarkNameOccupiedError) as raised:
+            read_attempt_mark(tmp_path)
+        assert not isinstance(raised.value, GarbageAttemptMarkError)
+
+    def test_directory_defeats_the_write_whatever_the_oserror_class(self, tmp_path: Path) -> None:
+        """Por que no es basura curable: ninguna pasada puede sobrescribirlo (sin atar la clase de la excepcion, que
+        cambia entre plataformas)."""
+        (tmp_path / ATTEMPT_MARK_NAME).mkdir()
+        with pytest.raises(OSError):
+            write_attempt_mark(tmp_path, now=NOW)
+
+    @pytest.mark.parametrize("cause", GARBAGE_CAUSES)
+    def test_garbage_is_cured_by_a_write(self, cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _plant_cause(cause, tmp_path, monkeypatch)
+        write_attempt_mark(tmp_path, now=NOW)
+        assert read_attempt_mark(tmp_path) == NOW
 
     @pytest.mark.parametrize("cause", GARBAGE_CAUSES)
     def test_garbage_content_raises_the_garbage_class(

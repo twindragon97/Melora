@@ -503,6 +503,37 @@ async def test_marca_con_contenido_basura_y_copia_buena_reciente_la_copia_buena_
     assert run_pass.calls == 0
 
 
+async def test_un_directorio_en_el_nombre_de_la_marca_niega_y_nombra_la_causa_real(tmp_path: Path) -> None:
+    # Cadena real: lector de disco + ruta, con un doble de la pasada (nunca la real). `os.replace` no sustituye un
+    # directorio, asi que aceptar la pulsacion daria un 503 de «marca no escribible» en cada intento.
+    (tmp_path / ATTEMPT_MARK_NAME).mkdir()
+    run_pass = _Pass()
+
+    response = await _post(_app(_runner(run_pass), last_attempt=build_last_attempt_reader(tmp_path)))
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert "directorio" in body["detail"]
+    assert "retire" in body["detail"]
+    assert run_pass.calls == 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"x" * 1024, b"no es una fecha\n", b"2026-11-25T12:00:00\n"],
+    ids=["demasiado_grande", "no_es_fecha", "sin_zona"],
+)
+async def test_las_otras_basuras_siguen_curandose_con_una_pulsacion(tmp_path: Path, content: bytes) -> None:
+    (tmp_path / ATTEMPT_MARK_NAME).write_bytes(content)
+    run_pass = _Pass()
+
+    response = await _post(_app(_runner(run_pass), last_attempt=build_last_attempt_reader(tmp_path)))
+
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+
+
 async def test_marca_con_fallo_de_es_no_abre_la_puerta_y_nombra_el_volumen_de_instancia() -> None:
     run_pass = _Pass()
 

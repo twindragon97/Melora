@@ -39,6 +39,7 @@ from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.database_dump import is_safe_instance_id
 from melora.backup.failure_mark import (
     AttemptMarkIOError,
+    AttemptMarkNameOccupiedError,
     GarbageAttemptMarkError,
     UnreadableAttemptMarkError,
     read_attempt_mark,
@@ -262,6 +263,10 @@ _ATTEMPT_MARK_UNWRITABLE_DETAIL = (
     "No se pudo escribir la marca del intento en el volumen de instancia (revisa que este montado, que tenga "
     "espacio y que no sea de solo lectura). No se hace ninguna copia manual mientras no se pueda escribir."
 )
+_ATTEMPT_MARK_NAME_OCCUPIED_DETAIL = (
+    "Un directorio ocupa el nombre de la marca del intento en el volumen de instancia, y ninguna copia puede "
+    "sustituirlo. No se hace ninguna copia manual hasta que el operador retire ese directorio del volumen."
+)
 _FAILED_DETAIL ="La copia de seguridad se intento y fallo. El estado de las copias tiene el detalle."
 
 #: Cuanto espera la ruta a que la pasada pase sus compuertas (clave 15 y `restore-pending`) antes de responder 202.
@@ -466,12 +471,15 @@ def build_admin_backup_router(
         if audit_request is None:
             raise ValueError("Con `runner` hace falta `audit_request`: sin apunte de auditoria no hay copia manual")
 
-        def interval_unverifiable(request_id: str | None, *, volume: str) -> JSONResponse:
+        def interval_unverifiable(
+            request_id: str | None, *, volume: str, detail: str | None = None
+        ) -> JSONResponse:
             return problem_response(
                 status_code=503,
                 title="Servicio no disponible",
                 code=INTERVAL_UNVERIFIABLE_CODE,
-                detail=(
+                detail=detail
+                or (
                     "No se pudo comprobar cuando fue el ultimo intento de copia de seguridad. No se hace ninguna "
                     f"copia manual mientras no se pueda comprobar (revisa que {volume})."
                 ),
@@ -487,6 +495,13 @@ def build_admin_backup_router(
                 # marca, asi que descartarla no abre un bucle de pulsaciones.
                 logger.warning("admin.backup: se descarta una marca de intento ilegible (request_id=%s)", request_id)
                 return None, None
+            except AttemptMarkNameOccupiedError:
+                # No es basura curable: `os.replace` no sustituye un directorio, asi que aceptar la pulsacion daria un
+                # 503 en cada intento. Se niega aqui, nombrando la causa real.
+                logger.error("admin.backup: un directorio ocupa el nombre de la marca (request_id=%s)", request_id)
+                return None, interval_unverifiable(
+                    request_id, volume=_INSTANCE_VOLUME, detail=_ATTEMPT_MARK_NAME_OCCUPIED_DETAIL
+                )
             except AttemptMarkIOError as error:
                 logger.error(
                     "admin.backup: fallo de E/S al leer la marca del ultimo intento (cause=%s) (request_id=%s)",

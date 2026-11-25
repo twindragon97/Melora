@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import stat
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -42,9 +43,16 @@ class UnreadableAttemptMarkError(Exception):
 
 
 class GarbageAttemptMarkError(UnreadableAttemptMarkError):
-    """El CONTENIDO de la marca es basura: no es un fichero corriente, es demasiado grande, no lleva zona horaria o no
-    es una fecha. Solo lo cura una pasada, que la sobrescribe: quien la lee para decidir una pulsacion manual la
-    descarta como referencia (igual que una fecha futura) y la pulsacion es la cura."""
+    """El CONTENIDO de la marca es basura: un enlace o una FIFO con ese nombre, demasiado grande, sin zona horaria o
+    sin ser una fecha. Lo cura una pasada, que la sobrescribe (`os.replace` sustituye un fichero, un enlace o una
+    FIFO): quien la lee para decidir una pulsacion manual la descarta como referencia (igual que una fecha futura) y
+    la pulsacion es la cura. NO cubre un directorio con ese nombre: `os.replace` no puede sustituirlo, y eso es
+    `AttemptMarkNameOccupiedError`."""
+
+
+class AttemptMarkNameOccupiedError(UnreadableAttemptMarkError):
+    """Un DIRECTORIO ocupa el nombre de la marca. Ninguna pasada lo cura (`os.replace(temporal, directorio)` falla),
+    asi que NO se descarta como referencia: solo lo cura el operador retirando el directorio del volumen de instancia."""
 
 
 class AttemptMarkIOError(UnreadableAttemptMarkError):
@@ -115,6 +123,12 @@ def _read_mark_bytes(mark: Path) -> bytes | None:
     try:
         raw = read_regular_file_capped(mark, _MARK_READ_LIMIT)
     except NotARegularFileError:
+        try:
+            is_directory = stat.S_ISDIR(os.lstat(mark).st_mode)
+        except OSError as error:
+            raise AttemptMarkIOError("la marca de intento de copia no se pudo leer") from error
+        if is_directory:
+            raise AttemptMarkNameOccupiedError("un directorio ocupa el nombre de la marca de intento de copia") from None
         raise GarbageAttemptMarkError("la marca de intento de copia no es un fichero corriente") from None
     except OSError as error:
         raise AttemptMarkIOError("la marca de intento de copia no se pudo leer") from error
