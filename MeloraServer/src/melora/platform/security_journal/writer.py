@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import sys
 import threading
 import time
@@ -42,7 +41,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.platform.keyring import KeyPurpose, Keyring
 from melora.platform.safe_read import NotARegularFileError, open_regular_file_descriptor
 from melora.platform.security_journal.format import (
-    DIGEST_BYTES,
     GENESIS_PREV,
     JOURNAL_KINDS,
     SUBJECTLESS_KIND,
@@ -166,19 +164,11 @@ _READ_USER_DIGEST_SQL = text(
 _READ_TOMBSTONE_DIGEST_SQL = text(
     "SELECT subject_digest, digest_key_version FROM public.user_tombstone WHERE id = :tombstone_id"
 )
-# Tipos cuyo sujeto es un tombstone: el digest del SUJETO sale de `user_tombstone` (`_read_subject`), nunca de un
-# parametro. Un `tombstones_overridden` supera tombstones, asi que su sujeto es uno de ellos (M25 P9).
-#
-# Ese tipo tiene una SEGUNDA mitad que el lector (`reconcile._overridden_digests`) trata con la misma fuerza que el
-# sujeto: `payload["subject_digests"]`. Esa mitad llega por parametro, asi que no la garantiza `_read_subject`: la
-# impone `_require_overridden_digests_exist`, que exige que cada digest del payload exista en `user_tombstone`.
-# Solo con las dos comprobaciones es verdad que todo digest que supera un `tombstones_overridden` viene de esa tabla.
-_TOMBSTONE_SUBJECT_KINDS = frozenset({"user_deleted", "tombstones_overridden"})
-_TOMBSTONES_OVERRIDDEN_KIND = "tombstones_overridden"
-_HEX_DIGEST = re.compile(r"^[0-9a-f]{%d}$" % (DIGEST_BYTES * 2))
-_SELECT_EXISTING_DIGESTS_SQL = text(
-    "SELECT subject_digest FROM public.user_tombstone WHERE subject_digest IN :digests"
-).bindparams(bindparam("digests", expanding=True))
+# `tombstones_overridden` NO entra aqui, y esta medido (M25 P9, 2026-11-25): su linea NACE EN EL FICHERO, no en el
+# espejo. Con una base restaurada el contador va por DETRAS de la cola del fichero (medido 195 contra 197), asi que
+# `stage` le daria la generacion H+1, que el fichero YA TIENE con otra linea, y `flush` falla con las dos politicas.
+# Al espejo llega por la reproduccion del paso 8, que para cualquier tipo distinto de `user_deleted` inserta
+# `tombstone_id` NULL (`reconcile._replayed_tombstone_id`), asi que la clave ajena no estorba por ese camino.
 _INSERT_ENTRY_SQL = text(
     "INSERT INTO security_journal_entry "
     "(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at) "
@@ -216,8 +206,6 @@ async def stage(
         payload=payload,
         prev=GENESIS_PREV,
     )
-    if kind == _TOMBSTONES_OVERRIDDEN_KIND:
-        await _require_overridden_digests_exist(connection, payload)
     state = (await connection.execute(_LOCK_STATE_SQL)).one()
     generation = int(state.journal_generation)
     if generation == 0 and kind != SUBJECTLESS_KIND:
@@ -229,26 +217,6 @@ async def stage(
     return await _insert_entry(
         connection, generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at
     )
-
-
-async def _require_overridden_digests_exist(connection: AsyncConnection, payload: Mapping[str, Any]) -> None:
-    """Cada digest de `payload["subject_digests"]` es hex minuscula de 32 bytes Y existe en `user_tombstone`.
-
-    Sin esto el payload seria una via para superar digests arbitrarios (el lector lo une con el sujeto). Los mensajes
-    no llevan digests. Sin la clave `subject_digests` no hay nada que comprobar (el lector la toma como vacia).
-    """
-    listed = payload.get("subject_digests", [])
-    if not isinstance(listed, list) or not all(isinstance(item, str) and _HEX_DIGEST.fullmatch(item) for item in listed):
-        raise JournalFormatError("tombstones_overridden: subject_digests no es una lista de digests hex de 32 bytes")
-    wanted = {bytes.fromhex(item) for item in listed}
-    if not wanted:
-        return
-    rows = await connection.execute(_SELECT_EXISTING_DIGESTS_SQL, {"digests": sorted(wanted)})
-    found = {bytes(row.subject_digest) for row in rows.all()}
-    if wanted - found:
-        raise JournalFormatError(
-            f"tombstones_overridden: {len(wanted - found)} digest(s) de subject_digests no existen en user_tombstone"
-        )
 
 
 async def _insert_entry(
@@ -285,9 +253,9 @@ async def _read_subject(
         if user_id is not None or tombstone_id is not None:
             raise ValueError(f"{kind} no lleva sujeto")
         return None, None
-    if kind in _TOMBSTONE_SUBJECT_KINDS:
+    if kind == "user_deleted":
         if tombstone_id is None:
-            raise ValueError(f"{kind} exige tombstone_id")
+            raise ValueError("user_deleted exige tombstone_id")
         row = (await connection.execute(_READ_TOMBSTONE_DIGEST_SQL, {"tombstone_id": tombstone_id})).first()
     else:
         if user_id is None:

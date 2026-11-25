@@ -67,7 +67,8 @@ def no_effects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return fail
 
     for module_path, name in (
-        ("melora.platform.security_journal.reconcile", "stage_tombstones_overridden"),
+        # `stage_tombstones_overridden` ya no esta en la lista porque ya no existe: se retiro el 2026-11-25 al medir
+        # que anexar el override por el espejo no puede funcionar con una base restaurada (ficha de P9 §0.3).
         ("melora.platform.security_journal.reconcile", "contain_resurrected_identities"),
         ("melora.platform.security_journal.reconcile", "append_missing_tombstones"),
         ("melora.platform.security_journal.writer", "stage"),

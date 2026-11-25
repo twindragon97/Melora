@@ -32,7 +32,6 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import JournalFormatError, parse_line, validate_chain
 from melora.platform.security_journal.writer import (
     LOCK_TIMEOUT_SECONDS,
-    stage,
     JournalCorrupt,
     JournalLockTimeout,
     ReconciliationFlush,
@@ -188,10 +187,15 @@ class OverrideRecord:
 def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> list[OverrideRecord]:
     """Reparte los tombstones elegidos `(id, subject_digest, digest_key_version)` en un registro por version.
 
-    Esta funcion es publica y recibe los digests POR PARAMETRO: no comprueba de donde vienen. El unico llamador que
-    existe hoy (`stage_tombstones_overridden`) los lee de `user_tombstone`; quien la llame con otra cosa no tiene
-    garantia alguna de esta funcion. Lo que impide que un digest ajeno llegue al diario es `writer.stage`, que
-    exige que los del payload existan en `user_tombstone`.
+    Esta funcion es publica, es PURA y recibe los digests POR PARAMETRO: no comprueba de donde vienen. Hoy **no
+    tiene ningun llamador**: la mitad que escribia en el espejo se retiro el 2026-11-25 al medir que no puede
+    funcionar (M25 P9, ficha §0.3). Quien la use tiene que imponer el origen por su cuenta.
+
+    **Y el origen correcto es el DIARIO, no `user_tombstone`.** Medido: el borrado elimina la fila de `app_user`
+    (`0064:219`), asi que un candidato a resucitar tiene su borrado posterior a la copia y su tombstone NO esta en
+    la base restaurada — lo inserta el paso 3. El `payload["tombstone"]` de cada `user_deleted` del diario lleva
+    `id`, `subject_digest`, `digest_key_version`, `pseudonym` y `deleted_at` (ver `_tombstone_values`), o sea las
+    tripletas que esta funcion pide. El diario esta encadenado por hash y verificado con el punto de control.
 
     Una linea lleva UN sujeto con UNA `digest_key_version`. Una linea por version, de la menor a la mayor, porque
     asi el campo `digest_key_version` no miente sobre los digests que acompana. OJO con lo que eso NO es: el lector
@@ -224,48 +228,6 @@ def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> l
             payload={"subject_digests": sorted({digest.hex() for digest, _ in members})},
         )
         for version, members in sorted(by_version.items())
-    ]
-
-
-_SELECT_CHOSEN_TOMBSTONES_SQL = text(
-    "SELECT id, subject_digest, digest_key_version FROM public.user_tombstone WHERE id IN :tombstone_ids"
-).bindparams(bindparam("tombstone_ids", expanding=True))
-
-
-async def stage_tombstones_overridden(
-    connection: AsyncConnection, tombstone_ids: Iterable[uuid.UUID], *, now: datetime | None = None
-) -> list[int]:
-    """Prepara en el espejo un `tombstones_overridden` por version de clave y devuelve sus `generation`.
-
-    Recibe IDENTIFICADORES de tombstone, no digests: los digests y versiones se leen de `user_tombstone`, asi que
-    los que elige este camino vienen de esa tabla. Un id que no existe falla cerrado. Cada linea se anexa con
-    `writer.stage`, cuyo sujeto es el tombstone elegido; que el payload tampoco lleve digests ajenos lo impone
-    `stage` por su cuenta, no esta funcion.
-
-    El vaciado al fichero es el de siempre (`writer.flush`); aqui no se toca el fichero.
-    """
-    chosen_ids = list(tombstone_ids)
-    # Antes de tocar la base: un id que no es UUID no debe llegar al SQL.
-    if not all(isinstance(tombstone_id, uuid.UUID) for tombstone_id in chosen_ids):
-        raise JournalReconciliationError("algun id de tombstone elegido no es un UUID")
-    ids = sorted(set(chosen_ids))
-    if not ids:
-        raise JournalReconciliationError("no hay tombstones que anular")
-    rows = (await connection.execute(_SELECT_CHOSEN_TOMBSTONES_SQL, {"tombstone_ids": ids})).all()
-    if len(rows) != len(ids):
-        raise JournalReconciliationError("algun tombstone elegido no existe")
-    records = plan_overridden_records(
-        (row.id, bytes(row.subject_digest), int(row.digest_key_version)) for row in rows
-    )
-    return [
-        await stage(
-            connection,
-            TOMBSTONES_OVERRIDDEN_KIND,
-            record.payload,
-            tombstone_id=record.subject_tombstone_id,
-            now=now,
-        )
-        for record in records
     ]
 
 
