@@ -88,9 +88,44 @@ suficiente y resuelve media cosa.
 base **no están al día uno con otro**, y `stage` toma la generación **del contador de la base**. Si no se puede anexar
 ahí, validar contra el diario tampoco sirve y lo limpio es **devolver `writer.py` a como estaba antes de S1**.
 
-**Por eso no se rehace nada por inferencia:** hay una pieza de **medición** (M1) que reproduce el escenario real con
-la fixture de `test_restore_scenario_end_to_end.py` y contesta cinco preguntas con números. El diseño se decide con
-eso delante.
+### 0.4 RESUELTO con la medición M1 (2026-11-25): la línea nace en el FICHERO
+
+M1 reprodujo el escenario real y contestó las cinco preguntas. **Las dos que deciden:**
+
+- **El tombstone del candidato no está antes del paso 3**: 0 filas. Confirmado.
+- **La base va por DETRÁS del fichero**: contador **195**, cola del fichero **197**.
+- **Y la decisiva:** tras el paso 3 `stage` **sí** funciona, pero **`flush` falla con las dos políticas**, porque el
+  override ocupa la generación H+1 de la base y **esa generación ya existe en el fichero con otra línea**. Con la base
+  por detrás, **cualquier** anexo por el espejo colisiona. `ServiceFlush` da «el diario va por delante del espejo» y
+  `ReconciliationFlush` da «la línea del diario de una pendiente no coincide con la fila».
+- **Y la cuenta queda `active`**, no `disabled`. El agujero 2 confirmado tal cual.
+
+**El diseño correcto estaba en el código desde el principio, y no lo vi:** `_replayed_tombstone_id`
+(`reconcile.py:474-475`) devuelve el identificador **sólo** para `user_deleted`; para cualquier otro tipo devuelve
+`None`. O sea que la reproducción del **paso 8** mete un `tombstones_overridden` en el espejo con `tombstone_id` NULL,
+y **la clave ajena no estorba por ese camino**.
+
+**Luego la línea del override NACE EN EL FICHERO**, bajo el cerrojo exclusivo, y llega al espejo por la reproducción
+del paso 8. `stage` era la herramienta equivocada, y por eso `writer.py` ha vuelto a como estaba.
+
+Esto explica además las tres pistas que no supe leer: que el consumidor estuviera escrito y el productor no, que
+`_replayed_tombstone_id` filtre por tipo, y que `ReconciliationFlush` tolere «fichero por delante del espejo».
+
+**Lo que sobrevive de S1 y es correcto:** `plan_overridden_records`, puro, que pide tripletas
+`(id, subject_digest, digest_key_version)` — **exactamente** lo que lleva el `payload["tombstone"]` de cada
+`user_deleted`. Y su prueba de ida y vuelta, que **ya escribía la línea directamente en el fichero**.
+
+**La propiedad que sí se puede imponer, y donde:** todo digest superado —del sujeto y del payload— tiene que ser el de
+un `user_deleted` que devuelve `read_effective_records`, y lo comprueba **la única función que escribe la línea**. La
+consola pasa **generaciones o identificadores del diario, nunca digests**.
+
+**Y el agujero del `disabled` lo cierra la orden, no la reconciliación:** si los pasos 3 a 7 excluyen al resucitado,
+el 4A no lo desactiva, así que **`restore-historical` lo deja `disabled` y sin sesiones por su cuenta** (D-93), y hay
+que comprobar que el **4B no lo vuelve a activar**.
+
+> **Cambio de invariante:** que esta línea nazca en el fichero y no en el espejo **contradice el escritor único tal
+> como lo cuenta ADR-0039 §6**. Va anotado en **ADR-0044**, no sólo aquí, porque es una decisión de arquitectura y no
+> un detalle de la pieza.
 
 **Y el PASS de la auditoría de S1 era sobre un diseño que no sobrevive**, así que el diff que lo sustituya **se vuelve
 a auditar**. Si la línea acaba naciendo en el fichero y no en el espejo, eso **cambia un invariante de ADR-0039** y se

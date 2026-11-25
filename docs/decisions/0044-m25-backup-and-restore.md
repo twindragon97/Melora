@@ -560,6 +560,38 @@ importación. Es el camino principal, no una esquina. Con qué se valida una exp
    lo peor posible. **[SUPOSICIÓN pendiente de la medición 2]**: que un volcado con `alembic_version` antiguo llega a
    `head` sin intervención. El orden del arranque lo hace plausible (hecho 4), pero hay que verlo.
 
+### 9. La línea `tombstones_overridden` **nace en el fichero**, no en el espejo **[DECISIÓN, 2026-11-25]**
+
+**Contradice el escritor único tal como lo describe ADR-0039 §6**, y por eso está aquí y no sólo en la ficha de P9.
+No es una preferencia: es que por el espejo **no se puede**, y está medido.
+
+**Lo medido** (pieza M1 de P9, sobre la fixture de `test_restore_scenario_end_to_end.py`):
+
+1. El borrado **elimina** la fila de `app_user` (`0064:219`), así que un candidato a resucitar —una fila que **existe**
+   en la base restaurada y casa con un `user_deleted` del diario— tiene su borrado **necesariamente posterior a la
+   copia**, y **su tombstone no está** en esa base: lo inserta el paso 3.
+2. Con la base restaurada el contador va **por detrás** de la cola del fichero: **195 contra 197**.
+3. Tras el paso 3, `stage` sí acepta la línea, **pero `flush` falla con las dos políticas**: el override ocupa la
+   generación H+1 de la base y **esa generación ya existe en el fichero con otra línea**. `ServiceFlush` dice «el
+   diario va por delante del espejo»; `ReconciliationFlush`, «la línea del diario de una pendiente no coincide con la
+   fila». Con la base por detrás, **cualquier** anexo por el espejo colisiona.
+
+**Por qué el fichero sí vale, y por qué el diseño ya lo contemplaba:** `_replayed_tombstone_id`
+(`reconcile.py:474-475`) devuelve el identificador **sólo** para `user_deleted`. Para cualquier otro tipo devuelve
+`None`, así que la reproducción del **paso 8** inserta el override en el espejo con `tombstone_id` NULL y **la clave
+ajena de `0056:78-83` no estorba por ese camino**. Lo mismo explica que `ReconciliationFlush` tolere «fichero por
+delante del espejo».
+
+**El alcance de la excepción, dicho estrecho:** **sólo** `tombstones_overridden`, **sólo** desde la orden de consola
+`restore-historical`, con `api` y `worker` parados y bajo el **cerrojo exclusivo** del fichero. Todo lo demás sigue
+naciendo en el espejo con `stage`. **Y no es un agujero de autoridad:** el digest que se supera tiene que ser el de un
+`user_deleted` que devuelve `read_effective_records`, o sea del **diario verificado** —encadenado por hash y con su
+punto de control—, que para este propósito es una autoridad **más fuerte** que una tabla de la base restaurada.
+
+**El coste que se acepta:** ADR-0039 §6 deja de ser «todo nace en el espejo» y pasa a tener **una** excepción
+enumerada. Se acepta porque la alternativa no existe: no hay ningún punto del orden de la reconciliación en que el
+espejo y el fichero estén al día **antes** del paso 1, que es cuando el override tiene que estar.
+
 ### 8. La cola **no autenticada** del diario: se detecta en el blanqueo, **no** en el arranque **[DECISIÓN, 2026-11-22]**
 
 Sale de la auditoría de P5. El checkpoint firmado autentica el diario **hasta una generación G**. Sobre eso, dos
