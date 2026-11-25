@@ -27,6 +27,20 @@ def _ref(blurhash: str | None = None, state: str = "pending") -> ArtworkRef:
     return ArtworkRef(uuid.uuid4(), state, blurhash, "none")  # type: ignore[arg-type]
 
 
+def _virtual_id(index: int) -> uuid.UUID:
+    """Un id virtual, construido como lo hace produccion: el nibble de version a 8 en los BYTES.
+
+    `uuid.UUID(int=..., version=8)` solo se acepta desde Python 3.14, y produccion corre 3.12
+    (`python:3.12-slim`), donde lanza `ValueError: illegal version number`. `artwork_virtual.py` nunca
+    uso ese atajo -- fija el nibble sobre los bytes del HMAC y llama a `UUID(bytes=...)`, que no valida
+    la version--, asi que el defecto era solo de esta prueba: usaba una forma que el servidor no tiene.
+    """
+    raw = bytearray(uuid.UUID(int=index).bytes)
+    raw[6] = (raw[6] & 0x0F) | 0x80
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return uuid.UUID(bytes=bytes(raw))
+
+
 def _source(ref: ArtworkRef) -> ThumbnailSource:
     return ThumbnailSource(f"cover:https://{HOST}/{ref.artwork_id}", ArtworkKind.COVER)
 
@@ -152,8 +166,7 @@ class TestWhoWaits:
 
     async def test_virtual_ids_do_not_take_the_slots_of_real_pending_rows(self) -> None:
         virtual_refs = [
-            ArtworkRef(uuid.UUID(int=index, version=8), "pending", None, "none")  # type: ignore[arg-type]
-            for index in range(24)
+            ArtworkRef(_virtual_id(index), "pending", None, "none") for index in range(24)
         ]
         real = _ref()
         refs = [*virtual_refs, real]
