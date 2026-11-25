@@ -57,6 +57,19 @@ cuello **no es git**: son dos cosas, y las dos tienen solución.
    repartir «una base por agente» no basta — hay que mirar si la prueba abre una segunda. Y de las cinco bases,
    **`melora_e_ci` ya no es libre para asignar** mientras esa prueba exista.
 
+   **Y una cuarta clase de trampa, distinta de las tres anteriores (2026-11-25): una prueba que muta un `GRANT`.**
+   `tests/integration/test_lastfm_dismiss_notice_audit_row.py` hace
+   `REVOKE INSERT ON audit_event FROM melora_app` sobre **la base asignada**, ejecuta el comando para demostrar que
+   entonces la fila **no** se escribe, y lo devuelve en un `finally` que además **comprueba** que quedó puesto. Es
+   una contraprueba legítima y es lo único que demuestra que su prueba hermana **no es vacua**.
+
+   Lo que hay que saber al repartir, que es el alcance exacto: **una** prueba, medida, y sólo sobre su base asignada
+   —nunca la del owner—. Pero mientras esa ventana está abierta, **cualquier otra prueba que inserte en
+   `audit_event` en esa misma base falla**, y una interrupción dura entre el `REVOKE` y el `GRANT` deja la base sin
+   el permiso hasta que alguien lo reaplique. Así que **no se asigna esa base a dos agentes a la vez**, y ante una
+   roja de auditoría inexplicable en una base alternativa, lo primero que hay que comprobar es si el permiso está
+   puesto, no el código.
+
    Consecuencia práctica para repartir: **al agente que vaya a tocar esos caminos se le asigna `melora_ci`**, y
    antes de diagnosticar una roja en una base alternativa conviene repetirla en `melora_ci`. Y tampoco aíslan
    **tiempos**: `test_artwork_fetch_step2.py::TestClaimSql::test_two_workers_process_each_claimed_row_exactly_once`
