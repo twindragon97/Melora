@@ -151,6 +151,10 @@ def _log_outcome(outcome: BackupPassOutcome) -> None:
         # en curso. La copia de esa noche no se hizo y hay algo roto que arreglar. No bajarlo por parecerse a
         # los demas saltos.
         logger.error("backup.nightly_skipped_restore_unverifiable")
+    elif outcome.status is BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE:
+        # Rama defensiva: la nocturna NO activa `require_attempt_mark`, asi que no deberia llegar aqui. Si llega,
+        # la copia no se hizo y el volumen de instancia esta roto: nivel error.
+        logger.error("backup.nightly_skipped_attempt_mark_unwritable")
     elif outcome.status is BackupPassStatus.FAILED:
         error_type = type(outcome.error).__name__ if outcome.error is not None else "unknown"
         logger.error("backup.nightly_failed (%s)", error_type)

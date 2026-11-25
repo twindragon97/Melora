@@ -175,6 +175,18 @@ async def test_presencia_indeterminable_no_dice_restauracion_en_curso_y_nombra_e
     assert "/data/" not in response.text and "\\" not in response.text
 
 
+async def test_marca_del_intento_no_escribible_es_503_y_nombra_el_volumen_de_instancia() -> None:
+    response = await asyncio.wait_for(
+        _post(_app(_runner(_Pass(BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE)))), timeout=5
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "backup.attempt_mark_unwritable"
+    assert "volumen de instancia" in body["detail"]
+    assert "/data/" not in response.text and "\\" not in response.text
+
+
 async def test_tras_pulsar_el_campo_en_memoria_no_muestra_el_resultado_anterior() -> None:
     run_pass = _Pass(BackupPassStatus.DONE)
     runner = _runner(run_pass)

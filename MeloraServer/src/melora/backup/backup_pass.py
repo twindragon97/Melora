@@ -37,6 +37,9 @@ class BackupPassStatus(StrEnum):
     # No se pudo determinar si existe `restore-pending` (volumen ilegible, permisos): no es «hay restauracion»,
     # y decirlo asi manda al operador a buscar algo que no existe. Se niega igual: no saber es no copiar.
     SKIPPED_RESTORE_UNVERIFIABLE = "skipped_restore_unverifiable"
+    # Solo con `require_attempt_mark`: la marca del intento no se pudo escribir y no se volco nada. El error
+    # vuelve en `attempt_mark_error`.
+    SKIPPED_ATTEMPT_MARK_UNWRITABLE = "skipped_attempt_mark_unwritable"
     FAILED = "failed"
 
 
@@ -99,6 +102,7 @@ async def run_backup_pass(
     sweep: Callable[..., PartialSweepResult] = sweep_partial_backups,
     write_mark: Callable[[Path], None] = write_attempt_mark,
     instance_directory: Path | None = None,
+    require_attempt_mark: bool = False,
     **backup_options: Any,
 ) -> BackupPassOutcome:
     """Ejecuta UNA pasada. Un fallo de la copia vuelve como valor (el llamador es un bucle de `api` que
@@ -117,7 +121,11 @@ async def run_backup_pass(
       limpian en la siguiente pasada que funcione (el barrido existe para restos viejos, y la retencion, que
       libera mucho mas, tambien corre solo tras un volcado bueno). Un fallo del barrido no cambia el estado.
     - La marca se escribe dentro de la clave (un turno saltado por cerrojo ocupado no la adelanta) y antes de
-      volcar. Si falla, la copia se intenta igual y el fallo vuelve en `attempt_mark_error`.
+      volcar. Si falla, por omision la copia se intenta igual y el fallo vuelve en `attempt_mark_error`
+      (decision para la nocturna: desatendida y una vez al dia, como mucho deja un resto diario).
+    - Con `require_attempt_mark=True` (camino manual) un fallo de la marca NIEGA la pasada antes de volcar:
+      devuelve `SKIPPED_ATTEMPT_MARK_UNWRITABLE` con el error en `attempt_mark_error` y no llama a `create_backup`.
+      Sin marca la referencia del intervalo minimo nunca avanzaria y cada pulsacion dejaria otro `.partial`.
 
     `instance_directory` (marca `restore-pending` y marca del intento) por defecto es el volumen de instancia.
     """
@@ -137,6 +145,10 @@ async def run_backup_pass(
                 logger.warning("Hay una restauracion en curso: la pasada de copia no se hace")
                 return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)
             attempt_mark_error = await _mark_attempt(write_mark, marker_directory)
+            if attempt_mark_error is not None and require_attempt_mark:
+                return BackupPassOutcome(
+                    BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE, attempt_mark_error=attempt_mark_error
+                )
             backup = await create_backup(settings, keyring, **backup_options)
             partial_sweep, partial_sweep_error = await _sweep_after_backup(sweep, backup)
             # Se purga SOLO con la copia nueva ya finalizada: si la copia fallara, no habriamos borrado nada.

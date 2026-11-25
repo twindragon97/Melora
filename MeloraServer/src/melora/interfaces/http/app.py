@@ -1577,7 +1577,9 @@ def create_app(
     # M25 P7. «Back up now»: la pasada corre en una tarea de fondo que el `lifespan` cancela al apagar. El llavero
     # se pide al ejecutar (`keyring_provider()`), no aqui: ver `_lazy_keyring`.
     manual_backup_runner = ManualBackupRunner(
-        lambda: run_backup_pass(app_engine, resolved_settings, keyring_provider()),
+        lambda: run_backup_pass(
+            app_engine, resolved_settings, keyring_provider(), require_attempt_mark=True
+        ),
         configured=resolved_settings.db_backup.password is not None,
     )
     app.state.manual_backup_runner = manual_backup_runner

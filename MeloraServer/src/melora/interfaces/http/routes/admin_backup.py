@@ -236,6 +236,9 @@ class StartResult(StrEnum):
     #: No se pudo comprobar `restore-pending` (volumen ilegible): no es un conflicto con nada que el operador pueda
     #: esperar, es un problema del servidor, y por eso va con 503 y no con 409.
     RESTORE_UNVERIFIABLE = "backup.restore_unverifiable"
+    #: No se pudo escribir la marca del intento en el volumen de instancia: sin ella el intervalo minimo no avanza,
+    #: asi que la pasada se niega antes de volcar. Problema del servidor (503), no un conflicto.
+    ATTEMPT_MARK_UNWRITABLE = "backup.attempt_mark_unwritable"
     #: Se intento y fallo dentro de la ventana: NO es una negativa (esas no han hecho nada).
     FAILED = "backup.failed"
 
@@ -248,6 +251,10 @@ _REFUSAL_DETAIL = {
 _RESTORE_UNVERIFIABLE_DETAIL = (
     "No se pudo comprobar el marcador de restauracion porque el volumen de instancia no se puede leer "
     "(revisa sus permisos y que este montado). No se hace ninguna copia mientras no se pueda comprobar."
+)
+_ATTEMPT_MARK_UNWRITABLE_DETAIL = (
+    "No se pudo escribir la marca del intento en el volumen de instancia (revisa que este montado, que tenga "
+    "espacio y que no sea de solo lectura). No se hace ninguna copia manual mientras no se pueda escribir."
 )
 _FAILED_DETAIL ="La copia de seguridad se intento y fallo. El estado de las copias tiene el detalle."
 
@@ -341,6 +348,8 @@ class ManualBackupRunner:
             return StartResult.RESTORE_PENDING
         if status is BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE:
             return StartResult.RESTORE_UNVERIFIABLE
+        if status is BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE:
+            return StartResult.ATTEMPT_MARK_UNWRITABLE
         if status is BackupPassStatus.FAILED:
             return StartResult.FAILED
         return StartResult.STARTED
@@ -426,6 +435,10 @@ def build_admin_backup_router(
 
     Con `runner`, `read_last_good_backup_at`, `read_last_attempt_at` y `audit_request` son OBLIGATORIOS (falta =>
     `ValueError`): ni el intervalo ni el apunte se desactivan en silencio por un cableado olvidado.
+
+    `503 backup.restore_unverifiable`: no se pudo comprobar `restore-pending`. `503 backup.attempt_mark_unwritable`:
+    no se pudo escribir la marca del intento en el volumen de instancia; la pasada manual se niega ANTES de volcar
+    (sin marca el intervalo minimo no avanzaria y cada pulsacion dejaria un `.partial`). La nocturna no se niega.
 
     Si la pasada se intento y FALLO dentro de `GATE_WINDOW_SECONDS`, responde 500 con `code` `backup.failed`. No es
     409 porque las negativas significan «no he hecho nada» y aqui se intento; es 500 porque es un fallo del
@@ -532,6 +545,14 @@ def build_admin_backup_router(
                     title="Servicio no disponible",
                     code=result.value,
                     detail=_RESTORE_UNVERIFIABLE_DETAIL,
+                    request_id=getattr(request.state, "request_id", None),
+                )
+            if result is StartResult.ATTEMPT_MARK_UNWRITABLE:
+                return problem_response(
+                    status_code=503,
+                    title="Servicio no disponible",
+                    code=result.value,
+                    detail=_ATTEMPT_MARK_UNWRITABLE_DETAIL,
                     request_id=getattr(request.state, "request_id", None),
                 )
             if result is StartResult.FAILED:

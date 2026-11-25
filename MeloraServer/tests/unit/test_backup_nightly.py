@@ -267,6 +267,10 @@ _EXPECTED_LOG_BY_STATUS = {
     BackupPassStatus.SKIPPED_LOCK_BUSY: ("backup.nightly_skipped_lock_busy", logging.INFO),
     BackupPassStatus.SKIPPED_RESTORE_PENDING: ("backup.nightly_skipped_restore_pending", logging.WARNING),
     BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE: ("backup.nightly_skipped_restore_unverifiable", logging.ERROR),
+    BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE: (
+        "backup.nightly_skipped_attempt_mark_unwritable",
+        logging.ERROR,
+    ),
     BackupPassStatus.FAILED: ("backup.nightly_failed (ValueError)", logging.ERROR),
 }
 

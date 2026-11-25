@@ -281,6 +281,37 @@ async def test_a_failing_attempt_mark_does_not_cost_the_backup_and_is_named(tmp_
     assert outcome.attempt_mark_error is boom
 
 
+async def test_a_manual_pass_refuses_before_dumping_when_the_mark_cannot_be_written(tmp_path: Path) -> None:
+    boom = OSError("disco de solo lectura")
+
+    def failing_mark(_directory: Path) -> None:
+        raise boom
+
+    backup = _Backup()
+    events: list[str] = []
+    outcome = await _run(
+        _FakeConnection(acquired=True),
+        backup,
+        tmp_path,
+        write_mark=failing_mark,
+        sweep=lambda _d, **_k: events.append("sweep"),
+        purge=lambda _d: events.append("purge"),
+        require_attempt_mark=True,
+    )
+    assert outcome.status is BackupPassStatus.SKIPPED_ATTEMPT_MARK_UNWRITABLE
+    assert outcome.attempt_mark_error is boom
+    # El punto: sin volcado no hay `.partial`.
+    assert backup.calls == 0 and events == []
+
+
+async def test_a_manual_pass_with_a_good_mark_backs_up_normally(tmp_path: Path) -> None:
+    backup = _Backup()
+    outcome = await _run(_FakeConnection(acquired=True), backup, tmp_path, require_attempt_mark=True)
+    assert outcome.status is BackupPassStatus.DONE
+    assert backup.calls == 1
+    assert outcome.attempt_mark_error is None
+
+
 async def test_a_failing_sweep_does_not_fail_the_backup_and_is_named(tmp_path: Path) -> None:
     boom = OSError("no se puede listar")
 
