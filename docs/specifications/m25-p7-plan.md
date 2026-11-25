@@ -259,6 +259,49 @@ servidor se niega, **no ha cambiado nada**, y la pantalla tiene que decir por qu
 significa un solo camino en P8. El matiz que acepto al hacerlo: `backup.not_configured` **no se arregla
 esperando**, así que P8 **no debe** ofrecer «reintentar» para ése, y eso va dicho en la ficha de P8.
 
+### 4 quinquies.3 El contrato REAL, corregido tras implementar (2026-11-25)
+
+**Escribí tres negativas y la implementación tiene seis respuestas.** Lo corrijo aquí porque este documento existe
+para que **P8 lo parsee**, y una especificación que se queda corta es peor que no tenerla: la pantalla nacería sin
+esas ramas. La revisión lo señaló como deriva y tenía razón.
+
+| situación | HTTP | `code` | ¿puede la pantalla ofrecer «reintentar»? |
+|---|---|---|---|
+| la pasada arranca | **202** | — (`status: started` + `started_at`) | no hace falta: se sondea el estado |
+| la clave 15 está ocupada | **409** | `backup.busy` | **sí**, cuando termine la otra |
+| hay una restauración en curso | **409** | `backup.restore_pending` | **sí**, cuando termine |
+| no hay contraseña de copia | **409** | `backup.not_configured` | **no**: no se arregla esperando |
+| **no se pudo comprobar** el marcador de restauración | **503** | `backup.restore_unverifiable` | **no**: hay que arreglar el volumen |
+| la pasada **falla** dentro de la ventana | **500** | `backup.failed` | **no** con el mismo botón: hay que mirar por qué |
+
+**Por qué las dos últimas no son 409**, y es la corrección a mi propio criterio: un 409 significa «conflicto con
+algo que puedes esperar». En esas dos **no hay nada que esperar** — el servidor no puede leer su volumen, o se
+intentó y falló. Meterlas en 409 habría hecho que la pantalla ofreciera un botón inútil.
+
+**Y `backup.restore_unverifiable` existe porque antes ese caso se etiquetaba como `backup.restore_pending`**, o sea
+que mandaba al operador a buscar una restauración que no existe mientras el problema eran los permisos del volumen.
+Es el mismo defecto que la señal `S1_MARKER_UNVERIFIABLE` corrigió en la compuerta de arranque.
+
+**Falta por añadir (D-397):** la negativa por **intervalo mínimo** entre pasadas manuales, con su propio `code`,
+porque sin ella siete pulsaciones expulsan los siete puntos de recuperación anteriores.
+
+### 4 quinquies.4 Los códigos de salida de `melora restore` (2026-11-25)
+
+Los escribo aquí porque **un script del owner los va a usar** y el criterio que los ordena no es obvio:
+**el 1 sólo existe mientras no haya avance destructivo.**
+
+| código | significa |
+|---|---|
+| **0** | la base se restauró bien; si hay aviso informativo va por `stdout` |
+| **1** | fallo **ANTES** de tocar la base. `pg_restore` es una sola transacción, así que **es repetible** |
+| **2** | rechazada **sin tocar nada**: copia inválida, conexiones abiertas, o error al comprobarlas |
+| **3** | la base **YA** se restauró y queda algo a mano: ficheros sin restaurar, o aviso de purgado sin dejar en disco. **No se repite la restauración** |
+
+**La corrección que esto incorpora:** antes el discriminador del 3 era «el aviso quedó sin dejar», y eso dejaba
+salir con **1** —el código que invita a reintentar— casos en que **la base ya estaba restaurada**. Un envoltorio que
+reintentara ante cualquier código distinto de 0 **habría repetido una restauración destructiva**. Ahora el
+discriminador es el avance destructivo, que es lo que de verdad decide si reintentar es seguro.
+
 ## 4 sexies. Estado al cerrar el 2026-11-23 y por dónde se sigue
 
 **Cuatro piezas en el árbol, sin comitar hasta medirlas yo.** Las cuatro entregaron con su mutación vista en rojo y
