@@ -181,7 +181,18 @@ def decide_backup_health(
 
 
 def _latest_good_instant(backups_directory: Path, now: datetime) -> datetime | None:
-    newest = latest_good_backup(backups_directory, now=now)
+    # Solo `FileNotFoundError`, a proposito: «no existe» es el caso de una instalacion nueva (no hay copias). Un
+    # directorio que existe y no se puede leer (`PermissionError`) o que no es un directorio NO es «no hay copias»:
+    # sigue saliendo, porque si no la pantalla diria «nunca se ha hecho una copia» cuando la verdad es «no puedo mirar».
+    # No usar `os.path.lexists`/`exists`: devuelven `False` ante cualquier error y fallan abiertos.
+    # Solo `FileNotFoundError`, a proposito: «no existe» es el caso de una instalacion nueva (no hay copias). Un
+    # directorio que existe y no se puede leer (`PermissionError`) o que no es un directorio NO es «no hay copias»:
+    # sigue saliendo, porque si no la pantalla diria «nunca se ha hecho una copia» cuando la verdad es «no puedo mirar».
+    # No usar `os.path.lexists`/`exists`: devuelven `False` ante cualquier error y fallan abiertos.
+    try:
+        newest = latest_good_backup(backups_directory, now=now)
+    except FileNotFoundError:
+        return None
     if newest is None:
         return None
     return datetime.strptime(newest.name, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
@@ -198,6 +209,10 @@ def read_backup_health(
     """Lee la marca y la copia buena mas reciente del disco y decide el estado. `configured` y `lock_held` los
     inyecta el llamador: resolver el directorio o consultar `pg_locks` aqui acoplaria el modulo a la configuracion y
     a la base. Sin contrasena no se toca el disco.
+
+    Si `backups_directory` NO EXISTE se lee como «no hay ninguna copia», no como un fallo: es el caso de una
+    instalacion nueva, antes de la primera copia (el estado sale `never_run`, o `failed`/`in_progress` si ya hay
+    marca). Solo la ausencia (`FileNotFoundError`) se trata asi; un directorio ilegible (`EACCES`) sigue lanzando.
 
     Los dos directorios son DISTINTOS a proposito y ninguno tiene valor por omision; no los unifiques:
 

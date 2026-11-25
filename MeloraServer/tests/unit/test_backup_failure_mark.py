@@ -314,3 +314,34 @@ class TestReadBackupHealth:
         state = read_backup_health(instance_volume, backups, configured=True, lock_held=False, now=NOW)
 
         assert state is BackupHealthState.ok
+
+    def test_new_install_without_backups_directory_is_never_run(self, tmp_path: Path) -> None:
+        """Instalacion nueva: `<backup_dir>/<instance_id>` todavia no existe. Sin dobles, con el escaneo real."""
+        missing = tmp_path / "backups" / "melora-instance"
+
+        state = read_backup_health(tmp_path, missing, configured=True, lock_held=False, now=NOW)
+
+        assert state is BackupHealthState.never_run
+
+    def test_new_install_with_mark_and_no_directory_is_failed(self, tmp_path: Path) -> None:
+        write_attempt_mark(tmp_path, now=MARK)
+        missing = tmp_path / "backups" / "melora-instance"
+
+        state = read_backup_health(tmp_path, missing, configured=True, lock_held=False, now=NOW)
+
+        assert state is BackupHealthState.failed
+
+    def test_unreadable_backups_directory_is_not_no_backups(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Un directorio que existe y no se puede leer NO es «no hay copias»: tiene que salir el fallo. El `EACCES`
+        real no se reproduce en Windows, asi que se SIMULA haciendo que el escaneo lance `PermissionError`; lo que
+        se comprueba es que solo `FileNotFoundError` se absorbe (con `except OSError` esta prueba se pone roja)."""
+
+        def denied(*_args: object, **_kwargs: object) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(failure_mark, "latest_good_backup", denied)
+
+        with pytest.raises(PermissionError):
+            read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)

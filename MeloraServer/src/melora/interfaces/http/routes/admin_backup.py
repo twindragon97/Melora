@@ -32,9 +32,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.backup.failure_mark import (
-    BackupHealthState,
     UnreadableAttemptMarkError,
-    decide_backup_health,
     read_attempt_mark,
     read_backup_health,
 )
@@ -84,39 +82,16 @@ def _read_attempt_started_at(mark_directory: Path) -> datetime | None:
         return None
 
 
-def _health_without_copies(
-    mark_directory: Path, *, configured: bool, lock_held: bool, now: datetime
-) -> BackupHealthState:
-    try:
-        mark = read_attempt_mark(mark_directory)
-        mark_unreadable = False
-    except UnreadableAttemptMarkError:
-        mark = None
-        mark_unreadable = True
-    return decide_backup_health(
-        configured=configured,
-        mark=mark,
-        mark_unreadable=mark_unreadable,
-        lock_held=lock_held,
-        latest_good_at=None,
-        now=now,
-    )
-
-
 def _read_disk(
     mark_directory: Path, backups_directory: Path, *, configured: bool, lock_held: bool
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
-    # Antes de la primera copia el directorio de la instancia no existe: es «no hay copias», no un fallo.
-    # `read_backup_health` escanea el directorio y lanzaria `FileNotFoundError` (un 503 falso antes de la primera
-    # copia), asi que sin directorio se decide con `decide_backup_health`, que es pura.
-    if backups_directory.is_dir():
-        state = read_backup_health(
-            mark_directory, backups_directory, configured=configured, lock_held=lock_held, now=now
-        )
+    state = read_backup_health(mark_directory, backups_directory, configured=configured, lock_held=lock_held, now=now)
+    # `read_backup_health` ya trata la ausencia del directorio como «no hay copias»; `scan_backups` no, y antes de la
+    # primera copia lanzaria `FileNotFoundError` (un 503 falso). Solo la ausencia: un directorio ilegible sigue saliendo.
+    try:
         good, uncounted = scan_backups(backups_directory, now)
-    else:
-        state = _health_without_copies(mark_directory, configured=configured, lock_held=lock_held, now=now)
+    except FileNotFoundError:
         good, uncounted = [], []
     last_backup_at = backup_instant(good[0]) if good else None
     return {
