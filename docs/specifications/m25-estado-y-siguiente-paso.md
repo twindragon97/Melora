@@ -1,7 +1,26 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-25 — P7 y P8 CERRADAS. Sólo queda P9.**
+> Última actualización: **2026-11-25 (fin de jornada) — P7 y P8 CERRADAS. De P9, la PRIMERA de las cuatro órdenes
+> está completa y con sus dos puertas pasadas.**
+>
+> ## SIGUIENTE PASO AL RETOMAR, en orden
+>
+> 1. **Las tres órdenes que faltan**, por este orden de dependencia: `melora journal rebuild-from-db` (el motor
+>    parcial existe pero **no cubre el caso real**, que es «no hay fichero»), **importar** una exportación del diario
+>    (la validación está decidida en ADR-0044 **decisión 7**, con el MAC de exportación), y `--accept-journal-loss`.
+> 2. **Que los mensajes de S4 y S5 nombren la salida.** Hoy dicen sólo «no se arranca» y «reponga el fichero del
+>    volumen de instancia»: **ninguno nombra una orden**, y P9 es justo la salida que no existía. Medido en
+>    `startup.verify_journal_against_mirror` y en `restore_gate.refusal_message`. **Cuidado:** puede haber pruebas
+>    que fijen esas cadenas literales; si las hay, se **actualizan**, no se relajan.
+> 3. **El re-cierre de las dos puertas** sobre todo lo escrito después de su primera pasada.
+> 4. **La única decisión que es del owner:** endurecer o no la compuerta de arranque (ADR-0044 **decisión 8** la dejó
+>    blanda **a propósito**, porque negar el arranque «no tendría salida hasta que exista P9»). **P9 es esa salida**,
+>    así que al cerrarla hay que preguntárselo.
+>
+> **Lo que NO ha cambiado y sigue siendo deuda con el owner:** su base en **0074** con trece migraciones por entrar
+> —**P9 no añade ninguna**, medido—, la imagen de `api` sólo hasta la **0076** (**rehornear api+worker juntos**), y
+> el paquete de prueba **uno solo al final** (D-384). Nada de P9 está enganchado a su servidor.
 >
 > **P8 (la pantalla de Almacenamiento) convergió en CINCO pasadas de puertas:** encontraron defectos de
 > comportamiento en las cuatro primeras y **nada en la quinta**, que es el criterio con el que se cerró. Medido al
@@ -117,7 +136,7 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P6** · aviso de purgado de Last.fm pendiente | **CERRADA** (migración 0087). Su re-puerta dio BLOQUEO por una señal que no podía responder la pregunta; remedio en la marca de agua del volumen de instancia. **Pendiente de raíz, y lleva migración:** el recibo del purgado en la base (mejoras, y `m25-p7-plan.md`) |
 | **P7** · nocturna, marca de intento, retención, API de administración | **CERRADA** (2026-11-25). Once rondas de puertas el 24 y cuatro más el 25. D-397 (intervalo mínimo de 1 h desde el último **intento**) y las catorce respuestas del `POST`, tabuladas en `m25-p7-plan.md` §4quinquies.3 |
 | **P8** · la pantalla de Almacenamiento | **CERRADA** (2026-11-25), cinco pasadas de puertas. Ficha: `m25-p8-plan.md`. D-400 (fila nocturna de **solo lectura**), D-401 (los dos avisos aquí), D-402 (la pantalla lee el resultado de una pasada que acaba **saltada después del 202**) |
-| **P9** · caminos de pérdida y restauración histórica | **lo único que queda.** Cuatro órdenes de línea de órdenes de ADR-0004 §8.6/§8.7 — `restore historical --ignore-tombstones`, `journal rebuild-from-db`, `--accept-journal-loss` e **importar** una exportación del diario—, **más** la revisión obligada de la compuerta de arranque. La validación del diario importado **ya está decidida**: ADR-0044 **decisión 7** |
+| **P9** · caminos de pérdida y restauración histórica | **en curso: 1 de 4 órdenes completa.** `melora restore-historical --ignore-tombstones` entregada con unitarias, **prueba de aceptación** contra base y disco reales, y **las dos puertas pasadas con sus hallazgos cerrados**. Ficha: `m25-p9-plan.md`, con §0.3/§0.4 (el diseño que se tiró y el que lo sustituye, medidos), §0.5 (lo que quedó encolado y **se cerró**) y §0.6 (el límite que queda abierto a propósito). **P9 no lleva migración**, medido. Faltan las tres órdenes restantes, los mensajes de salida de S4/S5 y el re-cierre |
 
 ### P5, lo que quedó hecho y lo que quedó decidido que NO se hace
 
