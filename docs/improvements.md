@@ -4566,6 +4566,52 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 99. La ronda 16, cerrada: la auditoría da PASS y me corrige una afirmación del commit (2026-11-25)
+
+**Estado: PASS de la auditoría, sin hallazgos explotables.** Batería medida por mí tras cerrar las trece piezas:
+**8678 passed, 28 skipped** en `tests/unit tests/architecture` (201 s), el mismo número que midió el agente.
+
+### Lo que la auditoría comprobó y no encontró, que es lo que más vale saber
+
+Le pedí explícitamente que buscara la puerta que mis arreglos pudieran haber abierto, porque situaciones que antes
+daban **503** ahora **se descartan** y la pulsación **se acepta**. El argumento con el que lo descarta es mejor que
+el mío: **quien puede escribir en el volumen de instancia ya podía BORRAR la marca antes del diff**, y una marca
+borrada ya daba `None` y ya aceptaba la pulsación. Así que descartar la marca-basura **no añade ninguna capacidad
+nueva**; sólo se llega al mismo sitio plantando contenido inválido en vez de borrando. Y para expulsar los siete
+puntos de recuperación hacen falta **siete volcados buenos**, cada uno de los cuales reescribe la marca *y* deja una
+copia buena: saltarse las **dos** referencias en bucle exige escribir en **los dos** volúmenes, y quien escribe en el
+de copias puede borrarlas directamente. No hay escalada.
+
+### La corrección que me importa: mi commit afirmó más de lo que hizo
+
+En `80d929a4` escribí que la validación de `instance_id` pasaba a ser **una** comprobación compartida por los dos
+sitios. Es verdad de los dos sitios **que ya la tenían**, pero la auditoría encontró **dos lectores más** que
+componen `<raíz>/<instance_id>` **sin validar nada**: `admin_backup.py:131` y `app.py:593`. Lo comprobé y es así.
+
+**No es explotable** —`instance_id` sale de una columna `UUID` y se lee con `str(...)`, así que no puede contener
+`/`, `.` ni `..`— pero **mi frase no era cierta**, y el motivo es mi propia lección de la novena ronda escrita otra
+vez con otra cara: *endurecer un lector no es endurecer la clase*. Unifiqué la comprobación donde la había en vez de
+ponerla donde falta.
+
+### Y una donde la auditoría se equivoca, medido
+
+Señala como «hueco» que una retirada sin fila de auditoría salga con código **0** mientras el caso sin fichero sale
+con **3**, y lo llama asimetría llamativa. **No lo es.** La regla que el código implementa, y la leí entera en
+`cli.py:555-585`, es: **si queda algún rastro persistente → 0 con aviso; si no queda ninguno → 3**. El código 3 sólo
+salta cuando fallan **el fichero y la fila**. Fichero bien + fila fallida sale 0 porque **sí** hay rastro, y
+fichero fallido + fila escrita también, por lo mismo. Queda decidido así y escrito aquí para que no vuelva.
+
+### Las cuatro sugerencias que sí valen
+
+1. **Validar los dos lectores que faltan** (`admin_backup.py:131`, `app.py:593`), para que la afirmación del commit
+   sea cierta.
+2. **El tipo de aviso no queda en ningún sitio persistente** si el fichero falla: la fila de auditoría no lo guarda
+   y el fichero era el único que lo llevaba. `change_summary` es JSONB y el valor sale de un conjunto cerrado.
+3. **`os.fdopen` sin cerrar el descriptor si lanza** (`purge_pending_marker.py:493`), que es justo el `try/except`
+   que `safe_read` documenta como necesario. Impacto nulo hoy (orden de una sola vez), pero es la clase otra vez.
+4. **El aviso de la marca descartada no dice POR QUÉ** era basura (no regular, grande, sin zona, no fecha).
+   Registrar la clase no filtra nada y ahorra una investigación.
+
 ## 98. Ronda 16: «una sola regla sin excepciones» tenía una excepción, y la escribí yo (2026-11-25)
 
 **Estado: PASS de la auditoría, sin bloqueos.** Pendiente de arreglar: una MEDIA y dos BAJAS que valen. **No se
