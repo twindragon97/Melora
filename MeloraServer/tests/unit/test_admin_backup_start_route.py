@@ -648,6 +648,61 @@ async def test_el_detalle_del_409_distingue_intento_de_copia_buena() -> None:
     assert "intento" not in from_good.json()["detail"]
 
 
+def _instant(value: datetime):
+    async def read() -> datetime:
+        return value
+
+    return read
+
+
+async def test_forma_de_produccion_marca_y_copia_buena_del_mismo_segundo_habla_de_la_copia() -> None:
+    # La marca lleva microsegundos y el nombre del directorio esta truncado a segundos: tras una copia manual con
+    # exito la marca va unos milisegundos POR DELANTE de la copia. Es el caso normal, no un borde.
+    good_at = (datetime.now(UTC) - timedelta(minutes=10)).replace(microsecond=0)
+    mark_at = good_at + timedelta(milliseconds=512)
+
+    response = await _post(
+        _app(_runner(_Pass()), last_good=_instant(good_at), last_attempt=_instant(mark_at))
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "ultima copia de seguridad es demasiado reciente" in detail
+    assert "intento" not in detail
+    assert "puede no haber dejado" not in detail
+
+
+async def test_marca_de_verdad_sin_resolver_sigue_hablando_del_intento() -> None:
+    now = datetime.now(UTC)
+    old_good = (now - timedelta(hours=5)).replace(microsecond=0)
+    recent_mark = now - timedelta(minutes=10)
+
+    with_old_good = await _post(
+        _app(_runner(_Pass()), last_good=_instant(old_good), last_attempt=_instant(recent_mark))
+    )
+    without_good = await _post(_app(_runner(_Pass()), last_attempt=_instant(recent_mark)))
+
+    for response in (with_old_good, without_good):
+        assert response.status_code == 409
+        assert "puede no haber dejado" in response.json()["detail"]
+
+
+async def test_fallo_inesperado_al_leer_la_marca_nombra_el_volumen_de_instancia() -> None:
+    run_pass = _Pass()
+
+    async def unexpected_failure() -> datetime | None:
+        raise RuntimeError("fallo imprevisto")
+
+    response = await _post(_app(_runner(run_pass), last_attempt=unexpected_failure))
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert "volumen de instancia" in body["detail"]
+    assert "volumen de copias" not in body["detail"]
+    assert run_pass.calls == 0
+
+
 @pytest.mark.parametrize("reader", ["good", "attempt"])
 async def test_base_caida_al_comprobar_el_intervalo_es_transitoria_y_lleva_plazo(reader: str) -> None:
     run_pass = _Pass()

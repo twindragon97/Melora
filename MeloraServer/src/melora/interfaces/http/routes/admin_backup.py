@@ -46,7 +46,13 @@ from melora.backup.failure_mark import (
     read_backup_health,
 )
 from melora.backup.nightly import NightlyResultMemory, backup_instant, result_body
-from melora.backup.retention import FUTURE_CLOCK_SLACK, RETAINED_BACKUP_COUNT, UncountedBackup, scan_backups
+from melora.backup.retention import (
+    FUTURE_CLOCK_SLACK,
+    MANIFEST_NAME_TOLERANCE,
+    RETAINED_BACKUP_COUNT,
+    UncountedBackup,
+    scan_backups,
+)
 from melora.data.advisory_lock import backup_pass_lock_is_held
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -522,7 +528,7 @@ def build_admin_backup_router(
                     type(error).__name__,
                     request_id,
                 )
-                return None, interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
+                return None, interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
 
         async def read_good_backup(request_id: str | None) -> tuple[datetime | None, JSONResponse | None]:
             """(copia buena, None) o (None, respuesta 503 que solo se usa si la marca no basta)."""
@@ -574,7 +580,15 @@ def build_admin_backup_router(
             if wait is None:
                 return None
             seconds = math.ceil(wait.total_seconds())
-            if usable_mark is not None and usable_mark == reference:
+            # Misma regla de «resuelta» que `decide_backup_health`: la marca lleva microsegundos y el nombre de la
+            # copia esta truncado a segundos, asi que tras una copia buena la marca es MAYOR que ella. Con `==` ese
+            # caso normal se llamaba «intento que pudo no dejar copia» mientras el estado decia `ok`.
+            mark_is_resolved = (
+                usable_mark is not None
+                and usable_good is not None
+                and usable_good - usable_mark >= -MANIFEST_NAME_TOLERANCE
+            )
+            if usable_mark is not None and not mark_is_resolved:
                 detail = (
                     "El ultimo intento de copia de seguridad es demasiado reciente (puede no haber dejado ninguna "
                     "copia): espera antes de hacer otra manual."
