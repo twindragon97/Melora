@@ -52,9 +52,15 @@ sealed class BackupStartResult {
   const BackupStartResult();
 }
 
-/// 202: la pasada arrancó. [startedAt] es el de la respuesta, que el estado
-/// repite en `last_manual_result_in_memory` para distinguir esta pasada de la
-/// anterior; `null` si no vino o no se pudo leer.
+/// 202: la pasada arrancó. [startedAt] es el instante que devuelve la respuesta,
+/// o `null` si no vino o no se pudo leer.
+///
+/// **Hoy la pantalla no lo usa**, y queda expuesto a propósito en vez de
+/// borrarlo: el servidor repite ese instante en `last_manual_result_in_memory`,
+/// que es el único sitio donde se ve que una pasada acabó **saltada** después de
+/// los 3 s en que el `POST` ya respondió 202. Leer ese campo es un hueco
+/// conocido y anotado (plan §2.3 ter), no un uso que este comentario deba
+/// describir como si existiera.
 class BackupStartAccepted extends BackupStartResult {
   const BackupStartAccepted({this.startedAt});
 

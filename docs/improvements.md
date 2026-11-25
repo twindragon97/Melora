@@ -4566,12 +4566,34 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 102. Frontera del cliente: dos textos del servidor sin tope de longitud ni bidi (2026-11-25)
+
+Lo encontró la re-auditoría de P8. **Lo que de verdad rompía ya está arreglado** y no era «bajo»: la zona horaria de
+la fila nocturna iba en un `Text` suelto dentro de un `Row`, y con una zona **real** —`America/Argentina/Buenos_Aires`,
+30 caracteres, que se pone con `MELORA_BACKUP_TIMEZONE`— desbordaba. Medido al verlo en rojo: **246 píxeles en móvil y
+18 en escritorio**, o sea en **las dos** shells. No hacía falta ningún servidor hostil.
+
+**Lo que queda aplazado, y ahora sí es bajo:** `rawState` y `rawCode` se pintan sin `maxLines` en `_Notice`. A
+diferencia de la zona, van en un bloque y no en un `Row`, así que no desbordan: sólo crecerían a lo alto. Y el
+`_singleLine` del cliente no cubre los controles **bidi** (U+202A–202E, U+2066–2069); en el nombre de directorio da
+igual porque el servidor hace `ascii()`, pero esos dos no pasan por ahí.
+
+**Por qué se aplaza:** los dos vienen de enumerados cerrados del servidor, así que llegar ahí exige un servidor roto o
+más nuevo que el cliente. No hay inyección posible — Flutter pinta texto, nunca marcado.
+
 ## 101. El recorte de `baseUrl` está copiado 42 veces en los repositorios del cliente (2026-11-25)
 
 La revisión de P8 lo señaló como **deriva preexistente** —correctamente, no cuenta contra ese diff— estimando «unas
-20 copias». **Lo medí y son más: 42 apariciones de `endsWith('/')` repartidas en 41 ficheros de
-`MeloraClient/lib/data/api/`**, sin ningún helper compartido. Queda la cifra medida y no la estimada, porque una
-estimación aplanada a «unas veinte» se propaga a los encargos.
+20 copias». **Lo medí y son más: 42 apariciones de `endsWith('/')` en 39 ficheros, todos en
+`MeloraClient/lib/data/api/`**, sin ningún helper compartido.
+
+> **CORRECCIÓN (2026-11-25, el re-cierre me pilló la cifra).** Escribí «**41** ficheros» y son **39**. Y el mecanismo
+> es identificable, que es lo que esta lista persigue en §100: conté los **ficheros** con un grep (`baseUrl`, que da
+> 41) y las **apariciones** con otro (`endsWith('/')`, que da 42), y junté la cifra de uno con la del otro. Dos
+> mediciones distintas presentadas como una. Y pasó **en la misma frase donde presumía de dar la cifra medida y no la
+> estimada**.
+
+Queda la cifra medida con su **alcance** dicho, porque una estimación aplanada se propaga a los encargos.
 
 **Por qué se aplaza y no se arregla ahora:** cada repositorio nuevo copia el patrón porque es el patrón establecido, y
 un agente que se desviara dejaría el fichero 42 distinto de los otros 41 — peor que la duplicación. Unificarlo es un

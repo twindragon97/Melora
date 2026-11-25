@@ -1,11 +1,15 @@
-/// Bloque de copias de seguridad de la pantalla Storage (M25 P8 C2, solo
-/// lectura).
+/// Bloque de copias de seguridad de la pantalla Storage (M25 P8).
 ///
 /// Pinta lo que dice `GET /admin/status/backup`: la última copia según
 /// `state` (nunca comparando instantes, plan §4.1), la fila de la nocturna
 /// (D-400, un estado, no un interruptor) y los dos avisos de D-401. Mientras
 /// espera dice «Measuring…»; un fallo deja marca persistente con «Try again»
 /// que vuelve a pedir solo este bloque.
+///
+/// Y **no es sólo de lectura**, aunque naciera así: también hace el `POST` de
+/// «Back up now» con sus negativas (plan §2.3 y §2.3 bis) y **sondea** mientras
+/// hay una copia en curso. El sondeo lo guía `state == in_progress`, no «yo
+/// pulsé», porque se puede entrar con la nocturna ya corriendo.
 library;
 
 import 'dart:async';
@@ -389,8 +393,16 @@ class _BackupNowControl extends StatelessWidget {
     //   servidor, así que ponerla exige reiniciarlo y la pantalla se recarga
     //   sola; pulsar no puede funcionar nunca.
     // - `failed` no lo lleva: hay que mirar por qué falló antes de repetir.
+    // - Un fallo que el cliente NO reconoce (código nuevo, estado HTTP
+    //   inesperado, un 403 por permiso revocado) también lo lleva, y es la
+    //   corrección de la tabla: los dos casos sin controles son una LISTA
+    //   EXPLÍCITA de «pulsar no puede servir nunca», y algo desconocido no está
+    //   en ella por definición. Dejarlo sin «Try again» y sin botón repetía el
+    //   callejón sin salida que esta regla existe para quitar.
     final bool keepsButton =
-        shown is BackupStartRefused && _volumeRefusals.contains(shown.refusal);
+        (shown is BackupStartRefused &&
+            _volumeRefusals.contains(shown.refusal)) ||
+        (shown is BackupStartFailure && !canRetry);
     final bool offersButton = shown == null || isStarting || keepsButton;
     return _Card(
       children: <Widget>[
@@ -674,11 +686,21 @@ class _NightlyRow extends StatelessWidget {
                     style: AppTypography.cardTitle.copyWith(fontSize: 14),
                   ),
                 ),
-                Text(
-                  value,
-                  style: AppTypography.cardTitle.copyWith(
-                    fontSize: 14,
-                    color: AppColors.blueLight,
+                // `Flexible` con elipsis, y no un `Text` suelto, porque la zona
+                // es configurable y las de verdad son largas:
+                // `America/Argentina/Buenos_Aires` son 30 caracteres y en un
+                // movil desbordaba la fila. No hace falta un servidor roto para
+                // llegar aqui, basta `MELORA_BACKUP_TIMEZONE`.
+                Flexible(
+                  child: Text(
+                    _singleLine(value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: AppTypography.cardTitle.copyWith(
+                      fontSize: 14,
+                      color: AppColors.blueLight,
+                    ),
                   ),
                 ),
               ],

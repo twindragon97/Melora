@@ -1,5 +1,7 @@
-// M25 P8 C2: bloque de lectura de copias en Storage. Los cuerpos tienen la
-// forma exacta que emite `GET /admin/status/backup` y pasan por `fromJson`.
+// M25 P8: bloque de copias en Storage — lectura, botón «Back up now» y sondeo.
+// Los cuerpos tienen la forma que emite `GET /admin/status/backup` y pasan por
+// `fromJson`; el fixture lleva `retention_limit` por omisión porque el servidor
+// lo emite siempre.
 
 import 'dart:async';
 
@@ -102,12 +104,19 @@ Map<String, dynamic> _body({
   String state = 'ok',
   Object? lastBackupAt,
   int retained = 3,
-  int? retentionLimit,
+  // Por omisión PUESTO, porque el servidor lo emite SIEMPRE y desde que la ruta
+  // nació: no existe un servidor «anterior a este campo». Con el valor por
+  // omisión ausente, la forma por defecto del fixture era una que el servidor no
+  // puede emitir, y la cadena sin tope quedaba como el caso probado por defecto
+  // siendo la que el operador nunca verá. Se pasa `null` sólo en la prueba de la
+  // defensa de frontera.
+  int? retentionLimit = 7,
   List<Map<String, dynamic>> notCounted = const <Map<String, dynamic>>[],
   int? notCountedTotal,
   Object? purge = false,
   bool withNightly = true,
   bool nightlyEnabled = true,
+  String nightlyTimezone = 'UTC',
 }) {
   final String recent = DateTime.now()
       .subtract(const Duration(hours: 2))
@@ -125,7 +134,7 @@ Map<String, dynamic> _body({
     if (withNightly) ...<String, dynamic>{
       'nightly_enabled': nightlyEnabled,
       'nightly_run_hour': 3,
-      'nightly_timezone': 'UTC',
+      'nightly_timezone': nightlyTimezone,
     },
   };
 }
@@ -187,7 +196,7 @@ void main() {
 
         expect(find.text('BACKUPS'), findsOne);
         expect(find.text('Last backup 2 h ago'), findsOne);
-        expect(find.text('3 backups kept'), findsOne);
+        expect(find.text('3 of 7 backups kept'), findsOne);
         expect(find.text(AppStrings.backupNightlyLabel), findsOne);
         expect(find.text('On · 03:00 UTC'), findsOne);
         expect(find.text(AppStrings.backupNightlyHint), findsOne);
@@ -197,15 +206,20 @@ void main() {
         expect(find.text(AppStrings.backupFailedTitle), findsNothing);
       });
 
-      testWidgets('con tope del servidor dice «3 of 7»', (tester) async {
+      // Defensa de frontera, no una forma que el servidor emita: el cliente no
+      // puede comprobar que la clave venga, así que si faltara no debe mentir
+      // ni romperse — cae a la cuenta sola.
+      testWidgets('sin tope en el cuerpo: cae a la cuenta sola', (
+        tester,
+      ) async {
         await _pump(
           tester,
-          _FakeBackup(_applied(_body(retentionLimit: 7))),
+          _FakeBackup(_applied(_body(retentionLimit: null))),
           shell: shell,
         );
 
-        expect(find.text('3 of 7 backups kept'), findsOne);
-        expect(find.text('3 backups kept'), findsNothing);
+        expect(find.text('3 backups kept'), findsOne);
+        expect(find.text('3 of 7 backups kept'), findsNothing);
       });
 
       testWidgets('failed: es el único estado que alarma', (tester) async {
@@ -381,6 +395,23 @@ void main() {
 
         expect(find.text(AppStrings.backupNightlyOff), findsOne);
         expect(find.textContaining('03:00'), findsNothing);
+      });
+
+      // Una zona IANA de verdad puede ser larga: `America/Argentina/Buenos_Aires`
+      // son 30 caracteres y el owner la pone con `MELORA_BACKUP_TIMEZONE`. Antes
+      // desbordaba la fila, asi que esto NO es una prueba de un servidor roto.
+      testWidgets('nocturna con una zona larga de verdad: no desborda', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeBackup(
+            _applied(_body(nightlyTimezone: 'America/Argentina/Buenos_Aires')),
+          ),
+          shell: shell,
+        );
+
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('fallo: marca persistente y «Try again» pide solo copias', (
@@ -574,6 +605,31 @@ void main() {
         expect(find.text(AppStrings.backupStartUnknownTitle), findsOne);
         expect(find.textContaining('backup.from_the_future'), findsOne);
         expect(find.text(AppStrings.storageTryAgain), findsNothing);
+        // Sin «Try again» el botón TIENE que quedarse: los dos casos sin
+        // controles son una lista explícita de «pulsar no puede servir nunca»,
+        // y un código que el cliente no conoce no está en ella. Antes esta
+        // prueba no miraba el botón y dejaba consolidada una pantalla sin
+        // ningún control.
+        expect(find.text(AppStrings.backupNowLabel), findsOne);
+      });
+
+      testWidgets('403 tras revocar el permiso en servidor: queda el botón', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: _FakeStart(const BackupStartFailure(statusCode: 403)),
+          canRun: true,
+        );
+
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text(AppStrings.storageTryAgain), findsNothing);
+        expect(find.text(AppStrings.backupNowLabel), findsOne);
       });
 
       testWidgets('sin red: marca persistente y «Try again» que reintenta', (

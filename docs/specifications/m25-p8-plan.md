@@ -142,6 +142,28 @@ criterio que los separa es **si pulsar puede llegar a servir de algo**:
 «Try again» insinúa que esperando se cura, y en los tres primeros es falso; el botón normal no insinúa nada. La marca
 persistente **se queda en los cinco casos**.
 
+**Corrección tras el re-cierre (2026-11-25):** esta tabla cubre los **nueve códigos conocidos** y la revisión encontró
+que dejaba fuera el caso que más la necesitaba. Un fallo que el cliente **no reconoce** —un `code` nuevo, un estado
+HTTP inesperado, un **403** por permiso revocado en el servidor— no llevaba «Try again» ni botón, o sea **el mismo
+callejón sin salida que esta tabla existe para quitar**. Arreglado: también conserva el botón.
+
+El criterio, dicho de la forma que no se puede aplanar: **los casos sin controles son una lista explícita** de «pulsar
+no puede servir nunca», y **algo desconocido no está en ella por definición**.
+
+### 2.3 ter Hueco conocido: una pasada que acaba saltada **después** del 202
+
+Medido en `admin_backup.py:384-408`: `start()` crea la tarea y espera `GATE_WINDOW_SECONDS = 3.0`. Si la tarea sigue
+viva, responde **202**. Como una copia real dura **minutos**, el 202 es el **camino normal**, no un caso raro.
+
+Si la pasada acaba luego en un estado **saltado** (por ejemplo la clave se ocupó pasados esos 3 s), el servidor lo deja
+en **`last_manual_result_in_memory`**, y su propio comentario dice que *ahí* es donde debe mirar el cliente que recibió
+un 202. **La pantalla no lee ese campo.**
+
+**Queda abierto a propósito, no arreglado**, y con el alcance dicho: el camino normal **sí** está cubierto —si la copia
+termina bien el estado pasa a `ok` y la tarjeta lo dice; si falla volcando, el sondeo lleva a `failed`—. Lo que no se
+ve es el salto posterior al 202. Cerrarlo obliga a que el cliente parsee un campo que este contrato nunca especificó,
+y eso es superficie nueva: **decisión del owner**, no un añadido silencioso al final de P8.
+
 ## 3. Lo que la pantalla hace con eso
 
 ### 3.1 La fila de la nocturna (D-400)
