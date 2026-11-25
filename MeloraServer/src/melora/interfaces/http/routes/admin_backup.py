@@ -171,6 +171,13 @@ INTERVAL_UNVERIFIABLE_CODE = "backup.interval_unverifiable"
 _INSTANCE_VOLUME = "el volumen de instancia este montado y sea legible (ahi vive la marca del ultimo intento)"
 _BACKUPS_VOLUME = "el volumen de copias este montado y legible"
 
+
+def _volume_unverifiable_detail(volume: str) -> str:
+    return (
+        "No se pudo comprobar cuando fue el ultimo intento de copia de seguridad. No se hace ninguna "
+        f"copia manual mientras no se pueda comprobar (revisa que {volume})."
+    )
+
 #: Lee el instante de la ultima copia buena (`None` si no hay ninguna). Puede lanzar: lo decide la ruta.
 LastGoodBackupReader = Callable[[], Awaitable[datetime | None]]
 #: Lee el instante de la marca del ultimo intento (`None` si no hay marca: instalacion nueva). Puede lanzar.
@@ -484,19 +491,14 @@ def build_admin_backup_router(
         if audit_request is None:
             raise ValueError("Con `runner` hace falta `audit_request`: sin apunte de auditoria no hay copia manual")
 
-        def interval_unverifiable(
-            request_id: str | None, *, volume: str | None = None, detail: str | None = None
-        ) -> JSONResponse:
-            # O `detail` completo, o `volume` para el texto generico: con `detail` dado, `volume` no se usa.
+        def interval_unverifiable(request_id: str | None, *, detail: str) -> JSONResponse:
+            # `detail` es obligatorio y no tiene valor por omision: no hay forma de llegar a un texto con «None».
+            # El texto generico por volumen lo construye `_volume_unverifiable_detail`.
             return problem_response(
                 status_code=503,
                 title="Servicio no disponible",
                 code=INTERVAL_UNVERIFIABLE_CODE,
-                detail=detail
-                or (
-                    "No se pudo comprobar cuando fue el ultimo intento de copia de seguridad. No se hace ninguna "
-                    f"copia manual mientras no se pueda comprobar (revisa que {volume})."
-                ),
+                detail=detail,
                 request_id=request_id,
             )
 
@@ -520,7 +522,7 @@ def build_admin_backup_router(
                     type(error.__cause__).__name__,
                     request_id,
                 )
-                return None, interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
+                return None, interval_unverifiable(request_id, detail=_volume_unverifiable_detail(_INSTANCE_VOLUME))
             except DatabaseUnavailableError as error:
                 logger.error(
                     "admin.backup: base no disponible al comprobar el intervalo (cause=%s) (request_id=%s)",
@@ -534,7 +536,7 @@ def build_admin_backup_router(
                     type(error).__name__,
                     request_id,
                 )
-                return None, interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
+                return None, interval_unverifiable(request_id, detail=_volume_unverifiable_detail(_INSTANCE_VOLUME))
 
         async def read_good_backup(request_id: str | None) -> tuple[datetime | None, JSONResponse | None]:
             """(copia buena, None) o (None, respuesta 503 que solo se usa si la marca no basta)."""
@@ -553,7 +555,7 @@ def build_admin_backup_router(
                     type(error).__name__,
                     request_id,
                 )
-                return None, interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
+                return None, interval_unverifiable(request_id, detail=_volume_unverifiable_detail(_BACKUPS_VOLUME))
 
         async def interval_refusal(request_id: str | None) -> JSONResponse | None:
             # La marca es la referencia principal (D-397: el intervalo cuenta desde el ULTIMO INTENTO) y su fallo de

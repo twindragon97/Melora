@@ -23,6 +23,7 @@ from melora.backup.failure_mark import (
     write_attempt_mark,
 )
 from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE, BackupRootMissingError
+from melora.platform.safe_read import NotARegularFileError
 from tests.unit.test_backup_retention import _make_backup
 
 NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
@@ -297,6 +298,38 @@ class TestHardenedRead:
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, previous)
+
+
+class TestClassificationByMode:
+    """La DECISION del clasificador ante un modo dado, sin tocar el sistema de ficheros: corre en toda plataforma.
+
+    Conviven con las pruebas reales de arriba (`test_symlink_*`, `test_fifo_*`), que se saltan en Windows pero prueban
+    el sistema de ficheros de verdad en Linux. Estas prueban la LOGICA en todas partes, incluida la maquina donde se
+    mide antes de entregar. No borres unas por tener las otras. Falsean `read_regular_file_capped` (rechaza) y
+    `os.lstat` (devuelve el modo)."""
+
+    @staticmethod
+    def _plant_mode(mode: int, monkeypatch: pytest.MonkeyPatch) -> None:
+        def refuse(*_args: object, **_kwargs: object) -> bytes:
+            raise NotARegularFileError("no es un fichero corriente")
+
+        monkeypatch.setattr(failure_mark, "read_regular_file_capped", refuse)
+        monkeypatch.setattr(failure_mark.os, "lstat", lambda _path: os.stat_result((mode, 0, 0, 1, 0, 0, 0, 0, 0, 0)))
+
+    @pytest.mark.parametrize("mode", [stat.S_IFLNK, stat.S_IFIFO, stat.S_IFSOCK, stat.S_IFBLK, stat.S_IFCHR])
+    def test_non_directory_non_regular_is_curable_garbage(
+        self, mode: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._plant_mode(mode, monkeypatch)
+        with pytest.raises(GarbageAttemptMarkError) as raised:
+            read_attempt_mark(tmp_path)
+        assert not isinstance(raised.value, AttemptMarkNameOccupiedError)
+
+    def test_directory_is_name_occupied(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._plant_mode(stat.S_IFDIR, monkeypatch)
+        with pytest.raises(AttemptMarkNameOccupiedError) as raised:
+            read_attempt_mark(tmp_path)
+        assert not isinstance(raised.value, GarbageAttemptMarkError)
 
 
 def _plant_cause(cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
