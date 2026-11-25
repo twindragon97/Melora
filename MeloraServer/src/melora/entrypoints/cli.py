@@ -589,6 +589,12 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 3
+    if outcome is DismissOutcome.DISMISSED_TRACE_NOT_DURABLE:
+        print(
+            "AVISO: la retirada SÍ consta en el historial de retiradas, pero no se pudo sincronizar el directorio de "
+            "instancia con el disco: la línea podría perderse si la máquina se corta ahora. Revisa el disco.",
+            file=sys.stderr,
+        )
     print(
         "Aviso retirado. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
         "cumplido: sólo queda registrado que la has evaluado. El rastro (instante y tipo de aviso, no quién) queda "

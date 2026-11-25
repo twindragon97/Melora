@@ -381,6 +381,55 @@ def test_a_removal_without_trace_exits_non_zero_and_does_not_promise_a_server_lo
     assert not any(path.name.endswith(".tmp") for path in instance_directory.iterdir())
 
 
+def _fail_directory_sync(monkeypatch) -> None:
+    def refuse(directory) -> None:
+        raise OSError(5, "error de E/S")
+
+    monkeypatch.setattr(module, "_fsync_directory", refuse)
+
+
+def test_a_failed_directory_sync_still_reports_the_trace_as_written(tmp_path, monkeypatch, caplog) -> None:
+    _seed_confirmed(tmp_path)
+    _fail_directory_sync(monkeypatch)
+
+    with caplog.at_level(logging.ERROR):
+        outcome = dismiss_purge_pending_marker(tmp_path, now=_NOW)
+
+    assert outcome is DismissOutcome.DISMISSED_TRACE_NOT_DURABLE
+    ledger = (tmp_path / DISMISSALS_LEDGER_NAME).read_text(encoding="utf-8")
+    assert f"{_NOW.isoformat()} retirado tipo=confirmado" in ledger
+    assert "dismissal_trace_not_durable" in caplog.text
+    assert not any(path.name.endswith(".tmp") for path in tmp_path.iterdir())
+
+
+def test_the_command_says_the_trace_exists_but_may_not_be_durable(instance_directory, capsys, monkeypatch) -> None:
+    _seed_confirmed(instance_directory)
+    _fail_directory_sync(monkeypatch)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "SIN RASTRO" not in captured.err
+    assert "SÍ consta" in captured.err
+    assert "retirado tipo=" in (instance_directory / DISMISSALS_LEDGER_NAME).read_text(encoding="utf-8")
+
+
+def test_a_failed_replace_still_reports_no_trace_and_cleans_the_temporary(tmp_path, monkeypatch) -> None:
+    _seed_confirmed(tmp_path)
+
+    def refuse(source, destination, *args, **kwargs):
+        raise OSError(5, "error de E/S")
+
+    monkeypatch.setattr(module.os, "replace", refuse)
+
+    outcome = dismiss_purge_pending_marker(tmp_path, now=_NOW)
+
+    assert outcome is DismissOutcome.DISMISSED_WITHOUT_TRACE
+    assert not (tmp_path / DISMISSALS_LEDGER_NAME).exists()
+    assert not any(path.name.endswith(".tmp") for path in tmp_path.iterdir())
+
+
 def test_a_failed_removal_writes_no_trace_and_leaves_no_temporary(instance_directory, monkeypatch) -> None:
     _seed_confirmed(instance_directory)
     marker = instance_directory / PURGE_PENDING_MARKER_NAME

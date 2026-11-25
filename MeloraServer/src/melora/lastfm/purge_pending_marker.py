@@ -452,6 +452,8 @@ class DismissOutcome(StrEnum):
 
     DISMISSED = "dismissed"  # habia aviso, se ha retirado y el rastro durable queda escrito
     DISMISSED_WITHOUT_TRACE = "dismissed-without-trace"  # retirado, pero el rastro durable NO se pudo escribir
+    # retirado y la linea SI esta escrita, pero el `fsync` del directorio fallo: podria perderse en un corte
+    DISMISSED_TRACE_NOT_DURABLE = "dismissed-trace-not-durable"
     NO_NOTICE = "no-notice"  # no habia aviso: no se ha retirado nada
 
 
@@ -535,18 +537,25 @@ def _prepare_dismissal_trace(instance_directory: Path, *, moment: str, kind: str
     return temporary
 
 
-def _commit_dismissal_trace(instance_directory: Path, temporary: Path) -> bool:
-    """Publica el temporal (`os.replace`): ESTO es lo que anota la retirada. Devuelve si quedo escrita; un fallo se
-    registra, se limpia el temporal y no se propaga (el aviso ya esta borrado y el llamador lo dice en voz alta)."""
+def _commit_dismissal_trace(instance_directory: Path, temporary: Path) -> DismissOutcome:
+    """Publica el temporal (`os.replace`): ESTO es lo que anota la retirada. Un fallo se registra, se limpia el
+    temporal y no se propaga (el aviso ya esta borrado y el llamador lo dice en voz alta).
+
+    El `replace` y el `fsync` del directorio son pasos distintos con significados distintos: si el `replace` funciona
+    la linea ESTA escrita, y un `fsync` fallido solo dice que podria perderse en un corte de corriente
+    (`DISMISSED_TRACE_NOT_DURABLE`), nunca que no haya rastro."""
     try:
         os.replace(temporary, instance_directory / DISMISSALS_LEDGER_NAME)
-        _fsync_directory(instance_directory)
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.dismissal_trace_failed error=%s", type(error).__name__)
         _remove_temporary(temporary)
-        return False
-    _remove_temporary(temporary)
-    return True
+        return DismissOutcome.DISMISSED_WITHOUT_TRACE
+    try:
+        _fsync_directory(instance_directory)
+    except OSError as error:
+        logger.error("lastfm.purge_pending_marker.dismissal_trace_not_durable error=%s", type(error).__name__)
+        return DismissOutcome.DISMISSED_TRACE_NOT_DURABLE
+    return DismissOutcome.DISMISSED
 
 
 def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | None = None) -> DismissOutcome:
@@ -602,6 +611,4 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
         _operating_system_user(),
         kind,
     )
-    if not _commit_dismissal_trace(instance_directory, temporary):
-        return DismissOutcome.DISMISSED_WITHOUT_TRACE
-    return DismissOutcome.DISMISSED
+    return _commit_dismissal_trace(instance_directory, temporary)
