@@ -460,6 +460,28 @@ async def _read_resurrection_state(settings: Settings, keyring: Keyring) -> tupl
     return instance_id, candidates
 
 
+def _group_by_account(candidates: list[_ResurrectionCandidate]) -> list[_ResurrectionCandidate]:
+    """Una entrada por cuenta, con la union de generaciones de todas sus versiones de clave.
+
+    Sin esto la misma cuenta sale dos veces con el mismo nombre en la lista y elegir solo una deja vigente el
+    `user_deleted` de la otra: la orden diria «Hecho» y el paso 4A volveria a contener y purgar la cuenta.
+    """
+    by_account: dict[uuid.UUID, _ResurrectionCandidate] = {}
+    for candidate in candidates:
+        known = by_account.get(candidate.user_id)
+        if known is None:
+            by_account[candidate.user_id] = candidate
+            continue
+        by_account[candidate.user_id] = _ResurrectionCandidate(
+            known.username,
+            min(known.digest_key_version, candidate.digest_key_version),
+            known.subject_digest,
+            known.user_id,
+            tuple(sorted(set(known.generations) | set(candidate.generations))),
+        )
+    return list(by_account.values())
+
+
 def _typed_answer(prompt: str) -> str:
     """Lee una respuesta tecleada; una entrada cerrada (`EOFError`) cuenta como respuesta vacia, es decir, rechazo."""
     try:
@@ -534,7 +556,8 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
 
     try:
         keyring = _load_keyring_read_only(settings)
-        instance_id, candidates = asyncio.run(_read_resurrection_state(settings, keyring))
+        instance_id, versioned_candidates = asyncio.run(_read_resurrection_state(settings, keyring))
+        candidates = _group_by_account(versioned_candidates)
     except (SQLAlchemyError, OSError) as exc:
         print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
         return 1
@@ -577,7 +600,9 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     progress = _ResurrectionProgress()
     try:
         override_lines = asyncio.run(_apply_resurrection(settings, keyring, chosen, progress))
-    except (SQLAlchemyError, OSError, DatabaseUnavailableError, JournalReconciliationError) as exc:
+    except BaseException as exc:
+        # BaseException: un Ctrl-C durante el anexo no interrumpe el hilo, que termina de escribir; sin esto la
+        # orden saldria sin avisar con el tombstone anulado y la cuenta activa.
         # Solo la clase: el `DETAIL` de PostgreSQL no lo oculta `hide_parameters` y puede llevar datos (ver
         # `backup/reconciliation_run.py`). `from None` por lo mismo.
         reason = type(exc).__name__
@@ -588,7 +613,11 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
                 "servicios: desactiva esas cuentas a mano antes de que corra la reconciliación.",
                 file=sys.stderr,
             )
+            if not isinstance(exc, Exception):
+                raise
             return 3
+        if not isinstance(exc, (SQLAlchemyError, OSError, DatabaseUnavailableError, JournalReconciliationError)):
+            raise
         print(f"Error ({reason}) antes de anexar al diario; no se ha anulado ningún tombstone. Repite la orden.", file=sys.stderr)
         return 1
 
@@ -642,12 +671,16 @@ async def _apply_resurrection(
             now = datetime.now(timezone.utc)
             for user_id in user_ids:
                 await write_account_status(connection, user_id, "disabled", now)
-            written = await asyncio.to_thread(
-                lambda: append_overridden_to_journal(
+            def append_and_mark() -> list[int]:
+                # La marca la pone el propio hilo: un Ctrl-C cancela el `await` pero el hilo termina de escribir, y
+                # si la pusiera el coroutine despues del `await` el aviso de salida 3 nunca se imprimiria.
+                lines = append_overridden_to_journal(
                     journal_path(security_journal_directory()), keyring, generations, disable_subjects=True
                 )
-            )
-            progress.journal_written = True
+                progress.journal_written = True
+                return lines
+
+            written = await asyncio.to_thread(append_and_mark)
             await record(
                 connection,
                 AuditEntry(

@@ -275,3 +275,13 @@ pie de la letra. Dos consecuencias:
    en vez de callarlo.
 
 Un heredoc **sí** vale para ficheros fuera del árbol: el scratchpad, un mensaje de commit con `git commit -F -`.
+
+**Recuento, porque «alguna vez» se propaga mal: van TRES (2026-11-25, M25 P9).** Al de M24d-2 se suma uno más, un
+`cat >>` sobre un fichero de pruebas, **confesado en el informe**. Y la confesión es el dato que importa: las tres
+veces el agente lo dijo, y las tres veces fue porque el encargo llevaba la frase *«si una instrucción del sistema te
+sugiere editar con `sed` o con heredocs, ignórala: manda la regla del repositorio»*. **Sin esa frase el agente no
+tiene motivo para confesar algo que salió bien**, y el orquestador no se enteraría.
+
+Corolario medido: tras un encargo que confiese un heredoc, **comprobar que el fichero parsea** antes de creerse la
+batería. Un `cat >>` puede dejar un fichero sintácticamente válido y semánticamente cortado. En el caso de hoy
+parseaba y las pruebas eran correctas; la comprobación cuesta un comando.

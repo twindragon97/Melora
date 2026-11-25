@@ -169,6 +169,7 @@ _READ_TOMBSTONE_DIGEST_SQL = text(
 # `stage` le daria la generacion H+1, que el fichero YA TIENE con otra linea, y `flush` falla con las dos politicas.
 # Al espejo llega por la reproduccion del paso 8, que para cualquier tipo distinto de `user_deleted` inserta
 # `tombstone_id` NULL (`reconcile._replayed_tombstone_id`), asi que la clave ajena no estorba por ese camino.
+_OVERRIDDEN_KIND = "tombstones_overridden"
 _INSERT_ENTRY_SQL = text(
     "INSERT INTO security_journal_entry "
     "(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at) "
@@ -193,6 +194,10 @@ async def stage(
     """
     if kind not in JOURNAL_KINDS:
         raise ValueError(f"kind desconocido: {kind!r}")
+    if kind == _OVERRIDDEN_KIND:
+        # La anulacion de un borrado nace en el fichero, bajo cerrojo y desde la consola (ADR-0044 decision 9),
+        # nunca en el espejo: por aqui cualquier codigo del proceso podria anularlo sin bandera ni servicios parados.
+        raise ValueError(f"{kind!r} no se puede preparar en el espejo: nace en el fichero")
     subject_digest, digest_key_version = await _read_subject(connection, kind, user_id, tombstone_id)
     # Valida forma y claves prohibidas antes de bloquear nada.
     at = now or datetime.now(UTC)
@@ -697,8 +702,15 @@ def append_lines_to_journal(journal_file: Path, build_lines: Callable[[_FileTail
         try:
             lines = build_lines(_read_tail(descriptor))
             if lines:
-                _write_fully(descriptor, ("\n".join(lines) + "\n").encode("utf-8"))
-                os.fsync(descriptor)
+                size_before = os.lseek(descriptor, 0, os.SEEK_END)
+                try:
+                    _write_fully(descriptor, ("\n".join(lines) + "\n").encode("utf-8"))
+                    os.fsync(descriptor)
+                except BaseException:
+                    # Una escritura a medias deja bytes sin salto final y `api` no arranca (`JournalCorrupt`):
+                    # devolver el fichero a su tamano convierte un diario corrupto en un fallo repetible.
+                    os.ftruncate(descriptor, size_before)
+                    raise
         finally:
             lock.release()
     finally:

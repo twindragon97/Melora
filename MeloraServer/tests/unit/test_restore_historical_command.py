@@ -357,6 +357,53 @@ def test_una_cuenta_con_dos_versiones_cuenta_como_una_cuenta(
     assert facts == {"accounts_resurrected_count": 1, "override_lines_count": 2}
 
 
+def test_elegir_por_numero_una_cuenta_con_dos_versiones_cubre_las_dos_generaciones(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.state.return_value = (
+        INSTANCE_ID,
+        [
+            _candidate("ana", version=1, generations=(10,)),
+            _candidate("ana", version=2, generations=(20,)),
+            _candidate("beto", version=1, generations=(30,)),
+        ],
+    )
+    typed(INSTANCE_ID, "1")
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 0
+
+    out = capsys.readouterr().out
+    # La misma cuenta no sale dos veces en la lista: dos «ana» indistinguibles eran la trampa.
+    assert out.count("1. ana") == 1 and "2. beto" in out and "3." not in out
+    # Ninguna generacion de ana queda vigente; la de beto no se toca.
+    assert effects.generations == [[10, 20]]
+    assert effects.disabled == [(USER_IDS["ana"], "disabled")]
+
+
+def test_un_ctrl_c_despues_de_anexar_avisa_con_el_aviso_de_salida_3_y_se_propaga(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def interrupted_record(_connection: object, _entry: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("melora.audit.store.record", interrupted_record)
+    typed(INSTANCE_ID, "1")
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    assert "NO arranques" in capsys.readouterr().err
+
+
 def test_un_fallo_de_auditoria_despues_de_anexar_sale_3_sin_volcar_el_detalle(
     settings: Settings,
     seams: SimpleNamespace,

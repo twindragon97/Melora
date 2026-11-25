@@ -312,3 +312,39 @@ def test_un_borrado_posterior_al_override_vuelve_a_ser_vigente(tmp_path: Path) -
     assert [(r.generation, r.subject_digest) for r in read_effective_records(journal_file, KEYRING)] == [
         (5, DIGEST_B)
     ]
+
+
+def test_una_escritura_a_medias_devuelve_el_fichero_a_su_tamano_y_deja_el_fallo_repetible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.platform.security_journal import writer
+
+    journal_file = tmp_path / "journal.jsonl"
+    _write_journal(journal_file, [])
+    before = journal_file.read_bytes()
+
+    def half_write(descriptor: int, data: bytes) -> None:
+        os.write(descriptor, data[: len(data) // 2])
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(writer, "_write_fully", half_write)
+    with pytest.raises(OSError, match="disco lleno"):
+        append_lines_to_journal(journal_file, lambda _tail: ["{linea-a-medias}", "{otra}"])
+
+    assert journal_file.read_bytes() == before
+
+
+async def test_stage_rechaza_tombstones_overridden_porque_esa_linea_nace_en_el_fichero() -> None:
+    from unittest.mock import AsyncMock
+
+    from melora.platform.security_journal.writer import stage
+
+    # Esta prueba SI protege: solo pasa si `stage` lanza con ese mensaje exacto, asi que quitar la guarda la deja
+    # roja. Pero su rojo bajo mutacion NO es atribuible, y conviene saberlo antes de usarlo como evidencia: medido
+    # el 2026-11-25, con la guarda desactivada el rojo sale como
+    # `AttributeError: 'coroutine' object has no attribute 'subject_digest'`, o sea por la forma de este doble y no
+    # por «no lanzo». Un doble completo daria el rojo limpio; no se ha hecho porque la proteccion ya esta.
+    connection = AsyncMock()
+    with pytest.raises(ValueError, match="nace en el fichero"):
+        await stage(connection, TOMBSTONES_OVERRIDDEN_KIND, {}, user_id=INSTANCE)
+    connection.execute.assert_not_called()
