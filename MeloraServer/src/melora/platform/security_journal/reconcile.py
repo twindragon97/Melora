@@ -191,9 +191,14 @@ class OverrideRecord:
 def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> list[OverrideRecord]:
     """Reparte los tombstones elegidos `(id, subject_digest, digest_key_version)` en un registro por version.
 
-    Esta funcion es publica, es PURA y recibe los digests POR PARAMETRO: no comprueba de donde vienen. Hoy **no
-    tiene ningun llamador**: la mitad que escribia en el espejo se retiro el 2026-11-25 al medir que no puede
-    funcionar (M25 P9, ficha §0.3). Quien la use tiene que imponer el origen por su cuenta.
+    Esta funcion es publica, es PURA y recibe los digests POR PARAMETRO: no comprueba de donde vienen. **Quien
+    impone el origen es su unico llamador**, `append_overridden_to_journal`, que resuelve las generaciones contra
+    `read_effective_records` antes de llamarla y cruza despues el resultado. Quien la llame desde otro sitio no tiene
+    garantia alguna de esta funcion.
+
+    (Esta frase decia «hoy no tiene ningun llamador», cierto durante la hora en que la mitad que escribia en el
+    espejo estuvo retirada y falso en cuanto se escribio el productor del fichero. Lo encontro la revision, y es la
+    clase de frase que invita a creer que la funcion es codigo muerto y que nadie impone el origen.)
 
     **Y el origen correcto es el DIARIO, no `user_tombstone`.** Medido: el borrado elimina la fila de `app_user`
     (`0064:219`), asi que un candidato a resucitar tiene su borrado posterior a la copia y su tombstone NO esta en
