@@ -159,6 +159,10 @@ def _timezone_name(zone: tzinfo) -> str:
     NO admite `None` a proposito: `Settings.backup_timezone` esta declarado `tzinfo` con `UTC` por omision
     (`platform/config.py:437`) y `parse_backup_timezone` devuelve `UTC`, nunca `None`, asi que una rama para `None`
     seria codigo inalcanzable y una prueba que la fijara no probaria nada del sistema.
+
+    El `or "UTC"` del final es la excepcion a eso, y no se contradice con el parrafo de arriba: `tzinfo.tzname` esta
+    declarado `str | None`, asi que la reserva la exige el TIPO, no una sospecha. Desde `parse_backup_timezone` no se
+    alcanza (`UTC.tzname` siempre dice `"UTC"` y un `ZoneInfo` sale por `key`), y por eso no lleva prueba propia.
     """
     key = getattr(zone, "key", None)
     return key if isinstance(key, str) else (zone.tzname(None) or "UTC")

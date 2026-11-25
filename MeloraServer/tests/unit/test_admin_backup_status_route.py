@@ -60,7 +60,7 @@ def _settings(
     *,
     password: str | None = "secreto",
     nightly_enabled: bool = False,
-    timezone: tzinfo | None = UTC,
+    timezone: tzinfo = UTC,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         backup_dir=str(tmp_path / "backups"),
@@ -182,7 +182,7 @@ class _NamedZone(tzinfo):
     [(_NamedZone(), "Europe/Madrid"), (UTC, "UTC")],
 )
 async def test_nightly_timezone_es_el_nombre_de_la_zona(
-    tmp_path: Path, directories: tuple[Path, Path], zone: tzinfo | None, expected: str
+    tmp_path: Path, directories: tuple[Path, Path], zone: tzinfo, expected: str
 ) -> None:
     mark_directory, _ = directories
 

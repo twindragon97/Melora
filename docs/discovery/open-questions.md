@@ -4714,8 +4714,14 @@ texto tiene que decir de qué va sin que haga falta el contexto de la pantalla d
 ### D-400 · La fila de la copia nocturna es de solo lectura (2026-11-25, decidida)
 
 El prototipo móvil (L1318-1327) dibuja «Nightly backup — A las 03:00, disco externo» como **interruptor**. Medido:
-`MELORA_NIGHTLY_BACKUP_ENABLED` (`platform/config.py:66,576`) se lee **del entorno al arrancar** y por omisión es
-`false`, así que no hay nada que el cliente pueda accionar.
+`MELORA_NIGHTLY_BACKUP_ENABLED` (`platform/config.py:66,576`) se lee **del entorno al arrancar**, así que no hay nada
+que el cliente pueda accionar.
+
+**Y «por omisión está apagada» es verdad y engañoso a la vez, así que van las dos mitades:** el código la deja en
+`false` (`config.py:440`) porque las pruebas construyen la app sin pasar por compose, pero
+**`docker-compose.yml:278` la pone a `:-true`**, que es el despliegue real del owner. O sea que **en su servidor está
+encendida** salvo que su `.env` diga lo contrario. Decir sólo la primera mitad habría hecho creer que la fila va a
+mostrar «apagada».
 
 Dos sub-decisiones de D-358 apuntaban a lados distintos: la **.3** («nombre del servidor: solo lectura en la app, se
 cambia en el entorno») y la **.7** («los ajustes de despliegue se quedan en entorno y no se exponen»). El owner elige
@@ -4737,8 +4743,8 @@ aguanta, pero por **otro mecanismo** del que le dije.
 servicio **`api`** (`docker-compose.yml:278`) y el planificador vive en `app.py:1823`, o sea **el mismo proceso** que
 sirve el estado. La fila no puede decir una cosa mientras otro proceso hace otra.
 
-Coste: un campo nuevo en el cuerpo del estado. Lo que esta decisión **no** abre es un ajuste persistido en base ni un
-endpoint de escritura, que habrían dejado dos fuentes de verdad.
+Coste: **tres claves nuevas** en el cuerpo del estado (el interruptor, la hora y la zona). Lo que esta decisión **no**
+abre es un ajuste persistido en base ni un endpoint de escritura, que habrían dejado dos fuentes de verdad.
 
 **Dos desviaciones del prototipo que salen de medirlo**, y van dichas porque son visibles:
 

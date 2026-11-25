@@ -33,7 +33,7 @@ hub de servidor, filtrada por permiso como las demás (`server_admin_entries.dar
 1. La fila **«Última copia»** con el estado de salud.
 2. La fila de la **copia nocturna, de solo lectura** (D-400).
 3. Los **dos avisos**: `lastfm_purge_pending` y `not_counted` (D-401).
-4. El botón **«Back up now»**, con sus seis respuestas.
+4. El botón **«Back up now»**, con las **catorce** respuestas de §2.3.
 
 **Fuera, y no se reabre:** la **barra segmentada** del prototipo con los trozos «Música / Portadas / Copias». El owner
 eligió en **D-358.2**, contra mi recomendación de entonces, *«sólo libre y total del volumen»*. P8 no la reintroduce ni
@@ -57,11 +57,18 @@ Permiso **`Permission.SERVER_STATUS_READ`**, `include_in_schema=False`. Hermano 
 | `last_backup_at` | instante ISO o `null` |
 | `attempt_started_at` | instante ISO o `null` (`null` si no hay marca **o si es ilegible**; en ese segundo caso `state` es `mark_unreadable`) |
 | `retained_count` | entero |
+| `retention_limit` | entero (`RETAINED_BACKUP_COUNT`). **Va con el anterior:** `retained_count` a solas no dice nada al operador, así que la pantalla escribe «3 de 7» |
 | `not_counted` | lista, cada elemento con su nombre de directorio y su etiqueta de motivo. **Viene recortada** |
 | `not_counted_total` | entero, la cuenta **completa** (puede ser mayor que `len(not_counted)`) |
 | `lastfm_purge_pending` | `true` / `false` / **`null`** — `null` es «no se pudo comprobar» |
 
-**Dos campos NUEVOS que añade S1** (D-400):
+**Tres claves NUEVAS que añade S1** (D-400):
+
+> **CORRECCIÓN (2026-11-25, tras la revisión).** La tabla de arriba decía «campos que **hoy existen** (medidos en
+> `:110-120`)» y listaba **siete** de **ocho**: me faltaba `retention_limit`. Y aquí decía «**dos** campos nuevos»
+> para **tres** claves. Las dos cifras las escribí como medidas sin contarlas, que es la misma clase de defecto que
+> este milestone lleva persiguiendo todo el día. El coste real no fue la cifra: el modelo del cliente nació **sin
+> `retention_limit`**, y la revisión lo encontró porque leyó el `return` en vez de creerse mi tabla.
 
 | campo | forma | por qué |
 |---|---|---|
@@ -212,7 +219,16 @@ que se quedan sin presupuesto.
   `instance_id_mismatch`, `started_at_not_name`, `dump_missing_or_wrong_size`, `finished_at_incoherent`.
 - El campo de la zona se llama **`nightly_timezone`** en el cuerpo (medido sobre el servidor, no supuesto).
 
-**Trampa nueva, que no estaba en §4 y la encontré al verificar C1:** el `name` de `not_counted` es **texto del disco**,
-y el propio `UncountedBackup` del servidor avisa en su docstring de que puede llevar **saltos de línea o caracteres de
-control**. El servidor ya lo pasa por `display_name`, pero C2 **no debe** meterlo en una línea de texto sin acotar: un
-nombre con saltos de línea rompe la fila. Acótalo a una línea con elipsis.
+**Lo que escribí aquí como trampa nueva era FALSO, y lo corrijo en el sitio.** Dije que el `name` de `not_counted`
+puede llegar con **saltos de línea o caracteres de control** y que así rompería la fila. Medido ejecutándolo: el
+servidor lo pasa por **`display_name`** (`admin_backup.py:79-89`), que hace `ascii(name)[1:-1]`, así que un salto de
+línea real llega como los **dos caracteres** `\` y `n`, y los controles como `\x07`. Además se acota a **80** más `...`.
+
+Leí el aviso del docstring de `UncountedBackup` y **no la línea que lo cumple** — el mismo error que hoy ya cometí dos
+veces: verificar la conclusión y no el mecanismo.
+
+**Lo que de verdad hay que acotar es el ANCHO:** el nombre puede traer 80 caracteres con barras invertidas literales.
+Así que `maxLines: 1` con elipsis sigue bien, por el motivo correcto. Y el saneado del cliente se queda **como defensa
+de frontera** —el cliente no puede comprobar que el servidor saneó—, que es lo que `code-style.md` pide validar en los
+límites del sistema; lo que **no** se queda es una prueba que alimente un salto de línea real, porque sería una prueba
+de una entrada que el servidor no puede emitir.
