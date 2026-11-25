@@ -4596,11 +4596,16 @@ La revisión de P8 lo señaló como **deriva preexistente** —correctamente, no
 Queda la cifra medida con su **alcance** dicho, porque una estimación aplanada se propaga a los encargos.
 
 **Por qué se aplaza y no se arregla ahora:** cada repositorio nuevo copia el patrón porque es el patrón establecido, y
-un agente que se desviara dejaría el fichero 42 distinto de los otros 41 — peor que la duplicación. Unificarlo es un
-cambio de 41 ficheros, o sea una decisión del owner, no el efecto colateral de una pieza de P8.
+un agente que se desviara dejaría el fichero 40 distinto de los otros 39 — peor que la duplicación. Unificarlo es un
+cambio de 39 ficheros, o sea una decisión del owner, no el efecto colateral de una pieza de P8.
 
 **Lo que NO es:** un defecto de comportamiento. Las 42 copias son idénticas y están probadas por sus repositorios.
 Es coste de mantenimiento: una corrección en el recorte habría que hacerla 42 veces.
+
+> **SEGUNDA CORRECCIÓN (2026-11-25).** El párrafo de arriba **seguía diciendo 41** después de que el recuadro anterior
+> confesara exactamente esa conflación. Lo pilló la tercera pasada de revisión. Es, literalmente, la lección que escribí
+> hoy mismo en el plan de P7 —*«al corregir una frase hay que buscar sus copias, no sólo el sitio donde la vi»*— fallada
+> **dentro de la corrección de esa misma frase**, dos párrafos más abajo.
 
 ## 100. La frase que promete más que el código: diez veces en un día, y el mecanismo es identificable (2026-11-25)
 

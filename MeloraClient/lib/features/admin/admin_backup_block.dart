@@ -99,6 +99,10 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
   /// hasta la siguiente pulsación o hasta que una copia arranca de verdad.
   BackupStartResult? _outcome;
 
+  /// El `started_at` del 202 de la última pulsación. Es la identidad de esa
+  /// pasada: solo el recuerdo del servidor con el mismo instante es suyo.
+  DateTime? _acceptedStartedAt;
+
   @override
   void initState() {
     super.initState();
@@ -154,6 +158,7 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     setState(() {
       _isStarting = true;
       _outcome = null;
+      _acceptedStartedAt = null;
     });
     final BackupStartResult result = await ref
         .read(backupStartRepositoryProvider)
@@ -164,6 +169,9 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     setState(() {
       _isStarting = false;
       _outcome = result is BackupStartAccepted ? null : result;
+      _acceptedStartedAt = result is BackupStartAccepted
+          ? result.startedAt
+          : null;
     });
     // Tras el 202 se relee el estado: si ya dice `in_progress`, el listener
     // arranca el sondeo. Tras una negativa también, por si el estado cambió.
@@ -223,6 +231,13 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
             outcome: status.state == BackupHealthState.inProgress
                 ? null
                 : _outcome,
+            // Solo el recuerdo de ESTA pulsación; el de una pasada anterior
+            // se leería como si fuera el resultado de ahora.
+            pass:
+                status.state != BackupHealthState.inProgress &&
+                    (status.manualPass?.belongsTo(_acceptedStartedAt) ?? false)
+                ? status.manualPass
+                : null,
             onStart: _start,
           ),
         ],
@@ -351,10 +366,21 @@ class _TryAgain extends StatelessWidget {
   }
 }
 
-const Set<BackupRefusal> _volumeRefusals = <BackupRefusal>{
-  BackupRefusal.restoreUnverifiable,
-  BackupRefusal.intervalUnverifiable,
-  BackupRefusal.attemptMarkUnwritable,
+/// Las negativas que dejan la tarjeta **sin ningún control**, enumeradas a
+/// propósito por este lado: es el caso excepcional, así que lo que hay que
+/// justificar es quitar el botón, no conservarlo.
+///
+/// - `notConfigured`: la contraseña se lee al arrancar el servidor, así que
+///   ponerla exige reiniciarlo y la pantalla se recarga sola. Pulsar no puede
+///   funcionar nunca.
+/// - `failed`: hay que mirar por qué falló antes de repetir (plan §2.3).
+///
+/// Cualquier otra negativa —incluidos los tres 503 de volumen y cualquier
+/// `code` que esta versión del cliente no conozca— **conserva el botón**, porque
+/// la cura puede ser una acción del operador y entonces pulsar es lo correcto.
+const Set<BackupRefusal> _noControlRefusals = <BackupRefusal>{
+  BackupRefusal.notConfigured,
+  BackupRefusal.failed,
 };
 
 /// «Back up now» y, debajo, el resultado de la última pulsación.
@@ -367,12 +393,16 @@ class _BackupNowControl extends StatelessWidget {
     required this.isStarting,
     required this.isInProgress,
     required this.outcome,
+    required this.pass,
     required this.onStart,
   });
 
   final bool isStarting;
   final bool isInProgress;
   final BackupStartResult? outcome;
+
+  /// El recuerdo de la pasada de esta pulsación, ya filtrado por la pantalla.
+  final ManualPassMemory? pass;
   final VoidCallback onStart;
 
   @override
@@ -394,15 +424,21 @@ class _BackupNowControl extends StatelessWidget {
     //   sola; pulsar no puede funcionar nunca.
     // - `failed` no lo lleva: hay que mirar por qué falló antes de repetir.
     // - Un fallo que el cliente NO reconoce (código nuevo, estado HTTP
-    //   inesperado, un 403 por permiso revocado) también lo lleva, y es la
-    //   corrección de la tabla: los dos casos sin controles son una LISTA
-    //   EXPLÍCITA de «pulsar no puede servir nunca», y algo desconocido no está
-    //   en ella por definición. Dejarlo sin «Try again» y sin botón repetía el
-    //   callejón sin salida que esta regla existe para quitar.
-    final bool keepsButton =
-        (shown is BackupStartRefused &&
-            _volumeRefusals.contains(shown.refusal)) ||
-        (shown is BackupStartFailure && !canRetry);
+    //   inesperado, un 403 por permiso revocado) también lo lleva.
+    //
+    // Y la regla se escribe por el lado de QUITAR, no por el de conservar, que
+    // es la corrección de mi propia formulación anterior: decía que los casos
+    // sin controles eran «una lista explícita», y no lo eran — lo explícito era
+    // el conjunto de los que lo conservaban, así que «sin controles» salía por
+    // omisión y un décimo `code` con `canRetry` falso habría caído en el
+    // callejón él solo, sin que nadie lo decidiera. Ahora lo que se enumera es
+    // lo que se queda sin nada, y todo lo demás conserva el botón.
+    final bool keepsButton = switch (shown) {
+      BackupStartRefused(:final BackupRefusal refusal) =>
+        !_noControlRefusals.contains(refusal) && !canRetry,
+      BackupStartFailure() => !canRetry,
+      _ => false,
+    };
     final bool offersButton = shown == null || isStarting || keepsButton;
     return _Card(
       children: <Widget>[
@@ -412,6 +448,7 @@ class _BackupNowControl extends StatelessWidget {
             liveRegion: true,
             child: _startOutcomeNotice(shown),
           ),
+        if (pass != null && !isStarting) _PassResultNotice(pass: pass!),
         if (shown != null && !isStarting && canRetry)
           _TryAgain(onRetry: onStart),
         if (offersButton)
@@ -489,6 +526,93 @@ class _BackupNowControl extends StatelessWidget {
         AppStrings.backupRefusedFailedDetail,
       ),
     };
+  }
+}
+
+/// Una pasada manual que ya había respondido 202 y acabó sin hacerse (D-402).
+/// `done` y `running` no pintan nada: la tarjeta de la última copia y el
+/// sondeo ya lo dicen.
+class _PassResultNotice extends StatelessWidget {
+  const _PassResultNotice({required this.pass});
+
+  final ManualPassMemory pass;
+
+  static const int _maxRawLength = 60;
+
+  static (String, String)? _text(ManualPassMemory pass) {
+    return switch (pass.status) {
+      ManualPassStatus.running || ManualPassStatus.done => null,
+      ManualPassStatus.skippedLockBusy => (
+        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassSkippedLockBusyDetail,
+      ),
+      ManualPassStatus.skippedRestorePending => (
+        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassSkippedRestorePendingDetail,
+      ),
+      ManualPassStatus.skippedRestoreUnverifiable => (
+        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassSkippedRestoreUnverifiableDetail,
+      ),
+      ManualPassStatus.skippedAttemptMarkUnwritable => (
+        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassSkippedAttemptMarkUnwritableDetail,
+      ),
+      ManualPassStatus.failed => (
+        AppStrings.backupRefusedFailedTitle,
+        AppStrings.backupRefusedFailedDetail,
+      ),
+      ManualPassStatus.unknown => (
+        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassUnknownDetail(_clip(pass.rawStatus)),
+      ),
+    };
+  }
+
+  static String _clip(String raw) {
+    final String line = _singleLine(raw);
+    return line.length <= _maxRawLength
+        ? line
+        : '${line.substring(0, _maxRawLength)}…';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (String, String)? text = _text(pass);
+    if (text == null) {
+      return const SizedBox.shrink();
+    }
+    final String errors = pass.technicalErrors.entries
+        .map((MapEntry<String, String> entry) => '${entry.key}=${entry.value}')
+        .join(' · ');
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          _Notice(
+            title: text.$1,
+            detail: text.$2,
+            icon: Icons.error_outline_rounded,
+            iconColor: AppColors.errorLight,
+          ),
+          if (errors.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                AppStrings.backupPassTechnicalDetail(_singleLine(errors)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
   }
 }
 
@@ -676,31 +800,36 @@ class _NightlyRow extends StatelessWidget {
       children: <Widget>[
         Semantics(
           container: true,
-          label: '${AppStrings.backupNightlyLabel} $value',
+          // `_singleLine` tambien aqui: con el valor crudo en la etiqueta, un
+          // caracter de control llegaria al lector de pantalla aunque el `Text`
+          // de debajo lo limpie.
+          label: '${AppStrings.backupNightlyLabel} ${_singleLine(value)}',
           child: ExcludeSemantics(
-            child: Row(
+            // APILADO, no etiqueta-izquierda/valor-derecha, y esto esta medido,
+            // no es gusto. Con una zona IANA real
+            // (`America/Argentina/Buenos_Aires`, 30 caracteres, que se pone con
+            // `MELORA_BACKUP_TIMEZONE`) la fila desbordaba: 246 px en movil y 18
+            // en escritorio. Acotarla con elipsis quitaba el desbordamiento pero
+            // dejaba «America/Arge…», o sea destruia el motivo por el que D-400
+            // hace que el servidor mande la zona en vez de fijar «03:00». Y en
+            // una sola linea NO CABE ni quedandose con toda la fila, asi que no
+            // era un problema de reparto. Apilarlo es ademas lo que hace el
+            // prototipo, que pone el texto secundario debajo de la etiqueta.
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Expanded(
-                  child: Text(
-                    AppStrings.backupNightlyLabel,
-                    style: AppTypography.cardTitle.copyWith(fontSize: 14),
-                  ),
+                Text(
+                  AppStrings.backupNightlyLabel,
+                  style: AppTypography.cardTitle.copyWith(fontSize: 14),
                 ),
-                // `Flexible` con elipsis, y no un `Text` suelto, porque la zona
-                // es configurable y las de verdad son largas:
-                // `America/Argentina/Buenos_Aires` son 30 caracteres y en un
-                // movil desbordaba la fila. No hace falta un servidor roto para
-                // llegar aqui, basta `MELORA_BACKUP_TIMEZONE`.
-                Flexible(
-                  child: Text(
-                    _singleLine(value),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: AppTypography.cardTitle.copyWith(
-                      fontSize: 14,
-                      color: AppColors.blueLight,
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  _singleLine(value),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cardTitle.copyWith(
+                    fontSize: 14,
+                    color: AppColors.blueLight,
                   ),
                 ),
               ],

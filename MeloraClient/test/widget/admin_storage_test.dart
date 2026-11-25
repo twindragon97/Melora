@@ -108,6 +108,9 @@ class _FakeBackup implements BackupStatusRepository {
           'last_backup_at': null,
           'attempt_started_at': null,
           'retained_count': 0,
+          // `retention_limit` va aunque aquí no se vea: el servidor lo emite
+          // SIEMPRE, así que un cuerpo sin él es una forma que no puede llegar.
+          'retention_limit': 7,
           'not_counted': <dynamic>[],
           'not_counted_total': 0,
           'lastfm_purge_pending': false,

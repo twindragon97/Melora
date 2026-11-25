@@ -2468,6 +2468,25 @@ abstract final class AppStrings {
   static const String backupRefusedFailedTitle = 'The backup failed';
   static const String backupRefusedFailedDetail =
       'It started but did not finish. Find out why before backing up again.';
+  // Resultado de la pasada manual que ya había respondido 202 (D-402): se
+  // intentó y no se hizo. Los motivos son los de las negativas de arriba.
+  static const String backupPassSkippedTitle = "The backup didn't run";
+  static const String backupPassSkippedLockBusyDetail =
+      'Another backup was running, so this one was skipped. Try again when it '
+      'finishes.';
+  static const String backupPassSkippedRestorePendingDetail =
+      'A restore is waiting to run and backups are held back until it is '
+      'done. Try again after that.';
+  static const String backupPassSkippedRestoreUnverifiableDetail =
+      "The server couldn't read its restore marker. Its storage has to be "
+      'fixed; trying again will not help.';
+  static const String backupPassSkippedAttemptMarkUnwritableDetail =
+      "The server's instance storage doesn't accept writes, so the attempt "
+      "couldn't be recorded. It has to be fixed before a backup can run.";
+  static String backupPassUnknownDetail(String rawStatus) =>
+      'The server reported a result this app does not know: $rawStatus.';
+  static String backupPassTechnicalDetail(String errors) =>
+      'Technical detail: $errors';
   static const String backupStartNoConnectionTitle =
       "Couldn't reach the server";
   static const String backupStartNoConnectionDetail =

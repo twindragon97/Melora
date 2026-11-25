@@ -111,6 +111,100 @@ void main() {
     });
   });
 
+  group('last_manual_result_in_memory', () {
+    const String startedAt = '2026-11-25T10:00:00.123456+00:00';
+
+    Map<String, dynamic> finished(String status, {Object? error}) =>
+        <String, dynamic>{
+          'status': status,
+          'started_at': startedAt,
+          'finished_at': '2026-11-25T10:00:05.000000+00:00',
+          'error': error,
+          'attempt_mark_error': null,
+          'retention_error': null,
+          'partial_sweep_error': null,
+        };
+
+    BackupStatus withMemory(Object? memory) => parse(<String, dynamic>{
+      ...serverBody(),
+      'last_manual_result_in_memory': memory,
+    });
+
+    test('ausente: sin recuerdo, sin tirar el parseo', () {
+      expect(parse(serverBody()).manualPass, isNull);
+    });
+
+    test('null, no-mapa y mapa sin status: sin recuerdo', () {
+      expect(withMemory(null).manualPass, isNull);
+      expect(withMemory('running').manualPass, isNull);
+      expect(withMemory(<Object?>[]).manualPass, isNull);
+      expect(
+        withMemory(<String, dynamic>{'started_at': startedAt}).manualPass,
+        isNull,
+      );
+    });
+
+    test('running lleva solo started_at', () {
+      final ManualPassMemory memory = withMemory(<String, dynamic>{
+        'status': 'running',
+        'started_at': startedAt,
+      }).manualPass!;
+      expect(memory.status, ManualPassStatus.running);
+      expect(memory.technicalErrors, isEmpty);
+    });
+
+    const Map<String, ManualPassStatus> literals = <String, ManualPassStatus>{
+      'done': ManualPassStatus.done,
+      'skipped_lock_busy': ManualPassStatus.skippedLockBusy,
+      'skipped_restore_pending': ManualPassStatus.skippedRestorePending,
+      'skipped_restore_unverifiable':
+          ManualPassStatus.skippedRestoreUnverifiable,
+      'skipped_attempt_mark_unwritable':
+          ManualPassStatus.skippedAttemptMarkUnwritable,
+      'failed': ManualPassStatus.failed,
+    };
+    for (final MapEntry<String, ManualPassStatus> entry in literals.entries) {
+      test('${entry.key} se parsea a ${entry.value}', () {
+        final ManualPassMemory memory = withMemory(
+          finished(entry.key),
+        ).manualPass!;
+        expect(memory.status, entry.value);
+        expect(memory.rawStatus, entry.key);
+      });
+    }
+
+    test('un status desconocido conserva el literal', () {
+      final ManualPassMemory memory = withMemory(
+        finished('paused_by_vacuum'),
+      ).manualPass!;
+      expect(memory.status, ManualPassStatus.unknown);
+      expect(memory.rawStatus, 'paused_by_vacuum');
+    });
+
+    test('los *_error con valor pasan como nombres de clase; los nulos no', () {
+      final ManualPassMemory memory = withMemory(
+        finished('failed', error: 'OSError'),
+      ).manualPass!;
+      expect(memory.technicalErrors, <String, String>{'error': 'OSError'});
+    });
+
+    test('belongsTo: igualdad con el started_at del 202, nunca null', () {
+      final ManualPassMemory memory = withMemory(
+        finished('skipped_lock_busy'),
+      ).manualPass!;
+      expect(memory.belongsTo(DateTime.parse(startedAt)), isTrue);
+      expect(
+        memory.belongsTo(DateTime.parse('2026-11-25T10:00:00.123457+00:00')),
+        isFalse,
+      );
+      expect(memory.belongsTo(null), isFalse);
+      final ManualPassMemory noStart = withMemory(<String, dynamic>{
+        'status': 'done',
+      }).manualPass!;
+      expect(noStart.belongsTo(DateTime.parse(startedAt)), isFalse);
+    });
+  });
+
   group('lastfm_purge_pending', () {
     test('true es pendiente', () {
       expect(

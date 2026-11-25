@@ -159,10 +159,18 @@ Si la pasada acaba luego en un estado **saltado** (por ejemplo la clave se ocup�
 en **`last_manual_result_in_memory`**, y su propio comentario dice que *ahí* es donde debe mirar el cliente que recibió
 un 202. **La pantalla no lee ese campo.**
 
-**Queda abierto a propósito, no arreglado**, y con el alcance dicho: el camino normal **sí** está cubierto —si la copia
-termina bien el estado pasa a `ok` y la tarjeta lo dice; si falla volcando, el sondeo lleva a `failed`—. Lo que no se
-ve es el salto posterior al 202. Cerrarlo obliga a que el cliente parsee un campo que este contrato nunca especificó,
-y eso es superficie nueva: **decisión del owner**, no un añadido silencioso al final de P8.
+**CERRADO el mismo día (D-402, decisión del owner).** Lo dejé escrito aquí como hueco abierto y pregunté; el owner
+decidió cerrarlo, con su propia regla de `ui-feedback.md` como motivo: pulsar algo y no recibir respuesta es lo que
+pidió quitar en M15.
+
+**No hizo falta tocar el servidor:** el campo ya viajaba en el cuerpo (`admin_backup.py:725-726`). Y cerrarlo convirtió
+en útil el `started_at` del 202, que estaba expuesto **sin usar**: el servidor sustituye el recuerdo **antes** de crear
+la tarea (`:388-391`) y lo conserva al acabar (`:418`), así que la **igualdad de instante** identifica la pasada y
+evita atribuir a esta pulsación el resultado de la anterior.
+
+**Límite conocido que esto deja, y es la consecuencia de no mentir:** el aviso se pierde si se sale de la pantalla y se
+vuelve, porque el instante del 202 vivía en el widget. Un recuerdo que no se puede atribuir **no se pinta**, que es
+preferible a atribuirlo mal.
 
 ## 3. Lo que la pantalla hace con eso
 

@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +101,27 @@ class _FakeStats implements ServerStatsRepository {
       );
 }
 
+const Object _absent = Object();
+
+/// El `started_at` que el 202 de la pulsación devuelve y que el servidor
+/// conserva en el recuerdo (`admin_backup.py`: `datetime.isoformat()` en UTC).
+const String _passStartedAt = '2026-11-25T10:00:00.123456+00:00';
+
+/// Recuerdo con la forma de una pasada terminada.
+Map<String, dynamic> _finished(
+  String status, {
+  String startedAt = _passStartedAt,
+  String? error,
+}) => <String, dynamic>{
+  'status': status,
+  'started_at': startedAt,
+  'finished_at': '2026-11-25T10:00:05.000000+00:00',
+  'error': error,
+  'attempt_mark_error': null,
+  'retention_error': null,
+  'partial_sweep_error': null,
+};
+
 Map<String, dynamic> _body({
   String state = 'ok',
   Object? lastBackupAt,
@@ -117,6 +139,9 @@ Map<String, dynamic> _body({
   bool withNightly = true,
   bool nightlyEnabled = true,
   String nightlyTimezone = 'UTC',
+  // Ausente por omisión: tras un reinicio de `api` el servidor puede no
+  // traerlo, o traerlo `null`; las dos formas se prueban a propósito.
+  Object? manualPass = _absent,
 }) {
   final String recent = DateTime.now()
       .subtract(const Duration(hours: 2))
@@ -131,6 +156,8 @@ Map<String, dynamic> _body({
     'not_counted': notCounted,
     'not_counted_total': notCountedTotal ?? notCounted.length,
     'lastfm_purge_pending': purge,
+    if (!identical(manualPass, _absent))
+      'last_manual_result_in_memory': manualPass,
     if (withNightly) ...<String, dynamic>{
       'nightly_enabled': nightlyEnabled,
       'nightly_run_hour': 3,
@@ -412,6 +439,15 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
+        // Y no basta con que no desborde: la zona tiene que poder LEERSE. Se
+        // mide sobre el render y NO con `find.text`, que busca por el dato del
+        // widget y por tanto pasaria igual con la zona recortada a
+        // «America/Arge…», convirtiendo en nada el dato que el servidor manda a
+        // proposito.
+        final RenderParagraph zone = tester.renderObject<RenderParagraph>(
+          find.text('On · 03:00 America/Argentina/Buenos_Aires'),
+        );
+        expect(zone.didExceedMaxLines, isFalse);
       });
 
       testWidgets('fallo: marca persistente y «Try again» pide solo copias', (
@@ -475,6 +511,156 @@ void main() {
         expect(backup.calls, before + 1);
         expect(find.text(AppStrings.backupInProgressTitle), findsOne);
         expect(find.text(AppStrings.backupNowStarting), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      // D-402: el 202 es el camino normal y la pasada puede acabar saltada
+      // después. Pulsa con el recuerdo ya puesto en el cuerpo de la relectura.
+      Future<void> pressWith(
+        WidgetTester tester,
+        Object? manualPass, {
+        DateTime? acceptedStartedAt,
+        String state = 'ok',
+      }) async {
+        final _FakeBackup backup = _FakeBackup(_applied(_body()));
+        await _pump(
+          tester,
+          backup,
+          shell: shell,
+          start: _FakeStart(BackupStartAccepted(startedAt: acceptedStartedAt)),
+          canRun: true,
+        );
+        backup.next = _applied(_body(state: state, manualPass: manualPass));
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      final DateTime accepted = DateTime.parse(_passStartedAt);
+      final Map<String, String> skippedDetails = <String, String>{
+        'skipped_lock_busy': AppStrings.backupPassSkippedLockBusyDetail,
+        'skipped_restore_pending':
+            AppStrings.backupPassSkippedRestorePendingDetail,
+        'skipped_restore_unverifiable':
+            AppStrings.backupPassSkippedRestoreUnverifiableDetail,
+        'skipped_attempt_mark_unwritable':
+            AppStrings.backupPassSkippedAttemptMarkUnwritableDetail,
+        'failed': AppStrings.backupRefusedFailedDetail,
+      };
+      for (final MapEntry<String, String> entry in skippedDetails.entries) {
+        testWidgets('pasada ${entry.key} de ESTA pulsación: se pinta como no '
+            'hecha', (tester) async {
+          await pressWith(
+            tester,
+            _finished(entry.key),
+            acceptedStartedAt: accepted,
+          );
+
+          expect(find.text(entry.value), findsOne);
+          expect(find.byIcon(Icons.error_outline_rounded), findsOne);
+        });
+      }
+
+      testWidgets('pasada done: no se duplica el mensaje de la tarjeta', (
+        tester,
+      ) async {
+        await pressWith(tester, _finished('done'), acceptedStartedAt: accepted);
+
+        expect(find.text(AppStrings.backupPassSkippedTitle), findsNothing);
+        expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+      });
+
+      testWidgets('el recuerdo de OTRA pasada (started_at distinto) no se '
+          'pinta como tuyo', (tester) async {
+        await pressWith(
+          tester,
+          _finished(
+            'skipped_lock_busy',
+            startedAt: '2026-11-25T09:00:00.000001+00:00',
+          ),
+          acceptedStartedAt: accepted,
+        );
+
+        expect(
+          find.text(AppStrings.backupPassSkippedLockBusyDetail),
+          findsNothing,
+        );
+        expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+      });
+
+      testWidgets('un 202 sin started_at no se puede emparejar: no se pinta', (
+        tester,
+      ) async {
+        await pressWith(tester, _finished('skipped_lock_busy'));
+
+        expect(
+          find.text(AppStrings.backupPassSkippedLockBusyDetail),
+          findsNothing,
+        );
+      });
+
+      for (final Object? absent in <Object?>[_absent, null, 'texto', 42]) {
+        testWidgets('recuerdo ausente/null/no-mapa ($absent): sin aviso y sin '
+            'romper', (tester) async {
+          await pressWith(tester, absent, acceptedStartedAt: accepted);
+
+          expect(find.text(AppStrings.backupPassSkippedTitle), findsNothing);
+          expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('status desconocido: rama por defecto con el literal '
+          'acotado', (tester) async {
+        await pressWith(
+          tester,
+          _finished('paused_by_vacuum_${'x' * 200}'),
+          acceptedStartedAt: accepted,
+        );
+
+        expect(find.text(AppStrings.backupPassSkippedTitle), findsOne);
+        expect(find.textContaining('paused_by_vacuum_xxx'), findsOne);
+        expect(find.textContaining('x' * 100), findsNothing);
+      });
+
+      testWidgets('los nombres de clase salen como detalle técnico de una '
+          'línea', (tester) async {
+        await pressWith(
+          tester,
+          _finished('failed', error: 'OSError'),
+          acceptedStartedAt: accepted,
+        );
+
+        expect(
+          find.text(AppStrings.backupPassTechnicalDetail('error=OSError')),
+          findsOne,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.text(
+                  AppStrings.backupPassTechnicalDetail('error=OSError'),
+                ),
+              )
+              .maxLines,
+          1,
+        );
+      });
+
+      testWidgets('con la pasada aún en curso (in_progress) no se pinta el '
+          'resultado', (tester) async {
+        await pressWith(
+          tester,
+          _finished('skipped_lock_busy'),
+          acceptedStartedAt: accepted,
+          state: 'in_progress',
+        );
+
+        expect(
+          find.text(AppStrings.backupPassSkippedLockBusyDetail),
+          findsNothing,
+        );
+        expect(find.text(AppStrings.backupInProgressTitle), findsOne);
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
@@ -628,6 +814,11 @@ void main() {
         await tester.pump();
         await tester.pump();
 
+        // La marca TIENE que estar: sin esta aserción las otras dos también son
+        // verdad en la pantalla en reposo, así que la prueba se ponía roja sólo
+        // por el botón y no protegía «un fallo deja marca persistente».
+        expect(find.text(AppStrings.backupStartUnknownTitle), findsOne);
+        expect(find.textContaining('403'), findsOne);
         expect(find.text(AppStrings.storageTryAgain), findsNothing);
         expect(find.text(AppStrings.backupNowLabel), findsOne);
       });

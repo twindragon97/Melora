@@ -68,6 +68,97 @@ enum BackupNotCountedReason {
 /// pudo comprobar» y no se colapsa a «no pendiente».
 enum LastfmPurgeState { pending, notPending, unverifiable }
 
+/// Los seis `status` de una pasada (`backup_pass.py`) más `running` del
+/// recuerdo mientras corre, y [unknown] para un servidor más nuevo.
+enum ManualPassStatus {
+  running('running'),
+  done('done'),
+  skippedLockBusy('skipped_lock_busy'),
+  skippedRestorePending('skipped_restore_pending'),
+  skippedRestoreUnverifiable('skipped_restore_unverifiable'),
+  skippedAttemptMarkUnwritable('skipped_attempt_mark_unwritable'),
+  failed('failed'),
+  unknown('');
+
+  const ManualPassStatus(this.literal);
+
+  final String literal;
+
+  static ManualPassStatus fromLiteral(String literal) {
+    for (final ManualPassStatus status in ManualPassStatus.values) {
+      if (status != unknown && status.literal == literal) {
+        return status;
+      }
+    }
+    return unknown;
+  }
+}
+
+/// `last_manual_result_in_memory`: lo que el servidor recuerda de la última
+/// pasada manual. El recuerdo es en memoria, así que su ausencia es normal.
+///
+/// [startedAt] es el del `202` de la pulsación que lo creó: el servidor lo
+/// conserva al terminar, y por eso sirve para saber si el recuerdo es de ESTA
+/// pulsación o de la anterior.
+class ManualPassMemory {
+  const ManualPassMemory({
+    required this.status,
+    required this.rawStatus,
+    required this.startedAt,
+    required this.technicalErrors,
+  });
+
+  final ManualPassStatus status;
+
+  /// El literal tal como llegó, por si [status] es `unknown`.
+  final String rawStatus;
+  final DateTime? startedAt;
+
+  /// Nombres de clase de excepción (`error`, `attempt_mark_error`,
+  /// `retention_error`, `partial_sweep_error`), no mensajes; solo los que
+  /// vinieron con valor. Son detalle técnico secundario.
+  final Map<String, String> technicalErrors;
+
+  /// `true` si este recuerdo es el de la pasada cuyo `202` devolvió
+  /// [acceptedStartedAt]. Es identidad de la pasada, no un orden de instantes.
+  bool belongsTo(DateTime? acceptedStartedAt) =>
+      startedAt != null &&
+      acceptedStartedAt != null &&
+      startedAt!.isAtSameMomentAs(acceptedStartedAt);
+
+  static const List<String> _errorKeys = <String>[
+    'error',
+    'attempt_mark_error',
+    'retention_error',
+    'partial_sweep_error',
+  ];
+
+  /// `null` si no hay recuerdo o no tiene la forma esperada: nunca tira.
+  static ManualPassMemory? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? status = json['status'];
+    if (status is! String) {
+      return null;
+    }
+    final Object? startedAt = json['started_at'];
+    final Map<String, String> errors = <String, String>{};
+    for (final String key in _errorKeys) {
+      final Object? value = json[key];
+      if (value is String && value.isNotEmpty) {
+        errors[key] = value;
+      }
+    }
+    return ManualPassMemory(
+      status: ManualPassStatus.fromLiteral(status),
+      rawStatus: status,
+      startedAt: startedAt is String ? DateTime.tryParse(startedAt) : null,
+      technicalErrors: errors,
+    );
+  }
+}
+
 class BackupNotCounted {
   const BackupNotCounted({
     required this.name,
@@ -97,6 +188,7 @@ class BackupStatus {
     required this.nightlyEnabled,
     required this.nightlyRunHour,
     required this.nightlyTimezone,
+    this.manualPass,
   });
 
   final BackupHealthState state;
@@ -120,6 +212,10 @@ class BackupStatus {
   final bool? nightlyEnabled;
   final int? nightlyRunHour;
   final String? nightlyTimezone;
+
+  /// `null` si no hubo pasada manual desde que arrancó `api` (lo normal tras
+  /// un reinicio) o si el campo no tiene la forma esperada.
+  final ManualPassMemory? manualPass;
 
   /// `null` si el cuerpo no tiene la forma del contrato.
   static BackupStatus? fromJson(Object? json) {
@@ -180,6 +276,9 @@ class BackupStatus {
       nightlyEnabled: enabled is bool ? enabled : null,
       nightlyRunHour: hour is int ? hour : null,
       nightlyTimezone: zone is String ? zone : null,
+      manualPass: ManualPassMemory.fromJson(
+        json['last_manual_result_in_memory'],
+      ),
     );
   }
 

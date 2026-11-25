@@ -4699,6 +4699,28 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-402 · La pantalla lee el resultado de la pasada que acaba saltada tras el 202 (2026-11-25, decidida)
+
+**El hueco, medido.** `ManualBackupRunner.start` (`admin_backup.py:384-408`) crea la tarea y espera
+`GATE_WINDOW_SECONDS = 3.0`; si sigue viva, responde **202**. Como una copia real dura **minutos**, el 202 es el
+**camino normal**, no un caso raro. Si la pasada acaba luego **saltada** —la nocturna le quitó el cerrojo en esos
+segundos, apareció un `restore-pending`—, el resultado queda **sólo** en `last_manual_result_in_memory`, que la
+pantalla **no leía**: el owner pulsaba, esperaba, y nada le decía que no se hizo.
+
+**Decisión del owner: se cierra ahora**, y el motivo que lo decidió es su propia regla de `ui-feedback.md` — pulsar
+algo y no recibir respuesta es exactamente lo que pidió quitar en M15.
+
+**No hace falta tocar el servidor:** el campo ya viaja en el cuerpo del estado (`admin_backup.py:725-726`). Lo que
+faltaba era el cliente.
+
+Lo que esto convierte en útil: el `started_at` del 202, que estaba expuesto **sin usar**. El servidor sustituye el
+recuerdo **antes** de crear la tarea (`:388-391`), así que ese instante permite distinguir el resultado de **esta**
+pulsación del de la pasada anterior — que es el defecto que su propio comentario dice que quiere evitar.
+
+**Alcance, dicho para que no crezca:** sólo el resultado de la pasada **manual**. `last_nightly_result_in_memory` es
+otro campo y no entra. Y el recuerdo es **en memoria**: se pierde al reiniciar `api`, así que su ausencia es normal y
+no se pinta como un error.
+
 ### D-401 · Los dos avisos del estado de copias se pintan en Almacenamiento (2026-11-25, decidida)
 
 El cuerpo de `GET /api/v1/admin/status/backup` lleva dos avisos que P7 metió para que el owner se enterase:
