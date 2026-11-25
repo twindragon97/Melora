@@ -123,6 +123,25 @@ Permiso **`Permission.SERVER_MAINTENANCE_RUN`**. Asíncrono: **202** y el client
 **Una marca con fecha futura o con contenido basura NO aparece aquí a propósito:** ya **no** da 503. Se descarta como
 referencia y la pulsación aceptada —cuya pasada reescribe la marca— es la cura.
 
+### 2.3 bis La columna «¿reintentar?» mezclaba dos cosas (decisión mía, 2026-11-25)
+
+La columna de arriba dice sólo si cabe ofrecer **«Try again»**, y **no** decía si el botón normal también desaparece.
+C3b la implementó quitando los dos, y al preguntarlo vio bien el problema: en los tres 503 de volumen eso deja al
+operador **sin salida dentro de la pantalla**, teniendo que salir y volver —y perdiendo la marca que le dice qué
+arreglar—.
+
+La causa es que la columna aplana dos casos distintos. **«No se arregla esperando» no es «no se arregla nunca»**, y el
+criterio que los separa es **si pulsar puede llegar a servir de algo**:
+
+| caso | «Try again» | ¿sigue el botón «Back up now»? | por qué |
+|---|---|---|---|
+| `restore_unverifiable`, `interval_unverifiable`, `attempt_mark_unwritable` | **no** | **sí** | la cura es una acción del operador en el volumen; **hecha esa acción, pulsar es lo correcto** |
+| `not_configured` | no | **no** | la contraseña se lee del entorno **al arrancar**, así que ponerla **exige reiniciar**; un botón no podría funcionar nunca |
+| `failed` | no | **no** | §2.3 lo dice: «no con el mismo botón, hay que mirar por qué» |
+
+«Try again» insinúa que esperando se cura, y en los tres primeros es falso; el botón normal no insinúa nada. La marca
+persistente **se queda en los cinco casos**.
+
 ## 3. Lo que la pantalla hace con eso
 
 ### 3.1 La fila de la nocturna (D-400)

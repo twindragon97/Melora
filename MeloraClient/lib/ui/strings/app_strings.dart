@@ -2414,6 +2414,71 @@ abstract final class AppStrings {
       'backup. Until they are fixed or removed, old backups may not be '
       'cleaned up.';
   static String backupNotCountedMore(int hidden) => 'and $hidden more';
+  static const String backupNowLabel = 'Back up now';
+  static const String backupNowStarting = 'Starting…';
+  static const String backupRefusedBusyTitle = 'Another backup is running';
+  static const String backupRefusedBusyDetail =
+      'Only one backup can run at a time. Try again when it finishes.';
+  static const String backupRefusedRestorePendingTitle =
+      'A restore is waiting to run';
+  static const String backupRefusedRestorePendingDetail =
+      'Backups are held back until the restore is done. Try again after that.';
+  static const String backupRefusedNotConfiguredTitle =
+      "Backups can't start: no backup password";
+  static const String backupRefusedNotConfiguredDetail =
+      'Waiting will not fix this. The server owner has to set the backup '
+      'password in the server environment.';
+  static const String backupRefusedTooRecentTitle = 'A backup ran too recently';
+  static const String backupRefusedTooRecentDetail =
+      'Backups are spaced at least an hour apart. The last attempt may not '
+      'have left a backup.';
+  static String backupRefusedTooRecentWhen(DateTime? allowedAt, int? seconds) {
+    if (allowedAt != null) {
+      final DateTime local = allowedAt.toLocal();
+      final String hh = local.hour.toString().padLeft(2, '0');
+      final String mm = local.minute.toString().padLeft(2, '0');
+      return 'You can back up again at $hh:$mm.';
+    }
+    if (seconds != null) {
+      final int minutes = (seconds / 60).ceil();
+      return 'You can back up again in $minutes min.';
+    }
+    return 'Try again later.';
+  }
+
+  static const String backupRefusedRestoreUnverifiableTitle =
+      "Can't check for a pending restore";
+  static const String backupRefusedRestoreUnverifiableDetail =
+      "The server couldn't read its restore marker. Its storage has to be "
+      'fixed; trying again will not help.';
+  static const String backupRefusedIntervalUnverifiableTitle =
+      "Can't check when the last backup ran";
+  static const String backupRefusedIntervalUnverifiableDetail =
+      "The server couldn't read its backup records. Its storage has to be "
+      'fixed; trying again will not help.';
+  static const String backupRefusedAttemptMarkUnwritableTitle =
+      "Can't record the backup attempt";
+  static const String backupRefusedAttemptMarkUnwritableDetail =
+      "The server's instance storage doesn't accept writes. It has to be "
+      'fixed before a backup can start.';
+  static const String backupRefusedUnavailableTitle =
+      "The server couldn't start the backup";
+  static const String backupRefusedUnavailableDetail =
+      'It is temporarily unavailable. Try again in a moment.';
+  static const String backupRefusedFailedTitle = 'The backup failed';
+  static const String backupRefusedFailedDetail =
+      'It started but did not finish. Find out why before backing up again.';
+  static const String backupStartNoConnectionTitle =
+      "Couldn't reach the server";
+  static const String backupStartNoConnectionDetail =
+      'The backup was not started.';
+  static const String backupStartUnknownTitle = "The backup didn't start";
+  static String backupStartUnknownDetail(int? statusCode, String? rawCode) {
+    final String status = statusCode == null ? '' : 'HTTP $statusCode';
+    final String code = rawCode == null ? '' : ' ($rawCode)';
+    return 'The server answered something this app does not know: '
+        '$status$code.';
+  }
   static String backupNotCountedReason(String label, String rawReason) =>
       switch (label) {
         'unreadable' => "can't be read",

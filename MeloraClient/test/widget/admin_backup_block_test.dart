@@ -1,6 +1,8 @@
 // M25 P8 C2: bloque de lectura de copias en Storage. Los cuerpos tienen la
 // forma exacta que emite `GET /admin/status/backup` y pasan por `fromJson`.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -8,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/backup_start_repository.dart';
 import 'package:melora_client/data/api/backup_status_repository.dart';
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
 import 'package:melora_client/data/api/server_stats_repository.dart';
@@ -27,6 +30,31 @@ class _AdminSession extends FakeSignedInSession {
       Permission.serverStatusRead,
     },
   );
+}
+
+class _AdminRunSession extends FakeSignedInSession {
+  @override
+  SessionState build() => super.build().copyWith(
+    permissions: const <Permission>{
+      Permission.usersRead,
+      Permission.serverStatusRead,
+      Permission.serverMaintenanceRun,
+    },
+  );
+}
+
+class _FakeStart implements BackupStartRepository {
+  _FakeStart(this.result);
+
+  BackupStartResult result;
+  Completer<BackupStartResult>? gate;
+  int calls = 0;
+
+  @override
+  Future<BackupStartResult> start({required String baseUrl}) {
+    calls++;
+    return gate?.future ?? Future<BackupStartResult>.value(result);
+  }
 }
 
 class _FakeBackup implements BackupStatusRepository {
@@ -109,6 +137,8 @@ Future<void> _pump(
   WidgetTester tester,
   _FakeBackup backup, {
   required MeloraShell shell,
+  _FakeStart? start,
+  bool canRun = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = shell == MeloraShell.mobile
@@ -117,7 +147,12 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   final List<Override> overrides = <Override>[
     platformOverrideProvider.overrideWithValue(shell),
-    sessionControllerProvider.overrideWith(_AdminSession.new),
+    sessionControllerProvider.overrideWith(
+      canRun ? _AdminRunSession.new : _AdminSession.new,
+    ),
+    backupStartRepositoryProvider.overrideWithValue(
+      start ?? _FakeStart(const BackupStartAccepted()),
+    ),
     serverStorageRepositoryProvider.overrideWithValue(_FakeStorage()),
     lastfmCacheRepositoryProvider.overrideWithValue(_FakeCache()),
     serverStatsRepositoryProvider.overrideWithValue(_FakeStats()),
@@ -370,6 +405,328 @@ void main() {
         expect(backup.calls, before + 1);
         expect(find.text('Last backup 2 h ago'), findsOne);
         expect(find.text(AppStrings.storageTryAgain), findsNothing);
+      });
+
+      testWidgets('sin serverMaintenanceRun el bloque va, el botón no', (
+        tester,
+      ) async {
+        await _pump(tester, _FakeBackup(_applied(_body())), shell: shell);
+
+        expect(find.text('Last backup 2 h ago'), findsOne);
+        expect(find.text(AppStrings.backupNowLabel), findsNothing);
+      });
+
+      testWidgets('202: responde al pulsar, sin esperar, y relee el estado', (
+        tester,
+      ) async {
+        final _FakeBackup backup = _FakeBackup(_applied(_body()));
+        final _FakeStart start = _FakeStart(const BackupStartAccepted())
+          ..gate = Completer<BackupStartResult>();
+        await _pump(tester, backup, shell: shell, start: start, canRun: true);
+        final int before = backup.calls;
+
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+
+        // El 202 aún no llegó: el control ya está apagado y dice que trabaja.
+        expect(find.text(AppStrings.backupNowStarting), findsOne);
+        expect(
+          tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+          isNull,
+        );
+
+        backup.next = _applied(_body(state: 'in_progress'));
+        start.gate!.complete(const BackupStartAccepted());
+        await tester.pump();
+        await tester.pump();
+
+        expect(start.calls, 1);
+        expect(backup.calls, before + 1);
+        expect(find.text(AppStrings.backupInProgressTitle), findsOne);
+        expect(find.text(AppStrings.backupNowStarting), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      for (final BackupRefusal refusal in BackupRefusal.values) {
+        testWidgets('${refusal.code}: texto en el bloque y «Try again» solo si '
+            'canRetry (${refusal.canRetry})', (tester) async {
+          await _pump(
+            tester,
+            _FakeBackup(_applied(_body())),
+            shell: shell,
+            start: _FakeStart(BackupStartRefused(refusal: refusal)),
+            canRun: true,
+          );
+
+          await tester.tap(find.text(AppStrings.backupNowLabel));
+          await tester.pump();
+          await tester.pump();
+
+          expect(find.byIcon(Icons.error_outline_rounded), findsOne);
+          expect(
+            find.text(AppStrings.storageTryAgain),
+            refusal.canRetry ? findsOne : findsNothing,
+          );
+          // Sin «Try again» solo conservan el botón los tres 503 de volumen:
+          // ahí pulsar sirve tras la acción del operador.
+          final bool keepsButton = <BackupRefusal>{
+            BackupRefusal.restoreUnverifiable,
+            BackupRefusal.intervalUnverifiable,
+            BackupRefusal.attemptMarkUnwritable,
+          }.contains(refusal);
+          expect(
+            find.text(AppStrings.backupNowLabel),
+            keepsButton ? findsOne : findsNothing,
+          );
+        });
+      }
+
+      testWidgets('not_configured: dice que es del owner, sin «Try again»', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: _FakeStart(
+            const BackupStartRefused(refusal: BackupRefusal.notConfigured),
+          ),
+          canRun: true,
+        );
+
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          find.text(AppStrings.backupRefusedNotConfiguredDetail),
+          findsOne,
+        );
+        expect(find.text(AppStrings.storageTryAgain), findsNothing);
+      });
+
+      testWidgets('too_recent usa next_allowed_at, no retry_after_s', (
+        tester,
+      ) async {
+        final DateTime allowed = DateTime.utc(2026, 11, 25, 14, 5);
+        final String hh = allowed.toLocal().hour.toString().padLeft(2, '0');
+        final String mm = allowed.toLocal().minute.toString().padLeft(2, '0');
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: _FakeStart(
+            BackupStartRefused(
+              refusal: BackupRefusal.tooRecent,
+              nextAllowedAt: allowed,
+              retryAfterSeconds: 600,
+            ),
+          ),
+          canRun: true,
+        );
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('at $hh:$mm.'), findsOne);
+      });
+
+      testWidgets('too_recent sin next_allowed_at cae a retry_after_s', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: _FakeStart(
+            const BackupStartRefused(
+              refusal: BackupRefusal.tooRecent,
+              retryAfterSeconds: 601,
+            ),
+          ),
+          canRun: true,
+        );
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('in 11 min.'), findsOne);
+      });
+
+      testWidgets('rawCode desconocido: texto visible con el código', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: _FakeStart(
+            const BackupStartFailure(
+              statusCode: 409,
+              rawCode: 'backup.from_the_future',
+            ),
+          ),
+          canRun: true,
+        );
+
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text(AppStrings.backupStartUnknownTitle), findsOne);
+        expect(find.textContaining('backup.from_the_future'), findsOne);
+        expect(find.text(AppStrings.storageTryAgain), findsNothing);
+      });
+
+      testWidgets('sin red: marca persistente y «Try again» que reintenta', (
+        tester,
+      ) async {
+        final _FakeStart start = _FakeStart(const BackupStartFailure());
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body())),
+          shell: shell,
+          start: start,
+          canRun: true,
+        );
+
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(AppStrings.backupStartNoConnectionTitle), findsOne);
+
+        // Persiste aunque pase el tiempo.
+        await tester.pump(const Duration(seconds: 30));
+        expect(find.text(AppStrings.backupStartNoConnectionTitle), findsOne);
+
+        start.result = const BackupStartAccepted();
+        await tester.tap(find.text(AppStrings.storageTryAgain));
+        await tester.pump();
+        await tester.pump();
+        expect(start.calls, 2);
+        expect(
+          find.text(AppStrings.backupStartNoConnectionTitle),
+          findsNothing,
+        );
+      });
+
+      testWidgets('sondeo: arranca con in_progress sin pulsar y para en ok', (
+        tester,
+      ) async {
+        final _FakeBackup backup = _FakeBackup(
+          _applied(_body(state: 'in_progress')),
+        );
+        await _pump(tester, backup, shell: shell);
+        final int before = backup.calls;
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump();
+        expect(backup.calls, before + 1);
+        // El sondeo no parpadea a «Measuring…».
+        expect(find.text(AppStrings.backupInProgressTitle), findsOne);
+
+        backup.next = _applied(_body());
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Last backup 2 h ago'), findsOne);
+        final int afterDone = backup.calls;
+
+        await tester.pump(const Duration(seconds: 30));
+        expect(backup.calls, afterDone);
+      });
+
+      testWidgets('sondeo: no queda ningún temporizador al destruir', (
+        tester,
+      ) async {
+        final _FakeBackup backup = _FakeBackup(
+          _applied(_body(state: 'in_progress')),
+        );
+        await _pump(tester, backup, shell: shell);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        final int calls = backup.calls;
+        await tester.pump(const Duration(seconds: 30));
+
+        expect(backup.calls, calls);
+        expect(tester.binding.transientCallbackCount, 0);
+      });
+
+      testWidgets('una negativa vieja no reaparece tras una copia en curso', (
+        tester,
+      ) async {
+        final _FakeBackup backup = _FakeBackup(_applied(_body()));
+        await _pump(
+          tester,
+          backup,
+          shell: shell,
+          start: _FakeStart(
+            const BackupStartRefused(refusal: BackupRefusal.busy),
+          ),
+          canRun: true,
+        );
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(AppStrings.backupRefusedBusyTitle), findsOne);
+
+        backup.next = _applied(_body(state: 'in_progress'));
+        await tester.tap(find.text(AppStrings.storageTryAgain));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(AppStrings.backupInProgressTitle), findsOne);
+
+        backup.next = _applied(_body());
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Last backup 2 h ago'), findsOne);
+        expect(find.text(AppStrings.backupRefusedBusyTitle), findsNothing);
+        expect(find.text(AppStrings.storageTryAgain), findsNothing);
+        expect(find.text(AppStrings.backupNowLabel), findsOne);
+      });
+
+      for (final String flag in <String>['disableAnimations', 'reduceMotion']) {
+        testWidgets('$flag: ni la copia en curso ni el botón animan', (
+          tester,
+        ) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(
+                disableAnimations: flag == 'disableAnimations',
+                reduceMotion: flag == 'reduceMotion',
+              );
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          final _FakeStart start = _FakeStart(const BackupStartAccepted())
+            ..gate = Completer<BackupStartResult>();
+          final _FakeBackup backup = _FakeBackup(_applied(_body()));
+          await _pump(tester, backup, shell: shell, start: start, canRun: true);
+
+          await tester.tap(find.text(AppStrings.backupNowLabel));
+          await tester.pump();
+          expect(find.text(AppStrings.backupNowStarting), findsOne);
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+          expect(find.byIcon(Icons.sync_rounded), findsOne);
+
+          backup.next = _applied(_body(state: 'in_progress'));
+          start.gate!.complete(const BackupStartAccepted());
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(AppStrings.backupInProgressTitle), findsOne);
+          expect(find.byType(CircularProgressIndicator), findsNothing);
+          expect(find.byIcon(Icons.sync_rounded), findsOne);
+          await tester.pumpWidget(const SizedBox.shrink());
+        });
+      }
+
+      testWidgets('sin in_progress no se sondea', (tester) async {
+        final _FakeBackup backup = _FakeBackup(_applied(_body()));
+        await _pump(tester, backup, shell: shell);
+        final int before = backup.calls;
+
+        await tester.pump(const Duration(seconds: 30));
+
+        expect(backup.calls, before);
       });
     });
   }
