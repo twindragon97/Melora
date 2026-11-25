@@ -8,6 +8,15 @@ Dos pruebas que se necesitan la una a la otra:
 - la positiva demuestra que la fila existe y que el DSN con el que se escribio era el del rol de la aplicacion;
 - la negativa quita `INSERT` a ese rol (restaurado en `finally`) y exige que la misma lectura vea cero filas y
   que el comando lo diga. Si la lectura de la positiva fuese vacua, la negativa no podria distinguirse de ella.
+
+ESTE MODULO NO ES NEUTRAL PARA SU BASE: mientras la ventana del `REVOKE` de la negativa esta abierta, cualquier
+otra prueba de la MISMA base que inserte auditoria con el rol de la aplicacion se pondria roja en falso. Hoy no
+ocurre (una base de pruebas por agente, sin ejecucion en paralelo sobre la misma), pero no se debe repartir esta
+prueba junto a otras sobre una base compartida. Si una ejecucion muere entre el `REVOKE` y el `GRANT`, la base
+queda sin el permiso y la precondicion de la negativa lo dice (ver `_missing_insert_message`).
+
+Antes de invocar el comando, cada prueba comprueba que `load_settings()` (lo que el comando usara) apunta a la
+base de pruebas: asi una variable de entorno perdida aborta la prueba en vez de escribir en la base del owner.
 """
 
 from __future__ import annotations
@@ -64,6 +73,25 @@ def opened_database_urls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return urls
 
 
+def _assert_command_targets_test_database(test_settings: Settings) -> None:
+    """Prevencion: se evalua ANTES de invocar el comando, que resuelve su conexion con `load_settings()`."""
+    resolved = config.load_settings()
+    assert resolved.db_name == test_settings.db_name and resolved.db_name.endswith(("_ci", "_test")), (
+        f"el comando abriria la base '{resolved.db_name}' y no la de pruebas '{test_settings.db_name}': "
+        "se aborta antes de escribir una fila de auditoria en una base que no es de pruebas"
+    )
+
+
+def _missing_insert_message(role: str, database: str) -> str:
+    return (
+        f"'{role}' no tiene INSERT sobre audit_event en '{database}'. Causa probable: una ejecucion anterior de "
+        "ESTA prueba murio entre el REVOKE y el GRANT (pytest matado, base caida) y dejo el permiso quitado; "
+        "las migraciones ya estan en la cabeza, asi que aplicarlas no lo repone. Remedio, con el rol dueno: "
+        f'GRANT INSERT ON audit_event TO "{role}". Solo si el permiso esta puesto y aun asi falla, '
+        "sospecha de la migracion."
+    )
+
+
 async def _owner_scalar_and_rows(settings: Settings, statement, params: dict[str, str]):  # noqa: ANN001
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
@@ -91,6 +119,7 @@ async def test_dismissing_the_notice_inserts_the_audit_row_as_the_application_ro
     instance_directory: Path, opened_database_urls: list[str], test_db_env: Settings, capsys
 ) -> None:
     rows_before = await _count_dismissal_rows(test_db_env)
+    _assert_command_targets_test_database(test_db_env)
 
     exit_code = await asyncio.to_thread(cli._lastfm_dismiss_purge_notice, _YES)
 
@@ -122,7 +151,8 @@ async def test_if_the_application_role_could_not_insert_the_test_goes_red_legibl
     restauran en `finally`; la base es la asignada a esta prueba y ninguna otra.
     """
     app_role = test_db_env.db_app.user
-    assert await _has_insert(test_db_env, app_role), "precondicion: la migracion concede INSERT a la aplicacion"
+    assert await _has_insert(test_db_env, app_role), _missing_insert_message(app_role, test_db_env.db_name)
+    _assert_command_targets_test_database(test_db_env)
     rows_before = await _count_dismissal_rows(test_db_env)
 
     await _owner_execute(test_db_env, f'REVOKE INSERT ON audit_event FROM "{app_role}"')
