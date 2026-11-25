@@ -4566,6 +4566,56 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 98. Ronda 16: «una sola regla sin excepciones» tenía una excepción, y la escribí yo (2026-11-25)
+
+**Estado: PASS de la auditoría, sin bloqueos.** Pendiente de arreglar: una MEDIA y dos BAJAS que valen. **No se
+tocan hasta que termine la batería de integración**, porque editar `src` a mitad de una medición de 2 h 15 produce
+rojas falsas — error que ya cometí una vez.
+
+### La MEDIA: mi propio comentario prometía más de lo que el código cumple
+
+Al implementar la decisión del owner escribí en el código que el intervalo es **«una sola regla sin excepciones»**.
+Tiene una, y es exactamente el agujero que la regla venía a tapar:
+
+`_mark_attempt` **captura** el fallo al escribir la marca y la pasada **sigue adelante**. Así que si el volumen de
+instancia está lleno o de sólo lectura, la marca **nunca avanza**; y si además el volcado falla de forma persistente
+—destino externo desconectado, destino lleno— tampoco hay copia buena nueva. Entonces la referencia se queda vieja
+y **cada pulsación se acepta otra vez**, dejando un `.partial` por pulsación.
+
+**Y el remedio obvio choca con otra decisión mía**, que es lo interesante: decidí que **un fallo de la marca no
+puede costar la copia**, porque una copia hecha vale más que poder contarla. Eso **sigue siendo cierto para la
+nocturna** —desatendida, una vez al día, así que como mucho un resto diario—. El problema es **sólo el camino
+manual**, donde se puede pulsar en bucle.
+
+**Así que el arreglo correcto es local y no reabre nada:** que el camino **manual** trate un fallo conocido de la
+marca como «no comprobable» y se niegue, mientras la nocturna conserva su comportamiento. *Cuando dos decisiones
+mías chocan, casi siempre es que una de las dos estaba enunciada con más alcance del que necesitaba.*
+
+### Las dos BAJAS que no son cosméticas
+
+1. **El historial de retiradas se puede vaciar en silencio.** El filtro de forma acepta **no-fechas**
+   (`------------------- retirado tipo=confirmado` encaja) y cualquier `tipo=` en minúsculas, no los seis reales. Y
+   peor: la lectura acotada conserva **la cabeza** del fichero mientras las entradas reales están en **la cola**, así
+   que sembrar 16 KiB de líneas bien formadas delante **tira el historial verdadero** en la siguiente reescritura.
+   Antes, un fichero grande se rechazaba; al hacerlo tolerante abrí esto. Se cierra validando el instante de verdad,
+   el tipo contra el conjunto cerrado, y **quedándose con la cola**.
+2. **Una marca con fecha futura puede dejar el botón bloqueado para siempre.** Da 503 hasta que una pasada la
+   sobrescriba, y el único escritor es una pasada — que sólo arranca por la nocturna o por el botón. Con la nocturna
+   **apagada** (que es el valor por omisión **en el código**; el despliegue la enciende), el 503 es **permanente** y
+   no hay comando para limpiar la marca. Se cierra usando **la otra referencia** cuando una está en el futuro: una
+   marca futura es **basura**, no una incógnita, y la copia buena sigue acotando.
+
+### Y dos cosas que la auditoría dejó mejor dichas que yo
+
+- **La cabecera del historial está sobredimensionada.** Dice que acredita que «alguien con acceso al servidor» lo
+  retiró — pero **exactamente ese alguien** puede falsificar líneas. Lo honesto es decir menos, o encadenar la
+  entrada al diario de seguridad, que sí está encadenado por hash.
+- **El cuarto camino es más ancho de lo que yo anoté:** los procesos hijos de las pruebas de concurrencia ven **los
+  dos** volúmenes reales, no sólo el de copias — y como esas rutas son fijas a propósito, **ninguna variable de
+  entorno puede protegerlos**. Hoy es exposición **latente**, no activa. Y la guarda que escribí tiene puntos
+  ciegos que conviene saber: sólo ve una llamada **directa**, no dice nada del volumen de instancia, y se le escapa
+  un ámbito que no sea literal.
+
 ## 97. Rondas 11 a 15: la pieza que añadí para evitar un silencio dejó un camino peor (2026-11-24 y 25)
 
 **Estado: P7 cerrada en código.** Cinco rondas más de puertas, **las cinco con hallazgos**, y lo que mejor resume el
