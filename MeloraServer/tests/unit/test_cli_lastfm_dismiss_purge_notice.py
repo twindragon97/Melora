@@ -342,6 +342,58 @@ def test_an_oversized_ledger_does_not_block_every_later_dismissal(tmp_path) -> N
     assert len((tmp_path / DISMISSALS_LEDGER_NAME).read_bytes()) < module._DISMISSALS_READ_LIMIT
 
 
+def test_well_formed_lines_planted_in_front_do_not_push_the_real_history_out(tmp_path) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    planted = "2026-01-01T00:00:00+00:00 retirado tipo=confirmado\n" * 400  # > 16 KiB
+    assert len(planted) > module._DISMISSALS_READ_LIMIT
+    real = [
+        "2026-11-20T10:00:00+00:00 retirado tipo=confirmado",
+        "2026-11-21T10:00:00+00:00 retirado tipo=no-determinado",
+        "2026-11-22T10:00:00+00:00 retirado tipo=confirmado",
+    ]
+    ledger.write_text(planted + "\n".join(real) + "\n", encoding="utf-8")
+    _seed_confirmed(tmp_path)
+
+    assert dismiss_purge_pending_marker(tmp_path, now=_NOW) is DismissOutcome.DISMISSED
+
+    entries = _ledger_entries(tmp_path)
+    assert entries[-4:] == [*real, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
+
+
+def test_a_line_whose_instant_is_not_a_date_is_dropped(tmp_path) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    good = "2026-11-24T10:00:00+00:00 retirado tipo=confirmado"
+    dashes = "-" * 19 + " retirado tipo=confirmado"
+    no_zone = "2026-11-24T10:00:00 retirado tipo=confirmado"
+    ledger.write_text(f"{dashes}\n{no_zone}\n{good}\n", encoding="utf-8")
+    _seed_confirmed(tmp_path)
+
+    dismiss_purge_pending_marker(tmp_path, now=_NOW)
+
+    assert _ledger_entries(tmp_path) == [good, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
+
+
+def test_a_line_with_an_invented_kind_is_dropped_and_every_real_kind_is_kept(tmp_path) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    kept = [f"2026-11-24T10:0{index}:00+00:00 retirado tipo={kind}" for index, kind in enumerate(sorted(module._RECORDABLE_KINDS))]
+    ledger.write_text("2026-11-24T09:00:00+00:00 retirado tipo=inventado\n" + "\n".join(kept) + "\n", encoding="utf-8")
+    _seed_confirmed(tmp_path)
+
+    dismiss_purge_pending_marker(tmp_path, now=_NOW)
+
+    assert _ledger_entries(tmp_path) == [*kept, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
+
+
+def test_the_header_does_not_promise_more_than_the_file_can_prove(tmp_path) -> None:
+    _seed_confirmed(tmp_path)
+    dismiss_purge_pending_marker(tmp_path, now=_NOW)
+
+    header = (tmp_path / DISMISSALS_LEDGER_NAME).read_text(encoding="utf-8")
+
+    assert "acredita" not in header
+    assert "editar o borrar lineas a mano" in header
+
+
 def test_the_command_output_mentions_the_trace_without_an_absolute_path(instance_directory, capsys) -> None:
     _seed_confirmed(instance_directory)
 

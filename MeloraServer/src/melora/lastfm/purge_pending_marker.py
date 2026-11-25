@@ -38,7 +38,12 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
-from melora.platform.safe_read import NotARegularFileError, path_presence, read_regular_file_capped
+from melora.platform.safe_read import (
+    NotARegularFileError,
+    open_regular_file_descriptor,
+    path_presence,
+    read_regular_file_capped,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,18 @@ _KIND_UNREADABLE = "unreadable"
 _KIND_NO_KIND_LINE = "no-kind-line"
 _KIND_UNRECOGNISED = "unrecognised-kind"
 _KIND_NOT_A_REGULAR_FILE = "not-a-regular-file"
+# Los unicos valores que `_existing_marker_kind` devuelve, y por tanto los unicos que se escriben como `tipo=` en el
+# historial de retiradas. Una lista, usada al escribir (el valor sale de `_existing_marker_kind`) y al leer.
+_RECORDABLE_KINDS = frozenset(
+    {
+        _KIND_CONFIRMED,
+        _KIND_UNDETERMINED,
+        _KIND_UNREADABLE,
+        _KIND_NO_KIND_LINE,
+        _KIND_UNRECOGNISED,
+        _KIND_NOT_A_REGULAR_FILE,
+    }
+)
 
 # Historial de retiradas del aviso (D-398). Acotado: ~70 bytes por linea, 50 lineas caben de sobra en el tope de lectura.
 DISMISSALS_LEDGER_NAME = "lastfm-purge-dismissals"
@@ -85,7 +102,7 @@ _DISMISSALS_KEPT = 50
 _DISMISSALS_READ_LIMIT = 16384
 # Una linea legitima mide ~70 bytes; lo que no encaje con esta forma no es historial y se descarta al reescribir.
 _DISMISSAL_LINE_MAX = 120
-_DISMISSAL_LINE_SHAPE = re.compile(r"[0-9T:.+-]{19,40} retirado tipo=[a-z-]{1,30}", re.ASCII)
+_DISMISSAL_LINE_SHAPE = re.compile(r"([0-9T:.+Z-]{19,40}) retirado tipo=([a-z-]{1,30})", re.ASCII)
 # Advertencia de ambos avisos: borrar el fichero a mano no esta prohibido, pero no deja constancia (D-398).
 _HAND_DELETE_WARNING = (
     "No borres este fichero a mano (rm): el comando de retirada es lo que deja constancia de que lo evaluaste;\n"
@@ -93,8 +110,9 @@ _HAND_DELETE_WARNING = (
 )
 _DISMISSALS_HEADER = (
     "# Retiradas del aviso de purgado de Last.fm (mas recientes al final; se conservan las ultimas 50).\n"
-    "# Cada linea acredita que ALGUIEN CON ACCESO AL SERVIDOR retiro el aviso en ese instante. No dice quien:\n"
-    "# en un contenedor el usuario del sistema es `root`, asi que no se guarda ningun usuario.\n"
+    "# Cada linea anota que el comando de retirada se ejecuto en ese instante. Es una ayuda para el operador, no una\n"
+    "# prueba: quien pueda escribir en este directorio puede editar o borrar lineas a mano sin dejar rastro.\n"
+    "# No dice quien: en un contenedor el usuario del sistema es `root`, asi que no se guarda ningun usuario.\n"
 )
 
 # La marca real ocupa ~32 bytes; el tope solo acota lo que alguien plante con ese nombre.
@@ -457,18 +475,41 @@ def _read_dismissal_entries(ledger: Path) -> list[str]:
     Solo se conservan las lineas con la forma exacta que escribe `_record_dismissal` y de longitud acotada: lo demas
     (comentarios, basura, una linea plantada kilometrica) se descarta. Sin esto, una linea ajena podia hacer que la
     reescritura superase el tope de lectura y bloquear el historial para siempre. Un fichero mas grande que el tope se
-    lee solo hasta el tope (el historial legitimo ocupa ~4 KiB, asi que lo que sobra no es historial).
+    lee por la COLA (las entradas reales son las ultimas; la cabeza se descarta). Leer la cabeza permitia que
+    sembrar lineas bien formadas delante tirase el historial verdadero en la siguiente reescritura.
+
+    Una linea solo vale si su instante es una fecha ISO con zona y su tipo es uno de `_RECORDABLE_KINDS`.
 
     Lo que NO se puede leer (no es un fichero corriente, error de E/S) lanza `OSError`: no se reescribe encima de algo
     que no se ha visto, porque se borraria el historial en silencio."""
     try:
-        raw = read_regular_file_capped(ledger, _DISMISSALS_READ_LIMIT)
+        descriptor = open_regular_file_descriptor(ledger)
+    except FileNotFoundError:
+        return []
     except NotARegularFileError:
         raise OSError("el fichero de retiradas no es un fichero corriente") from None
-    if raw is None:
-        return []
-    lines = raw[:_DISMISSALS_READ_LIMIT].decode("utf-8", errors="replace").splitlines()
-    return [line for line in lines if len(line) <= _DISMISSAL_LINE_MAX and _DISMISSAL_LINE_SHAPE.fullmatch(line)]
+    with os.fdopen(descriptor, "rb") as handle:
+        size = os.fstat(handle.fileno()).st_size
+        offset = max(0, size - _DISMISSALS_READ_LIMIT)
+        handle.seek(offset)
+        raw = handle.read(_DISMISSALS_READ_LIMIT)
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+    if offset > 0:
+        lines = lines[1:]  # la primera linea de una lectura por la cola puede estar cortada
+    return [line for line in lines if _is_valid_dismissal_line(line)]
+
+
+def _is_valid_dismissal_line(line: str) -> bool:
+    if len(line) > _DISMISSAL_LINE_MAX:
+        return False
+    shape = _DISMISSAL_LINE_SHAPE.fullmatch(line)
+    if shape is None or shape.group(2) not in _RECORDABLE_KINDS:
+        return False
+    try:
+        instant = datetime.fromisoformat(shape.group(1))
+    except ValueError:
+        return False
+    return instant.tzinfo is not None
 
 
 def _prepare_dismissal_trace(instance_directory: Path, *, moment: str, kind: str) -> Path:
@@ -515,8 +556,8 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
 
     Deja rastro durable en `lastfm-purge-dismissals` (mismo volumen) y una linea de registro: cuando y tipo de aviso
     que habia (`confirmado`, `no-determinado`...). **No identifica a una persona**: en un contenedor el usuario del
-    sistema suele ser `root`, asi que lo unico que acredita es que alguien con acceso al servidor lo retiro en ese
-    instante. Por eso el fichero no guarda ningun usuario.
+    sistema suele ser `root`, asi que el fichero no guarda ningun usuario. Tampoco es una prueba: quien pueda escribir
+    en el directorio de instancia puede editar el historial a mano.
     No hay linea en la tabla de auditoria: un valor nuevo de `AuditAction` obliga a una migracion del CHECK, y este
     modulo no abre la base.
 
