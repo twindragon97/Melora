@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import logging
 import sys
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -21,7 +22,7 @@ from melora.platform.config import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 
-from melora.platform.errors import ConfigurationError
+from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.logging import configure_logging
 
 if TYPE_CHECKING:
@@ -389,12 +390,15 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
 class _ResurrectionCandidate:
     """Una cuenta de `app_user` cuyo digest coincide con un tombstone vigente del diario.
 
-    El digest se guarda para el efecto (S2b) y NO se muestra nunca: empareja una identidad con un tombstone.
+    El digest, el id y las generaciones se guardan para el efecto y NO se muestran nunca. `generations` son las de TODOS
+    los `user_deleted` vigentes que casan: dejar uno vigente haria que el paso 4A volviera a contener y purgar la cuenta.
     """
 
     username: str
     digest_key_version: int
     subject_digest: bytes = field(repr=False)
+    user_id: uuid.UUID = field(repr=False)
+    generations: tuple[int, ...] = field(repr=False)
 
 
 def _load_keyring_read_only(settings: Settings) -> Keyring:
@@ -430,9 +434,10 @@ async def _read_resurrection_state(settings: Settings, keyring: Keyring) -> tupl
     from melora.platform.security_journal.writer import journal_path
 
     records = await asyncio.to_thread(read_effective_records, journal_path(security_journal_directory()), keyring)
-    digests_by_version: dict[int, set[bytes]] = {}
+    generations_by_digest: dict[tuple[int, bytes], list[int]] = {}
     for record in records:
-        digests_by_version.setdefault(record.digest_key_version, set()).add(record.subject_digest)
+        generations_by_digest.setdefault((record.digest_key_version, record.subject_digest), []).append(record.generation)
+    versions = sorted({version for version, _ in generations_by_digest})
 
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
     try:
@@ -445,10 +450,13 @@ async def _read_resurrection_state(settings: Settings, keyring: Keyring) -> tupl
 
     candidates = []
     for user in users:
-        for version, digests in sorted(digests_by_version.items()):
+        for version in versions:
             digest = compute_subject_digest(keyring, user.id, key_version=version)
-            if digest in digests:
-                candidates.append(_ResurrectionCandidate(str(user.username), version, digest))
+            generations = generations_by_digest.get((version, digest))
+            if generations is not None:
+                candidates.append(
+                    _ResurrectionCandidate(str(user.username), version, digest, user.id, tuple(sorted(generations)))
+                )
     return instance_id, candidates
 
 
@@ -480,8 +488,10 @@ def _parse_selection(answer: str, candidate_count: int) -> list[int] | None:
 def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     """`melora restore-historical --ignore-tombstones` (M25 P9 S2a, ADR-0004 §8.6). Rol propietario, solo consola.
 
-    Esta pieza llega hasta imprimir lo que haria y NO hace nada: no anexa al diario, no reconcilia, no cambia cuentas
-    ni audita (eso es S2b). Se despacha DESPUES de `load_settings()`: necesita la base y el llavero de todos modos, asi
+    Tras las confirmaciones (S2b): revoca sesiones, deja `disabled` a las cuentas elegidas (D-93, porque la
+    reconciliacion no lo hara: el 4A solo desactiva las que siguen vigentes), anexa `tombstones_overridden` al diario
+    y audita, y pide arrancar los servicios. NO reconcilia: eso lo hace `api` al arrancar, con la anulacion ya puesta.
+    Salidas: 0 hecho; 1 fallo antes de anexar (repetible); 2 rechazada; 3 diario escrito y cuentas sin dejar. Se despacha DESPUES de `load_settings()`: necesita la base y el llavero de todos modos, asi
     que no tiene sentido correr con la configuracion rota (a diferencia de `lastfm dismiss-purge-notice`).
 
     Orden de las guardas (todas rechazan con 2 sin tocar nada): bandera -> servicios parados -> `instance_id` tecleado
@@ -558,14 +568,98 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         print("Segunda confirmación distinta; no se ha hecho nada.", file=sys.stderr)
         return 2
 
-    print(f"Se iban a resucitar {len(selected)} cuenta(s), desactivadas y sin sesiones:")
-    for index in selected:
-        print(f"  - {candidates[index].username}")
+    chosen = [candidates[index] for index in selected]
+    accounts = {candidate.user_id for candidate in chosen}
+    print(f"Se van a resucitar {len(accounts)} cuenta(s), desactivadas y sin sesiones:")
+    for username in sorted({candidate.username for candidate in chosen}):
+        print(f"  - {username}")
+
+    progress = _ResurrectionProgress()
+    try:
+        override_lines = asyncio.run(_apply_resurrection(settings, keyring, chosen, progress))
+    except (SQLAlchemyError, OSError, DatabaseUnavailableError, JournalReconciliationError) as exc:
+        # Solo la clase: el `DETAIL` de PostgreSQL no lo oculta `hide_parameters` y puede llevar datos (ver
+        # `backup/reconciliation_run.py`). `from None` por lo mismo.
+        reason = type(exc).__name__
+        if progress.journal_written:
+            print(
+                f"Error ({reason}) DESPUÉS de anexar al diario: la anulación del tombstone ya está escrita, pero las "
+                "cuentas NO han quedado desactivadas ni auditadas, y esta orden ya no las lista. NO arranques los "
+                "servicios: desactiva esas cuentas a mano antes de que corra la reconciliación.",
+                file=sys.stderr,
+            )
+            return 3
+        print(f"Error ({reason}) antes de anexar al diario; no se ha anulado ningún tombstone. Repite la orden.", file=sys.stderr)
+        return 1
+
     print(
-        "Su auditoría conservará la identidad real de esas cuentas, no un seudónimo. "
-        "No se ha hecho nada: esta versión de la orden todavía no anexa el registro ni reconcilia."
+        f"Hecho: {len(accounts)} cuenta(s) resucitada(s), desactivada(s) y sin sesiones; {override_lines} línea(s) "
+        "añadida(s) al diario (una por versión de clave, no una por cuenta). Su auditoría conservará la identidad "
+        "real de esas cuentas, no un seudónimo.\n"
+        "Arranca ahora los servicios (docker compose up -d api worker): la reconciliación corre al arrancar `api`, "
+        "con la anulación ya puesta."
     )
     return 0
+
+
+@dataclass
+class _ResurrectionProgress:
+    """Si el diario ya se escribio: separa un fallo repetible (1) de uno con efectos a medias (3)."""
+
+    journal_written: bool = False
+
+
+async def _apply_resurrection(
+    settings: Settings, keyring: Keyring, chosen: list[_ResurrectionCandidate], progress: _ResurrectionProgress
+) -> int:
+    """Revoca sesiones, deja `disabled`, anexa `tombstones_overridden` y audita. Devuelve las lineas anexadas.
+
+    El anexo al diario va ANTES del commit: un fallo antes de anexar deshace la desactivacion y no queda nada (exit 1);
+    solo un fallo de la auditoria o del commit deja la anulacion escrita con la cuenta sin desactivar (exit 3).
+    Las sesiones se revocan antes y por separado (`revoke_sessions_for_user` abre su propia transaccion): es
+    idempotente y los servicios estan parados, asi que adelantarlo no deja nada raro si luego falla.
+    """
+    from datetime import datetime, timezone
+
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+    from melora.audit.store import record
+    from melora.identity.account_state_write import write_account_status
+    from melora.identity.sessions import revoke_sessions_for_user
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.reconcile import REVOKE_REASON_RESTORE_CONTAINMENT, append_overridden_to_journal
+    from melora.platform.security_journal.writer import journal_path
+
+    user_ids = sorted({candidate.user_id for candidate in chosen})
+    generations = sorted({generation for candidate in chosen for generation in candidate.generations})
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        for user_id in user_ids:
+            await revoke_sessions_for_user(engine, user_id, REVOKE_REASON_RESTORE_CONTAINMENT)
+        async with engine.begin() as connection:
+            now = datetime.now(timezone.utc)
+            for user_id in user_ids:
+                await write_account_status(connection, user_id, "disabled", now)
+            written = await asyncio.to_thread(
+                lambda: append_overridden_to_journal(
+                    journal_path(security_journal_directory()), keyring, generations, disable_subjects=True
+                )
+            )
+            progress.journal_written = True
+            await record(
+                connection,
+                AuditEntry(
+                    action=AuditAction.RESTORE_TOMBSTONES_OVERRIDDEN,
+                    outcome=AuditOutcome.SUCCEEDED,
+                    actor=AuditActor.system(),
+                    change_summary=ChangeSummary.tombstones_overridden(len(user_ids), len(written)),
+                ),
+            )
+    finally:
+        await engine.dispose()
+    return len(written)
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:

@@ -7,11 +7,13 @@ no se cuelga: el código la trata como confirmación rechazada.
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from typing import Callable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from melora.entrypoints import cli
 from melora.platform.config import DatabaseRoleCredentials, Environment, Settings
@@ -19,8 +21,11 @@ from melora.platform.config import DatabaseRoleCredentials, Environment, Setting
 INSTANCE_ID = "instancia-de-prueba"
 
 
-def _candidate(username: str, version: int = 1) -> cli._ResurrectionCandidate:
-    return cli._ResurrectionCandidate(username, version, b"\x07" * 32)
+USER_IDS = {name: uuid.uuid4() for name in ("ana", "beto")}
+
+
+def _candidate(username: str, version: int = 1, generations: tuple[int, ...] = (10,)) -> cli._ResurrectionCandidate:
+    return cli._ResurrectionCandidate(username, version, b"\x07" * 32, USER_IDS[username], generations)
 
 
 @pytest.fixture
@@ -54,11 +59,7 @@ def seams(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return seams
 
 
-@pytest.fixture
-def no_effects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Cada punto de entrada de un efecto (anexar, reconciliar, contener, auditar) falla si se llama."""
-    called: list[str] = []
-
+def _forbid(monkeypatch: pytest.MonkeyPatch, called: list[str], entries: tuple[tuple[str, str], ...]) -> None:
     def forbidden(name: str) -> Callable[..., None]:
         def fail(*_args: object, **_kwargs: object) -> None:
             called.append(name)
@@ -66,16 +67,90 @@ def no_effects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
         return fail
 
-    for module_path, name in (
-        # `stage_tombstones_overridden` ya no esta en la lista porque ya no existe: se retiro el 2026-11-25 al medir
-        # que anexar el override por el espejo no puede funcionar con una base restaurada (ficha de P9 §0.3).
-        ("melora.platform.security_journal.reconcile", "contain_resurrected_identities"),
-        ("melora.platform.security_journal.reconcile", "append_missing_tombstones"),
-        ("melora.platform.security_journal.writer", "stage"),
-        ("melora.platform.security_journal.writer", "flush"),
-    ):
+    for module_path, name in entries:
         monkeypatch.setattr(f"{module_path}.{name}", forbidden(name))
+
+
+# Lo que la orden NUNCA llama, ni siquiera con efectos: la reconciliacion corre al arrancar `api`, no aqui, y el
+# override nace en el fichero (`stage_tombstones_overridden` se retiro el 2026-11-25, ficha de P9 §0.3).
+_NEVER_CALLED = (
+    ("melora.platform.security_journal.reconcile", "contain_resurrected_identities"),
+    ("melora.platform.security_journal.reconcile", "append_missing_tombstones"),
+    ("melora.platform.security_journal.writer", "stage"),
+    ("melora.platform.security_journal.writer", "flush"),
+)
+_EFFECT_ENTRY_POINTS = (
+    ("melora.platform.security_journal.reconcile", "append_overridden_to_journal"),
+    ("melora.identity.account_state_write", "write_account_status"),
+    ("melora.identity.sessions", "revoke_sessions_for_user"),
+    ("melora.audit.store", "record"),
+)
+
+
+@pytest.fixture
+def no_effects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Cada punto de entrada de un efecto (anexar, desactivar, revocar, auditar) falla si se llama."""
+    called: list[str] = []
+    _forbid(monkeypatch, called, _NEVER_CALLED + _EFFECT_ENTRY_POINTS)
     return called
+
+
+class _FakeConnection:
+    pass
+
+
+class _FakeTransaction:
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+
+    async def __aenter__(self) -> _FakeConnection:
+        self.events.append("begin")
+        return _FakeConnection()
+
+    async def __aexit__(self, exc_type: object, *_rest: object) -> None:
+        self.events.append("rollback" if exc_type else "commit")
+
+
+@pytest.fixture
+def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
+    """Sustituye los efectos por registradores; `events` guarda el orden en que ocurren (y begin/commit/rollback)."""
+    events: list[str] = []
+    engine = MagicMock()
+    engine.begin = lambda: _FakeTransaction(events)
+    engine.dispose = AsyncMock()
+
+    async def revoke(_engine: object, user_id: uuid.UUID, reason: str) -> int:
+        events.append("revoke")
+        return 0
+
+    async def disable(_connection: object, user_id: uuid.UUID, status: str, _now: object) -> None:
+        events.append("disable")
+        effects.disabled.append((user_id, status))
+
+    def append(_file: object, _keyring: object, generations: list[int], *, disable_subjects: bool = False) -> list[int]:
+        assert disable_subjects, "la orden debe pedir las lineas user_disabled (D-93 frente al 4B)"
+        events.append("append")
+        effects.generations.append(sorted(generations))
+        return list(range(100, 100 + effects.lines))
+
+    async def record(_connection: object, entry: object) -> None:
+        events.append("audit")
+        effects.audited.append(entry)
+
+    effects = SimpleNamespace(
+        events=events, disabled=[], generations=[], audited=[], lines=1, append=append, record=record
+    )
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
+    monkeypatch.setattr("melora.platform.config.security_journal_directory", lambda: tmp_path)
+    monkeypatch.setattr("melora.identity.sessions.revoke_sessions_for_user", revoke)
+    monkeypatch.setattr("melora.identity.account_state_write.write_account_status", disable)
+    monkeypatch.setattr(
+        "melora.platform.security_journal.reconcile.append_overridden_to_journal",
+        lambda *args, **kwargs: effects.append(*args, **kwargs),
+    )
+    monkeypatch.setattr("melora.audit.store.record", lambda *args: effects.record(*args))
+    _forbid(monkeypatch, [], _NEVER_CALLED)
+    return effects
 
 
 @pytest.fixture
@@ -203,13 +278,14 @@ def test_un_fallo_al_leer_el_estado_sale_1_sin_preguntar(
     assert prompts == []
 
 
-def test_camino_feliz_con_una_cuenta_imprime_y_sale_0_sin_efectos(
+def test_camino_feliz_con_una_cuenta_anexa_una_vez_desactiva_audita_y_manda_arrancar(
     settings: Settings,
     seams: SimpleNamespace,
     typed: Callable[..., list[str]],
-    no_effects: list[str],
+    effects: SimpleNamespace,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    seams.state.return_value = (INSTANCE_ID, [_candidate("ana", generations=(10,)), _candidate("beto", generations=(11, 12))])
     typed(INSTANCE_ID, "2")
 
     code = cli._restore_historical(settings, _args("--ignore-tombstones"))
@@ -219,26 +295,187 @@ def test_camino_feliz_con_una_cuenta_imprime_y_sale_0_sin_efectos(
     assert "1 cuenta(s)" in output
     assert "- beto" in output and "- ana" not in output
     assert "identidad real" in output
-    assert "No se ha hecho nada" in output
-    assert "07" * 8 not in output
-    assert no_effects == []
+    assert "07" * 8 not in output and str(USER_IDS["beto"]) not in output
+    assert "Arranca ahora los servicios" in output
+    # Una sola llamada, con TODAS las generaciones de la cuenta elegida y ninguna de la otra.
+    assert effects.generations == [[11, 12]]
+    assert effects.disabled == [(USER_IDS["beto"], "disabled")]
+    # Las sesiones, la desactivacion y el anexo ocurren antes del commit, y la auditoria despues del anexo.
+    assert effects.events == ["revoke", "begin", "disable", "append", "audit", "commit"]
 
 
-def test_camino_feliz_con_all_y_segunda_confirmacion_lista_todas(
+def test_el_apunte_de_auditoria_lleva_recuentos_y_ni_nombres_ni_digests(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], effects: SimpleNamespace
+) -> None:
+    typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 0
+
+    (entry,) = effects.audited
+    assert entry.action.value == "restore.tombstones_overridden"
+    facts = {key.value: value for key, value in entry.change_summary.facts}
+    assert facts == {"accounts_resurrected_count": 2, "override_lines_count": 1}
+
+
+def test_all_desactiva_todas_y_dos_cuentas_de_la_misma_version_dan_una_linea_pero_dos_cuentas(
     settings: Settings,
     seams: SimpleNamespace,
     typed: Callable[..., list[str]],
-    no_effects: list[str],
+    effects: SimpleNamespace,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     typed(INSTANCE_ID, "ALL", "RESUCITAR TODAS")
+    effects.lines = 1  # el diario emite una linea por version de clave: dos cuentas de la version 1, una linea
 
     code = cli._restore_historical(settings, _args("--ignore-tombstones"))
 
     assert code == 0
     output = capsys.readouterr().out
-    assert "2 cuenta(s)" in output
+    assert "2 cuenta(s) resucitada(s)" in output and "1 línea(s)" in output
     assert "- ana" in output and "- beto" in output
+    assert effects.generations == [[10]]
+    assert sorted(effects.disabled) == sorted((user_id, "disabled") for user_id in USER_IDS.values())
+    facts = {key.value: value for key, value in effects.audited[0].change_summary.facts}
+    assert facts["accounts_resurrected_count"] == 2 and facts["override_lines_count"] == 1
+
+
+def test_una_cuenta_con_dos_versiones_cuenta_como_una_cuenta(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], effects: SimpleNamespace
+) -> None:
+    seams.state.return_value = (
+        INSTANCE_ID,
+        [_candidate("ana", version=1, generations=(10,)), _candidate("ana", version=2, generations=(20,))],
+    )
+    typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
+    effects.lines = 2
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 0
+
+    assert effects.generations == [[10, 20]]
+    assert effects.disabled == [(USER_IDS["ana"], "disabled")]
+    facts = {key.value: value for key, value in effects.audited[0].change_summary.facts}
+    assert facts == {"accounts_resurrected_count": 1, "override_lines_count": 2}
+
+
+def test_un_fallo_de_auditoria_despues_de_anexar_sale_3_sin_volcar_el_detalle(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def failing_record(_connection: object, _entry: object) -> None:
+        raise OperationalError("INSERT secreto-dato", {"p": "digest-secreto"}, Exception("DETAIL: digest-secreto"))
+
+    monkeypatch.setattr("melora.audit.store.record", failing_record)
+    typed(INSTANCE_ID, "1")
+
+    code = cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    assert code == 3
+    captured = capsys.readouterr()
+    assert "OperationalError" in captured.err and "NO arranques" in captured.err
+    assert "secreto" not in captured.out + captured.err
+    # El anexo ya ocurrio y la transaccion se deshizo: la cuenta NO quedo desactivada.
+    assert effects.events[-2:] == ["append", "rollback"]
+
+
+def test_un_fallo_antes_de_anexar_sale_1_y_no_deja_nada(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+    def refusing_append(*_args: object, **_kwargs: object) -> list[int]:
+        raise JournalReconciliationError("no es un user_deleted vigente")
+
+    monkeypatch.setattr("melora.platform.security_journal.reconcile.append_overridden_to_journal", refusing_append)
+    typed(INSTANCE_ID, "1")
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 1
+    assert effects.audited == []
+    assert effects.events[-1] == "rollback"
+
+
+def _journal_with_enabled_then_deleted(path, digest: bytes) -> None:
+    """gen 1 inicio, gen 2 `user_enabled` de la cuenta (posterior a la copia), gen 3 su `user_deleted`."""
+    from datetime import datetime, timezone
+
+    from melora.platform.security_journal.format import GENESIS_PREV, build_line
+
+    tombstone = {
+        "id": str(uuid.UUID(int=digest[0])),
+        "subject_digest": digest.hex(),
+        "digest_key_version": 1,
+        "pseudonym": f"deleted-user:{digest[0]:026X}",
+        "deleted_at": "2026-11-20T00:00:00+00:00",
+    }
+    entries = [
+        ("journal_initialized", None, None, {}),
+        ("user_enabled", digest, 1, {"via": "admin"}),
+        ("user_deleted", digest, 1, {"tombstone": tombstone}),
+    ]
+    lines, prev = [], GENESIS_PREV
+    for generation, (kind, subject, version, payload) in enumerate(entries, start=1):
+        line, prev = build_line(
+            kind=kind, instance_id=uuid.UUID(int=1), generation=generation,
+            at=datetime(2026, 11, 25, tzinfo=timezone.utc), subject_digest=subject,
+            digest_key_version=version, payload=payload, prev=prev,
+        )
+        lines.append(line)
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def _last_status_for(path, digest: bytes) -> str:
+    from melora.platform.security_journal.reapply_plan import SetAccountStatus, plan_security_reapply
+    from melora.platform.security_journal.reconcile import read_journal_fields
+
+    operations = plan_security_reapply(read_journal_fields(path), journal_generation=1)
+    return [op.status for op in operations if isinstance(op, SetAccountStatus) and op.subject.subject_digest == digest][-1]
+
+
+def test_el_plan_de_reaplicacion_termina_con_la_cuenta_desactivada_aunque_hubiera_un_user_enabled_posterior(tmp_path) -> None:
+    """Protege D-93 sobre el diario REAL: el 4B reaplica por generacion y gana la ultima linea de estado."""
+    from melora.platform.keyring import Keyring
+    from melora.platform.security_journal.reconcile import append_overridden_to_journal
+
+    keyring = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+    journal = tmp_path / "journal.jsonl"
+    digest = b"\x0a" * 32
+    _journal_with_enabled_then_deleted(journal, digest)
+
+    # Sin las lineas `user_disabled` (lo que hacia el override a secas) el 4B reactiva la cuenta.
+    plain = tmp_path / "plain.jsonl"
+    plain.write_bytes(journal.read_bytes())
+    append_overridden_to_journal(plain, keyring, [3])
+    assert _last_status_for(plain, digest) == "active"
+
+    written = append_overridden_to_journal(journal, keyring, [3], disable_subjects=True)
+
+    assert written == [4]  # solo el override se devuelve; la desactivacion va detras (gen 5)
+    assert _last_status_for(journal, digest) == "disabled"
+    assert len(journal.read_text(encoding="utf-8").splitlines()) == 5
+
+
+def test_una_confirmacion_rechazada_no_toca_nada(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], no_effects: list[str]
+) -> None:
+    typed(INSTANCE_ID, "all", "no")
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 2
+    assert no_effects == []
+
+
+def test_sin_la_bandera_ni_se_intenta_un_efecto(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], no_effects: list[str]
+) -> None:
+    typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
+
+    assert cli._restore_historical(settings, _args()) == 2
     assert no_effects == []
 
 

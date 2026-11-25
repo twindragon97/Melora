@@ -160,6 +160,9 @@ class AuditAction(StrEnum):
     #: Un admin pulsa «Back up now» (M25 P7, D-397). Se escribe ANTES de arrancar la pasada y solo si la pulsacion se
     #: acepta: una negativa no audita. Sin recurso ni resumen: la ruta solo entrega actor y sesion, nunca rutas.
     BACKUP_MANUAL_REQUESTED = "backup.manual.requested"
+    #: `melora restore-historical --ignore-tombstones` anula tombstones y deja disabled a las cuentas resucitadas
+    #: (M25 P9 S2b, ADR-0004 §8.6). Actor `system`, sin recurso, y un resumen de solo recuentos: ni nombres ni digests.
+    RESTORE_TOMBSTONES_OVERRIDDEN = "restore.tombstones_overridden"
 
 
 class AuditOutcome(StrEnum):
@@ -344,6 +347,8 @@ class SummaryKey(StrEnum):
     REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT = "reapply_protected_owner_skipped_count"
     EXTERNAL_ACCOUNTS_UNLINKED_COUNT = "external_accounts_unlinked_count"
     CREDENTIALS_MARKED_MUST_CHANGE_COUNT = "credentials_marked_must_change_count"
+    ACCOUNTS_RESURRECTED_COUNT = "accounts_resurrected_count"
+    OVERRIDE_LINES_COUNT = "override_lines_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -582,6 +587,17 @@ class ChangeSummary:
                 (SummaryKey.REAPPLY_PROTECTED_OWNER_SKIPPED_COUNT, reapply_protected_owner_skipped),
                 (SummaryKey.EXTERNAL_ACCOUNTS_UNLINKED_COUNT, external_accounts_unlinked),
                 (SummaryKey.CREDENTIALS_MARKED_MUST_CHANGE_COUNT, credentials_marked_must_change),
+            )
+        )
+
+    @classmethod
+    def tombstones_overridden(cls, accounts_resurrected: int, override_lines: int) -> ChangeSummary:
+        """Cuentas resucitadas y lineas `tombstones_overridden` anexadas al diario. Son numeros distintos: el diario
+        lleva una linea por version de clave, no una por cuenta. Nunca cuales cuentas ni sus digests."""
+        return cls(
+            facts=(
+                (SummaryKey.ACCOUNTS_RESURRECTED_COUNT, accounts_resurrected),
+                (SummaryKey.OVERRIDE_LINES_COUNT, override_lines),
             )
         )
 

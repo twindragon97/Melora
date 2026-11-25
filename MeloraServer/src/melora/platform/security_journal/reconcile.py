@@ -44,6 +44,8 @@ from melora.platform.security_journal.writer import (
 
 USER_DELETED_KIND = "user_deleted"
 TOMBSTONES_OVERRIDDEN_KIND = "tombstones_overridden"
+_USER_DISABLED_KIND = "user_disabled"
+_USER_DISABLED_PAYLOAD = {"via": "admin"}
 
 
 class JournalReconciliationError(RuntimeError):
@@ -234,9 +236,21 @@ def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> l
 
 
 def append_overridden_to_journal(
-    journal_file: Path, keyring: Keyring, generations: Iterable[int], *, at: datetime | None = None
+    journal_file: Path,
+    keyring: Keyring,
+    generations: Iterable[int],
+    *,
+    at: datetime | None = None,
+    disable_subjects: bool = False,
 ) -> list[int]:
     """Anexa AL FICHERO uno o varios `tombstones_overridden` que superan los `user_deleted` de esas generaciones.
+
+    **Por que `disable_subjects` tiene valor por omision si el unico llamador pasa `True`:** porque el camino
+    `False` es la CONTRAPRUEBA. Sin la linea `user_disabled` el paso 4B de la reconciliacion vuelve a poner la
+    cuenta `active` —medido: con un `user_enabled` del diario posterior al contador de la base restaurada, la
+    ultima operacion del plan es `active`—, o sea que D-93 se deshacia en silencio. La prueba ejercita las dos
+    ramas en el mismo sitio, y sin la rama `False` no habria forma de demostrar que la linea hace falta. **No es
+    una bandera sin uso: es lo que hace que su prueba no sea vacua.**
 
     El llamador elige REGISTROS del diario por su generacion (la linea N es la generacion N), no digests sueltos.
     Los digests salen del `payload["tombstone"]` de cada `user_deleted` vigente (`read_effective_records`, que es la
@@ -258,7 +272,7 @@ def append_overridden_to_journal(
     union del lector hace idempotente. Limite conocido: NO se ha probado en Linux (solo en Windows, donde el lector
     no toma cerrojo).
 
-    Devuelve las generaciones escritas. Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`): desde asyncio, usar
+    Devuelve las generaciones de los OVERRIDES escritos (no las de los `user_disabled` opcionales). Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`): desde asyncio, usar
     `asyncio.to_thread`. Los mensajes llevan recuentos, nunca digests.
     """
     wanted = set(generations)
@@ -289,6 +303,10 @@ def append_overridden_to_journal(
 
     moment = datetime.now(timezone.utc) if at is None else at
     written: list[int] = []
+    # Con `disable_subjects`, tras los overrides va un `user_disabled` por (digest, version) elegido, con digests de
+    # los mismos `user_deleted` vigentes ya validados. Razon: el 4B reaplica `user_enabled` posteriores a la copia
+    # sobre una cuenta que el override ya no marca como resucitada; la ultima linea de estado gana (M25 P9 S2b, D-93).
+    disabled_subjects = sorted({(digest, version) for _, digest, version in chosen}) if disable_subjects else []
 
     # El tipo de la cola, y no `Any`: es la frontera con `append_lines_to_journal`, y un `Any` ahi dejaria de
     # comprobar justo lo que se cruza. `_FileTail` es privado del MODULO pero convencion del PAQUETE —`startup.py`
@@ -312,6 +330,19 @@ def append_overridden_to_journal(
             )
             lines.append(line)
             written.append(generation)
+        for digest, version in disabled_subjects:
+            generation += 1
+            line, previous_hash = build_line(
+                kind=_USER_DISABLED_KIND,
+                instance_id=uuid.UUID(tail.instance_id),
+                generation=generation,
+                at=moment,
+                subject_digest=digest,
+                digest_key_version=version,
+                payload=_USER_DISABLED_PAYLOAD,
+                prev=previous_hash,
+            )
+            lines.append(line)
         return lines
 
     try:
