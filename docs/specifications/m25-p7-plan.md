@@ -327,7 +327,7 @@ sigue describe **el código**, no la intención:
 | el lector de la **copia buena** falla **y** no queda marca utilizable | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el **volumen de copias** |
 | **base caída** al leer la copia buena, sin marca utilizable | **503** | `unavailable` | **sí**: es transitorio |
 | **no se pudo escribir la marca** del intento (camino manual) | **503** | `backup.attempt_mark_unwritable` | **no**: el volumen de instancia no acepta escrituras. **No se volca nada**, así que no deja `.partial` |
-| un **DIRECTORIO** ocupa el nombre de la marca | **503** | `backup.interval_unverifiable`, con detalle propio | **no**, y es el único caso que **no** cura ninguna pasada: `os.replace` no puede sustituir un directorio, así que lo retira el operador. No se volca nada |
+| un **DIRECTORIO** ocupa el nombre de la marca | **503** | `backup.interval_unverifiable`, con detalle propio | **no**: lo retira el operador. Es el único cuyo **nombre** no puede sustituir ninguna pasada **ni con el volumen sano** — `os.replace` no reemplaza un directorio. No se volca nada |
 | no se pudo escribir el **apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
 
 **Y lo que esta tabla ya NO dice, porque el código tampoco:** una marca con **fecha futura** o con **contenido
@@ -336,7 +336,8 @@ la cura. El bloqueo máximo es **intervalo + holgura**, con la holgura compartid
 no un umbral propio.
 
 **CORRECCIÓN (2026-11-25, segunda revisión de la ronda 16).** Reescribí esta tabla para que describiera el código y
-**al día siguiente de reescribirla ya estaba atrás**: el caso del **directorio** se añadió después y no toqué la
+**unas horas después ya estaba atrás** (el mismo día, no al siguiente): el caso del **directorio** se añadió
+después y no toqué la
 tabla. Peor, dejó **dos frases falsas**, y las dos las había escrito yo creyendo que las estaba corrigiendo:
 
 - *«una marca con contenido basura ya no da 503»* — un directorio **no es un fichero corriente**, o sea que antes
@@ -351,13 +352,20 @@ seguía en pie en un docstring, en un comentario y aquí. *Al corregir una frase
 sitio donde la vi.*
 
 **Y una cosa que la revisión midió y es MÁS fuerte de lo que yo creía**, así que conviene no perderla: el arreglo del
-texto del 409 no depende del truncado a segundos. La marca se escribe **antes** del volcado y el nombre del
-directorio sale de un reloj **posterior**, así que `copia − marca` va de **−1 s** (puro truncado) a **+la duración del
-volcado**. Y la comprobación de «resuelta» es **de un solo lado** —falla sólo si la copia es **más vieja** que la
-marca por más de 2 s—, así que **un volcado largo sólo hace la copia más NUEVA y la mantiene resuelta**: la duración
-no puede romperlo, y lo único que puede envejecer la copia es el truncado, como mucho 1 s, muy dentro de los 2 s.
-Mi comentario decía que la marca es «mayor» que la copia, y eso acierta sólo por el truncado; la razón de fondo es el
-orden de escritura más el que la comprobación no sea simétrica.
+texto del 409 no depende del truncado a segundos. **CORRECCIÓN sobre lo que yo mismo escribí aquí** (y es la segunda
+vuelta del mismo párrafo, así que conviene leerla entera): escribí que el nombre del directorio sale de un reloj
+**posterior** al volcado y que por tanto `copia − marca` llega hasta «+la duración del volcado». **Las dos cosas son
+falsas, y lo medí**: `database_dump.py:513` toma `started = clock()` **antes** de conectar y de volcar, y `:533`
+compone el nombre con **ese mismo** `started`. O sea que **la duración del volcado no entra nunca** en la diferencia:
+la cota superior es sólo lo que pasa entre escribir la marca y ese reloj, milisegundos. `copia − marca ∈ (−1 s, +ε]`.
+
+La conclusión no cambia y de hecho queda **más** firme —la duración es **irrelevante**, no sólo inofensiva—, pero el
+razonamiento era inventado, y era justo lo que el párrafo decía querer conservar.
+
+**Lo que esto enseña, y es sobre mí:** el mecanismo me lo dio un informe de revisión y yo lo escribí en un documento
+**como medido**, sin abrir el fichero. Mi propia regla dice que los informes de los agentes no se toman al pie de la
+letra y que lo medido se separa de lo inferido; aquí verifiqué la **conclusión** y no el **mecanismo**, que es media
+verificación. *Un hecho que llega en un informe ajeno no se escribe como medido hasta que uno lo mide.*
 
 **Tres decisiones de esa pieza que conviene no volver a razonar:**
 
@@ -365,8 +373,11 @@ orden de escritura más el que la comprobación no sea simétrica.
    adelantado dejarían al owner **sin botón para siempre**. **Y la forma importa**: se **descarta**, no se recorta. Un
    recorte se recalcula en cada petición, así que bloquearía igual de por vida, sólo con un `Retry-After` que miente.
 2. **Si no se puede comprobar cuándo fue el último INTENTO, el botón NO arranca.** Si abriera la puerta, la
-   protección desaparecería **justo cuando el disco va mal**, que es cuando más hace falta. **Pero «no saber» es
-   sólo el fallo de E/S**: el contenido basura no es una incógnita, es basura. Y la asimetría es deliberada —
+   protección desaparecería **justo cuando el disco va mal**, que es cuando más hace falta. **Pero el botón se niega
+   por dos motivos distintos, y sólo uno es «no saber»:** el **fallo de E/S** (no se sabe, y lo cura el operador
+   arreglando el volumen) y **un directorio ocupando el nombre** (ahí **sí** se sabe; lo que no se puede es
+   arreglarlo escribiendo, porque `os.replace` no sustituye un directorio). Lo que **no** niega es la basura **de
+   contenido**: no es una incógnita, es basura, y se descarta. Y la asimetría es deliberada —
    el fallo de la marca niega siempre, el de la copia buena sólo si no queda marca— porque **un intento fallido no
    deja copia buena**, así que la copia buena no acota los intentos.
 3. **Se audita toda pulsación que pase el intervalo**, y el apunte va **antes** de arrancar: lo que se audita es

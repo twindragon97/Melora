@@ -262,10 +262,12 @@ class TestHardenedRead:
     def test_symlink_is_cured_by_a_write(self, tmp_path: Path) -> None:
         """`rename()` sustituye el enlace mismo (no su destino): por eso es basura curable y no un nombre ocupado.
 
-        Nota de plataforma (medida por la revision): SOLO en Windows, un enlace o junction a un DIRECTORIO se clasifica
-        como basura (`lstat` dice enlace) pero `MoveFileEx` no puede sustituirlo, asi que cada pulsacion acabaria en
-        503. En Linux `rename()` si sustituye un enlace, el despliegue no esta afectado, y en POSIX el directorio es el
-        unico no-fichero-corriente que `os.replace` no puede sustituir: la frontera esta bien acotada."""
+        Nota de plataforma, CORREGIDA tras medirla en Windows (la version anterior decia «un enlace o junction» y la
+        mitad del junction era falsa): un *junction* a un directorio da `S_ISDIR` en `lstat`, asi que se clasifica
+        como NOMBRE OCUPADO y se trata bien. El hueco de Windows es solo el **enlace simbolico** a un directorio:
+        `lstat` dice enlace, se clasifica como basura, pero `MoveFileEx` no puede sustituirlo, asi que cada pulsacion
+        acabaria en 503. En Linux `rename()` si sustituye un enlace, el despliegue no esta afectado, y en POSIX el
+        directorio es el unico no-fichero-corriente que `os.replace` no puede sustituir: la frontera esta acotada."""
         target = tmp_path / "otro"
         target.write_text("destino intacto\n")
         (tmp_path / ATTEMPT_MARK_NAME).symlink_to(target)

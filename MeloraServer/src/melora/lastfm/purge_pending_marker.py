@@ -494,7 +494,8 @@ def _read_dismissal_entries(ledger: Path) -> list[str]:
         handle = os.fdopen(descriptor, "rb")
     except BaseException:
         # `io.open` NO cierra el descriptor si falla al construir el `FileIO` sobre el (sin esto se filtra), pero SI lo
-        # cierra si falla despues de crearlo (el `fstat` de `st_blksize`, un `MemoryError` al crear el buffer). En ese
+        # cierra si falla despues de crearlo (con `buffering<0`, que es lo que usa `os.fdopen(fd, "rb")`, el
+        # `isatty()` que `io.open` consulta, o un `MemoryError` al construir el buffer). En ese
         # segundo caso el `os.close` es un segundo cierre, y hace dos danos distintos. El `OSError` taparia la
         # excepcion verdadera, y de eso protege tragarlo: lo que sale es siempre la original, porque el `raise` de
         # abajo es incondicional. Lo que NO arregla tragarlo es el otro: si otro hilo ya reutilizo el numero, el
