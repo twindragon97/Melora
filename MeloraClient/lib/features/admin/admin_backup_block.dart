@@ -118,7 +118,7 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
       if (inProgress && _outcome != null) {
         setState(() => _outcome = null);
       }
-      _syncPolling(inProgress);
+      _syncPolling(inProgress || _isOwnPassRunning(next));
     }, fireImmediately: true);
   }
 
@@ -134,12 +134,28 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
         value.status.state == BackupHealthState.inProgress;
   }
 
+  /// El recuerdo de ESTA pulsación dice `running`. Se sondea también por él y
+  /// no solo por `state`: que «pasada corriendo» implique `in_progress` es un
+  /// invariante del servidor que este cliente no comprueba, y si no se cumpliera
+  /// el aviso no aparecería jamás. El recuerdo vive en memoria del servidor, así
+  /// que un reinicio lo borra y el sondeo para.
+  bool _isOwnPassRunning(AsyncValue<BackupStatusResult> result) {
+    final BackupStatusResult? value = result.value;
+    if (value is! BackupStatusApplied) {
+      return false;
+    }
+    final ManualPassMemory? pass = value.status.manualPass;
+    return pass != null &&
+        pass.status == ManualPassStatus.running &&
+        pass.belongsTo(_acceptedStartedAt);
+  }
+
   /// No hace falta tope de intentos: `in_progress` es «marca sin resolver y
   /// clave 15 tomada», y esa clave es un advisory lock de Postgres que se
   /// suelta cuando muere la sesión que la tiene. Un `in_progress` huérfano
   /// pasa solo a `failed`, y entonces el sondeo para.
-  void _syncPolling(bool inProgress) {
-    if (!inProgress) {
+  void _syncPolling(bool shouldPoll) {
+    if (!shouldPoll) {
       _poll?.cancel();
       _poll = null;
       return;
@@ -375,9 +391,16 @@ class _TryAgain extends StatelessWidget {
 ///   funcionar nunca.
 /// - `failed`: hay que mirar por qué falló antes de repetir (plan §2.3).
 ///
-/// Cualquier otra negativa —incluidos los tres 503 de volumen y cualquier
-/// `code` que esta versión del cliente no conozca— **conserva el botón**, porque
-/// la cura puede ser una acción del operador y entonces pulsar es lo correcto.
+/// Cualquier otra negativa conserva **algún control**, no siempre el mismo: las
+/// cuatro reintentables (`busy`, `restorePending`, `tooRecent`, `unavailable`)
+/// sustituyen «Back up now» por «Try again»; los tres 503 de volumen conservan
+/// el botón porque la cura puede ser una acción del operador y entonces pulsar
+/// es lo correcto. Un fallo sin `code` conocido sigue el `canRetry` del fallo:
+/// red o 503 desconocido dan «Try again», cualquier otro estado da el botón.
+///
+/// Una pasada manual que acaba `failed` recibe el mismo trato que la negativa
+/// `backup.failed`: el mismo mensaje no cambia de controles según por dónde
+/// llegó.
 const Set<BackupRefusal> _noControlRefusals = <BackupRefusal>{
   BackupRefusal.notConfigured,
   BackupRefusal.failed,
@@ -423,8 +446,10 @@ class _BackupNowControl extends StatelessWidget {
     //   servidor, así que ponerla exige reiniciarlo y la pantalla se recarga
     //   sola; pulsar no puede funcionar nunca.
     // - `failed` no lo lleva: hay que mirar por qué falló antes de repetir.
-    // - Un fallo que el cliente NO reconoce (código nuevo, estado HTTP
-    //   inesperado, un 403 por permiso revocado) también lo lleva.
+    // - Un fallo que el cliente NO reconoce y no es transitorio (código nuevo
+    //   con un estado distinto de 503, un 403 por permiso revocado) también lo
+    //   lleva. Sin respuesta o con un 503 desconocido, en cambio, sale «Try
+    //   again» (`canRetry`), no el botón.
     //
     // Y la regla se escribe por el lado de QUITAR, no por el de conservar, que
     // es la corrección de mi propia formulación anterior: decía que los casos
@@ -439,7 +464,12 @@ class _BackupNowControl extends StatelessWidget {
       BackupStartFailure() => !canRetry,
       _ => false,
     };
-    final bool offersButton = shown == null || isStarting || keepsButton;
+    // Una pasada `failed` de esta pulsación no deja el botón, igual que la
+    // negativa `backup.failed` (están en la misma situación: hay que mirar por
+    // qué falló antes de repetir).
+    final bool passFailed = pass?.status == ManualPassStatus.failed;
+    final bool offersButton =
+        (shown == null && !passFailed) || isStarting || keepsButton;
     return _Card(
       children: <Widget>[
         if (shown != null && !isStarting)
@@ -563,7 +593,7 @@ class _PassResultNotice extends StatelessWidget {
         AppStrings.backupRefusedFailedDetail,
       ),
       ManualPassStatus.unknown => (
-        AppStrings.backupPassSkippedTitle,
+        AppStrings.backupPassUnknownTitle,
         AppStrings.backupPassUnknownDetail(_clip(pass.rawStatus)),
       ),
     };
@@ -602,7 +632,13 @@ class _PassResultNotice extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 AppStrings.backupPassTechnicalDetail(_singleLine(errors)),
-                maxLines: 1,
+                // TRES lineas, no una. Con `maxLines: 1` la elipsis cortaba por
+                // el final, o sea justo por el NOMBRE DE LA CLASE, que es el
+                // unico dato util de esta linea: «Technical detail:
+                // attempt_mark_error=PermissionError» son 52 caracteres y no
+                // caben. Es el mismo defecto que la fila nocturna, dos pantallas
+                // arriba, y se me quedo aqui al arreglar alli.
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.caption.copyWith(
                   color: AppColors.textMuted,
@@ -809,7 +845,10 @@ class _NightlyRow extends StatelessWidget {
             // no es gusto. Con una zona IANA real
             // (`America/Argentina/Buenos_Aires`, 30 caracteres, que se pone con
             // `MELORA_BACKUP_TIMEZONE`) la fila desbordaba: 246 px en movil y 18
-            // en escritorio. Acotarla con elipsis quitaba el desbordamiento pero
+            // en escritorio (medido con la fuente de prueba de `flutter test`,
+            // sin `FontLoader`: los glifos no son los reales, asi que las cifras
+            // son orientativas; que desbordaba en las dos shells no depende de
+            // ellas). Acotarla con elipsis quitaba el desbordamiento pero
             // dejaba «America/Arge…», o sea destruia el motivo por el que D-400
             // hace que el servidor mande la zona en vez de fijar «03:00». Y en
             // una sola linea NO CABE ni quedandose con toda la fila, asi que no

@@ -112,12 +112,13 @@ Map<String, dynamic> _finished(
   String status, {
   String startedAt = _passStartedAt,
   String? error,
+  String? attemptMarkError,
 }) => <String, dynamic>{
   'status': status,
   'started_at': startedAt,
   'finished_at': '2026-11-25T10:00:05.000000+00:00',
   'error': error,
-  'attempt_mark_error': null,
+  'attempt_mark_error': attemptMarkError,
   'retention_error': null,
   'partial_sweep_error': null,
 };
@@ -450,6 +451,26 @@ void main() {
         expect(zone.didExceedMaxLines, isFalse);
       });
 
+      // El `Text` de debajo ya sale limpio; lo que esta prueba guarda es la
+      // etiqueta de `Semantics`, que es lo que oye el lector de pantalla.
+      testWidgets('nocturna: la etiqueta semántica no lleva caracteres de '
+          'control', (tester) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        await _pump(
+          tester,
+          _FakeBackup(_applied(_body(nightlyTimezone: 'UTC\nEvil\u0007Zone'))),
+          shell: shell,
+        );
+
+        expect(
+          find.bySemanticsLabel(
+            '${AppStrings.backupNightlyLabel} On · 03:00 UTC Evil Zone',
+          ),
+          findsOne,
+        );
+        semantics.dispose();
+      });
+
       testWidgets('fallo: marca persistente y «Try again» pide solo copias', (
         tester,
       ) async {
@@ -558,8 +579,51 @@ void main() {
 
           expect(find.text(entry.value), findsOne);
           expect(find.byIcon(Icons.error_outline_rounded), findsOne);
+          // `failed` recibe el trato de la negativa `backup.failed`: sin
+          // botón ni «Try again». Las saltadas, en cambio, se pueden repetir.
+          expect(
+            find.text(AppStrings.backupNowLabel),
+            entry.key == 'failed' ? findsNothing : findsOne,
+          );
+          expect(find.text(AppStrings.storageTryAgain), findsNothing);
         });
       }
+
+      testWidgets('pasada running en la relectura: se sondea y el aviso '
+          'aparece al terminar', (tester) async {
+        final _FakeBackup backup = _FakeBackup(_applied(_body()));
+        await _pump(
+          tester,
+          backup,
+          shell: shell,
+          start: _FakeStart(BackupStartAccepted(startedAt: accepted)),
+          canRun: true,
+        );
+        // El estado ya NO es in_progress pero el recuerdo dice `running`.
+        backup.next = _applied(_body(manualPass: _finished('running')));
+        await tester.tap(find.text(AppStrings.backupNowLabel));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(AppStrings.backupPassSkippedLockBusyDetail),
+          findsNothing,
+        );
+        final int before = backup.calls;
+
+        backup.next = _applied(
+          _body(manualPass: _finished('skipped_lock_busy')),
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump();
+        await tester.pump();
+
+        expect(backup.calls, greaterThan(before));
+        expect(find.text(AppStrings.backupPassSkippedLockBusyDetail), findsOne);
+        // Terminada, el sondeo para.
+        final int afterDone = backup.calls;
+        await tester.pump(const Duration(seconds: 30));
+        expect(backup.calls, afterDone);
+      });
 
       testWidgets('pasada done: no se duplica el mensaje de la tarjeta', (
         tester,
@@ -618,7 +682,9 @@ void main() {
           acceptedStartedAt: accepted,
         );
 
-        expect(find.text(AppStrings.backupPassSkippedTitle), findsOne);
+        // Título neutro: no afirma que corriera ni que no.
+        expect(find.text(AppStrings.backupPassUnknownTitle), findsOne);
+        expect(find.text(AppStrings.backupPassSkippedTitle), findsNothing);
         expect(find.textContaining('paused_by_vacuum_xxx'), findsOne);
         expect(find.textContaining('x' * 100), findsNothing);
       });
@@ -635,16 +701,31 @@ void main() {
           find.text(AppStrings.backupPassTechnicalDetail('error=OSError')),
           findsOne,
         );
-        expect(
-          tester
-              .widget<Text>(
-                find.text(
-                  AppStrings.backupPassTechnicalDetail('error=OSError'),
-                ),
-              )
-              .maxLines,
-          1,
+      });
+
+      // El peor caso LEGITIMO de esta linea, y se mide sobre el render: la
+      // asercion anterior comprobaba `maxLines == 1`, o sea fijaba el defecto —
+      // con una sola linea la elipsis cortaba por el final, justo por el nombre
+      // de la clase, que es el unico dato util. `find.text` no lo veia porque
+      // busca por el dato del widget.
+      testWidgets('el detalle tecnico mas largo se lee entero', (tester) async {
+        await pressWith(
+          tester,
+          _finished(
+            'skipped_attempt_mark_unwritable',
+            attemptMarkError: 'PermissionError',
+          ),
+          acceptedStartedAt: accepted,
         );
+
+        final RenderParagraph detail = tester.renderObject<RenderParagraph>(
+          find.text(
+            AppStrings.backupPassTechnicalDetail(
+              'attempt_mark_error=PermissionError',
+            ),
+          ),
+        );
+        expect(detail.didExceedMaxLines, isFalse);
       });
 
       testWidgets('con la pasada aún en curso (in_progress) no se pinta el '

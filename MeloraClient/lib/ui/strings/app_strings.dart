@@ -2483,6 +2483,7 @@ abstract final class AppStrings {
   static const String backupPassSkippedAttemptMarkUnwritableDetail =
       "The server's instance storage doesn't accept writes, so the attempt "
       "couldn't be recorded. It has to be fixed before a backup can run.";
+  static const String backupPassUnknownTitle = 'Backup result not recognised';
   static String backupPassUnknownDetail(String rawStatus) =>
       'The server reported a result this app does not know: $rawStatus.';
   static String backupPassTechnicalDetail(String errors) =>
