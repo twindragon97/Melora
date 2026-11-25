@@ -4699,6 +4699,57 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-398 · El aviso de purgado pendiente se puede retirar sin borrar datos (2026-11-25, decidida)
+
+**Por qué existió la pregunta.** La auditoría midió que **el único** que retira el marcador de «purgado de Last.fm
+pendiente» es `lastfm/instance_purge.py`, o sea **`melora lastfm purge-data --yes`**, que **borra datos**: vínculos,
+`sk`, la cola de envíos, los *Liked* y las recomendaciones de **todos** los usuarios.
+
+Y hay casos en que el aviso es **inofensivo** — un «no se pudo determinar» que luego resulta que no hacía falta, o
+un confirmado ya atendido. Hoy, para quitarlo, el operador tiene que **ejecutar el purgado destructivo o borrar el
+fichero a mano** (que el propio texto del aviso le dice que no haga). Mientras esté, `lastfm_purge_pending` sale
+`true` para siempre en la ruta de estado.
+
+**El argumento que la decidió, y no es de comodidad:** un aviso cuya retirada cuesta eso **se acaba ignorando**, y
+entonces el siguiente —el que sí importa— también. Un aviso que no se puede retirar legítimamente deja de ser una
+señal.
+
+**Respuesta del owner:** sí, un comando que **sólo** retira el aviso y **deja rastro** de quién y cuándo.
+
+**Consecuencias:**
+1. Un comando propio (del estilo `melora lastfm dismiss-purge-notice`), separado del purgado, que **no toca ningún
+   dato** del proveedor.
+2. **Tiene que dejar rastro**, porque retirar un aviso exigido por los ToS 9.3 es una decisión del operador y debe
+   ser auditable. Sin rastro, esto sería exactamente el silencio que el aviso evita.
+3. **El texto del aviso tiene que cambiar**: hoy dice «no lo borres a mano», y pasará a nombrar el comando con el
+   que se retira.
+4. **No sustituye al purgado.** Retirar el aviso no cumple la obligación: sólo dice que el operador la ha evaluado.
+   Eso tiene que quedar dicho en el propio comando, o invitaría a cerrarlo sin mirar.
+
+### D-397 · El botón de copia manual lleva intervalo mínimo y apunte de auditoría (2026-11-25, decidida)
+
+**Por qué existió la pregunta.** La auditoría del `POST /api/v1/admin/backups` encontró que una pasada buena aplica
+la retención de **7**, así que **siete pulsaciones expulsan los siete puntos de recuperación anteriores** y los
+sustituyen por siete copias del estado actual — que, con una sesión de administrador robada, es un estado **ya
+comprometido**. Medido además: **no** hay límite de frecuencia para esa ruta, **no** exige reautenticación reciente
+—que sí exigen borrar un usuario, los ajustes del servidor y el reinicio de credenciales— y **no** escribe apunte de
+auditoría, siendo **la única** mutación de administración sin él con más de diez precedentes.
+
+Hay un segundo efecto del mismo origen: una pasada **fallida** deja su `.partial` **con el volcado dentro**, y el
+barrido sólo corre después de un volcado **bueno**. Así que con un fallo persistente —disco lleno— las pulsaciones
+repetidas **acumulan un volcado completo abandonado cada una**, en `/backups`, que puede ser el disco externo.
+
+**Respuesta del owner:** intervalo mínimo entre pasadas manuales **más** apunte de auditoría con el actor.
+**Descartada** la reautenticación reciente: convertiría un clic en pedir la contraseña cada vez.
+
+**Consecuencias:**
+1. El botón **se niega** si la última copia buena es demasiado reciente, con su propio `code` para que la pantalla
+   lo distinga de «ocupado» y **no** ofrezca reintentar.
+2. **Cada pulsación deja un apunte de auditoría con quién la pidió.** Era la única acción de administración sin él.
+3. El intervalo **cierra también** la acumulación de `.partial` por pulsación, porque limita el ritmo.
+4. **Lo que NO cubre:** la nocturna no pasa por ahí, así que el intervalo no la afecta; y si el fallo es
+   persistente, el `.partial` de la pasada fallida sigue limpiándose sólo en la pasada siguiente **que funcione**.
+
 ### D-396 · Se cierra la clase entera: un lector endurecido común para los ficheros de los volúmenes (2026-11-24, decidida)
 
 **Por qué existió la pregunta.** Al endurecer dos lectores de ficheros del volumen de instancia, las dos puertas
