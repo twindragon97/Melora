@@ -320,9 +320,31 @@ propio lector**.
 rastro **no identifica a una persona** y **lo dice**: acredita que **alguien con acceso al servidor** lo retiró en
 ese instante. **Fingir una identidad es peor que no tenerla.**
 
-**Orden, y es lo que evita un rastro falso:** primero se **borra** el aviso, después se escribe el rastro. Al revés
-quedaría rastro de una retirada **que no ocurrió**. Y si el rastro falla, la retirada **se mantiene** —el operador
-ya decidió— pero **se dice en voz alta** en vez de fingir que quedó anotado.
+**Orden, corregido tras la auditoría (2026-11-25).** La primera versión borraba el aviso y **luego** escribía el
+rastro, con el argumento de no anotar una retirada que no ocurrió. El argumento era bueno y el orden **insuficiente**:
+si el rastro fallaba, el aviso ya estaba borrado, **no quedaba nada** y el comando **salía con 0** prometiendo un
+«registro del servidor» que la auditoría **verificó que no existe** —el registro va al `stdout` del propio proceso y
+este comando se ejecuta en una orden de una sola vez, así que no llega al registro del contenedor—.
+
+**El orden correcto tiene tres pasos, no dos:**
+
+1. **preparar** el rastro (leer el historial, escribir y sincronizar un temporal) **ANTES** de borrar el aviso. Si
+   esto falla, **no se retira nada**: el aviso se queda puesto, que es el lado seguro, y el comando sale **1**.
+   *Preparar el temporal todavía no anota nada*, así que el argumento original se conserva intacto;
+2. **borrar** el aviso;
+3. **publicar** el rastro con `os.replace`, que es el paso que de verdad anota.
+
+Con eso el camino «retirado sin rastro» se reduce a que falle **ese último `replace`**, y aun entonces el comando
+sale con **3** —ni 0 ni 1— y el mensaje **ya no promete ningún registro**: dice que la retirada **no quedó anotada
+en ningún sitio persistente** y que el operador lo apunte por su cuenta.
+
+**Códigos de salida del comando:** **0** retirado con rastro (o no había aviso) · **1** no se retiró · **3**
+retirado **sin** rastro.
+
+**Y la advertencia que volvió al aviso.** La primera versión **quitó** del texto la frase «No lo borres a mano», así
+que nada desaconsejaba ya el `rm` — y borrarlo a mano **no deja rastro ninguno**. O sea que la pieza mejoró el camino
+bueno y **dejó uno peor que antes**. Repuesta en los dos textos, redactada con el **porqué** y no como prohibición:
+el comando es lo que deja constancia.
 
 **Medido por mí:** ese historial **no viaja en la copia ni se restaura** (la restauración sólo toca medios y
 carátulas), así que **una restauración no lo rebobina**, igual que la marca de agua.
