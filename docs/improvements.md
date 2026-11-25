@@ -4566,6 +4566,59 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 100. La frase que promete más que el código: diez veces en un día, y el mecanismo es identificable (2026-11-25)
+
+El trabajo de la ronda 16 se cerró con **tres pasadas completas** de revisión y auditoría, las tres **PASS en
+comportamiento**: ni un defecto de lógica, ni una prueba vacua en las dos últimas. **Todo lo que encontraron al final
+era de una sola clase: una frase que afirma más de lo que el código cumple.** Y salió **unas diez veces en el día**,
+así que ya no es mala suerte, es un modo de fallo mío con causa identificable.
+
+### Las diez, para que el patrón se vea
+
+| dónde | lo que decía | lo que el código hacía |
+|---|---|---|
+| `README.md:186` | apagar la nocturna deja el botón manual funcionando | quedaba bloqueado para siempre |
+| docstring del lector de la marca | «se autocura, porque la próxima pasada la sobrescribe» | con la nocturna apagada no se autocura |
+| comentario del intervalo | «una sola regla sin excepciones» | tenía una, y era el agujero que la regla venía a tapar |
+| `detail` del 503 | revisa que el **volumen de copias** esté montado | la marca vive en el de **instancia** |
+| `detail` del 503 del directorio | montado / espacio / sólo lectura | ninguna de las tres era la causa |
+| 409 | «el último **intento**, que pudo no dejar copia» | la copia existía y era perfecta |
+| commit del validador | «una comprobación compartida» | faltaba en **dos** lectores más |
+| docstring de `is_safe_instance_id` | enumeraba dos llamadores | eran cuatro |
+| comentario de la guarda del descriptor | el motivo es un cambio de tipo del fichero | **imposible**: un descriptor no cambia de tipo |
+| tabla del plan | «la basura ya no da 503», «el único que no cura una pasada» | el directorio sí da 503, y no es el único |
+
+### Las dos causas, y la segunda es la que no había visto
+
+**1. Corregir una frase no corrige sus copias.** Arreglé la promesa del `README`, y la misma promesa seguía en pie en
+un docstring. Arreglé el commit del validador, y la misma enumeración seguía un nivel más abajo. Reescribí la tabla
+del plan, y la frase falsa seguía tres párrafos más abajo. **Al corregir una afirmación hay que buscar sus copias con
+`grep`, no sólo arreglar el sitio donde la vi.**
+
+**2. Escribo como medido lo que me llega en un informe ajeno.** Ésta es la grave, y me pasó **dos veces el mismo
+día**, las dos **dentro de una corrección**:
+
+- Un informe de revisión me dijo que el nombre del directorio de la copia sale de un reloj **posterior** al volcado.
+  Lo escribí en el plan como medido. La pasada siguiente lo midió: `database_dump.py:513` toma el instante **antes**
+  de conectar y volcar. Mi párrafo razonaba sobre una cota inventada — y lo había escrito **precisamente** para
+  anotar «lo que la revisión midió mejor que yo».
+- Otro informe dijo que en Windows «un enlace **o junction** a directorio» se clasifica como basura. Lo pasé en un
+  encargo y acabó en el docstring de una prueba. Medido después: un *junction* da `S_ISDIR`, así que se clasifica
+  **bien**. Hice el hueco de Windows más ancho de lo que es.
+
+**La regla que faltaba, y que ya estaba a medias en mi memoria** («no tomar los informes al pie de la letra»,
+«separar lo medido de lo inferido»): en los dos casos **verifiqué la conclusión y no el mecanismo**, que es media
+verificación y basta para propagar un hecho falso. *Un hecho que llega en un informe ajeno no se escribe como medido
+hasta que uno lo mide — y la conclusión correcta no avala el razonamiento que la acompaña.*
+
+### Y el corolario sobre cuándo parar
+
+El mismo comentario de la guarda del descriptor se corrigió **tres** veces en el día: una por poner la guarda, otra
+porque su motivo era imposible, y otra porque el ejemplo del motivo nuevo también lo era. Las correcciones de prosa
+**introducen prosa nueva**, así que esta clase no converge sola. La regla práctica que salió: **se para cuando una
+pasada no encuentra nada de comportamiento ni ninguna prueba vacua**, y lo que quede de redacción se cierra con una
+comprobación acotada —«¿es falsa alguna de estas cinco frases?»— en vez de otra revisión entera.
+
 ## 99. La ronda 16, cerrada: la auditoría da PASS y me corrige una afirmación del commit (2026-11-25)
 
 **Estado: PASS de la auditoría, sin hallazgos explotables.** Batería medida por mí tras cerrar las trece piezas:
