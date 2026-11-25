@@ -102,7 +102,7 @@ def purge_old_backups(
     for leftover in _purging_leftovers(instance_dir):
         _remove(leftover, remove_tree, failed)
 
-    good, uncounted = _scan_backups(instance_dir, now or datetime.now(UTC))
+    good, uncounted = scan_backups(instance_dir, now or datetime.now(UTC))
     ordered = [path for path in good if path.name == new_backup_dir.name]
     ordered += [path for path in good if path.name != new_backup_dir.name]
     kept = ordered[:retained_count]
@@ -133,10 +133,10 @@ def latest_good_backup(instance_dir: Path, *, now: datetime | None = None) -> Pa
     """La copia buena mas reciente de la instancia, o `None` si no hay ninguna (origen del enlazado de ficheros).
 
     De ella heredan TODAS las copias futuras, y «buena» ya exige coherencia con su sitio y su nombre, un nombre no
-    futuro y un volcado presente (ver `_scan_backups`): un directorio plantado o creado con el reloj
+    futuro y un volcado presente (ver `scan_backups`): un directorio plantado o creado con el reloj
     adelantado no puede ser `good[0]` para siempre.
     """
-    good, _ = _scan_backups(instance_dir, now or datetime.now(UTC))
+    good, _ = scan_backups(instance_dir, now or datetime.now(UTC))
     return good[0] if good else None
 
 
@@ -230,8 +230,11 @@ def _is_plain_directory(entry: Path) -> bool:
         return False
 
 
-def _scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[UncountedBackup]]:
-    """Copias buenas (la mas reciente primero) y directorios con nombre de copia que no cuentan, en un solo paso."""
+def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[UncountedBackup]]:
+    """Copias buenas (la mas reciente primero) y directorios con nombre de copia que no cuentan, en un solo paso.
+
+    Es de SOLO LECTURA (no borra ni renombra nada): es la que debe usar un `GET`. `purge_old_backups` la usa y ademas
+    purga, asi que su `uncounted` no sirve a quien solo quiere mirar."""
     keyed: list[tuple[tuple[datetime, str], Path]] = []
     uncounted: list[UncountedBackup] = []
     for entry in instance_dir.iterdir():

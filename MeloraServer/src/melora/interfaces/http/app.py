@@ -136,6 +136,10 @@ from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
 from melora.interfaces.http.routes.admin_providers import build_admin_providers_router
+from melora.interfaces.http.routes.admin_backup import (
+    build_admin_backup_router,
+    build_backup_status_reader,
+)
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.lastfm.cache_usage_reader import read_cache_usage
 from melora.identity.password_change import PasswordChangeService
@@ -1523,6 +1527,13 @@ def create_app(
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(
         build_server_stats_router(app_engine, media_root or DEFAULT_MEDIA_ROOT)
+    )
+    app.include_router(
+        build_admin_backup_router(
+            build_backup_status_reader(
+                app_engine, resolved_settings, security_journal_directory()
+            )
+        )
     )
     app.include_router(
         build_admin_status_router(
