@@ -161,7 +161,9 @@ MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS = timedelta(hours=1)
 TOO_RECENT_CODE = "backup.too_recent"
 #: No se pudo leer cuando fue el ultimo intento. «No saber» no abre la puerta: si no, la proteccion desapareceria
 #: justo cuando el disco va mal. No se arregla esperando (permisos, volumen). Una marca con CONTENIDO basura no llega
-#: aqui: se descarta como referencia y la pulsacion, cuya pasada la sobrescribe, es la cura.
+#: aqui: se descarta como referencia y la pulsacion, cuya pasada la sobrescribe, es la cura. Un DIRECTORIO con el
+#: nombre de la marca SI llega (con su propio `detail`): `os.replace` no puede sustituirlo, asi que ni esperar ni
+#: pulsar lo cura, y solo lo retira el operador del volumen de instancia.
 INTERVAL_UNVERIFIABLE_CODE = "backup.interval_unverifiable"
 
 #: Fin de la frase del `detail` de `interval_unverifiable`: la marca vive en el volumen de instancia, y las copias en
@@ -212,9 +214,11 @@ def build_last_attempt_reader(mark_directory: Path) -> LastAttemptReader:
     """Lector de la marca del ultimo intento, la que escribe la pasada tras pasar sus compuertas.
 
     `None` si no hay marca (instalacion nueva: no puede quedar bloqueada). Una marca ilegible LANZA, y la ruta trata
-    las dos causas distinto: `GarbageAttemptMarkError` (contenido basura) se descarta como referencia, porque solo
-    una pasada la cura y con la nocturna apagada esa pasada es la pulsacion misma; `AttemptMarkIOError` (fallo de
-    E/S) NO se descarta: no saber no abre la puerta, y lo cura el operador arreglando el volumen de instancia.
+    las tres causas distinto: `GarbageAttemptMarkError` (contenido basura) se descarta como referencia, porque solo
+    una pasada la cura y con la nocturna apagada esa pasada es la pulsacion misma; `AttemptMarkNameOccupiedError`
+    (un directorio ocupa el nombre) NO se descarta, porque `os.replace` no lo sustituye y cada pulsacion acabaria en
+    503: se niega con su propio `detail` y solo lo cura el operador; `AttemptMarkIOError` (fallo de E/S) tampoco se
+    descarta: no saber no abre la puerta, y lo cura el operador arreglando el volumen de instancia.
     NO se autocura sola: sin nocturna, solo la cura una pulsacion aceptada."""
 
     async def read_last_attempt_at() -> datetime | None:
@@ -481,8 +485,9 @@ def build_admin_backup_router(
             raise ValueError("Con `runner` hace falta `audit_request`: sin apunte de auditoria no hay copia manual")
 
         def interval_unverifiable(
-            request_id: str | None, *, volume: str, detail: str | None = None
+            request_id: str | None, *, volume: str | None = None, detail: str | None = None
         ) -> JSONResponse:
+            # O `detail` completo, o `volume` para el texto generico: con `detail` dado, `volume` no se usa.
             return problem_response(
                 status_code=503,
                 title="Servicio no disponible",
@@ -508,9 +513,7 @@ def build_admin_backup_router(
                 # No es basura curable: `os.replace` no sustituye un directorio, asi que aceptar la pulsacion daria un
                 # 503 en cada intento. Se niega aqui, nombrando la causa real.
                 logger.error("admin.backup: un directorio ocupa el nombre de la marca (request_id=%s)", request_id)
-                return None, interval_unverifiable(
-                    request_id, volume=_INSTANCE_VOLUME, detail=_ATTEMPT_MARK_NAME_OCCUPIED_DETAIL
-                )
+                return None, interval_unverifiable(request_id, detail=_ATTEMPT_MARK_NAME_OCCUPIED_DETAIL)
             except AttemptMarkIOError as error:
                 logger.error(
                     "admin.backup: fallo de E/S al leer la marca del ultimo intento (cause=%s) (request_id=%s)",

@@ -252,8 +252,32 @@ class TestHardenedRead:
         target = tmp_path / "otro"
         target.write_text("2026-11-23T09:00:00+00:00\n")
         (tmp_path / ATTEMPT_MARK_NAME).symlink_to(target)
-        with pytest.raises(UnreadableAttemptMarkError):
+        # La subclase, no la base: un enlace es basura que una pulsacion cura, no un nombre ocupado.
+        with pytest.raises(GarbageAttemptMarkError) as raised:
             read_attempt_mark(tmp_path)
+        assert not isinstance(raised.value, AttemptMarkNameOccupiedError)
+
+    @pytest.mark.skipif(os.name == "nt", reason="los enlaces simbolicos exigen privilegios en Windows")
+    def test_symlink_is_cured_by_a_write(self, tmp_path: Path) -> None:
+        """`rename()` sustituye el enlace mismo (no su destino): por eso es basura curable y no un nombre ocupado.
+
+        Nota de plataforma (medida por la revision): SOLO en Windows, un enlace o junction a un DIRECTORIO se clasifica
+        como basura (`lstat` dice enlace) pero `MoveFileEx` no puede sustituirlo, asi que cada pulsacion acabaria en
+        503. En Linux `rename()` si sustituye un enlace, el despliegue no esta afectado, y en POSIX el directorio es el
+        unico no-fichero-corriente que `os.replace` no puede sustituir: la frontera esta bien acotada."""
+        target = tmp_path / "otro"
+        target.write_text("destino intacto\n")
+        (tmp_path / ATTEMPT_MARK_NAME).symlink_to(target)
+        write_attempt_mark(tmp_path, now=NOW)
+        assert read_attempt_mark(tmp_path) == NOW
+        assert not (tmp_path / ATTEMPT_MARK_NAME).is_symlink()
+        assert target.read_text() == "destino intacto\n"
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="las FIFO solo existen en POSIX")
+    def test_fifo_is_cured_by_a_write(self, tmp_path: Path) -> None:
+        os.mkfifo(tmp_path / ATTEMPT_MARK_NAME)
+        write_attempt_mark(tmp_path, now=NOW)
+        assert read_attempt_mark(tmp_path) == NOW
 
     @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="las FIFO solo existen en POSIX")
     def test_fifo_is_unreadable_and_does_not_block(self, tmp_path: Path) -> None:
@@ -267,8 +291,9 @@ class TestHardenedRead:
         previous = signal.signal(signal.SIGALRM, timed_out)
         signal.alarm(5)
         try:
-            with pytest.raises(UnreadableAttemptMarkError):
+            with pytest.raises(GarbageAttemptMarkError) as raised:
                 read_attempt_mark(tmp_path)
+            assert not isinstance(raised.value, AttemptMarkNameOccupiedError)
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, previous)
@@ -276,7 +301,7 @@ class TestHardenedRead:
 
 def _plant_cause(cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mark = tmp_path / ATTEMPT_MARK_NAME
-    if cause == "not_regular":
+    if cause == "directory":
         mark.mkdir()
     elif cause == "too_big":
         mark.write_bytes(b"2" * 257)
@@ -294,7 +319,7 @@ def _plant_cause(cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
 
 GARBAGE_CAUSES = ["too_big", "naive", "not_a_date"]
-ALL_CAUSES = [*GARBAGE_CAUSES, "not_regular", "io_error"]
+ALL_CAUSES = [*GARBAGE_CAUSES, "directory", "io_error"]
 
 
 class TestCauseClasses:
@@ -302,7 +327,7 @@ class TestCauseClasses:
     ultimas las cura el operador)."""
 
     def test_directory_is_name_occupied_and_not_garbage(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        _plant_cause("not_regular", tmp_path, monkeypatch)
+        _plant_cause("directory", tmp_path, monkeypatch)
         with pytest.raises(AttemptMarkNameOccupiedError) as raised:
             read_attempt_mark(tmp_path)
         assert not isinstance(raised.value, GarbageAttemptMarkError)

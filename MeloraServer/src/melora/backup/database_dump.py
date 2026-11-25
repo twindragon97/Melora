@@ -104,8 +104,9 @@ _SAFE_COMPONENT = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]+$")
 def is_safe_instance_id(instance_id: str) -> bool:
     """Si `instance_id` puede componerse como UN componente de ruta bajo la raiz de copias.
 
-    El identificador sale de la base y se concatena a una ruta: esta es la unica comprobacion, compartida por el
-    camino de escritura y por el lector de la ultima copia. Rechaza `.`, `..`, vacio, separadores, nulo y no ASCII.
+    El identificador sale de la base y se concatena a una ruta: esta es la unica comprobacion, y todo sitio que
+    componga una ruta con un `instance_id` leido de la base debe llamarla (se localizan buscando sus llamadas, no
+    enumerandolas aqui: una lista escrita en un docstring queda obsoleta en cuanto se anade un lector). Rechaza `.`, `..`, vacio, separadores, nulo y no ASCII.
     """
     return _SAFE_COMPONENT.fullmatch(instance_id) is not None
 
