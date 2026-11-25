@@ -4566,6 +4566,20 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 101. El recorte de `baseUrl` está copiado 42 veces en los repositorios del cliente (2026-11-25)
+
+La revisión de P8 lo señaló como **deriva preexistente** —correctamente, no cuenta contra ese diff— estimando «unas
+20 copias». **Lo medí y son más: 42 apariciones de `endsWith('/')` repartidas en 41 ficheros de
+`MeloraClient/lib/data/api/`**, sin ningún helper compartido. Queda la cifra medida y no la estimada, porque una
+estimación aplanada a «unas veinte» se propaga a los encargos.
+
+**Por qué se aplaza y no se arregla ahora:** cada repositorio nuevo copia el patrón porque es el patrón establecido, y
+un agente que se desviara dejaría el fichero 42 distinto de los otros 41 — peor que la duplicación. Unificarlo es un
+cambio de 41 ficheros, o sea una decisión del owner, no el efecto colateral de una pieza de P8.
+
+**Lo que NO es:** un defecto de comportamiento. Las 42 copias son idénticas y están probadas por sus repositorios.
+Es coste de mantenimiento: una corrección en el recorte habría que hacerla 42 veces.
+
 ## 100. La frase que promete más que el código: diez veces en un día, y el mecanismo es identificable (2026-11-25)
 
 El trabajo de la ronda 16 se cerró con **tres pasadas completas** de revisión y auditoría, las tres **PASS en
