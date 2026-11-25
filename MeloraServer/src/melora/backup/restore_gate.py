@@ -94,6 +94,11 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
     if readings.tombstone_key_versions - readings.keyring_versions:
         signals.append(RestoreSignal.S5_MISSING_KEY_VERSION)
         return RestoreGateResult(RestoreGateStatus.CLOSED_FAILURE, tuple(signals))
+    # Con el volumen ilegible ninguna reconciliacion puede arreglar nada (no es un estado de la base) y en cambio
+    # mutaria la base y auditaria en cada arranque. Es fallo cerrado, no reconciliacion pendiente: el arranque
+    # no debe llamar a `run_reconciliation`. Tampoco con S2/S3 a la vez: sin poder leer el marcador no se sabe.
+    if readings.marker_unverifiable:
+        return RestoreGateResult(RestoreGateStatus.CLOSED_FAILURE, tuple(signals))
     return RestoreGateResult(RestoreGateStatus.RECONCILIATION_PENDING, tuple(signals))
 
 
@@ -176,7 +181,7 @@ def refusal_message(result: RestoreGateResult) -> str:
     if any(signal is not RestoreSignal.S1_MARKER_UNVERIFIABLE for signal in result.signals):
         causes.append(
             "fallo cerrado (falta una version de clave del llavero)"
-            if result.status is RestoreGateStatus.CLOSED_FAILURE
+            if RestoreSignal.S5_MISSING_KEY_VERSION in result.signals
             else "reconciliacion de restauracion pendiente"
         )
     kind = "; ".join(causes)

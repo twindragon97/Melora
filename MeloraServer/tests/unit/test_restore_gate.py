@@ -159,8 +159,10 @@ def test_an_unverifiable_marker_closes_the_gate_and_the_message_names_the_real_c
     result = evaluate_restore_gate_readings(_readings(marker_unverifiable=True))
 
     assert not result.is_open
+    assert result.status is RestoreGateStatus.CLOSED_FAILURE
     message = refusal_message(result)
     assert "reconciliacion de restauracion pendiente" not in message
+    assert "version de clave" not in message
     assert "volumen de instancia" in message
     assert "permisos" in message
     assert "S1_UNVERIFIABLE" in message
@@ -169,9 +171,11 @@ def test_an_unverifiable_marker_closes_the_gate_and_the_message_names_the_real_c
 def test_an_unverifiable_marker_with_another_signal_names_both_causes():
     result = evaluate_restore_gate_readings(_readings(marker_unverifiable=True, reconciliation_state="failed"))
 
+    assert result.status is RestoreGateStatus.CLOSED_FAILURE
     message = refusal_message(result)
     assert "volumen de instancia" in message
     assert "reconciliacion de restauracion pendiente" in message
+    assert "version de clave" not in message
 
 
 def test_ninguna_senal_deja_la_compuerta_abierta():

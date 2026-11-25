@@ -50,6 +50,13 @@ MANIFEST_NAME_TOLERANCE = timedelta(seconds=2)
 FUTURE_CLOCK_SLACK = timedelta(hours=1)
 
 
+UNREADABLE_REASON = "unreadable"
+
+
+class BackupRootMissingError(OSError):
+    """La raiz de copias (padre del directorio de la instancia) no existe: eso NO es una instalacion nueva."""
+
+
 @dataclass(frozen=True)
 class UncountedBackup:
     """Un directorio con nombre de copia que NO cuenta como copia buena, y por que.
@@ -96,7 +103,8 @@ def purge_old_backups(
     del reloj) no lo sea tras un salto de reloj hacia atras. Asi nunca es candidata a borrarse antes que otra, y
     aparece en `kept`.
 
-    Directorio de la instancia AUSENTE: no hay nada que purgar, asi que es un no-op (resultado vacio). ILEGIBLE:
+    Directorio de la instancia AUSENTE con la raiz presente: no hay nada que purgar, no-op (resultado vacio). Raiz
+    AUSENTE: lanza `BackupRootMissingError` sin tocar nada. ILEGIBLE:
     lanza `PermissionError`; es el camino destructivo y purgar a ciegas, o creer que no hay copias, seria peor que
     fallar.
     """
@@ -226,14 +234,10 @@ def _is_plain_directory(entry: Path) -> bool:
     """True si la entrada es un directorio que no es enlace simbolico.
 
     En Python 3.12 `is_symlink`/`is_dir` LANZAN `PermissionError` sobre una entrada ilegible (en 3.14 devuelven
-    False): sin este `try`, una sola entrada ilegible abortaria la retencion entera, que corre dentro de la pasada
-    de copia. Se salta, pero con rastro.
+    False). Aqui se deja propagar el `OSError`: cada llamador decide que significa «no se puede inspeccionar» (en
+    `scan_backups` es una entrada `unreadable` que se explica y NO se borra; en los restos `.purging` se salta).
     """
-    try:
-        return not entry.is_symlink() and entry.is_dir()
-    except OSError as error:
-        logger.warning("Entrada %r no se pudo inspeccionar (se salta): %s", entry.name, type(error).__name__)
-        return False
+    return not entry.is_symlink() and entry.is_dir()
 
 
 def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[UncountedBackup]]:
@@ -242,12 +246,22 @@ def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[Un
     Es de SOLO LECTURA (no borra ni renombra nada): es la que debe usar un `GET`. `purge_old_backups` la usa y ademas
     purga, asi que su `uncounted` no sirve a quien solo quiere mirar.
 
-    Si el directorio de la instancia no existe (instalacion nueva, antes de la primera copia) devuelve `([], [])`.
-    Si existe pero no se puede leer, LANZA (ver `_list_instance_dir`)."""
+    Si el directorio de la instancia no existe pero su padre si (primera copia) devuelve `([], [])`. Si falta el
+    padre, LANZA `BackupRootMissingError`. Si existe pero no se puede leer, LANZA (ver `_list_instance_dir`).
+
+    Una entrada con nombre de copia que no se puede inspeccionar sale en `uncounted` con motivo `unreadable`: no es
+    candidata a borrarse (solo las buenas lo son) y el operador ve por que faltan copias."""
     keyed: list[tuple[tuple[datetime, str], Path]] = []
     uncounted: list[UncountedBackup] = []
     for entry in _list_instance_dir(instance_dir):
-        if not _is_plain_directory(entry):
+        try:
+            is_plain_directory = _is_plain_directory(entry)
+        except OSError as error:
+            logger.warning("Entrada %r no se pudo inspeccionar (no se toca): %s", entry.name, type(error).__name__)
+            if is_backup_name(entry.name):
+                uncounted.append(UncountedBackup(name=entry.name, reason=UNREADABLE_REASON))
+            continue
+        if not is_plain_directory:
             continue
         key, reason = _judge_backup(entry, instance_dir, now)
         if key is not None:
@@ -260,10 +274,17 @@ def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[Un
 
 
 def _list_instance_dir(instance_dir: Path) -> list[Path]:
-    """Contenido directo del directorio de la instancia; si NO EXISTE, lista vacia.
+    """Contenido directo del directorio de la instancia.
 
-    Una instalacion nueva no tiene el directorio hasta que se hace la primera copia: es «no hay copias», no un
-    fallo. Se captura SOLO `FileNotFoundError`. Un directorio que existe y no se puede leer (`PermissionError`) o
+    Si falta `<instance_id>` pero EXISTE su padre (la raiz de copias), es la primera vez: lista vacia. Si falta el
+    PADRE no es una instalacion nueva sino un volumen sin montar (o `MELORA_BACKUP_DIR` mal apuntado): lanza
+    `BackupRootMissingError`, porque seguir crearia el arbol en la capa escribible del contenedor y las copias
+    desaparecerian al recrearlo sin avisar.
+
+    LIMITE CONOCIDO, no cubierto: un volumen sin montar cuyo punto de montaje SI existe (vacio) es indistinguible
+    de una raiz recien creada; eso se detecta fuera (p. ej. comprobando el montaje), no aqui.
+
+    Se captura SOLO `FileNotFoundError`. Un directorio que existe y no se puede leer (`PermissionError`) o
     una ruta que es un fichero (`NotADirectoryError`) siguen lanzando: tratarlos como «no hay copias» haria que la
     retencion decidiera borrar o conservar sobre la creencia falsa de que no hay nada. (No se usa `lexists`/`exists`:
     devuelven False ante cualquier error y fallan abiertos.)
@@ -271,7 +292,12 @@ def _list_instance_dir(instance_dir: Path) -> list[Path]:
     try:
         return list(instance_dir.iterdir())
     except FileNotFoundError:
-        return []
+        pass
+    try:
+        os.stat(instance_dir.parent)
+    except FileNotFoundError as error:
+        raise BackupRootMissingError("La raiz de copias no existe: volumen sin montar o ruta mal configurada") from error
+    return []
 
 
 def _purging_leftovers(instance_dir: Path) -> list[Path]:
@@ -290,7 +316,12 @@ def _purging_leftovers(instance_dir: Path) -> list[Path]:
             # descarta en silencio: nadie mas lo mira y se quedaria ahi para siempre sin que el operador lo sepa.
             logger.warning("Resto %r es un enlace simbolico y no se borra: revisar a mano (symlink_purging)", entry.name)
             continue
-        if _is_plain_directory(entry):
+        try:
+            is_plain_directory = _is_plain_directory(entry)
+        except OSError as error:
+            logger.warning("Resto %r no se pudo inspeccionar (se salta): %s", entry.name, type(error).__name__)
+            continue
+        if is_plain_directory:
             leftovers.append(entry)
     return leftovers
 

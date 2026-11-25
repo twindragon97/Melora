@@ -85,7 +85,9 @@ async def test_202_cuando_la_pasada_sigue_viva_tras_las_compuertas() -> None:
     response = await _post(_app(runner))
 
     assert response.status_code == 202
-    assert response.json() == {"status": "started"}
+    body = response.json()
+    assert body["status"] == "started"
+    assert body["started_at"] == runner.started_at is not None
     assert run_pass.calls == 1
     await runner.stop()
 
@@ -108,6 +110,43 @@ async def test_409_restore_pending() -> None:
 
     assert response.status_code == 409
     assert response.json()["code"] == "backup.restore_pending"
+
+
+async def test_presencia_indeterminable_no_dice_restauracion_en_curso_y_nombra_el_volumen() -> None:
+    response = await asyncio.wait_for(
+        _post(_app(_runner(_Pass(BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE)))), timeout=5
+    )
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "backup.restore_unverifiable"
+    assert body["code"] != "backup.restore_pending"
+    assert "restauracion en curso" not in response.text
+    assert "volumen" in body["detail"] and "permisos" in body["detail"]
+    assert "/data/" not in response.text and "\\" not in response.text
+
+
+async def test_tras_pulsar_el_campo_en_memoria_no_muestra_el_resultado_anterior() -> None:
+    run_pass = _Pass(BackupPassStatus.DONE)
+    runner = _runner(run_pass)
+    app = _app(runner)
+    await asyncio.wait_for(_post(app), timeout=5)
+    previous = runner.last_result
+    assert previous is not None and previous["status"] == "done"
+
+    run_pass.hold = True
+    response = await asyncio.wait_for(_post(app), timeout=5)
+
+    assert response.status_code == 202
+    current = runner.last_result
+    assert current is not None
+    assert current["status"] == "running"
+    assert current["started_at"] == response.json()["started_at"]
+    assert "finished_at" not in current
+    run_pass.release.set()
+    await asyncio.wait_for(asyncio.sleep(0.05), timeout=5)
+    assert runner.last_result["status"] == "done"
+    assert runner.last_result["started_at"] == response.json()["started_at"]
 
 
 async def test_409_not_configured_sin_lanzar_la_pasada() -> None:

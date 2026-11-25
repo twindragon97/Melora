@@ -260,6 +260,22 @@ def test_printed_fields_with_control_characters_are_refused(field: str, hostile:
         parse_manifest(json.dumps(data))
 
 
+@pytest.mark.parametrize("field", ["instance_id", "started_at", "finished_at"])
+@pytest.mark.parametrize("hostile", ["\ud800evil", "a\udfffb"])
+def test_printed_fields_with_lone_surrogates_are_refused(field: str, hostile: str) -> None:
+    # Medido: pasaban el filtro de categorias y `print` lanzaba `UnicodeEncodeError` tras una restauracion terminada.
+    data = _manifest().to_dict()
+    data[field] = hostile
+    with pytest.raises(ManifestError, match="UTF-8"):
+        parse_manifest(json.dumps(data))
+
+
+def test_a_planted_nested_version_gives_a_bounded_error_message() -> None:
+    with pytest.raises(ManifestError) as caught:
+        parse_manifest(json.dumps({"manifest_version": [[1] * 20_000]}))
+    assert len(str(caught.value)) < 300
+
+
 def test_printed_fields_over_the_length_limit_are_refused() -> None:
     data = _manifest().to_dict()
     data["instance_id"] = "a" * (manifest_module.MAX_STRING_LENGTH + 1)

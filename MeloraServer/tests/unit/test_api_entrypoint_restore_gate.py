@@ -9,7 +9,14 @@ from __future__ import annotations
 import pytest
 
 from melora.backup.reconciliation_run import ReconciliationOutcome
-from melora.backup.restore_gate import RestoreGateClosed, RestoreGateResult, RestoreGateStatus, RestoreSignal
+from melora.backup.restore_gate import (
+    RestoreGateClosed,
+    RestoreGateReadings,
+    RestoreGateResult,
+    RestoreGateStatus,
+    RestoreSignal,
+    evaluate_restore_gate_readings,
+)
 from melora.entrypoints import api_entrypoint
 
 pytestmark = pytest.mark.asyncio
@@ -100,6 +107,31 @@ async def test_s5_closed_failure_raises_without_reconciling(wire) -> None:
         await _require()
 
     assert state.reconciliation_count == 0
+
+
+async def test_an_unverifiable_marker_never_reconciles_and_the_gate_stays_closed(wire) -> None:
+    """BLOQUEO M25: con el volumen ilegible `run_reconciliation` mutaba la base en cada reinicio."""
+    # El resultado sale de la evaluacion real, no de una constante: lo que se prueba es el mapeo a estado.
+    unverifiable = evaluate_restore_gate_readings(
+        RestoreGateReadings(
+            marker_present=False,
+            marker_unverifiable=True,
+            mirror_generation=0,
+            journal_last_generation=0,
+            reconciliation_state="idle",
+            tombstone_key_versions=frozenset(),
+            keyring_versions=frozenset(),
+        )
+    )
+    state = wire([unverifiable], [ReconciliationOutcome(completed=True)])
+
+    with pytest.raises(RestoreGateClosed) as closed:
+        await _require()
+
+    assert state.reconciliation_count == 0
+    assert state.evaluation_count == 1
+    assert "volumen de instancia" in str(closed.value)
+    assert "permisos" in str(closed.value)
 
 
 async def test_a_reconciliation_that_is_no_longer_needed_continues_without_waiting(wire) -> None:

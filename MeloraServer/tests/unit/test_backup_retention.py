@@ -22,6 +22,8 @@ from melora.backup.manifest import (
 from melora.backup.retention import (
     PURGING_SUFFIX,
     RETAINED_BACKUP_COUNT,
+    BackupRootMissingError,
+    UncountedBackup,
     latest_good_backup,
     purge_old_backups,
     scan_backups,
@@ -81,8 +83,8 @@ def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(
 _NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
 
 
-def test_a_missing_instance_directory_means_no_backups_not_an_error(tmp_path: Path) -> None:
-    # Instalacion nueva: el directorio no existe hasta la primera copia.
+def test_a_missing_instance_directory_under_an_existing_root_means_first_time_not_an_error(tmp_path: Path) -> None:
+    # Primera copia: la raiz existe y `<instance_id>` no existe hasta que se hace.
     missing = tmp_path / "inst"
     assert scan_backups(missing, _NOW) == ([], [])
     assert latest_good_backup(missing, now=_NOW) is None
@@ -91,6 +93,18 @@ def test_a_missing_instance_directory_means_no_backups_not_an_error(tmp_path: Pa
 def test_purge_on_a_missing_instance_directory_is_a_quiet_no_op(tmp_path: Path) -> None:
     result = purge_old_backups(tmp_path / "inst" / _stamp(1), now=_NOW)
     assert (result.kept, result.purged, result.failed, result.uncounted) == ((), (), (), ())
+
+
+def test_a_missing_backup_root_is_a_failure_not_a_new_install(tmp_path: Path) -> None:
+    # Volumen sin montar o MELORA_BACKUP_DIR mal apuntado: falta el PADRE, no solo `<instance_id>`.
+    missing = tmp_path / "no-montado" / "inst"
+    with pytest.raises(BackupRootMissingError):
+        scan_backups(missing, _NOW)
+    with pytest.raises(BackupRootMissingError):
+        latest_good_backup(missing, now=_NOW)
+    with pytest.raises(BackupRootMissingError):
+        purge_old_backups(missing / _stamp(1), now=_NOW)
+    assert not (tmp_path / "no-montado").exists()  # y no crea nada por el camino
 
 
 def _make_instance_dir_unreadable(monkeypatch: pytest.MonkeyPatch, instance_dir: Path) -> None:
@@ -446,6 +460,8 @@ def test_an_unreadable_entry_is_skipped_with_a_trace_and_the_rest_is_still_purge
     assert result.purged == (_stamp(2), _stamp(1))
     assert unreadable.exists()
     assert unreadable_leftover.exists()
+    # Una entrada con nombre de copia que no se puede inspeccionar se EXPLICA (no desaparece) y no se borra.
+    assert result.uncounted == (UncountedBackup(name=unreadable.name, reason="unreadable"),)
     messages = [record.getMessage() for record in caplog.records]
     assert any(unreadable.name in m and "PermissionError" in m for m in messages)
     assert any(unreadable_leftover.name in m and "PermissionError" in m for m in messages)

@@ -278,7 +278,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from melora.backup.errors import BackupError
     from melora.backup.restore import (
         UNSETTLED_NOTICE_STATUSES,
-        RestoreFilesFailedWithNoticeError,
+        RestoreIncompleteAfterDatabaseError,
         purge_notice_message,
         restore_backup,
     )
@@ -327,9 +327,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
 
     try:
         result = asyncio.run(restore_backup(backup_directory, settings))
-    except RestoreFilesFailedWithNoticeError as exc:
-        # Base ya restaurada, ficheros sin restaurar y obligacion de purgado sin dejar: no es un fallo que repetir
-        # (un reintento ante «≠0» repetiria una restauracion destructiva), asi que sale 3 como el resto de avisos.
+    except RestoreIncompleteAfterDatabaseError as exc:
+        # Base ya restaurada y ficheros sin restaurar, con el aviso de purgado en el estado que sea: no es un fallo
+        # que repetir (un reintento ante «≠0» repetiria una restauracion destructiva), asi que sale 3.
         print(f"Restauración incompleta: {exc}", file=sys.stderr)
         return 3
     except (BackupError, ConfigurationError) as exc:
@@ -352,8 +352,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         "El marcador S1 (restore-pending) está puesto y la instancia NO está lista todavía: la reconciliación "
         "se hará al arrancar `api`. No uses la instancia hasta que termine."
     )
-    # 0 limpia, 1 fallida, 2 rechazada sin tocar nada, 3 completada pero con la obligacion de purgado sin dejar en
-    # disco: un script que solo mira el codigo no puede tratarla como un exito, y tampoco como un fallo que repetir.
+    # 0 restaurada (aviso informativo o dejado en disco); 1 fallo ANTES de tocar la base (`pg_restore` es una sola
+    # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
+    # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
     return 3 if notice_unsettled else 0
 
 

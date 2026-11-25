@@ -266,6 +266,7 @@ _EXPECTED_LOG_BY_STATUS = {
     BackupPassStatus.DONE: ("backup.nightly_done", logging.INFO),
     BackupPassStatus.SKIPPED_LOCK_BUSY: ("backup.nightly_skipped_lock_busy", logging.INFO),
     BackupPassStatus.SKIPPED_RESTORE_PENDING: ("backup.nightly_skipped_restore_pending", logging.WARNING),
+    BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE: ("backup.nightly_skipped_restore_unverifiable", logging.ERROR),
     BackupPassStatus.FAILED: ("backup.nightly_failed (ValueError)", logging.ERROR),
 }
 
@@ -423,6 +424,14 @@ async def test_a_restore_pending_skip_does_replace_an_earlier_result():
     await _run(sim, 2, memory=memory)
     assert memory.last_result is not None
     assert memory.last_result["status"] == BackupPassStatus.SKIPPED_RESTORE_PENDING.value
+
+
+async def test_an_unreadable_volume_skip_does_replace_an_earlier_result():
+    memory = NightlyResultMemory()
+    sim = _up_to_date_sim(outcomes=[_DONE, BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE)])
+    await _run(sim, 2, memory=memory)
+    assert memory.last_result is not None
+    assert memory.last_result["status"] == "skipped_restore_unverifiable"
 
 
 def test_backup_instant_reads_the_utc_directory_name():

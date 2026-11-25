@@ -112,12 +112,12 @@ UNSETTLED_NOTICE_STATUSES = frozenset(
 )
 
 
-class RestoreFilesFailedWithNoticeError(BackupError):
-    """Los ficheros fallaron con la base ya restaurada Y la obligacion de purgado sin dejar en disco.
+class RestoreIncompleteAfterDatabaseError(BackupError):
+    """Los ficheros fallaron cuando la base YA estaba restaurada, sea cual sea el estado del aviso de purgado.
 
-    Es el peor estado posible. El CLI lo distingue de un `BackupError` corriente para salir 3 y no 1: con 1 («fallo
-    repetible») un envoltorio que reintente ante ≠0 repetiria una restauracion destructiva, y aqui lo urgente es
-    ejecutar `purge-data`, no repetir.
+    El discriminador es el avance destructivo, no el aviso: con la base restaurada, repetir la restauracion entera no
+    es la recuperacion correcta. El CLI lo distingue de un `BackupError` corriente para salir 3 y no 1: con 1 («fallo
+    repetible») un envoltorio que reintente ante ≠0 repetiria una restauracion destructiva.
     """
 
 
@@ -269,9 +269,7 @@ async def restore_backup(
         notice_message = purge_notice_message(outcome.status, outcome.backup_taken_at, outcome.last_purge_at)
         if notice_message is not None:
             detail += f"; {notice_message}"
-        if outcome.status in UNSETTLED_NOTICE_STATUSES:
-            raise RestoreFilesFailedWithNoticeError(detail) from error
-        raise BackupError(detail) from error
+        raise RestoreIncompleteAfterDatabaseError(detail) from error
     return RestoreResult(
         plan=plan,
         files=files,
@@ -492,7 +490,7 @@ __all__ = [
     "UNSETTLED_NOTICE_STATUSES",
     "PurgeNoticeOutcome",
     "PurgeNoticeStatus",
-    "RestoreFilesFailedWithNoticeError",
+    "RestoreIncompleteAfterDatabaseError",
     "RestoreResult",
     "RestoredFiles",
     "build_pg_restore_argv",

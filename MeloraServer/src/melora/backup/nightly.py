@@ -145,6 +145,12 @@ def _log_outcome(outcome: BackupPassOutcome) -> None:
         # Correcto y esperado (la guarda protege la restauracion), pero la copia de esa noche NO se hizo:
         # mas que rutina y menos que fallo, asi que warning. Con error se gastaria la senal de nightly_failed.
         logger.warning("backup.nightly_skipped_restore_pending")
+    elif outcome.status is BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE:
+        # Nivel error a proposito, NO info como los otros saltos: no es una restauracion legitima ni rutina,
+        # es que el servidor no puede leer su volumen de instancia y por tanto no sabe si hay una restauracion
+        # en curso. La copia de esa noche no se hizo y hay algo roto que arreglar. No bajarlo por parecerse a
+        # los demas saltos.
+        logger.error("backup.nightly_skipped_restore_unverifiable")
     elif outcome.status is BackupPassStatus.FAILED:
         error_type = type(outcome.error).__name__ if outcome.error is not None else "unknown"
         logger.error("backup.nightly_failed (%s)", error_type)

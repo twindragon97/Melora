@@ -30,7 +30,8 @@ MANIFEST_VERSION = 1
 MANIFEST_READ_LIMIT = 1024 * 1024
 # Los campos de texto se imprimen en pantalla (aviso de `restore`): longitud acotada y sin controles.
 MAX_STRING_LENGTH = 256
-_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+_MAX_ERROR_VALUE_LENGTH = 80
+_FORBIDDEN_CATEGORIES =frozenset({"Cc", "Cf", "Zl", "Zp"})
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
@@ -138,7 +139,7 @@ def parse_manifest(text: str) -> BackupManifest:
 
     version = raw.get("manifest_version")
     if type(version) is not int or version != MANIFEST_VERSION:
-        raise ManifestError(f"manifest_version {version!r} no soportada (se entiende {MANIFEST_VERSION})")
+        raise ManifestError(f"manifest_version {_clip(version)} no soportada (se entiende {MANIFEST_VERSION})")
 
     _require_exact_keys(raw, _TOP_LEVEL_KEYS, "manifiesto")
     database = _require_object(raw["database"], "database")
@@ -247,7 +248,17 @@ def _require_exact_keys(mapping: Mapping[str, Any], expected: frozenset[str], wh
     if keys != expected:
         missing = sorted(expected - keys)
         unexpected = sorted(keys - expected)
-        raise ManifestError(f"{where}: claves incorrectas (faltan {missing}, sobran {unexpected})")
+        raise ManifestError(
+            f"{where}: claves incorrectas (faltan {_clip(missing)}, sobran {_clip(unexpected)})"
+        )
+
+
+def _clip(value: Any) -> str:
+    """`repr` acotado de un valor plantado: el mensaje llega al CLI y un manifiesto puede pesar hasta 1 MiB."""
+    text = repr(value)
+    if len(text) > _MAX_ERROR_VALUE_LENGTH:
+        return text[:_MAX_ERROR_VALUE_LENGTH] + "..."
+    return text
 
 
 def _require_object(value: Any, where: str) -> dict[str, Any]:
@@ -273,6 +284,13 @@ def _require_str(value: Any, where: str) -> str:
         raise ManifestError(f"{where} supera los {MAX_STRING_LENGTH} caracteres")
     if any(unicodedata.category(character) in _FORBIDDEN_CATEGORIES for character in value):
         raise ManifestError(f"{where} contiene caracteres de control")
+    # Los surrogates sueltos (categoria Cs, `"\ud800"`) pasan el filtro de categorias y hacen que `print` lance
+    # `UnicodeEncodeError` DESPUES de una restauracion destructiva ya terminada. Se exige lo que el CLI necesita de
+    # verdad, que el valor se pueda codificar, y no una categoria mas: asi se cubre la clase entera.
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ManifestError(f"{where} contiene caracteres que no se pueden codificar en UTF-8") from None
     return value
 
 

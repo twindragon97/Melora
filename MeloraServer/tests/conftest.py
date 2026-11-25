@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
 
@@ -79,6 +80,42 @@ def _instance_volume_is_never_the_real_one(
     `tests/architecture/test_instance_root_is_redirected.py` falla si esta fixture desaparece.
     """
     monkeypatch.setattr(platform_config, "_INSTANCE_ROOT", tmp_path / "instance-volume")
+
+
+@pytest.fixture(autouse=True)
+def _backup_volume_is_never_the_real_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Ninguna prueba puede ver el volumen real de copias (`/backups`) por omision.
+
+    Una prueba que llegue al camino de copia escribiria en el volumen del owner (puede ser su
+    disco externo), y ya ocurrio dos veces en este proyecto.
+
+    Simetrica a `_instance_volume_is_never_the_real_one`, pero la constante no basta: `load_settings()`
+    no lee ninguna variable para `backup_dir`, asi que el valor sale del DEFECTO del campo
+    `Settings.backup_dir`, que el dataclass copia a `Settings.__init__.__defaults__` al definirse la
+    clase. Reescribir `config.BACKUP_DIR` no lo cambia. Por eso se redirigen las dos cosas:
+
+    - `config.BACKUP_DIR`, para quien lea la constante (el contrato del volumen se prueba reponiendola).
+    - el defecto de `Settings.backup_dir` en `__init__`, que cubre `load_settings()`, `create_app()` sin
+      ajustes y `Settings(...)` construido a mano sin `backup_dir`.
+
+    Quien pase `backup_dir=` explicito (la fixture `test_settings` de integracion, las pruebas de
+    unidad con un `tmp_path`) sigue mandando. No sustituye a inyectar el directorio.
+    `tests/architecture/test_backup_dir_is_redirected.py` falla si esta fixture desaparece.
+    """
+    redirected = str(tmp_path / "backups-volume-default")
+    monkeypatch.setattr(platform_config, "BACKUP_DIR", redirected)
+
+    init = platform_config.Settings.__init__
+    names_with_default = [
+        name
+        for name, parameter in inspect.signature(init).parameters.items()
+        if parameter.default is not inspect.Parameter.empty
+    ]
+    defaults = list(init.__defaults__)
+    defaults[names_with_default.index("backup_dir")] = redirected
+    monkeypatch.setattr(init, "__defaults__", tuple(defaults))
 
 
 def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

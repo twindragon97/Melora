@@ -131,6 +131,9 @@ class StartResult(StrEnum):
     BUSY = "backup.busy"
     RESTORE_PENDING = "backup.restore_pending"
     NOT_CONFIGURED = "backup.not_configured"
+    #: No se pudo comprobar `restore-pending` (volumen ilegible): no es un conflicto con nada que el operador pueda
+    #: esperar, es un problema del servidor, y por eso va con 503 y no con 409.
+    RESTORE_UNVERIFIABLE = "backup.restore_unverifiable"
     #: Se intento y fallo dentro de la ventana: NO es una negativa (esas no han hecho nada).
     FAILED = "backup.failed"
 
@@ -140,7 +143,11 @@ _REFUSAL_DETAIL = {
     StartResult.RESTORE_PENDING: "Hay una restauracion en curso: no se hace ninguna copia hasta que termine.",
     StartResult.NOT_CONFIGURED: "No hay contrasena de copia configurada.",
 }
-_FAILED_DETAIL = "La copia de seguridad se intento y fallo. El estado de las copias tiene el detalle."
+_RESTORE_UNVERIFIABLE_DETAIL = (
+    "No se pudo comprobar el marcador de restauracion porque el volumen de instancia no se puede leer "
+    "(revisa sus permisos y que este montado). No se hace ninguna copia mientras no se pueda comprobar."
+)
+_FAILED_DETAIL ="La copia de seguridad se intento y fallo. El estado de las copias tiene el detalle."
 
 #: Cuanto espera la ruta a que la pasada pase sus compuertas (clave 15 y `restore-pending`) antes de responder 202.
 #: Discrimina por duracion: las compuertas tardan milisegundos (un `pg_try_advisory_lock` y un `stat`) y el volcado,
@@ -153,6 +160,10 @@ GATE_WINDOW_SECONDS = 3.0
 #: memoria del proceso `api`, asi que se pierde al reiniciarlo y no cubre las pasadas nocturnas del worker. Un fallo
 #: largo (el volcado) sobrevive porque deja la marca del intento en disco (`state`); el temprano, no.
 LAST_RESULT_FIELD = "last_manual_result_in_memory"
+
+#: `status` del campo anterior mientras la pasada corre: lleva solo `started_at`, el mismo que devolvio el 202. Al
+#: terminar, el resultado conserva ese `started_at`, asi que el cliente distingue «esta pasada» de la anterior.
+RUNNING_STATUS = "running"
 
 
 #: Campo con el ultimo resultado de la copia NOCTURNA. Mismo criterio de sufijo: vive en la memoria de `api`
@@ -187,17 +198,27 @@ class ManualBackupRunner:
         self._gate_window_seconds = gate_window_seconds
         self._task: asyncio.Task[BackupPassOutcome] | None = None
         self._last_result: dict[str, Any] | None = None
+        self._started_at: str | None = None
 
     @property
     def last_result(self) -> dict[str, Any] | None:
         """Ultimo resultado de una pasada manual, SOLO EN MEMORIA: se pierde al reiniciar `api`."""
         return self._last_result
 
+    @property
+    def started_at(self) -> str | None:
+        """Instante (ISO) en que arranco la ultima pasada manual; correlaciona el 202 con la ruta de estado."""
+        return self._started_at
+
     async def start(self) -> StartResult:
         if not self._configured:
             return StartResult.NOT_CONFIGURED
         if self._task is not None and not self._task.done():
             return StartResult.BUSY
+        # El recuerdo anterior se sustituye ANTES de crear la tarea: si no, un sondeo tras pulsar leeria el resultado
+        # de la pasada de hace una hora y el operador daria por buena una copia que aun no ha terminado.
+        self._started_at = datetime.now(UTC).isoformat()
+        self._last_result = {"status": RUNNING_STATUS, "started_at": self._started_at}
         task = asyncio.create_task(self._run(), name="manual-backup")
         self._task = task
         done, _ = await asyncio.wait({task}, timeout=self._gate_window_seconds)
@@ -208,6 +229,8 @@ class ManualBackupRunner:
             return StartResult.BUSY
         if status is BackupPassStatus.SKIPPED_RESTORE_PENDING:
             return StartResult.RESTORE_PENDING
+        if status is BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE:
+            return StartResult.RESTORE_UNVERIFIABLE
         if status is BackupPassStatus.FAILED:
             return StartResult.FAILED
         return StartResult.STARTED
@@ -220,7 +243,7 @@ class ManualBackupRunner:
             outcome = BackupPassOutcome(BackupPassStatus.FAILED, error=error)
         else:
             logger.info("admin.backup: pasada manual terminada (%s)", outcome.status.value)
-        self._last_result = result_body(outcome, datetime.now(UTC))
+        self._last_result = {**result_body(outcome, datetime.now(UTC)), "started_at": self._started_at}
         return outcome
 
     async def stop(self) -> None:
@@ -267,7 +290,17 @@ def build_admin_backup_router(
         async def start_backup(request: Request) -> JSONResponse:
             result = await runner.start()
             if result is StartResult.STARTED:
-                return JSONResponse(status_code=202, content={"status": "started"})
+                return JSONResponse(
+                    status_code=202, content={"status": "started", "started_at": runner.started_at}
+                )
+            if result is StartResult.RESTORE_UNVERIFIABLE:
+                return problem_response(
+                    status_code=503,
+                    title="Servicio no disponible",
+                    code=result.value,
+                    detail=_RESTORE_UNVERIFIABLE_DETAIL,
+                    request_id=getattr(request.state, "request_id", None),
+                )
             if result is StartResult.FAILED:
                 return problem_response(
                     status_code=500,

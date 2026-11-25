@@ -34,6 +34,9 @@ class BackupPassStatus(StrEnum):
     DONE = "done"
     SKIPPED_LOCK_BUSY = "skipped_lock_busy"
     SKIPPED_RESTORE_PENDING = "skipped_restore_pending"
+    # No se pudo determinar si existe `restore-pending` (volumen ilegible, permisos): no es «hay restauracion»,
+    # y decirlo asi manda al operador a buscar algo que no existe. Se niega igual: no saber es no copiar.
+    SKIPPED_RESTORE_UNVERIFIABLE = "skipped_restore_unverifiable"
     FAILED = "failed"
 
 
@@ -129,7 +132,7 @@ async def run_backup_pass(
             presence = await asyncio.to_thread(path_presence, marker_directory / RESTORE_MARKER_NAME)
             if presence is None:
                 logger.error("No se pudo comprobar `restore-pending`: la pasada de copia no se hace")
-                return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)
+                return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE)
             if presence:
                 logger.warning("Hay una restauracion en curso: la pasada de copia no se hace")
                 return BackupPassOutcome(BackupPassStatus.SKIPPED_RESTORE_PENDING)

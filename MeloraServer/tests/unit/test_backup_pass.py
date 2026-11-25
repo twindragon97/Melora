@@ -200,7 +200,9 @@ async def test_an_undeterminable_restore_marker_refuses_the_backup_and_logs(
             sweep=lambda _d, **_k: events.append("sweep"),
             write_mark=lambda _d: events.append("mark"),
         )
-    assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_PENDING
+    # No saber no es «hay restauracion»: estado propio, y la pasada sigue sin copiar.
+    assert outcome.status is BackupPassStatus.SKIPPED_RESTORE_UNVERIFIABLE
+    assert outcome.status is not BackupPassStatus.SKIPPED_RESTORE_PENDING
     assert backup.calls == 0 and events == []
     assert "No se pudo comprobar `restore-pending`" in caplog.text
     assert str(tmp_path) not in caplog.text

@@ -19,7 +19,7 @@ from melora.backup.failure_mark import (
     read_backup_health,
     write_attempt_mark,
 )
-from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE
+from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE, BackupRootMissingError
 from tests.unit.test_backup_retention import _make_backup
 
 NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
@@ -316,15 +316,24 @@ class TestReadBackupHealth:
         assert state is BackupHealthState.ok
 
     def test_new_install_without_backups_directory_is_never_run(self, tmp_path: Path) -> None:
-        """Instalacion nueva: `<backup_dir>/<instance_id>` todavia no existe. Sin dobles, con el escaneo real."""
+        """Instalacion nueva: la raiz existe y `<backup_dir>/<instance_id>` todavia no. Sin dobles, escaneo real."""
+        (tmp_path / "backups").mkdir()
         missing = tmp_path / "backups" / "melora-instance"
 
         state = read_backup_health(tmp_path, missing, configured=True, lock_held=False, now=NOW)
 
         assert state is BackupHealthState.never_run
 
+    def test_missing_backup_root_is_a_failure_not_a_new_install(self, tmp_path: Path) -> None:
+        """Volumen de copias sin montar: falta la RAIZ, y eso no puede leerse como `never_run`."""
+        missing = tmp_path / "backups" / "melora-instance"
+
+        with pytest.raises(BackupRootMissingError):
+            read_backup_health(tmp_path, missing, configured=True, lock_held=False, now=NOW)
+
     def test_new_install_with_mark_and_no_directory_is_failed(self, tmp_path: Path) -> None:
         write_attempt_mark(tmp_path, now=MARK)
+        (tmp_path / "backups").mkdir()
         missing = tmp_path / "backups" / "melora-instance"
 
         state = read_backup_health(tmp_path, missing, configured=True, lock_held=False, now=NOW)

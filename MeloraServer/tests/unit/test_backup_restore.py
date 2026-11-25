@@ -919,16 +919,54 @@ def test_a_files_failure_with_the_notice_not_left_exits_3_not_1(
     assert "no se pudo restaurar x" in captured.err and "ESTÁ PENDIENTE" in captured.err
 
 
-async def test_a_files_failure_with_a_settled_notice_stays_a_plain_backup_error(
-    harness: _Harness, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("watermark", "notice_text"),
+    [
+        ("2026-11-21T08:00:00+00:00", "Pendiente anotado"),  # NOTICE_WRITTEN
+        ("2026-11-19T08:00:00+00:00", "se dio por posterior"),  # ASSUMED_AFTER_PURGE
+    ],
+)
+async def test_a_files_failure_after_the_database_is_restored_is_incomplete_whatever_the_notice(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, watermark: str, notice_text: str
 ) -> None:
-    _set_watermark(harness, "2026-11-21T08:00:00+00:00")
+    # El discriminador es el avance destructivo: con la base restaurada, ni siquiera un aviso bien dejado hace
+    # que el fallo sea «repetible» (codigo 1).
+    _set_watermark(harness, watermark)
     monkeypatch.setattr(restore, "restore_files", _failing(BackupError("no se pudo restaurar x")))
 
-    with pytest.raises(BackupError) as caught:
+    with pytest.raises(restore.RestoreIncompleteAfterDatabaseError) as caught:
         await harness.go()
 
-    assert not isinstance(caught.value, restore.RestoreFilesFailedWithNoticeError)
+    assert "no se pudo restaurar x" in str(caught.value)
+    assert notice_text in str(caught.value)
+
+
+def test_an_incomplete_restore_exits_3_from_the_cli_even_with_the_notice_left(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from argparse import Namespace
+
+    from melora.backup import restore_guard, restore_plan
+    from melora.entrypoints import cli
+
+    cli_plan = SimpleNamespace(
+        manifest=SimpleNamespace(instance_id="x", finished_at="f", database=SimpleNamespace(alembic_revision="r"))
+    )
+
+    async def zero_connections(engine, settings):
+        return 0
+
+    async def incomplete(directory, settings):
+        raise restore.RestoreIncompleteAfterDatabaseError("no se pudo restaurar x")
+
+    monkeypatch.setattr(restore_plan, "validate_backup", lambda directory: cli_plan)
+    monkeypatch.setattr(restore_guard, "count_application_connections", zero_connections)
+    monkeypatch.setattr(restore, "restore_backup", incomplete)
+
+    code = cli._restore(_settings(), Namespace(backup_directory="x", yes=True))
+
+    assert code == 3
+    assert "Restauración incompleta" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("error", [asyncio.CancelledError(), KeyboardInterrupt()])
