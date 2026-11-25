@@ -112,6 +112,31 @@ def test_the_descriptor_is_closed_when_fdopen_fails(tmp_path: Path, monkeypatch:
         os.fstat(descriptors[0])  # cerrado: si sigue abierto, el descriptor se filtro
 
 
+def test_the_guard_does_not_mask_the_original_error_when_fdopen_already_closed_the_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "f").write_bytes(b"x")
+    real_open = os.open
+    descriptors: list[int] = []
+
+    def spy(path: object, *args: object, **kwargs: object) -> int:
+        descriptor = real_open(path, *args, **kwargs)
+        descriptors.append(descriptor)
+        return descriptor
+
+    def close_then_fail(descriptor: int, *_args: object, **_kwargs: object) -> None:
+        os.close(descriptor)  # lo que hace `io.open` si falla despues de crear el objeto crudo
+        raise MemoryError("original")
+
+    monkeypatch.setattr(safe_read.os, "open", spy)
+    monkeypatch.setattr(safe_read.os, "fdopen", close_then_fail)
+
+    with pytest.raises(MemoryError, match="original"):
+        read_regular_file_capped(tmp_path / "f", LIMIT)
+
+    assert len(descriptors) == 1
+
+
 def test_an_io_error_other_than_not_found_propagates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(path: object, *args: object, **kwargs: object) -> None:
         raise PermissionError(13, "denegado")

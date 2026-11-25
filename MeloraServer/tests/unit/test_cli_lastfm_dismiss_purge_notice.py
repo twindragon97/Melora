@@ -595,6 +595,23 @@ def test_a_descriptor_is_closed_once_when_fdopen_raises(tmp_path, monkeypatch) -
         os.fstat(opened[0])
 
 
+def test_the_guard_does_not_mask_the_original_error_when_fdopen_already_closed_the_descriptor(
+    tmp_path, monkeypatch
+) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    ledger.write_text("2026-11-24T10:00:00+00:00 retirado tipo=confirmado\n", encoding="utf-8")
+    real_close = os.close
+
+    def close_then_fail(descriptor, *args, **kwargs):
+        real_close(descriptor)  # lo que hace `io.open` si falla despues de crear el objeto crudo
+        raise MemoryError("original")
+
+    monkeypatch.setattr(os, "fdopen", close_then_fail)
+
+    with pytest.raises(MemoryError, match="original"):
+        module._read_dismissal_entries(ledger)
+
+
 def test_the_normal_read_does_not_close_the_descriptor_a_second_time(tmp_path, monkeypatch) -> None:
     ledger = tmp_path / DISMISSALS_LEDGER_NAME
     good = "2026-11-24T10:00:00+00:00 retirado tipo=confirmado"
