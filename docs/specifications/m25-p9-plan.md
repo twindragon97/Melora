@@ -131,6 +131,26 @@ que comprobar que el **4B no lo vuelve a activar**.
 a auditar**. Si la línea acaba naciendo en el fichero y no en el espejo, eso **cambia un invariante de ADR-0039** y se
 anota en ADR-0044, no sólo aquí.
 
+### 0.5 Pendiente del siguiente encargo, de la auditoría de P9 (2026-11-25)
+
+Dos cosas de texto en `cli.py` que no entraron en el encargo que lo estaba tocando. **Anotadas para no perderlas**, no
+descartadas:
+
+1. **El texto de confirmación dice menos de lo que §8.6 exige.** Hoy avisa de que la auditoría conservará la
+   **identidad real** de la cuenta resucitada. Pero resucitar también **devuelve del volcado todo lo que la purga
+   habría borrado de esa persona**: su vínculo de Last.fm y el material de sesión asociado, sus credenciales y su
+   historial. Son datos de alguien que pidió que se le borrara. §8.6 pide que el texto lo diga **sin eufemismos**, y
+   hoy se queda en la mitad.
+2. **Un `{exc}` sin acotar.** La rama que informa de que no se puede leer el estado interpola la excepción entera, y
+   los mensajes de `ConfigurationError` del llavero **no están auditados**: si alguno nombra una ruta o un valor de
+   configuración, se imprime. El resto del camino ya imprime **sólo la clase**, con su motivo escrito. Que ése haga
+   lo mismo.
+
+**Y una hipótesis que la auditoría dejó como tal, no como hallazgo:** `write_account_status` es un `UPDATE` crudo sin
+las reglas de `user_status_change._denial` —por ejemplo «no desactivar al último Owner»—. Para que la orden lo
+desactivara haría falta que ese Owner fuese candidato, y el replay de `owner_transferred` del paso 4B reasigna la
+propiedad en el escenario plausible. **Queda como hipótesis**: si alguien la convierte en alcanzable, es un hallazgo.
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado

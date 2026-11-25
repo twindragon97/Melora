@@ -582,11 +582,30 @@ No es una preferencia: es que por el espejo **no se puede**, y está medido.
 ajena de `0056:78-83` no estorba por ese camino**. Lo mismo explica que `ReconciliationFlush` tolere «fichero por
 delante del espejo».
 
-**El alcance de la excepción, dicho estrecho:** **sólo** `tombstones_overridden`, **sólo** desde la orden de consola
-`restore-historical`, con `api` y `worker` parados y bajo el **cerrojo exclusivo** del fichero. Todo lo demás sigue
-naciendo en el espejo con `stage`. **Y no es un agujero de autoridad:** el digest que se supera tiene que ser el de un
-`user_deleted` que devuelve `read_effective_records`, o sea del **diario verificado** —encadenado por hash y con su
-punto de control—, que para este propósito es una autoridad **más fuerte** que una tabla de la base restaurada.
+**El alcance de la excepción, dicho estrecho:** **dos** tipos —`tombstones_overridden` y el `user_disabled` que lo
+acompaña—, **sólo** desde la orden de consola `restore-historical`, con `api` y `worker` parados y bajo el **cerrojo
+exclusivo** del fichero. Todo lo demás sigue naciendo en el espejo con `stage`.
+
+**Y no es un agujero de autoridad:** el digest que se supera tiene que ser el de un `user_deleted` que devuelve
+`read_effective_records`, o sea del diario cuya **cadena de hashes** se valida en ese mismo camino, que para este
+propósito es una autoridad más fuerte que una tabla de la base restaurada —ella no tiene esos tombstones—.
+
+> **TRES CORRECCIONES de esta decisión (2026-11-25, auditoría de P9). Las tres frases las escribí yo el mismo día y
+> las tres prometían más que el código:**
+>
+> 1. **Decía «sólo `tombstones_overridden`» y son DOS tipos.** El `user_disabled` que impone D-93 va por la misma vía,
+>    y lo añadió el mismo diff que escribió esta decisión.
+> 2. **Decía «el diario verificado —encadenado por hash **y con su punto de control**—», y el punto de control NO se
+>    verifica en el camino de la orden**: `read_effective_records` sólo llama a `validate_chain`. La firma se
+>    comprueba después, al arrancar `api`. Consecuencia medida: un diario manipulado —la cadena de hashes la
+>    recalcula cualquiera con escritura en el fichero— le presentaría a la orden `user_deleted` falsos, y `api`
+>    rechazaría arrancar luego. O sea **confusión y arranque denegado, no resurrección autorizada**. La frase se
+>    acota a la cadena, que es lo que de verdad se comprueba ahí.
+> 3. **«Sólo desde la orden de consola» era convención, no mecanismo.** `stage` aceptaba ese tipo —sólo validaba la
+>    pertenencia al catálogo—, así que cualquier código del proceso podía anular un borrado sin bandera, sin
+>    `instance_id` y sin servicios parados. **No había ningún llamador, medido**, pero el invariante lo crea esta
+>    decisión. Se cierra con un fallo cerrado en `stage` para ese tipo y una prueba de arquitectura que fija quiénes
+>    pueden llamar a las dos funciones que escriben el fichero. **Ahora la frase es un mecanismo.**
 
 **El coste que se acepta:** ADR-0039 §6 deja de ser «todo nace en el espejo» y pasa a tener **una** excepción
 enumerada. Se acepta porque la alternativa no existe: no hay ningún punto del orden de la reconciliación en que el
