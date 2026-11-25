@@ -4607,6 +4607,28 @@ fichero fallido + fila escrita también, por lo mismo. Queda decidido así y esc
    sea cierta.
 2. **El tipo de aviso no queda en ningún sitio persistente** si el fichero falla: la fila de auditoría no lo guarda
    y el fichero era el único que lo llevaba. `change_summary` es JSONB y el valor sale de un conjunto cerrado.
+
+   **RESUELTA: se documenta la limitación y NO se mete el tipo en la fila (2026-11-25).** Dos agentes se
+   contradijeron sobre si cabía, así que no di por buena ninguna versión y pedí la medición. El resultado:
+   **`ChangeSummary` rechaza cadenas** —`_check_summary_fact` sólo admite `bool`, `int`, `datetime` con zona y
+   miembros de las enumeraciones de `_ALLOWED_ENUMS`—, así que el primero acertaba en la guarda de tipos y el
+   segundo sólo en el almacenamiento. Meterlo exigiría **una enumeración nueva en una lista compartida, una
+   `SummaryKey` nueva y un método de fábrica**, todo en `audit/entry.py`: un cambio de alcance general por **un
+   dato de un camino raro**. No lo vale.
+
+   **Y la alternativa barata la descarté por el motivo correcto, no por el que yo sospechaba.** La propuesta era
+   escribirlo en `AuditEntry.reason`, que acepta texto libre. Mi primera sospecha fue que el borrado por lápida lo
+   pondría a `NULL` y el dato se perdería igual; **fui a medirlo y es falso para esta fila**: ese `UPDATE` lleva
+   `WHERE target_user_id = :user_id` y la fila de la retirada **no tiene usuario objetivo**, así que no la toca. El
+   motivo de verdad es **semántico**, y está escrito en el propio código (`audit/tombstone.py:181-183`): `reason` es
+   *«un texto libre sobre la persona»* y *«la justificación de una acción administrativa»*. Meter ahí un
+   `kind=confirmado` derivado por la máquina ensucia un campo humano. *Conviene no quedarse con la primera razón que
+   confirma lo que uno ya quería hacer.*
+
+   **El alcance real de la pérdida, dicho con precisión:** el tipo sí queda en la **línea de registro** además del
+   fichero. Lo que pasa es que el registro de una orden de consola de una sola vez **no es durable**. Así que el
+   hueco existe, pero es «cuando falla el fichero, el tipo queda sólo en un sitio no durable», no «no queda en
+   ninguna parte».
 3. **`os.fdopen` sin cerrar el descriptor si lanza** (`purge_pending_marker.py:493`), que es justo el `try/except`
    que `safe_read` documenta como necesario. Impacto nulo hoy (orden de una sola vez), pero es la clase otra vez.
 4. **El aviso de la marca descartada no dice POR QUÉ** era basura (no regular, grande, sin zona, no fecha).
