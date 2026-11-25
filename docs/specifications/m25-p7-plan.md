@@ -327,7 +327,7 @@ sigue describe **el código**, no la intención:
 | el lector de la **copia buena** falla **y** no queda marca utilizable | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el **volumen de copias** |
 | **base caída** al leer la copia buena, sin marca utilizable | **503** | `unavailable` | **sí**: es transitorio |
 | **no se pudo escribir la marca** del intento (camino manual) | **503** | `backup.attempt_mark_unwritable` | **no**: el volumen de instancia no acepta escrituras. **No se volca nada**, así que no deja `.partial` |
-| un **DIRECTORIO** ocupa el nombre de la marca | **503** | `backup.interval_unverifiable`, con detalle propio | **no**: lo retira el operador. Es el único cuyo **nombre** no puede sustituir ninguna pasada **ni con el volumen sano** — `os.replace` no reemplaza un directorio. No se volca nada |
+| un **DIRECTORIO** ocupa el nombre de la marca | **503** | `backup.interval_unverifiable`, con detalle propio | **no**: lo retira el operador. **En POSIX** es el único cuyo **nombre** no puede sustituir ninguna pasada ni con el volumen sano — `os.replace` no reemplaza un directorio. No se volca nada. (En Windows un **enlace** a directorio hace lo mismo, medido; el despliegue es Linux) |
 | no se pudo escribir el **apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
 
 **Y lo que esta tabla ya NO dice, porque el código tampoco:** una marca con **fecha futura** o con **contenido
@@ -356,8 +356,13 @@ texto del 409 no depende del truncado a segundos. **CORRECCIÓN sobre lo que yo 
 vuelta del mismo párrafo, así que conviene leerla entera): escribí que el nombre del directorio sale de un reloj
 **posterior** al volcado y que por tanto `copia − marca` llega hasta «+la duración del volcado». **Las dos cosas son
 falsas, y lo medí**: `database_dump.py:513` toma `started = clock()` **antes** de conectar y de volcar, y `:533`
-compone el nombre con **ese mismo** `started`. O sea que **la duración del volcado no entra nunca** en la diferencia:
-la cota superior es sólo lo que pasa entre escribir la marca y ese reloj, milisegundos. `copia − marca ∈ (−1 s, +ε]`.
+compone el nombre con **ese mismo** `started`, y el nombre final se deriva de él. O sea que **la duración del volcado
+no entra nunca** en la diferencia.
+
+Lo que separa la marca de ese reloj es el **prólogo** de la pasada, no «milisegundos» —eso es lo típico, no una cota—:
+ahí dentro hay un vaciado del diario **contra la base** y un sondeo de la versión de `pg_dump` con **30 s** de plazo.
+**Y da igual, que es lo importante**: un hueco mayor sólo hace la copia más **nueva**, y la comparación es de un solo
+lado, así que sólo alarga el lado inofensivo.
 
 La conclusión no cambia y de hecho queda **más** firme —la duración es **irrelevante**, no sólo inofensiva—, pero el
 razonamiento era inventado, y era justo lo que el párrafo decía querer conservar.

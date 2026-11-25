@@ -68,8 +68,9 @@ def read_regular_file_capped(path: Path, limit: int) -> bytes | None:
         # segundo caso el `os.close` es un segundo cierre, y hace dos danos distintos. El `OSError` taparia la
         # excepcion verdadera, y de eso protege tragarlo: lo que sale es siempre la original, porque el `raise` de
         # abajo es incondicional. Lo que NO arregla tragarlo es el otro: si otro hilo ya reutilizo el numero, el
-        # cierre del descriptor ajeno ocurre igual y con exito. Queda como riesgo residual, acotado porque el unico
-        # llamador de consola es de un solo hilo.
+        # cierre del descriptor ajeno ocurre igual y con exito. Queda como RIESGO RESIDUAL, sin acotar: este lector
+        # lo alcanza tambien el proceso de `api` en un hilo del pool (`asyncio.to_thread`), asi que no vale decir
+        # que no hay hilos. Lo que lo hace improbable es que el fallo posterior de `io.open` casi no ocurre.
         # NO es por un cambio de tipo del fichero: el descriptor ya se comprobo con `fstat` y un descriptor no
         # cambia de tipo.
         try:
