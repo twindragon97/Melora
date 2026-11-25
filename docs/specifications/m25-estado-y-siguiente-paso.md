@@ -1,9 +1,18 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-23 — P6 y P7 cerradas por criterio del orquestador: séptima puerta limpia y
-> batería completa VERDE. Queda el resto de P7 (programador, marca de fallo, barrido de `.partial`, API de
-> administración), P8 y P9.**
+> Última actualización: **2026-11-25 — P7 y P8 CERRADAS. Sólo queda P9.**
+>
+> **P8 (la pantalla de Almacenamiento) convergió en CINCO pasadas de puertas:** encontraron defectos de
+> comportamiento en las cuatro primeras y **nada en la quinta**, que es el criterio con el que se cerró. Medido al
+> cerrar: cliente **5292**, unidad+arquitectura **8714**, integración **3371 pasan, 1 omitida** más las **9** de T1
+> (así que la próxima batería completa debe dar **3380 pasan, 1 omitida**). Decisiones del owner en P7/P8: D-397 a
+> **D-402**.
+>
+> **P9 es más de lo que su título dice.** Además de las cuatro órdenes de §8.6/§8.7, ADR-0044 **decisión 8** exige
+> **revisión al cerrarla** de la compuerta de arranque: P5 la dejó blanda **a propósito** —un checkpoint ausente o
+> inverificable registra error y el arranque **sigue**— porque negarlo «no tendría salida hasta que exista P9». P9
+> **es** esa salida, así que al cerrarla hay que decidir si la compuerta se endurece.
 
 ## 0. SIGUIENTE PASO, en orden
 
@@ -105,7 +114,10 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P3** · validar y ejecutar una restauración, `melora restore` | **entregada** |
 | **P4** · compuerta de restauración y reconciliación | **entregada, en ronda cuatro.** Tres pasadas de las dos puertas dieron **BLOCK** y todos los hallazgos graves eran de diseño del orquestador; la cuarta dio **APROBADO** en las dos, con un hallazgo medio en el que **convergieron solas** y que se está cerrando (ver mejoras §80) |
 | **P5** · validación del checkpoint al arrancar | **CERRADA** (2026-11-22). **Seis** lecturas de las dos puertas, **tres con BLOQUEO** —los tres el mismo defecto de diseño del orquestador— y las dos últimas en **APROBADO**. Batería completa pendiente, la cubre P6 |
-| P6 … P9 | no empezadas. **P6 ya medida**: ver más abajo |
+| **P6** · aviso de purgado de Last.fm pendiente | **CERRADA** (migración 0087). Su re-puerta dio BLOQUEO por una señal que no podía responder la pregunta; remedio en la marca de agua del volumen de instancia. **Pendiente de raíz, y lleva migración:** el recibo del purgado en la base (mejoras, y `m25-p7-plan.md`) |
+| **P7** · nocturna, marca de intento, retención, API de administración | **CERRADA** (2026-11-25). Once rondas de puertas el 24 y cuatro más el 25. D-397 (intervalo mínimo de 1 h desde el último **intento**) y las catorce respuestas del `POST`, tabuladas en `m25-p7-plan.md` §4quinquies.3 |
+| **P8** · la pantalla de Almacenamiento | **CERRADA** (2026-11-25), cinco pasadas de puertas. Ficha: `m25-p8-plan.md`. D-400 (fila nocturna de **solo lectura**), D-401 (los dos avisos aquí), D-402 (la pantalla lee el resultado de una pasada que acaba **saltada después del 202**) |
+| **P9** · caminos de pérdida y restauración histórica | **lo único que queda.** Cuatro órdenes de línea de órdenes de ADR-0004 §8.6/§8.7 — `restore historical --ignore-tombstones`, `journal rebuild-from-db`, `--accept-journal-loss` e **importar** una exportación del diario—, **más** la revisión obligada de la compuerta de arranque. La validación del diario importado **ya está decidida**: ADR-0044 **decisión 7** |
 
 ### P5, lo que quedó hecho y lo que quedó decidido que NO se hace
 
