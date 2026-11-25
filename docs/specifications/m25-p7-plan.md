@@ -300,7 +300,18 @@ Es el mismo defecto que la señal `S1_MARKER_UNVERIFIABLE` corrigió en la compu
 >
 >    **Mi instrucción causó la regresión**, y la lección es que las dos cosas no eran incompatibles: dentro de la
 >    tolerancia el plazo debe ser **el real** (que es lo que yo pedí), y **más allá** de la tolerancia la referencia
->    es **basura**, así que se acota o se usa la otra. Pedí una de las dos mitades y me llevé la otra por delante.
+>    es **basura**. Pedí una de las dos mitades y me llevé la otra por delante.
+>
+>    **Y de las dos salidas que escribí aquí, una no vale, así que no son dos.** Escribí «se acota o se usa la
+>    otra» como si fueran alternativas equivalentes; **el recorte no termina**. El plazo se recalcula en cada
+>    petición, así que una marca diez días adelantada da «espera 1 h» **otra vez en cada pulsación, para siempre**,
+>    y encima con un `Retry-After` que miente. Era el mismo bloqueo permanente del `min(...)` original, sólo mejor
+>    disimulado. **La única salida que termina es descartar la referencia basura y usar la otra**, porque entonces
+>    la pulsación se acepta, la pasada reescribe la marca y el sistema vuelve a un estado sano.
+>
+>    Corolario para la prueba de entrega: **dos pulsaciones con la nocturna apagada** — la primera se acepta, la
+>    segunda da 409 con el plazo real. Una prueba que sólo compruebe `Retry-After ≤ 1 h` **pasa con el diseño
+>    roto**, que es exactamente cómo esto se colaría otra vez.
 >
 > También falta en la tabla el **503 `unavailable`** por base caída **al comprobar el intervalo**, y la consecuencia
 > escrita de D-397 de que **tras un fallo ya no se reintenta de inmediato**.

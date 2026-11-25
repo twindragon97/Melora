@@ -4605,6 +4605,36 @@ mías chocan, casi siempre es que una de las dos estaba enunciada con más alcan
    no hay comando para limpiar la marca. Se cierra usando **la otra referencia** cuando una está en el futuro: una
    marca futura es **basura**, no una incógnita, y la copia buena sigue acotando.
 
+   **Esto no era una BAJA y la etiqueta la puse yo.** Contradice una promesa **escrita** en `README.md:186` —que
+   apagar la automática deja el botón manual funcionando— y no se cura sola. Queda reclasificada como **ALTA**.
+
+### Tres correcciones a lo que acabo de escribir aquí arriba (2026-11-25, mismo día)
+
+1. **Me faltaba la mitad del caso: no es sólo «futura», es «ilegible».** Medido en `failure_mark.py`:
+   `UnreadableAttemptMarkError` sale de **cinco** sitios, y **cuatro son contenido basura** (no es un fichero
+   corriente :106, demasiado grande :112, sin zona horaria :132, no es una fecha :135) frente a **uno** que es un
+   fallo de **E/S** (:108). El lector los aplana en una sola clase, y la ruta trata todo como «no comprobable».
+   Pero no son lo mismo: el contenido basura **sólo lo cura una pasada** —exactamente igual que la fecha futura, así
+   que entra en el mismo bucle—, mientras que un fallo de E/S **lo cura el operador** arreglando el volumen, y ahí
+   un 503 honesto es lo correcto. *Mi propio docstring (`admin_backup.py:200-202`) justifica el 503 diciendo «se
+   autocura, porque la próxima pasada (la nocturna) la sobrescribe»: es la misma promesa falsa del `README`, escrita
+   en el código.*
+2. **De las dos salidas que propuse, una no vale, así que no son dos.** Dije «se acota o se usa la otra». **El
+   recorte no termina**: se recalcula en cada petición, así que una marca diez días adelantada da «espera 1 h» otra
+   vez en cada pulsación, para siempre, con un `Retry-After` que miente. Es el bloqueo permanente del `min(...)`
+   original, mejor disimulado. **La única salida que termina es descartar la basura y usar la otra referencia.**
+3. **El orden de los arreglos importa, y el que yo tenía era el que rompe.** Si descarto la referencia futura
+   **antes** de que el camino manual se niegue cuando la marca no se puede escribir (la MEDIA de arriba), entonces
+   «marca futura + volumen de instancia de sólo lectura» pasa de dar 503 a **aceptar todas las pulsaciones**. O sea
+   que arreglar primero el bloqueo **sería una regresión**, porque «la pulsación es la cura» sólo es verdad cuando la
+   pasada puede reescribir la marca. **La MEDIA va primero, o las dos en el mismo diff**; ninguna de las dos se
+   manda a revisión sola.
+
+**Y no hay que elegir un cuarto número para la tolerancia** (era la MEDIA-2 de la ronda): `FUTURE_CLOCK_SLACK` ya
+existe en `retention.py` y es lo que usa `decide_backup_health` para decidir `mark_in_future` (`failure_mark.py:174`).
+La ruta debe descartar **exactamente** lo que el estado llama futuro, o el estado dirá `ok` mientras el `POST` se
+niega. El bloqueo máximo pasa a ser **intervalo + holgura**, y eso va escrito en la tabla.
+
 ### Y dos cosas que la auditoría dejó mejor dichas que yo
 
 - **La cabecera del historial está sobredimensionada.** Dice que acredita que «alguien con acceso al servidor» lo
