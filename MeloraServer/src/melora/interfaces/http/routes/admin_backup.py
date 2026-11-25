@@ -38,6 +38,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.database_dump import _SAFE_COMPONENT
 from melora.backup.failure_mark import (
+    AttemptMarkIOError,
+    GarbageAttemptMarkError,
     UnreadableAttemptMarkError,
     read_attempt_mark,
     read_backup_health,
@@ -148,8 +150,14 @@ MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS = timedelta(hours=1)
 
 TOO_RECENT_CODE = "backup.too_recent"
 #: No se pudo leer cuando fue el ultimo intento. «No saber» no abre la puerta: si no, la proteccion desapareceria
-#: justo cuando el disco va mal. No se arregla esperando (permisos, volumen, marca corrupta).
+#: justo cuando el disco va mal. No se arregla esperando (permisos, volumen). Una marca con CONTENIDO basura no llega
+#: aqui: se descarta como referencia y la pulsacion, cuya pasada la sobrescribe, es la cura.
 INTERVAL_UNVERIFIABLE_CODE = "backup.interval_unverifiable"
+
+#: Fin de la frase del `detail` de `interval_unverifiable`: la marca vive en el volumen de instancia, y las copias en
+#: el de copias; la causa esta en uno u otro segun quien falle.
+_INSTANCE_VOLUME = "el volumen de instancia este montado y sea legible (ahi vive la marca del ultimo intento)"
+_BACKUPS_VOLUME = "el volumen de copias este montado y legible"
 
 #: Lee el instante de la ultima copia buena (`None` si no hay ninguna). Puede lanzar: lo decide la ruta.
 LastGoodBackupReader = Callable[[], Awaitable[datetime | None]]
@@ -193,9 +201,11 @@ def build_last_good_backup_reader(engine: AsyncEngine, settings: Settings) -> La
 def build_last_attempt_reader(mark_directory: Path) -> LastAttemptReader:
     """Lector de la marca del ultimo intento, la que escribe la pasada tras pasar sus compuertas.
 
-    `None` si no hay marca (instalacion nueva: no puede quedar bloqueada). Una marca ilegible LANZA
-    `UnreadableAttemptMarkError`: no saber no abre la puerta. Se autocura, porque la proxima pasada (la nocturna) la
-    sobrescribe."""
+    `None` si no hay marca (instalacion nueva: no puede quedar bloqueada). Una marca ilegible LANZA, y la ruta trata
+    las dos causas distinto: `GarbageAttemptMarkError` (contenido basura) se descarta como referencia, porque solo
+    una pasada la cura y con la nocturna apagada esa pasada es la pulsacion misma; `AttemptMarkIOError` (fallo de
+    E/S) NO se descarta: no saber no abre la puerta, y lo cura el operador arreglando el volumen de instancia.
+    NO se autocura sola: sin nocturna, solo la cura una pulsacion aceptada."""
 
     async def read_last_attempt_at() -> datetime | None:
         return await asyncio.to_thread(read_attempt_mark, mark_directory)
@@ -424,8 +434,10 @@ def build_admin_backup_router(
       (ISO, UTC) y la cabecera `Retry-After`: la pantalla puede ofrecer pulsar DE NUEVO a partir de ese instante, no
       antes. Es 409 y no 429 para no confundirse con el limitador global de peticiones. Tras un fallo tampoco se
       puede reintentar de inmediato (decision del owner).
-    - `503 backup.interval_unverifiable`: no se pudo leer cuando fue el ultimo intento (directorio ilegible, raiz
-      ausente, marca ilegible o con fecha futura). NO se arranca: no saber no abre la puerta. No se arregla esperando.
+    - `503 backup.interval_unverifiable`: no se pudo leer cuando fue el ultimo intento (directorio de copias ilegible,
+      raiz ausente, o fallo de E/S sobre la marca, que vive en el volumen de INSTANCIA). NO se arranca: no saber no
+      abre la puerta. No se arregla esperando. Una marca con contenido basura o fecha futura NO da este 503: se
+      descarta como referencia y la pulsacion aceptada es la cura.
     - `503 unavailable` (con `retry_after_s`): base de datos no disponible al resolver la instancia o al escribir el
       apunte de auditoria; transitorio, y la pasada no ha arrancado.
 
@@ -454,14 +466,14 @@ def build_admin_backup_router(
         if audit_request is None:
             raise ValueError("Con `runner` hace falta `audit_request`: sin apunte de auditoria no hay copia manual")
 
-        def interval_unverifiable(request_id: str | None) -> JSONResponse:
+        def interval_unverifiable(request_id: str | None, *, volume: str) -> JSONResponse:
             return problem_response(
                 status_code=503,
                 title="Servicio no disponible",
                 code=INTERVAL_UNVERIFIABLE_CODE,
                 detail=(
                     "No se pudo comprobar cuando fue el ultimo intento de copia de seguridad. No se hace ninguna "
-                    "copia manual mientras no se pueda comprobar (revisa que el volumen de copias este montado y legible)."
+                    f"copia manual mientras no se pueda comprobar (revisa que {volume})."
                 ),
                 request_id=request_id,
             )
@@ -470,6 +482,19 @@ def build_admin_backup_router(
             try:
                 last_good_backup_at = await read_last_good_backup_at()
                 last_attempt_at = await read_last_attempt_at()
+            except GarbageAttemptMarkError:
+                # Contenido basura: solo una pasada lo cura, y el camino manual se niega si no puede escribir la
+                # marca, asi que descartarla no abre un bucle de pulsaciones. La copia buena ya esta leida: se lee
+                # antes que la marca, y por eso esta asignada cuando la marca lanza.
+                logger.warning("admin.backup: se descarta una marca de intento ilegible (request_id=%s)", request_id)
+                last_attempt_at = None
+            except AttemptMarkIOError as error:
+                logger.error(
+                    "admin.backup: fallo de E/S al leer la marca del ultimo intento (cause=%s) (request_id=%s)",
+                    type(error.__cause__).__name__,
+                    request_id,
+                )
+                return interval_unverifiable(request_id, volume=_INSTANCE_VOLUME)
             except DatabaseUnavailableError as error:
                 logger.error(
                     "admin.backup: base no disponible al comprobar el intervalo (cause=%s) (request_id=%s)",
@@ -483,7 +508,7 @@ def build_admin_backup_router(
                     type(error).__name__,
                     request_id,
                 )
-                return interval_unverifiable(request_id)
+                return interval_unverifiable(request_id, volume=_BACKUPS_VOLUME)
             now = datetime.now(UTC)
             # Un instante mas alla de la holgura que el estado llama «futuro» es basura, no una incognita: se
             # descarta y la referencia sale de los que quedan. Sin ninguno no hay bloqueo, y la pulsacion aceptada

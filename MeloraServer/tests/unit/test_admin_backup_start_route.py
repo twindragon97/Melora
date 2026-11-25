@@ -20,7 +20,13 @@ from pathlib import Path
 
 import pytest
 
-from melora.backup.failure_mark import ATTEMPT_MARK_NAME, UnreadableAttemptMarkError, write_attempt_mark
+from melora.backup.failure_mark import (
+    ATTEMPT_MARK_NAME,
+    AttemptMarkIOError,
+    GarbageAttemptMarkError,
+    UnreadableAttemptMarkError,
+    write_attempt_mark,
+)
 from melora.backup.retention import FUTURE_CLOCK_SLACK, BackupRootMissingError
 from melora.interfaces.http.routes.admin_backup import (
     INTERVAL_UNVERIFIABLE_CODE,
@@ -471,17 +477,56 @@ async def test_futura_justo_dentro_de_la_holgura_no_se_descarta_y_el_plazo_no_se
     assert expected - 5 <= response.json()["retry_after_s"] <= expected + 1
 
 
-async def test_marca_ilegible_no_abre_la_puerta() -> None:
+async def _garbage_mark() -> datetime | None:
+    raise GarbageAttemptMarkError("la marca de intento de copia no es una fecha valida")
+
+
+async def test_marca_con_contenido_basura_y_sin_copia_buena_la_pulsacion_es_la_cura() -> None:
     run_pass = _Pass()
 
-    async def unreadable_mark() -> datetime | None:
-        raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer")
+    response = await _post(_app(_runner(run_pass), last_attempt=_garbage_mark))
 
-    response = await _post(_app(_runner(run_pass), last_attempt=unreadable_mark))
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+
+
+async def test_marca_con_contenido_basura_y_copia_buena_reciente_la_copia_buena_acota() -> None:
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(_runner(run_pass), last_attempt=_garbage_mark, last_good=_last_good_ago(timedelta(minutes=10)))
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == TOO_RECENT_CODE
+    assert 49 * 60 <= response.json()["retry_after_s"] <= 50 * 60 + 1
+    assert run_pass.calls == 0
+
+
+async def test_marca_con_fallo_de_es_no_abre_la_puerta_y_nombra_el_volumen_de_instancia() -> None:
+    run_pass = _Pass()
+
+    async def io_failure_mark() -> datetime | None:
+        raise AttemptMarkIOError("la marca de intento de copia no se pudo leer")
+
+    response = await _post(_app(_runner(run_pass), last_attempt=io_failure_mark))
 
     assert response.status_code == 503
-    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    body = response.json()
+    assert body["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert "volumen de instancia" in body["detail"]
+    assert "volumen de copias" not in body["detail"]
     assert run_pass.calls == 0
+
+
+async def test_copia_buena_ilegible_sigue_nombrando_el_volumen_de_copias() -> None:
+    async def unreadable_backups() -> datetime | None:
+        raise BackupRootMissingError("raiz ausente")
+
+    response = await _post(_app(_runner(_Pass()), last_good=unreadable_backups))
+
+    assert response.status_code == 503
+    assert "volumen de copias" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("reader", ["good", "attempt"])

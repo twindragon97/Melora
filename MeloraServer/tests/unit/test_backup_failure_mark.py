@@ -12,7 +12,9 @@ import pytest
 from melora.backup import failure_mark
 from melora.backup.failure_mark import (
     ATTEMPT_MARK_NAME,
+    AttemptMarkIOError,
     BackupHealthState,
+    GarbageAttemptMarkError,
     UnreadableAttemptMarkError,
     decide_backup_health,
     read_attempt_mark,
@@ -269,6 +271,67 @@ class TestHardenedRead:
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, previous)
+
+
+def _plant_cause(cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mark = tmp_path / ATTEMPT_MARK_NAME
+    if cause == "not_regular":
+        mark.mkdir()
+    elif cause == "too_big":
+        mark.write_bytes(b"2" * 257)
+    elif cause == "naive":
+        mark.write_text("2026-11-23T09:00:00\n")
+    elif cause == "not_a_date":
+        mark.write_text("no es una fecha\n")
+    else:
+        mark.write_text("2026-11-23T09:00:00+00:00\n")
+
+        def failing_read(*_args: object, **_kwargs: object) -> bytes:
+            raise PermissionError("volumen ilegible")
+
+        monkeypatch.setattr(failure_mark, "read_regular_file_capped", failing_read)
+
+
+GARBAGE_CAUSES = ["not_regular", "too_big", "naive", "not_a_date"]
+ALL_CAUSES = [*GARBAGE_CAUSES, "io_error"]
+
+
+class TestCauseClasses:
+    """Cuatro causas son contenido basura (las cura una pasada) y una es E/S (la cura el operador)."""
+
+    @pytest.mark.parametrize("cause", GARBAGE_CAUSES)
+    def test_garbage_content_raises_the_garbage_class(
+        self, cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _plant_cause(cause, tmp_path, monkeypatch)
+        with pytest.raises(GarbageAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+    def test_io_failure_raises_the_io_class_and_not_the_garbage_one(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _plant_cause("io_error", tmp_path, monkeypatch)
+        with pytest.raises(AttemptMarkIOError) as raised:
+            read_attempt_mark(tmp_path)
+        assert not isinstance(raised.value, GarbageAttemptMarkError)
+        assert isinstance(raised.value.__cause__, PermissionError)
+
+    @pytest.mark.parametrize("cause", ALL_CAUSES)
+    def test_both_classes_are_caught_as_the_base(
+        self, cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _plant_cause(cause, tmp_path, monkeypatch)
+        with pytest.raises(UnreadableAttemptMarkError):
+            read_attempt_mark(tmp_path)
+
+    @pytest.mark.parametrize("cause", ALL_CAUSES)
+    def test_health_stays_mark_unreadable_for_all_five_causes(
+        self, cause: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _plant_cause(cause, tmp_path, monkeypatch)
+        monkeypatch.setattr(failure_mark, "latest_good_backup", lambda *a, **k: None)
+        state = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)
+        assert state is BackupHealthState.mark_unreadable
 
 
 class TestReadBackupHealth:

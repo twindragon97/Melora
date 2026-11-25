@@ -33,11 +33,23 @@ _MARK_READ_LIMIT = 256  # el mismo tope que la marca de agua del purgado: una fe
 
 
 class UnreadableAttemptMarkError(Exception):
-    """La marca existe pero no se puede leer o interpretar (E/S, codificacion, fecha invalida o sin zona).
+    """La marca existe pero no se puede leer o interpretar. Base de dos causas con CURA distinta; el llamador que no
+    necesita distinguirlas (`read_backup_health`) captura esta.
 
     No se devuelve `None`: eso diria «nunca hubo intento» y un fallo ilegible acabaria como `ok` o `never_run` en
     silencio. El llamador lo traduce a `mark_unreadable`. El mensaje es un texto fijo, sin contenido de la marca.
     """
+
+
+class GarbageAttemptMarkError(UnreadableAttemptMarkError):
+    """El CONTENIDO de la marca es basura: no es un fichero corriente, es demasiado grande, no lleva zona horaria o no
+    es una fecha. Solo lo cura una pasada, que la sobrescribe: quien la lee para decidir una pulsacion manual la
+    descarta como referencia (igual que una fecha futura) y la pulsacion es la cura."""
+
+
+class AttemptMarkIOError(UnreadableAttemptMarkError):
+    """Fallo de E/S al leer la marca (`OSError`). El contenido puede estar bien: lo cura el operador arreglando el
+    volumen de instancia, no una pasada, asi que NO se descarta."""
 
 
 class BackupHealthState(StrEnum):
@@ -103,13 +115,13 @@ def _read_mark_bytes(mark: Path) -> bytes | None:
     try:
         raw = read_regular_file_capped(mark, _MARK_READ_LIMIT)
     except NotARegularFileError:
-        raise UnreadableAttemptMarkError("la marca de intento de copia no es un fichero corriente") from None
+        raise GarbageAttemptMarkError("la marca de intento de copia no es un fichero corriente") from None
     except OSError as error:
-        raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer") from error
+        raise AttemptMarkIOError("la marca de intento de copia no se pudo leer") from error
     if raw is None:
         return None
     if len(raw) > _MARK_READ_LIMIT:
-        raise UnreadableAttemptMarkError("la marca de intento de copia es demasiado grande")
+        raise GarbageAttemptMarkError("la marca de intento de copia es demasiado grande")
     return raw
 
 
@@ -129,10 +141,10 @@ def read_attempt_mark(instance_directory: Path) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(raw.decode("utf-8").strip())
         if parsed.tzinfo is None:
-            raise UnreadableAttemptMarkError("la marca de intento de copia no lleva zona horaria")
+            raise GarbageAttemptMarkError("la marca de intento de copia no lleva zona horaria")
         return parsed.astimezone(UTC)
     except (ValueError, OverflowError) as error:  # UnicodeDecodeError es ValueError
-        raise UnreadableAttemptMarkError("la marca de intento de copia no es una fecha valida") from error
+        raise GarbageAttemptMarkError("la marca de intento de copia no es una fecha valida") from error
 
 
 def decide_backup_health(
