@@ -57,6 +57,45 @@ reestructura**; es media hora y no cambia nada de lo demás.
 `restore` restaura una copia; `restore-historical` es una **anulación de la reconciliación** que se anexa antes de
 ella. Meterlas bajo un mismo grupo insinúa que son alternativas, y no lo son.
 
+### 0.3 BLOQUEO: dos agujeros de mi propio diseño, encontrados al intentar usarlo (2026-11-25)
+
+Los encontró la pieza siguiente al intentar llamar a S1, y los he medido yo. **Nada de esto es una esquina: invalida
+el diseño en el caso general.**
+
+**Hecho 1: el tombstone del candidato NUNCA está en la base restaurada.** El borrado **elimina** la fila de `app_user`
+(`0064:219`). Así que un candidato a resucitar —una fila de `app_user` que **existe** en la base restaurada y casa con
+un `user_deleted` del diario— tiene su borrado **necesariamente posterior a la copia**: si fuera anterior, la copia no
+tendría esa fila. Y el paso 3 es quien inserta esos tombstones, **con los valores del diario**.
+
+**Consecuencia, y es dura:** la comprobación que hice estructural en S1 —que todo digest del payload exista en
+`user_tombstone`— **rechaza todas las invocaciones reales**, no sólo un caso. Y `security_journal_entry.tombstone_id`
+tiene **clave ajena no diferida** a `user_tombstone.id` (`0056:78-83`), así que la base rechazaría también el sujeto.
+**Las 24 unitarias de S1 pasan porque su doble lleva una `user_tombstone` con filas que en ese estado no pueden
+existir: batería vacua.**
+
+**Hecho 2: la autoridad es el diario, no la base.** El `payload["tombstone"]` de cada `user_deleted` lleva **`id`,
+`subject_digest`, `digest_key_version`, `pseudonym` y `deleted_at`** (`reconcile.py:326-342`). O sea que el diario
+—encadenado por hash y verificado con el punto de control— **tiene todo lo que hace falta**, incluido el identificador,
+y el paso 3 construye las filas de la base **a partir de él**. Puse al productor a leer de una fuente **más débil y
+a veces vacía**.
+
+**Agujero 2, distinto y también mío: §2 dice que «los pasos 3 a 7 excluyen solos a los resucitados», y eso los deja
+ACTIVOS.** Quien desactiva es el paso **4A** (`contain_resurrected_identities`), así que si el candidato queda
+excluido **nadie lo desactiva**, y D-93 exige que vuelvan **desactivadas**. Traté la exclusión como si fuera
+suficiente y resuelve media cosa.
+
+**Y queda una restricción sin medir que puede decidirlo todo:** en ese estado el fichero del diario y el espejo de la
+base **no están al día uno con otro**, y `stage` toma la generación **del contador de la base**. Si no se puede anexar
+ahí, validar contra el diario tampoco sirve y lo limpio es **devolver `writer.py` a como estaba antes de S1**.
+
+**Por eso no se rehace nada por inferencia:** hay una pieza de **medición** (M1) que reproduce el escenario real con
+la fixture de `test_restore_scenario_end_to_end.py` y contesta cinco preguntas con números. El diseño se decide con
+eso delante.
+
+**Y el PASS de la auditoría de S1 era sobre un diseño que no sobrevive**, así que el diff que lo sustituya **se vuelve
+a auditar**. Si la línea acaba naciendo en el fichero y no en el espejo, eso **cambia un invariante de ADR-0039** y se
+anota en ADR-0044, no sólo aquí.
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
