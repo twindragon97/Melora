@@ -139,6 +139,15 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
   /// invariante del servidor que este cliente no comprueba, y si no se cumpliera
   /// el aviso no aparecería jamás. El recuerdo vive en memoria del servidor, así
   /// que un reinicio lo borra y el sondeo para.
+  ///
+  /// **No lleva tope de intentos a propósito, y está medido:** un recuerdo
+  /// atascado en `running` haría sondear sin fin, pero no es alcanzable con un
+  /// `api` vivo. Para quedarse atascado hace falta que la tarea se **cancele**
+  /// —`_run` captura `Exception`, no `BaseException`, así que una cancelación se
+  /// salta la línea que escribe el resultado—, y el único que cancela es
+  /// `ManualBackupRunner.stop()`, al que sólo se llama **al apagar** el proceso
+  /// (`interfaces/http/app.py:824-827`): entonces el recuerdo muere con él. Un
+  /// tope aquí sería complejidad para un estado que no puede existir.
   bool _isOwnPassRunning(AsyncValue<BackupStatusResult> result) {
     final BackupStatusResult? value = result.value;
     if (value is! BackupStatusApplied) {
