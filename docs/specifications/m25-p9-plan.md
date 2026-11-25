@@ -1,0 +1,142 @@
+# M25 · P9 — Caminos de pérdida y restauración histórica (ficha de implementación)
+
+Escrita el **2026-11-25**, tras cerrar P8 y **antes** de encargar nada. Lo que sigue sale de una exploración del
+código hecha hoy; cada afirmación lleva su `fichero:línea` para que ningún agente la re-derive, que es la causa medida
+de los encargos que se quedan sin turnos.
+
+P9 es **lo último de M25**. Sin ella, los tres casos de ADR-0004 §8.7 dejan a Melora **fallando cerrada sin salida**:
+el servidor no arranca y no hay orden con la que desatascarlo.
+
+## 0. Dos hechos que cambian el alcance, medidos antes de planificar
+
+### 0.1 P9 NO lleva migración
+
+Esto importa porque el owner está en **0074** con trece migraciones por entrar, y una más significaría otra batería
+completa de ~2 h.
+
+- El único tipo de registro del diario que P9 produce es **`tombstones_overridden`**, y **ya existe**: declarado en
+  `platform/security_journal/format.py:56` y en las migraciones `0056:52` y `0087:54`, clasificado como expansivo en
+  `writer.py:96`, con su `CHECK` ya puesto y **su lector ya escrito** (`reconcile.py:44,129,164-176`).
+- Un tipo **nuevo** del diario **sí** exigiría migración (`ck_security_journal_entry_kind`, `0056:87`, reemplazado por
+  `0087`). **P9 no necesita ninguno**, y conviene decir por qué: el ADR pide que `--accept-journal-loss` sea
+  **«auditado»**, no «anexado al diario», y lo mismo valen `rebuild-from-db` y la importación. **Un apunte de
+  auditoría basta, y `audit_event.action` es texto libre.**
+- Confirmado por segunda vez: el único `CHECK` sobre una columna `action` del esquema está en `lastfm_love_queue`
+  (`0045:195`), o sea **otra tabla**; `0016:341` dice literalmente que `audit_event.action` es texto libre a
+  propósito. **Valores nuevos de `AuditAction` no necesitan migración.**
+
+**Si alguna pieza acaba necesitando un tipo de diario nuevo, PARA y pregunta**: deja de ser una pieza y pasa a ser una
+decisión del owner, por el coste de la migración.
+
+### 0.2 `melora restore` bloquea el nombre que el ADR fija
+
+El ADR escribe literalmente `melora restore historical --ignore-tombstones`. Pero hoy `restore` es un **parser hoja
+con un posicional** (`entrypoints/cli.py:81-86`: `restore` + `backup_directory` + `--yes`), así que
+`melora restore historical` parsearía **`historical` como el directorio de la copia** y restauraría de una ruta
+inexistente.
+
+Y hay un segundo amarre: `docker-compose.yml:332-352` define el servicio `restore` con
+`entrypoint: ["melora", "restore"]`, que **ya ata el subcomando**.
+
+**Decisión mía: la orden nueva es `melora restore-historical`, un subcomando propio, y NO se reestructura `restore`.**
+
+Escribí primero lo contrario —convertir `restore` en un grupo, como ya son `artists`, `lastfm` y
+`personalization`— y lo cambié al medir lo que costaba:
+
+- Obliga a cambiar **una orden peligrosa que hoy funciona y está probada** (`tests/unit/test_restore_command.py`),
+  más el servicio de compose, más su documentación.
+- Y lo que se gana es **un espacio en vez de un guion**. El ADR escribe `melora restore historical`, pero lo que ese
+  ADR decide es **el comportamiento y la autoridad** —sólo por consola, con los servicios parados, bandera explícita,
+  `instance_id` tecleado—, y eso se cumple igual.
+
+**El matiz que acepto al decidirlo:** el ADR lleva ese nombre escrito literalmente, así que la ficha se desvía de él
+en un carácter y queda dicho aquí en vez de quedar implícito. **Si el owner prefiere el nombre del ADR, se
+reestructura**; es media hora y no cambia nada de lo demás.
+
+**Argumento que además lo hace preferible, no sólo más barato:** las dos órdenes **no son variantes una de otra**.
+`restore` restaura una copia; `restore-historical` es una **anulación de la reconciliación** que se anexa antes de
+ella. Meterlas bajo un mismo grupo insinúa que son alternativas, y no lo son.
+
+## 1. Las cuatro órdenes, y qué existe ya de cada una
+
+Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
+está **ya decidida** en ADR-0044 **decisión 7**.
+
+| orden | qué existe | qué falta |
+|---|---|---|
+| `restore historical --ignore-tombstones` | **el emparejamiento por digest y el paso a `disabled`**, en `reconcile.contain_resurrected_identities` (`reconcile.py:446`) · la guarda «api y worker parados» (`backup/restore_guard.py`, usada en `cli.py:321-342`) · el patrón de confirmación tecleada (`cli.py:712-756`, `:758-838`) | el subcomando · la **selección** del operador · el productor de `tombstones_overridden` |
+| `journal rebuild-from-db` | `reconcile.append_missing_tombstones` (`reconcile.py:178-201`) anexa al fichero lo que el espejo tiene y el fichero no | el subcomando `journal` **no existe** · y el motor **no cubre el caso de P9**: parte de `read_journal_fields` (`reconcile.py:106`), que **falla cerrado si el fichero falta o está vacío** (`:120-125`), que es exactamente el caso |
+| `--accept-journal-loss` | nada | todo, y su apunte de auditoría |
+| importar una exportación del diario | `format.parse_line` (`format.py:205`) y `format.validate_chain` (`:226`) · el MAC se **produce** y se verifica en el camino de la copia (`export.py:77`, `database_dump.py:267,305`, `manifest.py:47`) | la importación **no existe** · al restaurar **NO se verifica el MAC**, sólo el `sha256` (`restore_plan.py:228-249`) · la **fusión por generación** no existe como función |
+
+**Lo más reutilizable, y conviene insistir en que se adapta y no se reescribe:**
+`contain_resurrected_identities` ya hace la mitad de la orden 1 — recorre `app_user`, calcula el digest con **cada
+versión de clave presente en los registros** (nunca lee `app_user.subject_digest`, por el relleno), empareja contra
+los tombstones, pasa las coincidencias a `disabled`, guarda el seudónimo y revoca sesiones, refrescos, invitaciones y
+vales. Falla cerrado si dos registros casan el mismo `user_id` con seudónimos distintos.
+
+**Lo que la orden 1 necesita de distinto:** el mismo emparejamiento **sin el paso de purga** (hoy el paso 5 de la
+reconciliación purga), y **filtrado por la selección del operador**.
+
+## 2. El orden del anexado, que es lo que hace que el resto funcione solo
+
+`reconciliation_run.py:180-254` ejecuta ocho pasos, y el **paso 1** es `read_effective_records` (`:197`), que ya
+**resta** los digests superados por un `tombstones_overridden` (`reconcile.py:129`).
+
+Así que la orden 1 anexa su registro **antes del paso 1** —que es el «anexa primero» del ADR— y entonces **los pasos
+3 a 7 excluyen solos a los resucitados**. Eso explica por qué el consumidor estaba escrito y el productor no: el
+diseño ya contaba con esta orden.
+
+**El formato del payload no se elige: está fijado por el lector.** `_overridden_digests` (`reconcile.py:164-176`) une
+`fields["subject_digest"]` con `payload["subject_digests"]`, una lista de **hex en minúsculas**, y falla cerrado si
+está mal formado. Y `format._check_subject` (`format.py:158`) obliga a sujeto más `digest_key_version`.
+
+## 3. Reparto en piezas
+
+Una pieza por encargo. **Las de integración son encargos aparte**, con el código ya puesto.
+
+| pieza | agente | qué |
+|---|---|---|
+| **S1** | `server-engineer` | El **productor** de `tombstones_overridden`, con el payload que el lector ya fija, y sus unitarias. Primero porque no depende de nada y lo necesita S2 |
+| **S2** | `server-engineer` | La orden **`restore-historical`**: guardas, `instance_id` tecleado, selección de cuentas (o `all` con segunda confirmación), y el anexado antes del paso 1 |
+| **S4** | `server-engineer` | **`journal rebuild-from-db`**, incluido el camino que hoy no existe: reconstruir **sin fichero previo**, releyendo `security_journal_entry` y rehaciendo la cadena con `format.build_line` |
+| **S5** | `server-engineer` | **Importar** una exportación: `validate_chain`, pertenencia por `instance_id`, **verificación del MAC** con `checkpoint_mac`, cruce con el espejo y **fusión por generación** con fallo cerrado |
+| **S6** | `server-engineer` | **`--accept-journal-loss`** y su apunte de auditoría |
+| **S7** | `server-engineer` | Que los mensajes de **S4 y S5** nombren la salida. Hoy no la nombran: `startup.py:160-163` dice sólo «Restaure el fichero del volumen de instancia» y `restore_gate.py:173-192` sólo «no sirve hasta que la compuerta esté abierta» |
+| **T1..Tn** | `test-verifier` | Integración, por caminos |
+| **S8** | — | **La revisión obligada de la compuerta** (ADR-0044 decisión 8). Va **al final** y **es decisión del owner**, porque cambia si su servidor arranca en un caso que hoy tolera |
+
+## 4. Trampas medidas, para que vayan en los encargos
+
+1. **Ninguna prueba del repositorio parchea `builtins.input`** (grep en `tests/unit/`). P9 necesita `input()` para
+   teclear el `instance_id` y para la segunda confirmación de `all`, así que **establece ese patrón**; no hay
+   precedente que copiar.
+2. **La plantilla de pruebas de consola es `tests/unit/test_restore_command.py`** (5 pruebas, `:66-130`), pero sólo
+   ejercita el estilo `--yes`, no el tecleado.
+3. **Reescribir los mensajes de S4/S5 puede romper pruebas que fijen las cadenas literales** —candidatas
+   `tests/unit/test_security_journal_startup.py` y `tests/unit/test_restore_gate.py`—. Comprobarlo antes, y si fijan
+   el literal **actualizar la prueba, no relajarla**.
+4. **`restore_tombstones` exige `restore_reconciliation.state = 'running'`** (`reconcile.py:349-360`, función
+   `SECURITY DEFINER` de la 0078). La orden 1 tiene que satisfacer esa guarda, no rodearla.
+5. **La cadena del diario es SHA-256 sin clave** (`format.py:144-157`), así que **una línea forjada pasa
+   `parse_line`**. Por eso la importación necesita el MAC: es lo único que no puede falsificar quien no tenga el
+   llavero.
+6. **El checkpoint vive en el volumen de instancia**, así que se pierde con él; `_set_aside_unverifiable`
+   (`checkpoint.py:190`) es el precedente de «aparta el checkpoint que no se puede verificar».
+7. **Una orden que debe correr sobre una instancia rota se despacha ANTES de `load_settings()`**. Precedente:
+   `lastfm dismiss-purge-notice` (`cli.py:165-169`), con el comentario que lo justifica. Vale para
+   `rebuild-from-db` y `--accept-journal-loss`, que corren con la compuerta cerrada.
+8. **Los códigos de salida están convenidos** (`cli.py:367-370`): 0 hecho · 1 fallo antes de tocar la base
+   (repetible) · 2 rechazada sin tocar nada · 3 la base ya se tocó y queda algo a mano.
+9. **S4 y S5 no corren en el worker** (`restore_gate.py:149-153`): el worker no tiene `k_tombstone`.
+
+## 5. Lo que P9 NO hace, dicho para que no crezca
+
+- **No** añade API ni interfaz. §8.6 es explícito: la autoridad sobre una restauración es de quien controla el
+  anfitrión, el `.env` y el llavero, y con la compuerta cerrada la API no sirve.
+- **No borra tombstones**, ni del diario ni de `user_tombstone`: quedan **superados** sólo para esos digests y sólo
+  hasta esa generación.
+- **No reactiva** las cuentas resucitadas: vuelven **desactivadas** y sin sesiones, y el owner decide (**D-93**).
+- **No finge** que una exportación sea la más reciente. El MAC prueba que es auténtica y completa **hasta esa copia**;
+  lo posterior sigue siendo incognoscible, y es exactamente lo que `--accept-journal-loss` obliga a reconocer
+  (ADR-0044 decisión 7, punto 6).
