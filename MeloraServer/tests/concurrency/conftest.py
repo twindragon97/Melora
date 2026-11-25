@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
-from melora.platform.config import Settings, load_dotenv_into_environ, load_settings
+from melora.platform.config import BACKUP_DIR, Settings, load_dotenv_into_environ, load_settings
 from tests.concurrency.selector_process import SelectorConfig, selector_main, trap_main
 
 REPETITIONS = 20
@@ -339,7 +339,19 @@ def selector_fleet() -> Iterator[SelectorFleet]:
 
 
 @pytest.fixture(scope="session")
-def concurrency_settings() -> Settings:
+def concurrency_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
+    """Ajustes de la sesion contra la base de pruebas, sin ver ningun volumen real.
+
+    Es una fixture de ambito de sesion: pytest la construye ANTES que las autouse de
+    ambito de funcion de `tests/conftest.py` (las que redirigen `/backups` y
+    `/data/instance`), asi que `load_settings()` aqui devolveria el directorio de copias
+    REAL durante toda la sesion. Por eso `backup_dir` se redirige aqui mismo, igual que
+    `test_settings` de integracion. `tests/architecture/test_session_fixtures_do_not_see_real_volumes.py`
+    falla si una fixture de ambito mayor que funcion resuelve la configuracion sin hacerlo.
+
+    El volumen de instancia (`_INSTANCE_ROOT`) no es un campo de `Settings`: se lee al llamar
+    a `security_journal_directory()`, y alli si manda la guarda de funcion.
+    """
     load_dotenv_into_environ()
     test_db_name = os.environ.get("MELORA_TEST_DB_NAME")
     if not test_db_name:
@@ -347,7 +359,18 @@ def concurrency_settings() -> Settings:
     assert test_db_name != "melora", "el arnés de concurrencia nunca corre contra `melora`"
     # Los hijos `spawn` heredan el entorno: así resuelven la misma base.
     os.environ["MELORA_DB_NAME"] = test_db_name
-    return dataclasses.replace(load_settings(), db_name=test_db_name)
+    settings = dataclasses.replace(
+        load_settings(),
+        db_name=test_db_name,
+        backup_dir=str(tmp_path_factory.mktemp("backups-volume")),
+        nightly_backup_enabled=False,
+    )
+    real_backup_dir = Path(BACKUP_DIR)
+    backup_path = Path(settings.backup_dir)
+    assert backup_path != real_backup_dir and real_backup_dir not in backup_path.parents, (
+        "los ajustes de concurrencia ven el volumen real de copias"
+    )
+    return settings
 
 
 def bounded_owner_engine(settings: Settings) -> AsyncEngine:

@@ -4566,6 +4566,77 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 97. Rondas 11 a 15: la pieza que añadí para evitar un silencio dejó un camino peor (2026-11-24 y 25)
+
+**Estado: P7 cerrada en código.** Cinco rondas más de puertas, **las cinco con hallazgos**, y lo que mejor resume el
+día es que **tres de los defectos venían de arreglos míos del mismo día**.
+
+### Lo que más vale retener: arreglar un silencio puede abrir otro
+
+La decisión **D-398** añadió un comando para retirar el aviso de purgado **sin borrar datos**, porque la única salida
+anterior era ejecutar un borrado destructivo. Buen camino nuevo. **Y en el mismo cambio se borró del texto del aviso
+la frase «No lo borres a mano».** Así que:
+
+- el camino bueno mejoró;
+- y el camino malo **empeoró**: ya nada le decía al operador que no hiciera `rm` del fichero, y entonces **no queda
+  rastro de nada** — exactamente lo que la ficha se inventó para evitar.
+
+**La lección no es «acuérdate del texto».** Es que **al añadir el camino correcto hay que comprobar qué pasa con el
+incorrecto**, porque mejorar uno puede quitarle las defensas al otro.
+
+Y el remate, también de la auditoría: el comando decía que la retirada «consta en el registro del servidor», y eso
+**es falso en el despliegue real** — ese registro va al `stdout` del propio proceso, y el comando se ejecuta en una
+orden de una sola vez, así que **no llega al registro del contenedor**. O sea que **prometía un rastro inexistente y
+salía con éxito**. Verificado por lectura del arranque del registro, no supuesto.
+
+### El BLOQUEO: pedí una guarda y no mire aguas abajo
+
+Pedí que la compuerta de restauración «fallara cerrada con señal propia». No comprobé **a qué estado se mapeaba**:
+caía en «reconciliación pendiente», y ese estado tiene un consumidor que **actúa**. Con el volumen ilegible, `api`
+**ejecutaba una reconciliación de restauración espuria** —anexa y restaura tombstones, desactiva identidades,
+escribe auditoría—, luego no arrancaba, y con el reinicio automático **lo repetía en cada arranque**.
+
+**La contradicción estaba escrita por mí en el mismo fichero** y no la vi: `refusal_message` **suprime a propósito**
+el texto «reconciliación pendiente» para esa señal, mientras el estado afirmaba que lo era. *Cuando un mensaje
+contradice a su propio estado, uno de los dos está mal — y conviene mirar cuál actúa.*
+
+### Cinco veces el mismo molde: el estado existe y no llega al mensaje
+
+En dos días lo corregí **cinco** veces en cinco sitios: el aviso decía «si hubo un purgado» para un hecho cierto; el
+bucle llamaba «fallo» a una omisión correcta; la compuerta decía «reconciliación pendiente» cuando no podía leer el
+volumen; la rama del reloj adelantado era **muda**; y el caso **más fuerte** —purgado debido y aviso escrito— era
+**el más callado**. Y una sexta: la pasada decía «hay una restauración en curso» cuando el problema eran los
+permisos — **traducción que yo mismo pedí en un encargo**.
+
+### Tres cosas que me corrigieron el criterio, no sólo el código
+
+1. **«Todas las negativas en 409 para que haya un solo camino en el parser»** era demasiado uniforme. Un 409
+   significa «conflicto con algo que puedes esperar», y hay casos en que **no hay nada que esperar**: la pantalla
+   habría ofrecido un botón inútil. El contrato pasó de tres respuestas a **nueve**.
+2. **Para los *surrogates*** dije «añade esa categoría Unicode» y el agente exigió que el valor **se pueda
+   codificar**: cubre la clase entera en vez de una categoría más que otra podría esquivar.
+3. **Mandé arreglar un agujero en el fichero equivocado.** El origen estaba **un nivel más abajo**, justo en el que
+   yo había prohibido tocar. **Tres parches del mismo hueco eran la señal y la vi tarde.** *Cuando un parche aparece
+   dos veces, el encargo correcto no es el tercero: es buscar quién lanza.*
+
+### Pruebas: la pregunta que más rindió
+
+Puse en un encargo: **«si al desconectarlo ninguna prueba se pone roja, eso es un hallazgo»**. Lo fue — con el
+auditor desconectado **342 pruebas pasaban igual**: nada vigilaba el cableado. La misma pregunta encontró después
+que el **lector real del intervalo no tenía ninguna prueba**, así que mutarlo a «devuelve nada» habría dejado la
+protección **muerta en producción con la batería entera verde**.
+
+Y el **vicio del directorio vacío** lleva **seis** rondas apareciendo. Ya no basta anotarlo: hay que pedir
+explícitamente que la prueba **siembre** lo que debe sobrevivir.
+
+### Y lo que me escribió en los datos del owner, por segunda y tercera vez
+
+Mis pruebas escribieron un fichero en su volumen de instancia, y después se descubrió que **el despliegue
+encendería la nocturna en la batería**, lo que habría hecho **un volcado real en `/backups`**. Las dos veces la
+causa fue la misma: **una ruta por omisión que no existe en Windows y sí en Linux**. Blindado en tres niveles —la
+receta del contenedor, el `conftest` de raíz y la fixture de integración— y queda **un cuarto nombrado**: los
+procesos hijos de las pruebas de concurrencia, donde no actúa ninguna guarda de pytest.
+
 ## 96. La décima ronda: mi guarda sólo protegía mientras la fecha siguiera siendo futura (2026-11-24)
 
 **Cuarta ronda del día en que las dos puertas convergen solas**, y esta vez el blanco era mi arreglo de la mañana.
