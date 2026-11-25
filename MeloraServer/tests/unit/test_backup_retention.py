@@ -75,8 +75,11 @@ def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(
     _make_backup(instance_dir, _stamp(3))
     newest = _make_backup(instance_dir, _stamp(5))
     _make_backup(instance_dir, _stamp(9), valid=False)
-    # Un `.partial` real es un volcado abandonado, completo y con manifiesto valido: la exclusion tiene que ser por el
-    # sufijo y no por estar vacio, y es la mas nueva, asi que si contara ganaria.
+    # Un `.partial` real es un volcado abandonado, completo y con manifiesto valido: la exclusion NO puede venir de
+    # estar vacio, y es la mas nueva, asi que si contara ganaria.
+    # El mecanismo, por si alguien lo lee aqui: no hay comprobacion de sufijo. `_judge_backup` exige que el nombre
+    # COMPLETO parsee como sello (`TIMESTAMP_FORMAT`), y `<sello>.partial` no parsea, asi que ni siquiera cuenta como
+    # directorio de copia. Decirlo «por el sufijo» describe la propiedad, no lo que hace el codigo.
     _make_backup(instance_dir, f"{_stamp(10)}.partial")
 
     assert latest_good_backup(instance_dir) == newest

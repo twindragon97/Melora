@@ -344,9 +344,18 @@ no un umbral propio.
    sólo el fallo de E/S**: el contenido basura no es una incógnita, es basura. Y la asimetría es deliberada —
    el fallo de la marca niega siempre, el de la copia buena sólo si no queda marca— porque **un intento fallido no
    deja copia buena**, así que la copia buena no acota los intentos.
-3. **Sólo se auditan las pulsaciones ACEPTADAS**, y el apunte va **antes** de arrancar: lo que se audita es **quién
-   la pidió**. Carrera aceptada y dicha: dos pulsaciones simultáneas pueden dejar un apunte y luego recibir
+3. **Se audita toda pulsación que pase el intervalo**, y el apunte va **antes** de arrancar: lo que se audita es
+   **quién la pidió**. Carrera aceptada y dicha: dos pulsaciones simultáneas pueden dejar un apunte y luego recibir
    `backup.busy` — el apunte dice «la pidió», que es cierto.
+
+   **CORRECCIÓN (2026-11-25, tras la revisión de la ronda 16).** Esta línea decía «sólo se auditan las pulsaciones
+   **ACEPTADAS**», y **era yo el que estaba enunciando de más**: el apunte se escribe antes de arrancar, así que
+   también quedan auditadas las que acaban en `backup.busy`, `backup.restore_pending`, el 503
+   `backup.attempt_mark_unwritable` nuevo y el 500 `backup.failed`. La revisión lo señaló como contradicción entre
+   el plan y el código, y **el que está mal es el plan**: la frase correcta es la de la propia justificación que
+   venía a continuación —*lo que se audita es quién la pidió*—, y eso es verdad de una pulsación negada igual que de
+   una aceptada. Las que **no** dejan apunte son las que se niegan **antes** del intervalo, que no han llegado a
+   pedir nada. Corregir el código para auditar menos sería ir en contra del motivo por el que D-397 pidió el apunte.
 
 ### 4 quinquies.5 Retirar el aviso de purgado sin borrar datos (D-398, 2026-11-25)
 
