@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.failure_mark import write_attempt_mark
 from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup
 from melora.identity.permission_store import EffectivePermissions
@@ -21,6 +22,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes import admin_backup
 from melora.interfaces.http.routes.admin_backup import (
     MAX_DISPLAY_NAME_LENGTH,
+    ManualBackupRunner,
     build_admin_backup_router,
     build_backup_status_reader,
     display_name,
@@ -60,9 +62,9 @@ async def _permissions(role: Role) -> EffectivePermissions:
     return EffectivePermissions(permissions=ROLE_PACKAGES[role], version=1)
 
 
-def _app(read_status, role: Role = Role.ADMIN) -> FastAPI:
+def _app(read_status, role: Role = Role.ADMIN, runner: ManualBackupRunner | None = None) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_admin_backup_router(read_status))
+    app.include_router(build_admin_backup_router(read_status, runner))
     app.state.permission_store = SimpleNamespace(load=lambda *_a: _permissions(role))
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),
@@ -203,6 +205,81 @@ async def test_un_nombre_con_salto_de_linea_no_sale_crudo(
     assert "\n" not in shown and "\x00" not in shown and "‮" not in shown
     assert len(shown) <= MAX_DISPLAY_NAME_LENGTH + 3
     assert shown.startswith("2026\\nFALSO")
+
+
+async def test_un_fallo_del_volcado_deja_la_marca_sin_copia_buena_y_el_estado_es_failed(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    mark_directory, backups_directory = directories
+    write_attempt_mark(mark_directory, now=datetime.now(UTC) - timedelta(hours=2))
+
+    body = (await _get(_app(_reader(tmp_path, mark_directory)))).json()
+
+    assert body["state"] == "failed"
+    assert body["retained_count"] == 0
+    assert body["attempt_started_at"] is not None
+
+
+class _FinishedPass:
+    def __init__(self, outcome: BackupPassOutcome) -> None:
+        self.outcome = outcome
+
+    async def __call__(self) -> BackupPassOutcome:
+        return self.outcome
+
+
+async def _status_with_runner(tmp_path: Path, mark_directory: Path, runner: ManualBackupRunner) -> dict:
+    return (await _get(_app(_reader(tmp_path, mark_directory), runner=runner))).json()
+
+
+async def test_sin_pasada_manual_el_ultimo_resultado_en_memoria_es_null(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    runner = ManualBackupRunner(_FinishedPass(BackupPassOutcome(BackupPassStatus.DONE)), configured=True)
+
+    body = await _status_with_runner(tmp_path, directories[0], runner)
+
+    assert body["last_manual_result_in_memory"] is None
+
+
+async def test_el_ultimo_resultado_expone_status_y_solo_la_clase_de_cada_error(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    outcome = BackupPassOutcome(
+        BackupPassStatus.DONE,
+        retention_error=PermissionError("/data/backups/secreto"),
+        partial_sweep_error=OSError("/data/backups/otro"),
+        attempt_mark_error=FileNotFoundError("/data/instance/marca"),
+    )
+    runner = ManualBackupRunner(_FinishedPass(outcome), configured=True, gate_window_seconds=0.05)
+    await runner.start()
+
+    body = await _status_with_runner(tmp_path, directories[0], runner)
+
+    result = body["last_manual_result_in_memory"]
+    assert result["status"] == "done"
+    assert result["attempt_mark_error"] == "FileNotFoundError"
+    assert result["retention_error"] == "PermissionError"
+    assert result["partial_sweep_error"] == "OSError"
+    assert result["error"] is None
+    assert "secreto" not in str(body) and "/data/" not in str(body)
+
+
+async def test_un_fallo_anterior_a_la_marca_llega_a_la_ruta_de_estado(
+    tmp_path: Path, directories: tuple[Path, Path]
+) -> None:
+    runner = ManualBackupRunner(
+        _FinishedPass(BackupPassOutcome(BackupPassStatus.FAILED, error=ConnectionError("/x/y"))),
+        configured=True,
+        gate_window_seconds=0.05,
+    )
+    await runner.start()
+
+    body = await _status_with_runner(tmp_path, directories[0], runner)
+
+    assert body["state"] == "never_run"  # el disco no vio nada: solo la memoria lo sabe
+    assert body["last_manual_result_in_memory"]["status"] == "failed"
+    assert body["last_manual_result_in_memory"]["error"] == "ConnectionError"
 
 
 def test_display_name_deja_igual_un_nombre_normal() -> None:

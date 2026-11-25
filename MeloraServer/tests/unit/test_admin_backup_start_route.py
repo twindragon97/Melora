@@ -172,8 +172,26 @@ async def test_una_pasada_que_lanza_no_se_pierde_ni_tumba_la_ruta() -> None:
 
     response = await _post(_app(ManualBackupRunner(boom, configured=True, gate_window_seconds=WINDOW)))
 
-    assert response.status_code == 202
+    assert response.status_code == 500
+    assert response.json()["code"] == "backup.failed"
     assert "secreto" not in response.text
+
+
+async def test_una_pasada_fallida_dentro_de_la_ventana_no_responde_202() -> None:
+    response = await _post(_app(_runner(_Pass(BackupPassStatus.FAILED))))
+
+    assert response.status_code == 500
+    assert response.json()["code"] == "backup.failed"
+    assert response.json()["code"] != "backup.busy"
+
+
+async def test_el_fallo_no_ofrece_ni_rutas_ni_el_mensaje_de_la_excepcion() -> None:
+    async def boom() -> BackupPassOutcome:
+        raise OSError("/data/instance/secreto")
+
+    text = (await _post(_app(ManualBackupRunner(boom, configured=True, gate_window_seconds=WINDOW)))).text
+
+    assert "/data/" not in text and "\\" not in text
 
 
 async def test_ninguna_ruta_absoluta_en_el_cuerpo_de_las_negativas() -> None:

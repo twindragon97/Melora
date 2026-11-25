@@ -131,6 +131,8 @@ class StartResult(StrEnum):
     BUSY = "backup.busy"
     RESTORE_PENDING = "backup.restore_pending"
     NOT_CONFIGURED = "backup.not_configured"
+    #: Se intento y fallo dentro de la ventana: NO es una negativa (esas no han hecho nada).
+    FAILED = "backup.failed"
 
 
 _REFUSAL_DETAIL = {
@@ -138,10 +140,35 @@ _REFUSAL_DETAIL = {
     StartResult.RESTORE_PENDING: "Hay una restauracion en curso: no se hace ninguna copia hasta que termine.",
     StartResult.NOT_CONFIGURED: "No hay contrasena de copia configurada.",
 }
+_FAILED_DETAIL = "La copia de seguridad se intento y fallo. El estado de las copias tiene el detalle."
 
 #: Cuanto espera la ruta a que la pasada pase sus compuertas (clave 15 y `restore-pending`) antes de responder 202.
-#: Las dos son rapidas (un `pg_try_advisory_lock` y un `stat`); el volcado, que dura minutos, ya no se espera.
+#: Discrimina por duracion: las compuertas tardan milisegundos (un `pg_try_advisory_lock` y un `stat`) y el volcado,
+#: minutos. Si la base esta tan cargada que las compuertas no responden en este tiempo, la ruta responde 202 aunque la
+#: pasada acabe saltada o fallida; eso degrada bien porque el resultado queda en `last_manual_result_in_memory` de la
+#: ruta de estado, que es donde el cliente que recibio 202 debe mirar.
 GATE_WINDOW_SECONDS = 3.0
+
+#: Campo de la ruta de estado con el ultimo resultado de una pasada MANUAL. El sufijo avisa de su alcance: vive en la
+#: memoria del proceso `api`, asi que se pierde al reiniciarlo y no cubre las pasadas nocturnas del worker. Un fallo
+#: largo (el volcado) sobrevive porque deja la marca del intento en disco (`state`); el temprano, no.
+LAST_RESULT_FIELD = "last_manual_result_in_memory"
+
+
+def _error_class(error: Exception | None) -> str | None:
+    """Solo la CLASE: el mensaje de una excepcion de disco o de `pg_dump` puede llevar rutas."""
+    return None if error is None else type(error).__name__
+
+
+def _result_body(outcome: BackupPassOutcome, finished_at: datetime) -> dict[str, Any]:
+    return {
+        "status": outcome.status.value,
+        "finished_at": _isoformat(finished_at),
+        "error": _error_class(outcome.error),
+        "attempt_mark_error": _error_class(outcome.attempt_mark_error),
+        "retention_error": _error_class(outcome.retention_error),
+        "partial_sweep_error": _error_class(outcome.partial_sweep_error),
+    }
 
 
 class ManualBackupRunner:
@@ -154,7 +181,9 @@ class ManualBackupRunner:
       pasada ya termino saltada, se traduce a la negativa; si sigue viva (el volcado), es un 202.
     - `stop` cancela la tarea al apagar el servidor (lo llama el `lifespan`). La cancelacion suelta la clave 15; un
       `.partial` que quede lo barre la pasada siguiente.
-    - El resultado NO se guarda aqui: vive en disco (marca del intento + copias) y lo lee la ruta de estado.
+    - El resultado duradero vive en disco (marca del intento + copias) y lo lee la ruta de estado. Ademas se recuerda
+      el ULTIMO resultado en memoria (`last_result`): es el unico sitio donde llegan `attempt_mark_error`,
+      `retention_error` y un fallo anterior a la marca, que no dejan rastro en disco. Se pierde al reiniciar.
     """
 
     def __init__(
@@ -168,6 +197,12 @@ class ManualBackupRunner:
         self._configured = configured
         self._gate_window_seconds = gate_window_seconds
         self._task: asyncio.Task[BackupPassOutcome] | None = None
+        self._last_result: dict[str, Any] | None = None
+
+    @property
+    def last_result(self) -> dict[str, Any] | None:
+        """Ultimo resultado de una pasada manual, SOLO EN MEMORIA: se pierde al reiniciar `api`."""
+        return self._last_result
 
     async def start(self) -> StartResult:
         if not self._configured:
@@ -184,6 +219,8 @@ class ManualBackupRunner:
             return StartResult.BUSY
         if status is BackupPassStatus.SKIPPED_RESTORE_PENDING:
             return StartResult.RESTORE_PENDING
+        if status is BackupPassStatus.FAILED:
+            return StartResult.FAILED
         return StartResult.STARTED
 
     async def _run(self) -> BackupPassOutcome:
@@ -191,8 +228,10 @@ class ManualBackupRunner:
             outcome = await self._run_pass()
         except Exception as error:  # noqa: BLE001 - solo la clase al log: el mensaje puede llevar rutas
             logger.error("admin.backup: la pasada manual lanzo (%s)", type(error).__name__)
-            return BackupPassOutcome(BackupPassStatus.FAILED, error=error)
-        logger.info("admin.backup: pasada manual terminada (%s)", outcome.status.value)
+            outcome = BackupPassOutcome(BackupPassStatus.FAILED, error=error)
+        else:
+            logger.info("admin.backup: pasada manual terminada (%s)", outcome.status.value)
+        self._last_result = _result_body(outcome, datetime.now(UTC))
         return outcome
 
     async def stop(self) -> None:
@@ -215,6 +254,13 @@ def build_admin_backup_router(
     con `code` `backup.busy`, `backup.restore_pending` o `backup.not_configured`: el servidor se niega y no ha
     cambiado nada. OJO: `backup.not_configured` NO se arregla esperando, asi que la pantalla no debe ofrecer
     «reintentar» para ese.
+
+    Si la pasada se intento y FALLO dentro de `GATE_WINDOW_SECONDS`, responde 500 con `code` `backup.failed`. No es
+    409 porque las negativas significan «no he hecho nada» y aqui se intento; es 500 porque es un fallo del
+    servidor, y el `code` lo distingue de un 500 generico y de `backup.busy`: la pantalla no ofrece el mismo boton.
+
+    Con `runner`, la ruta de estado anade `last_manual_result_in_memory` (`null` si no ha habido pasada manual desde
+    que arranco `api`). SOLO EN MEMORIA: se pierde al reiniciar `api` y no cubre las pasadas nocturnas.
     """
     router = APIRouter()
 
@@ -230,6 +276,14 @@ def build_admin_backup_router(
             result = await runner.start()
             if result is StartResult.STARTED:
                 return JSONResponse(status_code=202, content={"status": "started"})
+            if result is StartResult.FAILED:
+                return problem_response(
+                    status_code=500,
+                    title="La copia de seguridad fallo",
+                    code=result.value,
+                    detail=_FAILED_DETAIL,
+                    request_id=getattr(request.state, "request_id", None),
+                )
             return problem_response(
                 status_code=409,
                 title="Conflicto",
@@ -261,6 +315,8 @@ def build_admin_backup_router(
                 request_id=request_id,
                 retry_after_s=_BACKUP_STATUS_RETRY_AFTER_SECONDS,
             )
+        if runner is not None:
+            body = {**body, LAST_RESULT_FIELD: runner.last_result}
         return JSONResponse(status_code=200, content=body)
 
     return router
