@@ -127,9 +127,15 @@ def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
         events.append("disable")
         effects.disabled.append((user_id, status))
 
-    def append(_file: object, _keyring: object, generations: list[int], *, disable_subjects: bool = False) -> list[int]:
+    async def read_mirror_state(_engine: object) -> SimpleNamespace:
+        return SimpleNamespace(instance_id=INSTANCE_ID)
+
+    def append(
+        _file: object, _keyring: object, generations: list[int], *, instance_id: str, disable_subjects: bool = False
+    ) -> list[int]:
         assert disable_subjects, "la orden debe pedir las lineas user_disabled (D-93 frente al 4B)"
         events.append("append")
+        effects.instance_ids.append(instance_id)
         effects.generations.append(sorted(generations))
         return list(range(100, 100 + effects.lines))
 
@@ -138,8 +144,9 @@ def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
         effects.audited.append(entry)
 
     effects = SimpleNamespace(
-        events=events, disabled=[], generations=[], audited=[], lines=1, append=append, record=record
+        events=events, disabled=[], generations=[], audited=[], instance_ids=[], lines=1, append=append, record=record
     )
+    monkeypatch.setattr("melora.platform.security_journal.startup.read_mirror_state", read_mirror_state)
     monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
     monkeypatch.setattr("melora.platform.config.security_journal_directory", lambda: tmp_path)
     monkeypatch.setattr("melora.identity.sessions.revoke_sessions_for_user", revoke)
@@ -302,6 +309,29 @@ def test_camino_feliz_con_una_cuenta_anexa_una_vez_desactiva_audita_y_manda_arra
     assert effects.disabled == [(USER_IDS["beto"], "disabled")]
     # Las sesiones, la desactivacion y el anexo ocurren antes del commit, y la auditoria despues del anexo.
     assert effects.events == ["revoke", "begin", "disable", "append", "audit", "commit"]
+    # El anexo se guarda contra el diario de otra instancia con la instancia de LA BASE (la del espejo).
+    assert effects.instance_ids == [INSTANCE_ID]
+
+
+@pytest.mark.parametrize("second_count", [3, OSError("red")])
+def test_si_api_arranca_mientras_el_operador_lee_no_se_hace_ningun_efecto(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+    second_count: object,
+) -> None:
+    """TOCTOU de duracion humana: el recuento se REPITE tras las preguntas; sin el, la reconciliacion purgaria la cuenta."""
+    seams.count.side_effect = [0, second_count]
+    typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
+
+    code = cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    assert code == 2
+    assert seams.count.await_count == 2
+    assert effects.events == [] and effects.instance_ids == []
+    assert "no se ha hecho nada" in capsys.readouterr().err
 
 
 def test_el_apunte_de_auditoria_lleva_recuentos_y_ni_nombres_ni_digests(
@@ -498,14 +528,19 @@ def test_el_plan_de_reaplicacion_termina_con_la_cuenta_desactivada_aunque_hubier
     # Sin las lineas `user_disabled` (lo que hacia el override a secas) el 4B reactiva la cuenta.
     plain = tmp_path / "plain.jsonl"
     plain.write_bytes(journal.read_bytes())
-    append_overridden_to_journal(plain, keyring, [3])
+    append_overridden_to_journal(plain, keyring, [3], instance_id=uuid.UUID(int=1))
     assert _last_status_for(plain, digest) == "active"
 
-    written = append_overridden_to_journal(journal, keyring, [3], disable_subjects=True)
+    written = append_overridden_to_journal(journal, keyring, [3], instance_id=uuid.UUID(int=1), disable_subjects=True)
 
     assert written == [4]  # solo el override se devuelve; la desactivacion va detras (gen 5)
     assert _last_status_for(journal, digest) == "disabled"
-    assert len(journal.read_text(encoding="utf-8").splitlines()) == 5
+    lines = journal.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 5
+    # El diario es forense: esta linea no la escribio ningun administrador.
+    from melora.platform.security_journal.format import parse_line
+
+    assert parse_line(lines[4])["payload"] == {"via": "restore_historical"}
 
 
 def test_una_confirmacion_rechazada_no_toca_nada(

@@ -37,6 +37,7 @@ from melora.platform.security_journal.writer import (
     ReconciliationFlush,
     _LOCK_POLL_SECONDS,
     _FileTail,
+    _require_same_instance,
     append_lines_to_journal,
     flush,
     open_journal_for_read,
@@ -45,7 +46,9 @@ from melora.platform.security_journal.writer import (
 USER_DELETED_KIND = "user_deleted"
 TOMBSTONES_OVERRIDDEN_KIND = "tombstones_overridden"
 _USER_DISABLED_KIND = "user_disabled"
-_USER_DISABLED_PAYLOAD = {"via": "admin"}
+# El diario es el registro forense: esta linea la escribe la orden `restore-historical`, no un administrador.
+# Ningun lector mira `via` (`reapply_plan`: «el payload no decide nada»).
+_USER_DISABLED_PAYLOAD = {"via": "restore_historical"}
 
 
 class JournalReconciliationError(RuntimeError):
@@ -245,6 +248,7 @@ def append_overridden_to_journal(
     keyring: Keyring,
     generations: Iterable[int],
     *,
+    instance_id: uuid.UUID | str,
     at: datetime | None = None,
     disable_subjects: bool = False,
 ) -> list[int]:
@@ -271,11 +275,17 @@ def append_overridden_to_journal(
 
     Los vigentes se leen ANTES de tomar el cerrojo exclusivo (`writer.append_lines_to_journal`, que es quien escribe
     el fichero): `read_effective_records` toma uno compartido sobre otro descriptor y, en Linux, se bloquearia contra
-    el nuestro. Esa ventana entre la lectura y el cerrojo NO EXISTE en la practica: esta orden corre con `api` y
-    `worker` parados (§8.6, la guarda esta en la consola), asi que no hay escritor concurrente. Y aunque lo hubiera
-    seria inocua: la cadena se continua desde la cola real y a lo sumo la linea supera algo ya superado, que la
-    union del lector hace idempotente. Limite conocido: NO se ha probado en Linux (solo en Windows, donde el lector
-    no toma cerrojo).
+    el nuestro. Esa ventana entre la lectura y el cerrojo solo es inocua mientras no haya escritor concurrente, y
+    esa premisa NO la sostiene esta funcion: la sostiene la comprobacion de «servicios parados» de la consola
+    (§8.6), que se REPITE justo antes de los efectos. Con `api` en marcha la reconciliacion podria leer los
+    vigentes antes de que el override exista y purgar la cuenta. Si hubiera escritor, la cadena se continua desde
+    la cola real y a lo sumo la linea supera algo ya superado, que la union del lector hace idempotente. Limite
+    conocido: NO se ha probado en Linux (solo en Windows, donde el lector no toma cerrojo).
+
+    `instance_id` es el de la base: el fichero solo se escribe si su cola es de esa instancia (`_require_same_instance`,
+    la misma guarda de `flush`). Lo exige el llamador porque la primitiva `append_lines_to_journal` no conoce la
+    instancia esperada; sin esto, con el volumen de otra instancia se anexaria a su diario. Se comprueba BAJO el
+    cerrojo, sobre la cola que se va a continuar.
 
     Devuelve las generaciones de los OVERRIDES escritos (no las de los `user_disabled` opcionales). Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`): desde asyncio, usar
     `asyncio.to_thread`. Los mensajes llevan recuentos, nunca digests.
@@ -319,6 +329,7 @@ def append_overridden_to_journal(
     def build_lines(tail: _FileTail) -> list[str]:
         if tail.instance_id is None:
             raise JournalReconciliationError("el diario no tiene ninguna linea de la que continuar")
+        _require_same_instance(tail, instance_id)
         lines: list[str] = []
         generation, previous_hash = tail.last_generation, tail.last_sha256
         for record in plan:

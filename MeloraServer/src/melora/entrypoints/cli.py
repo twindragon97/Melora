@@ -404,7 +404,8 @@ class _ResurrectionCandidate:
 def _load_keyring_read_only(settings: Settings) -> Keyring:
     """Carga el llavero sin `verify_or_record_check_value`, que puede escribir en la base.
 
-    Esta orden, por ahora, solo lee. Contrapartida: con una clave equivocada no hay error, solo ninguna coincidencia.
+    No escribe en la base (la orden si escribe despues, en `_apply_resurrection`). Contrapartida: con una clave
+    equivocada no hay error, solo ninguna coincidencia.
     """
     from melora.data.keyring_check import read_key_versions_in_use
     from melora.platform.config import load_keyring_settings
@@ -421,7 +422,7 @@ async def _read_resurrection_state(settings: Settings, keyring: Keyring) -> tupl
 
     Mismo emparejamiento que el paso 4 de la reconciliacion (`reconcile.contain_resurrected_identities`): el digest de
     cada `app_user.id` con cada version de clave presente en los registros, nunca `app_user.subject_digest`. Aquella
-    funcion tambien contiene y revoca, asi que no se llama; esta solo lee. S2b debe reutilizar esta funcion.
+    funcion tambien contiene y revoca, asi que no se llama; esta solo lee.
     """
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import create_async_engine
@@ -517,7 +518,8 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     que no tiene sentido correr con la configuracion rota (a diferencia de `lastfm dismiss-purge-notice`).
 
     Orden de las guardas (todas rechazan con 2 sin tocar nada): bandera -> servicios parados -> `instance_id` tecleado
-    -> seleccion -> segunda confirmacion si es `all`. Un fallo de lectura (base, disco, diario, llavero) sale 1.
+    -> seleccion -> segunda confirmacion si es `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
+    Un fallo de lectura del estado (base, disco, diario, llavero) sale 1; un error al CONTAR conexiones, las dos veces, sale 2.
     """
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -540,18 +542,23 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         finally:
             await engine.dispose()
 
-    try:
-        connections = asyncio.run(count_connections())
-    except (SQLAlchemyError, OSError) as exc:
-        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
-        return 2
-    if connections:
-        print(
-            f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
-            "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
-            "no se ha hecho nada.",
-            file=sys.stderr,
-        )
+    def services_still_running() -> bool:
+        """Imprime el motivo y devuelve True si `api`/`worker` siguen conectados o no se pudo comprobar."""
+        try:
+            connections = asyncio.run(count_connections())
+        except (SQLAlchemyError, OSError) as exc:
+            print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
+            return True
+        if connections:
+            print(
+                f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
+                "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
+                "no se ha hecho nada.",
+                file=sys.stderr,
+            )
+        return bool(connections)
+
+    if services_still_running():
         return 2
 
     try:
@@ -562,7 +569,8 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
         return 1
     except (ConfigurationError, JournalReconciliationError) as exc:
-        print(f"No se puede leer el estado: {exc}; no se ha hecho nada.", file=sys.stderr)
+        # Solo la clase: los mensajes de `ConfigurationError` del llavero no estan auditados y pueden nombrar rutas o valores.
+        print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
         return 1
 
     print(
@@ -596,6 +604,15 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     print(f"Se van a resucitar {len(accounts)} cuenta(s), desactivadas y sin sesiones:")
     for username in sorted({candidate.username for candidate in chosen}):
         print(f"  - {username}")
+
+    # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
+    # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
+    # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
+    # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
+    # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
+    # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
+    if services_still_running():
+        return 2
 
     progress = _ResurrectionProgress()
     try:
@@ -659,12 +676,15 @@ async def _apply_resurrection(
     from melora.identity.sessions import revoke_sessions_for_user
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.reconcile import REVOKE_REASON_RESTORE_CONTAINMENT, append_overridden_to_journal
+    from melora.platform.security_journal.startup import read_mirror_state
     from melora.platform.security_journal.writer import journal_path
 
     user_ids = sorted({candidate.user_id for candidate in chosen})
     generations = sorted({generation for candidate in chosen for generation in candidate.generations})
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
     try:
+        # La instancia esperada es la de la base; el fichero solo se anexa si su cola es de esa misma instancia.
+        instance_id = (await read_mirror_state(engine)).instance_id
         for user_id in user_ids:
             await revoke_sessions_for_user(engine, user_id, REVOKE_REASON_RESTORE_CONTAINMENT)
         async with engine.begin() as connection:
@@ -675,7 +695,11 @@ async def _apply_resurrection(
                 # La marca la pone el propio hilo: un Ctrl-C cancela el `await` pero el hilo termina de escribir, y
                 # si la pusiera el coroutine despues del `await` el aviso de salida 3 nunca se imprimiria.
                 lines = append_overridden_to_journal(
-                    journal_path(security_journal_directory()), keyring, generations, disable_subjects=True
+                    journal_path(security_journal_directory()),
+                    keyring,
+                    generations,
+                    instance_id=instance_id,
+                    disable_subjects=True,
                 )
                 progress.journal_written = True
                 return lines

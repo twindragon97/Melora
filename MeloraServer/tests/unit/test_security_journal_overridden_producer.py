@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, parse_line, validate_chain
 from melora.platform.security_journal import reconcile
-from melora.platform.security_journal.writer import JournalLockTimeout, _ExclusiveFileLock, append_lines_to_journal
+from melora.platform.security_journal.writer import JournalCorrupt, JournalLockTimeout,_ExclusiveFileLock, append_lines_to_journal
 from melora.platform.security_journal.reconcile import (
     TOMBSTONES_OVERRIDDEN_KIND,
     OverrideRecord,
@@ -159,7 +159,7 @@ def test_el_lector_ve_lo_que_escribe_el_productor(tmp_path: Path) -> None:
     """Ida y vuelta: lo superado desaparece de los vigentes (por las dos versiones) y lo no elegido sobrevive."""
     journal_file = tmp_path / "journal.jsonl"
     _journal_with_five_deleted(journal_file)
-    written = append_overridden_to_journal(journal_file, KEYRING, [2, 3, 4, 5])
+    written = append_overridden_to_journal(journal_file, KEYRING, [2, 3, 4, 5], instance_id=INSTANCE)
     assert written == [7, 8]
     assert [r.subject_digest for r in read_effective_records(journal_file, KEYRING)] == [DIGEST_E]
 
@@ -168,7 +168,7 @@ def test_dos_versiones_dan_dos_lineas_encadenadas_y_la_cadena_valida(tmp_path: P
     journal_file = tmp_path / "journal.jsonl"
     _journal_with_five_deleted(journal_file)
     before = _lines_of(journal_file)
-    append_overridden_to_journal(journal_file, KEYRING, [2, 3, 4, 5])
+    append_overridden_to_journal(journal_file, KEYRING, [2, 3, 4, 5], instance_id=INSTANCE)
     after = _lines_of(journal_file)
     assert after[: len(before)] == before
     new = [parse_line(line) for line in after[len(before) :]]
@@ -187,19 +187,19 @@ def test_la_generacion_sale_de_la_cola_del_fichero_y_no_de_ningun_contador(tmp_p
     """Se anexa dos veces: la segunda continua tras la cola que dejo la primera (7 -> 8, luego 9)."""
     journal_file = tmp_path / "journal.jsonl"
     _journal_with_five_deleted(journal_file)
-    assert append_overridden_to_journal(journal_file, KEYRING, [2]) == [7]
-    assert append_overridden_to_journal(journal_file, KEYRING, [3]) == [8]
+    assert append_overridden_to_journal(journal_file, KEYRING, [2], instance_id=INSTANCE) == [7]
+    assert append_overridden_to_journal(journal_file, KEYRING, [3], instance_id=INSTANCE) == [8]
     assert validate_chain(_lines_of(journal_file))[0] == 8
 
 
 def test_una_generacion_que_no_es_un_user_deleted_vigente_falla_cerrado_sin_escribir(tmp_path: Path) -> None:
     journal_file = tmp_path / "journal.jsonl"
     _journal_with_five_deleted(journal_file)
-    append_overridden_to_journal(journal_file, KEYRING, [2])
+    append_overridden_to_journal(journal_file, KEYRING, [2], instance_id=INSTANCE)
     snapshot = journal_file.read_bytes()
     for not_effective in (1, 2, 99):  # initialized, ya superado, inexistente
         with pytest.raises(JournalReconciliationError) as error:
-            append_overridden_to_journal(journal_file, KEYRING, [3, not_effective])
+            append_overridden_to_journal(journal_file, KEYRING, [3, not_effective], instance_id=INSTANCE)
         assert not re.search(r"[0-9a-fA-F]{64}", str(error.value))
     assert journal_file.read_bytes() == snapshot
 
@@ -220,8 +220,21 @@ def test_un_digest_ajeno_a_los_vigentes_elegidos_falla_cerrado_sin_nombrarlo(
 
     monkeypatch.setattr(reconcile, "plan_overridden_records", planner_with_stray)
     with pytest.raises(JournalReconciliationError) as error:
-        append_overridden_to_journal(journal_file, KEYRING, [2])
+        append_overridden_to_journal(journal_file, KEYRING, [2], instance_id=INSTANCE)
     assert not re.search(r"[0-9a-fA-F]{64}", str(error.value))
+    assert journal_file.read_bytes() == snapshot
+
+
+def test_un_diario_de_otra_instancia_no_se_toca(tmp_path: Path) -> None:
+    """Guarda de instancia: con el volumen de otra instancia no se anexa nada (y el mensaje no nombra ids)."""
+    journal_file = tmp_path / "journal.jsonl"
+    _journal_with_five_deleted(journal_file)
+    snapshot = journal_file.read_bytes()
+    other_instance = UUID("22222222-2222-2222-2222-222222222222")
+    with pytest.raises(JournalReconciliationError) as error:
+        append_overridden_to_journal(journal_file, KEYRING, [2], instance_id=other_instance, disable_subjects=True)
+    assert isinstance(error.value.__cause__, JournalCorrupt)
+    assert str(other_instance) not in str(error.value) and str(INSTANCE) not in str(error.value)
     assert journal_file.read_bytes() == snapshot
 
 
@@ -267,7 +280,7 @@ def test_un_fichero_sin_user_deleted_vigente_falla_cerrado(tmp_path: Path) -> No
     journal_file = tmp_path / "journal.jsonl"
     _write_journal(journal_file, [])
     with pytest.raises(JournalReconciliationError):
-        append_overridden_to_journal(journal_file, KEYRING, [1])
+        append_overridden_to_journal(journal_file, KEYRING, [1], instance_id=INSTANCE)
 
 
 def test_una_seleccion_vacia_falla_cerrado(tmp_path: Path) -> None:
@@ -275,7 +288,7 @@ def test_una_seleccion_vacia_falla_cerrado(tmp_path: Path) -> None:
     _journal_with_five_deleted(journal_file)
     snapshot = journal_file.read_bytes()
     with pytest.raises(JournalReconciliationError):
-        append_overridden_to_journal(journal_file, KEYRING, [])
+        append_overridden_to_journal(journal_file, KEYRING, [], instance_id=INSTANCE)
     assert journal_file.read_bytes() == snapshot
 
 
@@ -289,7 +302,7 @@ def test_el_productor_no_ejecuta_ninguna_sentencia_sobre_la_base(
     monkeypatch.setattr(AsyncConnection, "execute", forbidden)
     journal_file = tmp_path / "journal.jsonl"
     _journal_with_five_deleted(journal_file)
-    assert append_overridden_to_journal(journal_file, KEYRING, [2, 4]) == [7, 8]
+    assert append_overridden_to_journal(journal_file, KEYRING, [2, 4], instance_id=INSTANCE) == [7, 8]
 
 
 def test_un_borrado_posterior_al_override_vuelve_a_ser_vigente(tmp_path: Path) -> None:

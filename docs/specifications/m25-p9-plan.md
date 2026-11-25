@@ -182,6 +182,21 @@ descartadas:
     `user_tombstone` **no existe** —la aceptación lo afirma—, así que no hay de dónde reutilizarlo. **Hay que medirlo**
     antes de cerrar P9: o la frase del ADR es inexacta, o falta trabajo. Hoy ninguna prueba lo cubre.
 
+### 0.6 Límite conocido que queda abierto a propósito (2026-11-25)
+
+**El recuento de «servicios parados» se repite justo antes de los efectos, pero queda fuera de la transacción**, así
+que entre ese recuento y el anexo hay una ventana de **milisegundos**. Lo declaró el propio agente que la cerró en lo
+demás, y tiene razón: **cerrarla exigiría un cerrojo a nivel de base**, y no lo vale.
+
+**Por qué se acepta, dicho con su alcance:** la ventana pasa de *minutos de lectura humana* —tres preguntas
+interactivas— a *milisegundos de ejecución*. Eso no es cerrar el agujero; es reducirlo cuatro o cinco órdenes de
+magnitud. Y el daño requiere que `api` arranque **exactamente** en ese instante, con los servicios que el operador
+acaba de confirmar parados.
+
+**Lo que NO se puede decir, y antes se decía:** que la ventana «no existe». El docstring del productor lo afirmaba
+apoyándose en esta guarda, y era una promesa más fuerte que el código. Ahora dice que es inocua **mientras no haya
+escritor concurrente**, y que esa premisa la sostiene la comprobación de la consola.
+
 **Y una hipótesis que la auditoría dejó como tal, no como hallazgo:** `write_account_status` es un `UPDATE` crudo sin
 las reglas de `user_status_change._denial` —por ejemplo «no desactivar al último Owner»—. Para que la orden lo
 desactivara haría falta que ese Owner fuese candidato, y el replay de `owner_transferred` del paso 4B reasigna la

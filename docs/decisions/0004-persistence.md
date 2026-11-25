@@ -483,7 +483,24 @@ Debe cubrir **todo** lo que limpia el borrado normal de D-24, y por construcció
 El restore normal **favorece no resucitar**. Restaurar cuentas eliminadas solo es posible con una acción **explícita, peligrosa y separada**:
 - **Solo por línea de órdenes en el anfitrión** (`melora restore historical --ignore-tombstones`), **nunca por la API ni la UI**: con la compuerta cerrada la API no sirve, y la autoridad sobre una restauración es de quien controla el anfitrión, el `.env` y el llavero.
 - Exige `api` y `worker` **parados**, la bandera explícita, escribir el `instance_id` como confirmación y **seleccionar las cuentas concretas** que se quieren resucitar entre las identidades del volcado que coinciden por digest con un tombstone (o `all`, con una segunda confirmación). Necesita `k_tombstone` para calcular esas coincidencias.
-- **Anexa primero** un registro `tombstones_overridden` con los `subject_digest` elegidos y una generación nueva, y después audita la acción. **Los tombstones no se borran** (ni del diario ni de `user_tombstone`): quedan superados solo para esos digests y solo hasta esa generación. Si una cuenta resucitada se vuelve a eliminar, su registro nuevo tiene generación mayor, reutiliza su seudónimo y vuelve a aplicarse.
+- **Anexa primero** un registro `tombstones_overridden` con los `subject_digest` elegidos y una generación nueva, y después audita la acción. **Los tombstones no se borran** (ni del diario ni de `user_tombstone`): quedan superados solo para esos digests y solo hasta esa generación. Si una cuenta resucitada se vuelve a eliminar, su registro nuevo tiene generación mayor y vuelve a aplicarse.
+
+> **CORRECCIÓN (2026-11-25, M25 P9, medido).** Esta frase decía además que el registro nuevo **«reutiliza su
+> seudónimo»**, y **es falso**. Medido resucitando una cuenta y volviéndola a eliminar: el seudónimo del tombstone
+> nuevo **no coincide** con el del registro anterior, ni comparado con lo que devuelve el borrado ni con la fila que
+> queda. La causa es que el borrado pasa **siempre** un `generate_pseudonym()` nuevo y **no hay de dónde reutilizar
+> el anterior**; no existe ningún mecanismo que lo recupere.
+>
+> Se corrige **la frase y no el código**, porque reutilizar el seudónimo volvería a **enlazar** los dos borrados de la
+> misma persona en la auditoría, y eso es peor para su privacidad que dejarlos sin correlacionar. Lo que la frase
+> quería decir —y sigue siendo cierto— es que el tombstone **vuelve a aplicarse**: el override lo superó sólo hasta
+> su generación.
+>
+> **Segunda imprecisión del mismo punto:** «los tombstones no se borran (ni del diario **ni de `user_tombstone`**)»
+> sugiere que queda una fila en esa tabla, y **en toda invocación real no la hay**. Un candidato a resucitar existe en
+> `app_user` de la copia restaurada, así que su borrado es **posterior** a la copia y su fila de `user_tombstone`
+> nunca llegó a esa base: la habría insertado el paso 3, que al estar superado el registro **no la inserta**. Lo
+> cierto es que **no se borra nada**, y que **el que persiste es el del diario**.
 - Las cuentas resucitadas vuelven **desactivadas** (D-24, reversible) y sin sesiones, para que el Owner decida reactivarlas (**D-93**, resuelta el 2026-09-15: «quedan deshabilitadas o pendientes de revisión hasta que el operador confirme explícitamente su reactivación»; la marca `[PROPUESTA]` que había aquí era obsoleta, retirada el 2026-11-19 con D-385).
 - La auditoría de esas cuentas conserva la identidad real del volcado: es una consecuencia de privacidad que la acción asume y que su texto de confirmación dice sin eufemismos. La restricción de fila de ADR-0006 §13.1 (identidad y seudónimo no pueden coexistir) no se ve afectada, porque esas filas del volcado nunca se seudonimizaron.
 - El resto de la reconciliación (otros tombstones, verificación, cierre) se ejecuta igual.

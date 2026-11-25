@@ -114,6 +114,13 @@ async def test_restore_historical_spares_the_chosen_account_and_purges_the_other
         )
         assert status_before_reconciliation == "disabled", "la orden misma deja la cuenta elegida desactivada"
 
+        # La orden ya dejo la fila `disabled`, asi que, tal cual, la asercion final (2.) pasaria aunque el arreglo
+        # D-93 no existiera. Se vuelve a `active` JUSTO antes de reconciliar: asi lo unico que puede dejarla
+        # `disabled` es el 4B aplicando la linea `user_disabled` que la orden anexo al diario.
+        async with owner.begin() as conn:
+            await conn.execute(text("UPDATE app_user SET status = 'active' WHERE id = :i"), {"i": chosen_id})
+        assert await _scalar_text(owner, "SELECT status FROM app_user WHERE id = :i", {"i": chosen_id}) == "active"
+
         # --- lo que hace `api` al arrancar: verificar y abrir la compuerta. `_require_open_restore_gate` es quien
         # EJECUTA la reconciliacion (`run_reconciliation`) y reevalua; llamar a `run_reconciliation` despues devolveria
         # `not_needed`. Si la compuerta no abre, esta llamada lanza.
@@ -130,7 +137,8 @@ async def test_restore_historical_spares_the_chosen_account_and_purges_the_other
             "la elegida no debe tener tombstone: el override lo anula"
         )
 
-        # 2. D-93: la elegida queda `disabled` tras la reconciliacion completa.
+        # 2. D-93: la fila se puso `active` antes de reconciliar, asi que `disabled` aqui solo puede venir del 4B
+        # aplicando la linea `user_disabled` del diario (si no, el `user_enabled` posterior la dejaria `active`).
         final_status = await _scalar_text(owner, "SELECT status FROM app_user WHERE id = :i", {"i": chosen_id})
         assert final_status == "disabled", "el 4B volvio a activar a la cuenta resucitada: falta su user_disabled (D-93)"
 
