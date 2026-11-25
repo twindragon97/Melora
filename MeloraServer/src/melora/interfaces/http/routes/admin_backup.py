@@ -87,12 +87,7 @@ def _read_disk(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     state = read_backup_health(mark_directory, backups_directory, configured=configured, lock_held=lock_held, now=now)
-    # `read_backup_health` ya trata la ausencia del directorio como «no hay copias»; `scan_backups` no, y antes de la
-    # primera copia lanzaria `FileNotFoundError` (un 503 falso). Solo la ausencia: un directorio ilegible sigue saliendo.
-    try:
-        good, uncounted = scan_backups(backups_directory, now)
-    except FileNotFoundError:
-        good, uncounted = [], []
+    good, uncounted = scan_backups(backups_directory, now)
     last_backup_at = backup_instant(good[0]) if good else None
     return {
         "state": state.value,

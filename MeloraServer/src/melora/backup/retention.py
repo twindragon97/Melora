@@ -95,6 +95,10 @@ def purge_old_backups(
     La copia que acaba de hacerse es, por definicion, la mas nueva: se coloca la primera aunque su nombre (que sale
     del reloj) no lo sea tras un salto de reloj hacia atras. Asi nunca es candidata a borrarse antes que otra, y
     aparece en `kept`.
+
+    Directorio de la instancia AUSENTE: no hay nada que purgar, asi que es un no-op (resultado vacio). ILEGIBLE:
+    lanza `PermissionError`; es el camino destructivo y purgar a ciegas, o creer que no hay copias, seria peor que
+    fallar.
     """
     instance_dir = new_backup_dir.parent
     failed: list[str] = []
@@ -135,6 +139,8 @@ def latest_good_backup(instance_dir: Path, *, now: datetime | None = None) -> Pa
     De ella heredan TODAS las copias futuras, y «buena» ya exige coherencia con su sitio y su nombre, un nombre no
     futuro y un volcado presente (ver `scan_backups`): un directorio plantado o creado con el reloj
     adelantado no puede ser `good[0]` para siempre.
+
+    Si el directorio no existe (instalacion nueva) devuelve `None`; si no se puede leer, lanza.
     """
     good, _ = scan_backups(instance_dir, now or datetime.now(UTC))
     return good[0] if good else None
@@ -234,10 +240,13 @@ def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[Un
     """Copias buenas (la mas reciente primero) y directorios con nombre de copia que no cuentan, en un solo paso.
 
     Es de SOLO LECTURA (no borra ni renombra nada): es la que debe usar un `GET`. `purge_old_backups` la usa y ademas
-    purga, asi que su `uncounted` no sirve a quien solo quiere mirar."""
+    purga, asi que su `uncounted` no sirve a quien solo quiere mirar.
+
+    Si el directorio de la instancia no existe (instalacion nueva, antes de la primera copia) devuelve `([], [])`.
+    Si existe pero no se puede leer, LANZA (ver `_list_instance_dir`)."""
     keyed: list[tuple[tuple[datetime, str], Path]] = []
     uncounted: list[UncountedBackup] = []
-    for entry in instance_dir.iterdir():
+    for entry in _list_instance_dir(instance_dir):
         if not _is_plain_directory(entry):
             continue
         key, reason = _judge_backup(entry, instance_dir, now)
@@ -250,9 +259,24 @@ def scan_backups(instance_dir: Path, now: datetime) -> tuple[list[Path], list[Un
     return [path for _, path in keyed], uncounted
 
 
+def _list_instance_dir(instance_dir: Path) -> list[Path]:
+    """Contenido directo del directorio de la instancia; si NO EXISTE, lista vacia.
+
+    Una instalacion nueva no tiene el directorio hasta que se hace la primera copia: es «no hay copias», no un
+    fallo. Se captura SOLO `FileNotFoundError`. Un directorio que existe y no se puede leer (`PermissionError`) o
+    una ruta que es un fichero (`NotADirectoryError`) siguen lanzando: tratarlos como «no hay copias» haria que la
+    retencion decidiera borrar o conservar sobre la creencia falsa de que no hay nada. (No se usa `lexists`/`exists`:
+    devuelven False ante cualquier error y fallan abiertos.)
+    """
+    try:
+        return list(instance_dir.iterdir())
+    except FileNotFoundError:
+        return []
+
+
 def _purging_leftovers(instance_dir: Path) -> list[Path]:
     leftovers: list[Path] = []
-    for entry in instance_dir.iterdir():
+    for entry in _list_instance_dir(instance_dir):
         # Sólo restos que este código pudo producir (`<marca de tiempo>.purging`): un `*.purging` ajeno no se borra.
         if not entry.name.endswith(PURGING_SUFFIX) or not is_backup_name(entry.name.removesuffix(PURGING_SUFFIX)):
             continue

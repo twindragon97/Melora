@@ -24,6 +24,7 @@ from melora.backup.retention import (
     RETAINED_BACKUP_COUNT,
     latest_good_backup,
     purge_old_backups,
+    scan_backups,
 )
 from tests.unit.test_backup_pass import _FakeConnection, _FakeEngine
 
@@ -78,6 +79,52 @@ def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(
 
 
 _NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
+
+
+def test_a_missing_instance_directory_means_no_backups_not_an_error(tmp_path: Path) -> None:
+    # Instalacion nueva: el directorio no existe hasta la primera copia.
+    missing = tmp_path / "inst"
+    assert scan_backups(missing, _NOW) == ([], [])
+    assert latest_good_backup(missing, now=_NOW) is None
+
+
+def test_purge_on_a_missing_instance_directory_is_a_quiet_no_op(tmp_path: Path) -> None:
+    result = purge_old_backups(tmp_path / "inst" / _stamp(1), now=_NOW)
+    assert (result.kept, result.purged, result.failed, result.uncounted) == ((), (), (), ())
+
+
+def _make_instance_dir_unreadable(monkeypatch: pytest.MonkeyPatch, instance_dir: Path) -> None:
+    real_iterdir = Path.iterdir
+
+    # El EACCES real no se reproduce en este Windows: se simula haciendo que `iterdir` lance PermissionError.
+    def iterdir(self: Path):  # noqa: ANN202
+        if self == instance_dir:
+            raise PermissionError(13, "Permission denied")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+
+
+def test_an_unreadable_instance_directory_is_not_no_backups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    instance_dir = tmp_path / "inst"
+    instance_dir.mkdir()
+    _make_instance_dir_unreadable(monkeypatch, instance_dir)
+    with pytest.raises(PermissionError):
+        scan_backups(instance_dir, _NOW)
+    with pytest.raises(PermissionError):
+        latest_good_backup(instance_dir, now=_NOW)
+
+
+def test_purge_on_an_unreadable_instance_directory_fails_instead_of_purging_blind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    instance_dir = tmp_path / "inst"
+    created = [_make_backup(instance_dir, _stamp(day)) for day in range(1, 10)]
+    _make_instance_dir_unreadable(monkeypatch, instance_dir)
+    with pytest.raises(PermissionError):
+        purge_old_backups(created[-1], now=_NOW)
+    monkeypatch.undo()
+    assert _names(instance_dir) == {_stamp(day) for day in range(1, 10)}
 
 
 def _link_source(instance_dir: Path) -> Path | None:

@@ -575,9 +575,6 @@ def build_last_good_backup_at(
     """
 
     def newest_instant(instance_dir: Path) -> datetime | None:
-        # Antes de la primera copia el directorio de la instancia no existe: es «no hay copia», no un fallo.
-        if not instance_dir.is_dir():
-            return None
         newest = latest_good_backup(instance_dir)
         return None if newest is None else backup_instant(newest)
 
