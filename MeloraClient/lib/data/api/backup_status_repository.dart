@@ -1,0 +1,234 @@
+/// Repositorio de `GET /api/v1/admin/status/backup` (M25 P8, plan §2.1).
+///
+/// Solo lo pide quien tiene `server.status.read`. El modelo expone los campos
+/// tal cual; quien decide si la copia terminó es [BackupHealthState], nunca una
+/// comparación de `lastBackupAt` con `attemptStartedAt` (plan §4.1: la marca
+/// lleva microsegundos y el nombre de la copia está truncado a segundos).
+library;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_repository.dart' show sessionDioProvider;
+
+/// Los siete literales de `BackupHealthState` del servidor, más [unknown] para
+/// un servidor más nuevo que el cliente: la pantalla tiene rama por defecto.
+enum BackupHealthState {
+  notConfigured('not_configured'),
+  neverRun('never_run'),
+  inProgress('in_progress'),
+  failed('failed'),
+  ok('ok'),
+  markUnreadable('mark_unreadable'),
+  markInFuture('mark_in_future'),
+  unknown('');
+
+  const BackupHealthState(this.literal);
+
+  final String literal;
+
+  static BackupHealthState fromLiteral(String literal) {
+    for (final BackupHealthState state in BackupHealthState.values) {
+      if (state != unknown && state.literal == literal) {
+        return state;
+      }
+    }
+    return unknown;
+  }
+}
+
+/// Etiquetas de motivo de `not_counted` (`backup/retention.py`), más
+/// [unknown] para las que el cliente no conoce.
+enum BackupNotCountedReason {
+  unreadable('unreadable'),
+  futureName('future_name'),
+  manifestUnreadable('manifest_unreadable'),
+  manifestInstantFormat('manifest_instant_format'),
+  instanceIdMismatch('instance_id_mismatch'),
+  startedAtNotName('started_at_not_name'),
+  dumpMissingOrWrongSize('dump_missing_or_wrong_size'),
+  finishedAtIncoherent('finished_at_incoherent'),
+  unknown('');
+
+  const BackupNotCountedReason(this.label);
+
+  final String label;
+
+  static BackupNotCountedReason fromLabel(String label) {
+    for (final BackupNotCountedReason reason in BackupNotCountedReason.values) {
+      if (reason != unknown && reason.label == label) {
+        return reason;
+      }
+    }
+    return unknown;
+  }
+}
+
+/// `lastfm_purge_pending` es de tres valores: `null` del servidor es «no se
+/// pudo comprobar» y no se colapsa a «no pendiente».
+enum LastfmPurgeState { pending, notPending, unverifiable }
+
+class BackupNotCounted {
+  const BackupNotCounted({
+    required this.name,
+    required this.reason,
+    required this.rawReason,
+  });
+
+  /// Nombre de directorio, nunca una ruta del host.
+  final String name;
+  final BackupNotCountedReason reason;
+
+  /// La etiqueta tal como llegó, por si [reason] es `unknown`.
+  final String rawReason;
+}
+
+class BackupStatus {
+  const BackupStatus({
+    required this.state,
+    required this.rawState,
+    required this.lastBackupAt,
+    required this.attemptStartedAt,
+    required this.retainedCount,
+    required this.notCounted,
+    required this.notCountedTotal,
+    required this.lastfmPurge,
+    required this.nightlyEnabled,
+    required this.nightlyRunHour,
+    required this.nightlyTimezone,
+  });
+
+  final BackupHealthState state;
+
+  /// El literal tal como llegó, por si [state] es `unknown`.
+  final String rawState;
+  final DateTime? lastBackupAt;
+  final DateTime? attemptStartedAt;
+  final int retainedCount;
+
+  /// Recortada por el servidor: [notCountedTotal] puede ser mayor que su largo.
+  final List<BackupNotCounted> notCounted;
+  final int notCountedTotal;
+  final LastfmPurgeState lastfmPurge;
+
+  /// `null` si el servidor es anterior a estos campos.
+  final bool? nightlyEnabled;
+  final int? nightlyRunHour;
+  final String? nightlyTimezone;
+
+  /// `null` si el cuerpo no tiene la forma del contrato.
+  static BackupStatus? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? state = json['state'];
+    final Object? retained = json['retained_count'];
+    final Object? total = json['not_counted_total'];
+    final Object? listed = json['not_counted'];
+    if (state is! String ||
+        retained is! int ||
+        total is! int ||
+        listed is! List<dynamic>) {
+      return null;
+    }
+    final DateTime? lastBackupAt = _instant(json['last_backup_at']);
+    final DateTime? attemptStartedAt = _instant(json['attempt_started_at']);
+    if ((json['last_backup_at'] != null && lastBackupAt == null) ||
+        (json['attempt_started_at'] != null && attemptStartedAt == null)) {
+      return null;
+    }
+    final List<BackupNotCounted> notCounted = <BackupNotCounted>[];
+    for (final Object? entry in listed) {
+      if (entry is! Map<String, dynamic>) {
+        return null;
+      }
+      final Object? name = entry['name'];
+      final Object? reason = entry['reason'];
+      if (name is! String || reason is! String) {
+        return null;
+      }
+      notCounted.add(
+        BackupNotCounted(
+          name: name,
+          reason: BackupNotCountedReason.fromLabel(reason),
+          rawReason: reason,
+        ),
+      );
+    }
+    final Object? purge = json['lastfm_purge_pending'];
+    final Object? enabled = json['nightly_enabled'];
+    final Object? hour = json['nightly_run_hour'];
+    final Object? zone = json['nightly_timezone'];
+    return BackupStatus(
+      state: BackupHealthState.fromLiteral(state),
+      rawState: state,
+      lastBackupAt: lastBackupAt,
+      attemptStartedAt: attemptStartedAt,
+      retainedCount: retained,
+      notCounted: notCounted,
+      notCountedTotal: total,
+      lastfmPurge: purge is bool
+          ? (purge ? LastfmPurgeState.pending : LastfmPurgeState.notPending)
+          : LastfmPurgeState.unverifiable,
+      nightlyEnabled: enabled is bool ? enabled : null,
+      nightlyRunHour: hour is int ? hour : null,
+      nightlyTimezone: zone is String ? zone : null,
+    );
+  }
+
+  static DateTime? _instant(Object? value) =>
+      value is String ? DateTime.tryParse(value) : null;
+}
+
+sealed class BackupStatusResult {
+  const BackupStatusResult();
+}
+
+class BackupStatusApplied extends BackupStatusResult {
+  const BackupStatusApplied(this.status);
+
+  final BackupStatus status;
+}
+
+/// Sin lectura utilizable. [statusCode] es el HTTP si hubo respuesta (503
+/// `backup_status_unavailable`, 403...) y `null` si fue red o cuerpo raro.
+class BackupStatusFailure extends BackupStatusResult {
+  const BackupStatusFailure({this.statusCode});
+
+  final int? statusCode;
+
+  bool get isUnavailable => statusCode == 503;
+}
+
+abstract class BackupStatusRepository {
+  Future<BackupStatusResult> fetchStatus({required String baseUrl});
+}
+
+class DioBackupStatusRepository implements BackupStatusRepository {
+  const DioBackupStatusRepository(this._dio);
+
+  final Dio _dio;
+
+  @override
+  Future<BackupStatusResult> fetchStatus({required String baseUrl}) async {
+    final String trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '$trimmed/api/v1/admin/status/backup',
+      );
+      final BackupStatus? status = BackupStatus.fromJson(response.data);
+      return status == null
+          ? BackupStatusFailure(statusCode: response.statusCode)
+          : BackupStatusApplied(status);
+    } on DioException catch (error) {
+      return BackupStatusFailure(statusCode: error.response?.statusCode);
+    }
+  }
+}
+
+final Provider<BackupStatusRepository> backupStatusRepositoryProvider =
+    Provider<BackupStatusRepository>((Ref ref) {
+      return DioBackupStatusRepository(ref.watch(sessionDioProvider));
+    });
