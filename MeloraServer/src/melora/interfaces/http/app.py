@@ -136,7 +136,9 @@ from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
 from melora.interfaces.http.routes.admin_providers import build_admin_providers_router
+from melora.backup.backup_pass import run_backup_pass
 from melora.interfaces.http.routes.admin_backup import (
+    ManualBackupRunner,
     build_admin_backup_router,
     build_backup_status_reader,
 )
@@ -775,6 +777,14 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
             logging.getLogger(__name__).error(
                 "No se pudo parar la copia nocturna al apagar (%s).", type(exc).__name__
             )
+        manual_backup_runner = getattr(app.state, "manual_backup_runner", None)
+        if manual_backup_runner is not None:
+            try:
+                await manual_backup_runner.stop()
+            except Exception as exc:
+                logging.getLogger(__name__).error(
+                    "No se pudo parar la copia manual al apagar (%s).", type(exc).__name__
+                )
         try:
             await _stop_task(journal_flush_task)
         except Exception as exc:
@@ -1525,11 +1535,19 @@ def create_app(
     app.include_router(
         build_server_stats_router(app_engine, media_root or DEFAULT_MEDIA_ROOT)
     )
+    # M25 P7. «Back up now»: la pasada corre en una tarea de fondo que el `lifespan` cancela al apagar. El llavero
+    # se pide al ejecutar (`keyring_provider()`), no aqui: ver `_lazy_keyring`.
+    manual_backup_runner = ManualBackupRunner(
+        lambda: run_backup_pass(app_engine, resolved_settings, keyring_provider()),
+        configured=resolved_settings.db_backup.password is not None,
+    )
+    app.state.manual_backup_runner = manual_backup_runner
     app.include_router(
         build_admin_backup_router(
             build_backup_status_reader(
                 app_engine, resolved_settings, security_journal_directory()
-            )
+            ),
+            manual_backup_runner,
         )
     )
     app.include_router(

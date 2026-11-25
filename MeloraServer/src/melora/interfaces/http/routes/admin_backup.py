@@ -24,6 +24,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.failure_mark import (
     UnreadableAttemptMarkError,
     read_attempt_mark,
@@ -124,8 +126,117 @@ def build_backup_status_reader(
     return read_status
 
 
-def build_admin_backup_router(read_status: Callable[[], Awaitable[dict[str, Any]]]) -> APIRouter:
+class StartResult(StrEnum):
+    STARTED = "started"
+    BUSY = "backup.busy"
+    RESTORE_PENDING = "backup.restore_pending"
+    NOT_CONFIGURED = "backup.not_configured"
+
+
+_REFUSAL_DETAIL = {
+    StartResult.BUSY: "Ya hay una copia de seguridad en curso.",
+    StartResult.RESTORE_PENDING: "Hay una restauracion en curso: no se hace ninguna copia hasta que termine.",
+    StartResult.NOT_CONFIGURED: "No hay contrasena de copia configurada.",
+}
+
+#: Cuanto espera la ruta a que la pasada pase sus compuertas (clave 15 y `restore-pending`) antes de responder 202.
+#: Las dos son rapidas (un `pg_try_advisory_lock` y un `stat`); el volcado, que dura minutos, ya no se espera.
+GATE_WINDOW_SECONDS = 3.0
+
+
+class ManualBackupRunner:
+    """Ejecuta «Back up now» en una tarea de fondo, una sola a la vez (M25 P7, `m25-p7-plan.md` §4 quinquies.2).
+
+    - Una sola tarea: una segunda pulsacion con la primera viva responde `BUSY` SIN crear tarea (la clave 15 la
+      habria rechazado igual, pero habriamos abierto una conexion y un hilo para nada).
+    - La pasada comprueba ella misma `restore-pending` y toma la clave 15: aqui no se repiten (seria una carrera).
+      Como solo ella sabe si las compuertas se abrieron, `start` espera `GATE_WINDOW_SECONDS`; si en ese tiempo la
+      pasada ya termino saltada, se traduce a la negativa; si sigue viva (el volcado), es un 202.
+    - `stop` cancela la tarea al apagar el servidor (lo llama el `lifespan`). La cancelacion suelta la clave 15; un
+      `.partial` que quede lo barre la pasada siguiente.
+    - El resultado NO se guarda aqui: vive en disco (marca del intento + copias) y lo lee la ruta de estado.
+    """
+
+    def __init__(
+        self,
+        run_pass: Callable[[], Awaitable[BackupPassOutcome]],
+        *,
+        configured: bool,
+        gate_window_seconds: float = GATE_WINDOW_SECONDS,
+    ) -> None:
+        self._run_pass = run_pass
+        self._configured = configured
+        self._gate_window_seconds = gate_window_seconds
+        self._task: asyncio.Task[BackupPassOutcome] | None = None
+
+    async def start(self) -> StartResult:
+        if not self._configured:
+            return StartResult.NOT_CONFIGURED
+        if self._task is not None and not self._task.done():
+            return StartResult.BUSY
+        task = asyncio.create_task(self._run(), name="manual-backup")
+        self._task = task
+        done, _ = await asyncio.wait({task}, timeout=self._gate_window_seconds)
+        if task not in done:
+            return StartResult.STARTED
+        status = task.result().status
+        if status is BackupPassStatus.SKIPPED_LOCK_BUSY:
+            return StartResult.BUSY
+        if status is BackupPassStatus.SKIPPED_RESTORE_PENDING:
+            return StartResult.RESTORE_PENDING
+        return StartResult.STARTED
+
+    async def _run(self) -> BackupPassOutcome:
+        try:
+            outcome = await self._run_pass()
+        except Exception as error:  # noqa: BLE001 - solo la clase al log: el mensaje puede llevar rutas
+            logger.error("admin.backup: la pasada manual lanzo (%s)", type(error).__name__)
+            return BackupPassOutcome(BackupPassStatus.FAILED, error=error)
+        logger.info("admin.backup: pasada manual terminada (%s)", outcome.status.value)
+        return outcome
+
+    async def stop(self) -> None:
+        task = self._task
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+def build_admin_backup_router(
+    read_status: Callable[[], Awaitable[dict[str, Any]]], runner: ManualBackupRunner | None = None
+) -> APIRouter:
+    """`runner` es opcional para que la ruta de estado se pueda montar sola.
+
+    `POST /api/v1/admin/backups` responde 202 (la pasada dura minutos: el cliente sondea la ruta de estado) o 409
+    con `code` `backup.busy`, `backup.restore_pending` o `backup.not_configured`: el servidor se niega y no ha
+    cambiado nada. OJO: `backup.not_configured` NO se arregla esperando, asi que la pantalla no debe ofrecer
+    «reintentar» para ese.
+    """
     router = APIRouter()
+
+    if runner is not None:
+
+        @router.post(
+            "/api/v1/admin/backups",
+            include_in_schema=False,
+            status_code=202,
+            **requires_permission(Permission.SERVER_MAINTENANCE_RUN),
+        )
+        async def start_backup(request: Request) -> JSONResponse:
+            result = await runner.start()
+            if result is StartResult.STARTED:
+                return JSONResponse(status_code=202, content={"status": "started"})
+            return problem_response(
+                status_code=409,
+                title="Conflicto",
+                code=result.value,
+                detail=_REFUSAL_DETAIL[result],
+                request_id=getattr(request.state, "request_id", None),
+            )
 
     @router.get(
         "/api/v1/admin/status/backup",
