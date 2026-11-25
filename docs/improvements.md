@@ -4603,8 +4603,13 @@ fichero fallido + fila escrita también, por lo mismo. Queda decidido así y esc
 
 ### Las cuatro sugerencias que sí valen
 
+**Estado al cerrar el día: la 1 y la 3 IMPLEMENTADAS (`65d0b801`, `83ce32a9`), la 2 RESUELTA como «no se hace» con su
+razón escrita, y la 4 SIGUE ABIERTA.** Lo anoto porque la revisión encontró que esta sección no decía qué quedaba
+pendiente, y una lista de sugerencias sin estado se relee entera cada vez.
+
 1. **Validar los dos lectores que faltan** (`admin_backup.py:131`, `app.py:593`), para que la afirmación del commit
-   sea cierta.
+   sea cierta. **HECHO** (`65d0b801`), y el barrido confirmó que son **cuatro** las composiciones de esa ruta en todo
+   el servidor y las cuatro validan.
 2. **El tipo de aviso no queda en ningún sitio persistente** si el fichero falla: la fila de auditoría no lo guarda
    y el fichero era el único que lo llevaba. `change_summary` es JSONB y el valor sale de un conjunto cerrado.
 
@@ -4631,8 +4636,14 @@ fichero fallido + fila escrita también, por lo mismo. Queda decidido así y esc
    ninguna parte».
 3. **`os.fdopen` sin cerrar el descriptor si lanza** (`purge_pending_marker.py:493`), que es justo el `try/except`
    que `safe_read` documenta como necesario. Impacto nulo hoy (orden de una sola vez), pero es la clase otra vez.
+   **HECHO** (`83ce32a9`), y el barrido encontró que era **el único** de los cinco llamadores sin proteger.
+   **Coletilla que llegó después y es la parte interesante:** la segunda auditoría midió que el **motivo escrito en el
+   comentario es imposible** —dice que `fdopen` puede fallar «si el nombre pasó a ser un directorio», y un descriptor
+   ya verificado como corriente **no cambia de tipo**—, y que la guarda puede **cerrar dos veces** y enmascarar la
+   excepción de verdad. Lo encargué **citando `safe_read` como autoridad**, así que copié el patrón **con su
+   justificación falsa pegada**: un comentario equivocado en un módulo compartido se propaga a cada copia.
 4. **El aviso de la marca descartada no dice POR QUÉ** era basura (no regular, grande, sin zona, no fecha).
-   Registrar la clase no filtra nada y ahorra una investigación.
+   Registrar la clase no filtra nada y ahorra una investigación. **SIGUE ABIERTA.**
 
 ## 98. Ronda 16: «una sola regla sin excepciones» tenía una excepción, y la escribí yo (2026-11-25)
 

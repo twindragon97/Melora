@@ -327,12 +327,37 @@ sigue describe **el código**, no la intención:
 | el lector de la **copia buena** falla **y** no queda marca utilizable | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el **volumen de copias** |
 | **base caída** al leer la copia buena, sin marca utilizable | **503** | `unavailable` | **sí**: es transitorio |
 | **no se pudo escribir la marca** del intento (camino manual) | **503** | `backup.attempt_mark_unwritable` | **no**: el volumen de instancia no acepta escrituras. **No se volca nada**, así que no deja `.partial` |
+| un **DIRECTORIO** ocupa el nombre de la marca | **503** | `backup.interval_unverifiable`, con detalle propio | **no**, y es el único caso que **no** cura ninguna pasada: `os.replace` no puede sustituir un directorio, así que lo retira el operador. No se volca nada |
 | no se pudo escribir el **apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
 
 **Y lo que esta tabla ya NO dice, porque el código tampoco:** una marca con **fecha futura** o con **contenido
 basura** ya **no** da 503. Se **descarta** como referencia y la pulsación aceptada —cuya pasada reescribe la marca— es
 la cura. El bloqueo máximo es **intervalo + holgura**, con la holgura compartida con el estado (`FUTURE_CLOCK_SLACK`),
 no un umbral propio.
+
+**CORRECCIÓN (2026-11-25, segunda revisión de la ronda 16).** Reescribí esta tabla para que describiera el código y
+**al día siguiente de reescribirla ya estaba atrás**: el caso del **directorio** se añadió después y no toqué la
+tabla. Peor, dejó **dos frases falsas**, y las dos las había escrito yo creyendo que las estaba corrigiendo:
+
+- *«una marca con contenido basura ya no da 503»* — un directorio **no es un fichero corriente**, o sea que antes
+  entraba exactamente en «basura», y **hoy sí da 503**. La frase sólo vale para la basura **de contenido** (demasiado
+  grande, sin zona, no es una fecha), y el directorio es una **tercera** clase.
+- *«no saber es sólo el fallo de E/S»* (punto 2 de abajo) — también niega el directorio, y por un motivo distinto:
+  ahí **sí** se sabe, lo que no se puede es arreglarlo escribiendo.
+
+**La lección, que es la misma que me ha salido tres veces hoy:** corregir una afirmación en un sitio **no corrige sus
+copias**. Reescribí la tabla, corregí la frase del `README`, corregí el mensaje de un commit — y la misma afirmación
+seguía en pie en un docstring, en un comentario y aquí. *Al corregir una frase hay que buscar sus copias, no sólo el
+sitio donde la vi.*
+
+**Y una cosa que la revisión midió y es MÁS fuerte de lo que yo creía**, así que conviene no perderla: el arreglo del
+texto del 409 no depende del truncado a segundos. La marca se escribe **antes** del volcado y el nombre del
+directorio sale de un reloj **posterior**, así que `copia − marca` va de **−1 s** (puro truncado) a **+la duración del
+volcado**. Y la comprobación de «resuelta» es **de un solo lado** —falla sólo si la copia es **más vieja** que la
+marca por más de 2 s—, así que **un volcado largo sólo hace la copia más NUEVA y la mantiene resuelta**: la duración
+no puede romperlo, y lo único que puede envejecer la copia es el truncado, como mucho 1 s, muy dentro de los 2 s.
+Mi comentario decía que la marca es «mayor» que la copia, y eso acierta sólo por el truncado; la razón de fondo es el
+orden de escritura más el que la comprobación no sea simétrica.
 
 **Tres decisiones de esa pieza que conviene no volver a razonar:**
 
