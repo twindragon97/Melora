@@ -4699,6 +4699,32 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-399 · La retirada del aviso de purgado deja también apunte de auditoría (2026-11-25, decidida)
+
+**Por qué existió la pregunta, y el error que la provocó.** D-398 dejó el rastro de la retirada **sólo en un fichero**
+del volumen de instancia, y yo escribí en el código la razón: *«un valor nuevo de `AuditAction` obliga a una
+migración del CHECK, y este módulo no abre la base»*. **La primera mitad es falsa y la medí:** el único `CHECK` sobre
+una columna `action` del esquema está en `lastfm_love_queue` (migración `0045`); **`audit_event.action` no tiene
+ninguno**, así que un valor nuevo **no necesita migración**. Descarté una opción por un coste que no existe.
+
+Lo que lo sacó a la luz fue endurecer el propio fichero: al rebajar su cabecera a lo que de verdad acredita, quedó
+escrito que **quien pueda escribir en el directorio puede editar o borrar líneas a mano** — y ese alguien es
+exactamente el único que puede ejecutar el comando. O sea que el rastro no acreditaba nada frente a su propio
+sospechoso.
+
+**Respuesta del owner:** fichero **más** apunte de auditoría.
+
+**Consecuencias:**
+1. La retirada escribe **una fila en la tabla de auditoría** con el actor, además de la línea en el fichero. La fila
+   la ve la pantalla de administración junto al resto de acciones y **no** la puede editar quien tenga acceso de
+   escritura al volumen.
+2. **No hace falta migración** (medido arriba). El comentario del código que decía lo contrario se corrige.
+3. **El fichero se queda**, porque funciona con la base caída. Si la base no está disponible, la retirada **sigue
+   adelante** y deja sólo el fichero: **nunca se niega la retirada por no poder auditarla**. El aviso es una molestia
+   que el owner ya evaluó, y negarle quitarlo porque la base está caída sería castigarle por un fallo ajeno.
+4. **Lo que NO cubre:** borrar el fichero entero a mano sigue sin dejar rastro *en el fichero*; lo que lo detecta
+   ahora es la fila de auditoría, que vive en otro sitio.
+
 ### D-398 · El aviso de purgado pendiente se puede retirar sin borrar datos (2026-11-25, decidida)
 
 **Por qué existió la pregunta.** La auditoría midió que **el único** que retira el marcador de «purgado de Last.fm

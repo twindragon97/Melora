@@ -75,7 +75,9 @@ def test_latest_good_backup_is_the_newest_valid_one_and_none_when_there_is_none(
     _make_backup(instance_dir, _stamp(3))
     newest = _make_backup(instance_dir, _stamp(5))
     _make_backup(instance_dir, _stamp(9), valid=False)
-    (instance_dir / f"{_stamp(10)}.partial").mkdir()
+    # Un `.partial` real es un volcado abandonado, completo y con manifiesto valido: la exclusion tiene que ser por el
+    # sufijo y no por estar vacio, y es la mas nueva, asi que si contara ganaria.
+    _make_backup(instance_dir, f"{_stamp(10)}.partial")
 
     assert latest_good_backup(instance_dir) == newest
 
@@ -596,8 +598,10 @@ def test_junk_with_another_name_is_not_listed_as_an_uncounted_backup(tmp_path: P
     instance_dir = tmp_path / "inst"
     _make_backup(instance_dir, _stamp(20))
     (instance_dir / "notas").mkdir()
-    (instance_dir / f"{_stamp(3)}.partial").mkdir()
-    (instance_dir / f"{_stamp(4)}{PURGING_SUFFIX}.x").mkdir()
+    # Con contenido (volcado y manifiesto a medio escribir, como un `.partial` interrumpido): si se juzgaran por el
+    # nombre sin sufijo saldrian como copias que no cuentan, y un directorio vacio no lo demostraria.
+    _make_backup(instance_dir, f"{_stamp(3)}.partial", valid=False)
+    _make_backup(instance_dir, f"{_stamp(4)}{PURGING_SUFFIX}.x", valid=False)
     (instance_dir / _stamp(5)).write_text("un fichero con nombre de copia", encoding="utf-8")
     (instance_dir / "suelto.txt").write_text("x", encoding="utf-8")
     assert _uncounted(instance_dir) == {}
