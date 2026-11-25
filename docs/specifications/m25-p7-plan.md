@@ -282,6 +282,29 @@ intentó y falló. Meterlas en 409 habría hecho que la pantalla ofreciera un bo
 que mandaba al operador a buscar una restauración que no existe mientras el problema eran los permisos del volumen.
 Es el mismo defecto que la señal `S1_MARKER_UNVERIFIABLE` corrigió en la compuerta de arranque.
 
+> **CORRECCIÓN (2026-11-25, tras la ronda 16). Esta tabla describe el comportamiento ANTERIOR en dos puntos, y uno
+> de ellos es un BLOQUEO abierto. No se lea como la realidad hasta que diga lo contrario.**
+>
+> 1. **Donde dice «la última copia BUENA», el código mide ya contra el último INTENTO** (en concreto, el más
+>    reciente de la marca de intento y la última copia buena). Es la decisión del owner de D-397, y la tabla se
+>    quedó atrás.
+> 2. **Y la «decisión que conviene no volver a razonar» nº 1 de abajo dice lo contrario de lo que hace el código.**
+>    Decía —y decía bien— que *una referencia con fecha futura no puede bloquear más de un intervalo, porque
+>    dejaría al owner sin botón para siempre*. En la ronda 15 **yo pedí que el plazo dijera la verdad** y eso quitó
+>    el recorte que implementaba esa decisión: ahora una referencia futura devuelve «no comprobable», y **el único
+>    que puede arreglar la marca es una pasada, que es justo lo que la ruta se niega a arrancar**. Bucle.
+>
+>    **Con la nocturna encendida se cura en ≤24 h. Con la nocturna apagada NO SE CURA**, y el `README.md` promete
+>    literalmente lo contrario: *«Ponerla a `false` desactiva sólo la copia automática; el botón de copia manual
+>    sigue funcionando»*.
+>
+>    **Mi instrucción causó la regresión**, y la lección es que las dos cosas no eran incompatibles: dentro de la
+>    tolerancia el plazo debe ser **el real** (que es lo que yo pedí), y **más allá** de la tolerancia la referencia
+>    es **basura**, así que se acota o se usa la otra. Pedí una de las dos mitades y me llevé la otra por delante.
+>
+> También falta en la tabla el **503 `unavailable`** por base caída **al comprobar el intervalo**, y la consecuencia
+> escrita de D-397 de que **tras un fallo ya no se reintenta de inmediato**.
+
 **Añadido por D-397 el 2026-11-25**, y con esto la tabla queda en **nueve** respuestas:
 
 | situación | HTTP | `code` | ¿puede la pantalla ofrecer «reintentar»? |
