@@ -282,8 +282,50 @@ intentó y falló. Meterlas en 409 habría hecho que la pantalla ofreciera un bo
 que mandaba al operador a buscar una restauración que no existe mientras el problema eran los permisos del volumen.
 Es el mismo defecto que la señal `S1_MARKER_UNVERIFIABLE` corrigió en la compuerta de arranque.
 
-**Falta por añadir (D-397):** la negativa por **intervalo mínimo** entre pasadas manuales, con su propio `code`,
-porque sin ella siete pulsaciones expulsan los siete puntos de recuperación anteriores.
+**Añadido por D-397 el 2026-11-25**, y con esto la tabla queda en **nueve** respuestas:
+
+| situación | HTTP | `code` | ¿puede la pantalla ofrecer «reintentar»? |
+|---|---|---|---|
+| la última copia buena tiene **menos de 1 h** | **409** | `backup.too_recent` | **sí, más tarde**: el cuerpo trae `retry_after_s`, `next_allowed_at` y la cabecera `Retry-After` |
+| **no se pudo comprobar** cuándo fue la última copia buena | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el volumen |
+| **no se pudo escribir el apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
+
+**Tres decisiones de esa pieza que conviene no volver a razonar:**
+
+1. **Una copia con fecha FUTURA no puede bloquear más de un intervalo.** Un nombre de directorio falso o un reloj
+   adelantado dejarían al owner **sin botón para siempre** si el plazo se calculara a ciegas.
+2. **Si no se puede comprobar cuándo fue la última copia, el botón NO arranca.** Si abriera la puerta, la
+   protección desaparecería **justo cuando el disco va mal**, que es cuando más hace falta.
+3. **Sólo se auditan las pulsaciones ACEPTADAS**, y el apunte va **antes** de arrancar: lo que se audita es **quién
+   la pidió**. Carrera aceptada y dicha: dos pulsaciones simultáneas pueden dejar un apunte y luego recibir
+   `backup.busy` — el apunte dice «la pidió», que es cierto.
+
+### 4 quinquies.5 Retirar el aviso de purgado sin borrar datos (D-398, 2026-11-25)
+
+`melora lastfm dismiss-purge-notice [--yes]`. **Sin `--yes` sólo explica** y sale con 0, igual que `purge-data`, así
+que lo primero que se ejecuta es la lectura. **No abre la base** —hay una prueba que lo demuestra haciendo fallar la
+conexión— y **no toca ningún dato** del proveedor.
+
+**Lo que el comando dice y es la mitad de su valor:** retirar el aviso **NO cumple** la obligación de los ToS 9.3;
+sólo deja constancia de que **el operador la ha evaluado**. Sin esa frase, el comando invitaría a cerrar el aviso
+sin mirar — y entonces habríamos construido el silencio que el aviso existe para evitar.
+
+**El rastro es un fichero del volumen de instancia** (`lastfm-purge-dismissals`), con los modismos de la marca de
+agua: temporal, `O_EXCL`, **0600**, `fsync` del fichero y del directorio. **Acumula, acotado a 50 entradas**, porque
+la pregunta que contesta no es «cuándo fue la última» sino **«cuántas veces se ha ido esto sin purgar»** — y
+acotado porque este proyecto ya tiene un caso de una lista sin acotar que dejaba un fichero **ilegible para su
+propio lector**.
+
+**Honestidad sobre el «quién», que es deliberada:** en un contenedor el usuario del sistema es `root`, así que el
+rastro **no identifica a una persona** y **lo dice**: acredita que **alguien con acceso al servidor** lo retiró en
+ese instante. **Fingir una identidad es peor que no tenerla.**
+
+**Orden, y es lo que evita un rastro falso:** primero se **borra** el aviso, después se escribe el rastro. Al revés
+quedaría rastro de una retirada **que no ocurrió**. Y si el rastro falla, la retirada **se mantiene** —el operador
+ya decidió— pero **se dice en voz alta** en vez de fingir que quedó anotado.
+
+**Medido por mí:** ese historial **no viaja en la copia ni se restaura** (la restauración sólo toca medios y
+carátulas), así que **una restauración no lo rebobina**, igual que la marca de agua.
 
 ### 4 quinquies.4 Los códigos de salida de `melora restore` (2026-11-25)
 
