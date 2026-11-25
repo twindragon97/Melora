@@ -74,7 +74,7 @@ tiene **clave ajena no diferida** a `user_tombstone.id` (`0056:78-83`), así que
 existir: batería vacua.**
 
 **Hecho 2: la autoridad es el diario, no la base.** El `payload["tombstone"]` de cada `user_deleted` lleva **`id`,
-`subject_digest`, `digest_key_version`, `pseudonym` y `deleted_at`** (`reconcile.py:326-342`). O sea que el diario
+`subject_digest`, `digest_key_version`, `pseudonym` y `deleted_at`** (`reconcile._tombstone_values`). O sea que el diario
 —encadenado por hash y verificado con el punto de control— **tiene todo lo que hace falta**, incluido el identificador,
 y el paso 3 construye las filas de la base **a partir de él**. Puse al productor a leer de una fuente **más débil y
 a veces vacía**.
@@ -100,9 +100,13 @@ M1 reprodujo el escenario real y contestó las cinco preguntas. **Las dos que de
   `ReconciliationFlush` da «la línea del diario de una pendiente no coincide con la fila».
 - **Y la cuenta queda `active`**, no `disabled`. El agujero 2 confirmado tal cual.
 
-**El diseño correcto estaba en el código desde el principio, y no lo vi:** `_replayed_tombstone_id`
-(`reconcile.py:474-475`) devuelve el identificador **sólo** para `user_deleted`; para cualquier otro tipo devuelve
-`None`. O sea que la reproducción del **paso 8** mete un `tombstones_overridden` en el espejo con `tombstone_id` NULL,
+**El diseño correcto estaba en el código desde el principio, y no lo vi:** `reconcile._replayed_tombstone_id`
+devuelve el identificador **sólo** para `user_deleted`; para cualquier otro tipo devuelve `None`.
+
+> **Nota de método, que me ha costado dos citas falsas hoy:** en este fichero las referencias van por **símbolo** y no
+> por número de línea. `reconcile.py` se movió **dos veces** en una hora, así que cité `:474-475` cuando ya estaba en
+> `:559` y `:326-342` cuando ya estaba en `:411`. Una cita por línea a un fichero que se está editando **nace
+> caducando**; el nombre de la función no. O sea que la reproducción del **paso 8** mete un `tombstones_overridden` en el espejo con `tombstone_id` NULL,
 y **la clave ajena no estorba por ese camino**.
 
 **Luego la línea del override NACE EN EL FICHERO**, bajo el cerrojo exclusivo, y llega al espejo por la reproducción
@@ -145,6 +149,38 @@ descartadas:
    los mensajes de `ConfigurationError` del llavero **no están auditados**: si alguno nombra una ruta o un valor de
    configuración, se imprime. El resto del camino ya imprime **sólo la clase**, con su motivo escrito. Que ése haga
    lo mismo.
+
+**De la revisión, y el primero NO es prosa:**
+
+3. **La aserción 2 de la prueba de aceptación pasaría igual si el arreglo no funcionara.** Afirma que la cuenta acaba
+   `disabled`, pero **la propia orden ya dejó la fila así antes** de reconciliar, y en ese escenario nadie la
+   reactiva salvo el 4B. O sea que el fallo que se quiere evitar lo cubre la **unitaria**, no la aceptación — y el
+   comentario de la aceptación sugiere lo contrario. **Arreglo:** poner la fila en `active` **antes** de reconciliar,
+   para que lo único que pueda dejarla `disabled` sea el 4B aplicando la línea del diario. Entonces la aserción
+   protege de verdad.
+4. **Falta `_require_same_instance` en el camino nuevo.** `flush` sí lo aplica; la primitiva del fichero sólo exige
+   que la cola tenga `instance_id`. Con el volumen de instancia equivocado se anexaría **a un diario ajeno**. Falla
+   cerrado después (S4 al arrancar), pero el único punto donde el fichero se escribe fuera de `flush` debería llevar
+   la misma guarda.
+5. **La guarda de «servicios parados» es TOCTOU de duración humana.** Se comprueba **una vez**, antes de tres
+   preguntas interactivas, y entre la respuesta y los efectos pueden pasar minutos. Y el docstring del productor
+   afirma que la ventana entre leer los vigentes y tomar el cerrojo «no existe en la práctica» **porque** los
+   servicios están parados — premisa que esa guarda deja de sostener. **Arreglo:** repetir el recuento justo antes de
+   los efectos.
+6. **`plan_overridden_records` dice «hoy no tiene ningún llamador»** y lo llama el productor cuarenta líneas más
+   abajo. La escribí al retirar la mitad vieja y **se quedó falsa dentro de la misma hora**.
+7. **El `payload` de la línea `user_disabled` dice `{"via": "admin"}`** y no la escribió ningún admin. El campo es
+   libre y nadie lo consume, pero **el diario es el registro forense** y ahí miente. Debería ser
+   `{"via": "restore_historical"}`.
+8. **Tres restos de encargo en docstrings**, todos ciertos cuando se escribieron y falsos ahora: «esta orden, por
+   ahora, sólo lee», «S2b debe reutilizar esta función», y que un fallo de lectura salga **1** cuando el error al
+   contar conexiones devuelve **2**.
+9. **§8.6 sigue escribiendo `melora restore historical`** con espacio, y el código implementa `restore-historical`.
+   §0.2 justifica el cambio; el ADR no lo recoge.
+10. **§8.6 promete que una cuenta resucitada que se vuelva a eliminar «reutiliza su seudónimo», y probablemente es
+    falso** (inferido por la revisión, no medido): el borrado genera siempre uno nuevo, y tras el override la fila de
+    `user_tombstone` **no existe** —la aceptación lo afirma—, así que no hay de dónde reutilizarlo. **Hay que medirlo**
+    antes de cerrar P9: o la frase del ADR es inexacta, o falta trabajo. Hoy ninguna prueba lo cubre.
 
 **Y una hipótesis que la auditoría dejó como tal, no como hallazgo:** `write_account_status` es un `UPDATE` crudo sin
 las reglas de `user_status_change._denial` —por ejemplo «no desactivar al último Owner»—. Para que la orden lo

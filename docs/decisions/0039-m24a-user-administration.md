@@ -390,6 +390,18 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 
 ### 6. Diario de seguridad (D-104, D-105): nace aquí
 
+> **ENMENDADA el 2026-11-25 por ADR-0044 decisión 9 (M25 P9). Esta sección tiene ahora UNA excepción enumerada, y
+> leerla sin esto es leer un invariante falso.** El «todo nace en el espejo y llega al fichero por `flush`» ya no es
+> universal: las líneas **`tombstones_overridden`** y el **`user_disabled`** que la acompaña **nacen en el fichero**,
+> bajo el cerrojo exclusivo, y llegan al espejo por la reproducción del paso 8.
+>
+> **No es una preferencia: por el espejo no se puede, y está medido.** Con una base restaurada el contador va por
+> detrás de la cola del fichero, así que esas líneas ocuparían una generación que el fichero ya tiene con otro
+> contenido, y el vaciado falla con las dos políticas. El detalle y los números están en ADR-0044 decisión 9.
+>
+> La excepción está **acotada por mecanismo**, no por convención: `stage` falla cerrado para ese tipo y una prueba de
+> arquitectura fija quién puede llamar a las dos funciones que escriben el fichero.
+
 > **Requisito para M25, añadido el 2026-11-06 tras la re-auditoría de M24a-1a (R-1, R-2 y R-3).** Hoy las filas del
 > espejo sólo están protegidas por los permisos de columna y por 0057, donde el contador sólo sube. Antes de que un
 > lector de reconciliación **actúe** sobre el diario, una migración tiene que:

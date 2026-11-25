@@ -577,7 +577,7 @@ No es una preferencia: es que por el espejo **no se puede**, y está medido.
    fila». Con la base por detrás, **cualquier** anexo por el espejo colisiona.
 
 **Por qué el fichero sí vale, y por qué el diseño ya lo contemplaba:** `_replayed_tombstone_id`
-(`reconcile.py:474-475`) devuelve el identificador **sólo** para `user_deleted`. Para cualquier otro tipo devuelve
+(`reconcile._replayed_tombstone_id`) devuelve el identificador **sólo** para `user_deleted`. Para cualquier otro tipo devuelve
 `None`, así que la reproducción del **paso 8** inserta el override en el espejo con `tombstone_id` NULL y **la clave
 ajena de `0056:78-83` no estorba por ese camino**. Lo mismo explica que `ReconciliationFlush` tolere «fichero por
 delante del espejo».
