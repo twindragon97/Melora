@@ -324,6 +324,7 @@ from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.backup.restore_gate import RestoreGateClosed, evaluate_restore_gate, refusal_message
 from melora.platform.security_journal.health import read_journal_health
+from melora.backup.database_dump import is_safe_instance_id
 from melora.backup.nightly import NightlyResultMemory, backup_instant, run_nightly_backup_loop
 from melora.backup.retention import latest_good_backup
 from melora.platform.security_journal.startup import (
@@ -590,6 +591,10 @@ def build_last_good_backup_at(
 
     async def last_good_backup_at() -> datetime | None:
         mirror = await read_mirror_state(engine)
+        # `run_nightly_backup_loop` trata cualquier excepcion como «no se sabe» y hace la pasada, que rechaza el
+        # identificador con `BackupError`: aqui basta con no componer la ruta.
+        if not is_safe_instance_id(mirror.instance_id):
+            raise ValueError("el instance_id del espejo no es un nombre de directorio seguro")
         return await asyncio.to_thread(newest_instant, Path(backup_dir) / mirror.instance_id)
 
     return last_good_backup_at

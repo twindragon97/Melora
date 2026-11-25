@@ -132,6 +132,9 @@ def build_backup_status_reader(
     async def read_status() -> dict[str, Any]:
         mirror = await read_mirror_state(engine)
         lock_held = await backup_pass_lock_is_held(engine)
+        # La ruta captura toda excepcion y responde 503: lanzar es la reaccion de esta capa, igual que el lector hermano.
+        if not is_safe_instance_id(mirror.instance_id):
+            raise ValueError("el instance_id del espejo no es un nombre de directorio seguro")
         return await asyncio.to_thread(
             _read_disk,
             mark_directory,

@@ -787,6 +787,71 @@ async def test_el_lector_real_rechaza_un_instance_id_que_no_es_un_componente_seg
         await _real_good_reader(monkeypatch, tmp_path, "../fuera")()
 
 
+def _real_status_reader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, instance_id: str):
+    from melora.interfaces.http.routes import admin_backup as module
+
+    async def fake_mirror(_engine):
+        return SimpleNamespace(instance_id=instance_id)
+
+    async def lock_is_held(_engine):
+        return False
+
+    monkeypatch.setattr(module, "read_mirror_state", fake_mirror)
+    monkeypatch.setattr(module, "backup_pass_lock_is_held", lock_is_held)
+    settings = SimpleNamespace(backup_dir=str(tmp_path), db_backup=SimpleNamespace(password=None))
+    return module.build_backup_status_reader(_MirrorEngine(), settings, tmp_path / "marks")
+
+
+async def test_el_lector_de_estado_rechaza_un_instance_id_que_no_es_un_componente_seguro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for unsafe in ("../fuera", "..", "a/b", ""):
+        with pytest.raises(ValueError):
+            await _real_status_reader(monkeypatch, tmp_path, unsafe)()
+
+
+async def test_el_lector_de_estado_sigue_leyendo_con_un_instance_id_valido(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _seed_instance(tmp_path, datetime.now(UTC))
+
+    body = await _real_status_reader(monkeypatch, tmp_path, "inst")()
+
+    assert body["retained_count"] == 1
+
+
+async def test_last_good_backup_at_de_la_nocturna_rechaza_un_instance_id_que_no_es_un_componente_seguro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from melora.interfaces.http import app as app_module
+
+    async def fake_mirror(_engine):
+        return SimpleNamespace(instance_id="../fuera")
+
+    monkeypatch.setattr(app_module, "read_mirror_state", fake_mirror)
+    reader = app_module.build_last_good_backup_at(_MirrorEngine(), str(tmp_path))  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError):
+        await reader()
+
+
+async def test_last_good_backup_at_de_la_nocturna_sigue_leyendo_con_un_instance_id_valido(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from melora.interfaces.http import app as app_module
+
+    now = datetime.now(UTC)
+    _seed_instance(tmp_path, now)
+
+    async def fake_mirror(_engine):
+        return SimpleNamespace(instance_id="inst")
+
+    monkeypatch.setattr(app_module, "read_mirror_state", fake_mirror)
+    reader = app_module.build_last_good_backup_at(_MirrorEngine(), str(tmp_path))  # type: ignore[arg-type]
+
+    assert await reader() == (now - timedelta(hours=3)).replace(microsecond=0)
+
+
 async def test_el_lector_real_traduce_la_base_caida_y_conserva_la_causa(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
