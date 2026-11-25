@@ -120,6 +120,9 @@ class AuditAction(StrEnum):
     LASTFM_UNLINKED = "lastfm.unlinked"
     LASTFM_LINK_FAILED = "lastfm.link_failed"
     LASTFM_DATA_PURGED = "lastfm.data_purged"
+    #: El operador retira desde la consola el aviso de purgado de Last.fm pendiente (D-399). Actor `system`, sin
+    #: recurso, objetivo ni resumen: la consola no tiene sesion y el tipo de aviso ya queda en el fichero de retiradas.
+    LASTFM_PURGE_NOTICE_DISMISSED = "lastfm.purge_notice.dismissed"
     #: Una radio `on_demand` nueva (D-325.1). Sin recurso ni resumen: la semilla es actividad privada y las
     #: filas `mix` desalojadas se borran, así que esta entrada es lo único que da el conteo del tope diario.
     PERSONALIZATION_RADIO_ON_DEMAND_CREATED = "personalization.radio_on_demand.created"

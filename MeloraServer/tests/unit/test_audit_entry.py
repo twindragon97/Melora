@@ -226,6 +226,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "lastfm.data_purged",
         "lastfm.link_failed",
         "lastfm.linked",
+        "lastfm.purge_notice.dismissed",
         "lastfm.unlinked",
         "matching.identity.asserted",
         "matching.resolution.chosen",

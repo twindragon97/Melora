@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import logging
 import sys
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,8 @@ from melora.platform.logging import configure_logging
 
 if TYPE_CHECKING:
     from melora.platform.keyring import Keyring
+
+logger = logging.getLogger(__name__)
 
 
 def _build_parser(environment: Environment) -> argparse.ArgumentParser:
@@ -502,8 +505,42 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
     return asyncio.run(run())
 
 
+_DISMISSAL_AUDIT_TIMEOUT_SECONDS = 10.0
+
+
+def _record_dismissal_audit_row() -> bool:
+    """Escribe la fila `lastfm.purge_notice.dismissed` (D-399). Devuelve si quedó escrita; **nunca lanza**: la
+    retirada del aviso ya ocurrió y no se deshace ni se niega por un fallo de la base. Carga la configuración aquí y
+    no en `main`, a propósito: tras restaurar la instancia puede estar a medio configurar y retirar el aviso no puede
+    depender de ello. Con tope de tiempo: una base caída no debe colgar la consola. Sólo la clase del error al log."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.lastfm_audit import purge_notice_dismissed_entry
+    from melora.audit.store import record
+
+    async def write(engine) -> None:  # noqa: ANN001
+        async with engine.begin() as connection:
+            await record(connection, purge_notice_dismissed_entry())
+
+    async def run(url: str) -> None:
+        engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+        try:
+            await asyncio.wait_for(write(engine), timeout=_DISMISSAL_AUDIT_TIMEOUT_SECONDS)
+        finally:
+            await engine.dispose()
+
+    try:
+        asyncio.run(run(load_settings().app_database_url))
+    except Exception as error:  # noqa: BLE001 - la retirada no depende de la base; se registra y se dice en la salida
+        logger.error("lastfm.purge_notice.audit_write_failed error=%s", type(error).__name__)
+        return False
+    return True
+
+
 def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
-    """`melora lastfm dismiss-purge-notice --yes` (D-398). Sólo retira el aviso; no abre la base ni toca datos.
+    """`melora lastfm dismiss-purge-notice --yes` (D-398, D-399). Retira el aviso y no toca ningún dato del proveedor.
+    El fichero de retiradas funciona sin base; la fila de auditoría se escribe además, si la base está disponible.
     Sin `--yes` sólo explica, como `purge-data`: la explicación es lo que dice que retirarlo no cumple la obligación."""
     from melora.lastfm.purge_pending_marker import (
         DISMISS_EXPLANATION,
@@ -524,7 +561,24 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
     if outcome is DismissOutcome.NO_NOTICE:
         print("No hay ningún aviso de purgado de Last.fm: no se ha retirado nada.")
         return 0
+    # D-399: ademas del fichero, una fila de auditoria cuando la base este disponible. Nunca se niega la retirada por no
+    # poder auditarla: el aviso ya esta retirado aqui, y el fallo se dice en voz alta en vez de callarse.
+    audit_written = _record_dismissal_audit_row()
+    if not audit_written:
+        print(
+            "AVISO: la retirada NO ha quedado en la tabla de auditoría (base de datos no disponible o sin "
+            "configuración válida). El aviso SÍ se ha retirado; el rastro queda sólo en el directorio de instancia, "
+            "que quien pueda escribir en él puede editar.",
+            file=sys.stderr,
+        )
     if outcome is DismissOutcome.DISMISSED_WITHOUT_TRACE:
+        if audit_written:
+            print(
+                "AVISO: el historial de retiradas del directorio de instancia NO se ha podido escribir; la retirada "
+                "sólo consta en la tabla de auditoría. Revisa el espacio y los permisos del directorio de instancia.",
+                file=sys.stderr,
+            )
+            return 0
         # Estado 3 y no 0: se retiró sin dejar constancia en ningún sitio persistente (este comando es una orden de
         # una sola vez, su registro no llega al del contenedor), y un script no debe darlo por bueno.
         print(
@@ -538,7 +592,7 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
     print(
         "Aviso retirado. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
         "cumplido: sólo queda registrado que la has evaluado. El rastro (instante y tipo de aviso, no quién) queda "
-        "en el historial de retiradas del directorio de instancia."
+        "en el historial de retiradas del directorio de instancia" + (" y en la tabla de auditoría." if audit_written else ".")
     )
     return 0
 

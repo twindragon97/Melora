@@ -558,8 +558,9 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
     que habia (`confirmado`, `no-determinado`...). **No identifica a una persona**: en un contenedor el usuario del
     sistema suele ser `root`, asi que el fichero no guarda ningun usuario. Tampoco es una prueba: quien pueda escribir
     en el directorio de instancia puede editar el historial a mano.
-    No hay linea en la tabla de auditoria: un valor nuevo de `AuditAction` obliga a una migracion del CHECK, y este
-    modulo no abre la base.
+    La fila de la tabla de auditoria (`lastfm.purge_notice.dismissed`, D-399) NO la escribe este modulo, que no abre la
+    base: la escribe el comando de consola (`cli._lastfm_dismiss_purge_notice`) tras la retirada, y solo si la base
+    esta disponible. El fichero se queda porque funciona con la base caida.
 
     **Orden: historial leido y temporal preparado, luego se borra el aviso, luego se publica el rastro.** Preparar
     antes de borrar hace que un disco lleno o un historial ilegible RECHACEN la retirada con el aviso aun puesto (el

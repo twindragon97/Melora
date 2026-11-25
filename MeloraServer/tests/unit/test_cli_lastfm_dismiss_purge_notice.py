@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy.ext.asyncio as sqlalchemy_asyncio
 
+from melora.audit import store as audit_store
+from melora.audit.entry import ActorKind, AuditAction, AuditOutcome
 from melora.entrypoints import cli
 from melora.lastfm import purge_pending_marker as module
 from melora.lastfm.purge_pending_marker import (
@@ -27,6 +29,7 @@ from melora.lastfm.purge_pending_marker import (
     write_purge_undetermined_marker,
 )
 from melora.platform import config
+from melora.platform.errors import ConfigurationError
 
 YES = SimpleNamespace(yes=True)
 NO = SimpleNamespace(yes=False)
@@ -37,11 +40,46 @@ _NOW = datetime(2026, 11, 25, 10, 0, tzinfo=UTC)
 def instance_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "security_journal_directory", lambda: tmp_path)
 
-    def no_database(*args, **kwargs):
-        raise AssertionError("retirar el aviso no debe abrir la base")
+    monkeypatch.setattr(cli, "load_settings", lambda: SimpleNamespace(app_database_url="postgresql+asyncpg://x/y"))
 
-    monkeypatch.setattr(sqlalchemy_asyncio, "create_async_engine", no_database)
+    def database_down(*args, **kwargs):
+        raise OSError("base caida")
+
+    monkeypatch.setattr(sqlalchemy_asyncio, "create_async_engine", database_down)
     return tmp_path
+
+
+class _FakeConnection:
+    pass
+
+
+class _FakeBegin:
+    async def __aenter__(self) -> _FakeConnection:
+        return _FakeConnection()
+
+    async def __aexit__(self, *exc_info) -> None:
+        return None
+
+
+class _FakeEngine:
+    def begin(self) -> _FakeBegin:
+        return _FakeBegin()
+
+    async def dispose(self) -> None:
+        return None
+
+
+@pytest.fixture
+def audited_entries(instance_directory, monkeypatch) -> list:
+    """Base disponible: `create_async_engine` da un motor falso y `record` apunta la entrada en una lista."""
+    entries: list = []
+
+    async def fake_record(connection, entry) -> None:
+        entries.append(entry)
+
+    monkeypatch.setattr(sqlalchemy_asyncio, "create_async_engine", lambda *a, **k: _FakeEngine())
+    monkeypatch.setattr(audit_store, "record", fake_record)
+    return entries
 
 
 def _seed_confirmed(directory: Path) -> None:
@@ -62,6 +100,72 @@ def test_with_a_notice_it_is_removed_and_leaves_a_trace(instance_directory, caps
     assert "os_user=" in traces[0]
     assert "existing=confirmado" in traces[0]
     assert "Aviso retirado" in capsys.readouterr().out
+
+
+def test_with_the_database_available_it_writes_the_audit_row_and_the_file_line(
+    audited_entries, instance_directory, capsys
+) -> None:
+    _seed_confirmed(instance_directory)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    assert exit_code == 0
+    assert [entry.action for entry in audited_entries] == [AuditAction.LASTFM_PURGE_NOTICE_DISMISSED]
+    entry = audited_entries[0]
+    assert entry.outcome is AuditOutcome.SUCCEEDED
+    assert entry.actor.kind is ActorKind.SYSTEM
+    assert len(_ledger_entries(instance_directory)) == 1
+    captured = capsys.readouterr()
+    assert "tabla de auditoría" in captured.out
+    assert "NO ha quedado en la tabla de auditoría" not in captured.err
+
+
+def test_with_the_database_down_the_dismissal_still_completes_and_says_so(
+    instance_directory, capsys, caplog
+) -> None:
+    _seed_confirmed(instance_directory)
+
+    with caplog.at_level(logging.ERROR, logger=cli.logger.name):
+        exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert not (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert len(_ledger_entries(instance_directory)) == 1
+    assert "NO ha quedado en la tabla de auditoría" in captured.err
+    assert "Aviso retirado" in captured.out
+    assert any("audit_write_failed error=OSError" in record.getMessage() for record in caplog.records)
+    assert "base caida" not in "".join(record.getMessage() for record in caplog.records)
+
+
+def test_with_an_unusable_configuration_the_dismissal_still_completes(instance_directory, capsys, monkeypatch) -> None:
+    _seed_confirmed(instance_directory)
+
+    def broken_configuration():
+        raise ConfigurationError("falta algo")
+
+    monkeypatch.setattr(cli, "load_settings", broken_configuration)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    assert exit_code == 0
+    assert not (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "NO ha quedado en la tabla de auditoría" in capsys.readouterr().err
+
+
+def test_without_a_notice_nothing_is_audited(audited_entries, instance_directory) -> None:
+    assert cli._lastfm_dismiss_purge_notice(YES) == 0
+
+    assert audited_entries == []
+
+
+def test_a_dismissal_refused_before_removal_is_not_audited(audited_entries, instance_directory) -> None:
+    _seed_confirmed(instance_directory)
+    (instance_directory / DISMISSALS_LEDGER_NAME).mkdir()
+
+    assert cli._lastfm_dismiss_purge_notice(YES) == 1
+
+    assert audited_entries == []
 
 
 def test_the_trace_names_the_kind_of_an_undetermined_notice(tmp_path, caplog) -> None:
