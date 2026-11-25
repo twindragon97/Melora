@@ -4699,6 +4699,59 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-401 · Los dos avisos del estado de copias se pintan en Almacenamiento (2026-11-25, decidida)
+
+El cuerpo de `GET /api/v1/admin/status/backup` lleva dos avisos que P7 metió para que el owner se enterase:
+`lastfm_purge_pending` (un borrado pendiente obligado por los términos de Last.fm) y `not_counted` (directorios que
+no cuentan como copia buena, con su motivo — lo que antes paraba la rotación **sin ningún aviso**).
+
+**Los dos van en la pantalla de Almacenamiento**, junto al estado de copias. Es donde los produce el servidor y donde
+el operador ya está mirando cuando le importan, y no obliga a tocar una segunda pantalla.
+
+El matiz que acepto al decidirlo: el aviso de Last.fm queda en una pantalla que no es la de su proveedor, así que su
+texto tiene que decir de qué va sin que haga falta el contexto de la pantalla de proveedores.
+
+### D-400 · La fila de la copia nocturna es de solo lectura (2026-11-25, decidida)
+
+El prototipo móvil (L1318-1327) dibuja «Nightly backup — A las 03:00, disco externo» como **interruptor**. Medido:
+`MELORA_NIGHTLY_BACKUP_ENABLED` (`platform/config.py:66,576`) se lee **del entorno al arrancar** y por omisión es
+`false`, así que no hay nada que el cliente pueda accionar.
+
+Dos sub-decisiones de D-358 apuntaban a lados distintos: la **.3** («nombre del servidor: solo lectura en la app, se
+cambia en el entorno») y la **.7** («los ajustes de despliegue se quedan en entorno y no se exponen»). El owner elige
+el patrón de la .3: **la fila se dibuja con su estado real y la hora, no se puede tocar, y el texto dice que se cambia
+en el `.env`.**
+
+**Y no es estético, que es lo que decidió el empate** — pero el argumento que le di al owner al preguntarle **estaba
+caducado, y lo corrijo aquí.** Le dije que una referencia futura deja el botón bloqueado para siempre con la nocturna
+apagada; eso describía el bucle de la ronda 15, que **ya cerré**: hoy una marca futura o basura se **descarta** y la
+pulsación aceptada es la cura.
+
+Lo que queda tras medirlo es **un** caso, uno solo, que una nocturna cura y una pulsación no: `good_failure` sin marca
+utilizable, o sea el **volumen de copias ilegible con el de instancia sano**. La nocturna escribe la marca de intento
+**antes** de volcar, así que deja `usable_mark` puesta y la siguiente pulsación ya se evalúa contra ella; la pulsación
+sola nunca llega a escribirla, porque `interval_refusal` la rechaza antes de arrancar la pasada. Con eso el desempate
+aguanta, pero por **otro mecanismo** del que le dije.
+
+**Y el riesgo que esta decisión parecía tener no existe, medido:** `MELORA_NIGHTLY_BACKUP_ENABLED` se define en el
+servicio **`api`** (`docker-compose.yml:278`) y el planificador vive en `app.py:1823`, o sea **el mismo proceso** que
+sirve el estado. La fila no puede decir una cosa mientras otro proceso hace otra.
+
+Coste: un campo nuevo en el cuerpo del estado. Lo que esta decisión **no** abre es un ajuste persistido en base ni un
+endpoint de escritura, que habrían dejado dos fuentes de verdad.
+
+**Dos desviaciones del prototipo que salen de medirlo**, y van dichas porque son visibles:
+
+- La hora **no** se escribe a mano en el cliente. Es `NIGHTLY_HOUR = 3` (`backup/nightly.py:50`), constante fija por
+  D-393, en hora **local del servidor**, y la zona **sí** es configurable (`MELORA_BACKUP_TIMEZONE`, por omisión UTC).
+  Así que la hora y la zona viajan en el cuerpo del estado: un «03:00» fijo en el cliente mentiría en cuanto el owner
+  cambie la zona.
+- **«disco externo» no se pinta.** El prototipo lo dice, pero el servidor no sabe qué hay detrás de su punto de
+  montaje, así que sería texto inventado presentado como un hecho del sistema.
+
+**No reabre D-358.2.** La barra segmentada con el trozo «Copias» del prototipo sigue fuera: el owner eligió entonces,
+contra mi recomendación, **sólo libre y total del volumen**. P8 no la reintroduce.
+
 ### D-399 · La retirada del aviso de purgado deja también apunte de auditoría (2026-11-25, decidida)
 
 **Por qué existió la pregunta, y el error que la provocó.** D-398 dejó el rastro de la retirada **sólo en un fichero**
