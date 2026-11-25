@@ -798,7 +798,12 @@ def _real_status_reader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, instanc
 
     monkeypatch.setattr(module, "read_mirror_state", fake_mirror)
     monkeypatch.setattr(module, "backup_pass_lock_is_held", lock_is_held)
-    settings = SimpleNamespace(backup_dir=str(tmp_path), db_backup=SimpleNamespace(password=None))
+    settings = SimpleNamespace(
+        backup_dir=str(tmp_path),
+        db_backup=SimpleNamespace(password=None),
+        nightly_backup_enabled=False,
+        backup_timezone=UTC,
+    )
     return module.build_backup_status_reader(_MirrorEngine(), settings, tmp_path / "marks")
 
 

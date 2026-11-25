@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +13,7 @@ from fastapi import FastAPI
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
 from melora.backup.failure_mark import write_attempt_mark
-from melora.backup.nightly import NightlyResultMemory
+from melora.backup.nightly import NIGHTLY_HOUR, NightlyResultMemory
 from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Role
@@ -55,8 +55,19 @@ def directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     return mark_directory, backups_directory
 
 
-def _settings(tmp_path: Path, *, password: str | None = "secreto") -> SimpleNamespace:
-    return SimpleNamespace(backup_dir=str(tmp_path / "backups"), db_backup=SimpleNamespace(password=password))
+def _settings(
+    tmp_path: Path,
+    *,
+    password: str | None = "secreto",
+    nightly_enabled: bool = False,
+    timezone: tzinfo | None = UTC,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        backup_dir=str(tmp_path / "backups"),
+        db_backup=SimpleNamespace(password=password),
+        nightly_backup_enabled=nightly_enabled,
+        backup_timezone=timezone,
+    )
 
 
 async def _permissions(role: Role) -> EffectivePermissions:
@@ -131,7 +142,53 @@ async def test_el_cuerpo_con_una_copia_buena_real_en_disco(
         "not_counted": [{"name": _stamp(9), "reason": "manifest_unreadable"}],
         "not_counted_total": 1,
         "lastfm_purge_pending": False,
+        "nightly_enabled": False,
+        "nightly_run_hour": NIGHTLY_HOUR,
+        "nightly_timezone": "UTC",
     }
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_nightly_enabled_refleja_el_ajuste(
+    tmp_path: Path, directories: tuple[Path, Path], enabled: bool
+) -> None:
+    mark_directory, _ = directories
+
+    body = (await _get(_app(_reader(tmp_path, mark_directory, nightly_enabled=enabled)))).json()
+
+    assert body["nightly_enabled"] is enabled
+    assert body["nightly_run_hour"] == 3
+
+
+class _NamedZone(tzinfo):
+    """Imita a `ZoneInfo` (lleva `key`) sin necesitar tzdata, que este entorno Windows no trae."""
+
+    key = "Europe/Madrid"
+
+    def utcoffset(self, _instant: datetime | None) -> timedelta:
+        return timedelta(hours=1)
+
+    def dst(self, _instant: datetime | None) -> timedelta:
+        return timedelta(0)
+
+    def tzname(self, _instant: datetime | None) -> str:
+        return "CET"
+
+
+@pytest.mark.parametrize(
+    ("zone", "expected"),
+    # Sin caso `None`: `Settings.backup_timezone` es `tzinfo` con `UTC` por omision, asi que fijar `None`
+    # no probaria nada del sistema.
+    [(_NamedZone(), "Europe/Madrid"), (UTC, "UTC")],
+)
+async def test_nightly_timezone_es_el_nombre_de_la_zona(
+    tmp_path: Path, directories: tuple[Path, Path], zone: tzinfo | None, expected: str
+) -> None:
+    mark_directory, _ = directories
+
+    body = (await _get(_app(_reader(tmp_path, mark_directory, timezone=zone)))).json()
+
+    assert body["nightly_timezone"] == expected
 
 
 async def test_sin_directorio_de_copias_es_never_run_y_no_un_fallo(

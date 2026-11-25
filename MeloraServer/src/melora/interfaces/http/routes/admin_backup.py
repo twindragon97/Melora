@@ -24,7 +24,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -45,7 +45,7 @@ from melora.backup.failure_mark import (
     read_attempt_mark,
     read_backup_health,
 )
-from melora.backup.nightly import NightlyResultMemory, backup_instant, result_body
+from melora.backup.nightly import NIGHTLY_HOUR, NightlyResultMemory, backup_instant, result_body
 from melora.backup.retention import (
     FUTURE_CLOCK_SLACK,
     MANIFEST_NAME_TOLERANCE,
@@ -135,15 +135,33 @@ def build_backup_status_reader(
         # La ruta captura toda excepcion y responde 503: lanzar es la reaccion de esta capa, igual que el lector hermano.
         if not is_safe_instance_id(mirror.instance_id):
             raise ValueError("el instance_id del espejo no es un nombre de directorio seguro")
-        return await asyncio.to_thread(
+        body = await asyncio.to_thread(
             _read_disk,
             mark_directory,
             Path(settings.backup_dir) / mirror.instance_id,
             configured=settings.db_backup.password is not None,
             lock_held=lock_held,
         )
+        # Derivados de configuracion, no de disco: por eso no pasan por el hilo de `_read_disk`.
+        body["nightly_enabled"] = settings.nightly_backup_enabled
+        body["nightly_run_hour"] = NIGHTLY_HOUR
+        body["nightly_timezone"] = _timezone_name(settings.backup_timezone)
+        return body
 
     return read_status
+
+
+def _timezone_name(zone: tzinfo) -> str:
+    """Nombre de la zona de la nocturna: la clave IANA (`Europe/Madrid`) o `UTC`.
+
+    `ZoneInfo` lleva `key`; la zona fija `UTC` de la libreria estandar no, y su `tzname` es `UTC`.
+
+    NO admite `None` a proposito: `Settings.backup_timezone` esta declarado `tzinfo` con `UTC` por omision
+    (`platform/config.py:437`) y `parse_backup_timezone` devuelve `UTC`, nunca `None`, asi que una rama para `None`
+    seria codigo inalcanzable y una prueba que la fijara no probaria nada del sistema.
+    """
+    key = getattr(zone, "key", None)
+    return key if isinstance(key, str) else (zone.tzname(None) or "UTC")
 
 
 #: Intervalo minimo entre el ultimo INTENTO de copia y una pulsacion manual aceptada (D-397, decision del owner
