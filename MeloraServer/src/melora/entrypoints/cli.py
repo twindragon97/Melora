@@ -159,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     declared_environment = load_declared_environment()
     args = _build_parser(declared_environment).parse_args(argv)
 
+    # Antes de `load_settings()`, a proposito: retirar el aviso solo toca el directorio de instancia (ruta fija) y no
+    # necesita configuracion. Tras restaurar, la instancia puede estar a medio configurar, y un comando que no arranca
+    # empuja al operador al `rm` a mano, que no deja constancia (D-398).
+    if args.command == "lastfm" and args.lastfm_command == "dismiss-purge-notice":
+        return _lastfm_dismiss_purge_notice(args)
+
     try:
         settings = load_settings()
     except ConfigurationError as exc:
@@ -205,8 +211,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "lastfm":
         if args.lastfm_command == "purge-data":
             return _lastfm_purge_data(settings, args)
-        if args.lastfm_command == "dismiss-purge-notice":
-            return _lastfm_dismiss_purge_notice(args)
         return _lastfm_clear_stop(settings)
 
     if args.command == "personalization":
@@ -521,14 +525,16 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
         print("No hay ningún aviso de purgado de Last.fm: no se ha retirado nada.")
         return 0
     if outcome is DismissOutcome.DISMISSED_WITHOUT_TRACE:
+        # Estado 3 y no 0: se retiró sin dejar constancia en ningún sitio persistente (este comando es una orden de
+        # una sola vez, su registro no llega al del contenedor), y un script no debe darlo por bueno.
         print(
-            "Aviso retirado, pero el rastro de la retirada NO se ha podido guardar en el directorio de instancia: "
-            "sólo consta en el registro del servidor, que puede rotar. Apúntalo por tu cuenta y revisa los permisos "
-            "del directorio. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
-            "cumplido.",
+            "AVISO RETIRADO SIN RASTRO: el aviso se ha borrado pero la retirada NO ha quedado anotada en ningún sitio "
+            "persistente. Apunta por tu cuenta cuándo lo has retirado y por qué, y revisa el espacio y los permisos "
+            "del directorio de instancia. No se ha borrado ningún dato de Last.fm y la obligación de purgado "
+            "(ToS 9.3) NO se ha cumplido.",
             file=sys.stderr,
         )
-        return 0
+        return 3
     print(
         "Aviso retirado. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
         "cumplido: sólo queda registrado que la has evaluado. El rastro (instante y tipo de aviso, no quién) queda "

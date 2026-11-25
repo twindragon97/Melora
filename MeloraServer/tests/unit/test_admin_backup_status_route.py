@@ -67,6 +67,10 @@ async def _no_good_backup_yet() -> None:
     return None
 
 
+async def _no_audit(_user_id: uuid.UUID, _session_id: uuid.UUID) -> None:
+    return None
+
+
 def _app(
     read_status,
     role: Role = Role.ADMIN,
@@ -76,7 +80,12 @@ def _app(
     app = FastAPI()
     app.include_router(
         build_admin_backup_router(
-            read_status, runner, nightly_memory, read_last_good_backup_at=_no_good_backup_yet, audit_request=None
+            read_status,
+            runner,
+            nightly_memory,
+            read_last_good_backup_at=_no_good_backup_yet,
+            read_last_attempt_at=_no_good_backup_yet,
+            audit_request=_no_audit,
         )
     )
     app.state.permission_store = SimpleNamespace(load=lambda *_a: _permissions(role))

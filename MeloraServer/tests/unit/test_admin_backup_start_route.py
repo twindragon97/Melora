@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from melora.backup.failure_mark import ATTEMPT_MARK_NAME, UnreadableAttemptMarkError, write_attempt_mark
 from melora.backup.retention import BackupRootMissingError
 from melora.interfaces.http.routes.admin_backup import (
     INTERVAL_UNVERIFIABLE_CODE,
@@ -28,8 +29,11 @@ from melora.interfaces.http.routes.admin_backup import (
     ManualBackupRunner,
     _newest_good_backup_instant,
     build_admin_backup_router,
+    build_last_attempt_reader,
+    build_last_good_backup_reader,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from tests.unit.test_backup_retention import _make_backup
 
 PATH = "/api/v1/admin/backups"
 NOW = datetime(2026, 11, 25, 12, 0, 0, tzinfo=UTC)
@@ -87,12 +91,17 @@ def _app(
     role: Role = Role.ADMIN,
     *,
     last_good=_no_good_backup_yet,
+    last_attempt=_no_good_backup_yet,
     audit: _Audit | None = None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_admin_backup_router(
-            _read_status, runner, read_last_good_backup_at=last_good, audit_request=audit
+            _read_status,
+            runner,
+            read_last_good_backup_at=last_good,
+            read_last_attempt_at=last_attempt,
+            audit_request=_Audit() if audit is None else audit,
         )
     )
     app.state.permission_store = SimpleNamespace(load=lambda *_a: _permissions(role))
@@ -319,11 +328,222 @@ async def test_sin_ninguna_copia_arranca() -> None:
     assert run_pass.calls == 1
 
 
-async def test_una_copia_con_fecha_futura_no_bloquea_mas_de_un_intervalo() -> None:
-    response = await _post(_app(_runner(_Pass()), last_good=_last_good_ago(-timedelta(days=3650))))
+async def test_fallo_persistente_el_intento_reciente_bloquea_aunque_no_haya_copia_buena() -> None:
+    """Escenario de D-397: sin copia buena nueva (disco lleno) el intervalo sigue contando desde el INTENTO."""
+    run_pass = _Pass()
+    audit = _Audit()
+
+    response = await _post(
+        _app(_runner(run_pass), last_good=_no_good_backup_yet, last_attempt=_last_good_ago(timedelta(minutes=10)), audit=audit)
+    )
 
     assert response.status_code == 409
-    assert response.json()["retry_after_s"] <= MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS.total_seconds()
+    assert response.json()["code"] == TOO_RECENT_CODE
+    assert run_pass.calls == 0
+    assert audit.calls == []
+
+
+async def test_intento_antiguo_y_sin_copia_buena_arranca() -> None:
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(_runner(run_pass), last_attempt=_last_good_ago(MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS + timedelta(minutes=1)))
+    )
+
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+
+
+async def test_cuenta_el_mas_reciente_de_marca_y_copia_buena() -> None:
+    """Marca perdida o vieja pero copia buena reciente: sigue bloqueando."""
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(
+            _runner(run_pass),
+            last_good=_last_good_ago(timedelta(minutes=5)),
+            last_attempt=_last_good_ago(timedelta(hours=5)),
+        )
+    )
+
+    assert response.status_code == 409
+    assert run_pass.calls == 0
+
+
+async def test_el_plazo_dice_la_verdad_con_una_referencia_levemente_futura() -> None:
+    """Dentro de la tolerancia de reloj, el plazo es el real (mas de un intervalo) y no se recorta a uno."""
+    response = await _post(_app(_runner(_Pass()), last_attempt=_last_good_ago(-timedelta(minutes=2))))
+
+    assert response.status_code == 409
+    body = response.json()
+    assert body["retry_after_s"] > MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS.total_seconds()
+    assert body["retry_after_s"] <= (MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS + timedelta(minutes=2)).total_seconds() + 1
+    assert response.headers["retry-after"] == str(body["retry_after_s"])
+
+
+@pytest.mark.parametrize("reader", ["good", "attempt"])
+async def test_referencia_con_fecha_futura_no_comprobable_no_abre_ni_promete_un_plazo_falso(reader: str) -> None:
+    run_pass = _Pass()
+    future = _last_good_ago(-timedelta(days=3650))
+    kwargs = {"last_good": future} if reader == "good" else {"last_attempt": future}
+
+    response = await _post(_app(_runner(run_pass), **kwargs))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert run_pass.calls == 0
+
+
+async def test_marca_ilegible_no_abre_la_puerta() -> None:
+    run_pass = _Pass()
+
+    async def unreadable_mark() -> datetime | None:
+        raise UnreadableAttemptMarkError("la marca de intento de copia no se pudo leer")
+
+    response = await _post(_app(_runner(run_pass), last_attempt=unreadable_mark))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert run_pass.calls == 0
+
+
+@pytest.mark.parametrize("reader", ["good", "attempt"])
+async def test_base_caida_al_comprobar_el_intervalo_es_transitoria_y_lleva_plazo(reader: str) -> None:
+    run_pass = _Pass()
+
+    async def database_down() -> datetime | None:
+        raise DatabaseUnavailableError("sin base")
+
+    kwargs = {"last_good": database_down} if reader == "good" else {"last_attempt": database_down}
+
+    response = await _post(_app(_runner(run_pass), **kwargs))
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "unavailable" != INTERVAL_UNVERIFIABLE_CODE
+    assert body["retry_after_s"] > 0
+    assert response.headers["retry-after"] == str(body["retry_after_s"])
+    assert run_pass.calls == 0
+
+
+def test_con_runner_los_tres_cables_son_obligatorios() -> None:
+    runner = _runner(_Pass())
+    wired = {
+        "read_last_good_backup_at": _no_good_backup_yet,
+        "read_last_attempt_at": _no_good_backup_yet,
+        "audit_request": _Audit(),
+    }
+    for missing in wired:
+        with pytest.raises(ValueError, match=missing):
+            build_admin_backup_router(_read_status, runner, **{k: v for k, v in wired.items() if k != missing})
+
+
+def _seed_instance(tmp_path: Path, now: datetime) -> Path:
+    """Directorio de instancia con: una copia buena de hace 3 h, una mas nueva a medias (`.partial`) y un nombre
+    futuro sin manifiesto. Solo la primera cuenta."""
+    instance_dir = tmp_path / "inst"
+    instance_dir.mkdir()
+    good_at = (now - timedelta(hours=3)).replace(microsecond=0)
+    _make_backup(instance_dir, good_at.strftime("%Y%m%dT%H%M%SZ"))
+    (instance_dir / f"{(now - timedelta(minutes=5)).strftime('%Y%m%dT%H%M%SZ')}.partial").mkdir()
+    (instance_dir / (now + timedelta(days=2)).strftime("%Y%m%dT%H%M%SZ")).mkdir()
+    return instance_dir
+
+
+def test_el_lector_de_disco_devuelve_el_instante_de_la_copia_buena_y_no_el_de_partial_ni_futuro(tmp_path: Path) -> None:
+    now = datetime.now(UTC)
+    instance_dir = _seed_instance(tmp_path, now)
+
+    instant = _newest_good_backup_instant(instance_dir, now)
+
+    assert instant == (now - timedelta(hours=3)).replace(microsecond=0)
+
+
+class _MirrorEngine:
+    """El lector real solo pasa el motor a `read_mirror_state`, que se dobla en cada prueba."""
+
+
+def _real_good_reader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, instance_id: str):
+    from melora.interfaces.http.routes import admin_backup as module
+
+    async def fake_mirror(_engine):
+        return SimpleNamespace(instance_id=instance_id)
+
+    monkeypatch.setattr(module, "read_mirror_state", fake_mirror)
+    return build_last_good_backup_reader(_MirrorEngine(), SimpleNamespace(backup_dir=str(tmp_path)))
+
+
+async def test_el_lector_real_compone_el_directorio_y_devuelve_la_copia_buena(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    now = datetime.now(UTC)
+    _seed_instance(tmp_path, now)
+
+    instant = await _real_good_reader(monkeypatch, tmp_path, "inst")()
+
+    assert instant == (now - timedelta(hours=3)).replace(microsecond=0)
+
+
+async def test_el_lector_real_rechaza_un_instance_id_que_no_es_un_componente_seguro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError):
+        await _real_good_reader(monkeypatch, tmp_path, "../fuera")()
+
+
+async def test_el_lector_real_traduce_la_base_caida_y_conserva_la_causa(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    from melora.interfaces.http.routes import admin_backup as module
+
+    cause = OperationalError("SELECT 1", {}, Exception("caida"))
+
+    async def broken(_engine):
+        raise cause
+
+    monkeypatch.setattr(module, "read_mirror_state", broken)
+    reader = build_last_good_backup_reader(_MirrorEngine(), SimpleNamespace(backup_dir=str(tmp_path)))
+
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        await reader()
+
+    assert raised.value.__cause__ is cause
+
+
+async def test_el_lector_real_de_la_marca_distingue_ausente_escrita_e_ilegible(tmp_path: Path) -> None:
+    reader = build_last_attempt_reader(tmp_path)
+    assert await reader() is None
+
+    attempt = datetime(2026, 11, 25, 9, 30, 0, tzinfo=UTC)
+    write_attempt_mark(tmp_path, now=attempt)
+    assert await reader() == attempt
+
+    (tmp_path / ATTEMPT_MARK_NAME).write_text("no es una fecha", encoding="utf-8")
+    with pytest.raises(UnreadableAttemptMarkError):
+        await reader()
+
+
+async def test_ruta_con_los_lectores_reales_compuestos_sobre_un_disco_sembrado(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    now = datetime.now(UTC)
+    _seed_instance(tmp_path, now)
+    mark_directory = tmp_path / "marks"
+    mark_directory.mkdir()
+    good_reader = _real_good_reader(monkeypatch, tmp_path, "inst")
+    attempt_reader = build_last_attempt_reader(mark_directory)
+
+    # Copia buena de hace 3 h y sin marca: se puede.
+    run_pass = _Pass()
+    assert (await _post(_app(_runner(run_pass), last_good=good_reader, last_attempt=attempt_reader))).status_code == 202
+
+    # Con la marca de un intento fallido de hace 10 min, el mismo disco bloquea.
+    write_attempt_mark(mark_directory, now=now - timedelta(minutes=10))
+    blocked = await _post(_app(_runner(_Pass()), last_good=good_reader, last_attempt=attempt_reader))
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == TOO_RECENT_CODE
 
 
 @pytest.mark.parametrize("error", [PermissionError("/data/backups/secreto"), BackupRootMissingError("/data/x")])
@@ -445,28 +665,6 @@ async def test_el_auditor_real_traduce_el_fallo_de_base_y_conserva_la_causa() ->
         await auditor(uuid.UUID(int=1), uuid.UUID(int=7))
 
     assert raised.value.__cause__ is cause
-
-
-def test_create_app_conecta_el_auditor_real_en_la_ruta_de_la_copia_manual() -> None:
-    """`create_app()` necesita ajustes reales, asi que se lee `app.py` con `ast`: pasar `None` (o nada) deja
-    D-397 sin cumplir y ninguna otra prueba lo veria."""
-    import ast
-
-    source = (Path(__file__).parents[2] / "src/melora/interfaces/http/app.py").read_text(encoding="utf-8")
-    calls = [
-        node
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "build_admin_backup_router"
-    ]
-
-    assert len(calls) == 1
-    audit_arguments = [kw.value for kw in calls[0].keywords if kw.arg == "audit_request"]
-    assert len(audit_arguments) == 1
-    wired = audit_arguments[0]
-    assert isinstance(wired, ast.Call)
-    assert isinstance(wired.func, ast.Name) and wired.func.id == "build_backup_request_auditor"
 
 
 async def test_ninguna_ruta_absoluta_en_el_cuerpo_de_las_negativas() -> None:

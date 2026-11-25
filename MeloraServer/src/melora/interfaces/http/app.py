@@ -147,6 +147,7 @@ from melora.interfaces.http.routes.admin_backup import (
     ManualBackupRunner,
     build_admin_backup_router,
     build_backup_status_reader,
+    build_last_attempt_reader,
     build_last_good_backup_reader,
 )
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
@@ -1589,6 +1590,7 @@ def create_app(
             manual_backup_runner,
             nightly_backup_memory,
             read_last_good_backup_at=build_last_good_backup_reader(app_engine, resolved_settings),
+            read_last_attempt_at=build_last_attempt_reader(security_journal_directory()),
             audit_request=build_backup_request_auditor(app_engine),
         )
     )

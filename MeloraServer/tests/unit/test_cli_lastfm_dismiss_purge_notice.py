@@ -223,26 +223,123 @@ def test_the_ledger_is_mode_0600(tmp_path) -> None:
     assert (tmp_path / DISMISSALS_LEDGER_NAME).stat().st_mode & 0o777 == 0o600
 
 
-def test_a_trace_failure_still_removes_the_notice_and_says_so_out_loud(instance_directory, capsys) -> None:
+def test_a_trace_that_cannot_be_prepared_refuses_and_keeps_the_notice(instance_directory, capsys) -> None:
     _seed_confirmed(instance_directory)
     (instance_directory / DISMISSALS_LEDGER_NAME).mkdir()  # el nombre del rastro lo ocupa algo que no es un fichero
 
     exit_code = cli._lastfm_dismiss_purge_notice(YES)
 
     captured = capsys.readouterr()
-    assert exit_code == 0
-    assert not (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
-    assert "NO se ha podido guardar" in captured.err
-    assert "el rastro queda" not in captured.out
+    assert exit_code == 1
+    assert (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "NO se ha retirado" in captured.err
+    assert "Aviso retirado" not in captured.out
 
 
-def test_a_failed_removal_writes_no_trace(instance_directory, monkeypatch) -> None:
+def test_a_full_disk_when_preparing_the_trace_keeps_the_notice(instance_directory, capsys, monkeypatch) -> None:
     _seed_confirmed(instance_directory)
-    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError("x")))
+    real_open = os.open
+
+    def refuse_temporary(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise OSError(28, "No space left on device")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "open", refuse_temporary)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    assert exit_code == 1
+    assert (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "NO se ha retirado" in capsys.readouterr().err
+
+
+def test_a_removal_without_trace_exits_non_zero_and_does_not_promise_a_server_log(
+    instance_directory, capsys, monkeypatch
+) -> None:
+    _seed_confirmed(instance_directory)
+    real_replace = os.replace
+
+    def refuse_ledger(source, destination, *args, **kwargs):
+        if Path(destination).name == DISMISSALS_LEDGER_NAME:
+            raise OSError(5, "error de E/S")
+        return real_replace(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "replace", refuse_ledger)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 3
+    assert not (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "SIN RASTRO" in captured.err
+    assert "registro del servidor" not in captured.err
+    assert not any(path.name.endswith(".tmp") for path in instance_directory.iterdir())
+
+
+def test_a_failed_removal_writes_no_trace_and_leaves_no_temporary(instance_directory, monkeypatch) -> None:
+    _seed_confirmed(instance_directory)
+    marker = instance_directory / PURGE_PENDING_MARKER_NAME
+    original_unlink = Path.unlink
+
+    def refuse(self, *args, **kwargs):
+        if self == marker:
+            raise PermissionError("x")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
 
     cli._lastfm_dismiss_purge_notice(YES)
 
-    assert not (instance_directory / DISMISSALS_LEDGER_NAME).exists()
+    assert [path.name for path in instance_directory.iterdir()] == [PURGE_PENDING_MARKER_NAME]
+
+
+def test_the_subcommand_is_reachable_through_main_and_does_not_need_the_configuration(
+    instance_directory, capsys, monkeypatch
+) -> None:
+    def broken_configuration():
+        raise AssertionError("retirar el aviso no debe cargar la configuracion")
+
+    monkeypatch.setattr(cli, "load_settings", broken_configuration)
+    _seed_confirmed(instance_directory)
+
+    exit_code = cli.main(["lastfm", "dismiss-purge-notice", "--yes"])
+
+    assert exit_code == 0
+    assert not (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "Aviso retirado" in capsys.readouterr().out
+
+
+def test_main_without_yes_only_explains(instance_directory, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(cli, "load_settings", lambda: (_ for _ in ()).throw(AssertionError("sin configuracion")))
+    _seed_confirmed(instance_directory)
+
+    assert cli.main(["lastfm", "dismiss-purge-notice"]) == 0
+
+    assert (instance_directory / PURGE_PENDING_MARKER_NAME).exists()
+    assert "NO borra ningun dato" in capsys.readouterr().out
+
+
+def test_junk_and_overlong_lines_in_the_ledger_are_dropped_instead_of_blocking(tmp_path) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    good = "2026-11-24T10:00:00+00:00 retirado tipo=confirmado"
+    ledger.write_text(f"# comentario\n{good}\nbasura sin forma\n{'x' * 5000}\n", encoding="utf-8")
+    _seed_confirmed(tmp_path)
+
+    assert dismiss_purge_pending_marker(tmp_path, now=_NOW) is DismissOutcome.DISMISSED
+
+    assert _ledger_entries(tmp_path) == [good, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
+
+
+def test_an_oversized_ledger_does_not_block_every_later_dismissal(tmp_path) -> None:
+    ledger = tmp_path / DISMISSALS_LEDGER_NAME
+    ledger.write_bytes(b"x" * (module._DISMISSALS_READ_LIMIT * 3))
+    _seed_confirmed(tmp_path)
+
+    assert dismiss_purge_pending_marker(tmp_path, now=_NOW) is DismissOutcome.DISMISSED
+
+    assert _ledger_entries(tmp_path) == ["2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
+    assert len((tmp_path / DISMISSALS_LEDGER_NAME).read_bytes()) < module._DISMISSALS_READ_LIMIT
 
 
 def test_the_command_output_mentions_the_trace_without_an_absolute_path(instance_directory, capsys) -> None:
@@ -268,4 +365,6 @@ def test_both_notices_name_the_command_that_removes_them(tmp_path, kind) -> None
 
     assert DISMISS_COMMAND in content
     assert "no cumple la obligacion" in content
+    assert "No borres este fichero a mano" in content
+    assert "no queda ningun rastro" in content
     assert "--yes" not in content

@@ -32,6 +32,7 @@ from __future__ import annotations
 import getpass
 import logging
 import os
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -82,6 +83,14 @@ _KIND_NOT_A_REGULAR_FILE = "not-a-regular-file"
 DISMISSALS_LEDGER_NAME = "lastfm-purge-dismissals"
 _DISMISSALS_KEPT = 50
 _DISMISSALS_READ_LIMIT = 16384
+# Una linea legitima mide ~70 bytes; lo que no encaje con esta forma no es historial y se descarta al reescribir.
+_DISMISSAL_LINE_MAX = 120
+_DISMISSAL_LINE_SHAPE = re.compile(r"[0-9T:.+-]{19,40} retirado tipo=[a-z-]{1,30}", re.ASCII)
+# Advertencia de ambos avisos: borrar el fichero a mano no esta prohibido, pero no deja constancia (D-398).
+_HAND_DELETE_WARNING = (
+    "No borres este fichero a mano (rm): el comando de retirada es lo que deja constancia de que lo evaluaste;\n"
+    "borrado a mano no queda ningun rastro de que el aviso existio ni de que alguien lo quito.\n"
+)
 _DISMISSALS_HEADER = (
     "# Retiradas del aviso de purgado de Last.fm (mas recientes al final; se conservan las ultimas 50).\n"
     "# Cada linea acredita que ALGUIEN CON ACCESO AL SERVIDOR retiro el aviso en ese instante. No dice quien:\n"
@@ -210,6 +219,7 @@ def write_purge_pending_marker(
         "Lee la explicacion del alcance antes de confirmar. Ese comando borra este fichero al terminar.\n"
         f"Si tras evaluarlo concluyes que no hace falta, retira el aviso con: {DISMISS_COMMAND}\n"
         "(no borra datos y no cumple la obligacion: solo deja constancia de que la has evaluado).\n"
+        f"{_HAND_DELETE_WARNING}"
     )
     return _create_marker_file(instance_directory, content, _KIND_CONFIRMED)
 
@@ -263,6 +273,7 @@ def write_purge_undetermined_marker(
         "de TODOS los usuarios, y lee su explicacion del alcance antes de confirmar. Si concluyes que no hubo\n"
         f"purgado posterior, retira el aviso con: {DISMISS_COMMAND}\n"
         "(no borra datos y no cumple la obligacion: solo deja constancia de que lo has evaluado).\n"
+        f"{_HAND_DELETE_WARNING}"
     )
     return _create_marker_file(instance_directory, content, _KIND_UNDETERMINED)
 
@@ -441,27 +452,31 @@ def _operating_system_user() -> str:
 
 
 def _read_dismissal_entries(ledger: Path) -> list[str]:
-    """Lineas de retirada ya escritas (sin la cabecera). Ausente = ninguna. Un fichero que no es corriente, es
-    ilegible o supera el tope lanza `OSError`: no se reescribe encima de lo que no se puede leer, porque se borraria
-    el historial en silencio. El llamador lo trata como fallo del rastro."""
+    """Lineas de retirada ya escritas (sin la cabecera). Ausente = ninguna.
+
+    Solo se conservan las lineas con la forma exacta que escribe `_record_dismissal` y de longitud acotada: lo demas
+    (comentarios, basura, una linea plantada kilometrica) se descarta. Sin esto, una linea ajena podia hacer que la
+    reescritura superase el tope de lectura y bloquear el historial para siempre. Un fichero mas grande que el tope se
+    lee solo hasta el tope (el historial legitimo ocupa ~4 KiB, asi que lo que sobra no es historial).
+
+    Lo que NO se puede leer (no es un fichero corriente, error de E/S) lanza `OSError`: no se reescribe encima de algo
+    que no se ha visto, porque se borraria el historial en silencio."""
     try:
         raw = read_regular_file_capped(ledger, _DISMISSALS_READ_LIMIT)
     except NotARegularFileError:
         raise OSError("el fichero de retiradas no es un fichero corriente") from None
     if raw is None:
         return []
-    if len(raw) > _DISMISSALS_READ_LIMIT:
-        raise OSError("el fichero de retiradas supera el tope de lectura")
-    lines = raw.decode("utf-8", errors="replace").splitlines()
-    return [line for line in lines if line.strip() and not line.startswith("#")]
+    lines = raw[:_DISMISSALS_READ_LIMIT].decode("utf-8", errors="replace").splitlines()
+    return [line for line in lines if len(line) <= _DISMISSAL_LINE_MAX and _DISMISSAL_LINE_SHAPE.fullmatch(line)]
 
 
-def _record_dismissal(instance_directory: Path, *, moment: str, kind: str) -> bool:
-    """Anade una linea (instante UTC y tipo de aviso) a `lastfm-purge-dismissals` y devuelve si quedo escrita. ACUMULA,
-    acotado a `_DISMISSALS_KEPT` lineas (las mas recientes): la pregunta que contesta es «cuantas veces se ha ido
-    esto sin purgar», que una sola linea no contesta; y el tope evita un fichero que crece hasta que su propio lector
-    lo rechaza. Atomico (temporal + `os.replace`), 0600, `fsync` del fichero y del directorio. Un fallo se registra y
-    no se propaga: la retirada ya ocurrio y el llamador lo dice en voz alta."""
+def _prepare_dismissal_trace(instance_directory: Path, *, moment: str, kind: str) -> Path:
+    """Lee el historial y deja escrito y sincronizado el TEMPORAL con el historial nuevo; devuelve su ruta. Esto
+    todavia NO anota nada: la anotacion es el `os.replace` de `_commit_dismissal_trace`. Se hace ANTES de borrar el
+    aviso para que, si el disco no deja escribir, la retirada se rechace con el aviso aun puesto. ACUMULA, acotado a
+    `_DISMISSALS_KEPT` lineas (las mas recientes): la pregunta que contesta es «cuantas veces se ha ido esto sin
+    purgar», que una sola linea no contesta. 0600, `fsync` del fichero. Un fallo lanza `OSError` tras limpiar."""
     ledger = instance_directory / DISMISSALS_LEDGER_NAME
     temporary = ledger.with_name(f".{ledger.name}.{secrets.token_hex(8)}.tmp")
     try:
@@ -472,7 +487,18 @@ def _record_dismissal(instance_directory: Path, *, moment: str, kind: str) -> bo
             handle.write(content.encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, ledger)
+    except OSError as error:
+        logger.error("lastfm.purge_pending_marker.dismissal_trace_failed error=%s", type(error).__name__)
+        _remove_temporary(temporary)
+        raise
+    return temporary
+
+
+def _commit_dismissal_trace(instance_directory: Path, temporary: Path) -> bool:
+    """Publica el temporal (`os.replace`): ESTO es lo que anota la retirada. Devuelve si quedo escrita; un fallo se
+    registra, se limpia el temporal y no se propaga (el aviso ya esta borrado y el llamador lo dice en voz alta)."""
+    try:
+        os.replace(temporary, instance_directory / DISMISSALS_LEDGER_NAME)
         _fsync_directory(instance_directory)
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.dismissal_trace_failed error=%s", type(error).__name__)
@@ -494,9 +520,12 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
     No hay linea en la tabla de auditoria: un valor nuevo de `AuditAction` obliga a una migracion del CHECK, y este
     modulo no abre la base.
 
-    **Orden: primero se borra el aviso, luego se escribe el rastro.** Al reves, un fallo al borrar dejaria un rastro de
-    una retirada que no ocurrio. Si el rastro falla, la retirada se mantiene (el operador ya la decidio y reintentar
-    solo hallaria `NO_NOTICE`) y se devuelve `DISMISSED_WITHOUT_TRACE`, que el comando DICE: no es silencioso.
+    **Orden: historial leido y temporal preparado, luego se borra el aviso, luego se publica el rastro.** Preparar
+    antes de borrar hace que un disco lleno o un historial ilegible RECHACEN la retirada con el aviso aun puesto (el
+    lado seguro). Preparar no anota nada: lo que anota es el `os.replace` final, que va despues del borrado, asi que
+    un fallo al borrar no deja rastro de una retirada que no ocurrio (el temporal se limpia). Solo si el `replace`
+    final falla (rarisimo, ya con el temporal escrito) se devuelve `DISMISSED_WITHOUT_TRACE`, que el comando DICE y
+    traduce en estado de salida distinto de cero.
 
     `NO_NOTICE` solo si `path_presence` dice con certeza que no hay nada: «no se sabe» es un fallo, no una ausencia
     (`os.path.lexists` fallaba abierto)."""
@@ -508,21 +537,29 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
     if presence is False:
         return DismissOutcome.NO_NOTICE
     kind = _existing_marker_kind(marker)
+    moment = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
+    try:
+        temporary = _prepare_dismissal_trace(instance_directory, moment=moment, kind=kind)
+    except OSError:
+        raise NoticeNotRemovableError(
+            "no se pudo preparar el rastro de la retirada (historial ilegible o directorio sin espacio o permisos)"
+        ) from None
     try:
         marker.unlink()
     except FileNotFoundError:
         # Desaparecio entre la comprobacion y el borrado: no hay aviso y no lo hemos retirado nosotros.
+        _remove_temporary(temporary)
         return DismissOutcome.NO_NOTICE
     except OSError as error:
         logger.error("lastfm.purge_pending_marker.dismiss_failed error=%s", type(error).__name__)
+        _remove_temporary(temporary)
         raise NoticeNotRemovableError("no se pudo borrar el aviso de purgado del directorio de instancia") from None
-    moment = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
     logger.warning(
         "lastfm.purge_pending_marker.dismissed_by_operator at=%s os_user=%s existing=%s",
         moment,
         _operating_system_user(),
         kind,
     )
-    if not _record_dismissal(instance_directory, moment=moment, kind=kind):
+    if not _commit_dismissal_trace(instance_directory, temporary):
         return DismissOutcome.DISMISSED_WITHOUT_TRACE
     return DismissOutcome.DISMISSED
