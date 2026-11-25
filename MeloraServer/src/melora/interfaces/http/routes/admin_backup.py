@@ -43,7 +43,7 @@ from melora.backup.failure_mark import (
     read_backup_health,
 )
 from melora.backup.nightly import NightlyResultMemory, backup_instant, result_body
-from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup, scan_backups
+from melora.backup.retention import FUTURE_CLOCK_SLACK, RETAINED_BACKUP_COUNT, UncountedBackup, scan_backups
 from melora.data.advisory_lock import backup_pass_lock_is_held
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -146,10 +146,6 @@ def build_backup_status_reader(
 #: hora, y la siguiente copia que funcione las barre todas.
 MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS = timedelta(hours=1)
 
-#: Un instante de referencia mas alla de `ahora + esto` no es un intento real (reloj adelantado, marca sembrada): no
-#: se puede fiar de el ni bloquear con el, y se trata como «no se pudo comprobar».
-CLOCK_SKEW_TOLERANCE = timedelta(minutes=5)
-
 TOO_RECENT_CODE = "backup.too_recent"
 #: No se pudo leer cuando fue el ultimo intento. «No saber» no abre la puerta: si no, la proteccion desapareceria
 #: justo cuando el disco va mal. No se arregla esperando (permisos, volumen, marca corrupta).
@@ -210,8 +206,8 @@ def build_last_attempt_reader(mark_directory: Path) -> LastAttemptReader:
 def remaining_wait(last_attempt_at: datetime | None, now: datetime) -> timedelta | None:
     """Cuanto falta para poder pulsar, o `None` si se puede ya. El plazo es el real: no se recorta.
 
-    Un instante futuro no llega aqui con valor: la ruta lo trata como no comprobable (`CLOCK_SKEW_TOLERANCE`), de
-    modo que ningun plazo devuelto promete menos de lo que de verdad se va a bloquear."""
+    Un instante mas alla de `FUTURE_CLOCK_SLACK` no llega aqui con valor: la ruta lo descarta como basura, de modo que
+    el bloqueo maximo es intervalo + holgura y ningun plazo devuelto se recorta."""
     if last_attempt_at is None:
         return None
     remaining = last_attempt_at + MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS - now
@@ -489,10 +485,22 @@ def build_admin_backup_router(
                 )
                 return interval_unverifiable(request_id)
             now = datetime.now(UTC)
-            reference = latest_attempt_evidence(last_good_backup_at, last_attempt_at)
-            if reference is not None and reference > now + CLOCK_SKEW_TOLERANCE:
-                logger.error("admin.backup: el ultimo intento tiene fecha futura (request_id=%s)", request_id)
-                return interval_unverifiable(request_id)
+            # Un instante mas alla de la holgura que el estado llama «futuro» es basura, no una incognita: se
+            # descarta y la referencia sale de los que quedan. Sin ninguno no hay bloqueo, y la pulsacion aceptada
+            # (cuya pasada reescribe la marca) es la cura. Bloqueo maximo: intervalo + holgura. Recortar el plazo
+            # en vez de descartar lo bloquearia para siempre, porque se recalcula en cada peticion.
+            limit = now + FUTURE_CLOCK_SLACK
+            if (last_good_backup_at is not None and last_good_backup_at > limit) or (
+                last_attempt_at is not None and last_attempt_at > limit
+            ):
+                logger.warning("admin.backup: se descarta un intento con fecha futura (request_id=%s)", request_id)
+            reference = latest_attempt_evidence(
+                *(
+                    instant
+                    for instant in (last_good_backup_at, last_attempt_at)
+                    if instant is not None and instant <= limit
+                )
+            )
             wait = remaining_wait(reference, now)
             if wait is None:
                 return None

@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from melora.backup.failure_mark import ATTEMPT_MARK_NAME, UnreadableAttemptMarkError, write_attempt_mark
-from melora.backup.retention import BackupRootMissingError
+from melora.backup.retention import FUTURE_CLOCK_SLACK, BackupRootMissingError
 from melora.interfaces.http.routes.admin_backup import (
     INTERVAL_UNVERIFIABLE_CODE,
     MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS,
@@ -393,17 +393,82 @@ async def test_el_plazo_dice_la_verdad_con_una_referencia_levemente_futura() -> 
     assert response.headers["retry-after"] == str(body["retry_after_s"])
 
 
+class _MarkWritingPass(_Pass):
+    """Doble de la pasada que, como la real, deja la marca del intento en `ahora` (sin tocar el disco)."""
+
+    def __init__(self, mark: dict) -> None:
+        super().__init__()
+        self.mark = mark
+
+    async def __call__(self) -> BackupPassOutcome:
+        self.mark["at"] = datetime.now(UTC)
+        return await super().__call__()
+
+
+async def test_marca_futura_con_la_nocturna_apagada_la_primera_pulsacion_cura_y_la_segunda_da_el_plazo_real() -> None:
+    mark = {"at": datetime.now(UTC) + timedelta(days=3650)}
+
+    async def read_mark() -> datetime:
+        return mark["at"]
+
+    run_pass = _MarkWritingPass(mark)
+    app = _app(_runner(run_pass), last_attempt=read_mark)
+
+    first = await _post(app)
+    second = await _post(app)
+
+    assert first.status_code == 202
+    assert run_pass.calls == 1
+    assert second.status_code == 409
+    assert second.json()["code"] == TOO_RECENT_CODE
+    real_wait = MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS.total_seconds()
+    assert real_wait - 60 <= second.json()["retry_after_s"] <= real_wait + 1
+
+
 @pytest.mark.parametrize("reader", ["good", "attempt"])
-async def test_referencia_con_fecha_futura_no_comprobable_no_abre_ni_promete_un_plazo_falso(reader: str) -> None:
+async def test_una_sola_referencia_futura_se_descarta_y_la_pulsacion_se_acepta(reader: str) -> None:
     run_pass = _Pass()
     future = _last_good_ago(-timedelta(days=3650))
     kwargs = {"last_good": future} if reader == "good" else {"last_attempt": future}
 
     response = await _post(_app(_runner(run_pass), **kwargs))
 
-    assert response.status_code == 503
-    assert response.json()["code"] == INTERVAL_UNVERIFIABLE_CODE
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+
+
+async def test_las_dos_referencias_futuras_se_descartan_y_se_acepta() -> None:
+    run_pass = _Pass()
+    future = _last_good_ago(-timedelta(days=30))
+
+    response = await _post(_app(_runner(run_pass), last_good=future, last_attempt=future))
+
+    assert response.status_code == 202
+    assert run_pass.calls == 1
+
+
+async def test_marca_futura_con_copia_buena_reciente_la_copia_buena_acota() -> None:
+    run_pass = _Pass()
+
+    response = await _post(
+        _app(
+            _runner(run_pass),
+            last_attempt=_last_good_ago(-timedelta(days=30)),
+            last_good=_last_good_ago(timedelta(minutes=10)),
+        )
+    )
+
+    assert response.status_code == 409
+    assert 49 * 60 <= response.json()["retry_after_s"] <= 50 * 60 + 1
     assert run_pass.calls == 0
+
+
+async def test_futura_justo_dentro_de_la_holgura_no_se_descarta_y_el_plazo_no_se_recorta() -> None:
+    response = await _post(_app(_runner(_Pass()), last_attempt=_last_good_ago(-(FUTURE_CLOCK_SLACK - timedelta(minutes=1)))))
+
+    assert response.status_code == 409
+    expected = (MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS + FUTURE_CLOCK_SLACK - timedelta(minutes=1)).total_seconds()
+    assert expected - 5 <= response.json()["retry_after_s"] <= expected + 1
 
 
 async def test_marca_ilegible_no_abre_la_puerta() -> None:
