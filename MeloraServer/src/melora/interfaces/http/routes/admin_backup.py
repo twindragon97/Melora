@@ -36,7 +36,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus
-from melora.backup.database_dump import _SAFE_COMPONENT
+from melora.backup.database_dump import is_safe_instance_id
 from melora.backup.failure_mark import (
     AttemptMarkIOError,
     GarbageAttemptMarkError,
@@ -187,7 +187,7 @@ def build_last_good_backup_reader(engine: AsyncEngine, settings: Settings) -> La
         except (OSError, SQLAlchemyError) as error:
             raise DatabaseUnavailableError("No se pudo leer la instancia: la base de datos no respondio.") from error
         # El mismo filtro que el camino de escritura: el identificador sale de la base y se compone en una ruta.
-        if not _SAFE_COMPONENT.fullmatch(mirror.instance_id):
+        if not is_safe_instance_id(mirror.instance_id):
             raise ValueError("el instance_id del espejo no es un nombre de directorio seguro")
         return await asyncio.to_thread(
             _newest_good_backup_instant,

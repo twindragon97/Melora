@@ -99,6 +99,17 @@ _DATA_ROOT = PurePosixPath("/data")
 _STDERR_LIMIT = 2000
 _HASH_CHUNK = 1024 * 1024
 _SAFE_COMPONENT = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9._-]+$")
+
+
+def is_safe_instance_id(instance_id: str) -> bool:
+    """Si `instance_id` puede componerse como UN componente de ruta bajo la raiz de copias.
+
+    El identificador sale de la base y se concatena a una ruta: esta es la unica comprobacion, compartida por el
+    camino de escritura y por el lector de la ultima copia. Rechaza `.`, `..`, vacio, separadores, nulo y no ASCII.
+    """
+    return _SAFE_COMPONENT.fullmatch(instance_id) is not None
+
+
 #: Cabecera del formato *custom* de `pg_dump`, verificada con el binario real. Publica: la usan el volcado y la
 #: validacion previa a una restauracion, que son dos modulos.
 DUMP_MAGIC = b"PGDMP"
@@ -514,7 +525,7 @@ async def dump_database(
                 server_version = await connection.scalar(text("SHOW server_version"))
                 if alembic_revision is None:
                     raise BackupError("la base no tiene alembic_version: no hay nada que copiar")
-                if not _SAFE_COMPONENT.fullmatch(mirror.instance_id):
+                if not is_safe_instance_id(mirror.instance_id):
                     raise BackupError("el instance_id del espejo no es un nombre de directorio seguro")
 
                 instance_dir = backup_root / mirror.instance_id

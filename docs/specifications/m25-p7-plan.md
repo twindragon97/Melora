@@ -316,20 +316,34 @@ Es el mismo defecto que la señal `S1_MARKER_UNVERIFIABLE` corrigió en la compu
 > También falta en la tabla el **503 `unavailable`** por base caída **al comprobar el intervalo**, y la consecuencia
 > escrita de D-397 de que **tras un fallo ya no se reintenta de inmediato**.
 
-**Añadido por D-397 el 2026-11-25**, y con esto la tabla queda en **nueve** respuestas:
+**Añadido por D-397 el 2026-11-25 y REESCRITO el mismo día** tras la ronda 16, que cambió tres de estas filas. Lo que
+sigue describe **el código**, no la intención:
 
 | situación | HTTP | `code` | ¿puede la pantalla ofrecer «reintentar»? |
 |---|---|---|---|
-| la última copia buena tiene **menos de 1 h** | **409** | `backup.too_recent` | **sí, más tarde**: el cuerpo trae `retry_after_s`, `next_allowed_at` y la cabecera `Retry-After` |
-| **no se pudo comprobar** cuándo fue la última copia buena | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el volumen |
-| **no se pudo escribir el apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
+| el último **intento** (marca) tiene menos de 1 h | **409** | `backup.too_recent` | **sí, más tarde**: `retry_after_s`, `next_allowed_at` y la cabecera `Retry-After`. El texto dice que **el intento pudo no dejar ninguna copia** |
+| la última **copia buena** tiene menos de 1 h y la marca no acota más | **409** | `backup.too_recent` | **sí, más tarde**: igual, con el texto que habla de la copia |
+| **fallo de E/S** al leer la marca | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el **volumen de instancia**, que es el que el texto nombra |
+| el lector de la **copia buena** falla **y** no queda marca utilizable | **503** | `backup.interval_unverifiable` | **no**: hay que arreglar el **volumen de copias** |
+| **base caída** al leer la copia buena, sin marca utilizable | **503** | `unavailable` | **sí**: es transitorio |
+| **no se pudo escribir la marca** del intento (camino manual) | **503** | `backup.attempt_mark_unwritable` | **no**: el volumen de instancia no acepta escrituras. **No se volca nada**, así que no deja `.partial` |
+| no se pudo escribir el **apunte** de auditoría | **503** | `unavailable` | **sí**: es transitorio |
+
+**Y lo que esta tabla ya NO dice, porque el código tampoco:** una marca con **fecha futura** o con **contenido
+basura** ya **no** da 503. Se **descarta** como referencia y la pulsación aceptada —cuya pasada reescribe la marca— es
+la cura. El bloqueo máximo es **intervalo + holgura**, con la holgura compartida con el estado (`FUTURE_CLOCK_SLACK`),
+no un umbral propio.
 
 **Tres decisiones de esa pieza que conviene no volver a razonar:**
 
-1. **Una copia con fecha FUTURA no puede bloquear más de un intervalo.** Un nombre de directorio falso o un reloj
-   adelantado dejarían al owner **sin botón para siempre** si el plazo se calculara a ciegas.
-2. **Si no se puede comprobar cuándo fue la última copia, el botón NO arranca.** Si abriera la puerta, la
-   protección desaparecería **justo cuando el disco va mal**, que es cuando más hace falta.
+1. **Una referencia con fecha FUTURA no puede bloquear más de un intervalo.** Un nombre de directorio falso o un reloj
+   adelantado dejarían al owner **sin botón para siempre**. **Y la forma importa**: se **descarta**, no se recorta. Un
+   recorte se recalcula en cada petición, así que bloquearía igual de por vida, sólo con un `Retry-After` que miente.
+2. **Si no se puede comprobar cuándo fue el último INTENTO, el botón NO arranca.** Si abriera la puerta, la
+   protección desaparecería **justo cuando el disco va mal**, que es cuando más hace falta. **Pero «no saber» es
+   sólo el fallo de E/S**: el contenido basura no es una incógnita, es basura. Y la asimetría es deliberada —
+   el fallo de la marca niega siempre, el de la copia buena sólo si no queda marca— porque **un intento fallido no
+   deja copia buena**, así que la copia buena no acota los intentos.
 3. **Sólo se auditan las pulsaciones ACEPTADAS**, y el apunte va **antes** de arrancar: lo que se audita es **quién
    la pidió**. Carrera aceptada y dicha: dos pulsaciones simultáneas pueden dejar un apunte y luego recibir
    `backup.busy` — el apunte dice «la pidió», que es cierto.
@@ -351,8 +365,22 @@ acotado porque este proyecto ya tiene un caso de una lista sin acotar que dejaba
 propio lector**.
 
 **Honestidad sobre el «quién», que es deliberada:** en un contenedor el usuario del sistema es `root`, así que el
-rastro **no identifica a una persona** y **lo dice**: acredita que **alguien con acceso al servidor** lo retiró en
-ese instante. **Fingir una identidad es peor que no tenerla.**
+rastro **no identifica a una persona** y **lo dice**. **Fingir una identidad es peor que no tenerla.**
+
+**CORRECCIÓN (D-399, 2026-11-25).** El párrafo anterior decía que el fichero *«acredita que alguien con acceso al
+servidor lo retiró en ese instante»*, y eso **prometía de más**: exactamente ese alguien puede **editar o borrar
+líneas a mano**, así que el fichero no acredita nada frente a su propio sospechoso. La cabecera del fichero ya está
+rebajada a lo que cumple —una ayuda para el operador, no una prueba—, y **el rastro ya no es sólo el fichero**:
+
+- Se escribe **además una fila en `audit_event`** (`lastfm.purge_notice.dismissed`, actor `system`), que **sí** queda
+  fuera del alcance de quien sólo pueda escribir en el volumen de instancia.
+- **La razón por la que yo había descartado esa fila era falsa, y la medí:** escribí que un valor nuevo de
+  `AuditAction` obliga a migrar un `CHECK`; el único `CHECK` sobre una columna `action` está en `lastfm_love_queue`
+  (`0045`), y **`audit_event.action` no tiene ninguno**. Descarté una opción por un coste inexistente, que es peor que
+  no haberla considerado.
+- **El fichero se queda**, porque funciona con la base caída. Y si la base no está disponible, **la retirada sigue
+  adelante** con sólo el fichero y un aviso por `stderr`: nunca se niega quitar un aviso ya evaluado por un fallo
+  ajeno.
 
 **Orden, corregido tras la auditoría (2026-11-25).** La primera versión borraba el aviso y **luego** escribía el
 rastro, con el argumento de no anotar una retirada que no ocurrió. El argumento era bueno y el orden **insuficiente**:

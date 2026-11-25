@@ -757,10 +757,17 @@ def test_an_unreadable_dump_file_is_a_backup_error(tmp_path: Path) -> None:
     assert isinstance(raised.value.__cause__, OSError)
 
 
-@pytest.mark.parametrize("name", [".", ".."])
-def test_dot_names_are_not_safe_components(name: str) -> None:
-    assert database_dump._SAFE_COMPONENT.fullmatch(name) is None
-    assert database_dump._SAFE_COMPONENT.fullmatch("a.b-c_1") is not None
+@pytest.mark.parametrize(
+    "name",
+    [".", "..", "", "a/b", "a\\b", "a\x00b", "café", "abc\n", "../x", "a b"],
+)
+def test_unsafe_instance_ids_are_rejected(name: str) -> None:
+    assert database_dump.is_safe_instance_id(name) is False
+
+
+@pytest.mark.parametrize("name", ["a.b-c_1", "...", ".hidden", "0a1b2c3d-4e5f"])
+def test_ordinary_instance_ids_are_accepted(name: str) -> None:
+    assert database_dump.is_safe_instance_id(name) is True
 
 
 @pytest.mark.skipif(os.name == "nt", reason="los modos POSIX no se reflejan en Windows")
