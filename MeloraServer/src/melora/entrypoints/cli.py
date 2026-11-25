@@ -109,6 +109,11 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         help="Borra de toda la instancia lo leído de Last.fm, mixes y recomendaciones incluidos (M23b S16c)",
     ).add_argument("--yes", action="store_true", help="Confirma el borrado; sin él no se hace nada")
 
+    lastfm_commands.add_parser(
+        "dismiss-purge-notice",
+        help="Retira el aviso de purgado pendiente sin borrar datos; no cumple la obligación (D-398)",
+    ).add_argument("--yes", action="store_true", help="Confirma que has evaluado el aviso; sin él sólo explica")
+
     personalization = subparsers.add_parser(
         "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
     )
@@ -200,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "lastfm":
         if args.lastfm_command == "purge-data":
             return _lastfm_purge_data(settings, args)
+        if args.lastfm_command == "dismiss-purge-notice":
+            return _lastfm_dismiss_purge_notice(args)
         return _lastfm_clear_stop(settings)
 
     if args.command == "personalization":
@@ -489,6 +496,45 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
         return 0
 
     return asyncio.run(run())
+
+
+def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
+    """`melora lastfm dismiss-purge-notice --yes` (D-398). Sólo retira el aviso; no abre la base ni toca datos.
+    Sin `--yes` sólo explica, como `purge-data`: la explicación es lo que dice que retirarlo no cumple la obligación."""
+    from melora.lastfm.purge_pending_marker import (
+        DISMISS_EXPLANATION,
+        DismissOutcome,
+        NoticeNotRemovableError,
+        dismiss_purge_pending_marker,
+    )
+    from melora.platform.config import security_journal_directory
+
+    if not args.yes:
+        print(DISMISS_EXPLANATION)
+        return 0
+    try:
+        outcome = dismiss_purge_pending_marker(security_journal_directory())
+    except NoticeNotRemovableError as error:
+        print(f"El aviso NO se ha retirado: {error}. Revisa los permisos del directorio de instancia.", file=sys.stderr)
+        return 1
+    if outcome is DismissOutcome.NO_NOTICE:
+        print("No hay ningún aviso de purgado de Last.fm: no se ha retirado nada.")
+        return 0
+    if outcome is DismissOutcome.DISMISSED_WITHOUT_TRACE:
+        print(
+            "Aviso retirado, pero el rastro de la retirada NO se ha podido guardar en el directorio de instancia: "
+            "sólo consta en el registro del servidor, que puede rotar. Apúntalo por tu cuenta y revisa los permisos "
+            "del directorio. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
+            "cumplido.",
+            file=sys.stderr,
+        )
+        return 0
+    print(
+        "Aviso retirado. No se ha borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha "
+        "cumplido: sólo queda registrado que la has evaluado. El rastro (instante y tipo de aviso, no quién) queda "
+        "en el historial de retiradas del directorio de instancia."
+    )
+    return 0
 
 
 def _lastfm_clear_stop(settings: Settings) -> int:

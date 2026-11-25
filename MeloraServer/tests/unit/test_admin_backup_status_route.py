@@ -63,6 +63,10 @@ async def _permissions(role: Role) -> EffectivePermissions:
     return EffectivePermissions(permissions=ROLE_PACKAGES[role], version=1)
 
 
+async def _no_good_backup_yet() -> None:
+    return None
+
+
 def _app(
     read_status,
     role: Role = Role.ADMIN,
@@ -70,7 +74,11 @@ def _app(
     nightly_memory: NightlyResultMemory | None = None,
 ) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_admin_backup_router(read_status, runner, nightly_memory))
+    app.include_router(
+        build_admin_backup_router(
+            read_status, runner, nightly_memory, read_last_good_backup_at=_no_good_backup_yet, audit_request=None
+        )
+    )
     app.state.permission_store = SimpleNamespace(load=lambda *_a: _permissions(role))
     session = AuthenticatedSession(
         user_id=uuid.UUID(int=1),

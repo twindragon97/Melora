@@ -22,13 +22,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -42,10 +44,14 @@ from melora.backup.nightly import NightlyResultMemory, backup_instant, result_bo
 from melora.backup.retention import RETAINED_BACKUP_COUNT, UncountedBackup, scan_backups
 from melora.data.advisory_lock import backup_pass_lock_is_held
 from melora.identity.permissions import Permission
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.lastfm.purge_pending_marker import PURGE_PENDING_MARKER_NAME
 from melora.platform.config import Settings
+from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.safe_read import path_presence
 from melora.platform.security_journal.startup import read_mirror_state
 
@@ -124,6 +130,61 @@ def build_backup_status_reader(
         )
 
     return read_status
+
+
+#: Intervalo minimo entre el instante de la ultima copia BUENA y una pulsacion manual aceptada (D-397). Con la
+#: retencion de 7, un intervalo de 1 h obliga a un atacante con una sesion robada a tardar mas de 6 h en expulsar los
+#: puntos de recuperacion anteriores (con la nocturna de por medio), y a un operador legitimo le cubre «copia antes
+#: de tocar algo» y «copia despues» sin esperar. Cuenta solo la copia BUENA: tras una pasada fallida se puede reintentar.
+MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS = timedelta(hours=1)
+
+TOO_RECENT_CODE = "backup.too_recent"
+#: No se pudo leer cuando fue la ultima copia buena. «No saber» no abre la puerta: si no, la proteccion desapareceria
+#: justo cuando el disco va mal.
+INTERVAL_UNVERIFIABLE_CODE = "backup.interval_unverifiable"
+
+#: Lee el instante de la ultima copia buena (`None` si no hay ninguna). Puede lanzar: lo decide la ruta.
+LastGoodBackupReader = Callable[[], Awaitable[datetime | None]]
+#: Escribe el apunte de auditoria de una pulsacion aceptada; recibe `(actor_user_id, actor_session_id)`. Estricto: si
+#: lanza `DatabaseUnavailableError`, la pasada NO arranca (sin rastro no hay copia).
+BackupRequestAuditor = Callable[[UUID, UUID], Awaitable[None]]
+
+
+def _newest_good_backup_instant(backups_directory: Path, now: datetime) -> datetime | None:
+    good, _ = scan_backups(backups_directory, now)
+    return backup_instant(good[0]) if good else None
+
+
+def build_last_good_backup_reader(engine: AsyncEngine, settings: Settings) -> LastGoodBackupReader:
+    """Lector de la ultima copia buena. El `instance_id` se resuelve en CADA llamada: una restauracion lo cambia.
+
+    Es de solo lectura (`scan_backups`). Un directorio ilegible, una raiz ausente o una base caida LANZAN: no se
+    traducen a «no hay copias».
+    """
+
+    async def read_last_good_backup_at() -> datetime | None:
+        mirror = await read_mirror_state(engine)
+        return await asyncio.to_thread(
+            _newest_good_backup_instant,
+            Path(settings.backup_dir) / mirror.instance_id,
+            datetime.now(UTC),
+        )
+
+    return read_last_good_backup_at
+
+
+def remaining_wait(last_good_backup_at: datetime | None, now: datetime) -> timedelta | None:
+    """Cuanto falta para poder pulsar, o `None` si se puede ya.
+
+    El instante sale de un NOMBRE de directorio del disco, que puede mentir: una copia con fecha futura (reloj
+    adelantado, directorio sembrado) no puede bloquear el boton mas de un intervalo.
+    """
+    if last_good_backup_at is None:
+        return None
+    remaining = last_good_backup_at + MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS - now
+    if remaining <= timedelta(0):
+        return None
+    return min(remaining, MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS)
 
 
 class StartResult(StrEnum):
@@ -210,11 +271,19 @@ class ManualBackupRunner:
         """Instante (ISO) en que arranco la ultima pasada manual; correlaciona el 202 con la ruta de estado."""
         return self._started_at
 
-    async def start(self) -> StartResult:
+    def refusal_before_admission(self) -> StartResult | None:
+        """Las negativas que se deciden en memoria, sin esperar nada. SINCRONA a proposito: entre esta comprobacion
+        y `create_task` no puede haber un `await`, o dos pulsaciones crearian dos tareas."""
         if not self._configured:
             return StartResult.NOT_CONFIGURED
         if self._task is not None and not self._task.done():
             return StartResult.BUSY
+        return None
+
+    async def start(self) -> StartResult:
+        refusal = self.refusal_before_admission()
+        if refusal is not None:
+            return refusal
         # El recuerdo anterior se sustituye ANTES de crear la tarea: si no, un sondeo tras pulsar leeria el resultado
         # de la pasada de hace una hora y el operador daria por buena una copia que aun no ha terminado.
         self._started_at = datetime.now(UTC).isoformat()
@@ -257,10 +326,25 @@ class ManualBackupRunner:
             pass
 
 
+def _refusal_response(
+    result: StartResult, request_id: str | None
+) -> JSONResponse:
+    return problem_response(
+        status_code=409,
+        title="Conflicto",
+        code=result.value,
+        detail=_REFUSAL_DETAIL[result],
+        request_id=request_id,
+    )
+
+
 def build_admin_backup_router(
     read_status: Callable[[], Awaitable[dict[str, Any]]],
     runner: ManualBackupRunner | None = None,
     nightly_memory: NightlyResultMemory | None = None,
+    *,
+    read_last_good_backup_at: LastGoodBackupReader | None = None,
+    audit_request: BackupRequestAuditor | None = None,
 ) -> APIRouter:
     """`runner` es opcional para que la ruta de estado se pueda montar sola.
 
@@ -268,6 +352,22 @@ def build_admin_backup_router(
     con `code` `backup.busy`, `backup.restore_pending` o `backup.not_configured`: el servidor se niega y no ha
     cambiado nada. OJO: `backup.not_configured` NO se arregla esperando, asi que la pantalla no debe ofrecer
     «reintentar» para ese.
+
+    D-397, orden de las comprobaciones (cada una antes de la siguiente): `not_configured`/`busy` (en memoria) ->
+    intervalo minimo -> apunte de auditoria -> `runner.start()`. Por eso el apunte solo existe para pulsaciones
+    ACEPTADAS (quien la pidio); una negativa no se audita. Con dos pulsaciones simultaneas la segunda puede quedar
+    auditada y luego recibir `backup.busy` del `start()`: el apunte dice «la pidio», que es cierto.
+
+    - `409 backup.too_recent`: la ultima copia BUENA es mas reciente que `MIN_INTERVAL_BETWEEN_MANUAL_BACKUPS`. El
+      cuerpo lleva `retry_after_s` (segundos, redondeado hacia arriba), `next_allowed_at` (ISO, UTC) y la cabecera
+      `Retry-After`: la pantalla puede ofrecer pulsar DE NUEVO a partir de ese instante, no antes. Es 409 y no 429
+      para no confundirse con el limitador global de peticiones.
+    - `503 backup.interval_unverifiable`: no se pudo leer la ultima copia buena (directorio ilegible, raiz ausente,
+      base caida al resolver la instancia). NO se arranca: no saber no abre la puerta. No se arregla esperando.
+    - `503 unavailable`: el apunte de auditoria no se pudo escribir; la pasada no ha arrancado.
+
+    Con `runner`, `read_last_good_backup_at` es OBLIGATORIO (falta => `ValueError`): el intervalo no se desactiva en
+    silencio. `audit_request=None` es el estado «apunte NO conectado» y se avisa en el log al montar.
 
     Si la pasada se intento y FALLO dentro de `GATE_WINDOW_SECONDS`, responde 500 con `code` `backup.failed`. No es
     409 porque las negativas significan «no he hecho nada» y aqui se intento; es 500 porque es un fallo del
@@ -280,6 +380,46 @@ def build_admin_backup_router(
     router = APIRouter()
 
     if runner is not None:
+        if read_last_good_backup_at is None:
+            raise ValueError("Con `runner` hace falta `read_last_good_backup_at`: el intervalo minimo no es opcional")
+        if audit_request is None:
+            logger.warning("admin.backup: el apunte de auditoria de la copia manual NO esta conectado")
+
+        async def interval_refusal(request_id: str | None) -> JSONResponse | None:
+            try:
+                last_good_backup_at = await read_last_good_backup_at()
+            except Exception as error:  # noqa: BLE001 - solo la clase al log: el mensaje puede llevar rutas
+                logger.error(
+                    "admin.backup: no se pudo comprobar la ultima copia buena (%s) (request_id=%s)",
+                    type(error).__name__,
+                    request_id,
+                )
+                return problem_response(
+                    status_code=503,
+                    title="Servicio no disponible",
+                    code=INTERVAL_UNVERIFIABLE_CODE,
+                    detail=(
+                        "No se pudo comprobar cuando fue la ultima copia de seguridad. No se hace ninguna copia "
+                        "manual mientras no se pueda comprobar (revisa que el volumen de copias este montado y legible)."
+                    ),
+                    request_id=request_id,
+                )
+            now = datetime.now(UTC)
+            wait = remaining_wait(last_good_backup_at, now)
+            if wait is None:
+                return None
+            seconds = math.ceil(wait.total_seconds())
+            response = problem_response(
+                status_code=409,
+                title="Conflicto",
+                code=TOO_RECENT_CODE,
+                detail="La ultima copia de seguridad es demasiado reciente: espera antes de hacer otra manual.",
+                request_id=request_id,
+                retry_after_s=seconds,
+                extra={"next_allowed_at": _isoformat(now + wait)},
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(seconds)
+            return response
 
         @router.post(
             "/api/v1/admin/backups",
@@ -287,7 +427,33 @@ def build_admin_backup_router(
             status_code=202,
             **requires_permission(Permission.SERVER_MAINTENANCE_RUN),
         )
-        async def start_backup(request: Request) -> JSONResponse:
+        async def start_backup(
+            request: Request, session: AuthenticatedSession = Depends(require_session)
+        ) -> JSONResponse:
+            request_id = getattr(request.state, "request_id", None)
+            early_refusal = runner.refusal_before_admission()
+            if early_refusal is not None:
+                return _refusal_response(early_refusal, request_id)
+            too_recent = await interval_refusal(request_id)
+            if too_recent is not None:
+                return too_recent
+            if audit_request is not None:
+                try:
+                    await audit_request(session.user_id, session.session_id)
+                except DatabaseUnavailableError as error:
+                    cause = error.__cause__
+                    logger.error(
+                        "admin.backup: no se pudo auditar la pulsacion (request_id=%s, cause=%s)",
+                        request_id,
+                        type(cause).__name__,
+                    )
+                    return problem_response(
+                        status_code=503,
+                        title="Servicio no disponible",
+                        code="unavailable",
+                        detail="No se pudo completar la operacion: la base de datos no esta disponible.",
+                        request_id=request_id,
+                    )
             result = await runner.start()
             if result is StartResult.STARTED:
                 return JSONResponse(

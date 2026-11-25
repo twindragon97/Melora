@@ -154,6 +154,9 @@ class AuditAction(StrEnum):
     #: Cierra la reconciliacion tras restaurar (M25 P4-9, ADR-0004 §8.4 paso 8). Actor `system`, sin recurso ni
     #: objetivo, y un resumen de solo recuentos.
     RESTORE_RECONCILED = "restore.reconciled"
+    #: Un admin pulsa «Back up now» (M25 P7, D-397). Se escribe ANTES de arrancar la pasada y solo si la pulsacion se
+    #: acepta: una negativa no audita. Sin recurso ni resumen: la ruta solo entrega actor y sesion, nunca rutas.
+    BACKUP_MANUAL_REQUESTED = "backup.manual.requested"
 
 
 class AuditOutcome(StrEnum):

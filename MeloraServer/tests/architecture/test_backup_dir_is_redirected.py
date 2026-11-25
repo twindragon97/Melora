@@ -21,8 +21,8 @@ def _is_real(value: str) -> bool:
     return path == REAL_BACKUP_DIR or REAL_BACKUP_DIR in path.parents
 
 
-def test_la_constante_del_directorio_de_copias_esta_redirigida() -> None:
-    assert not _is_real(config.BACKUP_DIR)
+def test_la_funcion_del_directorio_de_copias_esta_redirigida() -> None:
+    assert not _is_real(str(config.backup_volume_directory()))
 
 
 def test_load_settings_no_ve_el_volumen_real() -> None:

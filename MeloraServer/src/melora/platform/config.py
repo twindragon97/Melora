@@ -431,7 +431,7 @@ class Settings:
     db_backup: DatabaseRoleCredentials = DatabaseRoleCredentials(
         user=BACKUP_USER, password=None
     )
-    backup_dir: str = BACKUP_DIR
+    backup_dir: str = field(default_factory=lambda: str(backup_volume_directory()))
     # Con valor por defecto por el mismo motivo que los demas: las pruebas
     # construyen `Settings` a mano. Ya resuelto a `tzinfo`, no una cadena.
     backup_timezone: tzinfo = UTC
@@ -1400,6 +1400,18 @@ def security_journal_directory() -> Path:
     El nombre del fichero lo pone `platform/security_journal/writer.py`.
     """
     return _INSTANCE_ROOT
+
+
+def backup_volume_directory() -> Path:
+    """Directorio del volumen de copias (`/backups`): la raiz de `<raiz>/<instance_id>/<copia>`.
+
+    Sin variable de entorno a proposito (ADR-0044 §3), igual que `security_journal_directory()`: una
+    ruta configurable permitiria poner las copias dentro del arbol respaldado. Es lo que resuelve el
+    defecto del campo `Settings.backup_dir`, de modo que redirigir esta funcion cubre `load_settings()`,
+    `create_app()` y `Settings(...)` a mano sin tocar internos del dataclass. Quien pase `backup_dir=`
+    explicito sigue mandando.
+    """
+    return Path(BACKUP_DIR)
 
 
 def security_journal_checkpoint_directory() -> Path:

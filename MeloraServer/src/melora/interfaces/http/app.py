@@ -45,8 +45,10 @@ from typing import Protocol
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import FastAPI
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
@@ -55,7 +57,10 @@ from melora.acquisition.bulk_service import BulkDownloadService
 from melora.acquisition.own_pause import OwnPauseService
 from melora.acquisition.queue_rotation import QueueRotationService
 from melora.acquisition.service import AcquisitionService
+from melora.audit.actor_snapshot import load_audit_actor
+from melora.audit.entry import AuditAction, AuditEntry, AuditOutcome, ChangeSummary
 from melora.audit.reading import AuditReader
+from melora.audit.store import record
 from melora.audit.retention_setting import AuditRetentionSetting
 from melora.catalog.queries import CatalogStore
 from melora.data.engine import create_app_engine
@@ -100,6 +105,7 @@ from melora.interfaces.http.routes.admin_downloads_queue_account import (
     build_admin_downloads_queue_account_router,
 )
 from melora.acquisition.queue_pause import QueuePause
+from melora.platform.errors import DatabaseUnavailableError
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_account_deletion import UserDeletionService
@@ -141,6 +147,7 @@ from melora.interfaces.http.routes.admin_backup import (
     ManualBackupRunner,
     build_admin_backup_router,
     build_backup_status_reader,
+    build_last_good_backup_reader,
 )
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.lastfm.cache_usage_reader import read_cache_usage
@@ -585,6 +592,37 @@ def build_last_good_backup_at(
         return await asyncio.to_thread(newest_instant, Path(backup_dir) / mirror.instance_id)
 
     return last_good_backup_at
+
+
+def build_backup_request_auditor(engine: AsyncEngine) -> Callable[[UUID, UUID], Awaitable[None]]:
+    """El apunte de D-397: un admin pulso «Back up now». Estricto: si no se escribe, la pasada no arranca.
+
+    Mismo molde que `QueuePause`: una transaccion, el actor cargado con su sesion, `record` estricto, y el fallo
+    de base traducido a `DatabaseUnavailableError` con su causa. Nada de rutas ni de datos del usuario.
+    """
+
+    async def audit_request(actor_user_id: UUID, actor_session_id: UUID) -> None:
+        try:
+            async with engine.connect() as connection:
+                async with connection.begin():
+                    actor = await load_audit_actor(
+                        connection, user_id=actor_user_id, session_id=actor_session_id
+                    )
+                    await record(
+                        connection,
+                        AuditEntry(
+                            action=AuditAction.BACKUP_MANUAL_REQUESTED,
+                            outcome=AuditOutcome.SUCCEEDED,
+                            actor=actor,
+                            change_summary=ChangeSummary.empty(),
+                        ),
+                    )
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo auditar la copia manual: la base de datos no respondio o no se pudo escribir el apunte."
+            ) from exc
+
+    return audit_request
 
 
 def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
@@ -1550,6 +1588,8 @@ def create_app(
             ),
             manual_backup_runner,
             nightly_backup_memory,
+            read_last_good_backup_at=build_last_good_backup_reader(app_engine, resolved_settings),
+            audit_request=build_backup_request_auditor(app_engine),
         )
     )
     app.include_router(
