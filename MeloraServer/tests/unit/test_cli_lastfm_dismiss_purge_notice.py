@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 import getpass
+import inspect
 import logging
 import os
+import textwrap
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -381,6 +384,74 @@ def test_a_removal_without_trace_exits_non_zero_and_does_not_promise_a_server_lo
     assert not any(path.name.endswith(".tmp") for path in instance_directory.iterdir())
 
 
+def _refuse_ledger(monkeypatch) -> None:
+    real_replace = os.replace
+
+    def refuse(source, destination, *args, **kwargs):
+        if Path(destination).name == DISMISSALS_LEDGER_NAME:
+            raise OSError(5, "error de E/S")
+        return real_replace(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(module.os, "replace", refuse)
+
+
+def test_no_file_and_no_row_prints_one_coherent_message_and_exits_3(instance_directory, capsys, monkeypatch) -> None:
+    _seed_confirmed(instance_directory)
+    _refuse_ledger(monkeypatch)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 3
+    assert captured.err.count("AVISO") == 1
+    assert "SIN RASTRO" in captured.err
+    assert "queda sólo en el directorio" not in captured.err
+    assert "NO ha quedado en la tabla de auditoría" not in captured.err
+    assert "Aviso retirado" not in captured.out
+
+
+def test_no_file_but_a_row_exits_0_with_its_own_message(audited_entries, instance_directory, capsys, monkeypatch) -> None:
+    _seed_confirmed(instance_directory)
+    _refuse_ledger(monkeypatch)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert len(audited_entries) == 1
+    assert captured.err.count("AVISO") == 1
+    assert "sólo consta en la tabla de auditoría" in captured.err
+    assert "SIN RASTRO" not in captured.err
+    assert "queda sólo en el directorio" not in captured.err
+    assert captured.out == ""
+
+
+def test_a_file_and_a_row_exit_0_without_warnings(audited_entries, instance_directory, capsys) -> None:
+    _seed_confirmed(instance_directory)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.err == ""
+    assert "Aviso retirado" in captured.out
+
+
+def test_a_file_but_no_row_exits_0_and_says_the_trace_is_only_in_the_instance_directory(
+    instance_directory, capsys
+) -> None:
+    _seed_confirmed(instance_directory)
+
+    exit_code = cli._lastfm_dismiss_purge_notice(YES)
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.err.count("AVISO") == 1
+    assert "queda sólo en el directorio" in captured.err
+    assert "SIN RASTRO" not in captured.err
+    assert "Aviso retirado" in captured.out
+
+
 def _fail_directory_sync(monkeypatch) -> None:
     def refuse(directory) -> None:
         raise OSError(5, "error de E/S")
@@ -526,9 +597,32 @@ def test_a_line_whose_instant_is_not_a_date_is_dropped(tmp_path) -> None:
     assert _ledger_entries(tmp_path) == [good, "2026-11-25T10:00:00+00:00 retirado tipo=confirmado"]
 
 
+def _kinds_named_in_existing_marker_kind() -> set[str]:
+    """Valores de los `_KIND_*` que el codigo fuente de `_existing_marker_kind` puede devolver (leido con `ast`)."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(module._existing_marker_kind)))
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id.startswith("_KIND_")}
+    return {getattr(module, name) for name in names - {"_KIND_LINE_PREFIX"}}
+
+
+def test_recordable_kinds_cover_everything_existing_marker_kind_can_return() -> None:
+    returned = _kinds_named_in_existing_marker_kind()
+
+    assert returned  # si el analisis no encuentra nada, la comprobacion no demuestra nada
+    assert returned <= module._RECORDABLE_KINDS
+    declared = {
+        value
+        for name, value in vars(module).items()
+        if name.startswith("_KIND_") and name != "_KIND_LINE_PREFIX" and isinstance(value, str)
+    }
+    assert module._RECORDABLE_KINDS == declared
+
+
 def test_a_line_with_an_invented_kind_is_dropped_and_every_real_kind_is_kept(tmp_path) -> None:
     ledger = tmp_path / DISMISSALS_LEDGER_NAME
-    kept = [f"2026-11-24T10:0{index}:00+00:00 retirado tipo={kind}" for index, kind in enumerate(sorted(module._RECORDABLE_KINDS))]
+    kept = [
+        f"2026-11-24T10:0{index}:00+00:00 retirado tipo={kind}"
+        for index, kind in enumerate(sorted(_kinds_named_in_existing_marker_kind()))
+    ]
     ledger.write_text("2026-11-24T09:00:00+00:00 retirado tipo=inventado\n" + "\n".join(kept) + "\n", encoding="utf-8")
     _seed_confirmed(tmp_path)
 

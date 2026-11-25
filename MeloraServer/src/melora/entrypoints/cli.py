@@ -564,13 +564,8 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
     # D-399: ademas del fichero, una fila de auditoria cuando la base este disponible. Nunca se niega la retirada por no
     # poder auditarla: el aviso ya esta retirado aqui, y el fallo se dice en voz alta en vez de callarse.
     audit_written = _record_dismissal_audit_row()
-    if not audit_written:
-        print(
-            "AVISO: la retirada NO ha quedado en la tabla de auditoría (base de datos no disponible o sin "
-            "configuración válida). El aviso SÍ se ha retirado; el rastro queda sólo en el directorio de instancia, "
-            "que quien pueda escribir en él puede editar.",
-            file=sys.stderr,
-        )
+    # El mensaje se decide una sola vez con los dos datos a la vista (fichero, fila): un aviso por lector acababa
+    # diciendo "el rastro queda en el directorio" y "SIN RASTRO" a la vez.
     if outcome is DismissOutcome.DISMISSED_WITHOUT_TRACE:
         if audit_written:
             print(
@@ -583,12 +578,19 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
         # una sola vez, su registro no llega al del contenedor), y un script no debe darlo por bueno.
         print(
             "AVISO RETIRADO SIN RASTRO: el aviso se ha borrado pero la retirada NO ha quedado anotada en ningún sitio "
-            "persistente. Apunta por tu cuenta cuándo lo has retirado y por qué, y revisa el espacio y los permisos "
-            "del directorio de instancia. No se ha borrado ningún dato de Last.fm y la obligación de purgado "
-            "(ToS 9.3) NO se ha cumplido.",
+            "persistente (ni en el directorio de instancia ni en la tabla de auditoría). Apunta por tu cuenta cuándo "
+            "lo has retirado y por qué, y revisa el espacio y los permisos del directorio de instancia. No se ha "
+            "borrado ningún dato de Last.fm y la obligación de purgado (ToS 9.3) NO se ha cumplido.",
             file=sys.stderr,
         )
         return 3
+    if not audit_written:
+        print(
+            "AVISO: la retirada NO ha quedado en la tabla de auditoría (base de datos no disponible o sin "
+            "configuración válida). El aviso SÍ se ha retirado; el rastro queda sólo en el directorio de instancia, "
+            "que quien pueda escribir en él puede editar.",
+            file=sys.stderr,
+        )
     if outcome is DismissOutcome.DISMISSED_TRACE_NOT_DURABLE:
         print(
             "AVISO: la retirada SÍ consta en el historial de retiradas, pero no se pudo sincronizar el directorio de "
