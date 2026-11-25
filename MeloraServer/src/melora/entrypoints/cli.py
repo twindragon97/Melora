@@ -7,6 +7,7 @@ import asyncio
 import getpass
 import logging
 import sys
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from melora.identity.permissions import CREATABLE_ROLES, Role
@@ -84,6 +85,16 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     )
     restore.add_argument("backup_directory", help="Directorio de la copia (dentro de /backups)")
     restore.add_argument("--yes", action="store_true", help="Confirma la restauración; sin él no se hace nada")
+
+    restore_historical = subparsers.add_parser(
+        "restore-historical",
+        help="Resucita cuentas eliminadas anulando sus tombstones (M25 P9). Peligrosa: solo en el host, con `api` y `worker` parados",
+    )
+    restore_historical.add_argument(
+        "--ignore-tombstones",
+        action="store_true",
+        help="Reconoce que los tombstones de las cuentas elegidas dejan de aplicarse; sin ella no se hace nada",
+    )
 
     artists = subparsers.add_parser("artists", help="Operaciones sobre la identidad de artistas")
     artists_commands = artists.add_subparsers(dest="artists_command", required=True)
@@ -209,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
         return _seed(settings, args)
     if args.command == "restore":
         return _restore(settings, args)
+    if args.command == "restore-historical":
+        return _restore_historical(settings, args)
     if args.command == "artists":
         return _artists_backfill(settings, args)
     if args.command == "lastfm":
@@ -370,6 +383,189 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
     # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
     return 3 if notice_unsettled else 0
+
+
+@dataclass(frozen=True, slots=True)
+class _ResurrectionCandidate:
+    """Una cuenta de `app_user` cuyo digest coincide con un tombstone vigente del diario.
+
+    El digest se guarda para el efecto (S2b) y NO se muestra nunca: empareja una identidad con un tombstone.
+    """
+
+    username: str
+    digest_key_version: int
+    subject_digest: bytes = field(repr=False)
+
+
+def _load_keyring_read_only(settings: Settings) -> Keyring:
+    """Carga el llavero sin `verify_or_record_check_value`, que puede escribir en la base.
+
+    Esta orden, por ahora, solo lee. Contrapartida: con una clave equivocada no hay error, solo ninguna coincidencia.
+    """
+    from melora.data.keyring_check import read_key_versions_in_use
+    from melora.platform.config import load_keyring_settings
+    from melora.platform.keyring import load_keyring
+
+    return load_keyring(
+        load_keyring_settings(),
+        read_versions_in_use=lambda: asyncio.run(read_key_versions_in_use(settings.owner_database_url)),
+    )
+
+
+async def _read_resurrection_state(settings: Settings, keyring: Keyring) -> tuple[str, list[_ResurrectionCandidate]]:
+    """`instance_id` de la base y cuentas que coinciden por digest con un tombstone vigente del diario. Solo lectura.
+
+    Mismo emparejamiento que el paso 4 de la reconciliacion (`reconcile.contain_resurrected_identities`): el digest de
+    cada `app_user.id` con cada version de clave presente en los registros, nunca `app_user.subject_digest`. Aquella
+    funcion tambien contiene y revoca, asi que no se llama; esta solo lee. S2b debe reutilizar esta funcion.
+    """
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.tombstone import compute_subject_digest
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.reconcile import read_effective_records
+    from melora.platform.security_journal.startup import read_mirror_state
+    from melora.platform.security_journal.writer import journal_path
+
+    records = await asyncio.to_thread(read_effective_records, journal_path(security_journal_directory()), keyring)
+    digests_by_version: dict[int, set[bytes]] = {}
+    for record in records:
+        digests_by_version.setdefault(record.digest_key_version, set()).add(record.subject_digest)
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        instance_id = (await read_mirror_state(engine)).instance_id
+        async with engine.connect() as connection:
+            users = (await connection.execute(text("SELECT id, username FROM app_user ORDER BY username"))).all()
+            await connection.rollback()
+    finally:
+        await engine.dispose()
+
+    candidates = []
+    for user in users:
+        for version, digests in sorted(digests_by_version.items()):
+            digest = compute_subject_digest(keyring, user.id, key_version=version)
+            if digest in digests:
+                candidates.append(_ResurrectionCandidate(str(user.username), version, digest))
+    return instance_id, candidates
+
+
+def _typed_answer(prompt: str) -> str:
+    """Lee una respuesta tecleada; una entrada cerrada (`EOFError`) cuenta como respuesta vacia, es decir, rechazo."""
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        return ""
+
+
+_SELECT_ALL = "all"
+_CONFIRM_ALL_PHRASE = "RESUCITAR TODAS"
+
+
+def _parse_selection(answer: str, candidate_count: int) -> list[int] | None:
+    """Indices (base 0) elegidos a partir de `all` o de numeros 1..N separados por comas; `None` si no es valido."""
+    if answer.lower() == _SELECT_ALL:
+        return list(range(candidate_count))
+    try:
+        numbers = {int(part) for part in answer.split(",")}
+    except ValueError:
+        return None
+    if not numbers or not all(1 <= number <= candidate_count for number in numbers):
+        return None
+    return sorted(number - 1 for number in numbers)
+
+
+def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora restore-historical --ignore-tombstones` (M25 P9 S2a, ADR-0004 §8.6). Rol propietario, solo consola.
+
+    Esta pieza llega hasta imprimir lo que haria y NO hace nada: no anexa al diario, no reconcilia, no cambia cuentas
+    ni audita (eso es S2b). Se despacha DESPUES de `load_settings()`: necesita la base y el llavero de todos modos, asi
+    que no tiene sentido correr con la configuracion rota (a diferencia de `lastfm dismiss-purge-notice`).
+
+    Orden de las guardas (todas rechazan con 2 sin tocar nada): bandera -> servicios parados -> `instance_id` tecleado
+    -> seleccion -> segunda confirmacion si es `all`. Un fallo de lectura (base, disco, diario, llavero) sale 1.
+    """
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.backup.restore_guard import application_role_names, count_application_connections
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+    if not args.ignore_tombstones:
+        print(
+            "Esta orden resucita cuentas eliminadas anulando sus tombstones. Sin --ignore-tombstones no se hace "
+            "nada: repite la orden con la bandera si de verdad lo quieres.",
+            file=sys.stderr,
+        )
+        return 2
+
+    async def count_connections() -> int:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            return await count_application_connections(engine, settings)
+        finally:
+            await engine.dispose()
+
+    try:
+        connections = asyncio.run(count_connections())
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
+        return 2
+    if connections:
+        print(
+            f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
+            "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
+            "no se ha hecho nada.",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        keyring = _load_keyring_read_only(settings)
+        instance_id, candidates = asyncio.run(_read_resurrection_state(settings, keyring))
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
+        return 1
+    except (ConfigurationError, JournalReconciliationError) as exc:
+        print(f"No se puede leer el estado: {exc}; no se ha hecho nada.", file=sys.stderr)
+        return 1
+
+    print(
+        "Se va a ANULAR el tombstone de cuentas eliminadas para resucitarlas. Vuelven desactivadas y sin sesiones, "
+        "pero su auditoría conservará su IDENTIDAD REAL, no el seudónimo: es una consecuencia de privacidad que "
+        "esta acción asume y no se puede deshacer.",
+        file=sys.stderr,
+    )
+    if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
+        print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    if not candidates:
+        print("Ninguna cuenta de la base coincide con un tombstone vigente; no se ha hecho nada.", file=sys.stderr)
+        return 2
+    for position, candidate in enumerate(candidates, start=1):
+        print(f"  {position}. {candidate.username}")
+    answer = _typed_answer(f"Cuentas a resucitar (números separados por comas, o `{_SELECT_ALL}`): ")
+    selected = _parse_selection(answer, len(candidates))
+    if selected is None:
+        print("Selección no válida; no se ha hecho nada.", file=sys.stderr)
+        return 2
+    if answer.lower() == _SELECT_ALL and _typed_answer(
+        f"Has elegido TODAS ({len(candidates)}). Escriba {_CONFIRM_ALL_PHRASE} para confirmar: "
+    ) != _CONFIRM_ALL_PHRASE:
+        print("Segunda confirmación distinta; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    print(f"Se iban a resucitar {len(selected)} cuenta(s), desactivadas y sin sesiones:")
+    for index in selected:
+        print(f"  - {candidates[index].username}")
+    print(
+        "Su auditoría conservará la identidad real de esas cuentas, no un seudónimo. "
+        "No se ha hecho nada: esta versión de la orden todavía no anexa el registro ni reconcilia."
+    )
+    return 0
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:

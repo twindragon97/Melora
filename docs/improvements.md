@@ -4566,6 +4566,30 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 104. `pytest --log-level=INFO` encuentra líneas de registro que revientan, y hay que volver a pasarlo (2026-11-25)
+
+**Barrido medido el 2026-11-25 sobre 8755 pruebas.** La batería normal estaba **verde** y con el logging formateando
+de verdad salieron **4 rojas**, todas en `tests/unit/test_signal_purge.py` (las de `unlink`), con
+`TypeError: %d format: a real number is required, not NoneType` en `lastfm/link_store.py:663`.
+
+**La causa, medida y arreglada en la raíz:** el doble `_Result` de ese fichero tenía `scalar=None` por omisión, y los
+`scalar_one()` de esos caminos son `COUNT(*)`, que en producción **siempre** es entero. O sea un doble que emitía una
+forma que producción no puede producir — la clase de [[pruebas-con-formas-reales]] —, y la prueba sólo pasaba porque
+**pytest no formatea los registros `INFO` por omisión**. Puesto a `0`, las cuatro quedan verdes.
+
+**Cómo salió, que es lo instructivo:** no lo buscó nadie. Una pieza de P9 llamó a `cli.main()` en una prueba, `main`
+llama a `configure_logging`, eso reconfiguró el logging **de todo el proceso** y destapó las cuatro. **Y mi propia
+memoria tenía el síntoma anotado con la causa equivocada** («mezclar integración y unidad produce 3 rojas espurias en
+ese fichero»): el síntoma era real y el mecanismo era otro. Verifiqué la conclusión y no el mecanismo, otra vez.
+
+**El falso positivo que el barrido tiene, para que no se persiga:** `test_admin_user_delete.py::
+test_a_refused_deletion_is_500_delete_failed_without_retry_after` afirma que un `user_id` **no** aparece en los
+registros, y con el nivel global en `INFO` se cuela la **línea de acceso HTTP del cliente de pruebas**, que lleva la
+URL con el id. No es un defecto de Melora. Por eso el barrido **no** se añade a la batería: se pasa a mano.
+
+**Lo que queda por hacer:** repetirlo sobre `tests/integration` (3380 pruebas, ~2 h), que no se ha barrido. Y
+repetirlo cada vez que se añada una línea de registro con `%d` sobre un contador.
+
 ## 103. La guarda de los volúmenes reales casa por NOMBRE, y un helper de prueba la pone roja (2026-11-25)
 
 Salió en P9 S1: la batería dio una roja en

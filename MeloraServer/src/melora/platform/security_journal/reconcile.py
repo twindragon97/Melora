@@ -188,8 +188,10 @@ class OverrideRecord:
 def plan_overridden_records(chosen: Iterable[tuple[uuid.UUID, bytes, int]]) -> list[OverrideRecord]:
     """Reparte los tombstones elegidos `(id, subject_digest, digest_key_version)` en un registro por version.
 
-    Los digests y las versiones los LEE de `user_tombstone` quien llama (`stage_tombstones_overridden`); esta funcion
-    no los inventa ni los recibe del operador.
+    Esta funcion es publica y recibe los digests POR PARAMETRO: no comprueba de donde vienen. El unico llamador que
+    existe hoy (`stage_tombstones_overridden`) los lee de `user_tombstone`; quien la llame con otra cosa no tiene
+    garantia alguna de esta funcion. Lo que impide que un digest ajeno llegue al diario es `writer.stage`, que
+    exige que los del payload existan en `user_tombstone`.
 
     Una linea lleva UN sujeto con UNA `digest_key_version`. Una linea por version, de la menor a la mayor, porque
     asi el campo `digest_key_version` no miente sobre los digests que acompana. OJO con lo que eso NO es: el lector
@@ -236,12 +238,17 @@ async def stage_tombstones_overridden(
     """Prepara en el espejo un `tombstones_overridden` por version de clave y devuelve sus `generation`.
 
     Recibe IDENTIFICADORES de tombstone, no digests: los digests y versiones se leen de `user_tombstone`, asi que
-    todo digest que entra al diario viene de una fila de esa tabla (misma propiedad que `writer.stage`). Un id
-    que no existe falla cerrado. Cada linea se anexa con `writer.stage`, cuyo sujeto es el tombstone elegido.
+    los que elige este camino vienen de esa tabla. Un id que no existe falla cerrado. Cada linea se anexa con
+    `writer.stage`, cuyo sujeto es el tombstone elegido; que el payload tampoco lleve digests ajenos lo impone
+    `stage` por su cuenta, no esta funcion.
 
     El vaciado al fichero es el de siempre (`writer.flush`); aqui no se toca el fichero.
     """
-    ids = sorted(set(tombstone_ids))
+    chosen_ids = list(tombstone_ids)
+    # Antes de tocar la base: un id que no es UUID no debe llegar al SQL.
+    if not all(isinstance(tombstone_id, uuid.UUID) for tombstone_id in chosen_ids):
+        raise JournalReconciliationError("algun id de tombstone elegido no es un UUID")
+    ids = sorted(set(chosen_ids))
     if not ids:
         raise JournalReconciliationError("no hay tombstones que anular")
     rows = (await connection.execute(_SELECT_CHOSEN_TOMBSTONES_SQL, {"tombstone_ids": ids})).all()

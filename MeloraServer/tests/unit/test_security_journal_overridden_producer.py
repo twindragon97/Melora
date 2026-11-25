@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from uuid import UUID
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.format import GENESIS_PREV, build_line
+from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatError, build_line
 from melora.platform.security_journal.writer import stage
 from melora.platform.security_journal.reconcile import (
     TOMBSTONES_OVERRIDDEN_KIND,
@@ -100,7 +101,7 @@ def test_el_sujeto_es_determinista_y_no_depende_del_orden_ni_de_los_repetidos() 
 def test_una_seleccion_mal_formada_falla_cerrado_sin_nombrar_digests(chosen: list[Any]) -> None:
     with pytest.raises(JournalReconciliationError) as error:
         plan_overridden_records(chosen)
-    assert DIGEST_A.hex() not in str(error.value)
+    assert not re.search(r"[0-9a-fA-F]{64}", str(error.value))
 
 
 def test_el_lector_ve_lo_que_escribe_el_productor(tmp_path: Path) -> None:
@@ -175,10 +176,16 @@ class _FakeConnection:
         self._tombstones = {tombstone_id: (digest, version) for tombstone_id, digest, version in tombstones}
         self.inserts: list[dict[str, Any]] = []
         self.counter_updates: list[int] = []
+        self.statements: list[str] = []
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _FakeResult:
         sql = str(statement)
+        self.statements.append(sql)
         assert params is not None or "FOR UPDATE" in sql
+        if "FROM public.user_tombstone WHERE subject_digest IN" in sql:
+            assert params is not None
+            known = {digest for digest, _ in self._tombstones.values()}
+            return _FakeResult([_fake_row(subject_digest=digest) for digest in params["digests"] if digest in known])
         if "FOR UPDATE" in sql:
             return _FakeResult([_fake_row(journal_generation=self._journal_generation)])
         if "FROM public.user_tombstone WHERE id IN" in sql:
@@ -243,6 +250,39 @@ def test_un_tombstone_inexistente_o_una_seleccion_vacia_no_tocan_el_espejo() -> 
         with pytest.raises(JournalReconciliationError):
             _run_stage(connection, ids)
     assert connection.inserts == [] and connection.counter_updates == []
+
+
+def test_ids_que_no_son_uuid_fallan_cerrado_antes_de_tocar_la_base() -> None:
+    connection = _FakeConnection(3, [_tombstone(DIGEST_A, 1)])
+    with pytest.raises(JournalReconciliationError, match="UUID"):
+        _run_stage(connection, [UUID(int=DIGEST_A[0]), "no-uuid"])  # type: ignore[list-item]
+    assert connection.statements == []
+
+
+def test_stage_rechaza_un_payload_con_un_digest_que_no_esta_en_user_tombstone() -> None:
+    """La mitad que llega por parametro: el sujeto es real, pero el payload intenta superar un digest ajeno."""
+    subject = _tombstone(DIGEST_A, 1)
+    connection = _FakeConnection(3, [subject])
+    payload = {"subject_digests": [DIGEST_A.hex(), DIGEST_E.hex()]}
+    with pytest.raises(JournalFormatError) as error:
+        asyncio.run(stage(connection, TOMBSTONES_OVERRIDDEN_KIND, payload, tombstone_id=subject[0]))  # type: ignore[arg-type]
+    assert not re.search(r"[0-9a-fA-F]{64}", str(error.value))
+    assert connection.inserts == [] and connection.counter_updates == []
+
+
+@pytest.mark.parametrize(
+    "listed",
+    ["no es lista", [DIGEST_A.hex().upper()], [DIGEST_A.hex()[:-2]], ["zz" * 32], [123], [None]],
+)
+def test_stage_rechaza_un_payload_con_subject_digests_mal_formado(listed: Any) -> None:
+    subject = _tombstone(DIGEST_A, 1)
+    connection = _FakeConnection(3, [subject])
+    with pytest.raises(JournalFormatError) as error:
+        asyncio.run(
+            stage(connection, TOMBSTONES_OVERRIDDEN_KIND, {"subject_digests": listed}, tombstone_id=subject[0])  # type: ignore[arg-type]
+        )
+    assert not re.search(r"[0-9a-fA-F]{64}", str(error.value))
+    assert connection.inserts == []
 
 
 def test_stage_sin_tombstone_id_falla_para_tombstones_overridden() -> None:

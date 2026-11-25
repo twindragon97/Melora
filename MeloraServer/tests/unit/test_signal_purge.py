@@ -33,7 +33,12 @@ class _Row(dict):
 
 
 class _Result:
-    def __init__(self, rows: list | None = None, scalar: object = None, rowcount: int = 0) -> None:
+    # `scalar` por omision es 0 y NO None: los `scalar_one()` de estos caminos son `COUNT(*)`, que en produccion
+    # es siempre un entero. Con None el doble emitia una forma que produccion no puede producir, y las cuatro
+    # pruebas de `unlink` solo pasaban porque pytest no formatea los registros INFO: con el logging activo,
+    # `link_store.py:663` reventaba con «%d format: a real number is required, not NoneType». Medido el 2026-11-25
+    # con `--log-level=INFO`, que es el barrido que lo encontro.
+    def __init__(self, rows: list | None = None, scalar: object = 0, rowcount: int = 0) -> None:
         self._rows = rows or []
         self._scalar = scalar
         self.rowcount = rowcount
