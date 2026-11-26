@@ -13,7 +13,12 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal import writer as writer_module
-from melora.platform.security_journal.checkpoint import CheckpointState, write_checkpoint
+from melora.platform.security_journal.checkpoint import (
+    CheckpointState,
+    CheckpointVerdict,
+    read_checkpoint,
+    write_checkpoint,
+)
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.rebuild import (
     JournalCheckpointMismatch,
@@ -21,7 +26,14 @@ from melora.platform.security_journal.rebuild import (
     JournalRebuildResult,
     rebuild_journal_from_rows,
 )
-from melora.platform.security_journal.startup import MirrorState
+from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
+from melora.platform.security_journal.writer import (
+    JournalWrittenButNotClosed,
+    _ExclusiveFileLock,
+    read_journal_tail,
+)
+
+REBUILD_MODULE = "melora.platform.security_journal.rebuild"
 
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
@@ -279,3 +291,193 @@ def test_failed_write_on_a_preexisting_empty_file_truncates_it_back(
         _rebuild(tmp_path, 4)
 
     assert journal_file.read_bytes() == b""
+
+
+# --- La otra mitad de D-403: la base SI se restauro y el punto de control sobrevivio por delante ---
+
+
+def _restored_rebuild(tmp_path: Path, count: int = 5, *, declared: bool = True) -> JournalRebuildResult:
+    return rebuild_journal_from_rows(
+        _mirror_state(count),
+        _mirror_entries(count),
+        tmp_path / "instance" / "journal.jsonl",
+        KEYRING,
+        tmp_path / "keyring" / "journal.checkpoint",
+        database_was_restored=declared,
+    )
+
+
+def _plant_ahead_checkpoint(tmp_path: Path, generation: int = 9) -> Path:
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    write_checkpoint(
+        checkpoint_file, KEYRING, generation, "c" * 64, INSTANCE,
+        sha256_at_generation=lambda _generation: None, contrasted_after=0,
+    )
+    return checkpoint_file
+
+
+def _superseded(checkpoint_file: Path) -> list[Path]:
+    return sorted(checkpoint_file.parent.glob(f"{checkpoint_file.name}.superseded-g*"))
+
+
+def _assert_startup_does_not_deny(tmp_path: Path, checkpoint_file: Path, count: int = 5) -> None:
+    """El comprobador REAL del arranque, con el punto de control y la cola releidos del disco."""
+    journal_file = tmp_path / "instance" / "journal.jsonl"
+    reading = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    verify_checkpoint_against_tail(
+        MirrorState(INSTANCE, count, count), reading, read_journal_tail(journal_file), journal_file, checkpoint_file
+    )
+
+
+def test_a_checkpoint_ahead_without_the_declaration_still_rejects_and_touches_nothing(tmp_path: Path) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    before = checkpoint_file.read_bytes()
+
+    with pytest.raises(JournalCheckpointMismatch, match="tail_truncated"):
+        _restored_rebuild(tmp_path, declared=False)
+
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+    assert checkpoint_file.read_bytes() == before and _superseded(checkpoint_file) == []
+
+
+def test_the_declaration_is_not_permissive_by_default(tmp_path: Path) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+
+    with pytest.raises(JournalCheckpointMismatch):
+        rebuild_journal_from_rows(
+            _mirror_state(5), _mirror_entries(5), tmp_path / "instance" / "journal.jsonl", KEYRING, checkpoint_file
+        )
+
+
+def test_with_the_declaration_it_writes_sets_aside_reseeds_and_the_startup_check_does_not_deny(tmp_path: Path) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path, generation=9)
+
+    result = _restored_rebuild(tmp_path)
+
+    lines = _original_lines(5)
+    journal_file = tmp_path / "instance" / "journal.jsonl"
+    assert journal_file.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert (result.records_lost, result.checkpoint_set_aside, result.checkpoint_generation) == (4, True, 9)
+    assert result.checkpoint_reseeded is True
+    [kept] = _superseded(checkpoint_file)
+    assert "superseded-g9-" in kept.name
+    assert read_checkpoint(kept, KEYRING, INSTANCE).generation == 9
+    reseeded = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    assert (reseeded.state, reseeded.generation, reseeded.sha256) == (
+        CheckpointState.USABLE, 5, _sha_of(lines, 5)
+    )
+    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+def test_the_declaration_with_a_matching_or_absent_checkpoint_loses_nothing(tmp_path: Path) -> None:
+    result = _restored_rebuild(tmp_path, 4)
+
+    assert (result.records_lost, result.checkpoint_set_aside, result.checkpoint_reseeded) == (0, False, True)
+
+
+@pytest.mark.parametrize("verdict", [CheckpointVerdict.TAIL_REPLACED, CheckpointVerdict.LINE_MISSING])
+def test_the_declaration_does_not_cover_a_contradiction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: CheckpointVerdict
+) -> None:
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 3, sha256="f" * 64)
+    before = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{REBUILD_MODULE}.classify_checkpoint", lambda **_kwargs: verdict)
+
+    with pytest.raises(JournalCheckpointMismatch, match=verdict.value):
+        _restored_rebuild(tmp_path)
+
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+    assert checkpoint_file.read_bytes() == before and _superseded(checkpoint_file) == []
+
+
+def test_a_real_tail_replaced_with_the_declaration_still_rejects(tmp_path: Path) -> None:
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 3, sha256="f" * 64)
+
+    with pytest.raises(JournalCheckpointMismatch, match="tail_replaced"):
+        _restored_rebuild(tmp_path)
+
+    assert _superseded(checkpoint_file) == []
+
+
+@pytest.mark.parametrize(
+    "failure", [OSError("disco lleno antes del fsync"), KeyboardInterrupt()], ids=["oserror", "raw-interrupt"]
+)
+def test_a_journal_that_was_not_written_gives_the_checkpoint_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    original = checkpoint_file.read_bytes()
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise failure
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_new_journal", fail)
+
+    with pytest.raises(type(failure)):
+        _restored_rebuild(tmp_path)
+
+    assert checkpoint_file.read_bytes() == original and _superseded(checkpoint_file) == []
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+def test_a_written_but_not_closed_journal_keeps_the_checkpoint_aside_and_the_startup_check_does_not_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_release = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original_release(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+
+    with pytest.raises(JournalWrittenButNotClosed):
+        _restored_rebuild(tmp_path)
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", original_release)
+    assert len(_superseded(checkpoint_file)) == 1
+    assert read_checkpoint(checkpoint_file, KEYRING, INSTANCE).state is CheckpointState.ABSENT
+    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+def test_a_failed_reseed_is_reported_and_leaves_an_absent_checkpoint_the_startup_tolerates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+
+    def failing_reseed(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("volumen de solo lectura")
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_checkpoint", failing_reseed)
+
+    result = _restored_rebuild(tmp_path)
+
+    assert (result.checkpoint_set_aside, result.checkpoint_reseeded) == (True, False)
+    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"records_lost": 2},  # perdida sin apartado
+        {"checkpoint_set_aside": True},  # apartado sin perdida
+        {"checkpoint_reseeded": False},  # resiembra fallida sin apartado
+        {"records_lost": -1},
+        {"records_lost": 2, "checkpoint_set_aside": True},  # el punto de control no esta a esa distancia
+        {"checkpoint_generation": 9},  # por delante sin apartar (y estado no USABLE)
+    ],
+)
+def test_the_result_rejects_incoherent_states(fields: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="incoherente"):
+        JournalRebuildResult(5, 5, CheckpointState.ABSENT, **fields)
+
+
+def test_the_result_rejects_a_checkpoint_ahead_that_was_not_set_aside() -> None:
+    with pytest.raises(ValueError, match="incoherente"):
+        JournalRebuildResult(5, 5, CheckpointState.USABLE, 9)

@@ -10,7 +10,8 @@ fichero falta o esta vacio, y aqui el fichero falta por definicion.
 El punto de control vive en el volumen `keyring`, que sobrevive a este escenario. Si existe y es usable se CONTRASTA
 con lo reconstruido y es fallo cerrado si no cuadra (o la reconstruccion esta mal o el espejo se manipulo); no se
 escribe nada. Si falta o es inverificable se reconstruye igual y el resultado lo dice (ADR-0044 decision 8).
-Esta pieza no escribe ni mueve el punto de control.
+Solo con `database_was_restored` (la base SI se restauro: los borrados posteriores al volcado son incognoscibles) y
+un punto de control por delante (`TAIL_TRUNCATED`) se aparta ese punto de control y se resiembra; si no, no se toca.
 
 Solo se reconstruyen las filas con `journaled_at`: las pendientes las anexa el vaciado normal despues. Un punto de
 control por delante de la ultima fila anexada (vaciado interrumpido entre escribir y marcar) falla cerrado como
@@ -36,12 +37,16 @@ from melora.platform.security_journal.checkpoint import (
     CheckpointVerdict,
     classify_checkpoint,
     read_checkpoint,
+    restore_superseded_checkpoint,
+    set_aside_superseded_checkpoint,
+    write_checkpoint,
 )
 from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatError, validate_chain
 from melora.platform.security_journal.reconcile import JournalReconciliationError
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
+    JournalWrittenButNotClosed,
     build_line_from_mirror_row,
     write_new_journal,
 )
@@ -62,6 +67,11 @@ class JournalCheckpointMismatch(JournalRebuildError):
     """El punto de control firmado no cuadra con lo reconstruido. La orden la captura por TIPO, no por texto."""
 
 
+class JournalRebuildRestoreFailed(JournalRebuildError):
+    """El diario no se escribio, pero el punto de control YA estaba apartado y no se pudo devolver: queda trabajo
+    manual. Es la unica subclase en la que SI se toco algo."""
+
+
 @dataclass(frozen=True, slots=True)
 class JournalRebuildResult:
     lines_rebuilt: int
@@ -70,13 +80,32 @@ class JournalRebuildResult:
     checkpoint_state: CheckpointState
     #: Generacion que avala el punto de control; `None` si no hubo contraste. Puede ser menor que `last_generation`
     #: (legitimo): entonces solo se probo el prefijo hasta ella. Nunca mayor: eso ya lo rechaza `classify_checkpoint`
-    #: como `TAIL_TRUNCATED` antes de llegar aqui.
+    #: como `TAIL_TRUNCATED` antes de llegar aqui, salvo con `database_was_restored`: entonces, si
+    #: `checkpoint_set_aside`, va POR DELANTE y ya no es el vigente.
     checkpoint_generation: int | None = None
+    #: `True` si se aparto un punto de control por delante (`database_was_restored`) y se intento resembrar.
+    checkpoint_set_aside: bool = False
+    #: N: registros que el diario perdido tenia y el espejo restaurado no, o sea los borrados perdidos con la
+    #: restauracion. SUELO, no recuento: el punto de control puede ir legitimamente por detras del diario real. Cuenta
+    #: registros de CUALQUIER clase, no cuentas de usuario. 0 si no hubo perdida.
+    records_lost: int = 0
+    #: `False` solo si se aparto el viejo y la resiembra fallo: el diario esta bien, el punto de control quedo ausente
+    #: (no niega el arranque) y lo repondra el vaciado siguiente.
+    checkpoint_reseeded: bool = True
 
     def __post_init__(self) -> None:
         # Un solo dato manda: «hubo contraste» y «hay generacion atestiguada» no pueden discrepar.
         if (self.checkpoint_state is CheckpointState.USABLE) != (self.checkpoint_generation is not None):
             raise ValueError("El resultado de la reconstruccion es incoherente: contraste y generacion atestiguada discrepan.")
+        if self.records_lost < 0 or (self.records_lost > 0) != self.checkpoint_set_aside:
+            raise ValueError("El resultado de la reconstruccion es incoherente: perdida y apartado discrepan.")
+        if self.checkpoint_set_aside:
+            if self.checkpoint_generation != self.last_generation + self.records_lost:
+                raise ValueError("El resultado de la reconstruccion es incoherente: la perdida no es la distancia al punto de control.")
+        elif self.checkpoint_generation is not None and self.checkpoint_generation > self.last_generation:
+            raise ValueError("El resultado de la reconstruccion es incoherente: punto de control por delante sin apartar.")
+        if not self.checkpoint_reseeded and not self.checkpoint_set_aside:
+            raise ValueError("El resultado de la reconstruccion es incoherente: resiembra fallida sin apartado.")
 
     @property
     def checkpoint_verified(self) -> bool:
@@ -85,7 +114,12 @@ class JournalRebuildResult:
 
 
 async def rebuild_journal_from_mirror(
-    engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
+    engine: AsyncEngine,
+    journal_file: Path,
+    keyring: Keyring,
+    checkpoint_file: Path,
+    *,
+    database_was_restored: bool = False,
 ) -> JournalRebuildResult:
     """Reconstruye `journal_file` entero desde el espejo; lo contrasta con el punto de control si lo hay.
 
@@ -97,18 +131,37 @@ async def rebuild_journal_from_mirror(
         state = await read_mirror_state_on(connection)
         rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
         await connection.rollback()
-    return rebuild_journal_from_rows(state, rows, journal_file, keyring, checkpoint_file)
+    return rebuild_journal_from_rows(
+        state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
+    )
 
 
 def rebuild_journal_from_rows(
-    state: MirrorState, rows: Sequence[Any], journal_file: Path, keyring: Keyring, checkpoint_file: Path
+    state: MirrorState,
+    rows: Sequence[Any],
+    journal_file: Path,
+    keyring: Keyring,
+    checkpoint_file: Path,
+    *,
+    database_was_restored: bool = False,
 ) -> JournalRebuildResult:
-    """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion."""
+    """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion.
+
+    `database_was_restored` es la declaracion INVERSA de la reconstruccion normal: «la base SI se restauro y acepto que
+    los borrados posteriores al volcado son incognoscibles». Por omision no acepta nada. Con ella y un punto de
+    control POR DELANTE de lo reconstruido (`TAIL_TRUNCATED`: el volcado restaurado llega menos lejos que el diario
+    perdido) se aparta ese punto de control (`set_aside_superseded_checkpoint`, que lanza), se escribe el diario y se
+    resiembra el punto de control con la cola reconstruida, para que el arranque diga `CORRECT`. Se REVIERTE el apartado
+    si el diario no llego a escribirse: sin revertir, el segundo intento entraria por «punto de control ausente» y no
+    contrastaria nada. `TAIL_REPLACED` y `LINE_MISSING` fallan cerrado con la declaracion: reconoce que FALTA cola, no
+    que el contenido se contradiga.
+    """
     require_journal_is_lost(journal_file)
     lines, last_hash_by_generation = _reconstruct(state, rows)
     last_generation = len(lines)
     reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
     attested_generation: int | None = None
+    records_lost = 0
     if reading.state is CheckpointState.USABLE:
         assert reading.generation is not None and reading.sha256 is not None
         verdict = classify_checkpoint(
@@ -117,25 +170,116 @@ def rebuild_journal_from_rows(
             last_file_generation=last_generation,
             sha256_at_checkpoint_generation=last_hash_by_generation.get(reading.generation),
         )
-        if verdict is not CheckpointVerdict.CORRECT:
+        accepted_loss = database_was_restored and verdict is CheckpointVerdict.TAIL_TRUNCATED
+        if verdict is not CheckpointVerdict.CORRECT and not accepted_loss:
             raise JournalCheckpointMismatch(
                 f"El diario reconstruido no cuadra con el punto de control firmado ({verdict.value}: el punto de "
                 f"control atestigua la generacion {reading.generation} y lo reconstruido llega a la "
                 f"{last_generation}); o la reconstruccion o el espejo no son fiables. No se escribe nada."
             )
         attested_generation = reading.generation
+        if accepted_loss:
+            records_lost = reading.generation - last_generation
     else:
         logger.error(
             "security_journal.rebuild_checkpoint_not_verified state=%s reason=%s lines=%d",
             reading.state.value, reading.reason.value if reading.reason is not None else "none", last_generation,
         )
+    superseded = records_lost > 0
+    set_aside_path: Path | None = None
+    if superseded:
+        assert attested_generation is not None
+        # ANTES de escribir: si el apartado falla no se gasta nada.
+        try:
+            set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, attested_generation)
+        except OSError as error:
+            raise JournalRebuildError(
+                f"No se pudo apartar el punto de control que va por delante de lo reconstruido "
+                f"({type(error).__name__}); no se escribe nada."
+            ) from error
     try:
         write_new_journal(journal_file, lines)
+    except JournalWrittenButNotClosed:
+        # El diario ESTA escrito y entero: revertir dejaria un punto de control por delante de un diario bueno y el
+        # arranque se negaria (`TAIL_TRUNCATED`).
+        raise
     except JournalAlreadyHasContent as error:
+        _restore_checkpoint_or_raise(checkpoint_file, set_aside_path, error)
         raise JournalRebuildError(
             f"El diario de seguridad {journal_file} aparecio mientras se reconstruia; no se sobrescribe."
         ) from error
-    return JournalRebuildResult(last_generation, last_generation, reading.state, attested_generation)
+    except OSError as error:
+        _restore_checkpoint_or_raise(checkpoint_file, set_aside_path, error)
+        raise
+    except BaseException:
+        # Interrupcion cruda: puede llegar antes o despues del `fsync`, asi que decide el contenido del fichero.
+        if set_aside_path is not None and not _journal_has_content(journal_file):
+            _restore_checkpoint_or_log(checkpoint_file, set_aside_path)
+        raise
+    checkpoint_reseeded = True
+    if superseded:
+        try:
+            write_checkpoint(
+                checkpoint_file,
+                keyring,
+                last_generation,
+                last_hash_by_generation[last_generation],
+                state.instance_id,
+                sha256_at_generation=last_hash_by_generation.get,
+                contrasted_after=0,
+            )
+        except OSError as error:
+            # El diario ya esta escrito y entero y un punto de control AUSENTE no niega el arranque: no es un fallo.
+            checkpoint_reseeded = False
+            logger.error(
+                "security_journal.checkpoint_reseed_failed_after_rebuild error=%s last_generation=%d",
+                type(error).__name__, last_generation,
+            )
+    return JournalRebuildResult(
+        last_generation,
+        last_generation,
+        reading.state,
+        attested_generation,
+        checkpoint_set_aside=superseded,
+        records_lost=records_lost,
+        checkpoint_reseeded=checkpoint_reseeded,
+    )
+
+
+def _journal_has_content(journal_file: Path) -> bool:
+    """Solo tras una interrupcion: `write_new_journal` trunca a 0 antes de relanzar un fallo anterior al `fsync`."""
+    try:
+        return journal_file.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _restore_checkpoint_or_raise(checkpoint_file: Path, set_aside_path: Path | None, cause: BaseException) -> None:
+    if set_aside_path is None:
+        return
+    try:
+        restore_superseded_checkpoint(set_aside_path, checkpoint_file)
+    except OSError as restore_error:
+        logger.error(
+            "security_journal.checkpoint_restore_failed preserved_as=%s error=%s",
+            set_aside_path.name, type(restore_error).__name__,
+        )
+        raise JournalRebuildRestoreFailed(
+            f"El diario no se escribio ({type(cause).__name__}) y NO se pudo devolver el punto de control apartado "
+            f"({type(restore_error).__name__}): sigue guardado como {set_aside_path.name}. Devuelvalo a mano a "
+            f"{checkpoint_file.name} antes de repetir, o el siguiente intento no contrastara la frescura."
+        ) from cause
+
+
+def _restore_checkpoint_or_log(checkpoint_file: Path, set_aside_path: Path) -> None:
+    """Ante una interrupcion cruda no se la enmascara con otro fallo: la reversion fallida solo se registra."""
+    try:
+        restore_superseded_checkpoint(set_aside_path, checkpoint_file)
+    except OSError as restore_error:
+        logger.error(
+            "security_journal.checkpoint_restore_failed preserved_as=%s error=%s",
+            set_aside_path.name, type(restore_error).__name__,
+        )
 
 
 def _reconstruct(state: MirrorState, rows: Sequence[Any]) -> tuple[list[str], dict[int, str]]:
