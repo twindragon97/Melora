@@ -53,7 +53,9 @@ def seams(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         count=AsyncMock(return_value=0),
         keyring=MagicMock(return_value=object()),
         state=AsyncMock(return_value=(INSTANCE_ID, [_candidate("ana"), _candidate("beto")])),
+        terminal=MagicMock(return_value=True),
     )
+    monkeypatch.setattr(cli, "_stdin_is_terminal", seams.terminal)
     monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
     monkeypatch.setattr(cli, "_load_keyring_read_only", seams.keyring)
     monkeypatch.setattr(cli, "_read_resurrection_state", seams.state)
@@ -303,6 +305,25 @@ def test_un_fallo_al_leer_el_estado_sale_1_sin_preguntar(
 
     assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 1
     assert prompts == []
+
+
+def test_sin_terminal_rechaza_sin_preguntar_ni_tocar_nada(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """D-404: `printf 'id\\nall\\nRESUCITAR TODAS\\n' | melora restore-historical ...` no cumple la ceremonia."""
+    seams.terminal.return_value = False
+    prompts = typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
+
+    code = cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    assert code == cli._EXIT_REFUSED
+    assert "terminal interactivo" in capsys.readouterr().err
+    assert prompts == []
+    assert effects.events == []
 
 
 def test_camino_feliz_con_una_cuenta_anexa_una_vez_desactiva_audita_y_manda_arrancar(

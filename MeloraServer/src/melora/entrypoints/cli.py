@@ -547,8 +547,11 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     Salidas: 0 hecho; 1 fallo antes de anexar (repetible); 2 rechazada; 3 diario escrito y cuentas sin dejar. Se despacha DESPUES de `load_settings()`: necesita la base y el llavero de todos modos, asi
     que no tiene sentido correr con la configuracion rota (a diferencia de `lastfm dismiss-purge-notice`).
 
-    Orden de las guardas (todas rechazan con 2 sin tocar nada): bandera -> servicios parados -> `instance_id` tecleado
-    -> seleccion -> segunda confirmacion si es `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
+    Orden de las guardas (ninguna toca nada; las que rechazan salen 2 salvo donde se dice): bandera -> servicios
+    parados -> terminal interactivo (D-404) -> `instance_id` tecleado -> seleccion -> segunda confirmacion si es
+    `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
+    La de terminal va justo antes de la primera pregunta y no antes: asi a quien le falte un requisito se le dice
+    ese, y no que le falta un TTY.
     Un fallo de lectura del estado (base, disco, diario, llavero) sale 1, y tambien un error al CONTAR conexiones
     (repetible); conexiones abiertas sale 2 (hay que parar los servicios antes).
     """
@@ -577,6 +580,9 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         # Solo la clase: los mensajes de `ConfigurationError` del llavero no estan auditados y pueden nombrar rutas o valores.
         print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
         return 1
+
+    if not _require_interactive_terminal():
+        return _EXIT_REFUSED
 
     print(
         "Se va a ANULAR el tombstone de cuentas eliminadas para resucitarlas. Vuelven desactivadas y sin sesiones, "
@@ -747,10 +753,11 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     """`melora journal rebuild-from-db` (M25 P9 S4, ADR-0004 §8.7). Rol propietario, solo consola.
 
     Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
-    Orden de las guardas (todas rechazan con 2 sin tocar nada): servicios parados -> marcador `restore-pending`
-    (presente o indeterminable) -> estado de reconciliacion en la base (pendiente/en curso/fallida) -> `instance_id`
-    tecleado -> declaracion tecleada de que la base NO se restauro -> servicios parados DE NUEVO (las preguntas
-    duran minutos). Las dos senales de restauracion van ANTES de cualquier pregunta: la declaracion tecleada sola
+    Orden de las guardas (ninguna toca nada; las que rechazan salen 2 salvo donde se dice): servicios parados ->
+    marcador `restore-pending` (presente o indeterminable) -> estado de reconciliacion en la base (pendiente/en
+    curso/fallida) -> terminal interactivo (D-404) -> `instance_id` tecleado -> declaracion tecleada de que la base
+    NO se restauro -> servicios parados DE NUEVO (las preguntas duran minutos). La de terminal va justo antes de la
+    primera pregunta y no antes: asi a quien le falte un requisito se le dice ese, y no que le falta un TTY. Las dos senales de restauracion van ANTES de cualquier pregunta: la declaracion tecleada sola
     deja que un operador equivocado destruya la prueba que usa la compuerta (S2 compara espejo con diario y la
     reconstruccion iguala justo esos dos numeros). Sin falsos positivos: si el volumen se perdio de verdad el
     marcador tampoco esta, y sin restauracion pendiente la base no dice lo contrario; el marcador se pierde con el
@@ -809,6 +816,9 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
             file=sys.stderr,
         )
         return 2
+
+    if not _require_interactive_terminal():
+        return _EXIT_REFUSED
 
     print(
         "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base. Esto sólo es correcto si la base de "
@@ -1129,6 +1139,9 @@ async def _run_journal_import(
             keyring,
             journal_path(security_journal_directory()),
             default_checkpoint_file(),
+            # Inerte a proposito: la consola (ensenar N antes de la declaracion tecleada) es otra pieza.
+            accept_journal_loss=False,
+            acknowledged_records_lost=None,
         )
     finally:
         await engine.dispose()

@@ -61,7 +61,9 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         reconciliation=AsyncMock(return_value="idle"),
         rebuild=AsyncMock(return_value=JournalRebuildResult(7, 7, CheckpointState.USABLE, 7)),
         audit=AsyncMock(return_value=None),
+        terminal=MagicMock(return_value=True),
     )
+    monkeypatch.setattr(cli, "_stdin_is_terminal", seams.terminal)
     monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
     monkeypatch.setattr(cli, "_load_keyring_read_only", seams.keyring)
     monkeypatch.setattr(cli, "_read_mirror_instance_id", seams.instance)
@@ -124,6 +126,21 @@ def test_si_no_se_pueden_contar_las_conexiones_tras_las_preguntas_sale_1(
     assert cli._journal_rebuild_from_db(settings) == 1
     assert seams.count.await_count == 2
     seams.rebuild.assert_not_called()
+
+
+def test_sin_terminal_rechaza_sin_preguntar_ni_tocar_nada(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """D-404: `printf 'id\\nLA BASE NO SE HA RESTAURADO\\n' | melora journal rebuild-from-db` no cumple la ceremonia."""
+    seams.terminal.return_value = False
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == cli._EXIT_REFUSED
+
+    assert "terminal interactivo" in capsys.readouterr().err
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+    seams.audit.assert_not_called()
 
 
 def test_un_instance_id_mal_tecleado_rechaza_y_no_pide_la_declaracion(
