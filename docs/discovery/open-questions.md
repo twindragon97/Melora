@@ -4699,6 +4699,43 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-404 · Las declaraciones tecleadas exigen un terminal de verdad (2026-11-26, decidida)
+
+**Qué se encontró.** La auditoría de P9 midió que las declaraciones tecleadas de las órdenes peligrosas
+(`LA BASE NO SE HA RESTAURADO`, `RESUCITAR TODAS`, el `instance_id`) **se satisfacen por tubería**:
+`printf '...' | melora ...` cumple la ceremonia entera, porque `_typed_answer` es `input()` y **no hay ningún
+`isatty` en `entrypoints/`** (medido con grep). Lo que sí está limpio: **no existe bandera ni variable de entorno**
+que las esquive, y la entrada cerrada se trata como rechazo.
+
+**Decisión del owner: exigir un terminal interactivo.** Las declaraciones sólo se aceptan desde un TTY.
+
+**Por qué.** ADR-0044 decisión 9 apoya el invariante en que *«sólo tú puedes afirmarla»*, y hoy eso no lo sostiene el
+mecanismo: lo sostiene que nadie haya escrito el guion. Con la decisión tomada, la premisa pasa a ser **mecánica**,
+que es lo que el ADR dice.
+
+**Lo que cuesta, dicho porque es real:** impide automatizar esas órdenes, **también al owner**. Se acepta: son
+órdenes de rol propietario que se ejecutan con los servicios parados, no en un despliegue.
+
+### D-403 · El caso sin ninguna exportación se construye, como bandera con la declaración inversa (2026-11-26, decidida)
+
+**Qué se encontró.** ADR-0004 §8.7 tiene **tres** filas de pérdida, y la tercera —*«se pierde el volumen `instance` y
+**no queda ninguna** exportación»*— **no tiene salida en el código**: no es importar (no hay nada que importar) y no
+es `rebuild-from-db`, que exige declarar que la base **no** se restauró, cuando aquí **sí** se restauró. Ver
+`m25-p9-plan.md` §0.12.
+
+**Decisión del owner: construirlo ahora**, como **bandera de `rebuild-from-db` con la declaración INVERSA**: el
+operador reconoce que la base **sí** es una restauración y que **los borrados posteriores al volcado son
+incognoscibles**, con **apunte de auditoría**. Es lo que el ADR llama *«el reconocimiento explícito»*.
+
+**Por qué ahora y no documentado como límite.** Sin ella, perder el volumen sin tener exportación deja la instancia
+**sin arrancar y sin orden que lo resuelva**, obligando a intervenir a mano sobre la base — exactamente lo que P9
+existe para evitar. Y hace que la guarda nueva de `rebuild-from-db` (que rechaza cuando detecta señales de
+restauración) pueda **remitir a una salida que existe de verdad**, en vez de nombrar dos que están pendientes.
+
+**Cuidado al implementarla, que es donde está la trampa:** esta bandera hace lo que la declaración actual **prohíbe**.
+Las dos no pueden convivir en la misma invocación, y la guarda de señales de restauración debe **dejarla pasar** a
+ella y sólo a ella.
+
 ### D-402 · La pantalla lee el resultado de la pasada que acaba saltada tras el 202 (2026-11-25, decidida)
 
 **El hueco, medido.** `ManualBackupRunner.start` (`admin_backup.py:384-408`) crea la tarea y espera
