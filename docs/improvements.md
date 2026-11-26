@@ -4636,13 +4636,23 @@ hallazgo aparcado sin motivo escrito vuelve como si fuera nuevo.
     aplicación. Prioridad baja: con los servicios parados, abrir una segunda conexión con otro rol tiene su propio
     coste.
 
-**Y una medición pendiente, que se infirió y no se midió:** la guarda de «servicios parados»
-(`restore_guard.application_role_names`) cuenta las conexiones de `melora_app` y `melora_worker`, **no las del rol
-propietario**, y `api` abre motores con el rol propietario en su **fase de arranque** (reconciliación incluida). O
-sea que un `api` reconciliando podría no tener ninguna conexión de los dos roles contados y la guarda devolvería 0
-mientras **escribe el diario**. La auditoría lo infirió leyendo y **no lo midió contra un contenedor**; hay que
-medirlo antes de decidir si se incluye el rol propietario en el recuento (excluyendo el propio backend por `pid`) o
-se toma un cerrojo de aviso que el arranque de `api` también tome.
+**Y una afirmación de la auditoría que medí y NO se sostiene — pero que deja algo peor escrito:** dijo que un `api`
+en **fase de arranque** (reconciliando) podría no tener ninguna conexión de los roles que la guarda cuenta
+(`restore_guard.application_role_names` cuenta `melora_app` y `melora_worker`, **no** el rol propietario, y la
+reconciliación conecta como `melora_owner`), así que la guarda devolvería 0 mientras `api` **escribe el diario**. La
+auditoría lo infirió leyendo y avisó de que no lo había medido.
+
+**Medido (leyendo, no en contenedor): hoy no es un agujero.** En `api_entrypoint`, `_evaluate_gate(engine, …)` corre
+con el motor de **aplicación** **antes** del bucle de reconciliación, y `create_app_engine` usa el **pool por
+defecto** (no `NullPool`), así que esa conexión queda **viva en el pool** y `pg_stat_activity` cuenta las conexiones
+ociosas. Luego cuando la reconciliación está en marcha, **sí hay** una conexión de `melora_app` y la guarda la ve.
+
+**Lo que hay que apuntar es que eso se sostiene por COINCIDENCIA, no por diseño:** depende del **orden** del
+arranque (evaluar la compuerta antes de reconciliar) y de la **elección de pool**. Dos cambios inocentes lo abren en
+silencio y sin que ninguna prueba se entere: que la evaluación de la compuerta pase a usar el motor propietario, o
+que el motor de aplicación pase a `NullPool`. **Remedio del lado seguro:** incluir el rol propietario en el recuento
+(excluyendo el propio backend por `pid`, como ya se hace), o tomar un cerrojo de aviso que el arranque de `api`
+también tome. Y medirlo contra un contenedor antes de darlo por cerrado, porque lo de arriba es lectura.
 
 ## 104. `pytest --log-level=INFO` encuentra líneas de registro que revientan, y hay que volver a pasarlo (2026-11-25)
 
