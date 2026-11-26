@@ -53,6 +53,7 @@ from melora.platform.security_journal.checkpoint import (
     checkpoint_mac,
     classify_checkpoint,
     read_checkpoint,
+    restore_superseded_checkpoint,
     set_aside_superseded_checkpoint,
     write_checkpoint,
 )
@@ -66,6 +67,7 @@ from melora.platform.security_journal.reconcile import JournalReconciliationErro
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
+    JournalWrittenButNotClosed,
     build_line_from_mirror_row,
     write_new_journal,
 )
@@ -199,12 +201,14 @@ def import_journal_from_rows(
         acknowledged_records_lost=acknowledged_records_lost,
     )
     superseded = records_lost > 0
+    set_aside_path: Path | None = None
     if superseded:
         assert checkpoint_generation is not None
         # ANTES de escribir el diario y despues de todas las validaciones: si el apartado falla no se gasta la
-        # exportacion; si falla la escritura, el punto de control queda ausente (no niega el arranque) y repetir sirve.
+        # exportacion. Si la escritura falla sin dejar diario, el apartado se REVIERTE (ver abajo): dejarlo ausente
+        # haria que el siguiente intento entrase por «punto de control ausente», sin contraste ni reconocimiento.
         try:
-            set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
+            set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
         except OSError as error:
             raise JournalImportError(
                 f"No se pudo apartar el punto de control que va por delante de la exportacion "
@@ -212,10 +216,24 @@ def import_journal_from_rows(
             ) from error
     try:
         write_new_journal(journal_file, list(lines))
+    except JournalWrittenButNotClosed:
+        # El diario ESTA escrito y entero: revertir dejaria un punto de control por delante de un diario bueno y el
+        # arranque se negaria (`TAIL_TRUNCATED`). Se propaga tal cual con el punto de control apartado.
+        raise
     except JournalAlreadyHasContent as error:
+        _restore_checkpoint_or_raise(checkpoint_file, set_aside_path, error)
         raise JournalImportError(
             f"El diario de seguridad {journal_file} aparecio mientras se importaba; no se sobrescribe."
         ) from error
+    except OSError as error:
+        # Anterior al `fsync`: la primitiva ya trunco y desenlazo el fichero.
+        _restore_checkpoint_or_raise(checkpoint_file, set_aside_path, error)
+        raise
+    except BaseException:
+        # Interrupcion cruda: puede llegar antes o despues del `fsync`, asi que decide el contenido del fichero.
+        if set_aside_path is not None and not _journal_has_content(journal_file):
+            _restore_checkpoint_or_log(checkpoint_file, set_aside_path)
+        raise
     checkpoint_reseeded = True
     if superseded:
         # El destino esta ausente, asi que `write_checkpoint` no contrasta nada: el sha sale de la linea importada.
@@ -257,6 +275,45 @@ def import_journal_from_rows(
     )
 
 
+def _journal_has_content(journal_file: Path) -> bool:
+    """Si el diario esta escrito. Solo tras una interrupcion, y es fiable ahi: `write_new_journal` trunca a 0 antes de
+    relanzar cualquier fallo anterior al `fsync`, asi que un fichero con contenido solo puede estar ya sincronizado.
+    Mismo criterio que `cli._journal_has_content`; no se importa de la consola porque la dependencia iria al reves."""
+    try:
+        return journal_file.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _restore_checkpoint_or_raise(checkpoint_file: Path, set_aside_path: Path | None, cause: BaseException) -> None:
+    """Revierte el apartado; si la reversion falla NO se esconde: el estado queda raro y el operador debe saberlo."""
+    if set_aside_path is None:
+        return
+    try:
+        restore_superseded_checkpoint(set_aside_path, checkpoint_file)
+    except OSError as restore_error:
+        logger.error(
+            "security_journal.checkpoint_restore_failed preserved_as=%s error=%s",
+            set_aside_path.name, type(restore_error).__name__,
+        )
+        raise JournalImportError(
+            f"El diario no se escribio ({type(cause).__name__}) y NO se pudo devolver el punto de control apartado "
+            f"({type(restore_error).__name__}): sigue guardado como {set_aside_path.name}. Devuelvalo a mano a "
+            f"{checkpoint_file.name} antes de repetir, o el siguiente intento no contrastara la frescura."
+        ) from cause
+
+
+def _restore_checkpoint_or_log(checkpoint_file: Path, set_aside_path: Path) -> None:
+    """Para una interrupcion cruda: no se la enmascara con otro fallo, asi que la reversion fallida solo se registra."""
+    try:
+        restore_superseded_checkpoint(set_aside_path, checkpoint_file)
+    except OSError as restore_error:
+        logger.error(
+            "security_journal.checkpoint_restore_failed preserved_as=%s error=%s",
+            set_aside_path.name, type(restore_error).__name__,
+        )
+
+
 def _require_acknowledgement_matches(acknowledged_records_lost: int | None, records_lost: int) -> None:
     """Un solo sitio decide N: la consola no puede ensenar un numero y que el motor escriba otro."""
     if acknowledged_records_lost is not None and acknowledged_records_lost != records_lost:
@@ -280,6 +337,9 @@ def _require_export_accepted_by_checkpoint(
     `TAIL_TRUNCATED` se acepta con la bandera: reconoce falta de frescura, no una contradiccion ni una manipulacion.
     """
     if checkpoint_generation is None or checkpoint_sha256 is None:
+        # Si el punto de control desaparecio entre que la consola ensenio N y el motor corre, el reconocimiento ya
+        # no cuadra con lo que mide el motor (0).
+        _require_acknowledgement_matches(acknowledged_records_lost, 0)
         return 0
     last_generation = len(lines)
     # `validate_chain` exige generaciones consecutivas desde 1: la linea de la generacion G es `lines[G - 1]`.

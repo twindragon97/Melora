@@ -233,6 +233,21 @@ def set_aside_superseded_checkpoint(path: Path, attested_generation: int) -> Pat
     return superseded
 
 
+def restore_superseded_checkpoint(superseded: Path, path: Path) -> None:
+    """Devuelve a `path` un punto de control apartado por `set_aside_superseded_checkpoint`; LANZA si no puede.
+
+    Se usa cuando el diario que justificaba el apartado no llego a escribirse: un punto de control ausente hace que
+    el siguiente intento entre por «punto de control ausente», que no contrasta ni mide lo perdido. No pisa un
+    fichero que haya aparecido en `path` (`os.replace` lo sobrescribiria): ese seria un punto de control nuevo.
+    """
+    if path.exists():
+        raise FileExistsError(f"ya existe un fichero en {path.name}; no se pisa")
+    os.replace(superseded, path)
+    logger.error(
+        "security_journal.checkpoint_superseded_restored preserved_as=%s", superseded.name,
+    )
+
+
 def write_checkpoint(
     path: Path,
     keyring: Keyring,

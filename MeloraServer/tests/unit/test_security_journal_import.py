@@ -26,6 +26,7 @@ from melora.platform.security_journal.journal_import import (
 )
 from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
+    JournalAlreadyHasContent,
     JournalWrittenButNotClosed,
     _ExclusiveFileLock,
     read_journal_tail,
@@ -558,6 +559,161 @@ def test_a_failed_reseed_is_not_a_failed_import_and_the_startup_check_tolerates_
     verify_checkpoint_against_tail(
         MirrorState(INSTANCE, 5, 5), absent, read_journal_tail(destination), destination, checkpoint_file
     )
+
+
+JOURNAL_IMPORT_MODULE = "melora.platform.security_journal.journal_import"
+
+
+def accept_loss_import(destination: Path, checkpoint_file: Path, lines: list[str]) -> JournalImportResult:
+    return run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+        accept_journal_loss=True, acknowledged_records_lost=4,
+    )
+
+
+def raising(error: BaseException) -> Any:
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise error
+
+    return fail
+
+
+def assert_checkpoint_back_untouched(checkpoint_file: Path, original: bytes) -> None:
+    assert checkpoint_file.read_bytes() == original
+    assert superseded_files(checkpoint_file) == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (JournalAlreadyHasContent("destino con contenido"), JournalImportError),
+        (OSError("disco lleno antes del fsync"), OSError),
+    ],
+)
+def test_a_journal_that_was_not_written_gives_the_set_aside_checkpoint_back(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch, failure: Exception, expected: type
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    original = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", raising(failure))
+
+    with pytest.raises(expected):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    assert_checkpoint_back_untouched(checkpoint_file, original)
+    assert not destination.exists()
+
+
+def test_a_written_but_not_closed_journal_keeps_the_checkpoint_aside_and_the_startup_check_does_not_deny(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La contraprueba: revertir aqui dejaria un punto de control por delante de un diario bueno."""
+    original_release = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original_release(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    with pytest.raises(JournalWrittenButNotClosed):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", original_release)  # la lectura de la cola tambien suelta
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    [kept] = superseded_files(checkpoint_file)
+    assert read_checkpoint(kept, KEYRING, INSTANCE).generation == 9
+    absent = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    assert absent.state is CheckpointState.ABSENT
+    verify_checkpoint_against_tail(
+        MirrorState(INSTANCE, 5, 5), absent, read_journal_tail(destination), destination, checkpoint_file
+    )
+
+
+def test_a_raw_interrupt_before_the_journal_exists_gives_the_checkpoint_back(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    original = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", raising(KeyboardInterrupt()))
+
+    with pytest.raises(KeyboardInterrupt):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    assert_checkpoint_back_untouched(checkpoint_file, original)
+
+
+def test_a_raw_interrupt_after_the_journal_was_written_keeps_the_checkpoint_aside(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def write_then_interrupt(journal_file: Path, journal_lines_: list[str]) -> None:
+        write_new_journal(journal_file, journal_lines_)
+        raise KeyboardInterrupt
+
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", write_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert len(superseded_files(checkpoint_file)) == 1
+    assert read_checkpoint(checkpoint_file, KEYRING, INSTANCE).state is CheckpointState.ABSENT
+
+
+def test_a_failed_restore_is_reported_with_the_name_of_the_kept_file_and_logged(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", raising(OSError("disco lleno")))
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.restore_superseded_checkpoint", raising(PermissionError("denegado")))
+
+    with pytest.raises(JournalImportError) as raised:
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    [kept] = superseded_files(checkpoint_file)
+    assert kept.name in str(raised.value) and "NO se pudo devolver" in str(raised.value)
+    assert "checkpoint_restore_failed" in caplog.text and "denegado" not in caplog.text
+
+
+def test_after_a_reverted_first_attempt_the_second_still_rejects_without_the_flag_and_measures_with_it(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El dano que cierra la pieza: sin la reversion el segundo intento entra por «punto de control ausente»."""
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    with monkeypatch.context() as patched:
+        patched.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", raising(OSError("disco lleno")))
+        with pytest.raises(OSError):
+            accept_loss_import(destination, checkpoint_file, lines)
+
+    with pytest.raises(JournalImportError, match="faltan al menos 4 registros"):
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+    assert not destination.exists()
+
+    result = accept_loss_import(destination, checkpoint_file, lines)
+    assert (result.checkpoint_set_aside, result.records_lost) == (True, 4)
+
+
+def test_an_acknowledgement_that_does_not_fit_rejects_even_without_a_usable_checkpoint(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    assert not checkpoint_file.exists()
+
+    with pytest.raises(JournalImportError, match="no es el que mide la importacion"):
+        run_import(
+            destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+            accept_journal_loss=True, acknowledged_records_lost=4,
+        )
+
+    assert not destination.exists()
 
 
 def test_a_successful_reseed_reports_checkpoint_reseeded(destination: Path, checkpoint_file: Path) -> None:
