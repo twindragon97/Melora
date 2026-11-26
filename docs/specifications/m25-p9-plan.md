@@ -291,6 +291,37 @@ público que compartan `validate_backup` y la orden, en vez de duplicar la compr
 unitarias; **S5b-2** la orden de consola, el arreglo del despacho y el apunte de auditoría. Van en **secuencia**,
 porque la segunda depende de la firma que cambia la primera.
 
+### 0.10 La causa benigna del mensaje existe, pero no por el motivo que escribí (2026-11-26)
+
+La revisión de P9 puso en duda la causa (2) de `_CHECKPOINT_MISMATCH_CAUSES` —la que ofrece al operador una
+explicación **benigna** de un punto de control que no cuadra— y pidió medirla antes de dejarla, porque si fuera
+falsa el mensaje sería **infra-alarma**: le daría una salida tranquilizadora a algo que sólo podría ser
+manipulación. Pidió la medición sin afirmar que fuera falsa, que es la forma correcta de plantearlo.
+
+**Medido: la causa existe. Pero mi explicación era incompleta y la objeción también.**
+
+- Yo escribí que «un vaciado interrumpido entre escribir la línea y marcarla deja el punto de control una
+  generación por delante». La interrupción **por sí sola** no adelanta el punto de control: cuando se corta, el
+  punto de control se queda donde estaba.
+- La objeción fue que `_window_is_attested` sólo contrasta filas con `journaled_at` **no nulo**, así que una línea
+  sin marcar no debería quedar avalada. Eso describe mal lo que hace la función.
+- Lo que de verdad pasa está en el comentario de `_READ_JOURNALED_WINDOW_SQL` y en el docstring de
+  `_window_is_attested`: **las generaciones sin fila se omiten**, no bloquean. Y lo que el punto de control firma es
+  **la cola del fichero** (`tail.last_generation`), no la ventana contrastada. Así que el **siguiente** vaciado toma
+  el cerrojo, lee la cola —que incluye la línea sin marcar—, contrasta la ventana (donde esa generación se omite) y
+  **firma incluyéndola**.
+- Y la reconstrucción sólo toma filas **marcadas**. Si el volumen `instance` se pierde en esa ventana, el fichero
+  reconstruido llega a `G − 1` y el punto de control dice `G`: `JournalCheckpointMismatch` **sin que nadie haya
+  manipulado nada**.
+
+**Qué cambia:** el mensaje al operador se queda, porque dice la verdad; lo que hay que corregir es la **explicación**
+de por qué, aquí y en el propio mensaje. No es «se interrumpió entre escribir y marcar», es «se interrumpió ahí **y
+luego un vaciado posterior firmó la cola**, que es legítimo porque las filas sin marcar se omiten del contraste».
+
+**Y la lección, que es la de siempre con otra cara:** la objeción y mi frase original fallaron en el mismo punto —las
+dos supusieron que el contraste de la ventana *exige* la fila— y ninguna de las dos lo había leído. Omitir no es
+exigir.
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
