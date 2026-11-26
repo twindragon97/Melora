@@ -277,6 +277,38 @@ def test_two_pseudonyms_for_the_same_subject_without_an_override_between_them_st
     assert_nothing_written(destination)
 
 
+def test_an_override_line_with_malformed_subject_digests_is_an_import_error_that_says_nothing_was_imported(
+    destination: Path,
+) -> None:
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for generation, fields in (
+        (1, entry_fields(1)),
+        (
+            2,
+            {
+                "kind": "tombstones_overridden",
+                "subject_digest": SUBJECT_DIGEST,
+                "digest_key_version": 1,
+                "payload": {"subject_digests": "not-a-list"},
+            },
+        ),
+    ):
+        line, previous = build_line(
+            instance_id=INSTANCE,  # type: ignore[arg-type]
+            generation=generation,
+            at=START + timedelta(minutes=generation),
+            prev=previous,
+            **fields,
+        )
+        lines.append(line)
+
+    with pytest.raises(JournalImportError, match=r"anulacion \(tombstones_overridden\) mal formada.*no se importa nada") as raised:
+        run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+    assert SUBJECT_DIGEST.hex() not in str(raised.value)
+    assert_nothing_written(destination)
+
+
 def test_effective_records_keep_both_deletions_without_an_override_and_only_the_later_with_one(
     tmp_path: Path,
 ) -> None:

@@ -246,8 +246,14 @@ def _reject_conflicting_pseudonyms(lines: Sequence[str]) -> None:
     al volver a borrarse, con un seudonimo nuevo: las dos lineas son legitimas y el diario las conserva. La vigencia
     la decide `effective_user_deleted`, la misma que usa la reconciliacion; aqui no se reimplementa.
     """
+    try:
+        effective = effective_user_deleted(parse_line(line) for line in lines)
+    except JournalReconciliationError as error:
+        raise JournalImportError(
+            "La exportacion trae una linea de anulacion (tombstones_overridden) mal formada; no se importa nada."
+        ) from error
     pseudonym_by_subject: dict[tuple[int, str], str] = {}
-    for fields in effective_user_deleted(parse_line(line) for line in lines):
+    for fields in effective:
         tombstone = fields["payload"].get("tombstone")
         if not isinstance(tombstone, dict) or not isinstance(tombstone.get("pseudonym"), str):
             continue
