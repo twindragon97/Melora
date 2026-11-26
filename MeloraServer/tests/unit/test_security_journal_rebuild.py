@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal import rebuild as rebuild_module
+from melora.platform.security_journal import writer as writer_module
 from melora.platform.security_journal.checkpoint import CheckpointState, write_checkpoint
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.rebuild import (
@@ -240,7 +240,7 @@ def test_failed_write_leaves_no_journal_behind(tmp_path: Path, monkeypatch: pyte
         os.write(descriptor, data[:10])
         raise OSError("disco lleno")
 
-    monkeypatch.setattr(rebuild_module, "_write_fully", failing_write)
+    monkeypatch.setattr(writer_module, "_write_fully", failing_write)
 
     with pytest.raises(OSError, match="disco lleno"):
         _rebuild(tmp_path, 4)
@@ -259,7 +259,7 @@ def test_failed_write_on_a_preexisting_empty_file_truncates_it_back(
         os.write(descriptor, data[:10])
         raise OSError("disco lleno")
 
-    monkeypatch.setattr(rebuild_module, "_write_fully", failing_write)
+    monkeypatch.setattr(writer_module, "_write_fully", failing_write)
 
     with pytest.raises(OSError, match="disco lleno"):
         _rebuild(tmp_path, 4)

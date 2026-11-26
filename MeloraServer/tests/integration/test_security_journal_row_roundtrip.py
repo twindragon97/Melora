@@ -1,6 +1,6 @@
 """Linea -> fila del espejo -> linea reconstruida, byte a byte (M25 P5, hipotesis de la auditoria).
 
-La comprobacion de arranque reconstruye con `_build_pending_line` la linea de las generaciones que el checkpoint no
+La comprobacion de arranque reconstruye con `build_line_from_mirror_row` la linea de las generaciones que el checkpoint no
 cubre y la compara con la del fichero. Si una fila escrita por el paso de reproduccion de la reconciliacion
 (`replay_journal_into_mirror`: `payload` por `CAST ... AS jsonb`, `at` tomado del texto de la linea) no reconstruyera
 su linea exacta, una instancia reconciliada con el checkpoint atrasado quedaria negada en cada arranque.
@@ -24,7 +24,7 @@ from melora.platform.config import Settings
 from melora.platform.security_journal.format import build_line, parse_line
 from melora.platform.security_journal.reconcile import replay_journal_into_mirror
 from melora.platform.security_journal.writer import (
-    _build_pending_line,
+    build_line_from_mirror_row,
     any_unjournaled_generation,
     stage,
     unjournaled_generations,
@@ -85,7 +85,7 @@ async def test_row_written_by_reconciliation_rebuilds_its_line_byte_for_byte(tes
             replayed_rows = await read_mirror_rows(conn, database_generation + _NEW_LINES)
         previous_hash = parse_line(lines[database_generation - 1])["sha256"]
         for generation in range(database_generation + 1, database_generation + _NEW_LINES + 1):
-            rebuilt_line, previous_hash = _build_pending_line(replayed_rows[generation], instance_id, previous_hash)
+            rebuilt_line, previous_hash = build_line_from_mirror_row(replayed_rows[generation], instance_id, previous_hash)
             assert rebuilt_line == lines[generation - 1]
             assert previous_hash == parse_line(lines[generation - 1])["sha256"]
     finally:
@@ -106,7 +106,7 @@ async def test_row_written_by_stage_rebuilds_its_line_byte_for_byte(test_db_env:
             staged_rows = await read_mirror_rows(conn, generation)
         lines = build_chain_lines(instance_id, rows, database_generation)
         previous_hash = parse_line(lines[-1])["sha256"]
-        rebuilt_line, rebuilt_hash = _build_pending_line(staged_rows[generation], instance_id, previous_hash)
+        rebuilt_line, rebuilt_hash = build_line_from_mirror_row(staged_rows[generation], instance_id, previous_hash)
         expected_line, expected_hash = build_line(
             kind="journal_initialized", instance_id=instance_id, generation=generation,
             at=_AT_WITH_MICROSECONDS, subject_digest=None, digest_key_version=None,

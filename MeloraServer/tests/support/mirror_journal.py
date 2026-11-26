@@ -6,7 +6,7 @@ byte, asi que un diario sintetico desde la generacion 1 la contradice y la recon
 correcto en produccion (es una corrupcion); lo fragil era la prueba.
 
 Aqui las generaciones que el espejo tiene se construyen A PARTIR DE SUS FILAS, con la misma conversion que usa el
-vaciado de servicio (`_build_pending_line`), y solo las que faltan se inventan. De paso el escenario ejercita de
+vaciado de servicio (`build_line_from_mirror_row`), y solo las que faltan se inventan. De paso el escenario ejercita de
 verdad el camino de «marcar» del paso 2: una pendiente que ya esta en el fichero se marca en vez de anexarse.
 """
 
@@ -21,7 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
-from melora.platform.security_journal.writer import _build_pending_line
+from melora.platform.security_journal.writer import build_line_from_mirror_row
 
 # (kind, subject_digest, digest_key_version, payload) de una generacion que el espejo no tiene.
 SyntheticEntry = tuple[str, bytes | None, int | None, dict[str, Any]]
@@ -55,7 +55,7 @@ def build_chain_lines(
     for generation in range(1, total + 1):
         row = mirror_rows.get(generation)
         if row is not None:
-            line, previous = _build_pending_line(row, instance_id, previous)
+            line, previous = build_line_from_mirror_row(row, instance_id, previous)
         else:
             kind, subject, version, payload = synthetic_entry(generation)
             line, previous = build_line(

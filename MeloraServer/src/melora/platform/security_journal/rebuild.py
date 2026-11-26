@@ -2,7 +2,7 @@
 
 Caso: se pierde el volumen `instance`, la base esta intacta y NO se ha restaurado. El arranque falla cerrado (S4)
 y el operador declara que la base no se restauro. Cada linea se recalcula byte a byte desde su fila del espejo
-(`_build_pending_line`, la misma construccion que usa el vaciado y que ADR-0044 decision 7 punto 4 da por garantia).
+(`build_line_from_mirror_row`, la misma construccion que usa el vaciado y que ADR-0044 decision 7 punto 4 da por garantia).
 
 Por que no es `reconcile.append_missing_tombstones`: ese camino parte de `read_journal_fields`, que falla cerrado si el
 fichero falta o esta vacio, y aqui el fichero falta por definicion.
@@ -22,7 +22,6 @@ Ningun mensaje ni registro lleva `subject_digest` ni seudonimos: solo recuentos 
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,10 +41,9 @@ from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatE
 from melora.platform.security_journal.reconcile import JournalReconciliationError
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
-    _O_BINARY,
-    _ExclusiveFileLock,
-    _build_pending_line,
-    _write_fully,
+    JournalAlreadyHasContent,
+    build_line_from_mirror_row,
+    write_new_journal,
 )
 
 logger = logging.getLogger(__name__)
@@ -115,7 +113,12 @@ def rebuild_journal_from_rows(
             "security_journal.rebuild_checkpoint_not_verified state=%s reason=%s lines=%d",
             reading.state.value, reading.reason.value if reading.reason is not None else "none", last_generation,
         )
-    _write_new_journal(journal_file, lines)
+    try:
+        write_new_journal(journal_file, lines)
+    except JournalAlreadyHasContent as error:
+        raise JournalRebuildError(
+            f"El diario de seguridad {journal_file} aparecio mientras se reconstruia; no se sobrescribe."
+        ) from error
     return JournalRebuildResult(last_generation, last_generation, verified, reading.state)
 
 
@@ -127,7 +130,7 @@ def _reconstruct(state: MirrorState, rows: Sequence[Any]) -> tuple[list[str], di
     previous_hash = GENESIS_PREV
     for entry in rows:
         try:
-            line, previous_hash = _build_pending_line(entry, state.instance_id, previous_hash)
+            line, previous_hash = build_line_from_mirror_row(entry, state.instance_id, previous_hash)
         except (JournalFormatError, ValueError, TypeError) as error:
             raise JournalRebuildError(
                 f"Una entrada del espejo (generacion {entry.generation}) no produce una linea valida "
@@ -155,43 +158,3 @@ def _require_journal_is_lost(journal_file: Path) -> None:
         )
 
 
-def _write_new_journal(journal_file: Path, lines: Sequence[str]) -> None:
-    """Crea el fichero bajo el cerrojo exclusivo, lo escribe entero y lo sincroniza; si falla lo deja como estaba.
-
-    `append_lines_to_journal` exige que el fichero exista, asi que aqui se crea. Se vuelve a comprobar que esta
-    vacio ya con el cerrojo puesto (otro proceso pudo crearlo entre la primera comprobacion y esta).
-    """
-    existed = journal_file.exists()
-    journal_file.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(journal_file, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
-    lock = _ExclusiveFileLock(descriptor)
-    failed = False
-    try:
-        try:
-            lock.acquire()
-        except BaseException:
-            failed = True
-            raise
-        try:
-            if os.fstat(descriptor).st_size > 0:
-                # Es de otro: ni se toca ni se borra.
-                raise JournalRebuildError(
-                    f"El diario de seguridad {journal_file} aparecio mientras se reconstruia; no se sobrescribe."
-                )
-            try:
-                _write_fully(descriptor, ("\n".join(lines) + "\n").encode("utf-8"))
-                os.fsync(descriptor)
-            except BaseException:
-                failed = True
-                os.ftruncate(descriptor, 0)
-                raise
-        finally:
-            lock.release()
-    finally:
-        lock.cancel()
-        os.close(descriptor)
-        if failed and not existed:
-            try:
-                journal_file.unlink()
-            except OSError:
-                logger.error("security_journal.rebuild_cleanup_failed path=%s", journal_file)

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import threading
@@ -48,6 +49,8 @@ from melora.platform.security_journal.format import (
     build_line,
     parse_line,
 )
+
+logger = logging.getLogger(__name__)
 
 JOURNAL_FILE_NAME = "journal.jsonl"
 _TAIL_WINDOW_BYTES = 64 * 1024
@@ -718,6 +721,52 @@ def append_lines_to_journal(journal_file: Path, build_lines: Callable[[_FileTail
         os.close(descriptor)
 
 
+class JournalAlreadyHasContent(Exception):
+    """`write_new_journal` encontro el fichero con contenido bajo el cerrojo; no se ha tocado."""
+
+
+def write_new_journal(journal_file: Path, lines: Sequence[str]) -> None:
+    """Crea el fichero bajo el cerrojo exclusivo, lo escribe entero y lo sincroniza; si falla lo deja como estaba.
+
+    Existe ademas de `append_lines_to_journal` porque esta CREA el fichero y la otra exige que exista: no se unifican.
+    Se vuelve a comprobar que esta vacio ya con el cerrojo puesto (otro proceso pudo crearlo entre la primera
+    comprobacion del llamante y esta); si tiene contenido lanza `JournalAlreadyHasContent` sin tocarlo ni borrarlo.
+    Si la escritura falla se trunca a 0 y se borra el fichero solo si lo creo esta llamada.
+    """
+    existed = journal_file.exists()
+    journal_file.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(journal_file, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
+    lock = _ExclusiveFileLock(descriptor)
+    failed = False
+    try:
+        try:
+            lock.acquire()
+        except BaseException:
+            failed = True
+            raise
+        try:
+            if os.fstat(descriptor).st_size > 0:
+                # Es de otro: ni se toca ni se borra.
+                raise JournalAlreadyHasContent(f"El diario de seguridad {journal_file} ya tiene contenido.")
+            try:
+                _write_fully(descriptor, ("\n".join(lines) + "\n").encode("utf-8"))
+                os.fsync(descriptor)
+            except BaseException:
+                failed = True
+                os.ftruncate(descriptor, 0)
+                raise
+        finally:
+            lock.release()
+    finally:
+        lock.cancel()
+        os.close(descriptor)
+        if failed and not existed:
+            try:
+                journal_file.unlink()
+            except OSError:
+                logger.error("security_journal.write_new_cleanup_failed path=%s", journal_file)
+
+
 def _require_same_instance(tail: _FileTail, instance_id: object) -> None:
     """H1/B2: el fichero solo vale si es el de esta base. Sin datos en el mensaje."""
     if tail.instance_id is not None and tail.instance_id != str(instance_id):
@@ -738,12 +787,14 @@ def _require_row_is_in_file(row: Any, file_fields: Sequence[Mapping[str, Any]], 
     if generation > len(file_fields):
         raise JournalCorrupt("una pendiente no figura en el diario leido; no se marca nada")
     previous_hash = GENESIS_PREV if generation == 1 else str(file_fields[generation - 2]["sha256"])
-    _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
+    _, expected_hash = build_line_from_mirror_row(row, instance_id, previous_hash)
     if expected_hash != str(file_fields[generation - 1]["sha256"]):
         raise JournalCorrupt("la linea del diario de una pendiente no coincide con la fila; no se marca nada")
 
 
-def _build_pending_line(row: Any, instance_id: object, previous_hash: str) -> tuple[str, str]:
+def build_line_from_mirror_row(row: Any, instance_id: object, previous_hash: str) -> tuple[str, str]:
+    """Linea del diario de una fila del espejo, y su sha256. Es la UNICA construccion: vaciado, reconciliacion,
+    comprobacion de arranque y reconstruccion la comparten, y de ahi sale que la reconstruccion sea byte a byte."""
     payload = json.loads(row.payload) if isinstance(row.payload, str) else row.payload
     return build_line(
         kind=row.kind,
@@ -765,7 +816,7 @@ def _require_row_is_file_tail(row: Any, tail: _FileTail, instance_id: object) ->
     """
     if row.generation != tail.last_generation:
         raise JournalCorrupt("una pendiente anterior a la cola ya esta en el fichero; no se marca nada")
-    _, expected_hash = _build_pending_line(row, instance_id, tail.prev)
+    _, expected_hash = build_line_from_mirror_row(row, instance_id, tail.prev)
     if expected_hash != tail.last_sha256:
         raise JournalCorrupt("la ultima linea del diario no coincide con la fila pendiente; no se marca nada")
 
@@ -813,7 +864,7 @@ async def _append_pending(engine: AsyncEngine, descriptor: int, policy: FlushPol
                 continue
             if row.generation != last_generation + 1:
                 break
-            line, line_hash = _build_pending_line(row, instance_id, previous_hash)
+            line, line_hash = build_line_from_mirror_row(row, instance_id, previous_hash)
             _write_fully(descriptor, (line + "\n").encode("utf-8"))
             os.fsync(descriptor)
             await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})

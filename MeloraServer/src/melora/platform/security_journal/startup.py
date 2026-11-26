@@ -45,7 +45,7 @@ from melora.platform.security_journal.writer import (
     JournalUnavailable,
     LockedLineReader,
     _FileTail,
-    _build_pending_line,
+    build_line_from_mirror_row,
     flush,
     journal_path,
     read_journal_line_hashes,
@@ -551,7 +551,7 @@ async def _check_rows_against_file(
         file_hash = hashes.get(generation)
         if previous_hash is None or file_hash is None:
             raise JournalWindowMismatch(after, until, generation)
-        _, expected_hash = _build_pending_line(row, instance_id, previous_hash)
+        _, expected_hash = build_line_from_mirror_row(row, instance_id, previous_hash)
         if expected_hash != file_hash:
             raise JournalWindowMismatch(after, until, generation)
 
