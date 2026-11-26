@@ -451,6 +451,38 @@ a medirla primero. Mi autorización estaba basada en que la bandera «ya existe�
 promete una salida que no funciona es peor que la frase anterior, que al menos decía la verdad («aún no está
 implementada»).
 
+#### 0.13.1 Las dos mediciones que había que hacer antes de encargarlo (2026-11-26)
+
+Las dos podían **tumbar** la mitad 2 antes de escribir una línea, así que van aquí para que nadie las repita:
+
+1. **¿Puede el contenedor que corre `melora journal …` escribir en el volumen `keyring`?** **Sí.** `api` monta
+   `keyring:/keyring` **con escritura** (`docker-compose.yml:303`). El servicio `restore` lo monta **`:ro`**
+   (`:351`) y el `worker` también (`:426`), pero el `restore` tiene el entrypoint clavado en `melora restore`
+   (`:338`), así que **no es el camino de esta orden**: la orden se corre como un contenedor suelto de `api`.
+   Si la respuesta hubiera sido `:ro`, **apartar el checkpoint sería imposible** y la mitad 2 habría necesitado
+   otro diseño.
+2. **¿Hace falta una primitiva nueva para resembrar?** **No.** `write_checkpoint` se niega si el checkpoint
+   **presente** va por delante (`checkpoint.py:249-251`), pero con el destino **ausente** `_read_valid_checkpoint`
+   da `None` y `contrasted_after=0` pasa la comprobación de `:243`, así que **escribe**. O sea que apartar primero
+   deja la resiembra gratis, y `sha256_at_generation` sólo se consulta cuando hay uno presente.
+
+**Y el orden no es un detalle de implementación, es el fondo del asunto:** apartar **antes** de escribir el diario
+deja al operador recuperable (un checkpoint **ausente** no niega el arranque, `checkpoint.py:78`, así que repetir
+funciona); al revés —diario escrito y apartado fallido— lo deja con un diario que no arranca **y la exportación
+gastada**, que es exactamente el fallo que §0.13 denuncia.
+
+**Dos precisiones de alcance que yo había aplanado:**
+
+- **N es un suelo, y cuenta registros del diario de cualquier clase, no cuentas.** El checkpoint puede ir
+  legítimamente por detrás del fichero (`checkpoint.py:160`), así que la diferencia de generaciones es un mínimo; y
+  el diario lleva varias clases de registro. §0.13 escribió «el número de registros perdidos», que promete más de
+  lo que el dato puede dar.
+- **Un hueco que acepto por escrito:** si el apartado sale bien y la escritura falla, el operador repite y la
+  segunda vez toma el camino «checkpoint ausente», así que **N no llega al apunte de auditoría**. Lo acepto a
+  cambio de que el fichero apartado **lleve la generación en el nombre**: la prueba sobrevive en el disco aunque el
+  número no llegue a la auditoría. Auditar en el momento del apartado sería peor — dejaría un apunte afirmando una
+  importación que puede no haber ocurrido.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
@@ -515,8 +547,13 @@ Una pieza por encargo. **Las de integración son encargos aparte**, con el códi
 5. **La cadena del diario es SHA-256 sin clave** (`format.py:144-157`), así que **una línea forjada pasa
    `parse_line`**. Por eso la importación necesita el MAC: es lo único que no puede falsificar quien no tenga el
    llavero.
-6. **El checkpoint vive en el volumen de instancia**, así que se pierde con él; `_set_aside_unverifiable`
-   (`checkpoint.py:190`) es el precedente de «aparta el checkpoint que no se puede verificar».
+6. **CORREGIDA (2026-11-26). El checkpoint NO vive en el volumen de instancia: vive en el `keyring`**
+   (`config.security_journal_checkpoint_directory`, `config.py:1417`, D-90), que es justamente el volumen que el
+   operador respalda aparte. **Lo que escribí aquí decía lo contrario y cambia el alcance entero de P9**, porque de
+   ahí sale que el checkpoint **sobrevive** a la pérdida del diario y por tanto va **por delante** de una exportación
+   antigua: ver §0.11 y §0.13. `_set_aside_unverifiable` (`checkpoint.py:190`) sigue siendo el precedente de «aparta
+   el checkpoint que no se puede verificar», y **sólo** como mecanismo: se traga el `OSError` y sigue, que es lo
+   contrario de lo que hace falta cuando el apartado es condición para escribir.
 7. **Una orden que debe correr sobre una instancia rota se despacha ANTES de `load_settings()`**. Precedente:
    `lastfm dismiss-purge-notice` (`cli.py:165-169`), con el comentario que lo justifica. Vale para
    `rebuild-from-db` y `--accept-journal-loss`, que corren con la compuerta cerrada.
