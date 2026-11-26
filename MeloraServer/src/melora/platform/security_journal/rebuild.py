@@ -66,14 +66,22 @@ class JournalCheckpointMismatch(JournalRebuildError):
 class JournalRebuildResult:
     lines_rebuilt: int
     last_generation: int
-    #: `True` solo si habia un punto de control usable y su hash coincide con la linea reconstruida.
-    checkpoint_verified: bool
-    #: Por que no se pudo verificar cuando `checkpoint_verified` es `False` (`ABSENT` o `UNVERIFIABLE`).
+    #: `USABLE` si hubo contraste; si no, por que no se pudo verificar (`ABSENT` o `UNVERIFIABLE`).
     checkpoint_state: CheckpointState
-    #: Generacion que avala el punto de control cuando `checkpoint_verified`; `None` si no hubo contraste. Puede ser
-    #: menor que `last_generation` (legitimo): entonces solo se probo el prefijo hasta ella. Nunca mayor: eso ya
-    #: lo rechaza `classify_checkpoint` como `TAIL_TRUNCATED` antes de llegar aqui.
+    #: Generacion que avala el punto de control; `None` si no hubo contraste. Puede ser menor que `last_generation`
+    #: (legitimo): entonces solo se probo el prefijo hasta ella. Nunca mayor: eso ya lo rechaza `classify_checkpoint`
+    #: como `TAIL_TRUNCATED` antes de llegar aqui.
     checkpoint_generation: int | None = None
+
+    def __post_init__(self) -> None:
+        # Un solo dato manda: «hubo contraste» y «hay generacion atestiguada» no pueden discrepar.
+        if (self.checkpoint_state is CheckpointState.USABLE) != (self.checkpoint_generation is not None):
+            raise ValueError("El resultado de la reconstruccion es incoherente: contraste y generacion atestiguada discrepan.")
+
+    @property
+    def checkpoint_verified(self) -> bool:
+        """Derivado de la generacion atestiguada: hubo contraste si y solo si hay generacion."""
+        return self.checkpoint_generation is not None
 
 
 async def rebuild_journal_from_mirror(
@@ -100,7 +108,6 @@ def rebuild_journal_from_rows(
     lines, last_hash_by_generation = _reconstruct(state, rows)
     last_generation = len(lines)
     reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
-    verified = False
     attested_generation: int | None = None
     if reading.state is CheckpointState.USABLE:
         assert reading.generation is not None and reading.sha256 is not None
@@ -116,7 +123,6 @@ def rebuild_journal_from_rows(
                 f"control atestigua la generacion {reading.generation} y lo reconstruido llega a la "
                 f"{last_generation}); o la reconstruccion o el espejo no son fiables. No se escribe nada."
             )
-        verified = True
         attested_generation = reading.generation
     else:
         logger.error(
@@ -129,7 +135,7 @@ def rebuild_journal_from_rows(
         raise JournalRebuildError(
             f"El diario de seguridad {journal_file} aparecio mientras se reconstruia; no se sobrescribe."
         ) from error
-    return JournalRebuildResult(last_generation, last_generation, verified, reading.state, attested_generation)
+    return JournalRebuildResult(last_generation, last_generation, reading.state, attested_generation)
 
 
 def _reconstruct(state: MirrorState, rows: Sequence[Any]) -> tuple[list[str], dict[int, str]]:

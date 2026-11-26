@@ -860,9 +860,10 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
 def _describe_checkpoint(result: JournalRebuildResult) -> str:
     from melora.platform.security_journal.checkpoint import CheckpointState
 
-    if result.checkpoint_verified:
-        attested = result.checkpoint_generation
-        if attested is not None and attested < result.last_generation:
+    # Decide solo la generacion atestiguada: «prueba completa» no se puede anunciar sin una.
+    attested = result.checkpoint_generation
+    if attested is not None:
+        if attested < result.last_generation:
             unattested = result.last_generation - attested
             return (
                 f"Punto de control: PARCIAL. Avala hasta la generación {attested} y coincide, pero las "

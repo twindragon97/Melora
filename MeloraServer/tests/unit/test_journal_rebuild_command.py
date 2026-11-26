@@ -59,7 +59,7 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         keyring=MagicMock(return_value=KEYRING),
         instance=AsyncMock(return_value=INSTANCE_ID),
         reconciliation=AsyncMock(return_value="idle"),
-        rebuild=AsyncMock(return_value=JournalRebuildResult(7, 7, True, CheckpointState.USABLE)),
+        rebuild=AsyncMock(return_value=JournalRebuildResult(7, 7, CheckpointState.USABLE, 7)),
         audit=AsyncMock(return_value=None),
     )
     monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
@@ -206,10 +206,10 @@ _ORIGINAL_AUDIT = cli._record_journal_rebuild_audit
 @pytest.mark.parametrize(
     ("result", "expected"),
     [
-        (JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 7), {"verified": True, "absent": False, "generation": 7}),
-        (JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 4), {"verified": True, "absent": False, "generation": 4}),
-        (JournalRebuildResult(7, 7, False, CheckpointState.ABSENT), {"verified": False, "absent": True}),
-        (JournalRebuildResult(7, 7, False, CheckpointState.UNVERIFIABLE), {"verified": False, "absent": False}),
+        (JournalRebuildResult(7, 7, CheckpointState.USABLE, 7), {"verified": True, "absent": False, "generation": 7}),
+        (JournalRebuildResult(7, 7, CheckpointState.USABLE, 4), {"verified": True, "absent": False, "generation": 4}),
+        (JournalRebuildResult(7, 7, CheckpointState.ABSENT), {"verified": False, "absent": True}),
+        (JournalRebuildResult(7, 7, CheckpointState.UNVERIFIABLE), {"verified": False, "absent": False}),
     ],
 )
 def test_el_resumen_de_auditoria_distingue_ausente_de_inverificable_y_lleva_la_generacion_avalada(
@@ -264,7 +264,7 @@ def test_punto_de_control_ausente_o_inverificable_sale_0_y_lo_dice_distinto(
     state: CheckpointState,
     word: str,
 ) -> None:
-    seams.rebuild.return_value = JournalRebuildResult(4, 4, False, state)
+    seams.rebuild.return_value = JournalRebuildResult(4, 4, state)
     typed(INSTANCE_ID, PHRASE)
 
     assert cli._journal_rebuild_from_db(settings) == 0
@@ -276,7 +276,7 @@ def test_punto_de_control_ausente_o_inverificable_sale_0_y_lo_dice_distinto(
 def test_punto_de_control_en_la_cola_dice_prueba_completa(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    seams.rebuild.return_value = JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 7)
+    seams.rebuild.return_value = JournalRebuildResult(7, 7, CheckpointState.USABLE, 7)
     typed(INSTANCE_ID, PHRASE)
 
     assert cli._journal_rebuild_from_db(settings) == 0
@@ -285,10 +285,33 @@ def test_punto_de_control_en_la_cola_dice_prueba_completa(
     assert "VERIFICADO" in output and "prueba es completa" in output and "NO están atestiguadas" not in output
 
 
+@pytest.mark.parametrize(
+    ("state", "generation"),
+    [
+        (CheckpointState.USABLE, None),  # contraste sin generacion atestiguada: prueba completa de la nada
+        (CheckpointState.ABSENT, 7),  # generacion atestiguada sin contraste
+        (CheckpointState.UNVERIFIABLE, 7),
+    ],
+)
+def test_no_se_puede_construir_un_resultado_con_contraste_y_generacion_discrepantes(
+    state: CheckpointState, generation: int | None
+) -> None:
+    with pytest.raises(ValueError, match="incoherente"):
+        JournalRebuildResult(7, 7, state, generation)
+
+
+def test_sin_generacion_atestiguada_no_se_puede_obtener_el_texto_de_prueba_completa() -> None:
+    for state in (CheckpointState.ABSENT, CheckpointState.UNVERIFIABLE):
+        result = JournalRebuildResult(7, 7, state)
+        assert result.checkpoint_verified is False
+        text = cli._describe_checkpoint(result)
+        assert "prueba es completa" not in text and "VERIFICADO" not in text
+
+
 def test_punto_de_control_por_detras_dice_hasta_donde_avala_y_cuantas_lineas_quedan(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    seams.rebuild.return_value = JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 4)
+    seams.rebuild.return_value = JournalRebuildResult(7, 7, CheckpointState.USABLE, 4)
     typed(INSTANCE_ID, PHRASE)
 
     assert cli._journal_rebuild_from_db(settings) == 0  # el veredicto no cambia
