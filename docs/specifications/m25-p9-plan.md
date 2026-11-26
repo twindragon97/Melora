@@ -730,6 +730,29 @@ agujero abierto.**
   instrucción al pie de la letra se queda con **cuentas resucitadas habilitadas** y vales del volcado vivos. Una
   instrucción incompleta en un camino de recuperación es peor que ninguna, porque se sigue con confianza.
 
+### 0.19 La decisión de diseño de §0.18, y la primera medición de integración limpia de P9 (2026-11-26)
+
+**Por qué la orden de importar NO lleva `--database-was-restored`.** La hermana la necesita porque reconstruir desde
+el espejo es legítimo **sin** restauración: la bandera es lo que distingue los dos casos. En importar no hay dos
+casos: su propia ayuda dice *«cuando el diario se perdió **y la base se restauró**»*, o sea que **la base restaurada
+es la premisa de la orden, no una declaración del operador**. Así que ahí se deja pendiente **siempre**, y añadir una
+bandera sería pedir que se declare lo que la orden ya presupone — una ceremonia que no decide nada enseña al operador
+a teclear sin leer, que es justo lo que las ceremonias de esta pieza intentan evitar.
+
+**La simetría que se busca es de EFECTO, no de firma.** Las dos órdenes acaban con la compuerta cerrada; cómo se
+llega es distinto porque las premisas son distintas. Lo dejo escrito porque la asimetría de firmas va a parecer un
+descuido a la siguiente puerta, igual que la asimetría del orden del `UPDATE` ya pareció una incoherencia hasta que
+se escribió su coste en el propio código.
+
+**Primera medición de integración limpia de P9.** `tests/integration` completa, **corrida sola**:
+**`3388 passed, 1 skipped` en 7224 s (2:00:24)**, ninguna roja. Dos cosas que conviene retener del cómo:
+
+- Las dos horas **no son el coste normal**: el intento anterior iba por el 34 % tras 48 minutos porque tenía baterías
+  de unidad encima, y al matarlo el aviso dijo **«exit code 0»**. La batería de integración **se corre sola**.
+- Es la **primera** medición de integración de toda la pieza. Hasta aquí P9 se había medido sólo con unidad y
+  arquitectura (**9052 passed, 30 skipped**), que no abren base. Decirlo importa: un verde de unidad no dice nada de
+  la compuerta, que es lo que esta pieza cambia.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado

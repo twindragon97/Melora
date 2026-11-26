@@ -66,6 +66,7 @@ from melora.platform.security_journal.format import (
     validate_chain,
 )
 from melora.platform.security_journal.reconcile import JournalReconciliationError, effective_user_deleted
+from melora.platform.security_journal.restore_pending import leave_restore_pending
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
@@ -250,6 +251,23 @@ async def import_journal_export(
     `except OSError` y tratarla como «ya escrito, no repetir», no como un fallo repetible.
     """
     lines, state, rows = await _read_export_and_mirror(engine, export_file, journal_file)
+    # Validar primero: un rechazo no debe dejar la compuerta cerrada. Despues, `pending` ANTES de escribir.
+    validate_journal_import_from_rows(
+        state,
+        rows,
+        lines,
+        export_block,
+        keyring,
+        journal_file,
+        checkpoint_file,
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
+    )
+    # Una exportacion cuya cola es EXACTAMENTE la del espejo se acepta y deja el diario igual al espejo: ninguna senal
+    # (S2 no dispara, el marcador vivia en el volumen perdido, el estado nace `idle`) y la compuerta abriria sin revocar
+    # las sesiones de las cuentas que la importacion resucita. Aqui la base restaurada es la PREMISA de la orden, no una
+    # bandera, asi que se deja pendiente siempre. Solo el camino que escribe: validar no toca nada.
+    await leave_restore_pending(engine)
     return import_journal_from_rows(
         state,
         rows,

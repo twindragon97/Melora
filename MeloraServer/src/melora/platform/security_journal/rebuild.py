@@ -45,6 +45,7 @@ from melora.platform.security_journal.checkpoint import (
 )
 from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatError, validate_chain
 from melora.platform.security_journal.reconcile import JournalReconciliationError
+from melora.platform.security_journal.restore_pending import leave_restore_pending
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
@@ -113,19 +114,6 @@ class JournalRebuildResult:
     def checkpoint_verified(self) -> bool:
         """Derivado de la generacion atestiguada: hubo contraste si y solo si hay generacion."""
         return self.checkpoint_generation is not None
-
-
-class JournalRebuiltRestoreStateNotLeft(JournalReconciliationError):
-    """YA NO LO LANZA NADIE (M25 P9: `pending` se deja ANTES del diario, ver `_leave_restore_pending`); se conserva
-    porque `cli.py` aun lo captura y esta pieza no toca `cli.py`: retirar ese `except` y esta clase es trabajo pendiente.
-
-    Significaba: el diario SI se escribio, pero no se pudo dejar el estado de restauracion pendiente: la compuerta puede abrir
-    y NINGUNA reconciliacion revocaria las sesiones. Trabajo manual del operador. No es `JournalRebuildError`: aquella
-    clase significa «no se escribio nada» y la orden la trata como repetible."""
-
-    def __init__(self, result: JournalRebuildResult, cause_name: str) -> None:
-        super().__init__(f"No se pudo dejar la restauracion pendiente ({cause_name}).")
-        self.result = result
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,7 +226,10 @@ async def rebuild_journal_from_mirror(
     """Reconstruye `journal_file` entero desde el espejo; lo contrasta con el punto de control si lo hay.
 
     El fichero no puede existir con contenido: esta orden es para un diario PERDIDO, no para repararlo.
-    Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
+    Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito. Con la bandera
+    puede lanzar tambien `RestoreStateNotLeftPending`, que NO es un `JournalRebuildError` y tampoco ha escrito nada:
+    quien llame tiene que capturarla aparte o saldra como traza (medido: el `except BaseException` del camino de la
+    consola no la nombra).
     """
     state, rows = await _read_mirror(engine, journal_file)
     if database_was_restored:
@@ -246,38 +237,10 @@ async def rebuild_journal_from_mirror(
         validate_journal_rebuild_from_rows(
             state, rows, journal_file, keyring, checkpoint_file, database_was_restored=True
         )
-        await _leave_restore_pending(engine)
+        await leave_restore_pending(engine)
     return rebuild_journal_from_rows(
         state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
     )
-
-
-# Solo desde `idle`: un estado ya sin cerrar (`pending`/`running`/`failed`) cierra la compuerta por si solo y no hay que
-# pisarlo (pisar un `running` rompe el reclamo de una reconciliacion viva). La migracion 0077 ya admite `pending`.
-_LEAVE_RESTORE_PENDING_SQL = text(
-    "UPDATE restore_reconciliation SET state = 'pending' WHERE id = 1 AND state = 'idle'"
-)
-
-
-async def _leave_restore_pending(engine: AsyncEngine) -> None:
-    """Con la base declarada restaurada, deja la compuerta CERRADA para que el arranque de `api` reconcilie y revoque.
-
-    Sin esto, la compuerta abre (ninguna senal: S1 vive en el volumen perdido, S2 no puede disparar tras reconstruir,
-    S3 nace `idle`) y las sesiones y refrescos de las cuentas que esta orden resucita sobreviven.
-
-    ORDEN: va ANTES de escribir el diario, y es el CONTRARIO del apartado del punto de control (que va despues de
-    validar y se revierte si el diario no se escribe). No es incoherencia, es el coste de cada exceso:
-    - Un punto de control apartado de MAS niega el arranque (`TAIL_TRUNCATED`): por eso se revierte.
-    - Un `pending` de MAS no quita nada: con el diario ausente el arranque ya se niega por su propia comprobacion, asi
-      que no hay servicio que perder; repetir CON la bandera no lee el estado y el `UPDATE` es no-op desde `pending`; y
-      si el operador acaba importando una exportacion, ese `pending` hace reconciliar y revocar, que es el lado seguro.
-    - Un `pending` de MENOS es el agujero: si el diario se escribe y el `UPDATE` no llega (`JournalWrittenButNotClosed`,
-      Ctrl-C tras el `fsync`, SIGKILL o corte de luz entre el `fsync` y el commit) la compuerta abre sin revocar nada, y
-      repetir esta orden esta vedado porque exige el diario perdido. Escribir despues no deja cerrar esa ventana.
-    No lo «arregleis» de vuelta a despues del diario. Un fallo aqui aborta ANTES de escribir nada y es repetible.
-    """
-    async with engine.begin() as connection:
-        await connection.execute(_LEAVE_RESTORE_PENDING_SQL)
 
 
 def rebuild_journal_from_rows(

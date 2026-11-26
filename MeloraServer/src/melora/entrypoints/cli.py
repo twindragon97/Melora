@@ -897,10 +897,12 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     deja que un operador equivocado destruya la prueba que usa la compuerta (S2 compara espejo con diario y la
     reconstruccion iguala justo esos dos numeros). Sin falsos positivos: si el volumen se perdio de verdad el
     marcador tampoco esta, y sin restauracion pendiente la base no dice lo contrario; el marcador se pierde con el
-    volumen, el estado de la base sobrevive. Un estado pendiente/en curso/fallido tampoco es un falso positivo: solo
-    puede existir si la compuerta se disparo, porque la reconciliacion se ejecuta unicamente desde el arranque de
-    `api` mientras la compuerta esta disparada (y ella solo se dispara por el marcador, S2 o una reconciliacion
-    sin terminar).
+    volumen, el estado de la base sobrevive. Un estado pendiente/en curso/fallido tampoco es un falso positivo: o lo
+    dejo la compuerta al dispararse (por el marcador, S2 o una reconciliacion sin terminar, porque la reconciliacion
+    solo corre desde el arranque de `api` con la compuerta disparada), o lo dejo un intento previo de ESTA orden o de
+    su hermana con la bandera (`leave_restore_pending`). Las dos procedencias significan lo mismo para esta guarda:
+    la base se restauro. Antes de P9 la primera era la unica, y decirlo asi caduco el dia en que estas dos ordenes
+    empezaron a escribir ese estado ellas mismas.
 
     Con `--database-was-restored` (la otra mitad de D-403) el operador declara lo INVERSO: que la base SI se
     restauro y que los borrados posteriores al volcado son incognoscibles. Esa declaracion no convive con la de
@@ -914,7 +916,8 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     la ausencia de terminal y el instance_id. N se mide
     ANTES de la primera pregunta con la entrada de solo validar y la consola solo lo transporta.
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien no poder contar las conexiones);
-    2 rechazada sin tocar nada y sin que repetir ayude (incluidos el diario que ya existe y los rechazos del motor);
+    2 rechazada sin tocar nada y sin que repetir ayude (incluidos el diario que ya existe, los rechazos del motor y
+    no poder dejar la restauracion pendiente, que exige reparar la fila unica antes de repetir);
     3 queda trabajo manual: diario ya escrito (fallo al cerrar tras el `fsync`, o al auditar) pero sin apunte de
     auditoria, o punto de control apartado que no se pudo devolver (`JournalRebuildRestoreFailed`).
     """
@@ -924,10 +927,10 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         JournalCheckpointMismatch,
         JournalRebuildError,
         JournalRebuildRestoreFailed,
-        JournalRebuiltRestoreStateNotLeft,
         require_journal_is_lost,
     )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
 
     services_exit = _application_services_block(settings)
@@ -1010,15 +1013,12 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     loss_leftover = _journal_import_loss_leftover(records_lost, superseded_by="lo reconstruido")
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring, database_was_restored=database_was_restored))
-    except JournalRebuiltRestoreStateNotLeft as exc:
-        # El diario esta escrito y la compuerta puede abrir sin reconciliar: las sesiones de las cuentas resucitadas
-        # sobrevivirian. Se intenta dejar la auditoria igualmente (la declaracion tecleada no se pierde) y se sale 3.
-        print(_restore_state_not_left_message(str(exc), exc.result), file=sys.stderr)
-        try:
-            asyncio.run(_record_journal_rebuild_audit(settings, exc.result, database_was_restored=True))
-        except Exception as audit_exc:
-            print(f"Tampoco se pudo auditar ({type(audit_exc).__name__}).", file=sys.stderr)
-        return 3
+    except RestoreStateNotLeftPending:
+        # NO es un `JournalRebuildError` ni un `OSError`: sin este `except` caeria al `except BaseException` de abajo y
+        # saldria como traza. Corre ANTES de escribir el diario, asi que no se ha tocado nada; 2 y no 1 porque repetir
+        # tal cual no ayuda: hay que reparar la fila unica primero.
+        print(_RESTORE_STATE_NOT_LEFT_MESSAGE, file=sys.stderr)
+        return _EXIT_REFUSED
     except JournalRebuildRestoreFailed as exc:
         # Subclase de `JournalRebuildError`: va ANTES. Aqui SI se toco algo (punto de control apartado sin devolver).
         print(str(exc), file=sys.stderr)
@@ -1080,14 +1080,21 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     return 0
 
 
-def _restore_state_not_left_message(reason: str, result: JournalRebuildResult) -> str:
-    return (
-        f"{reason} El diario YA está escrito ({result.lines_rebuilt} línea(s), hasta la generación "
-        f"{result.last_generation}): NO repitas la orden. Pero la compuerta de restauración puede abrir sin reconciliar, "
-        "y entonces las sesiones y refrescos de las cuentas que esta orden ha resucitado SOBREVIVEN. ANTES de arrancar "
-        "`api` revoca a mano todas las sesiones y refrescos, o deja la restauración pendiente "
-        "(`UPDATE restore_reconciliation SET state = 'pending' WHERE id = 1 AND state = 'idle'`, con el rol propietario)."
-    )
+# El estado de restauracion se deja pendiente ANTES de escribir el diario, asi que un fallo ahi no deja nada escrito y
+# NO hay remedio manual que ofrecer: se repara la fila y se repite. Aqui vivia `_restore_state_not_left_message`, que
+# ofrecia «revoca a mano todas las sesiones y refrescos» -- una instruccion INCOMPLETA, porque la reconciliacion hace
+# cuatro cosas mas: pasa a `disabled` las identidades resucitadas y revoca invitaciones pendientes y vales de
+# restablecimiento de credenciales. Quien la siguiera al pie de la letra se quedaba con cuentas resucitadas HABILITADAS
+# y vales del volcado vivos. Una instruccion incompleta en un camino de recuperacion es peor que ninguna, porque se
+# sigue con confianza. Si alguna vez hace falta un remedio manual aqui, tiene que enumerar los CUATRO efectos.
+_RESTORE_STATE_NOT_LEFT_MESSAGE = (
+    "No se ha escrito nada: el diario sigue sin existir. No se pudo dejar la restauración marcada como pendiente, y "
+    "sin esa marca la compuerta abriría sin reconciliar y las sesiones y refrescos de las cuentas que esta orden "
+    "resucita SOBREVIVIRÍAN. La fila única de `restore_reconciliation` falta o no se pudo mover: puede que el volcado "
+    "del operador no la trajera. Repónla con el rol propietario "
+    "(`INSERT INTO restore_reconciliation (id, state) VALUES (1, 'pending')`) y repite la orden. Repetirla tal cual, "
+    "sin reparar la fila, no ayuda."
+)
 
 
 def _describe_checkpoint(result: JournalRebuildResult) -> str:
@@ -1347,6 +1354,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         require_destination_is_empty,
     )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
 
     services_exit = _application_services_block(settings)
@@ -1414,6 +1422,10 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
 
     try:
         result = asyncio.run(_run_journal_import(settings, keyring, export_file, export_block, records_lost))
+    except RestoreStateNotLeftPending:
+        # Igual que en la hermana: no es un `JournalImportError`, corre antes de escribir y repetir tal cual no ayuda.
+        print(_RESTORE_STATE_NOT_LEFT_MESSAGE, file=sys.stderr)
+        return _EXIT_REFUSED
     except JournalImportRestoreFailed as exc:
         # Subclase de `JournalImportError`: va ANTES. Aqui SI se toco algo (punto de control apartado sin devolver).
         print(str(exc), file=sys.stderr)

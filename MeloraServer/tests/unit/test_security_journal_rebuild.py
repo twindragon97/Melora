@@ -32,6 +32,8 @@ from melora.platform.security_journal.rebuild import (
     rebuild_journal_from_rows,
     validate_journal_rebuild_from_rows,
 )
+from melora.platform.security_journal.reconcile import JournalReconciliationError
+from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending, leave_restore_pending
 from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
     JournalWrittenButNotClosed,
@@ -674,12 +676,24 @@ class _Interrupt(BaseException):
     """Hace de Ctrl-C sin cortar la sesion de pytest: es `BaseException`, no `Exception`, como `KeyboardInterrupt`."""
 
 
-class _RecordingEngine:
-    """Anota en `events` cada `UPDATE` que la orden intenta; `fail_with` lo hace fallar."""
+class _StateResult:
+    def __init__(self, state: str | None) -> None:
+        self._state = state
 
-    def __init__(self, events: list[str], fail_with: BaseException | None = None) -> None:
+    def scalar_one_or_none(self) -> str | None:
+        return self._state
+
+
+class _RecordingEngine:
+    """Anota en `events` cada `UPDATE` que la orden intenta; `fail_with` lo hace fallar.
+
+    Modela la fila unica: `state=None` es «la fila no esta en el volcado» (el `UPDATE` no afecta a nada); el `UPDATE`
+    real solo mueve `idle` a `pending`, como el SQL de produccion. `state` queda al final para que la prueba lo lea."""
+
+    def __init__(self, events: list[str], fail_with: BaseException | None = None, state: str | None = "idle") -> None:
         self.events = events
         self.fail_with = fail_with
+        self.state = state
 
     def begin(self) -> Any:
         return self
@@ -690,10 +704,14 @@ class _RecordingEngine:
     async def __aexit__(self, *_exc: object) -> bool:
         return False
 
-    async def execute(self, _statement: object) -> None:
-        self.events.append("update")
-        if self.fail_with is not None:
-            raise self.fail_with
+    async def execute(self, statement: object) -> _StateResult:
+        if str(statement).startswith("UPDATE"):
+            self.events.append("update")
+            if self.fail_with is not None:
+                raise self.fail_with
+            if self.state == "idle":
+                self.state = "pending"
+        return _StateResult(self.state)
 
 
 async def _rebuild_with_engine(
@@ -795,6 +813,49 @@ async def test_a_validation_failure_does_not_leave_the_state_pending(
         await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=False)
 
     assert events == [] and checkpoint_file.exists()
+
+
+# --- M25 P9: el `UPDATE` se relee; que no lance no prueba que escribiera ---
+
+
+async def test_a_missing_state_row_raises_and_writes_no_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = _RecordingEngine([], state=None)
+
+    with pytest.raises(RestoreStateNotLeftPending):
+        await _rebuild_with_engine(tmp_path, monkeypatch, engine)
+
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+async def test_an_update_that_leaves_the_state_idle_raises(tmp_path: Path) -> None:
+    class _InertEngine(_RecordingEngine):
+        async def execute(self, statement: object) -> _StateResult:
+            return _StateResult("idle")
+
+    with pytest.raises(RestoreStateNotLeftPending):
+        await leave_restore_pending(_InertEngine([]))  # type: ignore[arg-type]
+
+
+async def test_from_idle_the_state_ends_pending() -> None:
+    engine = _RecordingEngine([])
+
+    await leave_restore_pending(engine)  # type: ignore[arg-type]
+
+    assert engine.state == "pending"
+
+
+@pytest.mark.parametrize("already", ["pending", "running", "failed"])
+async def test_a_state_already_open_is_accepted_and_not_overwritten(already: str) -> None:
+    engine = _RecordingEngine([], state=already)
+
+    await leave_restore_pending(engine)  # type: ignore[arg-type]
+
+    assert engine.state == already
+
+
+def test_the_not_left_pending_error_is_a_repeatable_reconciliation_error() -> None:
+    assert issubclass(RestoreStateNotLeftPending, JournalReconciliationError)
+    assert not issubclass(RestoreStateNotLeftPending, JournalWrittenButNotClosed)
 
 
 # --- M25 P9: el detector de apartados falla CERRADO si no puede listar el directorio ---

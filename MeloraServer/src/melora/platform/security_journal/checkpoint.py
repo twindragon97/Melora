@@ -87,8 +87,10 @@ class CheckpointReading:
 
     El motivo de verdad es que negar el arranque no tendria salida: si se pierde ese volumen y la clave viene en
     linea, la instancia arrancaria bien y solo habria perdido el detector, asi que rechazarla la dejaria fallando
-    cerrada sin orden con la que desatascarla -- la que reconstruye el diario desde el espejo es de P9 y todavia
-    no existe. **Al cerrar P9 hay que revisar esta decision** (mejoras 81, punto 3).
+    cerrada sin orden con la que desatascarla. **Esa orden YA existe** (`melora journal rebuild-from-db`, y su
+    hermana `journal import-from-backup`, M25 P9), asi que el motivo de tolerarlo se ha debilitado: hoy habria
+    salida. **Al cerrar P9 hay que revisar esta decision** (mejoras 81, punto 3) -- y ya no se puede justificar
+    diciendo que no hay por donde desatascar.
     """
 
     state: CheckpointState

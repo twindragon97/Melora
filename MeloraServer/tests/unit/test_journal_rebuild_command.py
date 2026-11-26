@@ -22,7 +22,6 @@ from melora.platform.security_journal.checkpoint import CheckpointState, write_c
 from melora.platform.security_journal.rebuild import (
     JournalRebuildError,
     JournalRebuildResult,
-    JournalRebuiltRestoreStateNotLeft,
     rebuild_journal_from_rows,
 )
 from melora.platform.security_journal.startup import MirrorState
@@ -694,26 +693,6 @@ def test_con_la_bandera_se_ensena_n_y_el_aviso_de_sesiones_antes_de_la_primera_p
     assert "INCOGNOSCIBLES" in before and "RESUCITARÁN" in before
 
 
-def test_si_no_se_puede_dejar_la_restauracion_pendiente_sale_3_dice_que_revoque_y_aun_asi_audita(
-    settings: Settings,
-    seams: SimpleNamespace,
-    validate: AsyncMock,
-    typed: Callable[..., list[str]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    result = JournalRebuildResult(7, 7, CheckpointState.USABLE, 7)
-    seams.rebuild.side_effect = JournalRebuiltRestoreStateNotLeft(result, "OperationalError")
-    typed(INSTANCE_ID, RESTORED_PHRASE)
-
-    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 3
-
-    error = capsys.readouterr().err
-    assert "OperationalError" in error and "NO repitas" in error
-    assert "revoca a mano todas las sesiones" in error
-    seams.audit.assert_awaited_once()
-    assert seams.audit.await_args.kwargs == {"database_was_restored": True}
-
-
 def test_con_la_bandera_el_exito_dice_que_la_restauracion_queda_pendiente(
     settings: Settings,
     seams: SimpleNamespace,
@@ -1035,6 +1014,41 @@ def test_un_punto_de_control_apartado_que_no_se_pudo_devolver_sale_3_y_no_2(
 
     assert "sigue apartado" in capsys.readouterr().err
     seams.audit.assert_not_called()
+
+
+def test_no_poder_dejar_la_restauracion_pendiente_sale_2_y_no_como_traza(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`RestoreStateNotLeftPending` NO es un `JournalRebuildError` ni un `OSError`, asi que sin su propio `except`
+    caeria al `except BaseException` final y el operador veria una traza. Corre ANTES de escribir el diario: no se
+    toco nada, y 2 y no 1 porque repetir sin reparar la fila unica no ayuda."""
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
+
+    seams.rebuild.side_effect = RestoreStateNotLeftPending("la fila falta")
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+
+    err = capsys.readouterr().err
+    assert "No se ha escrito nada" in err
+    assert "INSERT INTO restore_reconciliation" in err
+    seams.audit.assert_not_called()
+
+
+def test_el_remedio_de_ese_fallo_no_ofrece_revocar_a_mano_las_sesiones() -> None:
+    """La version anterior del mensaje decia «revoca a mano todas las sesiones y refrescos», y era INCOMPLETA: la
+    reconciliacion hace cuatro cosas mas (pasa a `disabled` las identidades resucitadas y revoca invitaciones
+    pendientes y vales de restablecimiento). Quien la siguiera se quedaba con cuentas resucitadas HABILITADAS. Ahora
+    el estado se deja pendiente ANTES del diario, asi que no hay nada escrito y el remedio es reparar la fila."""
+    message = cli._RESTORE_STATE_NOT_LEFT_MESSAGE
+
+    assert "a mano" not in message
+    assert "NO repitas" not in message  # no hay diario escrito que impida repetir
+    assert "repite la orden" in message
 
 
 def test_el_mensaje_de_la_segunda_salida_dice_que_existe_y_con_que_orden() -> None:
