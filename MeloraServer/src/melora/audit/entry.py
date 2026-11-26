@@ -385,6 +385,9 @@ class SummaryKey(StrEnum):
     CHECKPOINT_RESEEDED = "checkpoint_reseeded"
     #: Estado del punto de control al importar (`ImportedCheckpointState`): da contexto a `records_lost_floor_count`.
     CHECKPOINT_STATE_AT_IMPORT = "checkpoint_state_at_import"
+    #: El operador declaro tecleando que la base SI se restauro (`rebuild-from-db --database-was-restored`): los
+    #: borrados posteriores al volcado son incognoscibles. Solo existe, siempre `True`, en ese camino.
+    DATABASE_DECLARED_RESTORED = "database_declared_restored"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -646,19 +649,62 @@ class ChangeSummary:
         checkpoint_verified: bool,
         checkpoint_absent: bool,
         checkpoint_generation: int | None = None,
+        *,
+        database_declared_restored: bool = False,
+        records_lost: int = 0,
+        checkpoint_set_aside: bool = False,
+        checkpoint_reseeded: bool = True,
+        checkpoint_state: ImportedCheckpointState | None = None,
     ) -> ChangeSummary:
         """Lineas y generacion reconstruidas, y que paso con el punto de control. Ausente e inverificable son cosas
         distintas: `verified=False, absent=True` es ausente; `verified=False, absent=False`, inverificable.
         `checkpoint_generation` es hasta donde avala el punto de control (un entero: el resumen no admite texto);
-        si es menor que `last_generation`, lo posterior no esta atestiguado. Solo se registra cuando hubo contraste."""
-        facts: tuple[tuple[SummaryKey, int | bool], ...] = (
+        si es menor que `last_generation`, lo posterior no esta atestiguado. Solo se registra cuando hubo contraste.
+
+        `database_declared_restored` (la declaracion inversa, D-403) hace auditable que el operador declaro que la base
+        se restauro: registra la declaracion, `records_lost_floor_count` (N, un SUELO de registros de cualquier clase;
+        0 no prueba que no hubiera perdida) y `checkpoint_state_at_import` (el mismo hecho y la misma clave que su
+        orden hermana `journal_imported`; obligatorio con la declaracion). Con `checkpoint_set_aside`,
+        `checkpoint_generation` es la del punto de control SUPERADO y se registra bajo
+        `superseded_checkpoint_generation`, nunca bajo `checkpoint_generation`: ya no avala nada y el apunte no puede
+        leerse como «avalado hasta N». Sin la declaracion el apunte es el de siempre, y pasar cualquiera de estos
+        hechos es un error de programacion."""
+        if not database_declared_restored and (
+            records_lost != 0 or checkpoint_set_aside or not checkpoint_reseeded or checkpoint_state is not None
+        ):
+            raise ValueError("los hechos de la declaracion inversa solo tienen sentido con database_declared_restored")
+        if database_declared_restored:
+            if checkpoint_state is None:
+                raise ValueError("la declaracion inversa registra el estado del punto de control")
+            if records_lost < 0 or (records_lost > 0) != checkpoint_set_aside:
+                raise ValueError("la perdida y el apartado del punto de control no pueden discrepar")
+            if not checkpoint_set_aside and not checkpoint_reseeded:
+                raise ValueError("checkpoint_reseeded solo tiene sentido si se aparto el punto de control")
+            if (checkpoint_state is ImportedCheckpointState.USABLE) != (checkpoint_generation is not None):
+                raise ValueError("el punto de control es usable si y solo si hay generacion que registrar")
+            if checkpoint_set_aside and checkpoint_verified:
+                raise ValueError("un punto de control apartado no avala nada: no puede constar como verificado")
+        facts: tuple[tuple[SummaryKey, int | bool | ImportedCheckpointState], ...] = (
             (SummaryKey.LINES_REBUILT_COUNT, lines_rebuilt),
             (SummaryKey.LAST_GENERATION, last_generation),
             (SummaryKey.CHECKPOINT_VERIFIED, checkpoint_verified),
             (SummaryKey.CHECKPOINT_ABSENT, checkpoint_absent),
         )
         if checkpoint_generation is not None:
-            facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
+            key = SummaryKey.SUPERSEDED_CHECKPOINT_GENERATION if checkpoint_set_aside else SummaryKey.CHECKPOINT_GENERATION
+            facts += ((key, checkpoint_generation),)
+        if database_declared_restored:
+            assert checkpoint_state is not None  # la guarda de arriba ya rechazo el caso contrario
+            facts += (
+                (SummaryKey.DATABASE_DECLARED_RESTORED, True),
+                (SummaryKey.RECORDS_LOST_FLOOR_COUNT, records_lost),
+                (SummaryKey.CHECKPOINT_STATE_AT_IMPORT, checkpoint_state),
+            )
+            if checkpoint_set_aside:
+                facts += (
+                    (SummaryKey.CHECKPOINT_SET_ASIDE, True),
+                    (SummaryKey.CHECKPOINT_RESEEDED, checkpoint_reseeded),
+                )
         return cls(facts=facts)
 
     @classmethod

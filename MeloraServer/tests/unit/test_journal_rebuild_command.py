@@ -708,7 +708,64 @@ def test_con_la_bandera_la_declaracion_inversa_reconstruye_audita_y_lo_dice(
     out = capsys.readouterr().out
     assert "SUPERADO y APARTADO" in out and "ya no avala nada" in out
     assert "prueba completa" not in out and "VERIFICADO" not in out
-    assert "al menos 5 registro(s)" in out and "NO queda en la auditoría" in out
+    assert "al menos 5 registro(s)" in out
+    assert "anótalo" not in out and "NO queda" not in out and "constan en la auditoría" in out
+    assert seams.audit.await_args.kwargs == {"database_was_restored": True}
+
+
+def _audited_facts(monkeypatch: pytest.MonkeyPatch, result: JournalRebuildResult, restored: bool) -> dict[str, object]:
+    import asyncio
+
+    audited: list[object] = []
+
+    async def record(_connection: object, entry: object) -> None:
+        audited.append(entry)
+
+    class _Transaction:
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *_rest: object) -> None:
+            return None
+
+    engine = MagicMock()
+    engine.begin = lambda: _Transaction()
+    engine.dispose = AsyncMock()
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
+    monkeypatch.setattr("melora.audit.store.record", record)
+    settings = SimpleNamespace(owner_database_url="postgresql+asyncpg://x")
+
+    asyncio.run(_ORIGINAL_AUDIT(settings, result, database_was_restored=restored))  # type: ignore[arg-type]
+
+    (entry,) = audited
+    return {key.value: value for key, value in entry.change_summary.facts}  # type: ignore[attr-defined]
+
+
+def test_con_la_bandera_el_apunte_lleva_la_declaracion_n_y_la_generacion_superada(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    facts = _audited_facts(monkeypatch, JournalRebuildResult(5, 5, CheckpointState.USABLE, 10, True, 5), True)
+
+    assert facts["database_declared_restored"] is True
+    assert facts["records_lost_floor_count"] == 5
+    assert facts["checkpoint_set_aside"] is True and facts["checkpoint_reseeded"] is True
+    assert facts["superseded_checkpoint_generation"] == 10
+    assert "checkpoint_generation" not in facts and facts["checkpoint_verified"] is False
+
+
+def test_con_la_bandera_y_sin_perdida_el_apunte_declara_y_dice_el_estado(monkeypatch: pytest.MonkeyPatch) -> None:
+    facts = _audited_facts(monkeypatch, JournalRebuildResult(7, 7, CheckpointState.ABSENT), True)
+
+    assert facts["database_declared_restored"] is True
+    assert facts["records_lost_floor_count"] == 0
+    assert str(facts["checkpoint_state_at_import"].value) == "absent"  # type: ignore[attr-defined]
+    assert "checkpoint_set_aside" not in facts
+
+
+def test_sin_la_bandera_el_apunte_no_lleva_ningun_hecho_de_la_declaracion(monkeypatch: pytest.MonkeyPatch) -> None:
+    facts = _audited_facts(monkeypatch, JournalRebuildResult(7, 7, CheckpointState.USABLE, 7), False)
+
+    assert set(facts) == {"lines_rebuilt_count", "last_generation", "checkpoint_verified", "checkpoint_absent", "checkpoint_generation"}
 
 
 def test_las_dos_declaraciones_no_conviven_la_vieja_ante_la_bandera_se_rechaza(

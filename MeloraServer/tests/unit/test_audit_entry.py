@@ -141,6 +141,82 @@ def test_journal_imported_rejects_a_set_aside_without_the_generation_it_set_asid
         ChangeSummary.journal_imported(5, 5, 3, 2, None, checkpoint_set_aside=True, records_lost=4)
 
 
+def test_journal_rebuilt_without_the_declaration_is_unchanged() -> None:
+    assert ChangeSummary.journal_rebuilt(7, 7, True, False, 4).as_json() == {
+        "lines_rebuilt_count": 7,
+        "last_generation": 7,
+        "checkpoint_verified": True,
+        "checkpoint_absent": False,
+        "checkpoint_generation": 4,
+    }
+
+
+def test_journal_rebuilt_declared_records_the_declaration_n_and_the_state() -> None:
+    facts = ChangeSummary.journal_rebuilt(
+        7, 7, True, False, 7, database_declared_restored=True, checkpoint_state=ImportedCheckpointState.USABLE
+    ).as_json()
+
+    assert facts["database_declared_restored"] is True
+    assert facts["records_lost_floor_count"] == 0
+    assert facts["checkpoint_state_at_import"] == "usable"
+    assert facts["checkpoint_generation"] == 7
+    assert "checkpoint_set_aside" not in facts
+
+
+def test_journal_rebuilt_set_aside_never_reads_as_attested_up_to_n() -> None:
+    facts = ChangeSummary.journal_rebuilt(
+        5,
+        5,
+        False,
+        False,
+        10,
+        database_declared_restored=True,
+        records_lost=5,
+        checkpoint_set_aside=True,
+        checkpoint_reseeded=False,
+        checkpoint_state=ImportedCheckpointState.USABLE,
+    ).as_json()
+
+    assert facts["superseded_checkpoint_generation"] == 10
+    assert "checkpoint_generation" not in facts  # sin esta clave no se lee como «avalado hasta 10»
+    assert facts["checkpoint_verified"] is False
+    assert facts["records_lost_floor_count"] == 5
+    assert facts["checkpoint_set_aside"] is True and facts["checkpoint_reseeded"] is False
+    assert facts["database_declared_restored"] is True
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"records_lost": 1},
+        {"checkpoint_set_aside": True},
+        {"checkpoint_reseeded": False},
+        {"checkpoint_state": ImportedCheckpointState.ABSENT},
+    ],
+)
+def test_journal_rebuilt_rejects_declaration_facts_without_the_declaration(kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_rebuilt(7, 7, False, True, None, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("generation", "verified", "kwargs"),
+    [
+        (None, False, {}),  # declarada sin estado
+        (7, True, {"checkpoint_state": ImportedCheckpointState.USABLE, "records_lost": 3}),  # N sin apartado
+        (10, False, {"checkpoint_state": ImportedCheckpointState.USABLE, "checkpoint_set_aside": True}),  # apartado sin N
+        (None, False, {"checkpoint_state": ImportedCheckpointState.USABLE, "checkpoint_set_aside": True, "records_lost": 3}),
+        (7, True, {"checkpoint_state": ImportedCheckpointState.USABLE, "checkpoint_reseeded": False}),
+        (None, False, {"checkpoint_state": ImportedCheckpointState.USABLE}),  # usable sin generacion
+        (7, False, {"checkpoint_state": ImportedCheckpointState.ABSENT}),  # generacion sin ser usable
+        (10, True, {"checkpoint_state": ImportedCheckpointState.USABLE, "checkpoint_set_aside": True, "records_lost": 3}),
+    ],
+)
+def test_journal_rebuilt_declared_rejects_incoherent_states(generation: int | None, verified: bool, kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_rebuilt(7, 7, verified, False, generation, database_declared_restored=True, **kwargs)
+
+
 def test_role_values_and_instance_facts_are_recorded() -> None:
     # Regla 2: "los valores de roles [...] sí se registran".
     summary = ChangeSummary(facts=((SummaryKey.FIELD, Role.ADMIN),))

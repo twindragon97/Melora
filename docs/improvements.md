@@ -4651,6 +4651,22 @@ porque no lanzó. En un camino de recuperación, suponer es el defecto.
     **No lleva migración**, medido: `audit_event.action` es texto libre a propósito y las claves del resumen no
     tienen `CHECK`. Es una pieza pequeña y va antes de cerrar P9, no a esta lista — queda escrito aquí sólo para que
     no se pierda si la jornada se corta.
+    **CERRADO el mismo día.** El apunte de la reconstrucción registra ya la declaración inversa, N y el estado del
+    punto de control, **reutilizando las claves de su orden hermana** donde significan lo mismo. Y de paso quedó
+    arreglado el dato que el agente anterior había dejado fuera: con el punto de control apartado, su generación
+    **consta** —bajo la clave del superado, nunca bajo la de «avalado hasta N»— en vez de perderse.
+
+11. **Una clave de auditoría se llama `checkpoint_state_at_import` y también la usa la RECONSTRUCCIÓN**, donde el
+    sufijo desentona. El agente lo declaró y eligió **reutilizar** la clave antes que inventar un segundo nombre
+    para el mismo hecho, y en eso acertó: dos órdenes hermanas nombrando lo mismo de dos formas es un defecto, no
+    una elección — y además rompería cualquier consulta que quiera leer las dos.
+    **Yo dije que renombrarla «hoy es gratis» y me equivoqué: lo conté y son 38 referencias en seis ficheros**, sin
+    poder usar un editor de flujo por la regla del repositorio. El riesgo que de verdad me preocupaba ya estaba
+    evitado, así que no se renombra por un sufijo.
+    **Lo que sí es accionable, y es el motivo de apuntarlo:** la ventana para renombrarla sin coste se cierra en
+    cuanto la base del owner tenga filas con esa clave, porque entonces dejaría de ser un cambio de código y
+    pasaría a necesitar tocar apuntes de auditoría ya escritos. Hoy no hay ninguna (este código es de hoy y no ha
+    corrido contra su base). Si alguien quiere el nombre exacto, **ése es el plazo**.
 
 **Lo que la auditoría confirma medido y no hay que volver a mirar:** el apartado tiene **un solo** camino y exige
 la bandera; cualquier veredicto **futuro** falla cerrado por construcción (el rechazo es el caso por defecto); la

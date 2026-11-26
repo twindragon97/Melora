@@ -1003,7 +1003,7 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         raise
 
     try:
-        asyncio.run(_record_journal_rebuild_audit(settings, result))
+        asyncio.run(_record_journal_rebuild_audit(settings, result, database_was_restored=database_was_restored))
     except BaseException as exc:
         # BaseException: el diario ya esta escrito, asi que un Ctrl-C mientras espera el INSERT dejaria 130 sin aviso.
         # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
@@ -1023,12 +1023,12 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         f"{_describe_checkpoint(result)}"
     )
     if database_was_restored:
-        # El apunte de auditoria de la reconstruccion no tiene sitio para N ni para la declaracion: se deja aqui.
         lost = (
             f"Se perdieron al menos {result.records_lost} registro(s) del diario (suelo; de cualquier clase, no "
-            "cuentas de usuario) y ese número NO queda en la auditoría: anótalo."
+            "cuentas de usuario); la declaración y ese número constan en la auditoría."
             if result.records_lost
-            else "El suelo de registros perdidos medido es 0, lo que NO prueba que no se perdiera nada."
+            else "El suelo de registros perdidos medido es 0, lo que NO prueba que no se perdiera nada; la declaración "
+            "consta en la auditoría."
         )
         print(f"Declaraste que la base SÍ se restauró: los borrados posteriores al volcado son incognoscibles. {lost}")
     print("Arranca ahora los servicios (docker compose up -d api worker).")
@@ -1132,14 +1132,37 @@ async def _run_journal_rebuild(
         await engine.dispose()
 
 
-async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebuildResult) -> None:
+async def _record_journal_rebuild_audit(
+    settings: Settings, result: JournalRebuildResult, *, database_was_restored: bool = False
+) -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+    from melora.audit.entry import (
+        AuditAction,
+        AuditActor,
+        AuditEntry,
+        AuditOutcome,
+        ChangeSummary,
+        ImportedCheckpointState,
+    )
     from melora.audit.store import record
     from melora.platform.security_journal.checkpoint import CheckpointState
 
+    # Sin la declaracion el apunte es el de siempre; con ella lleva ademas la declaracion, N y el estado. Con el punto
+    # de control apartado, su generacion va POR DELANTE del diario y ya no avala nada: `journal_rebuilt` la registra
+    # como superada, nunca como «avalado hasta N».
+    declaration_facts = (
+        {
+            "database_declared_restored": True,
+            "records_lost": result.records_lost,
+            "checkpoint_set_aside": result.checkpoint_set_aside,
+            "checkpoint_reseeded": result.checkpoint_reseeded,
+            "checkpoint_state": ImportedCheckpointState(result.checkpoint_state.value),
+        }
+        if database_was_restored
+        else {}
+    )
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
     try:
         async with engine.begin() as connection:
@@ -1149,14 +1172,15 @@ async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebui
                     action=AuditAction.JOURNAL_REBUILT_FROM_MIRROR,
                     outcome=AuditOutcome.SUCCEEDED,
                     actor=AuditActor.system(),
-                    # Con el punto de control apartado, su generacion va POR DELANTE del diario y ya no avala nada:
-                    # el apunte no la lleva, o se leeria como «avalado hasta N».
                     change_summary=ChangeSummary.journal_rebuilt(
                         result.lines_rebuilt,
                         result.last_generation,
                         result.checkpoint_verified and not result.checkpoint_set_aside,
                         result.checkpoint_state is CheckpointState.ABSENT,
-                        None if result.checkpoint_set_aside else result.checkpoint_generation,
+                        result.checkpoint_generation if database_was_restored else (
+                            None if result.checkpoint_set_aside else result.checkpoint_generation
+                        ),
+                        **declaration_facts,
                     ),
                 ),
             )
