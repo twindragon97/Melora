@@ -737,6 +737,118 @@ def test_preflight_con_fichero_existente_lo_deja_intacto(tmp_path: Path) -> None
     assert journal_file.read_bytes() == b"x\n"
 
 
+# --- La marca de «escrito» la pone la primitiva justo tras el fsync (M25 P9), no el llamante al retornar ---
+
+
+def _initial_line() -> str:
+    line, _ = build_line(
+        kind="journal_initialized", instance_id=INSTANCE_ID, generation=1, at=AT,
+        subject_digest=None, digest_key_version=None, payload={}, prev=GENESIS_PREV,
+    )
+    return line
+
+
+def _next_line(tail: object) -> str:
+    line, _ = build_line(
+        kind="journal_initialized", instance_id=INSTANCE_ID, generation=tail.last_generation + 1, at=AT,  # type: ignore[attr-defined]
+        subject_digest=None, digest_key_version=None, payload={}, prev=tail.last_sha256,  # type: ignore[attr-defined]
+    )
+    return line
+
+
+def _failing_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+
+
+def _failing_fsync(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_fsync(_descriptor: int) -> None:
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(writer_module.os, "fsync", broken_fsync)
+
+
+def test_append_camino_feliz_llama_a_on_written_una_vez_y_escribe(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    journal_file.write_bytes((_initial_line() + "\n").encode("utf-8"))
+    calls: list[str] = []
+
+    writer_module.append_lines_to_journal(journal_file, lambda tail: [_next_line(tail)], lambda: calls.append("w"))
+
+    assert calls == ["w"]
+    assert len(_lines(journal_file)) == 2
+
+
+def test_append_un_fallo_al_soltar_el_cerrojo_llega_con_la_marca_ya_puesta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    journal_file.write_bytes((_initial_line() + "\n").encode("utf-8"))
+    calls: list[str] = []
+    _failing_release(monkeypatch)
+
+    with pytest.raises(OSError, match="cerrojo"):
+        writer_module.append_lines_to_journal(journal_file, lambda tail: [_next_line(tail)], lambda: calls.append("w"))
+
+    assert calls == ["w"]
+    assert len(_lines(journal_file)) == 2
+
+
+def test_append_un_fallo_durante_la_escritura_no_marca_y_deja_el_fichero_como_estaba(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    journal_file.write_bytes((_initial_line() + "\n").encode("utf-8"))
+    before = journal_file.read_bytes()
+    calls: list[str] = []
+    _failing_fsync(monkeypatch)
+
+    with pytest.raises(OSError, match="disco lleno"):
+        writer_module.append_lines_to_journal(journal_file, lambda tail: [_next_line(tail)], lambda: calls.append("w"))
+
+    assert calls == []
+    assert journal_file.read_bytes() == before
+
+
+def test_write_new_camino_feliz_escribe_y_no_lanza(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+
+    writer_module.write_new_journal(journal_file, [_initial_line()])
+
+    assert len(_lines(journal_file)) == 1
+
+
+def test_write_new_un_fallo_tras_el_fsync_es_written_but_not_closed_y_no_deshace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    _failing_release(monkeypatch)
+
+    with pytest.raises(writer_module.JournalWrittenButNotClosed) as raised:
+        writer_module.write_new_journal(journal_file, [_initial_line()])
+
+    assert isinstance(raised.value, OSError)
+    assert len(_lines(journal_file)) == 1
+
+
+def test_write_new_un_fallo_durante_la_escritura_deja_sin_fichero_y_no_es_written_but_not_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    _failing_fsync(monkeypatch)
+
+    with pytest.raises(OSError, match="disco lleno") as raised:
+        writer_module.write_new_journal(journal_file, [_initial_line()])
+
+    assert not isinstance(raised.value, writer_module.JournalWrittenButNotClosed)
+    assert not journal_file.exists()
+
+
 def test_escritura_parcial_termina_la_linea(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_write = os.write
 

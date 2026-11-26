@@ -688,12 +688,22 @@ async def flush(
         os.close(descriptor)
 
 
-def append_lines_to_journal(journal_file: Path, build_lines: Callable[[_FileTail], Sequence[str]]) -> None:
+def append_lines_to_journal(
+    journal_file: Path,
+    build_lines: Callable[[_FileTail], Sequence[str]],
+    on_written: Callable[[], None] | None = None,
+) -> None:
     """Anexa al fichero las lineas que `build_lines(cola)` devuelve: cerrojo exclusivo, cola, escritura y `fsync`.
 
     Es la UNICA via publica de escribir el fichero fuera de `flush` (ADR-0044 decision 9). No sabe nada de tipos ni
     digests: quien llama decide QUE se escribe y construye las lineas (ya sin salto final) a partir de la cola leida
     BAJO el cerrojo, de modo que `generation` y `prev` continuan la cola real. El fichero tiene que existir.
+
+    `on_written` se llama INMEDIATAMENTE despues del `fsync`, con el cerrojo aun puesto y en el hilo que escribe: es la
+    unica forma honesta de saber que los bytes estan en disco. Marcarlo al RETORNAR miente cuando falla el
+    `lock.release()` o el `os.close()` (lanzan `OSError` con la linea ya escrita). Es el patron de `flush` con
+    `on_appended`. Debe ser trivial y no lanzar; si lanza, la linea sigue escrita y se propaga lo que lance.
+    No se llama si `build_lines` devuelve una lista vacia ni si la escritura falla (se deshace).
 
     Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`). Lanza `OSError`, `JournalLockTimeout` o `JournalCorrupt`.
     Si `build_lines` lanza o devuelve una lista vacia, no se escribe nada.
@@ -714,6 +724,8 @@ def append_lines_to_journal(journal_file: Path, build_lines: Callable[[_FileTail
                     # devolver el fichero a su tamano convierte un diario corrupto en un fallo repetible.
                     os.ftruncate(descriptor, size_before)
                     raise
+                if on_written is not None:
+                    on_written()
         finally:
             lock.release()
     finally:
@@ -725,14 +737,42 @@ class JournalAlreadyHasContent(Exception):
     """`write_new_journal` encontro el fichero con contenido bajo el cerrojo; no se ha tocado."""
 
 
+class JournalWrittenButNotClosed(OSError):
+    """El `fsync` de `write_new_journal` fue bien (el diario ESTA entero en disco) pero fallo despues, al soltar el
+    cerrojo o cerrar el descriptor. El fichero no se toca: quien captura debe decir que esta escrito, no que se repita."""
+
+
 def write_new_journal(journal_file: Path, lines: Sequence[str]) -> None:
     """Crea el fichero bajo el cerrojo exclusivo, lo escribe entero y lo sincroniza; si falla lo deja como estaba.
 
     Existe ademas de `append_lines_to_journal` porque esta CREA el fichero y la otra exige que exista: no se unifican.
     Se vuelve a comprobar que esta vacio ya con el cerrojo puesto (otro proceso pudo crearlo entre la primera
     comprobacion del llamante y esta); si tiene contenido lanza `JournalAlreadyHasContent` sin tocarlo ni borrarlo.
-    Si la escritura falla se trunca a 0 y se borra el fichero solo si lo creo esta llamada.
+    Si la escritura (hasta el `fsync`) falla se trunca a 0 y se borra el fichero solo si lo creo esta llamada.
+
+    Un `OSError` DESPUES del `fsync` (soltar el cerrojo, cerrar) se relanza como `JournalWrittenButNotClosed`, que es
+    un `OSError`: el fichero esta completo y no se deshace. Aqui es una excepcion y no un callback porque el llamante
+    (`rebuild.py`) no pasa nada a la primitiva; la marca vive en la propia primitiva igualmente.
     """
+    written = False
+
+    def mark_written() -> None:
+        nonlocal written
+        written = True
+
+    try:
+        _write_new_journal(journal_file, lines, mark_written)
+    except JournalWrittenButNotClosed:
+        raise
+    except OSError as error:
+        if written:
+            raise JournalWrittenButNotClosed(
+                f"el diario se escribio y sincronizo pero fallo despues ({type(error).__name__})"
+            ) from error
+        raise
+
+
+def _write_new_journal(journal_file: Path, lines: Sequence[str], on_written: Callable[[], None]) -> None:
     existed = journal_file.exists()
     journal_file.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(journal_file, os.O_RDWR | os.O_CREAT | _O_BINARY, 0o600)
@@ -755,6 +795,7 @@ def write_new_journal(journal_file: Path, lines: Sequence[str]) -> None:
                 failed = True
                 os.ftruncate(descriptor, 0)
                 raise
+            on_written()
         finally:
             lock.release()
     finally:

@@ -7,6 +7,7 @@ no se cuelga: el código la trata como confirmación rechazada.
 
 from __future__ import annotations
 
+import time
 import uuid
 from types import SimpleNamespace
 from typing import Callable
@@ -131,12 +132,23 @@ def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
         return SimpleNamespace(instance_id=INSTANCE_ID)
 
     def append(
-        _file: object, _keyring: object, generations: list[int], *, instance_id: str, disable_subjects: bool = False
+        _file: object,
+        _keyring: object,
+        generations: list[int],
+        *,
+        instance_id: str,
+        disable_subjects: bool = False,
+        on_written: Callable[[], None] | None = None,
     ) -> list[int]:
         assert disable_subjects, "la orden debe pedir las lineas user_disabled (D-93 frente al 4B)"
         events.append("append")
         effects.instance_ids.append(instance_id)
         effects.generations.append(sorted(generations))
+        # Como la primitiva real: avisa justo tras el fsync, y un fallo posterior (cierre, cerrojo) llega despues.
+        if on_written is not None:
+            on_written()
+        if effects.error_after_write is not None:
+            raise effects.error_after_write
         return list(range(100, 100 + effects.lines))
 
     async def record(_connection: object, entry: object) -> None:
@@ -144,7 +156,15 @@ def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
         effects.audited.append(entry)
 
     effects = SimpleNamespace(
-        events=events, disabled=[], generations=[], audited=[], instance_ids=[], lines=1, append=append, record=record
+        events=events,
+        disabled=[],
+        generations=[],
+        audited=[],
+        instance_ids=[],
+        lines=1,
+        append=append,
+        record=record,
+        error_after_write=None,
     )
     monkeypatch.setattr("melora.platform.security_journal.startup.read_mirror_state", read_mirror_state)
     monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
@@ -456,6 +476,55 @@ def test_un_fallo_de_auditoria_despues_de_anexar_sale_3_sin_volcar_el_detalle(
     assert "secreto" not in captured.out + captured.err
     # El anexo ya ocurrio y la transaccion se deshizo: la cuenta NO quedo desactivada.
     assert effects.events[-2:] == ["append", "rollback"]
+
+
+def test_un_fallo_al_cerrar_despues_del_fsync_sale_3_y_no_dice_que_se_repita(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """La linea de anulacion ESTA en disco y la transaccion hace rollback: la cuenta queda activa con el tombstone
+    anulado. Antes la marca la ponia el llamante al retornar y esto salia como 1 + «Repite la orden»."""
+    effects.error_after_write = OSError("cierre")
+    typed(INSTANCE_ID, "1")
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 3
+
+    error = capsys.readouterr().err
+    assert "NO arranques" in error and "OSError" in error
+    assert "no se ha anulado ningún tombstone" not in error and "Repite la orden" not in error
+    assert effects.events[-2:] == ["append", "rollback"]
+
+
+def test_un_ctrl_c_mientras_el_hilo_escribe_ve_la_marca_puesta_por_la_primitiva(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`asyncio.run` une el hilo del ejecutor antes de que el manejador lea la marca; con la marca puesta tras el
+    fsync por la propia primitiva, un cierre que falla despues del Ctrl-C no la deja en False."""
+    import _thread
+
+    effects.error_after_write = OSError("cierre")
+    original_append = effects.append
+
+    def interrupting_append(*args: object, **kwargs: object) -> list[int]:
+        _thread.interrupt_main()
+        time.sleep(0.2)
+        return original_append(*args, **kwargs)
+
+    effects.append = interrupting_append
+    typed(INSTANCE_ID, "1")
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    error = capsys.readouterr().err
+    assert "NO arranques" in error and "no se ha anulado ningún tombstone" not in error
 
 
 def test_un_fallo_antes_de_anexar_sale_1_y_no_deja_nada(

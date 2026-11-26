@@ -21,6 +21,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import CheckpointState, write_checkpoint
 from melora.platform.security_journal.rebuild import JournalRebuildError, JournalRebuildResult, rebuild_journal_from_rows
 from melora.platform.security_journal.startup import MirrorState
+from melora.platform.security_journal.writer import JournalWrittenButNotClosed
 
 INSTANCE_ID = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 PHRASE = "LA BASE NO SE HA RESTAURADO"
@@ -265,6 +266,20 @@ def test_un_fallo_de_disco_al_reconstruir_sale_1_y_no_audita(
     typed(INSTANCE_ID, PHRASE)
 
     assert cli._journal_rebuild_from_db(settings) == 1
+    seams.audit.assert_not_called()
+
+
+def test_un_fallo_tras_el_fsync_sale_3_y_no_dice_que_el_diario_no_queda_escrito(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seams.rebuild.side_effect = JournalWrittenButNotClosed("cierre")
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 3
+
+    error = capsys.readouterr().err
+    assert "no queda escrito" not in error and "Repite la orden" not in error
+    assert "NO repitas" in error and "JournalWrittenButNotClosed" in error
     seams.audit.assert_not_called()
 
 

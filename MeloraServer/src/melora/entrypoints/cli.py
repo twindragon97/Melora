@@ -734,7 +734,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     declaracion tecleada prohibe, no convivira con ella en una invocacion, y estas guardas deberan dejarla pasar a
     ella y solo a ella.
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
-    3 diario ya reconstruido pero sin apunte de auditoria.
+    3 diario ya escrito (fallo al cerrar tras el `fsync`, o al auditar) pero sin apunte de auditoria.
     """
     from melora.backup.restore_gate import PENDING_RECONCILIATION_STATES
     from melora.platform.config import security_journal_directory
@@ -744,7 +744,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         require_journal_is_lost,
     )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
-    from melora.platform.security_journal.writer import journal_path
+    from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
 
     if _application_services_running(settings):
         return 2
@@ -807,6 +807,15 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     except JournalRebuildError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    except JournalWrittenButNotClosed as exc:
+        # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
+        print(
+            f"Error ({type(exc).__name__}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
+            "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
+            "dejar constancia.",
+            file=sys.stderr,
+        )
+        return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)
         return 1
@@ -947,20 +956,21 @@ async def _apply_resurrection(
             now = datetime.now(timezone.utc)
             for user_id in user_ids:
                 await write_account_status(connection, user_id, "disabled", now)
-            def append_and_mark() -> list[int]:
-                # La marca la pone el propio hilo: un Ctrl-C cancela el `await` pero el hilo termina de escribir, y
-                # si la pusiera el coroutine despues del `await` el aviso de salida 3 nunca se imprimiria.
-                lines = append_overridden_to_journal(
-                    journal_path(security_journal_directory()),
-                    keyring,
-                    generations,
-                    instance_id=instance_id,
-                    disable_subjects=True,
-                )
+            def mark_journal_written() -> None:
+                # Lo llama la primitiva en el hilo que escribe, justo despues del `fsync`: un fallo al soltar el
+                # cerrojo o cerrar el descriptor, o un Ctrl-C que cancela el `await` mientras el hilo termina de
+                # escribir, ya encuentran la marca puesta (salida 3) y nunca el mensaje de «repite la orden».
                 progress.journal_written = True
-                return lines
 
-            written = await asyncio.to_thread(append_and_mark)
+            written = await asyncio.to_thread(
+                append_overridden_to_journal,
+                journal_path(security_journal_directory()),
+                keyring,
+                generations,
+                instance_id=instance_id,
+                disable_subjects=True,
+                on_written=mark_journal_written,
+            )
             await record(
                 connection,
                 AuditEntry(

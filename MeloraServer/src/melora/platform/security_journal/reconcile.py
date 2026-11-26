@@ -22,7 +22,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -266,6 +266,7 @@ def append_overridden_to_journal(
     instance_id: uuid.UUID | str,
     at: datetime | None = None,
     disable_subjects: bool = False,
+    on_written: Callable[[], None] | None = None,
 ) -> list[int]:
     """Anexa AL FICHERO uno o varios `tombstones_overridden` que superan los `user_deleted` de esas generaciones.
 
@@ -301,6 +302,9 @@ def append_overridden_to_journal(
     la misma guarda de `flush`). Lo exige el llamador porque la primitiva `append_lines_to_journal` no conoce la
     instancia esperada; sin esto, con el volumen de otra instancia se anexaria a su diario. Se comprueba BAJO el
     cerrojo, sobre la cola que se va a continuar.
+
+    `on_written` se pasa tal cual a `append_lines_to_journal`: se llama justo tras el `fsync`, antes de soltar el
+    cerrojo, para que el llamante sepa que la anulacion esta en disco aunque el cierre falle despues.
 
     Devuelve las generaciones de los OVERRIDES escritos (no las de los `user_disabled` opcionales). Sincrona y bloqueante (hasta `LOCK_TIMEOUT_SECONDS`): desde asyncio, usar
     `asyncio.to_thread`. Los mensajes llevan recuentos, nunca digests.
@@ -377,7 +381,7 @@ def append_overridden_to_journal(
         return lines
 
     try:
-        append_lines_to_journal(journal_file, build_lines)
+        append_lines_to_journal(journal_file, build_lines, on_written)
     except (OSError, JournalLockTimeout, JournalCorrupt) as error:
         raise JournalReconciliationError(
             f"no se puede escribir el diario de seguridad ({type(error).__name__})"
