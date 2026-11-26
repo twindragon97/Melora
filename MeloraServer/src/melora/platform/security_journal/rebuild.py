@@ -23,8 +23,8 @@ Ningun mensaje ni registro lleva `subject_digest` ni seudonimos: solo recuentos 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -113,48 +113,61 @@ class JournalRebuildResult:
         return self.checkpoint_generation is not None
 
 
-async def rebuild_journal_from_mirror(
-    engine: AsyncEngine,
-    journal_file: Path,
-    keyring: Keyring,
-    checkpoint_file: Path,
-    *,
-    database_was_restored: bool = False,
-) -> JournalRebuildResult:
-    """Reconstruye `journal_file` entero desde el espejo; lo contrasta con el punto de control si lo hay.
+@dataclass(frozen=True, slots=True)
+class JournalRebuildValidation:
+    """Lo que decide la validacion, y lo unico que el camino que escribe usa para decidir. Sin efectos."""
 
-    El fichero no puede existir con contenido: esta orden es para un diario PERDIDO, no para repararlo.
-    Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
-    """
+    last_generation: int
+    #: `USABLE` si hubo contraste; si no, por que no se pudo verificar (`ABSENT` o `UNVERIFIABLE`).
+    checkpoint_state: CheckpointState
+    #: Generacion del punto de control usable; `None` si no lo era. Mayor que `last_generation` si `records_lost > 0`.
+    checkpoint_generation: int | None
+    #: N: suelo de registros que el diario perdido tenia y el espejo restaurado no; 0 si no hay perdida.
+    records_lost: int
+    #: Motivo por el que el punto de control no es usable (`"none"` si lo era). Solo para el registro del que escribe.
+    checkpoint_reason: str = "none"
+    #: Lo reconstruido, para que quien escribe NO lo recalcule. `repr=False`: llevan seudonimos de sujeto.
+    lines: tuple[str, ...] = field(default=(), repr=False, compare=False)
+    sha256_by_generation: Mapping[int, str] = field(default_factory=dict, repr=False, compare=False)
+
+
+async def _read_mirror(engine: AsyncEngine, journal_file: Path) -> tuple[MirrorState, Sequence[Any]]:
     require_journal_is_lost(journal_file)
     async with engine.connect() as connection:
         state = await read_mirror_state_on(connection)
         rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
         await connection.rollback()
-    return rebuild_journal_from_rows(
+    return state, rows
+
+
+async def validate_journal_rebuild_from_mirror(
+    engine: AsyncEngine,
+    journal_file: Path,
+    keyring: Keyring,
+    checkpoint_file: Path,
+    *,
+    database_was_restored: bool,
+) -> JournalRebuildValidation:
+    """Como `rebuild_journal_from_mirror` pero SOLO valida: no aparta, no escribe diario ni punto de control."""
+    state, rows = await _read_mirror(engine, journal_file)
+    return validate_journal_rebuild_from_rows(
         state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
     )
 
 
-def rebuild_journal_from_rows(
+def validate_journal_rebuild_from_rows(
     state: MirrorState,
     rows: Sequence[Any],
     journal_file: Path,
     keyring: Keyring,
     checkpoint_file: Path,
     *,
-    database_was_restored: bool = False,
-) -> JournalRebuildResult:
-    """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion.
+    database_was_restored: bool,
+) -> JournalRebuildValidation:
+    """UNICO sitio que comprueba la reconstruccion y calcula N. Solo lee; `rebuild_journal_from_rows` lo llama.
 
-    `database_was_restored` es la declaracion INVERSA de la reconstruccion normal: «la base SI se restauro y acepto que
-    los borrados posteriores al volcado son incognoscibles». Por omision no acepta nada. Con ella y un punto de
-    control POR DELANTE de lo reconstruido (`TAIL_TRUNCATED`: el volcado restaurado llega menos lejos que el diario
-    perdido) se aparta ese punto de control (`set_aside_superseded_checkpoint`, que lanza), se escribe el diario y se
-    resiembra el punto de control con la cola reconstruida, para que el arranque diga `CORRECT`. Se REVIERTE el apartado
-    si el diario no llego a escribirse: sin revertir, el segundo intento entraria por «punto de control ausente» y no
-    contrastaria nada. `TAIL_REPLACED` y `LINE_MISSING` fallan cerrado con la declaracion: reconoce que FALTA cola, no
-    que el contenido se contradiga.
+    Con `database_was_restored=False` un punto de control por delante rechaza, igual que al escribir: para ENSENAR N
+    antes de que el operador declare, la consola lo llama con la bandera puesta.
     """
     require_journal_is_lost(journal_file)
     lines, last_hash_by_generation = _reconstruct(state, rows)
@@ -180,10 +193,68 @@ def rebuild_journal_from_rows(
         attested_generation = reading.generation
         if accepted_loss:
             records_lost = reading.generation - last_generation
-    else:
+    return JournalRebuildValidation(
+        last_generation=last_generation,
+        checkpoint_state=reading.state,
+        checkpoint_generation=attested_generation,
+        records_lost=records_lost,
+        checkpoint_reason=reading.reason.value if reading.reason is not None else "none",
+        lines=tuple(lines),
+        sha256_by_generation=last_hash_by_generation,
+    )
+
+
+async def rebuild_journal_from_mirror(
+    engine: AsyncEngine,
+    journal_file: Path,
+    keyring: Keyring,
+    checkpoint_file: Path,
+    *,
+    database_was_restored: bool = False,
+) -> JournalRebuildResult:
+    """Reconstruye `journal_file` entero desde el espejo; lo contrasta con el punto de control si lo hay.
+
+    El fichero no puede existir con contenido: esta orden es para un diario PERDIDO, no para repararlo.
+    Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
+    """
+    state, rows = await _read_mirror(engine, journal_file)
+    return rebuild_journal_from_rows(
+        state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
+    )
+
+
+def rebuild_journal_from_rows(
+    state: MirrorState,
+    rows: Sequence[Any],
+    journal_file: Path,
+    keyring: Keyring,
+    checkpoint_file: Path,
+    *,
+    database_was_restored: bool = False,
+) -> JournalRebuildResult:
+    """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion.
+
+    `database_was_restored` es la declaracion INVERSA de la reconstruccion normal: «la base SI se restauro y acepto que
+    los borrados posteriores al volcado son incognoscibles». Por omision no acepta nada. Con ella y un punto de
+    control POR DELANTE de lo reconstruido (`TAIL_TRUNCATED`: el volcado restaurado llega menos lejos que el diario
+    perdido) se aparta ese punto de control (`set_aside_superseded_checkpoint`, que lanza), se escribe el diario y se
+    resiembra el punto de control con la cola reconstruida, para que el arranque diga `CORRECT`. Se REVIERTE el apartado
+    si el diario no llego a escribirse: sin revertir, el segundo intento entraria por «punto de control ausente» y no
+    contrastaria nada. `TAIL_REPLACED` y `LINE_MISSING` fallan cerrado con la declaracion: reconoce que FALTA cola, no
+    que el contenido se contradiga.
+    """
+    validation = validate_journal_rebuild_from_rows(
+        state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
+    )
+    lines = validation.lines
+    last_generation = validation.last_generation
+    last_hash_by_generation = validation.sha256_by_generation
+    attested_generation = validation.checkpoint_generation
+    records_lost = validation.records_lost
+    if validation.checkpoint_state is not CheckpointState.USABLE:
         logger.error(
             "security_journal.rebuild_checkpoint_not_verified state=%s reason=%s lines=%d",
-            reading.state.value, reading.reason.value if reading.reason is not None else "none", last_generation,
+            validation.checkpoint_state.value, validation.checkpoint_reason, last_generation,
         )
     superseded = records_lost > 0
     set_aside_path: Path | None = None
@@ -198,7 +269,7 @@ def rebuild_journal_from_rows(
                 f"({type(error).__name__}); no se escribe nada."
             ) from error
     try:
-        write_new_journal(journal_file, lines)
+        write_new_journal(journal_file, list(lines))
     except JournalWrittenButNotClosed:
         # El diario ESTA escrito y entero: revertir dejaria un punto de control por delante de un diario bueno y el
         # arranque se negaria (`TAIL_TRUNCATED`).
@@ -238,7 +309,7 @@ def rebuild_journal_from_rows(
     return JournalRebuildResult(
         last_generation,
         last_generation,
-        reading.state,
+        validation.checkpoint_state,
         attested_generation,
         checkpoint_set_aside=superseded,
         records_lost=records_lost,

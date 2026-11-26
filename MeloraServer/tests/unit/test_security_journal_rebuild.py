@@ -24,7 +24,9 @@ from melora.platform.security_journal.rebuild import (
     JournalCheckpointMismatch,
     JournalRebuildError,
     JournalRebuildResult,
+    JournalRebuildValidation,
     rebuild_journal_from_rows,
+    validate_journal_rebuild_from_rows,
 )
 from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
@@ -481,3 +483,70 @@ def test_the_result_rejects_incoherent_states(fields: dict[str, Any]) -> None:
 def test_the_result_rejects_a_checkpoint_ahead_that_was_not_set_aside() -> None:
     with pytest.raises(ValueError, match="incoherente"):
         JournalRebuildResult(5, 5, CheckpointState.USABLE, 9)
+
+
+# --- La entrada de SOLO VALIDAR: ensena N sin tocar nada, y es el unico sitio que decide ---
+
+
+def _validate(tmp_path: Path, count: int = 5, *, declared: bool = True) -> JournalRebuildValidation:
+    return validate_journal_rebuild_from_rows(
+        _mirror_state(count),
+        _mirror_entries(count),
+        tmp_path / "instance" / "journal.jsonl",
+        KEYRING,
+        tmp_path / "keyring" / "journal.checkpoint",
+        database_was_restored=declared,
+    )
+
+
+def test_validate_returns_n_with_the_checkpoint_ahead_and_touches_nothing(tmp_path: Path) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path, generation=9)
+    before = checkpoint_file.read_bytes()
+
+    validation = _validate(tmp_path)
+
+    assert (validation.last_generation, validation.checkpoint_state, validation.checkpoint_generation) == (
+        5, CheckpointState.USABLE, 9
+    )
+    assert validation.records_lost == 4
+    assert checkpoint_file.read_bytes() == before
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+    assert _superseded(checkpoint_file) == []
+    assert "subject" not in repr(validation) and "journal_initialized" not in repr(validation)
+
+
+def test_validate_and_write_agree_on_n(tmp_path: Path) -> None:
+    _plant_ahead_checkpoint(tmp_path, generation=9)
+
+    validated = _validate(tmp_path)
+    written = _restored_rebuild(tmp_path)
+
+    assert validated.records_lost == written.records_lost == 4
+    assert validated.last_generation == written.last_generation
+
+
+def test_validate_rejects_a_checkpoint_ahead_without_the_declaration(tmp_path: Path) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+
+    with pytest.raises(JournalCheckpointMismatch, match="tail_truncated"):
+        _validate(tmp_path, declared=False)
+
+    assert _superseded(checkpoint_file) == [] and not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+def test_validate_rejects_a_real_tail_replaced_even_with_the_declaration(tmp_path: Path) -> None:
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 3, sha256="f" * 64)
+
+    with pytest.raises(JournalCheckpointMismatch, match="tail_replaced"):
+        _validate(tmp_path)
+
+
+def test_validate_refuses_a_live_journal(tmp_path: Path) -> None:
+    journal_file = tmp_path / "instance" / "journal.jsonl"
+    journal_file.parent.mkdir()
+    journal_file.write_text("x\n", encoding="utf-8")
+
+    with pytest.raises(JournalRebuildError, match="ya existe"):
+        _validate(tmp_path)
