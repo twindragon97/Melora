@@ -25,6 +25,7 @@ from melora.platform.security_journal.journal_import import (
     import_journal_from_rows,
 )
 from melora.platform.security_journal.startup import MirrorState
+from melora.platform.security_journal.writer import JournalWrittenButNotClosed, _ExclusiveFileLock
 
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 OTHER_INSTANCE = "7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
@@ -396,6 +397,25 @@ def test_existing_destination_with_content_fails_closed_and_is_untouched(destina
     with pytest.raises(JournalImportError, match="ya existe y no esta vacio"):
         run_import(destination, lines, block_for(lines))
     assert destination.read_text(encoding="utf-8") == "vivo\n"
+
+
+def test_a_failure_after_the_fsync_propagates_written_but_not_closed_and_keeps_the_file(
+    destination: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El diario ESTA escrito: la señal no se traga ni se convierte en `JournalImportError` («no se importo nada»)."""
+    original_release = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original_release(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+    lines = journal_lines(5)
+
+    with pytest.raises(JournalWrittenButNotClosed):
+        run_import(destination, lines, block_for(lines))
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
 
 
 def test_checkpoint_ahead_of_the_export_rejects_says_how_many_are_missing_and_writes_nothing(

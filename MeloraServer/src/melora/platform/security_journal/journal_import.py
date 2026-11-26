@@ -111,7 +111,10 @@ async def import_journal_export(
     """Valida `export_file` contra la base, el bloque `journal_export` del manifiesto y el llavero; luego escribe.
 
     El destino no puede existir con contenido: esto es para un diario PERDIDO. Lanza `JournalImportError` sin haber
-    escrito nada (salvo fallo de E/S, que `write_new_journal` deshace).
+    escrito nada. Un fallo de E/S DURANTE la escritura (hasta el `fsync`) lo deshace `write_new_journal` y llega como
+    `OSError`. Un fallo POSTERIOR al `fsync` (soltar el cerrojo, cerrar) deja el diario ESCRITO y entero, no se deshace
+    y se propaga como `JournalWrittenButNotClosed` (un `OSError`): quien llame debe capturarla ANTES de cualquier
+    `except OSError` y tratarla como «ya escrito, no repetir», no como un fallo repetible.
     """
     require_destination_is_empty(journal_file)
     try:
