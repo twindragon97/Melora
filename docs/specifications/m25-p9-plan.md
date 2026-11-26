@@ -350,18 +350,39 @@ la auditoría planteó como hipótesis, y es mío, no suyo: el camino está abie
 Resultado: **una línea de anulación de borrado nace en el espejo**, que es exactamente lo que ADR-0044 decisión 9
 declara imposible. La guarda de `writer.stage()` no se rodea: se **ignora**, porque es Python y esto es SQL.
 
-**Qué daño hace, dicho con su alcance.** Por sí sola, nada: el fichero es la fuente de verdad y
-`read_effective_records` lee el **fichero**. El daño aparece al combinarla con P9: si el diario se pierde y el
-operador ejecuta `melora journal rebuild-from-db`, la fila forjada **se reconstruye como línea legítima**, y como la
-verificación del punto de control es **de prefijo** (hallazgo C2 de la auditoría), puede salir incluso
-«VERIFICADO». Requiere ejecutar SQL arbitrario como `melora_app` —inyección o ejecución de código en el proceso de
-`api`—, así que no es trivial; pero la guarda existe precisamente para que ni siquiera eso valga.
+**CORRECCIÓN (misma sesión): escribí dos frases que prometían de más, y las dos eran mías.**
 
-**Remedio, barato y exactamente en el espíritu del invariante:** que
-`security_journal_entry_insert_guard` **rechace `tombstones_overridden` en `INSERT`**. Esa clase **nunca** puede
-prepararse legítimamente en el espejo —lo dice la propia guarda de Python—, así que la comprobación no tiene falsos
-positivos: el único camino legítimo de esa fila al espejo es el paso 8 de la reconciliación, que **copia del
-fichero** con el rol propietario. Lleva **migración**, así que entra en la tanda del final de M25.
+**Primera: dije «por sí sola, nada», y lo contradice código que yo ya había leído.** Con la fila **marcada**, el
+espejo pasa a tener un `max_journaled_generation` por encima de la cola del fichero, y
+`verify_journal_against_mirror` **niega el arranque**. O sea que la variante de los tres pasos no es silenciosa: es
+una **denegación de servicio** que además deja una trampa armada para la reconstrucción.
+
+**Segunda, y es la que importa: hay una variante SIN el paso 3 que es mucho peor, y no necesita P9 para nada.**
+Medido en `writer._append_pending`: lee las filas **pendientes** y las convierte en líneas con
+`build_line_from_mirror_row` **sin filtrar por `kind`**. Así que una fila forjada que se deje **pendiente** (pasos 1
+y 2, sin marcar) la anexa **el vaciado periódico normal** al diario **vivo**, encadenada y con su hash correcto. No
+hace falta perder el diario, ni que el operador ejecute nada, ni que nadie reconstruya: la anulación del borrado
+entra por la puerta de servicio y **surte efecto**. Eso sube la gravedad: la guarda de `stage()` es lo único que lo
+impide, y es Python.
+
+**Tercera: mi remedio era malo y habría roto el paso 8.** Propuse que el disparador de `INSERT` rechazara la clase
+`tombstones_overridden`. Medido: el disparador prohíbe `journaled_at IS NOT NULL` en `INSERT` **para todos, incluido
+el propietario**, así que el paso 8 (`replay_journal_into_mirror`) inserta **pendiente y luego marca**
+(`_REPLAY_INSERT_SQL` con `journaled_at NULL`, después `_REPLAY_MARK_JOURNALED_SQL`). Un rechazo por `kind` a secas
+habría tumbado la reconciliación. «Sin falsos positivos» era exactamente la clase de frase que llevo todo el día
+cazando en otros.
+
+**El remedio correcto es en Python, sin migración, y lo prueba un comentario del propio paso 8:** *«La línea YA está
+en el fichero: sin esto el vaciado la vería pendiente y la anexaría otra vez.»* De ahí sale el invariante verdadero:
+una fila legítima de `tombstones_overridden` en el espejo **siempre corresponde a una línea que ya está en el
+fichero**, porque nació allí. Luego en `_append_pending`, una fila pendiente de esa clase que caiga **por encima de
+la cola del fichero** —la que se **anexaría**— sólo puede ser forjada: **fallo cerrado ahí**. Las filas del paso 8
+caen por debajo de la cola y se **marcan**, que es la rama que ya existe, así que no hay falso positivo. Y la ventana
+entre el `INSERT` y el `UPDATE` del paso 8 va dentro de **una transacción**, así que ningún vaciado concurrente la
+ve.
+
+El endurecimiento del disparador puede ir **además**, pero condicionado a lo que el paso 8 necesita, no por `kind` a
+secas; y ya no es la defensa principal.
 
 **La lección de método:** la auditoría no midió esto, lo **pidió**, y acertó al pedirlo. Y mis dos primeras
 mediciones fueron falsas por mis propios datos —`table_privileges` no ve los permisos por columna, y
