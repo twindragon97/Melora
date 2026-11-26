@@ -864,6 +864,14 @@ async def _append_pending(engine: AsyncEngine, descriptor: int, policy: FlushPol
                 continue
             if row.generation != last_generation + 1:
                 break
+            if row.kind == _OVERRIDDEN_KIND:
+                # Una fila legitima de esta clase ya esta en el fichero (nacio alli y el paso 8 de la reconciliacion
+                # la copio), asi que cae por debajo de la cola y se MARCA arriba. Una que se anexaria solo puede
+                # haberse forjado en el espejo por SQL, saltandose `stage`; anexarla anularia el borrado.
+                raise JournalCorrupt(
+                    f"la generacion {row.generation} es de clase {_OVERRIDDEN_KIND} y esta clase no puede nacer en "
+                    "el espejo, solo en el fichero desde la consola; no se anexa"
+                )
             line, line_hash = build_line_from_mirror_row(row, instance_id, previous_hash)
             _write_fully(descriptor, (line + "\n").encode("utf-8"))
             os.fsync(descriptor)

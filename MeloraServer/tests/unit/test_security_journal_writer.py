@@ -329,6 +329,52 @@ def test_flush_no_marca_si_la_linea_de_la_cola_difiere_de_la_pendiente(tmp_path:
     assert database.entries[2]["journaled_at"] is None
 
 
+def _mirror_overridden_row(database: FakeDatabase, generation: int) -> dict:
+    """Fila `tombstones_overridden` pendiente en el espejo, con el contador a su altura."""
+    database.generation = generation
+    database.entries[generation] = {
+        "generation": generation, "kind": "tombstones_overridden", "subject_digest": DIGEST,
+        "digest_key_version": 1, "tombstone_id": None, "payload": {"via": "console"}, "at": AT,
+        "journaled_at": None,
+    }
+    return database.entries[generation]
+
+
+def test_flush_falla_cerrado_con_una_fila_tombstones_overridden_forjada_en_el_espejo(tmp_path: Path) -> None:
+    """M25 P9: la clase nace en el fichero; una pendiente de esa clase por encima de la cola se forjo por SQL."""
+    database, journal_file = _flushed_two(tmp_path)
+    forged = _mirror_overridden_row(database, 3)
+
+    with pytest.raises(JournalCorrupt) as raised:
+        asyncio.run(flush(database.engine(), journal_file))
+    assert "3" in str(raised.value) and "tombstones_overridden" in str(raised.value)
+    assert str(DIGEST) not in str(raised.value)
+    assert forged["journaled_at"] is None
+    assert len(_lines(journal_file)) == 2
+
+
+def test_flush_marca_sin_error_una_tombstones_overridden_que_ya_esta_en_el_fichero(tmp_path: Path) -> None:
+    """Contraprueba (paso 8 de la reconciliacion): la fila nacio en el fichero y cae por debajo o en la cola."""
+    database, journal_file = _flushed_two(tmp_path)
+    row = _mirror_overridden_row(database, 3)
+    _, previous_hash = validate_chain(_lines(journal_file))
+    line, _ = writer_module.build_line_from_mirror_row(SimpleNamespace(**row), INSTANCE_ID, previous_hash)
+    with journal_file.open("ab") as handle:
+        handle.write((line + "\n").encode("utf-8"))
+
+    assert asyncio.run(flush(database.engine(), journal_file)) == 0
+    assert row["journaled_at"] is not None
+    assert len(_lines(journal_file)) == 3
+
+
+def test_flush_sigue_anexando_una_pendiente_de_otra_clase_por_encima_de_la_cola(tmp_path: Path) -> None:
+    database, journal_file = _flushed_two(tmp_path)
+    _stage(database)
+
+    assert asyncio.run(flush(database.engine(), journal_file)) == 1
+    assert len(_lines(journal_file)) == 3
+
+
 def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None:
     """N4 (H2): dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
     database = FakeDatabase()
