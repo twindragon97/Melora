@@ -449,7 +449,7 @@ def test_elegir_por_numero_una_cuenta_con_dos_versiones_cubre_las_dos_generacion
     assert effects.disabled == [(USER_IDS["ana"], "disabled")]
 
 
-def test_un_ctrl_c_despues_de_anexar_avisa_con_el_aviso_de_salida_3_y_se_propaga(
+def test_un_ctrl_c_despues_de_anexar_avisa_y_sale_con_el_codigo_3(
     settings: Settings,
     seams: SimpleNamespace,
     typed: Callable[..., list[str]],
@@ -457,16 +457,41 @@ def test_un_ctrl_c_despues_de_anexar_avisa_con_el_aviso_de_salida_3_y_se_propaga
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """El 3 es la senal «se toco algo y queda trabajo manual»: `SystemExit` sigue desenrollando la pila, pero el
+    codigo de salida real es 3 y no 130."""
+
     async def interrupted_record(_connection: object, _entry: object) -> None:
         raise KeyboardInterrupt
 
     monkeypatch.setattr("melora.audit.store.record", interrupted_record)
     typed(INSTANCE_ID, "1")
 
+    with pytest.raises(SystemExit) as exit_info:
+        cli._restore_historical(settings, _args("--ignore-tombstones"))
+
+    assert exit_info.value.code == 3
+    assert "NO arranques" in capsys.readouterr().err
+
+
+def test_un_ctrl_c_antes_de_anexar_se_propaga_y_no_sale_3(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    effects: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def interrupted_append(*_args: object, **_kwargs: object) -> list[int]:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("melora.platform.security_journal.reconcile.append_overridden_to_journal", interrupted_append)
+    typed(INSTANCE_ID, "1")
+
     with pytest.raises(KeyboardInterrupt):
         cli._restore_historical(settings, _args("--ignore-tombstones"))
 
-    assert "NO arranques" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "NO arranques" not in error
 
 
 def test_un_fallo_de_auditoria_despues_de_anexar_sale_3_sin_volcar_el_detalle(
@@ -535,9 +560,10 @@ def test_un_ctrl_c_mientras_el_hilo_escribe_ve_la_marca_puesta_por_la_primitiva(
     effects.append = interrupting_append
     typed(INSTANCE_ID, "1")
 
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(SystemExit) as exit_info:
         cli._restore_historical(settings, _args("--ignore-tombstones"))
 
+    assert exit_info.value.code == 3
     error = capsys.readouterr().err
     assert "NO arranques" in error and "no se ha anulado ningún tombstone" not in error
 

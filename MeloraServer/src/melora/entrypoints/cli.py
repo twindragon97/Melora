@@ -619,7 +619,9 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             if not isinstance(exc, Exception):
-                raise
+                # SystemExit y no `raise`: el codigo de salida tiene que ser 3 («se toco algo, queda trabajo manual»)
+                # y no 130; sigue desenrollando la pila, asi que los `finally` y `atexit` corren igual.
+                raise SystemExit(3) from None
             return 3
         if not isinstance(exc, (SQLAlchemyError, OSError, DatabaseUnavailableError, JournalReconciliationError)):
             raise
