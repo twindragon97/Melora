@@ -4566,6 +4566,84 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 105. Lo que las dos puertas de P9 dejaron sin bloquear, con decisión explícita (2026-11-26)
+
+Las dos puertas sobre `41d2cdf4..HEAD` devolvieron **16** hallazgos de revisión y **14** de auditoría. Los
+bloqueantes se arreglaron en la jornada (y uno de ellos resultó ser un agujero del **camino normal**, no de P9:
+ficha `m25-p9-plan.md` §0.11). Lo que queda aquí es lo que **se decidió no bloquear**, con su motivo — porque un
+hallazgo aparcado sin motivo escrito vuelve como si fuera nuevo.
+
+**Endurecimiento del fichero del diario, en la próxima pieza que lo toque:**
+
+1. **`Path.exists` donde el propio proyecto documenta que está mal.** `rebuild.require_journal_is_lost` y
+   `journal_import.require_destination_is_empty` usan `exists()` + `st_size`, mientras
+   `backup/restore_plan.write_restore_marker` lleva un comentario explicando por qué eso es el check equivocado
+   (*«`exists` sigue el enlace y ve "no existe" ante uno colgante»*) y usa `path_presence`. Con el diario como enlace
+   colgante, las dos guardas dicen «perdido» y `write_new_journal` escribe **donde apunte el enlace**. **No bloquea
+   porque el daño se queda en denegación de servicio:** el lector del arranque usa `open_regular_file_descriptor` y
+   rechaza lo que no sea fichero corriente. Remedio: `path_presence`, y `O_NOFOLLOW|O_EXCL` al crear. *(Nota: la
+   guarda nueva de `rebuild-from-db` ya usa `path_presence` para el marcador; estas dos siguen con `exists`.)*
+2. **`write_new_journal` puede desenlazar un fichero que no creó.** Lee `existed` **antes** del `os.open(O_CREAT)`, y
+   si `lock.acquire()` falla, el `finally` desenlaza — incluso si otro proceso creó el fichero en esa ventana, que
+   es justo la carrera que la función existe para manejar. Su docstring afirma «se borra sólo si lo creó esta
+   llamada», y eso **no está garantizado**. Remedio: decidir `created` desde el propio `open`, y no desenlazar nunca
+   sin haber obtenido el cerrojo.
+3. **La exportación aportada por el operador se lee sin tope y sin la lectura segura del proyecto.**
+   `import_journal_export` hace `export_file.read_bytes()`: sin límite de tamaño y sin comprobar que es un fichero
+   corriente, cuando ya existe `platform/safe_read` y `checkpoint.read_checkpoint` lo usa **por este motivo**. Una
+   FIFO cuelga la orden; un fichero enorme agota memoria.
+4. **`_cross_check_against_mirror` se salta en silencio la validación más fuerte.** Devuelve 0 —ningún contraste
+   byte a byte— cuando `state.max_journaled_generation is None`, **sin exigir que `rows` esté vacío**. Con un
+   contador restaurado a NULL y filas marcadas presentes, no contrasta nada y no lo dice. Debería fallar cerrado.
+5. **La prueba de arquitectura ya no cubre lo que el ADR dice que cubre.**
+   `test_overridden_journal_writers_are_confined.py` guarda `append_lines_to_journal` y
+   `append_overridden_to_journal`, pero **`write_new_journal` no está en `GUARDED_NAMES`**, y es la que escribe un
+   diario entero desde cero. La enmienda de ADR-0039 («una prueba de arquitectura fija quién puede llamar a **las
+   dos** funciones que escriben el fichero») **nace caducada**: son tres.
+
+**Documentación que promete más que el código** (la clase dominante del día, y estas son mías):
+
+6. **ADR-0039 §6 y su gemelo de ADR-0044** dicen que la reconstrucción *«se verifica contra el punto de control […]
+   y si no cuadra, fallo cerrado sin escribir nada»*, y que *«es demostrable, no un acto de fe»*, **sin excepción
+   enumerada**. El código sí la tiene: con el punto de control `ABSENT` o `UNVERIFIABLE` se registra error y **se
+   reconstruye igual**, con la declaración tecleada como única premisa. Puede ser lo correcto (ADR-0044 decisión 8),
+   pero el invariante que un lector futuro se lleva es **falso**.
+7. **La verificación del punto de control es de PREFIJO, y el mensaje y la auditoría la presentan como completa.**
+   `classify_checkpoint` da `CORRECT` cuando el punto de control va **por detrás** y el sha de esa generación casa:
+   eso prueba el prefijo, no que el espejo esté completo. El código **tiene** el dato para distinguir
+   `== last_generation` (prueba completa) de `< last_generation` (sólo prefijo) y **lo tira**:
+   `ChangeSummary.journal_rebuilt` guarda un booleano `checkpoint_verified`, no la generación atestiguada. Remedio:
+   llevar la generación al mensaje **y** al apunte. *(Esto estaba en la lista de bloqueantes y se baja aquí sólo si
+   no entra en M25; si entra, se borra de esta sección.)*
+8. **`docs/specifications/m25-backup.md` escribe `melora restore historical` con espacio**, y el código implementa
+   `restore-historical`. Es lo que el operador teclea.
+9. **ADR-0004 §8.7 cita tablas que no son las que se leen** (`user_tombstone` y `tombstone_journal_entry`; el código
+   lee `security_journal_entry`/`security_journal_state`). Deriva de nombres del diseño viejo.
+
+**Decisiones explícitas de no hacer:**
+
+10. **`_group_by_account` empareja `min(digest_key_version)` con el `subject_digest` del primero visto**, así que el
+    registro agrupado tiene digest y versión **incoherentes**. Hoy no se usa (sólo se leen `user_id` y
+    `generations`), pero `plan_overridden_records` recibe exactamente esa terna: es un arma cargada. **Decisión:
+    quitar los dos campos del tipo agrupado** cuando se vuelva a tocar ese código.
+11. **`JournalImportResult.mac_verified` es siempre `True` y `freshness_proven` siempre `False`.** Son constantes
+    disfrazadas de medición. Se dejan **a propósito**: `freshness_proven` documenta en el tipo lo que ninguna
+    validación puede probar, y es más útil ahí que ausente. Queda dicho para que nadie lo lea como un resultado.
+12. **La reconstrucción sólo se audita si sale bien.** Un `JournalCheckpointMismatch` —que es precisamente la señal
+    de espejo manipulado o de vaciado interrumpido— no deja fila en `audit_event`, sólo texto en `stderr`.
+    **Decisión pendiente del owner**, no de código: si un **rechazo** debe dejar apunte.
+13. **El apunte de auditoría de la reconstrucción se inserta con el rol propietario** donde bastaría el de
+    aplicación. Prioridad baja: con los servicios parados, abrir una segunda conexión con otro rol tiene su propio
+    coste.
+
+**Y una medición pendiente, que se infirió y no se midió:** la guarda de «servicios parados»
+(`restore_guard.application_role_names`) cuenta las conexiones de `melora_app` y `melora_worker`, **no las del rol
+propietario**, y `api` abre motores con el rol propietario en su **fase de arranque** (reconciliación incluida). O
+sea que un `api` reconciliando podría no tener ninguna conexión de los dos roles contados y la guarda devolvería 0
+mientras **escribe el diario**. La auditoría lo infirió leyendo y **no lo midió contra un contenedor**; hay que
+medirlo antes de decidir si se incluye el rol propietario en el recuento (excluyendo el propio backend por `pid`) o
+se toma un cerrojo de aviso que el arranque de `api` también tome.
+
 ## 104. `pytest --log-level=INFO` encuentra líneas de registro que revientan, y hay que volver a pasarlo (2026-11-25)
 
 **Barrido medido el 2026-11-25 sobre 8755 pruebas.** La batería normal estaba **verde** y con el logging formateando
