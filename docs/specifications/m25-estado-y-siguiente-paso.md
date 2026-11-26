@@ -1,8 +1,11 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-26 — P9 con DOS órdenes completas y el motor de importar cerrado. Y un AGUJERO DE
-> SEGURIDAD encontrado y cerrado que NO era de P9: estaba en el camino normal.**
+> Última actualización: **2026-11-26 (segunda tanda del día) — la bandera `--accept-journal-loss` ya da la salida
+> que el ADR especifica, los TRES bloqueantes de la segunda pasada de puertas están cerrados, y está medido que un
+> diario importado acaba con el servidor ARRANCADO.** Batería unidad+arquitectura **8919 pasadas, 30 saltadas**,
+> medida por mí sobre lo comitado. Lo de la mañana (un agujero de seguridad del camino normal, no de P9) sigue
+> contado más abajo y está cerrado.
 >
 > ## LO MÁS IMPORTANTE DE LA JORNADA, por si sólo se lee esto
 >
@@ -25,28 +28,41 @@
 > **condicionado a lo que el paso 8 necesita, nunca por `kind` a secas** — un rechazo por clase habría tumbado la
 > reconciliación, y eso ya lo propuse mal yo una vez.
 >
+> ## LO QUE SE CERRÓ EN LA SEGUNDA TANDA DEL DÍA
+>
+> - **`--accept-journal-loss` ya hace lo que el ADR dice** (`fda58195`), y en sus **dos mitades**, porque la primera
+>   sola es una trampa: permitir escribir sin resembrar dejaría el arranque negándose igual y **la exportación
+>   gastada**, que es de un solo uso. Apartar el punto de control va **antes** de escribir, y revertirlo si el
+>   diario no se escribe (`a15769ed`) — sin eso, **un primer intento fallido desactivaba en silencio la comprobación
+>   de frescura** para el segundo.
+> - **Los tres bloqueantes de la segunda pasada de puertas**, los tres verificados por mí antes de encargar:
+>   D-404 estaba en **una** de las tres órdenes y una tubería resucitaba cuentas (`2a99412f`); un **Ctrl-C** en el
+>   momento justo dejaba el diario escrito, sin apunte y sin aviso, con salida 130 (`28d548d9`); y **tres** frases
+>   negaban una salida que ya existe (`1017daae`) — la tercera la encontré yo y además **recomendaba el remedio
+>   equivocado**.
+> - **Medido lo que decidía si P9 cumple:** un diario importado dispara la señal **S2** de la compuerta, pero la
+>   reconciliación la **abre sola** y no reescribe el diario, así que el operador acaba con el servidor **arrancado**.
+>   Prueba de integración `test_journal_ahead_of_mirror_gate.py`, ejecutada también por mí.
+>
 > ## SIGUIENTE PASO AL RETOMAR, en orden
 >
-> 0. **Cerrar los bloqueantes de las dos puertas**, que ya están clasificados. Hechos: el agujero de arriba, la
->    importación que **rechazaba una exportación legítima** tras un `restore-historical` (`b8a88274`: la vigencia
->    vive ahora en un solo sitio) y la validación del punto de control **antes** de escribir (`81f7a60c`,
->    `d3f2002b`). **Faltan:** la señal de restauración que `rebuild-from-db` no mira (en curso), la marca de
->    «escrito» que pone el llamante al retornar —una sola raíz para tres hallazgos—, los **códigos de salida** que
->    contradicen su propio contrato (con pruebas que los **fijan**: actualizarlas, no relajarlas) y la generación
->    atestiguada en el mensaje y en la auditoría.
-> 1. **Lo que falta de las órdenes.** Hechas `restore-historical` y `journal rebuild-from-db`; el **motor** de
->    importar está cerrado y probado, le falta la **orden de consola** (y con ella el arreglo del despacho, que hoy
->    manda toda la familia `journal` a reconstruir). **Y antes de contarlo como salida, leer la fila de ADR-0004
->    §8.7:** `--accept-journal-loss` parece ser una **bandera de la importación**, no una cuarta orden; si lo es,
->    importar **sin** ella no es todavía una salida, porque el punto de control por delante es el caso **normal**.
-> 2. **Que los mensajes de S4 y S5 nombren la salida.** Hoy dicen sólo «no se arranca» y «reponga el fichero del
->    volumen de instancia»: **ninguno nombra una orden**, y P9 es justo la salida que no existía. Medido en
->    `startup.verify_journal_against_mirror` y en `restore_gate.refusal_message`. **Cuidado:** puede haber pruebas
->    que fijen esas cadenas literales; si las hay, se **actualizan**, no se relajan.
-> 3. **El re-cierre de las dos puertas** sobre todo lo escrito después de su primera pasada.
-> 4. **La única decisión que es del owner:** endurecer o no la compuerta de arranque (ADR-0044 **decisión 8** la dejó
->    blanda **a propósito**, porque negar el arranque «no tendría salida hasta que exista P9»). **P9 es esa salida**,
->    así que al cerrarla hay que preguntárselo.
+> 1. **La orden de consola de importar**, con lo que falta de ella: enseñar **N antes** de la declaración tecleada
+>    (el motor da una entrada de sólo validar para eso: la consola **no** debe calcular N por su cuenta), avisar
+>    cuando la resiembra falló, **avisar de que la reconciliación posterior revoca todas las sesiones** de la
+>    instancia, y que el caso de «reversión fallida» salga **3** y no 2, porque ahí **sí** se tocó algo.
+> 2. **La otra mitad de D-403:** la bandera de `rebuild-from-db` con la declaración **inversa** (la base **sí** se
+>    restauró). Trampa ya identificada: hace justo lo que la declaración tecleada actual prohíbe, no pueden convivir
+>    en una invocación, y las guardas de señal de restauración tienen que dejarla pasar **a ella y sólo a ella**.
+>    **Y hay que mirar antes qué hace `rebuild.py` con un punto de control por delante**, porque es el mismo
+>    problema de §0.13 por otra puerta: una reconstrucción desde un espejo restaurado acaba **por debajo** del punto
+>    de control que sobrevivió, así que probablemente necesite el mismo apartado y la misma resiembra.
+> 3. **El re-cierre de las dos puertas** sobre todo lo escrito después de su segunda pasada.
+> 4. **Las decisiones que son del owner, no mías**, las dos para el cierre de M25:
+>    - endurecer o no la **compuerta de arranque** (ADR-0044 **decisión 8** la dejó blanda **a propósito**, porque
+>      negar el arranque «no tendría salida hasta que exista P9»; **P9 es esa salida**);
+>    - la **revisión que el código se prometió a sí mismo** y que no consta: la tolerancia de la importación a un
+>      punto de control **ausente o inverificable** (`checkpoint.py`, comentario de `CheckpointReading`; §106 de
+>      improvements). Probablemente se quede, pero concluirlo es parte de cerrar P9.
 >
 > **Lo que NO ha cambiado y sigue siendo deuda con el owner:** su base en **0074** con trece migraciones por entrar
 > —**P9 no añade ninguna**, medido—, la imagen de `api` sólo hasta la **0076** (**rehornear api+worker juntos**), y
