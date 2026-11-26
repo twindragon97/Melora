@@ -531,7 +531,8 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
 
     Orden de las guardas (todas rechazan con 2 sin tocar nada): bandera -> servicios parados -> `instance_id` tecleado
     -> seleccion -> segunda confirmacion si es `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
-    Un fallo de lectura del estado (base, disco, diario, llavero) sale 1; un error al CONTAR conexiones, las dos veces, sale 2.
+    Un fallo de lectura del estado (base, disco, diario, llavero) sale 1, y tambien un error al CONTAR conexiones
+    (repetible); conexiones abiertas sale 2 (hay que parar los servicios antes).
     """
     from melora.platform.security_journal.reconcile import JournalReconciliationError
 
@@ -543,8 +544,9 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
-    if _application_services_running(settings):
-        return 2
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
 
     try:
         keyring = _load_keyring_read_only(settings)
@@ -596,8 +598,9 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
     # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
     # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
-    if _application_services_running(settings):
-        return 2
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
 
     progress = _ResurrectionProgress()
     try:
@@ -633,8 +636,16 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
-def _application_services_running(settings: Settings) -> bool:
-    """Imprime el motivo y devuelve True si `api`/`worker` siguen conectados o no se pudo comprobar."""
+_EXIT_RETRYABLE = 1
+_EXIT_REFUSED = 2
+
+
+def _application_services_block(settings: Settings) -> int | None:
+    """Imprime el motivo y devuelve el codigo de salida si hay que parar; `None` si se puede seguir.
+
+    `2` si `api`/`worker` siguen conectados (hay que pararlos antes: repetir sin cambiar nada no sirve). `1` si no se
+    pudo CONTAR las conexiones (la base puede volver: repetir si puede ayudar). En ambos casos no se ha tocado nada.
+    """
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
@@ -651,15 +662,16 @@ def _application_services_running(settings: Settings) -> bool:
         connections = asyncio.run(count_connections())
     except (SQLAlchemyError, OSError) as exc:
         print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
-        return True
-    if connections:
-        print(
-            f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
-            "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
-            "no se ha hecho nada.",
-            file=sys.stderr,
-        )
-    return bool(connections)
+        return _EXIT_RETRYABLE
+    if not connections:
+        return None
+    print(
+        f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
+        "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
+        "no se ha hecho nada.",
+        file=sys.stderr,
+    )
+    return _EXIT_REFUSED
 
 
 _DATABASE_NOT_RESTORED_PHRASE = "LA BASE NO SE HA RESTAURADO"
@@ -733,7 +745,8 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     D-403 (pendiente): la bandera con la declaracion INVERSA («la base SI se restauro») hara justo lo que la
     declaracion tecleada prohibe, no convivira con ella en una invocacion, y estas guardas deberan dejarla pasar a
     ella y solo a ella.
-    Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
+    Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien no poder contar las conexiones);
+    2 rechazada sin tocar nada y sin que repetir ayude (incluidos el diario que ya existe y los rechazos del motor);
     3 diario ya escrito (fallo al cerrar tras el `fsync`, o al auditar) pero sin apunte de auditoria.
     """
     from melora.backup.restore_gate import PENDING_RECONCILIATION_STATES
@@ -746,8 +759,9 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     from melora.platform.security_journal.reconcile import JournalReconciliationError
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
 
-    if _application_services_running(settings):
-        return 2
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
 
     if _restore_marker_blocks_rebuild(security_journal_directory()):
         return 2
@@ -758,7 +772,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         require_journal_is_lost(journal_path(security_journal_directory()))
     except JournalRebuildError as exc:
         print(str(exc), file=sys.stderr)
-        return 1
+        return 2
 
     try:
         keyring = _load_keyring_read_only(settings)
@@ -796,17 +810,18 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         print("Declaración distinta; no se ha hecho nada.", file=sys.stderr)
         return 2
 
-    if _application_services_running(settings):
-        return 2
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
 
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring))
     except JournalCheckpointMismatch as exc:
         print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}", file=sys.stderr)
-        return 1
+        return 2
     except JournalRebuildError as exc:
         print(str(exc), file=sys.stderr)
-        return 1
+        return 2
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
         print(

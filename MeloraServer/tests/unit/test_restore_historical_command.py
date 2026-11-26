@@ -333,7 +333,19 @@ def test_camino_feliz_con_una_cuenta_anexa_una_vez_desactiva_audita_y_manda_arra
     assert effects.instance_ids == [INSTANCE_ID]
 
 
-@pytest.mark.parametrize("second_count", [3, OSError("red")])
+def test_si_no_se_pueden_contar_las_conexiones_sale_1_sin_preguntar(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    """No se ha tocado nada y la base puede volver: repetir SI ayuda, asi que es 1 y no 2."""
+    seams.count.side_effect = OSError("red")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._restore_historical(settings, _args("--ignore-tombstones")) == 1
+    assert prompts == []
+    seams.state.assert_not_called()
+
+
+@pytest.mark.parametrize(("second_count", "expected_code"), [(3, 2), (OSError("red"), 1)])
 def test_si_api_arranca_mientras_el_operador_lee_no_se_hace_ningun_efecto(
     settings: Settings,
     seams: SimpleNamespace,
@@ -341,14 +353,17 @@ def test_si_api_arranca_mientras_el_operador_lee_no_se_hace_ningun_efecto(
     effects: SimpleNamespace,
     capsys: pytest.CaptureFixture[str],
     second_count: object,
+    expected_code: int,
 ) -> None:
-    """TOCTOU de duracion humana: el recuento se REPITE tras las preguntas; sin el, la reconciliacion purgaria la cuenta."""
+    """TOCTOU de duracion humana: el recuento se REPITE tras las preguntas; sin el, la reconciliacion purgaria la cuenta.
+
+    Conexiones abiertas: 2 (hay que parar los servicios). No poder contarlas: 1 (repetible)."""
     seams.count.side_effect = [0, second_count]
     typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
 
     code = cli._restore_historical(settings, _args("--ignore-tombstones"))
 
-    assert code == 2
+    assert code == expected_code
     assert seams.count.await_count == 2
     assert effects.events == [] and effects.instance_ids == []
     assert "no se ha hecho nada" in capsys.readouterr().err

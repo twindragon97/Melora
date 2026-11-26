@@ -103,6 +103,29 @@ def test_con_api_o_worker_vivos_se_niega_sin_preguntar(
     seams.rebuild.assert_not_called()
 
 
+def test_si_no_se_pueden_contar_las_conexiones_sale_1_sin_preguntar(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    """No se ha tocado nada y la base puede volver: repetir SI ayuda, asi que es 1 y no 2."""
+    seams.count.side_effect = OSError("red")
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 1
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+
+
+def test_si_no_se_pueden_contar_las_conexiones_tras_las_preguntas_sale_1(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.count.side_effect = [0, OSError("red")]
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 1
+    assert seams.count.await_count == 2
+    seams.rebuild.assert_not_called()
+
+
 def test_un_instance_id_mal_tecleado_rechaza_y_no_pide_la_declaracion(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]]
 ) -> None:
@@ -298,7 +321,7 @@ def test_si_el_fichero_ya_existe_el_mensaje_lo_explica(
     seams.rebuild.side_effect = real_engine
     typed(INSTANCE_ID, PHRASE)
 
-    assert cli._journal_rebuild_from_db(settings) == 1
+    assert cli._journal_rebuild_from_db(settings) == 2
 
     error = capsys.readouterr().err
     assert "ya existe y no esta vacio" in error and "no sobrescribe" in error
@@ -315,7 +338,7 @@ def test_si_el_diario_ya_existe_no_se_pregunta_nada(
     journal.write_text("algo\n", encoding="utf-8")
     prompts = typed(INSTANCE_ID, PHRASE)
 
-    assert cli._journal_rebuild_from_db(settings) == 1
+    assert cli._journal_rebuild_from_db(settings) == 2
 
     error = capsys.readouterr().err
     assert "ya existe y no esta vacio" in error and "no sobrescribe" in error
@@ -442,7 +465,7 @@ def test_un_punto_de_control_que_no_cuadra_nombra_las_dos_causas_y_no_escribe(
     seams.rebuild.side_effect = real_engine
     typed(INSTANCE_ID, PHRASE)
 
-    assert cli._journal_rebuild_from_db(settings) == 1
+    assert cli._journal_rebuild_from_db(settings) == 2
 
     error = capsys.readouterr().err
     assert "se manipuló" in error
@@ -457,7 +480,7 @@ def test_otro_rechazo_del_motor_no_lleva_el_texto_de_las_dos_causas(
     seams.rebuild.side_effect = JournalRebuildError("El espejo no tiene ninguna entrada anexada que reconstruir")
     typed(INSTANCE_ID, PHRASE)
 
-    assert cli._journal_rebuild_from_db(settings) == 1
+    assert cli._journal_rebuild_from_db(settings) == 2
     assert "se manipuló" not in capsys.readouterr().err
 
 
