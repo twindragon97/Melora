@@ -791,6 +791,8 @@ def console_keyring(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.delenv(SECRET_KEY_FILE_ENV, raising=False)
     monkeypatch.setenv(SECRET_KEY_ENV, base64.b64encode(os.urandom(32)).decode("ascii"))
+    # D-404: bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
+    monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: True)
 
 
 def test_the_command_deletes_only_after_the_account_name_is_typed_back(

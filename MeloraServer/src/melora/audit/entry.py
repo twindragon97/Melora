@@ -251,6 +251,16 @@ class ToolchainUpdateResult(StrEnum):
     SMOKE_FAILED = "smoke_failed"
 
 
+class ImportedCheckpointState(StrEnum):
+    """Estado del punto de control al importar el diario. Enum propio y no el de `platform.security_journal`: el
+    resumen solo admite enums registrados aqui. Sin el, un N = 0 por punto de control AUSENTE no se distingue de
+    «no hubo perdida»."""
+
+    USABLE = "usable"
+    ABSENT = "absent"
+    UNVERIFIABLE = "unverifiable"
+
+
 class SessionRevokeScope(StrEnum):
     ONE = "one"
     OTHERS = "others"
@@ -373,6 +383,8 @@ class SummaryKey(StrEnum):
     #: control firmado. El punto de control puede ir legitimamente por detras del fichero.
     RECORDS_LOST_FLOOR_COUNT = "records_lost_floor_count"
     CHECKPOINT_RESEEDED = "checkpoint_reseeded"
+    #: Estado del punto de control al importar (`ImportedCheckpointState`): da contexto a `records_lost_floor_count`.
+    CHECKPOINT_STATE_AT_IMPORT = "checkpoint_state_at_import"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -454,6 +466,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     CredentialResetRevokeCause,
     ToolchainUpdateResult,
     RefreshSkipReason,
+    ImportedCheckpointState,
     LastFmPendingOutcome,
     CatalogKind,
 )
@@ -659,6 +672,7 @@ class ChangeSummary:
         checkpoint_set_aside: bool = False,
         records_lost: int = 0,
         checkpoint_reseeded: bool = True,
+        checkpoint_state: ImportedCheckpointState | None = None,
     ) -> ChangeSummary:
         """Lineas y generacion importadas, hasta donde se cruzo con el espejo y cuantas lineas quedan por encima (sin
         fila del espejo con la que contrastarlas). `freshness_loss_accepted` es siempre `True`: la orden no importa sin
@@ -668,14 +682,18 @@ class ChangeSummary:
         nada: se registra bajo `superseded_checkpoint_generation` (nunca bajo `checkpoint_generation`, para que un
         apunte no pueda leerse como «avalado hasta N»), junto con `checkpoint_set_aside`, `records_lost_floor_count`
         (un SUELO, de registros de cualquier clase) y `checkpoint_reseeded`. Esos tres hechos solo existen en ese caso;
-        fuera de el, pasar valores que lo contradigan es un error de programacion."""
+        fuera de el, pasar valores que lo contradigan es un error de programacion.
+
+        `checkpoint_state`, si se pasa, se registra siempre (la orden lo pasa siempre): `records_lost_floor_count = 0`
+        con el punto de control AUSENTE o INVERIFICABLE no prueba que no hubiera perdida. Opcional solo para no
+        cambiar los apuntes de quien no lo pasa."""
         if not checkpoint_set_aside and (records_lost != 0 or not checkpoint_reseeded):
             raise ValueError("records_lost y checkpoint_reseeded solo tienen sentido si se aparto el punto de control")
         if checkpoint_set_aside and checkpoint_generation is None:
             # Solo se aparta un punto de control USABLE, asi que su generacion existe siempre. Sin esto, el estado
             # incoherente se podria construir y el apunte diria «se aparto» sin decir QUE se aparto, en silencio.
             raise ValueError("un punto de control apartado tiene generacion: no se puede apartar lo que no era usable")
-        facts: tuple[tuple[SummaryKey, int | bool], ...] = (
+        facts: tuple[tuple[SummaryKey, int | bool | ImportedCheckpointState], ...] = (
             (SummaryKey.LINES_IMPORTED_COUNT, lines_imported),
             (SummaryKey.LAST_GENERATION, last_generation),
             (SummaryKey.MIRROR_CROSS_CHECKED_THROUGH, mirror_cross_checked_through),
@@ -692,6 +710,8 @@ class ChangeSummary:
             )
         elif checkpoint_generation is not None:
             facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
+        if checkpoint_state is not None:
+            facts += ((SummaryKey.CHECKPOINT_STATE_AT_IMPORT, checkpoint_state),)
         return cls(facts=facts)
 
     @classmethod

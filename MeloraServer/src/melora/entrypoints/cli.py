@@ -754,13 +754,27 @@ async def _read_reconciliation_state(settings: Settings) -> str:
         await engine.dispose()
 
 
-def _journal_written_without_audit_message(reason: str) -> str:
+def _journal_written_without_audit_message(reason: str, extra: str = "") -> str:
     """Aviso de «el fichero ya esta completo pero no hay apunte de auditoria»: lo comparten las dos ordenes y los
-    dos caminos (un `OSError` tras el `fsync` y una interrupcion)."""
-    return (
+    dos caminos (un `OSError` tras el `fsync` y una interrupcion). `extra` lo anade una orden con datos propios."""
+    message = (
         f"Error ({reason}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
         "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
         "dejar constancia."
+    )
+    return message + extra
+
+
+def _journal_import_loss_leftover(records_lost: int) -> str:
+    """Lo que le queda al operador de la pérdida aceptada cuando la importación sale 3: el punto de control quedó
+    apartado y N no consta en la auditoría. Vacío si no se perdió nada (no se apartó ningún punto de control); si no,
+    empieza por un espacio para pegarse al aviso que ya había."""
+    if not records_lost:
+        return ""
+    return (
+        " Además, el punto de control quedó APARTADO (superado por la exportación) y puede no haberse resembrado: "
+        "hasta el vaciado siguiente las copias de seguridad no se admitirán. "
+        f"Se perdieron al menos {records_lost} registro(s) y ese número NO queda auditado: anótalo."
     )
 
 
@@ -774,7 +788,7 @@ def _journal_has_content(journal_file: Path) -> bool:
         return False
 
 
-def _exit_if_interrupted_after_journal_written(exc: BaseException, journal_file: Path) -> None:
+def _exit_if_interrupted_after_journal_written(exc: BaseException, journal_file: Path, extra: str = "") -> None:
     """Para el `except BaseException` de la escritura. Un Ctrl-C (o `SystemExit`...) tras el `fsync` no pasa por
     `JournalWrittenButNotClosed`, que solo envuelve `OSError`: sin esto la orden saldria 130 con el diario completo y
     sin ningun aviso. Si el diario NO esta escrito (o es una `Exception` que ya trataban los demas `except`) no
@@ -784,7 +798,7 @@ def _exit_if_interrupted_after_journal_written(exc: BaseException, journal_file:
     trabajo manual») y no 130; sigue desenrollando la pila, asi que los `finally` y `atexit` corren igual."""
     if isinstance(exc, Exception) or not _journal_has_content(journal_file):
         return
-    print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
+    print(_journal_written_without_audit_message(type(exc).__name__, extra), file=sys.stderr)
     raise SystemExit(3) from None
 
 
@@ -1186,14 +1200,17 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         return _EXIT_REFUSED
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
-        print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
+        print(
+            _journal_written_without_audit_message(type(exc).__name__, _journal_import_loss_leftover(records_lost)),
+            file=sys.stderr,
+        )
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al importar; el diario no queda escrito. Repite la orden.", file=sys.stderr)
         return _EXIT_RETRYABLE
     except BaseException as exc:
         # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
-        _exit_if_interrupted_after_journal_written(exc, journal_file)
+        _exit_if_interrupted_after_journal_written(exc, journal_file, _journal_import_loss_leftover(records_lost))
         raise
 
     try:
@@ -1204,7 +1221,8 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         print(
             f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
             f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
-            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
+            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia."
+            + _journal_import_loss_leftover(result.records_lost),
             file=sys.stderr,
         )
         if not isinstance(exc, Exception):
@@ -1289,7 +1307,14 @@ async def _record_journal_import_audit(settings: Settings, result: JournalImport
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+    from melora.audit.entry import (
+        AuditAction,
+        AuditActor,
+        AuditEntry,
+        AuditOutcome,
+        ChangeSummary,
+        ImportedCheckpointState,
+    )
     from melora.audit.store import record
 
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
@@ -1310,6 +1335,7 @@ async def _record_journal_import_audit(settings: Settings, result: JournalImport
                         checkpoint_set_aside=result.checkpoint_set_aside,
                         records_lost=result.records_lost,
                         checkpoint_reseeded=result.checkpoint_reseeded,
+                        checkpoint_state=ImportedCheckpointState(result.checkpoint_state.value),
                     ),
                 ),
             )
@@ -1737,6 +1763,8 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
     from melora.identity.user_deletion import UserDeletionError, delete_user
 
     username = args.username.strip()
+    if not _require_interactive_terminal():
+        return 2
     print(
         f"Se va a ELIMINAR la cuenta `{username}`: sus sesiones y permisos se borran y su "
         "rastro de auditoría queda seudonimizado. No se puede deshacer.",
@@ -1815,6 +1843,9 @@ def _break_glass(settings: Settings) -> int:
         return 2
     except (SQLAlchemyError, OSError) as exc:
         print(_keyring_infrastructure_failure(exc), file=sys.stderr)
+        return 2
+
+    if not _require_interactive_terminal():
         return 2
 
     print(

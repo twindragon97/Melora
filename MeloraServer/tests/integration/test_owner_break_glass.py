@@ -96,6 +96,12 @@ async def _clear(settings: Settings) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    # D-404: bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
+    monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: True)
+
+
+@pytest.fixture(autouse=True)
 async def _clean(test_db_env: Settings):
     await apply_migrations()
     await _clear(test_db_env)

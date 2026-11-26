@@ -25,6 +25,7 @@ from melora.audit.entry import (
     AuditOutcome,
     AuditResource,
     AuditResourceType,
+    ImportedCheckpointState,
     ChangeSummary,
     PersonalField,
     SessionRevokeScope,
@@ -103,6 +104,13 @@ def test_journal_imported_normal_path_is_unchanged() -> None:
         "freshness_loss_accepted": True,
         "checkpoint_generation": 4,
     }
+
+
+@pytest.mark.parametrize("state", list(ImportedCheckpointState))
+def test_journal_imported_records_the_checkpoint_state_when_given(state: ImportedCheckpointState) -> None:
+    facts = ChangeSummary.journal_imported(5, 5, 3, 2, None, checkpoint_state=state).as_json()
+
+    assert facts["checkpoint_state_at_import"] == state.value
 
 
 def test_journal_imported_set_aside_records_the_three_facts_and_never_claims_an_attestation() -> None:

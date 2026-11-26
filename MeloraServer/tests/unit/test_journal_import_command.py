@@ -612,12 +612,14 @@ def test_el_resumen_de_auditoria_lleva_los_recuentos_y_el_reconocimiento(
     (entry,) = audited
     assert entry.action.value == "journal.imported_from_backup"  # type: ignore[attr-defined]
     facts = {key.value: value for key, value in entry.change_summary.facts}  # type: ignore[attr-defined]
-    wanted: dict[str, int | bool] = {
+    wanted: dict[str, int | bool | str] = {
         "lines_imported_count": 5,
         "last_generation": 5,
         "mirror_cross_checked_through": 3,
         "lines_beyond_mirror_count": 2,
         "freshness_loss_accepted": True,
+        # Siempre, para que un N = 0 se lea con su contexto: AUSENTE no es «no hubo perdida».
+        "checkpoint_state_at_import": result.checkpoint_state.value,
     }
     if checkpoint_generation is not None:
         wanted["checkpoint_generation"] = checkpoint_generation
@@ -657,6 +659,84 @@ def test_el_resumen_de_auditoria_con_apartado_lleva_los_tres_hechos_y_no_avala(
     assert facts["checkpoint_reseeded"] is False
     assert facts["superseded_checkpoint_generation"] == 9
     assert "checkpoint_generation" not in facts
+    assert facts["checkpoint_state_at_import"] == "usable"
+
+
+# --- Lo que queda al operador cuando sale 3 con perdida aceptada ---
+
+
+def test_un_fallo_tras_el_fsync_con_perdida_dice_el_apartado_y_n(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.validate.return_value = _validation(records_lost=4)
+    seams.run.side_effect = JournalWrittenButNotClosed("cierre")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    error = capsys.readouterr().err
+    assert "APARTADO" in error and "al menos 4 registro(s)" in error and "NO queda auditado" in error
+
+
+def test_un_fallo_de_auditoria_con_perdida_dice_el_apartado_y_n(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.validate.return_value = _validation(records_lost=4)
+    seams.run.return_value = _set_aside_result()
+    seams.audit.side_effect = RuntimeError("x")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    error = capsys.readouterr().err
+    assert "APARTADO" in error and "al menos 4 registro(s)" in error
+
+
+def test_un_ctrl_c_tras_el_fsync_con_perdida_dice_el_apartado_y_n(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.writer import journal_path
+
+    async def interrupted_after_fsync(*_args: object) -> JournalImportResult:
+        journal_path(seams.instance_dir).write_text("linea\n", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    seams.validate.return_value = _validation(records_lost=4)
+    seams.run.side_effect = interrupted_after_fsync
+    typed(INSTANCE_ID)
+
+    with pytest.raises(SystemExit):
+        cli._journal_import_from_backup(settings, args)
+
+    error = capsys.readouterr().err
+    assert "APARTADO" in error and "al menos 4 registro(s)" in error
+
+
+def test_sin_perdida_los_avisos_de_salida_3_no_hablan_de_apartado(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.side_effect = JournalWrittenButNotClosed("cierre")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    assert "APARTADO" not in capsys.readouterr().err
 
 
 # --- N antes de la declaracion (D-403) ---
