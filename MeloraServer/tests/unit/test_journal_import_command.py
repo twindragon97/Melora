@@ -1,0 +1,488 @@
+"""`melora journal import-from-backup` (M25 P9): despacho, guardas, bandera, terminal, auditoria y mensaje.
+
+El motor (`security_journal/journal_import.py`) esta probado aparte; aqui se prueba la consola. Andamio tomado de
+`test_journal_rebuild_command.py`: `typed` parchea `builtins.input` y lanza `EOFError` al agotarse.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Callable
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from melora.backup.restore_plan import read_backup_manifest as _REAL_READ_MANIFEST
+from melora.entrypoints import cli
+from melora.platform.config import DatabaseRoleCredentials, Environment, Settings
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.checkpoint import CheckpointState
+from melora.platform.security_journal.journal_import import FRESHNESS_LIMIT, JournalImportError, JournalImportResult
+from melora.platform.security_journal.writer import JournalWrittenButNotClosed
+
+INSTANCE_ID = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
+KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
+def _result(lines_beyond_mirror: int = 2) -> JournalImportResult:
+    return JournalImportResult(
+        lines_imported=5,
+        last_generation=5,
+        mirror_cross_checked_through=5 - lines_beyond_mirror,
+        lines_beyond_mirror=lines_beyond_mirror,
+        mac_verified=True,
+        freshness_proven=False,
+        checkpoint_state=CheckpointState.ABSENT,
+        checkpoint_generation=None,
+    )
+
+
+@pytest.fixture
+def settings() -> Settings:
+    credentials = lambda user: DatabaseRoleCredentials(user=user, password="x")  # noqa: E731
+    return Settings(
+        db_host="localhost",
+        db_port=5432,
+        db_name="melora_ci",
+        db_owner=credentials("melora_owner"),
+        db_app=credentials("melora_app"),
+        db_worker=credentials("melora_worker"),
+        api_host="0.0.0.0",
+        api_port=8000,
+        log_level="INFO",
+        migration_lock_timeout_ms=5000,
+        worker_heartbeat_interval_seconds=15.0,
+    )
+
+
+@pytest.fixture
+def args(tmp_path: Path) -> SimpleNamespace:
+    return SimpleNamespace(backup_directory=str(tmp_path / "copia"), accept_journal_loss=True)
+
+
+@pytest.fixture
+def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    instance_dir = tmp_path / "instance_volume"
+    instance_dir.mkdir()
+    monkeypatch.setattr("melora.platform.config.security_journal_directory", lambda: instance_dir)
+    seams = SimpleNamespace(
+        instance_dir=instance_dir,
+        count=AsyncMock(return_value=0),
+        keyring=MagicMock(return_value=KEYRING),
+        instance=AsyncMock(return_value=INSTANCE_ID),
+        run=AsyncMock(return_value=_result()),
+        audit=AsyncMock(return_value=None),
+        terminal=MagicMock(return_value=True),
+        manifest=MagicMock(return_value=SimpleNamespace(journal_export={"file": "journal-export.jsonl"})),
+        export=MagicMock(return_value=tmp_path / "journal-export.jsonl"),
+    )
+    monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
+    monkeypatch.setattr("melora.backup.restore_plan.read_backup_manifest", seams.manifest)
+    monkeypatch.setattr("melora.backup.restore_plan.check_journal_export", seams.export)
+    monkeypatch.setattr(cli, "_load_keyring_read_only", seams.keyring)
+    monkeypatch.setattr(cli, "_read_mirror_instance_id", seams.instance)
+    monkeypatch.setattr(cli, "_run_journal_import", seams.run)
+    monkeypatch.setattr(cli, "_record_journal_import_audit", seams.audit)
+    monkeypatch.setattr(cli, "_stdin_is_terminal", seams.terminal)
+    return seams
+
+
+@pytest.fixture
+def typed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
+    def install(*answers: str) -> list[str]:
+        remaining = list(answers)
+        prompts: list[str] = []
+
+        def fake_input(prompt: str = "") -> str:
+            prompts.append(prompt)
+            if not remaining:
+                raise EOFError
+            return remaining.pop(0)
+
+        monkeypatch.setattr("builtins.input", fake_input)
+        return prompts
+
+    return install
+
+
+# --- Despacho ---
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_handler", "other_handler"),
+    [
+        (["journal", "rebuild-from-db"], "_journal_rebuild_from_db", "_journal_import_from_backup"),
+        (["journal", "import-from-backup", "copia"], "_journal_import_from_backup", "_journal_rebuild_from_db"),
+    ],
+)
+def test_cada_subcomando_de_journal_llega_a_su_manejador(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, argv: list[str], expected_handler: str, other_handler: str
+) -> None:
+    expected = MagicMock(return_value=0)
+    other = MagicMock(return_value=0)
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "configure_logging", lambda _level: None)
+    monkeypatch.setattr(cli, expected_handler, expected)
+    monkeypatch.setattr(cli, other_handler, other)
+
+    assert cli.main(argv) == 0
+
+    expected.assert_called_once()
+    other.assert_not_called()
+
+
+def test_el_parser_conoce_la_orden_y_la_bandera() -> None:
+    parser = cli._build_parser(Environment.PRODUCTION)
+    plain = parser.parse_args(["journal", "import-from-backup", "copia"])
+    flagged = parser.parse_args(["journal", "import-from-backup", "copia", "--accept-journal-loss"])
+    assert plain.journal_command == "import-from-backup" and plain.backup_directory == "copia"
+    assert plain.accept_journal_loss is False and flagged.accept_journal_loss is True
+
+
+# --- Guardas: rechazan sin preguntar ---
+
+
+def _assert_nothing_done(seams: SimpleNamespace, prompts: list[str]) -> None:
+    assert prompts == []
+    seams.run.assert_not_called()
+    seams.audit.assert_not_called()
+
+
+def test_con_api_o_worker_vivos_se_niega_con_2_sin_preguntar(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.count.return_value = 2
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+
+
+def test_si_no_se_pueden_contar_las_conexiones_sale_1(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.count.side_effect = OSError("red")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 1
+    _assert_nothing_done(seams, prompts)
+
+
+def test_una_copia_sin_manifiesto_se_rechaza_con_2_sin_preguntar(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Con el lector REAL del manifiesto: el directorio no existe."""
+    monkeypatch.setattr("melora.backup.restore_plan.read_backup_manifest", _REAL_READ_MANIFEST)
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    assert "no se ha hecho nada" in capsys.readouterr().err
+    _assert_nothing_done(seams, prompts)
+
+
+def test_una_exportacion_que_no_cuadra_con_su_sha256_se_rechaza_con_2_sin_preguntar(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from melora.backup.errors import BackupError
+
+    seams.export.side_effect = BackupError("el sha256 del diario no coincide")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+
+
+def test_un_fallo_de_disco_al_leer_la_copia_sale_2(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.export.side_effect = OSError("disco")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+
+
+def test_si_el_diario_ya_existe_se_rechaza_con_2_sin_preguntar_ni_sobrescribirlo(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.writer import journal_path
+
+    journal = journal_path(seams.instance_dir)
+    journal.write_text("algo\n", encoding="utf-8")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+
+    assert "no sobrescribe" in capsys.readouterr().err
+    assert journal.read_text(encoding="utf-8") == "algo\n"
+    _assert_nothing_done(seams, prompts)
+
+
+@pytest.mark.parametrize("failure", [OSError("disco"), ConnectionError("red")])
+def test_un_fallo_de_base_o_disco_al_leer_el_estado_sale_1_sin_preguntar(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]], failure: OSError
+) -> None:
+    seams.instance.side_effect = failure
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 1
+    _assert_nothing_done(seams, prompts)
+
+
+def test_si_el_llavero_no_se_puede_leer_sale_1(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from melora.platform.errors import ConfigurationError
+
+    seams.keyring.side_effect = ConfigurationError("llavero")
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 1
+    _assert_nothing_done(seams, prompts)
+
+
+# --- La bandera ---
+
+
+def test_sin_la_bandera_explica_no_hace_nada_y_sale_0(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args.accept_journal_loss = False
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "INCOGNOSCIBLES" in output and "RESUCITARÁN" in output and "--accept-journal-loss" in output
+    _assert_nothing_done(seams, prompts)
+
+
+# --- El terminal (D-404) ---
+
+
+def test_sin_terminal_se_rechaza_con_2_y_no_se_pregunta(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.terminal.return_value = False
+    prompts = typed(INSTANCE_ID)  # lo que haria `printf '...' | melora ...`
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+
+    assert "terminal interactivo" in capsys.readouterr().err
+    _assert_nothing_done(seams, prompts)
+
+
+def test_con_terminal_la_orden_sigue_su_curso_y_pide_el_instance_id(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+    assert len(prompts) == 1 and "instance_id" in prompts[0]
+    seams.run.assert_awaited_once()
+
+
+def test_la_comprobacion_del_terminal_mira_la_entrada_estandar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
+    assert cli._stdin_is_terminal() is False
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    assert cli._stdin_is_terminal() is True
+
+
+# --- Las preguntas ---
+
+
+def test_un_instance_id_mal_tecleado_rechaza_con_2(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    typed("otra-instancia")
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    seams.run.assert_not_called()
+    seams.audit.assert_not_called()
+
+
+def test_entrada_cerrada_rechaza_con_2(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    typed()
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    seams.run.assert_not_called()
+
+
+def test_si_api_arranca_mientras_el_operador_teclea_no_se_importa(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.count.side_effect = [0, 3]
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    assert seams.count.await_count == 2
+    seams.run.assert_not_called()
+
+
+# --- Efectos ---
+
+
+def test_con_la_bandera_importa_audita_y_el_mensaje_dice_el_limite_de_frescura(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "5 línea(s) importada(s)" in output and "generación 5" in output
+    assert FRESHNESS_LIMIT in output and "frescura NO se ha probado" in output
+    assert "2 línea(s) quedan por encima del espejo" in output and "generaciones 4 a 5" in output
+    seams.run.assert_awaited_once()
+    seams.audit.assert_awaited_once()
+
+
+def test_si_todo_se_contrasto_con_el_espejo_no_dice_que_queden_lineas_por_encima(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.return_value = _result(lines_beyond_mirror=0)
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "Todas las líneas se contrastaron" in output and "por encima del espejo" not in output
+    assert "frescura NO se ha probado" in output
+
+
+def test_un_fallo_tras_el_fsync_sale_3_y_no_invita_a_repetir(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.side_effect = JournalWrittenButNotClosed("cierre")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    error = capsys.readouterr().err
+    assert "Repite la orden" not in error and "no queda escrito" not in error
+    assert "NO repitas" in error and "JournalWrittenButNotClosed" in error
+    seams.audit.assert_not_called()
+
+
+def test_un_fallo_de_disco_al_escribir_sale_1_y_no_audita(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.run.side_effect = OSError("disco lleno")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 1
+    seams.audit.assert_not_called()
+
+
+def test_un_rechazo_del_motor_sale_2_y_no_audita(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.side_effect = JournalImportError("La exportacion pertenece a otra instancia")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    assert "otra instancia" in capsys.readouterr().err
+    seams.audit.assert_not_called()
+
+
+def test_un_fallo_de_auditoria_tras_importar_sale_3_sin_volcar_el_detalle(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.audit.side_effect = RuntimeError("DETAIL: secreto")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    captured = capsys.readouterr()
+    assert "RuntimeError" in captured.err and "NO repitas" in captured.err
+    assert "secreto" not in captured.out + captured.err
+
+
+# La funcion real, capturada al importar: la fixture `seams` la sustituye en cada prueba que la necesita falsa.
+_ORIGINAL_AUDIT = cli._record_journal_import_audit
+
+
+@pytest.mark.parametrize("checkpoint_generation", [None, 3])
+def test_el_resumen_de_auditoria_lleva_los_recuentos_y_el_reconocimiento(
+    monkeypatch: pytest.MonkeyPatch, checkpoint_generation: int | None
+) -> None:
+    import asyncio
+
+    audited: list[object] = []
+
+    async def record(_connection: object, entry: object) -> None:
+        audited.append(entry)
+
+    class _Transaction:
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *_rest: object) -> None:
+            return None
+
+    engine = MagicMock()
+    engine.begin = lambda: _Transaction()
+    engine.dispose = AsyncMock()
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
+    monkeypatch.setattr("melora.audit.store.record", record)
+    settings = SimpleNamespace(owner_database_url="postgresql+asyncpg://x")
+    result = _result()
+    if checkpoint_generation is not None:
+        result = JournalImportResult(5, 5, 3, 2, True, False, CheckpointState.USABLE, checkpoint_generation)
+
+    asyncio.run(_ORIGINAL_AUDIT(settings, result))  # type: ignore[arg-type]
+
+    (entry,) = audited
+    assert entry.action.value == "journal.imported_from_backup"  # type: ignore[attr-defined]
+    facts = {key.value: value for key, value in entry.change_summary.facts}  # type: ignore[attr-defined]
+    wanted: dict[str, int | bool] = {
+        "lines_imported_count": 5,
+        "last_generation": 5,
+        "mirror_cross_checked_through": 3,
+        "lines_beyond_mirror_count": 2,
+        "freshness_loss_accepted": True,
+    }
+    if checkpoint_generation is not None:
+        wanted["checkpoint_generation"] = checkpoint_generation
+    assert facts == wanted

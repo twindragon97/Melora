@@ -166,6 +166,10 @@ class AuditAction(StrEnum):
     #: `melora journal rebuild-from-db` reconstruyo el diario de seguridad desde su espejo (M25 P9 S4, ADR-0004 §8.7).
     #: Actor `system`, sin recurso, y un resumen de solo recuentos y banderas: ni digests ni seudonimos.
     JOURNAL_REBUILT_FROM_MIRROR = "journal.rebuilt_from_mirror"
+    #: `melora journal import-from-backup` importo una exportacion del diario aportada por el operador (M25 P9,
+    #: ADR-0004 §8.7, D-403). Actor `system`, sin recurso, y un resumen de solo recuentos y banderas; lleva el
+    #: reconocimiento de que los borrados posteriores a la exportacion son incognoscibles.
+    JOURNAL_IMPORTED_FROM_BACKUP = "journal.imported_from_backup"
 
 
 class AuditOutcome(StrEnum):
@@ -357,6 +361,10 @@ class SummaryKey(StrEnum):
     CHECKPOINT_VERIFIED = "checkpoint_verified"
     CHECKPOINT_ABSENT = "checkpoint_absent"
     CHECKPOINT_GENERATION = "checkpoint_generation"
+    LINES_IMPORTED_COUNT = "lines_imported_count"
+    MIRROR_CROSS_CHECKED_THROUGH = "mirror_cross_checked_through"
+    LINES_BEYOND_MIRROR_COUNT = "lines_beyond_mirror_count"
+    FRESHNESS_LOSS_ACCEPTED = "freshness_loss_accepted"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -627,6 +635,29 @@ class ChangeSummary:
             (SummaryKey.LAST_GENERATION, last_generation),
             (SummaryKey.CHECKPOINT_VERIFIED, checkpoint_verified),
             (SummaryKey.CHECKPOINT_ABSENT, checkpoint_absent),
+        )
+        if checkpoint_generation is not None:
+            facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
+        return cls(facts=facts)
+
+    @classmethod
+    def journal_imported(
+        cls,
+        lines_imported: int,
+        last_generation: int,
+        mirror_cross_checked_through: int,
+        lines_beyond_mirror: int,
+        checkpoint_generation: int | None = None,
+    ) -> ChangeSummary:
+        """Lineas y generacion importadas, hasta donde se cruzo con el espejo y cuantas lineas quedan por encima (sin
+        fila del espejo con la que contrastarlas). `freshness_loss_accepted` es siempre `True`: la orden no importa sin
+        la bandera, y dejarlo escrito es lo que hace auditable que el operador reconocio que la frescura no se prueba."""
+        facts: tuple[tuple[SummaryKey, int | bool], ...] = (
+            (SummaryKey.LINES_IMPORTED_COUNT, lines_imported),
+            (SummaryKey.LAST_GENERATION, last_generation),
+            (SummaryKey.MIRROR_CROSS_CHECKED_THROUGH, mirror_cross_checked_through),
+            (SummaryKey.LINES_BEYOND_MIRROR_COUNT, lines_beyond_mirror),
+            (SummaryKey.FRESHNESS_LOSS_ACCEPTED, True),
         )
         if checkpoint_generation is not None:
             facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)

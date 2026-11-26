@@ -81,11 +81,11 @@ def known_alembic_revisions() -> frozenset[str]:
 def validate_backup(backup_directory: Path) -> RestorePlan:
     """Valida una copia sin tocar nada. Cada rechazo es un `BackupError` con su propio mensaje."""
     _check_directory_name(backup_directory)
-    manifest = _read_manifest(backup_directory)
+    manifest = read_backup_manifest(backup_directory)
     _check_started_at(backup_directory, manifest)
     dump_file = _check_dump(backup_directory, manifest)
     _check_alembic_revision(manifest)
-    journal_file = _check_journal_export(backup_directory, manifest)
+    journal_file = check_journal_export(backup_directory, manifest)
     return RestorePlan(
         backup_directory=backup_directory,
         manifest=manifest,
@@ -166,7 +166,9 @@ def _check_directory_name(backup_directory: Path) -> None:
         ) from error
 
 
-def _read_manifest(backup_directory: Path) -> BackupManifest:
+def read_backup_manifest(backup_directory: Path) -> BackupManifest:
+    """Publica porque `journal import-from-backup` lo usa sin `validate_backup`. No se llama `read_manifest` porque
+    ese nombre ya es el lector del modulo `manifest`, que esta funcion llama."""
     path = backup_directory / MANIFEST_FILE_NAME
     if not path.is_file():
         raise BackupError(f"la copia no tiene {MANIFEST_FILE_NAME}: esta incompleta o no es una copia")
@@ -225,7 +227,9 @@ def _check_alembic_revision(manifest: BackupManifest) -> None:
         )
 
 
-def _check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Path:
+def check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Path:
+    """Publica porque `journal import-from-backup` la usa sin `validate_backup`: este comprueba ademas el sha256 del
+    volcado, y la exportacion mas reciente puede vivir en una copia cuyo volcado no sirve."""
     block = manifest.journal_export
     if block is None:
         raise BackupError("el manifiesto no tiene el bloque journal_export: la copia no lleva el diario")

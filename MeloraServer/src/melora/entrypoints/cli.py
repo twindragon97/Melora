@@ -26,9 +26,12 @@ from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.logging import configure_logging
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
+    from typing import Any
 
     from melora.platform.keyring import Keyring
+    from melora.platform.security_journal.journal_import import JournalImportResult
     from melora.platform.security_journal.rebuild import JournalRebuildResult
 
 logger = logging.getLogger(__name__)
@@ -138,6 +141,17 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         "rebuild-from-db",
         help="Reconstruye el diario perdido desde su espejo en la base; sólo si la base NO se restauró (ADR-0004 §8.7)",
     )
+    journal_import = journal_commands.add_parser(
+        "import-from-backup",
+        help="Importa la exportación del diario de una copia cuando el diario se perdió y la base se restauró (ADR-0004 §8.7)",
+    )
+    journal_import.add_argument("backup_directory", help="Directorio de la copia que lleva la exportación del diario")
+    journal_import.add_argument(
+        "--accept-journal-loss",
+        action="store_true",
+        help="Reconoce que los borrados posteriores a la exportación son incognoscibles y esas cuentas resucitarán; "
+        "sin ella sólo explica",
+    )
 
     personalization = subparsers.add_parser(
         "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
@@ -234,7 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "restore-historical":
         return _restore_historical(settings, args)
     if args.command == "journal":
-        return _journal_rebuild_from_db(settings)
+        if args.journal_command == "import-from-backup":
+            return _journal_import_from_backup(settings, args)
+        if args.journal_command == "rebuild-from-db":
+            return _journal_rebuild_from_db(settings)
+        raise AssertionError(f"Subcomando de journal no manejado: {args.journal_command}")
     if args.command == "artists":
         return _artists_backfill(settings, args)
     if args.command == "lastfm":
@@ -930,6 +948,212 @@ async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebui
                         result.last_generation,
                         result.checkpoint_verified,
                         result.checkpoint_state is CheckpointState.ABSENT,
+                        result.checkpoint_generation,
+                    ),
+                ),
+            )
+    finally:
+        await engine.dispose()
+
+
+_JOURNAL_LOSS_EXPLANATION = (
+    "Esta orden importa la exportación del diario de seguridad que viajó en la copia. La exportación es auténtica y "
+    "completa HASTA SU COPIA, pero nada prueba que sea la más reciente que existió: los borrados de cuentas "
+    "posteriores a ella son INCOGNOSCIBLES y esas cuentas RESUCITARÁN. Sin --accept-journal-loss no se hace nada: "
+    "repite la orden con la bandera si de verdad lo aceptas."
+)
+
+
+def _stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+def _require_interactive_terminal() -> bool:
+    """`False` (y mensaje) si la entrada no es un terminal. Las declaraciones tecleadas son la ceremonia de una orden
+    destructiva: `printf '...' | melora ...` las cumpliria sin que nadie las teclee (D-404)."""
+    if _stdin_is_terminal():
+        return True
+    print(
+        "Esta orden exige un terminal interactivo: las declaraciones se teclean y no se aceptan por una tubería ni "
+        "por un fichero. Ejecútala desde un terminal (docker compose run -it ...); no se ha hecho nada.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _describe_journal_import(result: JournalImportResult) -> str:
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    if result.checkpoint_state is CheckpointState.USABLE:
+        checkpoint = f"Punto de control: coincide con la exportación (avala hasta la generación {result.checkpoint_generation})."
+    elif result.checkpoint_state is CheckpointState.ABSENT:
+        checkpoint = "Punto de control: AUSENTE; sólo el MAC de la exportación la respalda."
+    else:
+        checkpoint = "Punto de control: INVERIFICABLE; sólo el MAC de la exportación la respalda."
+    beyond = (
+        f"{result.lines_beyond_mirror} línea(s) quedan por encima del espejo (generaciones "
+        f"{result.mirror_cross_checked_through + 1} a {result.last_generation}): validadas por cadena y MAC, sin fila "
+        "del espejo con la que contrastarlas."
+        if result.lines_beyond_mirror
+        else "Todas las líneas se contrastaron con el espejo."
+    )
+    return f"Contraste con el espejo hasta la generación {result.mirror_cross_checked_through}. {beyond}\n{checkpoint}"
+
+
+def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora journal import-from-backup <copia> [--accept-journal-loss]` (M25 P9, ADR-0004 §8.7, D-403/D-404).
+
+    Para el diario PERDIDO con la base RESTAURADA: importa la exportacion del diario de la copia. No usa
+    `validate_backup`: este comprueba tambien el volcado, y la exportacion mas reciente puede estar en una copia cuyo
+    volcado no sirve. Se despacha DESPUES de `load_settings()`.
+
+    Orden de las guardas (todas rechazan sin tocar nada y antes de preguntar): servicios parados (2, o 1 si no se
+    pueden contar) -> manifiesto y exportacion de la copia (2) -> destino vacio (2) -> llavero y espejo (1 si fallan
+    la base o el disco). Luego: sin `--accept-journal-loss` explica y sale 0; sin terminal sale 2; `instance_id`
+    tecleado (2); servicios parados DE NUEVO (las preguntas duran minutos).
+    Salidas: 0 hecho (o explicacion); 1 fallo antes de escribir (repetible); 2 rechazada, repetir no ayuda; 3 diario
+    ya escrito (fallo tras el `fsync`, o al auditar) y queda trabajo manual: NO repetir.
+    """
+    from pathlib import Path
+
+    from melora.backup.errors import BackupError
+    from melora.backup.restore_plan import check_journal_export, read_backup_manifest
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.journal_import import JournalImportError, require_destination_is_empty
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+    from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
+
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
+
+    backup_directory = Path(args.backup_directory)
+    try:
+        manifest = read_backup_manifest(backup_directory)
+        export_file = check_journal_export(backup_directory, manifest)
+    except (BackupError, OSError) as exc:
+        print(f"La copia no sirve para importar el diario; no se ha hecho nada: {exc}", file=sys.stderr)
+        return _EXIT_REFUSED
+    export_block = manifest.journal_export
+    assert export_block is not None  # `check_journal_export` rechaza un manifiesto sin el bloque
+
+    journal_file = journal_path(security_journal_directory())
+    try:
+        require_destination_is_empty(journal_file)
+    except JournalImportError as exc:
+        print(str(exc), file=sys.stderr)
+        return _EXIT_REFUSED
+
+    try:
+        keyring = _load_keyring_read_only(settings)
+        instance_id = asyncio.run(_read_mirror_instance_id(settings))
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
+        return _EXIT_RETRYABLE
+    except (ConfigurationError, JournalReconciliationError) as exc:
+        print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
+        return _EXIT_RETRYABLE
+
+    if not args.accept_journal_loss:
+        print(_JOURNAL_LOSS_EXPLANATION)
+        return 0
+
+    if not _require_interactive_terminal():
+        return _EXIT_REFUSED
+
+    if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
+        print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
+        return _EXIT_REFUSED
+
+    services_exit = _application_services_block(settings)
+    if services_exit is not None:
+        return services_exit
+
+    try:
+        result = asyncio.run(_run_journal_import(settings, keyring, export_file, export_block))
+    except JournalImportError as exc:
+        print(str(exc), file=sys.stderr)
+        return _EXIT_REFUSED
+    except JournalWrittenButNotClosed as exc:
+        # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
+        print(
+            f"Error ({type(exc).__name__}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
+            "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
+            "dejar constancia.",
+            file=sys.stderr,
+        )
+        return 3
+    except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
+        print(f"Error ({type(exc).__name__}) al importar; el diario no queda escrito. Repite la orden.", file=sys.stderr)
+        return _EXIT_RETRYABLE
+
+    try:
+        asyncio.run(_record_journal_import_audit(settings, result))
+    except Exception as exc:
+        # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
+        print(
+            f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
+            f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
+            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
+            file=sys.stderr,
+        )
+        return 3
+
+    print(
+        f"Hecho: {result.lines_imported} línea(s) importada(s), hasta la generación {result.last_generation}.\n"
+        f"{_describe_journal_import(result)}\n"
+        f"LÍMITE: {result.freshness_limit} La frescura NO se ha probado.\n"
+        "Arranca ahora los servicios (docker compose up -d api worker)."
+    )
+    return 0
+
+
+async def _run_journal_import(
+    settings: Settings, keyring: Keyring, export_file: Path, export_block: Mapping[str, Any]
+) -> JournalImportResult:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.journal_import import import_journal_export
+    from melora.platform.security_journal.startup import default_checkpoint_file
+    from melora.platform.security_journal.writer import journal_path
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return await import_journal_export(
+            engine,
+            export_file,
+            export_block,
+            keyring,
+            journal_path(security_journal_directory()),
+            default_checkpoint_file(),
+        )
+    finally:
+        await engine.dispose()
+
+
+async def _record_journal_import_audit(settings: Settings, result: JournalImportResult) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+    from melora.audit.store import record
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.begin() as connection:
+            await record(
+                connection,
+                AuditEntry(
+                    action=AuditAction.JOURNAL_IMPORTED_FROM_BACKUP,
+                    outcome=AuditOutcome.SUCCEEDED,
+                    actor=AuditActor.system(),
+                    change_summary=ChangeSummary.journal_imported(
+                        result.lines_imported,
+                        result.last_generation,
+                        result.mirror_cross_checked_through,
+                        result.lines_beyond_mirror,
                         result.checkpoint_generation,
                     ),
                 ),
