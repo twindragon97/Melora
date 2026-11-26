@@ -4566,6 +4566,77 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 108. Re-cierre de las puertas de P9: la auditoría pasa, y lo que decido arreglar igual (2026-11-26)
+
+Segundo re-cierre del día, sobre `a7815f17..c98bafca`. **La auditoría devolvió PASS**, sin ningún camino para
+retirar el detector firmado ni para resucitar cuentas sin reconocimiento; la revisión devolvió **un** bloqueante
+(un mensaje que manda al operador a una orden que le rechaza, §107 otra vez y **causado por mi propio arreglo**:
+está en el plan §0.16). Lo que sigue es lo **no bloqueante**, con lo que decido en cada uno — y **dos cosas que
+arreglo aunque nadie las marcara como bloqueantes**, con el motivo.
+
+### Las dos que arreglo igual, y por qué
+
+1. **Un corte DURO en la ventana «apartar → escribir» desarma la frescura en silencio, y nada lo detecta después.**
+   Un `SIGKILL`, un corte de luz, o un Ctrl-C cuyo propio intento de devolver el punto de control **falle**, dejan
+   el punto de control apartado y el diario sin escribir. El **siguiente** intento entra por «punto de control
+   ausente»: N = 0, **ningún** aviso de pérdida, y el apunte de auditoría sin constancia del apartado.
+   **Lo arreglo aunque no bloquee porque la reversión que escribí hoy NO puede cubrir este caso** —no hay proceso
+   vivo que revierta— y porque **el remedio propuesto es mejor que mi reversión**: que la validación **busque los
+   ficheros `.superseded-*`** en el directorio y falle cerrado, ya que su existencia significa, por definición, un
+   apartado que no se completó. Convierte un estado indetectable en uno detectado, que es la diferencia entre un
+   agujero y un aviso.
+2. **`checkpoint_reseeded=True` puede ser FALSO, y ese estado no tiene salida.** Sólo se pone en `False` ante un
+   `OSError`, pero `write_checkpoint` tiene **tres retornos silenciosos sin escribir**. Si eso ocurre, el apunte
+   afirma «resembrado», la consola no avisa, y el arranque **se niega con el diario ya escrito** — y entonces ni
+   importar (exige destino vacío) ni reconstruir (exige diario perdido) sirven: **la exportación está gastada**.
+   **Lo arreglo aunque no bloquee porque contradice la invariante que esta orden anuncia** —*«la importación sólo
+   escribe si el arranque va a aceptar el resultado»*— y porque el remedio la convierte de **supuesta** en
+   **medida**: releer el punto de control tras la resiembra y exigir que atestigüe la cola.
+
+**Lo que las dos tienen en común, y es la lección:** las dos son casos en los que **el código cree saber algo que
+no comprobó**. La reversión supone que hay alguien vivo para revertir; la resiembra supone que escribir funcionó
+porque no lanzó. En un camino de recuperación, suponer es el defecto.
+
+### Lo que NO arreglo, con el motivo
+
+3. **Los avisos de salida 3 no nombran el punto de control apartado.** En los caminos de «se tocó algo», el texto
+   habla sólo del apunte de auditoría, y el operador queda sin saber que el punto de control está apartado y sin
+   resembrar. **Lo arreglo** junto a los dos de arriba: son dos frases y es información que el operador necesita
+   para no quedarse esperando. (Lo pongo aquí porque vino en la misma lista, no porque se aplace.)
+4. **Los ficheros `.superseded-*` son atestaciones con MAC VÁLIDA que contradicen el diario vivo.** Tras una pérdida
+   aceptada, el diario se reanuda y **reutiliza** las generaciones, así que reponer un `.superseded-*` en su sitio
+   da `TAIL_REPLACED`: un arranque negado **sin salida automática**, con el fichero cargado **en el mismo
+   directorio** que el vivo. §106 p1 concluía «más sigilo que capacidad»; con generaciones reutilizadas la capacidad
+   nueva es un bloqueo de disponibilidad. **No lo arreglo ahora** porque exige escritura en el volumen del llavero
+   —barrera ya aceptada— y porque la mitigación (guardarlos **fuera** de ese directorio, o en una forma no
+   reinstalable) es una decisión de diseño sobre dónde vive la prueba, no un parche. **Pero queda dicho que hoy la
+   prueba y el arma son el mismo fichero.**
+5. **D-404 tiene residuo FUERA de P9, y es el hallazgo que más me hace dudar:** `user delete` y el restablecimiento
+   de la contraseña del Owner (*break-glass*) **siguen** usando una confirmación tecleada **sin** guarda de
+   terminal, así que una tubería cumple su ceremonia. Es el **mismo** bypass que D-404 cerró para las tres órdenes
+   del diario, y una de las dos **borra un usuario**.
+   **Decido arreglarlo**, y digo por qué aunque esté fuera del alcance de M25: dejar un bypass **conocido** en una
+   orden destructiva, el mismo día en que se cierra en tres órdenes vecinas, no se sostiene — y el mecanismo ya
+   está escrito, así que son dos líneas por orden. Lo anoto como ampliación consciente del alcance, no como parte
+   de P9.
+6. **N = 0 por punto de control ausente es indistinguible de «no hubo pérdida» en el apunte.** Este rango convierte
+   N en un **hecho auditado**, así que su fiabilidad hereda la de la presencia de un fichero. Queda cubierto en
+   parte por el arreglo 1 (detectar los `.superseded-*`); lo que falta es **registrar el estado del punto de control
+   en el apunte siempre**, para que un N = 0 se pueda leer con su contexto. Va con el arreglo 1.
+7. **Tres criterios para «el diario está escrito»** (dos copias de la misma función más la guarda del destino
+   vacío). Hoy coinciden. No lo arreglo porque unificarlo acopla la consola con el motor en la dirección que el
+   comentario evita a propósito, pero es la misma familia de «dos sitios deciden» que ya ha dado cinco defectos
+   aquí, así que **si alguno de los tres cambia, hay que mirar los otros dos**.
+8. **`last_sha256` se re-deriva** en el camino que escribe aunque la validación ya lo calculó y lo tiró. Trivial y
+   sin consecuencia; queda como limpieza.
+
+**Lo que la auditoría confirma medido y no hay que volver a mirar:** el apartado tiene **un solo** camino y exige
+la bandera; cualquier veredicto **futuro** falla cerrado por construcción (el rechazo es el caso por defecto); la
+validación «sin efectos» **no** tiene efectos (no puede renombrar nada); **un solo sitio decide N** y el
+reconocimiento se comprueba **en los dos sentidos**; la guarda de terminal cubre la primera pregunta de las tres
+órdenes; y el recuento de líneas del manifiesto —que el MAC **no** cubre— **no** puede inflar la comparación con el
+punto de control, porque la cadena exige generaciones consecutivas.
+
 ## 107. El callejón de las 50 000 líneas sigue sin salida, y el código prometía una que no sirve (2026-11-26)
 
 Salió al arreglar los **dos** mensajes caducados de P9. Un agente avisó de un **tercero** —un comentario, no un

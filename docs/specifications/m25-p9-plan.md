@@ -598,6 +598,36 @@ contando registros de **cualquier clase**.
 3. **El mensaje caducado de `_RESTORED_DATABASE_REFUSAL`** que hoy dice que esta segunda salida está **PENDIENTE**
    tendrá que actualizarse **en el mismo encargo**, o se queda caducado al revés — que es el patrón de §107.
 
+### 0.16 Mi arreglo de una frase caducada creó una promesa falsa distinta (2026-11-26)
+
+El re-cierre de la puerta de revisión devolvió **un** bloqueante, y lo causé yo **arreglando** otro. Conviene que
+quede escrito así, porque la lección no es sobre el mensaje sino sobre el método.
+
+**Lo que arreglé por la mañana** (§0.14 punto 3): el rechazo de arranque por `TAIL_TRUNCATED` decía *«la orden de
+recuperación todavía está pendiente»*, que era falso. Lo reescribí para que nombrara la orden:
+`melora journal import-from-backup <dir> --accept-journal-loss`.
+
+**Lo que no comprobé, y es el bloqueante:** ese rechazo salta **siempre** que el punto de control va por delante del
+fichero, **incluido cuando el fichero existe y conserva líneas** —un diario truncado por corrupción, o una
+restauración **parcial** del volumen de instancia—. Y la importación **empieza** por `require_destination_is_empty`,
+que con un diario no vacío rechaza con *«la importación es para un diario perdido y no sobrescribe uno vivo»* y
+**salida 2**, cuyo contrato añade «repetir no ayuda».
+
+Así que el operador lee mi mensaje, ejecuta la orden, se come un rechazo y **se queda sin ninguna salida escrita** —
+cuando la salida real existe y es barata: **apartar** a mano el diario truncado (no borrarlo: es la prueba de lo que
+había) y entonces importar, porque el MAC de la exportación la avala.
+
+**La lección, que es la que me importa de las tres de hoy:** las dos primeras frases caducadas decían «esto no
+existe» de algo que existía. La mía dice «usa esto» de algo que **existe pero no aplica en todos los casos en que el
+mensaje sale**. O sea que **corregir una frase caducada no es sustituir texto: es comprobar que el remedio nuevo
+cubre TODOS los caminos por los que se llega a ese mensaje.** Yo comprobé que la orden existía — no en qué estados
+funciona. Es el mismo error que §107 diagnosticó en el comentario vecino **del mismo fichero**, y lo cometí dos
+líneas más arriba el mismo día.
+
+**Y una consecuencia práctica para lo que queda:** cada mensaje que nombre una orden debe decir **en qué estado** la
+orden sirve, no sólo su nombre. Las órdenes de P9 tienen precondiciones fuertes y asimétricas —una exige el diario
+**perdido**, la otra el destino **vacío**—, así que nombrar la orden sin su precondición es media información.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
