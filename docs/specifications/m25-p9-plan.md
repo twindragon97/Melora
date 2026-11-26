@@ -628,6 +628,67 @@ líneas más arriba el mismo día.
 orden sirve, no sólo su nombre. Las órdenes de P9 tienen precondiciones fuertes y asimétricas —una exige el diario
 **perdido**, la otra el destino **vacío**—, así que nombrar la orden sin su precondición es media información.
 
+### 0.17 El hallazgo más grave del día: reconstruir con bandera deja vivos los accesos (2026-11-26)
+
+Lo levantó la revisión como hipótesis **sin medir** y lo confirmó la auditoría al pedírselo. **No es un defecto de
+mensaje: es de control de acceso**, y por eso bloquea.
+
+**La cadena, verificada por mí señal por señal** (`restore_gate.evaluate_restore_gate_readings`):
+
+- **Si no hay NINGUNA señal, la compuerta ABRE** — medido: `if not signals: return OPEN`.
+- **S2 no puede disparar tras reconstruir, y lo garantiza el propio diseño:** `_reconstruct` exige
+  `max_journaled_generation == last_generation`, y el contador del espejo nunca va por detrás de él. O sea que
+  **reconstruir borra S2 por construcción.**
+- **S3 no es el detector de una restauración**, sino de una reconciliación interrumpida: el estado nace `idle` y
+  sus únicos escritores son la maquinaria de reclamación. En un volcado propio el valor viene **del volcado**.
+- **S1 es el único que puede seguir disparando, y sólo si el marcador SOBREVIVE.** Lo escribe `restore.py:244` y lo
+  borra `reconciliation_close.py:82`; la bandera no lo lee ni lo pone.
+
+⇒ **La compuerta queda abierta exactamente cuando el marcador no está y el estado es `idle`.** Y eso se alcanza de
+dos formas, las dos naturales: el volumen de instancia se perdió con el marcador dentro —**que es la premisa misma
+de necesitar esta orden**— o nunca se escribió porque la restauración no la hizo `melora restore`.
+
+**Por qué la exposición es NUEVA y no heredada:** antes de reconstruir, el arranque **se niega** («falta el diario y
+el espejo dice que ya se anexó contenido»). Ese operador estaba **parado**. La orden con bandera es precisamente lo
+que lo pone en servicio — con la compuerta abierta.
+
+**Los dos escenarios, y lo que rompe cada uno.** Lo decide **quién hizo el volcado**, por `EXCLUDED_TABLE_DATA`
+(verificado por mí en `database_dump.py:90-96,166`: se excluyen los **datos** de `session`, `refresh_token`,
+`credential_reset`, `invitation` y `lastfm_link_pending`):
+
+- **Copia de Melora restaurada con `melora restore`:** las cinco tablas vuelven **vacías** y además el marcador está
+  puesto ⇒ la compuerta cierra, reconcilia y revoca. **Aquí no hay nada roto.**
+- **Copia de Melora pero el marcador NO sobrevive:** no reconcilia, así que **el aviso de la consola es falso** —
+  pero las tablas están vacías, así que **no hay residuo**. Defecto de mensaje.
+- **Volcado propio y completo** (ADR-0004 §8.4 lo contempla): las cinco tablas vuelven **pobladas**, nadie escribió
+  el marcador y el estado viene `idle`. **No se revoca nada.** Sobreviven sesiones y refrescos restaurados por el
+  volcado, **incluidos los de las cuentas borradas después de él** — las mismas que esta orden acaba de resucitar
+  por diseño.
+
+**Y el atacante no existe: es el ex-usuario.** Quien conserve su refresco, o su cliente con la sesión abierta, no
+controla nada del servidor, no interviene en la recuperación, y **vuelve a entrar**. La única barrera hoy es que el
+operador haya usado una copia de Melora y no la suya.
+
+**El argumento que me convence de que bloquea, y no es «es grave»:** la orden **tiene el dato y lo tira**. El
+operador **declara tecleando** que la base se restauró, y esa declaración acaba sólo en la auditoría — cuando el
+sitio donde la compuerta la buscaría está justo al lado.
+
+#### Las dos variantes del remedio, medidas antes de encargarlo
+
+1. **Escribir el marcador `restore-pending`.** `write_restore_marker` **exige un `RestorePlan` completo**
+   (`restore_plan.py:100`: directorio de la copia, manifiesto, volcado, medios, carátulas, avatares, diario), y esta
+   orden **no tiene ninguno**: haría falta un escritor sin plan o un refactor. Dos cosas suyas que conviene saber:
+   **no sobrescribe** un marcador existente, y **lanza** si la presencia es indeterminada.
+2. **Poner `restore_reconciliation.state = 'pending'`.** **Medido: `'pending'` YA está permitido** por el `CHECK`
+   de la migración `0077` (`("idle", "pending", "running", "failed")`) y `PENDING_RECONCILIATION_STATES` lo honra,
+   así que **no hace falta ninguna migración** — importante, con trece pendientes de entrar. Y es un valor que
+   **existe en el esquema y nadie escribe todavía**: estaba previsto justo para esto.
+
+**Lo que NO está medido y hay que comprobar antes de darlo por bueno:** que la maquinaria de reclamación sepa
+**arrancar desde `pending`** (hoy sólo transita `running`/`idle`/`failed`). Si no sabe, la variante 2 cerraría la
+compuerta sin que nada la abra, que sería cambiar un agujero por un callejón — exactamente lo que P9 existe para
+eliminar. **Eso se comprueba antes de elegir.**
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
