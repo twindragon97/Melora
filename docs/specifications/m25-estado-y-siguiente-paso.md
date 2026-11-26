@@ -1,14 +1,44 @@
 # M25 · Estado y siguiente paso
 
 > Documento **vivo**: se actualiza al cerrar cada pieza. Sirve para retomar M25 sin releer la conversación.
-> Última actualización: **2026-11-25 (fin de jornada) — P7 y P8 CERRADAS. De P9, la PRIMERA de las cuatro órdenes
-> está completa y con sus dos puertas pasadas.**
+> Última actualización: **2026-11-26 — P9 con DOS órdenes completas y el motor de importar cerrado. Y un AGUJERO DE
+> SEGURIDAD encontrado y cerrado que NO era de P9: estaba en el camino normal.**
+>
+> ## LO MÁS IMPORTANTE DE LA JORNADA, por si sólo se lee esto
+>
+> **Medido contra `melora_ci` (nunca `melora`), en transacciones revertidas: desde el rol de la aplicación
+> (`melora_app`) se podía hacer nacer en el ESPEJO la línea que anula un borrado**, que ADR-0044 decisión 9 declara
+> imposible. Tres sentencias, todas permitidas: subir el contador +1, insertar la fila, dejarla **pendiente**. Y
+> `writer._append_pending` **no filtraba por clase**, así que **el vaciado periódico normal la anexaba al diario
+> VIVO**, encadenada y con su hash correcto. **Sin perder el diario, sin P9 y sin que nadie ejecute ninguna orden.**
+> La guarda que lo impedía (`stage()`) es de Python; esto es SQL y la ignora.
+>
+> **Cerrado en `53d55fd9`**, en Python y sin migración: una fila legítima de esa clase **ya está en el fichero**
+> (nació allí y el paso 8 la copió), así que cae por debajo de la cola y se **marca**; una que se **anexaría** sólo
+> puede ser forjada → fallo cerrado. La prueba de que no hay falso positivo ya estaba escrita en un comentario del
+> propio paso 8. Detalle y las tres frases mías que corregí: `m25-p9-plan.md` §0.11.
+>
+> **Síntoma operativo a conocer:** con una fila forjada pendiente, **cada vaciado falla** y el diario deja de crecer.
+> Si eso pasa, se mira el **espejo**, no el fichero.
+>
+> **Queda pendiente, y lleva migración** (tanda del final de M25): endurecer el disparador de `INSERT`, pero
+> **condicionado a lo que el paso 8 necesita, nunca por `kind` a secas** — un rechazo por clase habría tumbado la
+> reconciliación, y eso ya lo propuse mal yo una vez.
 >
 > ## SIGUIENTE PASO AL RETOMAR, en orden
 >
-> 1. **Las tres órdenes que faltan**, por este orden de dependencia: `melora journal rebuild-from-db` (el motor
->    parcial existe pero **no cubre el caso real**, que es «no hay fichero»), **importar** una exportación del diario
->    (la validación está decidida en ADR-0044 **decisión 7**, con el MAC de exportación), y `--accept-journal-loss`.
+> 0. **Cerrar los bloqueantes de las dos puertas**, que ya están clasificados. Hechos: el agujero de arriba, la
+>    importación que **rechazaba una exportación legítima** tras un `restore-historical` (`b8a88274`: la vigencia
+>    vive ahora en un solo sitio) y la validación del punto de control **antes** de escribir (`81f7a60c`,
+>    `d3f2002b`). **Faltan:** la señal de restauración que `rebuild-from-db` no mira (en curso), la marca de
+>    «escrito» que pone el llamante al retornar —una sola raíz para tres hallazgos—, los **códigos de salida** que
+>    contradicen su propio contrato (con pruebas que los **fijan**: actualizarlas, no relajarlas) y la generación
+>    atestiguada en el mensaje y en la auditoría.
+> 1. **Lo que falta de las órdenes.** Hechas `restore-historical` y `journal rebuild-from-db`; el **motor** de
+>    importar está cerrado y probado, le falta la **orden de consola** (y con ella el arreglo del despacho, que hoy
+>    manda toda la familia `journal` a reconstruir). **Y antes de contarlo como salida, leer la fila de ADR-0004
+>    §8.7:** `--accept-journal-loss` parece ser una **bandera de la importación**, no una cuarta orden; si lo es,
+>    importar **sin** ella no es todavía una salida, porque el punto de control por delante es el caso **normal**.
 > 2. **Que los mensajes de S4 y S5 nombren la salida.** Hoy dicen sólo «no se arranca» y «reponga el fichero del
 >    volumen de instancia»: **ninguno nombra una orden**, y P9 es justo la salida que no existía. Medido en
 >    `startup.verify_journal_against_mirror` y en `restore_gate.refusal_message`. **Cuidado:** puede haber pruebas
@@ -136,7 +166,7 @@ ADR **cerrados**. De las nueve piezas, **cinco y media están entregadas**:
 | **P6** · aviso de purgado de Last.fm pendiente | **CERRADA** (migración 0087). Su re-puerta dio BLOQUEO por una señal que no podía responder la pregunta; remedio en la marca de agua del volumen de instancia. **Pendiente de raíz, y lleva migración:** el recibo del purgado en la base (mejoras, y `m25-p7-plan.md`) |
 | **P7** · nocturna, marca de intento, retención, API de administración | **CERRADA** (2026-11-25). Once rondas de puertas el 24 y cuatro más el 25. D-397 (intervalo mínimo de 1 h desde el último **intento**) y las catorce respuestas del `POST`, tabuladas en `m25-p7-plan.md` §4quinquies.3 |
 | **P8** · la pantalla de Almacenamiento | **CERRADA** (2026-11-25), cinco pasadas de puertas. Ficha: `m25-p8-plan.md`. D-400 (fila nocturna de **solo lectura**), D-401 (los dos avisos aquí), D-402 (la pantalla lee el resultado de una pasada que acaba **saltada después del 202**) |
-| **P9** · caminos de pérdida y restauración histórica | **en curso: 1 de 4 órdenes completa.** `melora restore-historical --ignore-tombstones` entregada con unitarias, **prueba de aceptación** contra base y disco reales, y **las dos puertas pasadas con sus hallazgos cerrados**. Ficha: `m25-p9-plan.md`, con §0.3/§0.4 (el diseño que se tiró y el que lo sustituye, medidos), §0.5 (lo que quedó encolado y **se cerró**) y §0.6 (el límite que queda abierto a propósito). **P9 no lleva migración**, medido. Faltan las tres órdenes restantes, los mensajes de salida de S4/S5 y el re-cierre |
+| **P9** · caminos de pérdida y restauración histórica | **en curso: 2 órdenes completas y el motor de importar cerrado** (2026-11-26). Batería unitaria **8832 passed, 30 skipped**, medida por mí. Lo escrito hoy **no ha vuelto a pasar las puertas**: el re-cierre es `273386a3..HEAD`. Antes: **1 de 4 órdenes completa.** `melora restore-historical --ignore-tombstones` entregada con unitarias, **prueba de aceptación** contra base y disco reales, y **las dos puertas pasadas con sus hallazgos cerrados**. Ficha: `m25-p9-plan.md`, con §0.3/§0.4 (el diseño que se tiró y el que lo sustituye, medidos), §0.5 (lo que quedó encolado y **se cerró**) y §0.6 (el límite que queda abierto a propósito). **P9 no lleva migración**, medido. Faltan las tres órdenes restantes, los mensajes de salida de S4/S5 y el re-cierre |
 
 ### P5, lo que quedó hecho y lo que quedó decidido que NO se hace
 
