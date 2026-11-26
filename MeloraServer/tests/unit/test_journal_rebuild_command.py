@@ -206,13 +206,14 @@ _ORIGINAL_AUDIT = cli._record_journal_rebuild_audit
 @pytest.mark.parametrize(
     ("result", "expected"),
     [
-        (JournalRebuildResult(7, 7, True, CheckpointState.USABLE), {"verified": True, "absent": False}),
+        (JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 7), {"verified": True, "absent": False, "generation": 7}),
+        (JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 4), {"verified": True, "absent": False, "generation": 4}),
         (JournalRebuildResult(7, 7, False, CheckpointState.ABSENT), {"verified": False, "absent": True}),
         (JournalRebuildResult(7, 7, False, CheckpointState.UNVERIFIABLE), {"verified": False, "absent": False}),
     ],
 )
-def test_el_resumen_de_auditoria_distingue_ausente_de_inverificable(
-    monkeypatch: pytest.MonkeyPatch, result: JournalRebuildResult, expected: dict[str, bool]
+def test_el_resumen_de_auditoria_distingue_ausente_de_inverificable_y_lleva_la_generacion_avalada(
+    monkeypatch: pytest.MonkeyPatch, result: JournalRebuildResult, expected: dict[str, int | bool]
 ) -> None:
     import asyncio
 
@@ -240,12 +241,15 @@ def test_el_resumen_de_auditoria_distingue_ausente_de_inverificable(
     (entry,) = audited
     assert entry.action.value == "journal.rebuilt_from_mirror"  # type: ignore[attr-defined]
     facts = {key.value: value for key, value in entry.change_summary.facts}  # type: ignore[attr-defined]
-    assert facts == {
+    wanted: dict[str, int | bool] = {
         "lines_rebuilt_count": 7,
         "last_generation": 7,
         "checkpoint_verified": expected["verified"],
         "checkpoint_absent": expected["absent"],
     }
+    if "generation" in expected:  # sin contraste no hay generacion que registrar
+        wanted["checkpoint_generation"] = expected["generation"]
+    assert facts == wanted
 
 
 @pytest.mark.parametrize(
@@ -267,6 +271,32 @@ def test_punto_de_control_ausente_o_inverificable_sale_0_y_lo_dice_distinto(
 
     output = capsys.readouterr().out
     assert word in output and "SIN contraste" in output and "VERIFICADO" not in output
+
+
+def test_punto_de_control_en_la_cola_dice_prueba_completa(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seams.rebuild.return_value = JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 7)
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 0
+
+    output = capsys.readouterr().out
+    assert "VERIFICADO" in output and "prueba es completa" in output and "NO están atestiguadas" not in output
+
+
+def test_punto_de_control_por_detras_dice_hasta_donde_avala_y_cuantas_lineas_quedan(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seams.rebuild.return_value = JournalRebuildResult(7, 7, True, CheckpointState.USABLE, 4)
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 0  # el veredicto no cambia
+
+    output = capsys.readouterr().out
+    assert "hasta la generación 4" in output
+    assert "3 línea(s)" in output and "generaciones 5 a 7" in output and "NO están atestiguadas" in output
+    assert "VERIFICADO" not in output and "prueba es completa" not in output
 
 
 def test_un_fallo_de_auditoria_tras_reconstruir_sale_3_sin_volcar_el_detalle(

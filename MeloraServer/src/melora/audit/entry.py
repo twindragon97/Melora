@@ -356,6 +356,7 @@ class SummaryKey(StrEnum):
     LAST_GENERATION = "last_generation"
     CHECKPOINT_VERIFIED = "checkpoint_verified"
     CHECKPOINT_ABSENT = "checkpoint_absent"
+    CHECKPOINT_GENERATION = "checkpoint_generation"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -610,18 +611,26 @@ class ChangeSummary:
 
     @classmethod
     def journal_rebuilt(
-        cls, lines_rebuilt: int, last_generation: int, checkpoint_verified: bool, checkpoint_absent: bool
+        cls,
+        lines_rebuilt: int,
+        last_generation: int,
+        checkpoint_verified: bool,
+        checkpoint_absent: bool,
+        checkpoint_generation: int | None = None,
     ) -> ChangeSummary:
         """Lineas y generacion reconstruidas, y que paso con el punto de control. Ausente e inverificable son cosas
-        distintas: `verified=False, absent=True` es ausente; `verified=False, absent=False`, inverificable."""
-        return cls(
-            facts=(
-                (SummaryKey.LINES_REBUILT_COUNT, lines_rebuilt),
-                (SummaryKey.LAST_GENERATION, last_generation),
-                (SummaryKey.CHECKPOINT_VERIFIED, checkpoint_verified),
-                (SummaryKey.CHECKPOINT_ABSENT, checkpoint_absent),
-            )
+        distintas: `verified=False, absent=True` es ausente; `verified=False, absent=False`, inverificable.
+        `checkpoint_generation` es hasta donde avala el punto de control (un entero: el resumen no admite texto);
+        si es menor que `last_generation`, lo posterior no esta atestiguado. Solo se registra cuando hubo contraste."""
+        facts: tuple[tuple[SummaryKey, int | bool], ...] = (
+            (SummaryKey.LINES_REBUILT_COUNT, lines_rebuilt),
+            (SummaryKey.LAST_GENERATION, last_generation),
+            (SummaryKey.CHECKPOINT_VERIFIED, checkpoint_verified),
+            (SummaryKey.CHECKPOINT_ABSENT, checkpoint_absent),
         )
+        if checkpoint_generation is not None:
+            facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
+        return cls(facts=facts)
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:

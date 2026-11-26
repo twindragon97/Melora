@@ -861,7 +861,16 @@ def _describe_checkpoint(result: JournalRebuildResult) -> str:
     from melora.platform.security_journal.checkpoint import CheckpointState
 
     if result.checkpoint_verified:
-        return "Punto de control: VERIFICADO, coincide con lo reconstruido."
+        attested = result.checkpoint_generation
+        if attested is not None and attested < result.last_generation:
+            unattested = result.last_generation - attested
+            return (
+                f"Punto de control: PARCIAL. Avala hasta la generación {attested} y coincide, pero las "
+                f"{unattested} línea(s) por encima (generaciones {attested + 1} a {result.last_generation}) NO están "
+                "atestiguadas por nadie. Que el punto de control vaya por detrás es legítimo (volumen de solo lectura "
+                "o un fallo de escritura tragado), pero la prueba es de prefijo, no completa."
+            )
+        return "Punto de control: VERIFICADO en la cola, coincide con lo reconstruido: la prueba es completa."
     if result.checkpoint_state is CheckpointState.ABSENT:
         return "Punto de control: AUSENTE (no existe), así que el diario se ha reconstruido SIN contraste."
     return (
@@ -923,6 +932,7 @@ async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebui
                         result.last_generation,
                         result.checkpoint_verified,
                         result.checkpoint_state is CheckpointState.ABSENT,
+                        result.checkpoint_generation,
                     ),
                 ),
             )

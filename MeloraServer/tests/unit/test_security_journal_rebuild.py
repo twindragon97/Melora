@@ -127,7 +127,18 @@ def test_checkpoint_that_matches_is_verified(tmp_path: Path) -> None:
 
     assert result.checkpoint_verified is True
     assert result.checkpoint_state is CheckpointState.USABLE
+    assert result.checkpoint_generation == 3  # lo que avala el punto de control, no la ultima (5)
     assert (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+def test_checkpoint_at_the_tail_attests_the_last_generation(tmp_path: Path) -> None:
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 5)
+
+    result = _rebuild(tmp_path, 5)
+
+    assert result.checkpoint_generation == result.last_generation == 5
 
 
 def test_checkpoint_that_does_not_match_fails_closed_and_writes_nothing(tmp_path: Path) -> None:
@@ -162,6 +173,7 @@ def test_without_checkpoint_it_rebuilds_and_says_it_could_not_verify(
 
     assert result.checkpoint_verified is False
     assert result.checkpoint_state is CheckpointState.ABSENT
+    assert result.checkpoint_generation is None
     assert result.lines_rebuilt == 4
     assert "rebuild_checkpoint_not_verified" in caplog.text
     assert "0404040404" not in caplog.text  # ni digests ni seudonimos en el registro
@@ -175,6 +187,7 @@ def test_unverifiable_checkpoint_does_not_block_and_is_reported(tmp_path: Path) 
     result = _rebuild(tmp_path, 3)
 
     assert (result.checkpoint_verified, result.checkpoint_state) == (False, CheckpointState.UNVERIFIABLE)
+    assert result.checkpoint_generation is None
     assert checkpoint_file.read_text(encoding="utf-8") == "no es un punto de control"
 
 
