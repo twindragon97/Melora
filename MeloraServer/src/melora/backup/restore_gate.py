@@ -30,8 +30,8 @@ from melora.platform.security_journal.writer import journal_path, read_journal_t
 
 logger = logging.getLogger(__name__)
 
-_PENDING_RECONCILIATION_STATES = frozenset({"pending", "running", "failed"})
-_READ_RECONCILIATION_STATE_SQL = text("SELECT state FROM restore_reconciliation WHERE id = 1")
+PENDING_RECONCILIATION_STATES = frozenset({"pending", "running", "failed"})
+READ_RECONCILIATION_STATE_SQL = text("SELECT state FROM restore_reconciliation WHERE id = 1")
 
 
 class RestoreSignal(StrEnum):
@@ -84,7 +84,7 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
     # `>` no es S2: el espejo por delante del fichero es la ventana normal de §8.2.
     if readings.mirror_generation < readings.journal_last_generation:
         signals.append(RestoreSignal.S2_DATABASE_BEHIND_JOURNAL)
-    if readings.reconciliation_state in _PENDING_RECONCILIATION_STATES:
+    if readings.reconciliation_state in PENDING_RECONCILIATION_STATES:
         signals.append(RestoreSignal.S3_RECONCILIATION_UNFINISHED)
 
     if not signals:
@@ -119,7 +119,7 @@ async def read_restore_gate_readings(
 ) -> RestoreGateReadings:
     marker_present, marker_unverifiable = _read_marker(instance_directory)
     mirror = await read_mirror_state_on(connection)
-    state = (await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()
+    state = (await connection.execute(READ_RECONCILIATION_STATE_SQL)).scalar_one()
     tombstone_versions = await read_tombstone_key_versions_on(connection)
     return RestoreGateReadings(
         marker_present=marker_present,
@@ -159,7 +159,7 @@ async def evaluate_worker_restore_gate(
         marker_unverifiable=marker_unverifiable,
         mirror_generation=await read_journal_generation(connection),
         journal_last_generation=await _read_journal_last_generation(instance_directory),
-        reconciliation_state=str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one()),
+        reconciliation_state=str((await connection.execute(READ_RECONCILIATION_STATE_SQL)).scalar_one()),
         tombstone_key_versions=frozenset(),
         keyring_versions=frozenset(),
     )

@@ -704,12 +704,12 @@ async def _read_reconciliation_state(settings: Settings) -> str:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.backup.restore_gate import _READ_RECONCILIATION_STATE_SQL
+    from melora.backup.restore_gate import READ_RECONCILIATION_STATE_SQL
 
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
     try:
         async with engine.connect() as connection:
-            return str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one())
+            return str((await connection.execute(READ_RECONCILIATION_STATE_SQL)).scalar_one())
     finally:
         await engine.dispose()
 
@@ -725,7 +725,10 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     deja que un operador equivocado destruya la prueba que usa la compuerta (S2 compara espejo con diario y la
     reconstruccion iguala justo esos dos numeros). Sin falsos positivos: si el volumen se perdio de verdad el
     marcador tampoco esta, y sin restauracion pendiente la base no dice lo contrario; el marcador se pierde con el
-    volumen, el estado de la base sobrevive.
+    volumen, el estado de la base sobrevive. Un estado pendiente/en curso/fallido tampoco es un falso positivo: solo
+    puede existir si la compuerta se disparo, porque la reconciliacion se ejecuta unicamente desde el arranque de
+    `api` mientras la compuerta esta disparada (y ella solo se dispara por el marcador, S2 o una reconciliacion
+    sin terminar).
 
     D-403 (pendiente): la bandera con la declaracion INVERSA («la base SI se restauro») hara justo lo que la
     declaracion tecleada prohibe, no convivira con ella en una invocacion, y estas guardas deberan dejarla pasar a
@@ -733,7 +736,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
     3 diario ya reconstruido pero sin apunte de auditoria.
     """
-    from melora.backup.restore_gate import _PENDING_RECONCILIATION_STATES
+    from melora.backup.restore_gate import PENDING_RECONCILIATION_STATES
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.rebuild import (
         JournalCheckpointMismatch,
@@ -768,7 +771,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
         return 1
 
-    if reconciliation_state in _PENDING_RECONCILIATION_STATES:
+    if reconciliation_state in PENDING_RECONCILIATION_STATES:
         print(
             f"La base tiene una reconciliación de restauración sin terminar (estado «{reconciliation_state}»): la "
             f"base SÍ procede de una restauración. {_RESTORED_DATABASE_REFUSAL}",
