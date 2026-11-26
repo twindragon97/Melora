@@ -223,6 +223,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "invitations.create",
         "invitations.redeem",
         "invitations.revoke",
+        "journal.rebuilt_from_mirror",
         "lastfm.data_purged",
         "lastfm.link_failed",
         "lastfm.linked",

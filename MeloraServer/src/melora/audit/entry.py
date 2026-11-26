@@ -163,6 +163,9 @@ class AuditAction(StrEnum):
     #: `melora restore-historical --ignore-tombstones` anula tombstones y deja disabled a las cuentas resucitadas
     #: (M25 P9 S2b, ADR-0004 §8.6). Actor `system`, sin recurso, y un resumen de solo recuentos: ni nombres ni digests.
     RESTORE_TOMBSTONES_OVERRIDDEN = "restore.tombstones_overridden"
+    #: `melora journal rebuild-from-db` reconstruyo el diario de seguridad desde su espejo (M25 P9 S4, ADR-0004 §8.7).
+    #: Actor `system`, sin recurso, y un resumen de solo recuentos y banderas: ni digests ni seudonimos.
+    JOURNAL_REBUILT_FROM_MIRROR = "journal.rebuilt_from_mirror"
 
 
 class AuditOutcome(StrEnum):
@@ -349,6 +352,10 @@ class SummaryKey(StrEnum):
     CREDENTIALS_MARKED_MUST_CHANGE_COUNT = "credentials_marked_must_change_count"
     ACCOUNTS_RESURRECTED_COUNT = "accounts_resurrected_count"
     OVERRIDE_LINES_COUNT = "override_lines_count"
+    LINES_REBUILT_COUNT = "lines_rebuilt_count"
+    LAST_GENERATION = "last_generation"
+    CHECKPOINT_VERIFIED = "checkpoint_verified"
+    CHECKPOINT_ABSENT = "checkpoint_absent"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -598,6 +605,21 @@ class ChangeSummary:
             facts=(
                 (SummaryKey.ACCOUNTS_RESURRECTED_COUNT, accounts_resurrected),
                 (SummaryKey.OVERRIDE_LINES_COUNT, override_lines),
+            )
+        )
+
+    @classmethod
+    def journal_rebuilt(
+        cls, lines_rebuilt: int, last_generation: int, checkpoint_verified: bool, checkpoint_absent: bool
+    ) -> ChangeSummary:
+        """Lineas y generacion reconstruidas, y que paso con el punto de control. Ausente e inverificable son cosas
+        distintas: `verified=False, absent=True` es ausente; `verified=False, absent=False`, inverificable."""
+        return cls(
+            facts=(
+                (SummaryKey.LINES_REBUILT_COUNT, lines_rebuilt),
+                (SummaryKey.LAST_GENERATION, last_generation),
+                (SummaryKey.CHECKPOINT_VERIFIED, checkpoint_verified),
+                (SummaryKey.CHECKPOINT_ABSENT, checkpoint_absent),
             )
         )
 

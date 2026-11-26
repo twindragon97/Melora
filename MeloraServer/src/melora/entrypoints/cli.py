@@ -27,6 +27,7 @@ from melora.platform.logging import configure_logging
 
 if TYPE_CHECKING:
     from melora.platform.keyring import Keyring
+    from melora.platform.security_journal.rebuild import JournalRebuildResult
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,13 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         help="Retira el aviso de purgado pendiente sin borrar datos; no cumple la obligación (D-398)",
     ).add_argument("--yes", action="store_true", help="Confirma que has evaluado el aviso; sin él sólo explica")
 
+    journal = subparsers.add_parser("journal", help="Operaciones sobre el diario de seguridad (M25 P9)")
+    journal_commands = journal.add_subparsers(dest="journal_command", required=True)
+    journal_commands.add_parser(
+        "rebuild-from-db",
+        help="Reconstruye el diario perdido desde su espejo en la base; sólo si la base NO se restauró (ADR-0004 §8.7)",
+    )
+
     personalization = subparsers.add_parser(
         "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
     )
@@ -223,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         return _restore(settings, args)
     if args.command == "restore-historical":
         return _restore_historical(settings, args)
+    if args.command == "journal":
+        return _journal_rebuild_from_db(settings)
     if args.command == "artists":
         return _artists_backfill(settings, args)
     if args.command == "lastfm":
@@ -521,10 +531,6 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     -> seleccion -> segunda confirmacion si es `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
     Un fallo de lectura del estado (base, disco, diario, llavero) sale 1; un error al CONTAR conexiones, las dos veces, sale 2.
     """
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.platform.security_journal.reconcile import JournalReconciliationError
 
     if not args.ignore_tombstones:
@@ -535,30 +541,7 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
-    async def count_connections() -> int:
-        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
-        try:
-            return await count_application_connections(engine, settings)
-        finally:
-            await engine.dispose()
-
-    def services_still_running() -> bool:
-        """Imprime el motivo y devuelve True si `api`/`worker` siguen conectados o no se pudo comprobar."""
-        try:
-            connections = asyncio.run(count_connections())
-        except (SQLAlchemyError, OSError) as exc:
-            print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
-            return True
-        if connections:
-            print(
-                f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
-                "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
-                "no se ha hecho nada.",
-                file=sys.stderr,
-            )
-        return bool(connections)
-
-    if services_still_running():
+    if _application_services_running(settings):
         return 2
 
     try:
@@ -611,7 +594,7 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
     # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
     # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
-    if services_still_running():
+    if _application_services_running(settings):
         return 2
 
     progress = _ResurrectionProgress()
@@ -646,6 +629,200 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
         "con la anulación ya puesta."
     )
     return 0
+
+
+def _application_services_running(settings: Settings) -> bool:
+    """Imprime el motivo y devuelve True si `api`/`worker` siguen conectados o no se pudo comprobar."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.backup.restore_guard import application_role_names, count_application_connections
+
+    async def count_connections() -> int:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            return await count_application_connections(engine, settings)
+        finally:
+            await engine.dispose()
+
+    try:
+        connections = asyncio.run(count_connections())
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
+        return True
+    if connections:
+        print(
+            f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
+            "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
+            "no se ha hecho nada.",
+            file=sys.stderr,
+        )
+    return bool(connections)
+
+
+_DATABASE_NOT_RESTORED_PHRASE = "LA BASE NO SE HA RESTAURADO"
+
+# Principio del mensaje con el que el motor (`rebuild.rebuild_journal_from_rows`) rechaza un punto de control que
+# no cuadra. Es el unico modo de distinguir ese fallo de los demas sin tocar el motor; una prueba lo ejecuta contra
+# el motor real para que, si el texto cambia, la orden deje de nombrar las dos causas y eso se vea.
+_CHECKPOINT_MISMATCH_PREFIX = "El diario reconstruido no cuadra con el punto de control"
+
+_CHECKPOINT_MISMATCH_CAUSES = (
+    "Hay DOS causas posibles y esta orden no puede distinguirlas: (1) el espejo de la base se manipuló, o (2) un "
+    "vaciado del diario se interrumpió entre escribir una línea y marcarla (la reconstrucción sólo toma filas ya "
+    "marcadas, así que un corte de luz o un reinicio ahí deja el punto de control una generación por delante). "
+    "No asumas una manipulación sin descartar antes un corte. No se ha escrito nada: el diario sigue sin existir."
+)
+
+
+def _journal_rebuild_from_db(settings: Settings) -> int:
+    """`melora journal rebuild-from-db` (M25 P9 S4, ADR-0004 §8.7). Rol propietario, solo consola.
+
+    Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
+    Orden de las guardas (todas rechazan con 2 sin tocar nada): servicios parados -> `instance_id` tecleado ->
+    declaracion tecleada de que la base NO se restauro -> servicios parados DE NUEVO (las preguntas duran minutos).
+    Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
+    3 diario ya reconstruido pero sin apunte de auditoria.
+    """
+    from melora.platform.security_journal.rebuild import JournalRebuildError
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+    if _application_services_running(settings):
+        return 2
+
+    try:
+        keyring = _load_keyring_read_only(settings)
+        instance_id = asyncio.run(_read_mirror_instance_id(settings))
+    except (SQLAlchemyError, OSError) as exc:
+        print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
+        return 1
+    except (ConfigurationError, JournalReconciliationError) as exc:
+        print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
+        return 1
+
+    print(
+        "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base. Esto sólo es correcto si la base de "
+        "datos NO se ha restaurado desde una copia de seguridad: si SÍ se restauró, el espejo restaurado no tiene los "
+        "borrados posteriores a la copia, y reconstruir el diario desde él RESUCITARÍA a las cuentas borradas después "
+        "de esa copia. Esa declaración no es una formalidad: es la premisa de la que depende que el resultado sea "
+        "correcto, y sólo tú puedes afirmarla.",
+        file=sys.stderr,
+    )
+    if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
+        print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
+        return 2
+    if _typed_answer(
+        f"Escriba {_DATABASE_NOT_RESTORED_PHRASE} para declarar que la base no se restauró: "
+    ) != _DATABASE_NOT_RESTORED_PHRASE:
+        print("Declaración distinta; no se ha hecho nada.", file=sys.stderr)
+        return 2
+
+    if _application_services_running(settings):
+        return 2
+
+    try:
+        result = asyncio.run(_run_journal_rebuild(settings, keyring))
+    except JournalRebuildError as exc:
+        message = str(exc)
+        if message.startswith(_CHECKPOINT_MISMATCH_PREFIX):
+            message = f"{message} {_CHECKPOINT_MISMATCH_CAUSES}"
+        print(message, file=sys.stderr)
+        return 1
+    except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
+        print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)
+        return 1
+
+    try:
+        asyncio.run(_record_journal_rebuild_audit(settings, result))
+    except Exception as exc:
+        # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
+        print(
+            f"Error ({type(exc).__name__}) al auditar DESPUÉS de reconstruir: el diario ya está escrito "
+            f"({result.lines_rebuilt} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
+            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
+            file=sys.stderr,
+        )
+        return 3
+
+    print(
+        f"Hecho: {result.lines_rebuilt} línea(s) reconstruida(s), hasta la generación {result.last_generation}.\n"
+        f"{_describe_checkpoint(result)}\n"
+        "Arranca ahora los servicios (docker compose up -d api worker)."
+    )
+    return 0
+
+
+def _describe_checkpoint(result: JournalRebuildResult) -> str:
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    if result.checkpoint_verified:
+        return "Punto de control: VERIFICADO, coincide con lo reconstruido."
+    if result.checkpoint_state is CheckpointState.ABSENT:
+        return "Punto de control: AUSENTE (no existe), así que el diario se ha reconstruido SIN contraste."
+    return (
+        "Punto de control: INVERIFICABLE (existe pero no se pudo comprobar con este llavero o esta instancia), "
+        "así que el diario se ha reconstruido SIN contraste."
+    )
+
+
+async def _read_mirror_instance_id(settings: Settings) -> str:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.security_journal.startup import read_mirror_state
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return (await read_mirror_state(engine)).instance_id
+    finally:
+        await engine.dispose()
+
+
+async def _run_journal_rebuild(settings: Settings, keyring: Keyring) -> JournalRebuildResult:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.rebuild import rebuild_journal_from_mirror
+    from melora.platform.security_journal.startup import default_checkpoint_file
+    from melora.platform.security_journal.writer import journal_path
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return await rebuild_journal_from_mirror(
+            engine, journal_path(security_journal_directory()), keyring, default_checkpoint_file()
+        )
+    finally:
+        await engine.dispose()
+
+
+async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebuildResult) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+    from melora.audit.store import record
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.begin() as connection:
+            await record(
+                connection,
+                AuditEntry(
+                    action=AuditAction.JOURNAL_REBUILT_FROM_MIRROR,
+                    outcome=AuditOutcome.SUCCEEDED,
+                    actor=AuditActor.system(),
+                    change_summary=ChangeSummary.journal_rebuilt(
+                        result.lines_rebuilt,
+                        result.last_generation,
+                        result.checkpoint_verified,
+                        result.checkpoint_state is CheckpointState.ABSENT,
+                    ),
+                ),
+            )
+    finally:
+        await engine.dispose()
 
 
 @dataclass
