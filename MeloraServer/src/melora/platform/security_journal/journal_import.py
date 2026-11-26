@@ -10,10 +10,12 @@ Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espe
 4. el bloque del manifiesto describe exactamente lo importado (lineas, ultima generacion, ultimo sha256);
 5. MAC de exportacion (necesita el llavero; sin la version de clave, fallo cerrado);
 6. cruce con el espejo: toda generacion `<= H_b` se recomputa byte a byte desde su fila (`build_line_from_mirror_row`);
-7. punto de control: el del volumen `keyring` SOBREVIVE a la perdida de `instance`. Si es usable y atestigua una
-   generacion POSTERIOR a la ultima de la exportacion, esta no es la mas reciente y se rechaza (importarla haria
-   que el arranque se negara con `TAIL_TRUNCATED`). Ausente o no usable NO rechaza: es la maquina limpia, donde el
-   MAC de la exportacion hace de punto de control (ADR-0044 decision 7 punto 8).
+7. punto de control: el del volumen `keyring` SOBREVIVE a la perdida de `instance`. Si es usable, se contrasta con
+   `classify_checkpoint` (la funcion que decide en el arranque) y solo se acepta `CORRECT`: por delante
+   (`TAIL_TRUNCATED`, la exportacion no es la mas reciente) o con otro sha en su generacion (`TAIL_REPLACED`,
+   tambien POR DETRAS) se rechaza. Ausente o no usable NO rechaza: es la maquina limpia, donde el MAC de la
+   exportacion hace de punto de control (ADR-0044 decision 7 punto 8).
+   **Invariante: la importacion solo escribe si el arranque va a aceptar el resultado.**
 
 **LIMITE, medido y a decir al operador:** la cadena de hashes es SHA-256 SIN CLAVE, asi que una linea forjada pasa
 `parse_line`; y no ve el truncamiento de la COLA. Lo unico que lo ve es el MAC. Aun asi, un MAC valido prueba que la
@@ -42,7 +44,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, read_checkpoint
+from melora.platform.security_journal.checkpoint import (
+    CheckpointState,
+    CheckpointVerdict,
+    checkpoint_mac,
+    classify_checkpoint,
+    read_checkpoint,
+)
 from melora.platform.security_journal.format import (
     GENESIS_PREV,
     JournalFormatError,
@@ -144,7 +152,7 @@ def import_journal_from_rows(
     cross_checked = _cross_check_against_mirror(state, rows, lines)
     checkpoint_reading = read_checkpoint(checkpoint_file, keyring, instance_id)
     checkpoint_generation = checkpoint_reading.generation if checkpoint_reading.state is CheckpointState.USABLE else None
-    _require_export_not_behind_checkpoint(checkpoint_generation, last_generation)
+    _require_export_accepted_by_checkpoint(checkpoint_generation, checkpoint_reading.sha256, lines)
     try:
         write_new_journal(journal_file, list(lines))
     except JournalAlreadyHasContent as error:
@@ -163,15 +171,39 @@ def import_journal_from_rows(
     )
 
 
-def _require_export_not_behind_checkpoint(checkpoint_generation: int | None, last_generation: int) -> None:
-    if checkpoint_generation is None or checkpoint_generation <= last_generation:
+def _require_export_accepted_by_checkpoint(checkpoint_generation: int | None, checkpoint_sha256: str | None, lines: Sequence[str]) -> None:
+    """Delega en `classify_checkpoint`, la funcion que decide en el arranque, para no derivar de ella."""
+    if checkpoint_generation is None or checkpoint_sha256 is None:
         return
-    missing = checkpoint_generation - last_generation
+    last_generation = len(lines)
+    # `validate_chain` exige generaciones consecutivas desde 1: la linea de la generacion G es `lines[G - 1]`.
+    in_range = 1 <= checkpoint_generation <= last_generation
+    verdict = classify_checkpoint(
+        checkpoint_generation=checkpoint_generation,
+        checkpoint_sha256=checkpoint_sha256,
+        last_file_generation=last_generation,
+        sha256_at_checkpoint_generation=parse_line(lines[checkpoint_generation - 1])["sha256"] if in_range else None,
+    )
+    if verdict is CheckpointVerdict.CORRECT:
+        return
+    if verdict is CheckpointVerdict.TAIL_TRUNCATED:
+        missing = checkpoint_generation - last_generation
+        raise JournalImportError(
+            f"El punto de control firmado atestigua la generacion {checkpoint_generation} y la exportacion llega "
+            f"solo a la {last_generation}: faltan {missing} registros, asi que esta exportacion no es la mas "
+            "reciente y el arranque se negaria despues de importarla. Busque una exportacion mas nueva; si no "
+            "existe, la salida sera `--accept-journal-loss`, que AUN NO esta implementada. No se importa nada."
+        )
+    if verdict is CheckpointVerdict.TAIL_REPLACED:
+        raise JournalImportError(
+            f"El punto de control firmado que sobrevivio contradice la exportacion en la generacion "
+            f"{checkpoint_generation}: o la exportacion no es del diario que esta instancia tenia, o fue "
+            "manipulada. Esta orden no puede distinguir las dos causas, y el arranque se negaria despues de "
+            "importarla. No se importa nada."
+        )
     raise JournalImportError(
-        f"El punto de control firmado atestigua la generacion {checkpoint_generation} y la exportacion llega solo "
-        f"a la {last_generation}: faltan {missing} registros, asi que esta exportacion no es la mas reciente y "
-        "el arranque se negaria despues de importarla. Busque una exportacion mas nueva; si no existe, la salida "
-        "sera `--accept-journal-loss`, que AUN NO esta implementada. No se importa nada."
+        f"El punto de control firmado (generacion {checkpoint_generation}) no es contrastable con la exportacion "
+        f"({verdict.value}); el arranque no la aceptaria. No se importa nada."
     )
 
 

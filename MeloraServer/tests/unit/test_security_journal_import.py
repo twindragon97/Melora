@@ -302,13 +302,30 @@ def test_checkpoint_behind_or_equal_to_the_export_imports(
     destination: Path, checkpoint_file: Path, checkpoint_generation: int
 ) -> None:
     lines = journal_lines(5)
-    plant_checkpoint(checkpoint_file, generation=checkpoint_generation)
+    plant_checkpoint(checkpoint_file, generation=checkpoint_generation, sha256=json.loads(lines[checkpoint_generation - 1])["sha256"])
 
     result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
 
     assert destination.exists()
     assert result.checkpoint_state is CheckpointState.USABLE
     assert result.checkpoint_generation == checkpoint_generation
+
+
+def test_checkpoint_behind_but_contradicting_the_export_rejects_with_its_own_message(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=3, sha256="b" * 64)
+
+    with pytest.raises(JournalImportError) as raised:
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    message = str(raised.value)
+    assert "contradice la exportacion en la generacion 3" in message
+    assert "no puede distinguir" in message and "manipulada" in message
+    assert "faltan" not in message
+    assert ("b" * 64) not in message and "deleted-user" not in message
+    assert not destination.exists()
 
 
 def test_failure_messages_carry_no_digests_or_pseudonyms(destination: Path) -> None:
