@@ -431,7 +431,7 @@ def test_checkpoint_ahead_of_the_export_rejects_says_how_many_are_missing_and_wr
     assert "generacion 9" in message and "a la 5" in message
     assert "faltan 4 registros" in message
     assert "no es la mas reciente" in message
-    assert "--accept-journal-loss" in message and "AUN NO esta implementada" in message
+    assert "--accept-journal-loss" in message and "AUN NO" not in message and "NO salta esta comprobacion" in message
     assert "deleted-user" not in message
     assert not destination.exists()
 

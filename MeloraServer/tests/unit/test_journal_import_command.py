@@ -21,6 +21,7 @@ from melora.platform.security_journal.checkpoint import CheckpointState
 from melora.platform.security_journal.journal_import import FRESHNESS_LIMIT, JournalImportError, JournalImportResult
 from melora.platform.security_journal.writer import JournalWrittenButNotClosed
 
+VALID_BACKUP_NAME = "20261120T100000Z"
 INSTANCE_ID = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 
@@ -58,7 +59,7 @@ def settings() -> Settings:
 
 @pytest.fixture
 def args(tmp_path: Path) -> SimpleNamespace:
-    return SimpleNamespace(backup_directory=str(tmp_path / "copia"), accept_journal_loss=True)
+    return SimpleNamespace(backup_directory=str(tmp_path / VALID_BACKUP_NAME), accept_journal_loss=True)
 
 
 @pytest.fixture
@@ -184,6 +185,38 @@ def test_una_copia_sin_manifiesto_se_rechaza_con_2_sin_preguntar(
     assert cli._journal_import_from_backup(settings, args) == 2
     assert "no se ha hecho nada" in capsys.readouterr().err
     _assert_nothing_done(seams, prompts)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [VALID_BACKUP_NAME + ".partial", VALID_BACKUP_NAME + ".purging", "copia"],
+    ids=["partial", "purging", "no-es-una-marca-de-tiempo"],
+)
+def test_un_directorio_sin_terminar_o_que_no_es_una_copia_se_rechaza_con_2_sin_preguntar(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    tmp_path: Path,
+    name: str,
+) -> None:
+    """Un directorio a medias puede conservar manifiesto y exportacion integros y parecer el mas reciente."""
+    args.backup_directory = str(tmp_path / name)
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+    seams.manifest.assert_not_called()
+
+
+def test_un_directorio_con_nombre_de_marca_de_tiempo_sigue_su_curso(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+    seams.manifest.assert_called_once()
+    seams.run.assert_awaited_once()
 
 
 def test_una_exportacion_que_no_cuadra_con_su_sha256_se_rechaza_con_2_sin_preguntar(

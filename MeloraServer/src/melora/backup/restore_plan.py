@@ -80,7 +80,7 @@ def known_alembic_revisions() -> frozenset[str]:
 
 def validate_backup(backup_directory: Path) -> RestorePlan:
     """Valida una copia sin tocar nada. Cada rechazo es un `BackupError` con su propio mensaje."""
-    _check_directory_name(backup_directory)
+    check_directory_name(backup_directory)
     manifest = read_backup_manifest(backup_directory)
     _check_started_at(backup_directory, manifest)
     dump_file = _check_dump(backup_directory, manifest)
@@ -144,8 +144,10 @@ def write_restore_marker(
     return RestoreMarkerResult(path=marker, created=True)
 
 
-def _check_directory_name(backup_directory: Path) -> None:
+def check_directory_name(backup_directory: Path) -> None:
     """Una copia buena se llama como su marca de tiempo; `.partial` y `.purging` son copias a medias.
+    Publica porque `journal import-from-backup` la usa sin `validate_backup`: un directorio sin terminar es el que
+    parece el mas reciente.
 
     Un `.purging` interrumpido puede conservar manifiesto y volcado integros con los ficheros de media a medio
     borrar, y la validacion solo verifica hash del volcado y del diario: pasaria por buena.

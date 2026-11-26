@@ -195,8 +195,9 @@ def _require_export_accepted_by_checkpoint(checkpoint_generation: int | None, ch
         raise JournalImportError(
             f"El punto de control firmado atestigua la generacion {checkpoint_generation} y la exportacion llega "
             f"solo a la {last_generation}: faltan {missing} registros, asi que esta exportacion no es la mas "
-            "reciente y el arranque se negaria despues de importarla. Busque una exportacion mas nueva; si no "
-            "existe, la salida sera `--accept-journal-loss`, que AUN NO esta implementada. No se importa nada."
+            "reciente y el arranque se negaria despues de importarla. Busque una exportacion mas nueva: "
+            "`--accept-journal-loss` (disponible) reconoce que los borrados posteriores a la exportacion son "
+            "incognoscibles, pero NO salta esta comprobacion. No se importa nada."
         )
     if verdict is CheckpointVerdict.TAIL_REPLACED:
         raise JournalImportError(

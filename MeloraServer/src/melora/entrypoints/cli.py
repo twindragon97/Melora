@@ -1008,7 +1008,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     volcado no sirve. Se despacha DESPUES de `load_settings()`.
 
     Orden de las guardas (todas rechazan sin tocar nada y antes de preguntar): servicios parados (2, o 1 si no se
-    pueden contar) -> manifiesto y exportacion de la copia (2) -> destino vacio (2) -> llavero y espejo (1 si fallan
+    pueden contar) -> nombre del directorio (no `.partial`/`.purging`), manifiesto y exportacion de la copia (2) -> destino vacio (2) -> llavero y espejo (1 si fallan
     la base o el disco). Luego: sin `--accept-journal-loss` explica y sale 0; sin terminal sale 2; `instance_id`
     tecleado (2); servicios parados DE NUEVO (las preguntas duran minutos).
     Salidas: 0 hecho (o explicacion); 1 fallo antes de escribir (repetible); 2 rechazada, repetir no ayuda; 3 diario
@@ -1017,7 +1017,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     from pathlib import Path
 
     from melora.backup.errors import BackupError
-    from melora.backup.restore_plan import check_journal_export, read_backup_manifest
+    from melora.backup.restore_plan import check_directory_name, check_journal_export, read_backup_manifest
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.journal_import import JournalImportError, require_destination_is_empty
     from melora.platform.security_journal.reconcile import JournalReconciliationError
@@ -1029,6 +1029,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
 
     backup_directory = Path(args.backup_directory)
     try:
+        check_directory_name(backup_directory)
         manifest = read_backup_manifest(backup_directory)
         export_file = check_journal_export(backup_directory, manifest)
     except (BackupError, OSError) as exc:
