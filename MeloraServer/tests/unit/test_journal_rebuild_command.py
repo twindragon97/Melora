@@ -47,8 +47,13 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def seams(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    # La comprobacion previa de la orden mira el diario REAL de la instancia: se redirige a un directorio vacio.
+    instance_dir = tmp_path / "instance_volume"
+    instance_dir.mkdir()
+    monkeypatch.setattr("melora.platform.config.security_journal_directory", lambda: instance_dir)
     seams = SimpleNamespace(
+        instance_dir=instance_dir,
         count=AsyncMock(return_value=0),
         keyring=MagicMock(return_value=KEYRING),
         instance=AsyncMock(return_value=INSTANCE_ID),
@@ -264,10 +269,11 @@ def test_un_fallo_de_disco_al_reconstruir_sale_1_y_no_audita(
 def test_si_el_fichero_ya_existe_el_mensaje_lo_explica(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
+    """La del motor es la autoritativa: aqui el fichero aparece DESPUES de la comprobacion previa de la orden."""
     journal = tmp_path / "journal.jsonl"
-    journal.write_text("algo\n", encoding="utf-8")
 
     async def real_engine(_settings: object, _keyring: object) -> JournalRebuildResult:
+        journal.write_text("algo\n", encoding="utf-8")
         return rebuild_journal_from_rows(
             MirrorState(INSTANCE_ID, 3, 3), _mirror_rows(3), journal, KEYRING, tmp_path / "journal.checkpoint"
         )
@@ -281,6 +287,25 @@ def test_si_el_fichero_ya_existe_el_mensaje_lo_explica(
     assert "ya existe y no esta vacio" in error and "no sobrescribe" in error
     assert journal.read_text(encoding="utf-8") == "algo\n"
     seams.audit.assert_not_called()
+
+
+def test_si_el_diario_ya_existe_no_se_pregunta_nada(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform.security_journal.writer import journal_path
+
+    journal = journal_path(seams.instance_dir)
+    journal.write_text("algo\n", encoding="utf-8")
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 1
+
+    error = capsys.readouterr().err
+    assert "ya existe y no esta vacio" in error and "no sobrescribe" in error
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+    seams.audit.assert_not_called()
+    assert journal.read_text(encoding="utf-8") == "algo\n"
 
 
 def _mirror_rows(count: int) -> list[SimpleNamespace]:
@@ -334,6 +359,14 @@ def test_otro_rechazo_del_motor_no_lleva_el_texto_de_las_dos_causas(
 
     assert cli._journal_rebuild_from_db(settings) == 1
     assert "se manipuló" not in capsys.readouterr().err
+
+
+def test_la_subclase_del_punto_de_control_sigue_siendo_un_rechazo_de_la_reconciliacion() -> None:
+    from melora.platform.security_journal.rebuild import JournalCheckpointMismatch
+    from melora.platform.security_journal.reconcile import JournalReconciliationError
+
+    assert issubclass(JournalCheckpointMismatch, JournalRebuildError)
+    assert issubclass(JournalCheckpointMismatch, JournalReconciliationError)
 
 
 def test_el_subcomando_esta_despachado_desde_main(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:

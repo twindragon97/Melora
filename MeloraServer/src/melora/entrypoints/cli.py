@@ -662,11 +662,6 @@ def _application_services_running(settings: Settings) -> bool:
 
 _DATABASE_NOT_RESTORED_PHRASE = "LA BASE NO SE HA RESTAURADO"
 
-# Principio del mensaje con el que el motor (`rebuild.rebuild_journal_from_rows`) rechaza un punto de control que
-# no cuadra. Es el unico modo de distinguir ese fallo de los demas sin tocar el motor; una prueba lo ejecuta contra
-# el motor real para que, si el texto cambia, la orden deje de nombrar las dos causas y eso se vea.
-_CHECKPOINT_MISMATCH_PREFIX = "El diario reconstruido no cuadra con el punto de control"
-
 _CHECKPOINT_MISMATCH_CAUSES = (
     "Hay DOS causas posibles y esta orden no puede distinguirlas: (1) el espejo de la base se manipuló, o (2) un "
     "vaciado del diario se interrumpió entre escribir una línea y marcarla (la reconstrucción sólo toma filas ya "
@@ -684,11 +679,25 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
     3 diario ya reconstruido pero sin apunte de auditoria.
     """
-    from melora.platform.security_journal.rebuild import JournalRebuildError
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.rebuild import (
+        JournalCheckpointMismatch,
+        JournalRebuildError,
+        require_journal_is_lost,
+    )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
+    from melora.platform.security_journal.writer import journal_path
 
     if _application_services_running(settings):
         return 2
+
+    # Doble comprobacion, como la de los servicios: esta evita pedir dos confirmaciones para que luego se niegue; la
+    # del motor (bajo el cerrojo) sigue siendo la autoritativa y cubre que el fichero aparezca entre una y otra.
+    try:
+        require_journal_is_lost(journal_path(security_journal_directory()))
+    except JournalRebuildError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
 
     try:
         keyring = _load_keyring_read_only(settings)
@@ -722,11 +731,11 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
 
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring))
+    except JournalCheckpointMismatch as exc:
+        print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}", file=sys.stderr)
+        return 1
     except JournalRebuildError as exc:
-        message = str(exc)
-        if message.startswith(_CHECKPOINT_MISMATCH_PREFIX):
-            message = f"{message} {_CHECKPOINT_MISMATCH_CAUSES}"
-        print(message, file=sys.stderr)
+        print(str(exc), file=sys.stderr)
         return 1
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)

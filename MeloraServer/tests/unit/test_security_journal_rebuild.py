@@ -16,6 +16,7 @@ from melora.platform.security_journal import writer as writer_module
 from melora.platform.security_journal.checkpoint import CheckpointState, write_checkpoint
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.rebuild import (
+    JournalCheckpointMismatch,
     JournalRebuildError,
     JournalRebuildResult,
     rebuild_journal_from_rows,
@@ -135,7 +136,7 @@ def test_checkpoint_that_does_not_match_fails_closed_and_writes_nothing(tmp_path
     _sign_checkpoint(checkpoint_file, _original_lines(5), 3, sha256="f" * 64)
     checkpoint_before = checkpoint_file.read_bytes()
 
-    with pytest.raises(JournalRebuildError, match="tail_replaced"):
+    with pytest.raises(JournalCheckpointMismatch, match="tail_replaced"):
         _rebuild(tmp_path, 5)
 
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
@@ -147,7 +148,7 @@ def test_checkpoint_ahead_of_the_mirror_fails_closed(tmp_path: Path) -> None:
     checkpoint_file.parent.mkdir()
     _sign_checkpoint(checkpoint_file, _original_lines(8), 8)
 
-    with pytest.raises(JournalRebuildError, match="tail_truncated"):
+    with pytest.raises(JournalCheckpointMismatch, match="tail_truncated"):
         _rebuild(tmp_path, 5)
 
     assert not (tmp_path / "instance" / "journal.jsonl").exists()

@@ -58,6 +58,10 @@ class JournalRebuildError(JournalReconciliationError):
     """Fallo cerrado de la reconstruccion: no se ha escrito nada. Sin datos de usuario."""
 
 
+class JournalCheckpointMismatch(JournalRebuildError):
+    """El punto de control firmado no cuadra con lo reconstruido. La orden la captura por TIPO, no por texto."""
+
+
 @dataclass(frozen=True, slots=True)
 class JournalRebuildResult:
     lines_rebuilt: int
@@ -76,7 +80,7 @@ async def rebuild_journal_from_mirror(
     El fichero no puede existir con contenido: esta orden es para un diario PERDIDO, no para repararlo.
     Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
     """
-    _require_journal_is_lost(journal_file)
+    require_journal_is_lost(journal_file)
     async with engine.connect() as connection:
         state = await read_mirror_state_on(connection)
         rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
@@ -88,7 +92,7 @@ def rebuild_journal_from_rows(
     state: MirrorState, rows: Sequence[Any], journal_file: Path, keyring: Keyring, checkpoint_file: Path
 ) -> JournalRebuildResult:
     """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion."""
-    _require_journal_is_lost(journal_file)
+    require_journal_is_lost(journal_file)
     lines, last_hash_by_generation = _reconstruct(state, rows)
     last_generation = len(lines)
     reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
@@ -102,7 +106,7 @@ def rebuild_journal_from_rows(
             sha256_at_checkpoint_generation=last_hash_by_generation.get(reading.generation),
         )
         if verdict is not CheckpointVerdict.CORRECT:
-            raise JournalRebuildError(
+            raise JournalCheckpointMismatch(
                 f"El diario reconstruido no cuadra con el punto de control firmado ({verdict.value}: el punto de "
                 f"control atestigua la generacion {reading.generation} y lo reconstruido llega a la "
                 f"{last_generation}); o la reconstruccion o el espejo no son fiables. No se escribe nada."
@@ -150,7 +154,8 @@ def _reconstruct(state: MirrorState, rows: Sequence[Any]) -> tuple[list[str], di
     return lines, hash_by_generation
 
 
-def _require_journal_is_lost(journal_file: Path) -> None:
+def require_journal_is_lost(journal_file: Path) -> None:
+    """Publica porque la orden la corre ANTES de preguntar; el motor la repite bajo el cerrojo, que es la autoritativa."""
     if journal_file.exists() and journal_file.stat().st_size > 0:
         raise JournalRebuildError(
             f"El diario de seguridad {journal_file} ya existe y no esta vacio; esta orden solo reconstruye uno "
