@@ -22,7 +22,9 @@ from melora.platform.security_journal.journal_import import (
     FRESHNESS_LIMIT,
     JournalImportError,
     JournalImportResult,
+    JournalImportRestoreFailed,
     import_journal_from_rows,
+    validate_journal_import_from_rows,
 )
 from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
@@ -843,3 +845,121 @@ def test_failure_messages_carry_no_digests_or_pseudonyms(destination: Path) -> N
     message = str(raised.value)
     assert (bytes([4]) * 32).hex() not in message
     assert "deleted-user" not in message
+
+
+def validate_only(destination: Path, checkpoint_file: Path, lines: list[str], **overrides: Any) -> Any:
+    arguments: dict[str, Any] = {
+        "state": MirrorState(INSTANCE, 5, 5),
+        "rows": mirror_entries(5),
+        "block": block_for(lines),
+        "keyring": KEYRING,
+        "accept_journal_loss": True,
+    }
+    arguments.update(overrides)
+    return validate_journal_import_from_rows(
+        arguments["state"], arguments["rows"], lines, arguments["block"], arguments["keyring"],
+        destination, checkpoint_file, accept_journal_loss=arguments["accept_journal_loss"],
+        acknowledged_records_lost=arguments.get("acknowledged_records_lost"),
+    )
+
+
+def test_validate_only_returns_n_and_touches_nothing(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    before = checkpoint_file.read_bytes()
+
+    validation = validate_only(destination, checkpoint_file, lines)
+
+    assert (validation.records_lost, validation.checkpoint_generation) == (4, 9)
+    assert validation.checkpoint_state is CheckpointState.USABLE
+    assert (validation.last_generation, validation.mirror_cross_checked_through, validation.lines_beyond_mirror) == (5, 5, 0)
+    assert checkpoint_file.read_bytes() == before
+    assert not destination.exists() and not destination.parent.exists()
+    assert superseded_files(checkpoint_file) == []
+
+
+def test_validate_only_and_the_write_path_agree_on_n(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    measured = validate_only(destination, checkpoint_file, lines).records_lost
+    written = run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+        accept_journal_loss=True, acknowledged_records_lost=measured,
+    )
+
+    assert measured == written.records_lost == 4
+
+
+def test_validate_only_without_a_checkpoint_ahead_measures_zero(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=3, sha256=json.loads(lines[2])["sha256"])
+
+    assert validate_only(destination, checkpoint_file, lines).records_lost == 0
+
+
+def tampered_mac(lines: list[str]) -> dict[str, Any]:
+    return {**block_for(lines), "mac": "0" * 64}
+
+
+@pytest.mark.parametrize(
+    ("planted", "overrides", "message"),
+    [
+        ("none", {"state": MirrorState(OTHER_INSTANCE, 5, 5)}, "otra instancia"),
+        ("none", {"block": "mac"}, "MAC de la exportacion no cuadra"),
+        ("replaced", {}, "contradice la exportacion"),
+        ("none", {"rows": "diverged"}, "no coincide con su fila del espejo"),
+        ("ahead", {"accept_journal_loss": False}, "faltan al menos 4 registros"),
+        ("ahead", {"acknowledged_records_lost": 3}, "no es el que mide la importacion"),
+    ],
+    ids=["other_instance", "mac", "tail_replaced_with_flag", "mirror_cross_check", "ahead_without_flag", "bad_ack"],
+)
+def test_validate_only_rejects_exactly_where_the_write_path_does(
+    destination: Path, checkpoint_file: Path, planted: str, overrides: dict[str, Any], message: str
+) -> None:
+    lines = journal_lines(5)
+    if planted == "replaced":
+        plant_checkpoint(checkpoint_file, generation=3, sha256="b" * 64)
+    elif planted == "ahead":
+        plant_checkpoint(checkpoint_file, generation=9)
+    if overrides.get("block") == "mac":
+        overrides = {**overrides, "block": tampered_mac(lines)}
+    if overrides.get("rows") == "diverged":
+        rows = mirror_entries(5)
+        rows[3].payload = {"n": 4000}
+        overrides = {**overrides, "rows": rows}
+
+    with pytest.raises(JournalImportError, match=message):
+        validate_only(destination, checkpoint_file, lines, **overrides)
+    write_overrides = {
+        "state": overrides.get("state"),
+        "rows": overrides.get("rows"),
+        "block": overrides.get("block", block_for(lines)),
+        "accept_journal_loss": overrides.get("accept_journal_loss", True),
+        "acknowledged_records_lost": overrides.get("acknowledged_records_lost"),
+    }
+    with pytest.raises(JournalImportError, match=message):
+        run_import(
+            destination, lines, write_overrides["block"], state=write_overrides["state"],
+            rows=write_overrides["rows"], checkpoint_file=checkpoint_file,
+            accept_journal_loss=write_overrides["accept_journal_loss"],
+            acknowledged_records_lost=write_overrides["acknowledged_records_lost"],
+        )
+    assert not destination.exists()
+
+
+def test_a_failed_restore_raises_its_own_subclass_so_the_console_can_tell_it_touched_something(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_new_journal", raising(OSError("disco lleno")))
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.restore_superseded_checkpoint", raising(PermissionError("x")))
+
+    with pytest.raises(JournalImportRestoreFailed):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    # Un rechazo normal NO es la subclase: ahi no se toco nada.
+    with pytest.raises(JournalImportError) as plain:
+        run_import(destination, lines, tampered_mac(lines))
+    assert not isinstance(plain.value, JournalImportRestoreFailed)

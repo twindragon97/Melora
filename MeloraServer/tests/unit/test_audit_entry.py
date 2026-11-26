@@ -92,6 +92,47 @@ def test_a_naive_instant_is_rejected() -> None:
         ChangeSummary.purge(1, datetime(2026, 1, 1), datetime(2026, 1, 2, tzinfo=timezone.utc))
 
 
+def test_journal_imported_normal_path_is_unchanged() -> None:
+    summary = ChangeSummary.journal_imported(5, 5, 3, 2, 4)
+
+    assert summary.as_json() == {
+        "lines_imported_count": 5,
+        "last_generation": 5,
+        "mirror_cross_checked_through": 3,
+        "lines_beyond_mirror_count": 2,
+        "freshness_loss_accepted": True,
+        "checkpoint_generation": 4,
+    }
+
+
+def test_journal_imported_set_aside_records_the_three_facts_and_never_claims_an_attestation() -> None:
+    summary = ChangeSummary.journal_imported(
+        5, 5, 3, 2, 9, checkpoint_set_aside=True, records_lost=4, checkpoint_reseeded=False
+    )
+
+    facts = summary.as_json()
+    assert facts["checkpoint_set_aside"] is True
+    assert facts["records_lost_floor_count"] == 4
+    assert facts["checkpoint_reseeded"] is False
+    assert facts["superseded_checkpoint_generation"] == 9
+    # Sin esta clave el apunte no se puede leer como «avalado hasta 9».
+    assert "checkpoint_generation" not in facts
+
+
+def test_journal_imported_rejects_loss_facts_without_a_set_aside() -> None:
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_imported(5, 5, 3, 2, 4, records_lost=1)
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_imported(5, 5, 3, 2, 4, checkpoint_reseeded=False)
+
+
+def test_journal_imported_rejects_a_set_aside_without_the_generation_it_set_aside() -> None:
+    # Solo se aparta un punto de control USABLE, asi que su generacion existe siempre. Sin este rechazo, el apunte
+    # diria «se aparto» sin decir QUE se aparto, y el estado incoherente se podria construir en silencio.
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_imported(5, 5, 3, 2, None, checkpoint_set_aside=True, records_lost=4)
+
+
 def test_role_values_and_instance_facts_are_recorded() -> None:
     # Regla 2: "los valores de roles [...] sí se registran".
     summary = ChangeSummary(facts=((SummaryKey.FIELD, Role.ADMIN),))

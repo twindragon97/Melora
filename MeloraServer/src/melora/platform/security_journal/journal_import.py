@@ -89,6 +89,117 @@ class JournalImportError(JournalReconciliationError):
     """Fallo cerrado de la importacion: no se ha escrito nada. Sin digests ni seudonimos."""
 
 
+class JournalImportRestoreFailed(JournalImportError):
+    """El diario no se escribio, pero el punto de control YA estaba apartado y no se pudo devolver.
+
+    Es la unica subclase en la que SI se toco algo: queda trabajo manual (devolver el fichero apartado). Quien mapee
+    `JournalImportError` a «no se toco nada, repetir no ayuda» debe distinguirla.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class JournalImportValidation:
+    """Lo que decide la validacion, y lo unico que el camino que escribe usa para decidir. Sin efectos."""
+
+    last_generation: int
+    #: Hasta que generacion se recomputo desde el espejo (`H_b`); 0 si el espejo no anexo nada.
+    mirror_cross_checked_through: int
+    lines_beyond_mirror: int
+    checkpoint_state: CheckpointState
+    #: Generacion del punto de control usable; `None` si no lo era. Mayor que `last_generation` si `records_lost > 0`.
+    checkpoint_generation: int | None
+    #: N: suelo de registros que faltan respecto al punto de control; 0 si coincide o no hay uno usable.
+    records_lost: int
+
+
+async def _read_export_and_mirror(
+    engine: AsyncEngine, export_file: Path, journal_file: Path
+) -> tuple[list[str], MirrorState, Sequence[Any]]:
+    require_destination_is_empty(journal_file)
+    try:
+        raw = export_file.read_bytes()
+        lines = raw.decode("utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise JournalImportError(f"No se pudo leer la exportacion del diario ({type(error).__name__}).") from error
+    async with engine.connect() as connection:
+        state = await read_mirror_state_on(connection)
+        rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
+        await connection.rollback()
+    return lines, state, rows
+
+
+async def validate_journal_export(
+    engine: AsyncEngine,
+    export_file: Path,
+    export_block: Mapping[str, Any],
+    keyring: Keyring,
+    journal_file: Path,
+    checkpoint_file: Path,
+    *,
+    accept_journal_loss: bool,
+    acknowledged_records_lost: int | None = None,
+) -> JournalImportValidation:
+    """Como `import_journal_export` pero SOLO valida: no aparta el punto de control, no escribe diario ni punto."""
+    lines, state, rows = await _read_export_and_mirror(engine, export_file, journal_file)
+    return validate_journal_import_from_rows(
+        state,
+        rows,
+        lines,
+        export_block,
+        keyring,
+        journal_file,
+        checkpoint_file,
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
+    )
+
+
+def validate_journal_import_from_rows(
+    state: MirrorState,
+    rows: Sequence[Any],
+    lines: Sequence[str],
+    export_block: Mapping[str, Any],
+    keyring: Keyring,
+    journal_file: Path,
+    checkpoint_file: Path,
+    *,
+    accept_journal_loss: bool,
+    acknowledged_records_lost: int | None = None,
+) -> JournalImportValidation:
+    """UNICO sitio que decide si se importa y cuanto se pierde (N). Solo lee; `import_journal_from_rows` lo llama.
+
+    Con `accept_journal_loss=False` un punto de control por delante rechaza, igual que al escribir: para ENSENAR N
+    antes de que el operador declare, la consola lo llama con la bandera puesta y sin reconocimiento.
+    """
+    require_destination_is_empty(journal_file)
+    last_generation, last_sha256, instance_id = _validate_export_shape(lines)
+    if instance_id != state.instance_id:
+        raise JournalImportError(
+            "La exportacion pertenece a otra instancia que la base restaurada; no se importa nada."
+        )
+    _reject_conflicting_pseudonyms(lines)
+    _require_block_matches(export_block, len(lines), last_generation, last_sha256)
+    _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
+    cross_checked = _cross_check_against_mirror(state, rows, lines)
+    checkpoint_reading = read_checkpoint(checkpoint_file, keyring, instance_id)
+    checkpoint_generation = checkpoint_reading.generation if checkpoint_reading.state is CheckpointState.USABLE else None
+    records_lost = _require_export_accepted_by_checkpoint(
+        checkpoint_generation,
+        checkpoint_reading.sha256,
+        lines,
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
+    )
+    return JournalImportValidation(
+        last_generation=last_generation,
+        mirror_cross_checked_through=cross_checked,
+        lines_beyond_mirror=last_generation - cross_checked,
+        checkpoint_state=checkpoint_reading.state,
+        checkpoint_generation=checkpoint_generation,
+        records_lost=records_lost,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class JournalImportResult:
     lines_imported: int
@@ -135,16 +246,7 @@ async def import_journal_export(
     y se propaga como `JournalWrittenButNotClosed` (un `OSError`): quien llame debe capturarla ANTES de cualquier
     `except OSError` y tratarla como «ya escrito, no repetir», no como un fallo repetible.
     """
-    require_destination_is_empty(journal_file)
-    try:
-        raw = export_file.read_bytes()
-        lines = raw.decode("utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as error:
-        raise JournalImportError(f"No se pudo leer la exportacion del diario ({type(error).__name__}).") from error
-    async with engine.connect() as connection:
-        state = await read_mirror_state_on(connection)
-        rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
-        await connection.rollback()
+    lines, state, rows = await _read_export_and_mirror(engine, export_file, journal_file)
     return import_journal_from_rows(
         state,
         rows,
@@ -180,26 +282,22 @@ def import_journal_from_rows(
     de la exportacion, para que el arranque diga `CORRECT`. Es el unico caso en que se toca el punto de control.
     `acknowledged_records_lost`, si no es `None`, debe coincidir con lo que mide el motor.
     """
-    require_destination_is_empty(journal_file)
-    chain_tip = _validate_export_shape(lines)
-    last_generation, last_sha256, instance_id = chain_tip
-    if instance_id != state.instance_id:
-        raise JournalImportError(
-            "La exportacion pertenece a otra instancia que la base restaurada; no se importa nada."
-        )
-    _reject_conflicting_pseudonyms(lines)
-    _require_block_matches(export_block, len(lines), last_generation, last_sha256)
-    _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
-    cross_checked = _cross_check_against_mirror(state, rows, lines)
-    checkpoint_reading = read_checkpoint(checkpoint_file, keyring, instance_id)
-    checkpoint_generation = checkpoint_reading.generation if checkpoint_reading.state is CheckpointState.USABLE else None
-    records_lost = _require_export_accepted_by_checkpoint(
-        checkpoint_generation,
-        checkpoint_reading.sha256,
+    validation = validate_journal_import_from_rows(
+        state,
+        rows,
         lines,
+        export_block,
+        keyring,
+        journal_file,
+        checkpoint_file,
         accept_journal_loss=accept_journal_loss,
         acknowledged_records_lost=acknowledged_records_lost,
     )
+    last_generation = validation.last_generation
+    last_sha256 = parse_line(lines[-1])["sha256"]
+    instance_id = state.instance_id
+    checkpoint_generation = validation.checkpoint_generation
+    records_lost = validation.records_lost
     superseded = records_lost > 0
     set_aside_path: Path | None = None
     if superseded:
@@ -263,11 +361,11 @@ def import_journal_from_rows(
     return JournalImportResult(
         lines_imported=len(lines),
         last_generation=last_generation,
-        mirror_cross_checked_through=cross_checked,
-        lines_beyond_mirror=last_generation - cross_checked,
+        mirror_cross_checked_through=validation.mirror_cross_checked_through,
+        lines_beyond_mirror=validation.lines_beyond_mirror,
         mac_verified=True,
         freshness_proven=False,
-        checkpoint_state=checkpoint_reading.state,
+        checkpoint_state=validation.checkpoint_state,
         checkpoint_generation=checkpoint_generation,
         checkpoint_set_aside=superseded,
         records_lost=records_lost,
@@ -296,7 +394,7 @@ def _restore_checkpoint_or_raise(checkpoint_file: Path, set_aside_path: Path | N
             "security_journal.checkpoint_restore_failed preserved_as=%s error=%s",
             set_aside_path.name, type(restore_error).__name__,
         )
-        raise JournalImportError(
+        raise JournalImportRestoreFailed(
             f"El diario no se escribio ({type(cause).__name__}) y NO se pudo devolver el punto de control apartado "
             f"({type(restore_error).__name__}): sigue guardado como {set_aside_path.name}. Devuelvalo a mano a "
             f"{checkpoint_file.name} antes de repetir, o el siguiente intento no contrastara la frescura."

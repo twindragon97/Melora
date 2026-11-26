@@ -365,6 +365,14 @@ class SummaryKey(StrEnum):
     MIRROR_CROSS_CHECKED_THROUGH = "mirror_cross_checked_through"
     LINES_BEYOND_MIRROR_COUNT = "lines_beyond_mirror_count"
     FRESHNESS_LOSS_ACCEPTED = "freshness_loss_accepted"
+    CHECKPOINT_SET_ASIDE = "checkpoint_set_aside"
+    #: Generacion del punto de control SUPERADO (iba por delante de la exportacion). Clave distinta de
+    #: `CHECKPOINT_GENERATION` a proposito: esa significa «hasta donde avala», y este ya no avala nada.
+    SUPERSEDED_CHECKPOINT_GENERATION = "superseded_checkpoint_generation"
+    #: Suelo de registros del diario, de cualquier clase (no cuentas de usuario), que faltan respecto al punto de
+    #: control firmado. El punto de control puede ir legitimamente por detras del fichero.
+    RECORDS_LOST_FLOOR_COUNT = "records_lost_floor_count"
+    CHECKPOINT_RESEEDED = "checkpoint_reseeded"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -648,10 +656,25 @@ class ChangeSummary:
         mirror_cross_checked_through: int,
         lines_beyond_mirror: int,
         checkpoint_generation: int | None = None,
+        checkpoint_set_aside: bool = False,
+        records_lost: int = 0,
+        checkpoint_reseeded: bool = True,
     ) -> ChangeSummary:
         """Lineas y generacion importadas, hasta donde se cruzo con el espejo y cuantas lineas quedan por encima (sin
         fila del espejo con la que contrastarlas). `freshness_loss_accepted` es siempre `True`: la orden no importa sin
-        la bandera, y dejarlo escrito es lo que hace auditable que el operador reconocio que la frescura no se prueba."""
+        la bandera, y dejarlo escrito es lo que hace auditable que el operador reconocio que la frescura no se prueba.
+
+        Si `checkpoint_set_aside` es `True`, `checkpoint_generation` es la del punto de control SUPERADO y ya no avala
+        nada: se registra bajo `superseded_checkpoint_generation` (nunca bajo `checkpoint_generation`, para que un
+        apunte no pueda leerse como «avalado hasta N»), junto con `checkpoint_set_aside`, `records_lost_floor_count`
+        (un SUELO, de registros de cualquier clase) y `checkpoint_reseeded`. Esos tres hechos solo existen en ese caso;
+        fuera de el, pasar valores que lo contradigan es un error de programacion."""
+        if not checkpoint_set_aside and (records_lost != 0 or not checkpoint_reseeded):
+            raise ValueError("records_lost y checkpoint_reseeded solo tienen sentido si se aparto el punto de control")
+        if checkpoint_set_aside and checkpoint_generation is None:
+            # Solo se aparta un punto de control USABLE, asi que su generacion existe siempre. Sin esto, el estado
+            # incoherente se podria construir y el apunte diria «se aparto» sin decir QUE se aparto, en silencio.
+            raise ValueError("un punto de control apartado tiene generacion: no se puede apartar lo que no era usable")
         facts: tuple[tuple[SummaryKey, int | bool], ...] = (
             (SummaryKey.LINES_IMPORTED_COUNT, lines_imported),
             (SummaryKey.LAST_GENERATION, last_generation),
@@ -659,7 +682,15 @@ class ChangeSummary:
             (SummaryKey.LINES_BEYOND_MIRROR_COUNT, lines_beyond_mirror),
             (SummaryKey.FRESHNESS_LOSS_ACCEPTED, True),
         )
-        if checkpoint_generation is not None:
+        if checkpoint_set_aside:
+            if checkpoint_generation is not None:
+                facts += ((SummaryKey.SUPERSEDED_CHECKPOINT_GENERATION, checkpoint_generation),)
+            facts += (
+                (SummaryKey.CHECKPOINT_SET_ASIDE, True),
+                (SummaryKey.RECORDS_LOST_FLOOR_COUNT, records_lost),
+                (SummaryKey.CHECKPOINT_RESEEDED, checkpoint_reseeded),
+            )
+        elif checkpoint_generation is not None:
             facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
         return cls(facts=facts)
 
