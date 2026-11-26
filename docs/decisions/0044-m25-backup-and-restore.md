@@ -521,6 +521,35 @@ importación. Es el camino principal, no una esquina. Con qué se valida una exp
    checkpoint**, y el llavero que el owner custodia aparte (D-383) la verifica: detecta el truncamiento de la cola de
    la exportación, que es lo único que la cadena de hashes no ve (D-90), y no la puede forjar quien no tenga el
    llavero.
+
+   > **CORRECCIÓN (2026-11-26, al implementar la importación en P9). La cláusula de la ETIQUETA PROPIA está
+   > SUPERADA por el punto 8 de esta misma decisión, y nunca se implementó.**
+   >
+   > **Medido:** en todo el código existe **una sola** etiqueta de MAC, `melora.security_journal.checkpoint.v1`
+   > (`platform/security_journal/checkpoint.py`). `export.export_journal` firma con `checkpoint_mac`, o sea con la
+   > del punto de control vivo, y sin el número de líneas. `m25-backup.md` §4 documentó ese atajo como si fuera el
+   > diseño.
+   >
+   > **Y separar los dominios NO es el arreglo: el punto 8 de esta decisión ya lo litigó y lo rechazó**, con estas
+   > palabras: *«"El MAC de la exportación hace de checkpoint" sigue en pie y es DELIBERADO […] separarlos rompería
+   > esta salida»*. El motivo es **estructural, no provisional**: en el escenario 3 —máquina limpia, sólo la copia y
+   > el llavero— **nunca hay punto de control vivo**, así que el MAC de la exportación es lo único que puede hacer de
+   > ancla, y al terminar la reconciliación el punto de control vivo se **resiembra**. Con etiquetas separadas ese
+   > escenario se queda **sin salida**.
+   >
+   > Así que **el código es el correcto y esta cláusula es la que cede.** Lo que de verdad protegía —el truncamiento
+   > de la cola, que la cadena no ve— **lo sigue detectando** el MAC con la etiqueta única, y hay una prueba que lo
+   > demuestra: una cadena truncada **valida** y el MAC la caza.
+   >
+   > **Y el «número de líneas» sale del debate por una medición aparte:** la importación exige generaciones
+   > consecutivas desde 1, así que el número de líneas **equivale a `last_generation`**, que sí va firmada.
+   >
+   > **Lo que el punto 8 nombraba como defecto abierto YA ESTÁ CERRADO** (medido hoy): decía que la copia *«hoy
+   > exporta»* un diario que la guarda del punto de control acababa de rechazar. `verify_exported_journal`
+   > (`backup/database_dump.py`) **se niega** con `BackupError`, y si no hay punto de control **contrasta el diario
+   > entero contra las filas del espejo** en vez de firmar sin contraste — su propio docstring dice que así *«evita
+   > que "no hay checkpoint" sea la puerta por la que se firma una cadena recalculada»*. Esa frase del punto 8 es la
+   > que ahora está desfasada, no el código.
 6. **Límite honesto:** eso prueba que la exportación es **auténtica y completa hasta el momento de esa copia**; **no**
    prueba que sea la más reciente. Los borrados posteriores a la exportación más nueva que exista siguen siendo
    incognoscibles, y es exactamente la situación que §8.7 obliga a reconocer con `--accept-journal-loss`.

@@ -222,6 +222,24 @@ las piezas que vienen, los dos medidos por el agente que lo escribió:
    y el `connect()` **no se han ejecutado nunca**. Es trabajo de la pieza de integración, y hasta entonces esa
    consulta es código **sin probar**, no código probado por el núcleo.
 
+### 0.8 Lo que el ADR ya especifica de `--accept-journal-loss` (leído el 2026-11-26)
+
+Salió al leer entero el punto 8 de la decisión 7 para resolver otra cosa, y **ahorra diseñarlo**. El punto 8 fija los
+tres casos del punto de control contra la cola del diario:
+
+- **Ausente**, de otra instancia, o con una `key_version` que el llavero no tiene: si hay una exportación importada
+  con su **MAC válido**, ese MAC **hace de punto de control**, y al terminar la reconciliación el vivo se
+  **resiembra**. Sólo sin ninguno de los dos se falla cerrado.
+- **Por detrás** de la cola: se tolera **si el tramo que falta verifica contra filas del espejo** con `journaled_at`
+  no nulo, y entonces se reescribe hacia delante.
+- **Por delante** de la cola: *«es el truncamiento contra el que existe ⇒ **fallo cerrado**, y la salida explícita es
+  `--accept-journal-loss` (auditado), que reconoce que hay borrados que no se pueden conocer. **No se abre por tiempo
+  ni por reintentos**»*.
+
+**O sea que `--accept-journal-loss` cubre exactamente el caso «punto de control por delante de la cola».** Y hay un
+dato que el operador puede recibir y hoy no recibe: **la diferencia de generaciones entre el punto de control y la
+cola es el número de registros que se han perdido**. Decirle «faltan N» es muy distinto de decirle «falta algo».
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
