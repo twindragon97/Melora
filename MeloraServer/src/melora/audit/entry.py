@@ -683,9 +683,9 @@ class ChangeSummary:
             (SummaryKey.FRESHNESS_LOSS_ACCEPTED, True),
         )
         if checkpoint_set_aside:
-            if checkpoint_generation is not None:
-                facts += ((SummaryKey.SUPERSEDED_CHECKPOINT_GENERATION, checkpoint_generation),)
+            assert checkpoint_generation is not None  # la guarda de arriba ya rechazo el caso contrario
             facts += (
+                (SummaryKey.SUPERSEDED_CHECKPOINT_GENERATION, checkpoint_generation),
                 (SummaryKey.CHECKPOINT_SET_ASIDE, True),
                 (SummaryKey.RECORDS_LOST_FLOOR_COUNT, records_lost),
                 (SummaryKey.CHECKPOINT_RESEEDED, checkpoint_reseeded),

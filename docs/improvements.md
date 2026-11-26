@@ -4673,6 +4673,18 @@ está implementado» de algo implementado; ésta además recomendaba el remedio 
 patrón —«pendiente», «todavía», «hasta que exista», «aún no»— cada vez que se implementa una orden que alguien
 anunció.
 
+**Corrección de esa receta, medida el mismo día (2026-11-26).** Mandé buscar con esos patrones y el agente encontró
+**dos** frases caducadas más en `startup.py`: una la cazó el patrón, y **la otra no** — decía *«mientras no exista
+P9»* y sólo apareció al buscar **«no exista»**. O sea que mi lista de patrones **no era una lista, era una
+enumeración incompleta**, el mismo error de método que la sección de las herramientas prohibidas en
+`.claude/rules/agent-boundaries.md`. Lo que hay que buscar no es un vocabulario fijo: es **cualquier frase que hable
+de una capacidad en futuro o en negativo**. Y conviene decirlo así en el encargo, con los patrones como ejemplos y
+no como la regla, porque un agente honesto busca exactamente lo que se le nombra.
+
+**Lo que SÍ quedó dicho con razón:** dos frases con «pendiente» en `cli.py` **se dejaron**, porque siguen siendo
+verdad — la segunda salida de D-403 tiene motor pero **no** tiene bandera en la consola. Distinguir «caducada» de
+«todavía cierta» es parte del trabajo, y borrar las dos habría sido el mismo defecto en la otra dirección.
+
 ## 106. Segunda pasada de las puertas de P9: lo no bloqueante, y una pregunta que decide si P9 cumple (2026-11-26)
 
 Las dos puertas sobre `273386a3..a7815f17`, adelantadas sobre el diff **ya comitado** mientras se seguía

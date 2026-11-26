@@ -213,6 +213,32 @@ def test_checkpoint_por_delante_de_la_cola_se_niega_con_su_mensaje(tmp_path: Pat
     assert "Reponga" not in message
 
 
+def test_el_mensaje_de_cola_truncada_con_el_fichero_perdido_dice_que_la_orden_sirve_tal_cual(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 5, "a" * 64)
+    with pytest.raises(JournalStartupRefused, match="le falta la cola") as raised:
+        startup._verify_file(_state(0, None), journal, KEYRING, checkpoint)
+    message = str(raised.value)
+    assert "melora journal import-from-backup <directorio de la copia>" in message
+    assert "sirve tal cual" in message
+    assert "NEGARA" not in message
+
+
+def test_el_mensaje_de_cola_truncada_con_el_fichero_corto_dice_que_hay_que_apartar_el_diario(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal_up_to(journal, 3)
+    checkpoint = tmp_path / "journal.checkpoint"
+    write_checkpoint(checkpoint, KEYRING, 5, "a" * 64)
+    with pytest.raises(JournalStartupRefused, match="le falta la cola") as raised:
+        startup._verify_file(_state(3, 3), journal, KEYRING, checkpoint)
+    message = str(raised.value)
+    assert "melora journal import-from-backup <directorio de la copia>" in message
+    assert "se NEGARA" in message
+    assert "APARTAR el diario truncado, sin borrarlo" in message
+    assert "sirve tal cual" not in message
+
+
 def test_checkpoint_por_detras_con_el_sha_de_esa_generacion_arranca(tmp_path: Path) -> None:
     _verify_with_checkpoint(tmp_path, 10, 4, None)
 

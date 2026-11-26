@@ -305,6 +305,11 @@ def import_journal_from_rows(
         # ANTES de escribir el diario y despues de todas las validaciones: si el apartado falla no se gasta la
         # exportacion. Si la escritura falla sin dejar diario, el apartado se REVIERTE (ver abajo): dejarlo ausente
         # haria que el siguiente intento entrase por «punto de control ausente», sin contraste ni reconocimiento.
+        # Una interrupcion DENTRO del apartado, tras el `os.replace` y antes de que la funcion retorne, deja
+        # `set_aside_path` en `None` aunque el renombrado ya ocurrio. Por eso se recuerdan los apartados previos y,
+        # ante una interrupcion, se busca en el DIRECTORIO el que ha aparecido: el sistema de ficheros es el unico
+        # testigo que no depende de en que linea cayo la interrupcion.
+        previous_set_asides = _superseded_names(checkpoint_file, checkpoint_generation)
         try:
             set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
         except OSError as error:
@@ -312,6 +317,11 @@ def import_journal_from_rows(
                 f"No se pudo apartar el punto de control que va por delante de la exportacion "
                 f"({type(error).__name__}); no se importa nada."
             ) from error
+        except BaseException:
+            appeared = _superseded_names(checkpoint_file, checkpoint_generation) - previous_set_asides
+            if len(appeared) == 1:
+                _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
+            raise
     try:
         write_new_journal(journal_file, list(lines))
     except JournalWrittenButNotClosed:
@@ -371,6 +381,12 @@ def import_journal_from_rows(
         records_lost=records_lost,
         checkpoint_reseeded=checkpoint_reseeded,
     )
+
+
+def _superseded_names(checkpoint_file: Path, attested_generation: int) -> set[str]:
+    """Nombres de los puntos de control ya apartados con la forma de `set_aside_superseded_checkpoint`."""
+    pattern = f"{checkpoint_file.name}.superseded-g{attested_generation}-*"
+    return {candidate.name for candidate in checkpoint_file.parent.glob(pattern)}
 
 
 def _journal_has_content(journal_file: Path) -> bool:

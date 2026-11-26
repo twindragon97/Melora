@@ -197,8 +197,7 @@ def verify_checkpoint_against_tail(
 
     Un checkpoint ausente o inverificable NO niega el arranque por si mismo: si se pierde el volumen del llavero y
     la clave viene en linea, la instancia arrancaria bien y solo habria perdido el detector; negarlo la dejaria
-    fallando cerrada sin salida, porque la orden que reconstruye el diario desde el espejo es de P9 y aun no
-    existe. Se registra como error, porque con contenido ya anexado el detector esta desactivado; el contraste de
+    fallando cerrada sin salida. Con el diario perdido la salida es `melora journal import-from-backup`. Se registra como error, porque con contenido ya anexado el detector esta desactivado; el contraste de
     `(0, cola]` con las filas del espejo es lo que lo sustituye.
 
     Solo se niega con un checkpoint USABLE cuyo veredicto no es `CORRECT`. Los mensajes llevan rutas,
@@ -237,8 +236,18 @@ def verify_checkpoint_against_tail(
     raise JournalStartupRefused(_CHECKPOINT_REFUSALS[verdict].format(
         journal=journal_file, checkpoint=checkpoint_file, checkpoint_generation=reading.generation,
         file_generation=last_generation,
+        import_note=_IMPORT_NOTE_FILE_LOST if last_generation == 0 else _IMPORT_NOTE_FILE_SHORT,
     ))
 
+
+# Solo con el fichero PERDIDO la importacion sirve tal cual: empieza por exigir un destino vacio y con un diario
+# truncado (que conserva lineas) se niega con salida 2, asi que ahi el operador necesita el paso previo.
+_IMPORT_NOTE_FILE_LOST = "El fichero esta vacio o ausente, asi que esa orden sirve tal cual."
+_IMPORT_NOTE_FILE_SHORT = (
+    "OJO: el fichero conserva lineas, y la importacion se NEGARA mientras exista un diario con contenido (salida 2: "
+    "no sobrescribe un diario vivo). Primero hay que APARTAR el diario truncado, sin borrarlo: renombrarlo a otro "
+    "nombre en el mismo directorio, porque es la prueba de lo que habia. Despues se ejecuta la orden."
+)
 
 _CHECKPOINT_REFUSALS = {
     CheckpointVerdict.TAIL_TRUNCATED: (
@@ -250,7 +259,7 @@ _CHECKPOINT_REFUSALS = {
         "checkpoint va por delante, hay que anadir `--accept-journal-loss`, que reconoce que la exportacion es "
         "autentica y completa solo hasta su copia, que los borrados posteriores a ella no se pueden conocer y "
         "que esas cuentas resucitaran (con su identidad real en la auditoria; el administrador puede volver a "
-        "eliminarlas a mano)."
+        "eliminarlas a mano). {import_note}"
     ),
     CheckpointVerdict.TAIL_REPLACED: (
         "El contenido del diario de seguridad {journal} se reescribio: la linea de la generacion "
@@ -584,8 +593,8 @@ async def verify_journal(
     after, until = window
     if until - after > MAX_ATTESTED_WINDOW_LINES:
         # Arranca y registra, no se niega. Fuente: este mismo modulo (docstring de `verify_checkpoint_against_tail`
-        # y `MAX_ATTESTED_WINDOW_LINES`): negarse dejaria la instancia "fallando cerrada sin salida" mientras no
-        # exista P9, y el fallo seria determinista (con el mismo diario, en cada arranque) y no un error
+        # y `MAX_ATTESTED_WINDOW_LINES`): negarse dejaria la instancia "fallando cerrada sin salida" (con el
+        # diario intacto, la importacion se niega), y el fallo seria determinista (con el mismo diario, en cada arranque) y no un error
         # transitorio de la base. El arranque no firma nada, asi que tolerarlo aqui no abre ningun hueco de firma:
         # quien firma es el vaciado (`_window_is_attested`), que aplica este mismo tope y se niega a avanzar el
         # checkpoint; la copia de seguridad tambien se niega mientras no haya checkpoint que avale la cola.

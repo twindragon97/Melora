@@ -1027,7 +1027,9 @@ def _journal_loss_floor_notice(records_lost: int) -> str:
         f"PÉRDIDA: el punto de control firmado atestigua una generación posterior a la última de la exportación: "
         f"faltan AL MENOS {records_lost} registro(s) del diario. Es un SUELO y cuenta registros de cualquier clase, "
         "no cuentas de usuario. Esos registros, y los borrados posteriores a la exportación, son INCOGNOSCIBLES. El "
-        "punto de control quedará apartado y lo repondrá el vaciado siguiente."
+        "punto de control quedará apartado (renombrado, no borrado) y la importación lo resembrará acto seguido con "
+        "la cola de la exportación; sólo si esa resiembra fallase quedaría ausente hasta el vaciado siguiente, y "
+        "se avisaría."
     )
 
 
@@ -1055,8 +1057,14 @@ def _describe_journal_import(result: JournalImportResult) -> str:
         # Antes que `checkpoint_state`: la generacion es la del punto de control SUPERADO, que ya no avala nada.
         checkpoint = (
             f"Punto de control: SUPERADO y APARTADO (atestiguaba la generación {result.checkpoint_generation}, "
-            "posterior a la de la exportación); ya no avala nada y sólo el MAC de la exportación la respalda. "
-            f"Faltan al menos {result.records_lost} registro(s) (suelo, de cualquier clase)."
+            "posterior a la de la exportación) y ya no avala nada; "
+            + (
+                "se resembró uno nuevo desde la cola de la exportación, así que no prueba frescura: sólo el MAC de la "
+                "exportación respalda el diario. "
+                if result.checkpoint_reseeded
+                else "NO se pudo resembrar uno nuevo: sólo el MAC de la exportación respalda el diario. "
+            )
+            + f"Faltan al menos {result.records_lost} registro(s) (suelo, de cualquier clase)."
         )
     elif result.checkpoint_state is CheckpointState.USABLE:
         checkpoint = f"Punto de control: coincide con la exportación (avala hasta la generación {result.checkpoint_generation})."

@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, read_checkpoint, write_checkpoint
+from melora.platform.security_journal.checkpoint import (
+    CheckpointState,
+    checkpoint_mac,
+    read_checkpoint,
+    set_aside_superseded_checkpoint,
+    write_checkpoint,
+)
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, parse_line, validate_chain
 from melora.platform.security_journal.reconcile import (
     append_overridden_to_journal,
@@ -647,6 +653,32 @@ def test_a_raw_interrupt_before_the_journal_exists_gives_the_checkpoint_back(
         accept_loss_import(destination, checkpoint_file, lines)
 
     assert_checkpoint_back_untouched(checkpoint_file, original)
+
+
+def test_an_interrupt_inside_the_set_aside_after_the_rename_gives_the_checkpoint_back(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La ventana: el `os.replace` ya ocurrio pero la funcion no llego a retornar, asi que el llamador no tiene la ruta."""
+    real_set_aside = set_aside_superseded_checkpoint
+
+    def rename_then_interrupt(path: Path, attested_generation: int) -> Path:
+        real_set_aside(path, attested_generation)
+        raise KeyboardInterrupt
+
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    original = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.set_aside_superseded_checkpoint", rename_then_interrupt)
+
+    interrupted = False
+    try:
+        accept_loss_import(destination, checkpoint_file, lines)
+    except KeyboardInterrupt:
+        interrupted = True
+
+    assert interrupted
+    assert_checkpoint_back_untouched(checkpoint_file, original)
+    assert not destination.exists()
 
 
 def test_a_raw_interrupt_after_the_journal_was_written_keeps_the_checkpoint_aside(
