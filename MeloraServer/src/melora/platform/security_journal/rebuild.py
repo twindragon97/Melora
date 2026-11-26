@@ -116,7 +116,10 @@ class JournalRebuildResult:
 
 
 class JournalRebuiltRestoreStateNotLeft(JournalReconciliationError):
-    """El diario SI se escribio, pero no se pudo dejar el estado de restauracion pendiente: la compuerta puede abrir
+    """YA NO LO LANZA NADIE (M25 P9: `pending` se deja ANTES del diario, ver `_leave_restore_pending`); se conserva
+    porque `cli.py` aun lo captura y esta pieza no toca `cli.py`: retirar ese `except` y esta clase es trabajo pendiente.
+
+    Significaba: el diario SI se escribio, pero no se pudo dejar el estado de restauracion pendiente: la compuerta puede abrir
     y NINGUNA reconciliacion revocaria las sesiones. Trabajo manual del operador. No es `JournalRebuildError`: aquella
     clase significa «no se escribio nada» y la orden la trata como repetible."""
 
@@ -238,12 +241,15 @@ async def rebuild_journal_from_mirror(
     Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
     """
     state, rows = await _read_mirror(engine, journal_file)
-    result = rebuild_journal_from_rows(
+    if database_was_restored:
+        # Validar primero: un rechazo no debe dejar la compuerta cerrada. Despues, `pending` ANTES de escribir.
+        validate_journal_rebuild_from_rows(
+            state, rows, journal_file, keyring, checkpoint_file, database_was_restored=True
+        )
+        await _leave_restore_pending(engine)
+    return rebuild_journal_from_rows(
         state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
     )
-    if database_was_restored:
-        await _leave_restore_pending(engine, result)
-    return result
 
 
 # Solo desde `idle`: un estado ya sin cerrar (`pending`/`running`/`failed`) cierra la compuerta por si solo y no hay que
@@ -253,19 +259,25 @@ _LEAVE_RESTORE_PENDING_SQL = text(
 )
 
 
-async def _leave_restore_pending(engine: AsyncEngine, result: JournalRebuildResult) -> None:
+async def _leave_restore_pending(engine: AsyncEngine) -> None:
     """Con la base declarada restaurada, deja la compuerta CERRADA para que el arranque de `api` reconcilie y revoque.
 
     Sin esto, la compuerta abre (ninguna senal: S1 vive en el volumen perdido, S2 no puede disparar tras reconstruir,
-    S3 nace `idle`) y las sesiones y refrescos de las cuentas que esta orden resucita sobreviven. Va DESPUES de escribir
-    el diario: si fallase antes, el operador se quedaria con la compuerta cerrada sin motivo. Un fallo aqui NO se
-    esconde: el diario ya esta escrito, asi que se lanza un error propio que lleva el resultado.
+    S3 nace `idle`) y las sesiones y refrescos de las cuentas que esta orden resucita sobreviven.
+
+    ORDEN: va ANTES de escribir el diario, y es el CONTRARIO del apartado del punto de control (que va despues de
+    validar y se revierte si el diario no se escribe). No es incoherencia, es el coste de cada exceso:
+    - Un punto de control apartado de MAS niega el arranque (`TAIL_TRUNCATED`): por eso se revierte.
+    - Un `pending` de MAS no quita nada: con el diario ausente el arranque ya se niega por su propia comprobacion, asi
+      que no hay servicio que perder; repetir CON la bandera no lee el estado y el `UPDATE` es no-op desde `pending`; y
+      si el operador acaba importando una exportacion, ese `pending` hace reconciliar y revocar, que es el lado seguro.
+    - Un `pending` de MENOS es el agujero: si el diario se escribe y el `UPDATE` no llega (`JournalWrittenButNotClosed`,
+      Ctrl-C tras el `fsync`, SIGKILL o corte de luz entre el `fsync` y el commit) la compuerta abre sin revocar nada, y
+      repetir esta orden esta vedado porque exige el diario perdido. Escribir despues no deja cerrar esa ventana.
+    No lo «arregleis» de vuelta a despues del diario. Un fallo aqui aborta ANTES de escribir nada y es repetible.
     """
-    try:
-        async with engine.begin() as connection:
-            await connection.execute(_LEAVE_RESTORE_PENDING_SQL)
-    except Exception as error:
-        raise JournalRebuiltRestoreStateNotLeft(result, type(error).__name__) from error
+    async with engine.begin() as connection:
+        await connection.execute(_LEAVE_RESTORE_PENDING_SQL)
 
 
 def rebuild_journal_from_rows(
@@ -308,7 +320,13 @@ def rebuild_journal_from_rows(
         # ANTES de escribir: si el apartado falla no se gasta nada. Una interrupcion DENTRO del apartado, tras el
         # `os.replace` y antes de que la funcion retorne, deja `set_aside_path` en `None` aunque el renombrado ya
         # ocurrio: se pregunta al DIRECTORIO, el unico testigo que no depende de en que linea cayo.
-        previous_set_asides = superseded_checkpoint_names(checkpoint_file, attested_generation)
+        try:
+            previous_set_asides = superseded_checkpoint_names(checkpoint_file, attested_generation)
+        except OSError as error:
+            raise JournalRebuildError(
+                f"No se pudo comprobar los apartados previos del punto de control ({type(error).__name__}); "
+                "no se escribe nada."
+            ) from error
         try:
             set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, attested_generation)
         except OSError as error:
@@ -317,9 +335,7 @@ def rebuild_journal_from_rows(
                 f"({type(error).__name__}); no se escribe nada."
             ) from error
         except BaseException:
-            appeared = superseded_checkpoint_names(checkpoint_file, attested_generation) - previous_set_asides
-            if len(appeared) == 1:
-                _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
+            _restore_appeared_set_aside(checkpoint_file, attested_generation, previous_set_asides)
             raise
     try:
         write_new_journal(journal_file, list(lines))
@@ -379,6 +395,23 @@ def rebuild_journal_from_rows(
         records_lost=records_lost,
         checkpoint_reseeded=checkpoint_reseeded,
     )
+
+
+def _restore_appeared_set_aside(checkpoint_file: Path, attested_generation: int, previous: set[str]) -> None:
+    """Tras una interrupcion dentro del apartado: devuelve el que aparecio. No enmascara la interrupcion.
+
+    Si ni siquiera se puede listar el directorio, no hay testigo: se registra y el detector de apartados incompletos
+    lo pillara en el intento siguiente.
+    """
+    try:
+        appeared = superseded_checkpoint_names(checkpoint_file, attested_generation) - previous
+    except OSError as error:
+        logger.error(
+            "security_journal.set_aside_listing_failed_after_interruption error=%s", type(error).__name__
+        )
+        return
+    if len(appeared) == 1:
+        _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
 
 
 def _journal_has_content(journal_file: Path) -> bool:

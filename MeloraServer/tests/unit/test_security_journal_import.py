@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -609,6 +610,30 @@ def test_a_journal_that_was_not_written_gives_the_set_aside_checkpoint_back(
     with pytest.raises(expected):
         accept_loss_import(destination, checkpoint_file, lines)
 
+    assert_checkpoint_back_untouched(checkpoint_file, original)
+    assert not destination.exists()
+
+
+def test_an_unlistable_directory_before_the_set_aside_fails_closed_and_imports_nothing(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    original = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.incomplete_set_aside_refusal", lambda *_args: None)
+    real_scandir = os.scandir
+
+    def scandir_failing(path: Any = ".") -> Any:
+        if Path(path) == checkpoint_file.parent:
+            raise PermissionError("sin permiso de lectura")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir_failing)
+
+    with pytest.raises(JournalImportError, match="No se pudo comprobar"):
+        accept_loss_import(destination, checkpoint_file, lines)
+
+    monkeypatch.setattr(os, "scandir", real_scandir)
     assert_checkpoint_back_untouched(checkpoint_file, original)
     assert not destination.exists()
 

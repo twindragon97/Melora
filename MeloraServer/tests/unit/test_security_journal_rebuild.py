@@ -16,8 +16,10 @@ from melora.platform.security_journal import writer as writer_module
 from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
+    incomplete_set_aside_refusal,
     read_checkpoint,
     set_aside_superseded_checkpoint,
+    superseded_checkpoint_names,
     write_checkpoint,
 )
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
@@ -26,7 +28,6 @@ from melora.platform.security_journal.rebuild import (
     JournalRebuildError,
     JournalRebuildResult,
     JournalRebuildValidation,
-    JournalRebuiltRestoreStateNotLeft,
     rebuild_journal_from_mirror,
     rebuild_journal_from_rows,
     validate_journal_rebuild_from_rows,
@@ -649,16 +650,13 @@ async def _rebuild_from_fake_mirror(
     )
 
 
-async def test_failing_to_leave_restore_pending_is_not_hidden_and_carries_the_written_result(
+async def test_failing_to_leave_restore_pending_is_not_hidden_and_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(JournalRebuiltRestoreStateNotLeft) as raised:
+    with pytest.raises(ConnectionRefusedError):
         await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=True)
 
-    assert not isinstance(raised.value, JournalRebuildError)  # aquella clase significa «no se escribio nada»
-    assert raised.value.result.lines_rebuilt == 5
-    assert "ConnectionRefusedError" in str(raised.value)
-    assert (tmp_path / "instance" / "journal.jsonl").exists()
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
 
 
 async def test_without_the_declaration_the_state_is_never_touched(
@@ -667,3 +665,203 @@ async def test_without_the_declaration_the_state_is_never_touched(
     result = await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=False)
 
     assert result.lines_rebuilt == 5  # el motor de pega habria lanzado si hubiera intentado abrir una transaccion
+
+
+# --- M25 P9: el estado pendiente se deja ANTES de escribir el diario ---
+
+
+class _Interrupt(BaseException):
+    """Hace de Ctrl-C sin cortar la sesion de pytest: es `BaseException`, no `Exception`, como `KeyboardInterrupt`."""
+
+
+class _RecordingEngine:
+    """Anota en `events` cada `UPDATE` que la orden intenta; `fail_with` lo hace fallar."""
+
+    def __init__(self, events: list[str], fail_with: BaseException | None = None) -> None:
+        self.events = events
+        self.fail_with = fail_with
+
+    def begin(self) -> Any:
+        return self
+
+    async def __aenter__(self) -> _RecordingEngine:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+    async def execute(self, _statement: object) -> None:
+        self.events.append("update")
+        if self.fail_with is not None:
+            raise self.fail_with
+
+
+async def _rebuild_with_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: _RecordingEngine, *, declared: bool = True
+) -> JournalRebuildResult:
+    async def read_fake_mirror(_engine: Any, _journal_file: Path) -> tuple[MirrorState, list[SimpleNamespace]]:
+        return _mirror_state(5), _mirror_entries(5)
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}._read_mirror", read_fake_mirror)
+    return await rebuild_journal_from_mirror(
+        engine,  # type: ignore[arg-type]
+        tmp_path / "instance" / "journal.jsonl",
+        KEYRING,
+        tmp_path / "keyring" / "journal.checkpoint",
+        database_was_restored=declared,
+    )
+
+
+async def test_the_pending_state_is_left_before_the_journal_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    real_write = rebuild_journal_from_rows.__globals__["write_new_journal"]
+
+    def recording_write(journal_file: Path, lines: list[str]) -> None:
+        events.append("write")
+        real_write(journal_file, lines)
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_new_journal", recording_write)
+
+    await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+
+    assert events == ["update", "write"]
+
+
+async def test_a_journal_written_but_not_closed_still_leaves_the_state_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_release = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original_release(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+    events: list[str] = []
+
+    with pytest.raises(JournalWrittenButNotClosed):
+        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+
+    assert events == ["update"]
+    assert (tmp_path / "instance" / "journal.jsonl").read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
+
+
+async def test_a_failed_write_after_the_pending_state_is_still_repeatable_with_the_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    real_write = rebuild_journal_from_rows.__globals__["write_new_journal"]
+    attempts = {"count": 0}
+
+    def fail_once(journal_file: Path, lines: list[str]) -> None:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise OSError("disco lleno")
+        real_write(journal_file, lines)
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_new_journal", fail_once)
+
+    with pytest.raises(OSError, match="disco lleno"):
+        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+    result = await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+
+    assert result.lines_rebuilt == 5 and (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    "failure", [ConnectionRefusedError("sin base"), _Interrupt()], ids=["exception", "base-exception"]
+)
+async def test_failing_to_leave_the_state_pending_writes_no_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    events: list[str] = []
+
+    with pytest.raises(type(failure)):
+        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events, fail_with=failure))
+
+    assert events == ["update"]
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+async def test_a_validation_failure_does_not_leave_the_state_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    events: list[str] = []
+
+    with pytest.raises(JournalRebuildError):
+        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=False)
+
+    assert events == [] and checkpoint_file.exists()
+
+
+# --- M25 P9: el detector de apartados falla CERRADO si no puede listar el directorio ---
+
+
+def _make_listing_fail(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
+    real_scandir = os.scandir
+
+    def scandir_failing_for(path: Any = ".") -> Any:
+        if Path(path) == directory:
+            raise PermissionError("sin permiso de lectura")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir_failing_for)
+
+
+def test_the_detector_fails_closed_when_the_directory_cannot_be_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file, _orphan = _leave_orphan_set_aside(tmp_path)
+    _make_listing_fail(monkeypatch, checkpoint_file.parent)
+
+    with pytest.raises(OSError):
+        incomplete_set_aside_refusal(checkpoint_file, CheckpointState.ABSENT)
+
+
+def test_the_superseded_names_listing_raises_instead_of_returning_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file, _orphan = _leave_orphan_set_aside(tmp_path)
+    _make_listing_fail(monkeypatch, checkpoint_file.parent)
+
+    with pytest.raises(OSError):
+        superseded_checkpoint_names(checkpoint_file, 9)
+
+
+def test_a_missing_directory_means_no_set_asides(tmp_path: Path) -> None:
+    checkpoint_file = tmp_path / "no-such-directory" / "journal.checkpoint"
+
+    assert superseded_checkpoint_names(checkpoint_file, 9) == set()
+    assert incomplete_set_aside_refusal(checkpoint_file, CheckpointState.ABSENT) is None
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["with-declaration", "without-declaration"])
+def test_rebuild_fails_closed_and_writes_nothing_when_the_directory_cannot_be_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: bool
+) -> None:
+    checkpoint_file, orphan = _leave_orphan_set_aside(tmp_path)
+    _make_listing_fail(monkeypatch, checkpoint_file.parent)
+
+    with pytest.raises(JournalRebuildError, match="No se pudo comprobar"):
+        _restored_rebuild(tmp_path, declared=declared)
+
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+    assert orphan.exists()
+
+
+def test_rebuild_fails_closed_when_the_directory_cannot_be_listed_before_setting_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    original = checkpoint_file.read_bytes()
+    monkeypatch.setattr(f"{REBUILD_MODULE}.incomplete_set_aside_refusal", lambda *_args: None)
+    _make_listing_fail(monkeypatch, checkpoint_file.parent)
+
+    with pytest.raises(JournalRebuildError, match="No se pudo"):
+        _restored_rebuild(tmp_path)
+
+    assert checkpoint_file.read_bytes() == original
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()

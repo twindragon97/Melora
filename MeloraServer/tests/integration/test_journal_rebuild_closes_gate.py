@@ -26,7 +26,7 @@ from melora.backup.restore_gate import RestoreGateStatus, RestoreSignal, evaluat
 from melora.platform.security_journal import rebuild as rebuild_module
 from melora.platform.security_journal.rebuild import rebuild_journal_from_mirror
 from melora.platform.security_journal.startup import MirrorState
-from melora.platform.security_journal.writer import journal_path
+from melora.platform.security_journal.writer import JournalWrittenButNotClosed, _ExclusiveFileLock, journal_path
 from tests.integration.test_reconciliation_run import (  # noqa: F401  (fixture: pytest la resuelve por nombre)
     _KEYRING,
     _write_journal,
@@ -92,6 +92,53 @@ async def test_rebuild_declared_restored_leaves_the_gate_closed(engines, synthet
     assert gate.status is RestoreGateStatus.RECONCILIATION_PENDING, gate
     assert RestoreSignal.S3_RECONCILIATION_UNFINISHED in gate.signals
     assert await _reconciliation_state(owner) == "pending"
+
+
+async def test_rebuild_written_but_not_closed_still_leaves_the_gate_closed(
+    engines, synthetic_mirror, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El camino que antes dejaba el diario escrito y el estado en `idle`: error DESPUES del `fsync`."""
+    owner, app = engines
+    original_release = _ExclusiveFileLock.release
+
+    def release_then_fail(self: _ExclusiveFileLock) -> None:
+        original_release(self)
+        raise OSError("fallo al soltar el cerrojo")
+
+    monkeypatch.setattr(_ExclusiveFileLock, "release", release_then_fail)
+    with pytest.raises(JournalWrittenButNotClosed):
+        await _rebuild(owner, tmp_path, database_was_restored=True)
+    monkeypatch.setattr(_ExclusiveFileLock, "release", original_release)
+
+    assert journal_path(tmp_path).stat().st_size > 0
+    gate = await _gate(app, tmp_path)
+    assert gate.status is RestoreGateStatus.RECONCILIATION_PENDING, gate
+    assert await _reconciliation_state(owner) == "pending"
+
+
+async def test_rebuild_whose_write_failed_after_pending_is_repeatable_with_the_flag(
+    engines, synthetic_mirror, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dejar `pending` antes del diario no estorba repetir: la bandera no lee el estado y el `UPDATE` es no-op."""
+    owner, app = engines
+    real_write = rebuild_module.write_new_journal
+
+    def failing_write(*_args, **_kwargs):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(rebuild_module, "write_new_journal", failing_write)
+    with pytest.raises(OSError, match="disco lleno"):
+        await _rebuild(owner, tmp_path, database_was_restored=True)
+    assert await _reconciliation_state(owner) == "pending"
+    assert not journal_path(tmp_path).exists()
+
+    monkeypatch.setattr(rebuild_module, "write_new_journal", real_write)
+    await _rebuild(owner, tmp_path, database_was_restored=True)
+
+    assert journal_path(tmp_path).stat().st_size > 0
+    assert await _reconciliation_state(owner) == "pending"
+    gate = await _gate(app, tmp_path)
+    assert gate.status is RestoreGateStatus.RECONCILIATION_PENDING, gate
 
 
 async def test_rebuild_without_the_declaration_leaves_no_state_behind(engines, synthetic_mirror, tmp_path: Path) -> None:

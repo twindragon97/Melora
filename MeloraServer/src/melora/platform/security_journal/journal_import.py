@@ -312,7 +312,13 @@ def import_journal_from_rows(
         # `set_aside_path` en `None` aunque el renombrado ya ocurrio. Por eso se recuerdan los apartados previos y,
         # ante una interrupcion, se busca en el DIRECTORIO el que ha aparecido: el sistema de ficheros es el unico
         # testigo que no depende de en que linea cayo la interrupcion.
-        previous_set_asides = superseded_checkpoint_names(checkpoint_file, checkpoint_generation)
+        try:
+            previous_set_asides = superseded_checkpoint_names(checkpoint_file, checkpoint_generation)
+        except OSError as error:
+            raise JournalImportError(
+                f"No se pudo comprobar los apartados previos del punto de control ({type(error).__name__}); "
+                "no se importa nada."
+            ) from error
         try:
             set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
         except OSError as error:
@@ -321,7 +327,14 @@ def import_journal_from_rows(
                 f"({type(error).__name__}); no se importa nada."
             ) from error
         except BaseException:
-            appeared = superseded_checkpoint_names(checkpoint_file, checkpoint_generation) - previous_set_asides
+            try:
+                appeared = superseded_checkpoint_names(checkpoint_file, checkpoint_generation) - previous_set_asides
+            except OSError as listing_error:
+                # Sin testigo no se puede devolver: se registra y NO se enmascara la interrupcion (el `raise` de abajo).
+                logger.error(
+                    "security_journal.set_aside_listing_failed_after_interruption error=%s", type(listing_error).__name__
+                )
+                appeared = set()
             if len(appeared) == 1:
                 _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
             raise

@@ -27,3 +27,23 @@ Así que al informar un recuento hay que comprobar que la sesión **llegó al fi
 **Y la forma correcta de ver en rojo una prueba que espera `SystemExit` o una interrupción:** aislarla
 (`pytest <ruta>::<nombre>`), porque si se escapa corta el resto de la sesión y el recuento que salga no describe
 nada.
+
+## Una batería en segundo plano que se mata también informa `exit code 0` (2026-11-26, medido)
+
+Sexta vez que `exit code 0` miente, y la provoqué yo. Lancé la batería de integración en segundo plano, llevaba 48
+minutos sin terminar, la **maté**, y el aviso de la tarea dijo **«completed (exit code 0)»**. El fichero de salida
+tenía 961 bytes y la última línea era `[ 34%]`.
+
+**Por qué pasa:** el código de salida que se informa es el de la **tubería** (`… | tail -8`), no el de pytest. Un
+`tail` que recibe una entrada cortada termina **bien**. Así que una batería matada, caída o cortada se presenta
+igual que una que pasó.
+
+**La señal que no falla, y es la única:** **no hay línea de resumen.** Ni `N passed`, ni `N failed`, ni
+`== short test summary info ==`. Si la salida acaba en una fila de puntos o en un porcentaje, **no hay medición**,
+diga lo que diga el código de salida. Nunca se informa un verde cuya línea de resumen no se ha leído.
+
+**Y la causa de fondo, que es de método:** no estaba colgada, estaba **lenta** — iba por el 34% — porque pasé la
+tarde **apilando baterías de unidad** contra el mismo clúster mientras ella corría. Las baterías de integración
+hacen `TRUNCATE` y abren conexiones; con otras encima, se degradan ellas y degradan a las demás (es también lo que
+hace aparecer la roja inestable de `test_artwork_fetch_step2`). **La batería de integración se corre sola**, y si
+hace falta medirla con otra cosa en marcha, se dice en el informe que la medición está contaminada.

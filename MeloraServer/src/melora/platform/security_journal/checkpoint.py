@@ -255,8 +255,23 @@ def superseded_checkpoint_names(path: Path, attested_generation: int) -> set[str
     Es el testigo que usan las ordenes tras una interrupcion DENTRO del apartado: el renombrado pudo ocurrir antes de
     que la funcion retornara, y solo el directorio lo sabe.
     """
-    pattern = f"{path.name}.superseded-g{attested_generation}-*"
-    return {candidate.name for candidate in path.parent.glob(pattern)}
+    prefix = f"{path.name}.superseded-g{attested_generation}-"
+    return {name for name in _list_directory_names(path.parent) if name.startswith(prefix)}
+
+
+def _list_directory_names(directory: Path) -> list[str]:
+    """Nombres del directorio; el `OSError` SUBE. Solo un directorio inexistente cuenta como «vacio».
+
+    No se usa `Path.glob`: en `_WildcardSelector._select_from` envuelve el `scandir` en `except OSError` y devuelve
+    una lista vacia ante cualquier fallo (EACCES incluido), o sea que el detector fallaba ABIERTO justo cuando no
+    podia mirar. Es el mismo defecto que `safe_read.path_presence` arreglo para `os.path.lexists`, y el mismo criterio:
+    solo `FileNotFoundError` significa ausente.
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return [entry.name for entry in entries]
+    except FileNotFoundError:
+        return []
 
 
 _SET_ASIDE_SHAPE = re.compile(r"\.superseded-g\d+-\d{8}T\d{12}Z-[0-9a-f]{4}\Z")
@@ -276,14 +291,15 @@ def incomplete_set_aside_refusal(path: Path, state: CheckpointState) -> str | No
     del mensaje (devolverlo o sacarlo del directorio) no pasan por estas ordenes: el operador no queda atascado. No
     se le dice que lo borre: es la unica prueba del punto de control anterior.
 
-    Lanza `OSError` si no puede listar el directorio: cada orden lo traduce a su propio error de fallo cerrado.
+    Lanza `OSError` si no puede listar el directorio (`_list_directory_names` no lo traga): cada orden lo traduce a su
+    propio error de fallo cerrado. Un directorio inexistente no es un fallo: no puede contener apartados.
     """
     if state is CheckpointState.USABLE:
         return None
     found = sorted(
-        candidate.name
-        for candidate in path.parent.glob(f"{path.name}.superseded-g*")
-        if _SET_ASIDE_SHAPE.fullmatch(candidate.name[len(path.name):])
+        name
+        for name in _list_directory_names(path.parent)
+        if name.startswith(f"{path.name}.superseded-g") and _SET_ASIDE_SHAPE.fullmatch(name[len(path.name):])
     )
     if not found:
         return None
