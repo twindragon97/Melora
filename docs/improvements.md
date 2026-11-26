@@ -4617,8 +4617,15 @@ hallazgo aparcado sin motivo escrito vuelve como si fuera nuevo.
    no entra en M25; si entra, se borra de esta sección.)*
 8. **`docs/specifications/m25-backup.md` escribe `melora restore historical` con espacio**, y el código implementa
    `restore-historical`. Es lo que el operador teclea.
-9. **ADR-0004 §8.7 cita tablas que no son las que se leen** (`user_tombstone` y `tombstone_journal_entry`; el código
-   lee `security_journal_entry`/`security_journal_state`). Deriva de nombres del diseño viejo.
+9. ~~**ADR-0004 §8.7 cita tablas que no son las que se leen.**~~ **MEDIDO Y RETIRADO (mismo día).** El ADR **ya
+   tiene** una tabla de traducción de nombres (enmienda del 2026-11-21: `tombstone_journal_entry` →
+   `security_journal_entry`, `deletion_generation` → `journal_generation`, y la ruta del fichero), y dice por qué no
+   reescribe el texto: *«un ADR es el registro de una decisión y conviene que se lea como se tomó»*. O sea que la
+   deriva está **resuelta a propósito**, y mi apunte era un hallazgo que ya tenía dueño. **Sí** arreglé el único
+   sitio donde engañaba de verdad: la **fila operativa** de §8.7, que le dice al operador de dónde se reconstruye el
+   diario —ahí la traducción no ayuda, porque se lee como instrucción y no como historia—. **Lección:** antes de
+   anotar una deriva de nombres, buscar si el documento ya la mapea; y distinguir el texto que se lee como
+   **registro** del que se lee como **instrucción**, porque sólo el segundo tiene que estar al día.
 
 **Decisiones explícitas de no hacer:**
 

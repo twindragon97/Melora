@@ -481,7 +481,8 @@ Debe cubrir **todo** lo que limpia el borrado normal de D-24, y por construcció
 #### 8.6 Restauración histórica ignorando tombstones (acción peligrosa y separada)
 
 El restore normal **favorece no resucitar**. Restaurar cuentas eliminadas solo es posible con una acción **explícita, peligrosa y separada**:
-- **Solo por línea de órdenes en el anfitrión** (`melora restore historical --ignore-tombstones`), **nunca por la API ni la UI**: con la compuerta cerrada la API no sirve, y la autoridad sobre una restauración es de quien controla el anfitrión, el `.env` y el llavero.
+- **Solo por línea de órdenes en el anfitrión** (`melora restore-historical --ignore-tombstones`, con guion: es lo que
+  el operador teclea), **nunca por la API ni la UI**: con la compuerta cerrada la API no sirve, y la autoridad sobre una restauración es de quien controla el anfitrión, el `.env` y el llavero.
 - Exige `api` y `worker` **parados**, la bandera explícita, escribir el `instance_id` como confirmación y **seleccionar las cuentas concretas** que se quieren resucitar entre las identidades del volcado que coinciden por digest con un tombstone (o `all`, con una segunda confirmación). Necesita `k_tombstone` para calcular esas coincidencias.
 - **Anexa primero** un registro `tombstones_overridden` con los `subject_digest` elegidos y una generación nueva, y después audita la acción. **Los tombstones no se borran** (ni del diario ni de `user_tombstone`): quedan superados solo para esos digests y solo hasta esa generación. Si una cuenta resucitada se vuelve a eliminar, su registro nuevo tiene generación mayor y vuelve a aplicarse.
 
@@ -509,7 +510,7 @@ El restore normal **favorece no resucitar**. Restaurar cuentas eliminadas solo e
 
 | Situación | Qué hace Melora | Consecuencia |
 |---|---|---|
-| Se pierde el volumen `instance`, la base de datos está intacta y **no** se ha restaurado | S4 ⇒ **fallo cerrado**. Melora no puede distinguir este caso del siguiente | El operador ejecuta `melora journal rebuild-from-db`, declarando que la base de datos **no** se ha restaurado. El diario se reconstruye desde `user_tombstone` y `tombstone_journal_entry` sin pérdida |
+| Se pierde el volumen `instance`, la base de datos está intacta y **no** se ha restaurado | S4 ⇒ **fallo cerrado**. Melora no puede distinguir este caso del siguiente | El operador ejecuta `melora journal rebuild-from-db`, declarando que la base de datos **no** se ha restaurado. El diario se reconstruye desde su espejo sin pérdida |
 | Se pierde el volumen `instance` **y** se restaura un volcado antiguo | S4 ⇒ **fallo cerrado** | El operador aporta la exportación del diario del backup **más reciente** que tenga. Los borrados posteriores a esa exportación **no se pueden conocer**: esas cuentas **resucitarán**, con su identidad real en la auditoría. Melora no puede saber cuáles; solo puede obligar a reconocerlo de forma explícita (`--accept-journal-loss`, auditado) y el administrador puede volver a eliminarlas a mano |
 | Se pierde el volumen `instance` y **no queda ninguna** exportación | S4 ⇒ **fallo cerrado** | Igual que el caso anterior con J_max = H_db: todo borrado posterior al volcado resucita tras el reconocimiento explícito |
 | Solo se trunca la última línea | Se ignora y se vuelve a anexar desde el espejo | Sin pérdida |

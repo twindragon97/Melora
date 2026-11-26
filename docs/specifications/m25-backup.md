@@ -668,7 +668,7 @@ parecer a una pausa ni a un fallo**, y un fallo deja marca persistente.
 **Esta pieza estaba en el selector que el owner aprobó** («y los caminos de pérdida») y se me cayó al escribir el
 reparto; queda repuesta aquí. Son las órdenes de §8.6 y §8.7, todas de línea de órdenes y todas auditadas:
 
-- `melora restore historical --ignore-tombstones`: con los servicios parados, bandera explícita, el `instance_id`
+- `melora restore-historical --ignore-tombstones`: con los servicios parados, bandera explícita, el `instance_id`
   escrito a mano y **selección de las cuentas concretas** a resucitar (o `all` con segunda confirmación). Anexa
   primero un `tombstones_overridden` —tipo que **ya existe** en `JOURNAL_KINDS`— y los tombstones **no se borran**.
   Las cuentas vuelven **desactivadas** (D-93).
