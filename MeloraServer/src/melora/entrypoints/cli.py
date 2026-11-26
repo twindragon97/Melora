@@ -26,6 +26,8 @@ from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.logging import configure_logging
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from melora.platform.keyring import Keyring
     from melora.platform.security_journal.rebuild import JournalRebuildResult
 
@@ -670,15 +672,68 @@ _CHECKPOINT_MISMATCH_CAUSES = (
 )
 
 
+_RESTORED_DATABASE_REFUSAL = (
+    "No se ha hecho nada. La base da señales de ser una restauración, y reconstruir el diario desde un espejo "
+    "restaurado borraría del diario los borrados posteriores a la copia, dejando esas cuentas sin prueba de su "
+    "eliminación. Hay dos salidas y ninguna está implementada todavía: si conservas una exportación del diario de la "
+    "copia, aportarla (los borrados posteriores a ella no se pueden conocer); si no te queda ninguna, reconocer "
+    "explícitamente que esos borrados son incognoscibles y reconstruir entonces desde el espejo restaurado. "
+    "Repetir esta orden no la fuerza: no hay ninguna opción que salte esta guarda."
+)
+
+
+def _restore_marker_blocks_rebuild(instance_directory: Path) -> bool:
+    """`True` (y mensaje) si `restore-pending` existe o no se puede determinar si existe. Falla cerrada, igual que
+    `restore_gate._read_marker`: `path_presence` (lstat) cuenta un enlace colgante, `Path.exists` no."""
+    from melora.backup.restore_plan import RESTORE_MARKER_NAME
+    from melora.platform.safe_read import path_presence
+
+    presence = path_presence(instance_directory / RESTORE_MARKER_NAME)
+    if presence is False:
+        return False
+    reason = (
+        "No se puede comprobar si existe el marcador `restore-pending`; se trata como una restauración pendiente."
+        if presence is None
+        else "Existe el marcador `restore-pending`: hay una restauración pendiente."
+    )
+    print(f"{reason} {_RESTORED_DATABASE_REFUSAL}", file=sys.stderr)
+    return True
+
+
+async def _read_reconciliation_state(settings: Settings) -> str:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.backup.restore_gate import _READ_RECONCILIATION_STATE_SQL
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.connect() as connection:
+            return str((await connection.execute(_READ_RECONCILIATION_STATE_SQL)).scalar_one())
+    finally:
+        await engine.dispose()
+
+
 def _journal_rebuild_from_db(settings: Settings) -> int:
     """`melora journal rebuild-from-db` (M25 P9 S4, ADR-0004 §8.7). Rol propietario, solo consola.
 
     Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
-    Orden de las guardas (todas rechazan con 2 sin tocar nada): servicios parados -> `instance_id` tecleado ->
-    declaracion tecleada de que la base NO se restauro -> servicios parados DE NUEVO (las preguntas duran minutos).
+    Orden de las guardas (todas rechazan con 2 sin tocar nada): servicios parados -> marcador `restore-pending`
+    (presente o indeterminable) -> estado de reconciliacion en la base (pendiente/en curso/fallida) -> `instance_id`
+    tecleado -> declaracion tecleada de que la base NO se restauro -> servicios parados DE NUEVO (las preguntas
+    duran minutos). Las dos senales de restauracion van ANTES de cualquier pregunta: la declaracion tecleada sola
+    deja que un operador equivocado destruya la prueba que usa la compuerta (S2 compara espejo con diario y la
+    reconstruccion iguala justo esos dos numeros). Sin falsos positivos: si el volumen se perdio de verdad el
+    marcador tampoco esta, y sin restauracion pendiente la base no dice lo contrario; el marcador se pierde con el
+    volumen, el estado de la base sobrevive.
+
+    D-403 (pendiente): la bandera con la declaracion INVERSA («la base SI se restauro») hara justo lo que la
+    declaracion tecleada prohibe, no convivira con ella en una invocacion, y estas guardas deberan dejarla pasar a
+    ella y solo a ella.
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien el rechazo del motor); 2 rechazada;
     3 diario ya reconstruido pero sin apunte de auditoria.
     """
+    from melora.backup.restore_gate import _PENDING_RECONCILIATION_STATES
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.rebuild import (
         JournalCheckpointMismatch,
@@ -689,6 +744,9 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     from melora.platform.security_journal.writer import journal_path
 
     if _application_services_running(settings):
+        return 2
+
+    if _restore_marker_blocks_rebuild(security_journal_directory()):
         return 2
 
     # Doble comprobacion, como la de los servicios: esta evita pedir dos confirmaciones para que luego se niegue; la
@@ -702,12 +760,21 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     try:
         keyring = _load_keyring_read_only(settings)
         instance_id = asyncio.run(_read_mirror_instance_id(settings))
+        reconciliation_state = asyncio.run(_read_reconciliation_state(settings))
     except (SQLAlchemyError, OSError) as exc:
         print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
         return 1
     except (ConfigurationError, JournalReconciliationError) as exc:
         print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
         return 1
+
+    if reconciliation_state in _PENDING_RECONCILIATION_STATES:
+        print(
+            f"La base tiene una reconciliación de restauración sin terminar (estado «{reconciliation_state}»): la "
+            f"base SÍ procede de una restauración. {_RESTORED_DATABASE_REFUSAL}",
+            file=sys.stderr,
+        )
+        return 2
 
     print(
         "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base. Esto sólo es correcto si la base de "

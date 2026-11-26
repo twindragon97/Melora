@@ -57,12 +57,14 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         count=AsyncMock(return_value=0),
         keyring=MagicMock(return_value=KEYRING),
         instance=AsyncMock(return_value=INSTANCE_ID),
+        reconciliation=AsyncMock(return_value="idle"),
         rebuild=AsyncMock(return_value=JournalRebuildResult(7, 7, True, CheckpointState.USABLE)),
         audit=AsyncMock(return_value=None),
     )
     monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
     monkeypatch.setattr(cli, "_load_keyring_read_only", seams.keyring)
     monkeypatch.setattr(cli, "_read_mirror_instance_id", seams.instance)
+    monkeypatch.setattr(cli, "_read_reconciliation_state", seams.reconciliation)
     monkeypatch.setattr(cli, "_run_journal_rebuild", seams.rebuild)
     monkeypatch.setattr(cli, "_record_journal_rebuild_audit", seams.audit)
     return seams
@@ -306,6 +308,89 @@ def test_si_el_diario_ya_existe_no_se_pregunta_nada(
     seams.rebuild.assert_not_called()
     seams.audit.assert_not_called()
     assert journal.read_text(encoding="utf-8") == "algo\n"
+
+
+def _assert_refused_as_restored_database(
+    code: int, prompts: list[str], seams: SimpleNamespace, error: str
+) -> None:
+    assert code == 2
+    assert prompts == []
+    assert "No se ha hecho nada" in error and "borraría del diario los borrados posteriores" in error
+    assert "ninguna está implementada todavía" in error and "no hay ninguna opción que salte" in error
+    seams.rebuild.assert_not_called()
+    seams.audit.assert_not_called()
+    assert not (seams.instance_dir / "journal.jsonl").exists()
+
+
+def test_con_el_marcador_restore_pending_se_rechaza_sin_preguntar_nada(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup.restore_plan import RESTORE_MARKER_NAME
+
+    (seams.instance_dir / RESTORE_MARKER_NAME).write_text("x", encoding="utf-8")
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    code = cli._journal_rebuild_from_db(settings)
+
+    _assert_refused_as_restored_database(code, prompts, seams, capsys.readouterr().err)
+
+
+def test_un_marcador_colgante_tambien_cuenta_como_presente(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`Path.exists` sigue el enlace y diria «no existe»; `path_presence` usa lstat."""
+    from melora.backup.restore_plan import RESTORE_MARKER_NAME
+
+    try:
+        (seams.instance_dir / RESTORE_MARKER_NAME).symlink_to(seams.instance_dir / "no-existe")
+    except OSError:
+        pytest.skip("no se pueden crear enlaces simbolicos en esta maquina")
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    code = cli._journal_rebuild_from_db(settings)
+
+    _assert_refused_as_restored_database(code, prompts, seams, capsys.readouterr().err)
+
+
+def test_si_no_se_puede_determinar_el_marcador_se_rechaza_igual(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("melora.platform.safe_read.path_presence", lambda _path: None)
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    code = cli._journal_rebuild_from_db(settings)
+
+    _assert_refused_as_restored_database(code, prompts, seams, capsys.readouterr().err)
+
+
+@pytest.mark.parametrize("state", ["pending", "running", "failed"])
+def test_con_una_reconciliacion_sin_terminar_en_la_base_se_rechaza_sin_preguntar_nada(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+) -> None:
+    seams.reconciliation.return_value = state
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    code = cli._journal_rebuild_from_db(settings)
+
+    _assert_refused_as_restored_database(code, prompts, seams, capsys.readouterr().err)
+
+
+def test_sin_marcador_y_sin_reconciliacion_pendiente_la_orden_sigue_y_pide_el_instance_id(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    """La contraprueba: el caso legitimo (volumen perdido, base no restaurada) no se bloquea."""
+    prompts = typed()
+
+    assert cli._journal_rebuild_from_db(settings) == 2
+    assert len(prompts) == 1 and "instance_id" in prompts[0]
 
 
 def _mirror_rows(count: int) -> list[SimpleNamespace]:
