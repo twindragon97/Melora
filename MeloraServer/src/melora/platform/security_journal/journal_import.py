@@ -6,7 +6,8 @@ aporta la exportacion que viajo en la copia. Se valida entera y SOLO entonces se
 Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espejo despues):
 1. forma y cadena (`parse_line`, `validate_chain`), y dos registros distintos con la misma generacion;
 2. pertenencia: el `instance_id` de la exportacion es el de `security_journal_state`;
-3. fusion: dos seudonimos distintos para el mismo `subject_digest`;
+3. fusion: dos seudonimos distintos para el mismo `subject_digest` entre los `user_deleted` VIGENTES (los superados
+   por un `tombstones_overridden` quedan fuera: un sujeto resucitado y vuelto a borrar tiene dos legitimos);
 4. el bloque del manifiesto describe exactamente lo importado (lineas, ultima generacion, ultimo sha256);
 5. MAC de exportacion (necesita el llavero; sin la version de clave, fallo cerrado);
 6. cruce con el espejo: toda generacion `<= H_b` se recomputa byte a byte desde su fila (`build_line_from_mirror_row`);
@@ -57,7 +58,7 @@ from melora.platform.security_journal.format import (
     parse_line,
     validate_chain,
 )
-from melora.platform.security_journal.reconcile import JournalReconciliationError
+from melora.platform.security_journal.reconcile import JournalReconciliationError, effective_user_deleted
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
@@ -239,10 +240,15 @@ def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str]:
 
 
 def _reject_conflicting_pseudonyms(lines: Sequence[str]) -> None:
+    """Dos seudonimos distintos para un mismo sujeto, entre los `user_deleted` VIGENTES.
+
+    Un `restore-historical` supera el borrado antiguo (`tombstones_overridden`) y el sujeto conserva digest y version
+    al volver a borrarse, con un seudonimo nuevo: las dos lineas son legitimas y el diario las conserva. La vigencia
+    la decide `effective_user_deleted`, la misma que usa la reconciliacion; aqui no se reimplementa.
+    """
     pseudonym_by_subject: dict[tuple[int, str], str] = {}
-    for line in lines:
-        fields = parse_line(line)
-        tombstone = fields["payload"].get("tombstone") if fields["kind"] == "user_deleted" else None
+    for fields in effective_user_deleted(parse_line(line) for line in lines):
+        tombstone = fields["payload"].get("tombstone")
         if not isinstance(tombstone, dict) or not isinstance(tombstone.get("pseudonym"), str):
             continue
         subject = (fields["digest_key_version"], fields["subject_digest"])

@@ -12,7 +12,12 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, write_checkpoint
-from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
+from melora.platform.security_journal.format import GENESIS_PREV, build_line, parse_line, validate_chain
+from melora.platform.security_journal.reconcile import (
+    append_overridden_to_journal,
+    effective_user_deleted,
+    read_effective_records,
+)
 from melora.platform.security_journal.journal_import import (
     FRESHNESS_LIMIT,
     JournalImportError,
@@ -192,6 +197,111 @@ def test_two_pseudonyms_for_the_same_digest_write_nothing(destination: Path) -> 
     with pytest.raises(JournalImportError, match="dos seudonimos distintos"):
         run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
     assert_nothing_written(destination)
+
+
+SUBJECT_DIGEST = bytes([7]) * 32
+
+
+def deleted_entry_fields(pseudonym: str) -> dict[str, Any]:
+    """Un `user_deleted` con el `payload["tombstone"]` completo que escribe el borrado real (`_tombstone_values`)."""
+    return {
+        "kind": "user_deleted",
+        "subject_digest": SUBJECT_DIGEST,
+        "digest_key_version": 1,
+        "payload": {
+            "tombstone": {
+                "id": "00000000-0000-0000-0000-000000000007",
+                "subject_digest": SUBJECT_DIGEST.hex(),
+                "digest_key_version": 1,
+                "pseudonym": pseudonym,
+                "deleted_at": "2026-11-20T00:00:00+00:00",
+            }
+        },
+    }
+
+
+def export_of_a_subject_deleted_twice(tmp_path: Path, *, overridden_between: bool) -> list[str]:
+    """Gen 1 `journal_initialized`, gen 2 borrado (seudonimo A), [gen 3 anulacion REAL], borrado del mismo sujeto (B).
+
+    La anulacion la escribe el productor real (`append_overridden_to_journal`); las demas lineas, `build_line`.
+    """
+    journal_file = tmp_path / "export.jsonl"
+    first, previous = build_line(
+        instance_id=INSTANCE, generation=1, at=START, prev=GENESIS_PREV, **entry_fields(1)  # type: ignore[arg-type]
+    )
+    second, previous = build_line(
+        instance_id=INSTANCE,  # type: ignore[arg-type]
+        generation=2,
+        at=START + timedelta(minutes=2),
+        prev=previous,
+        **deleted_entry_fields(PSEUDONYM_A),
+    )
+    journal_file.write_bytes(f"{first}\n{second}\n".encode())
+    if overridden_between:
+        append_overridden_to_journal(journal_file, KEYRING, [2], instance_id=INSTANCE)
+    written = journal_file.read_text(encoding="utf-8").splitlines()
+    last = parse_line(written[-1])
+    again, _ = build_line(
+        instance_id=INSTANCE,  # type: ignore[arg-type]
+        generation=last["generation"] + 1,
+        at=START + timedelta(minutes=10),
+        prev=last["sha256"],
+        **deleted_entry_fields(PSEUDONYM_B),
+    )
+    return [*written, again]
+
+
+def test_a_subject_deleted_again_after_an_override_imports_even_with_a_new_pseudonym(
+    tmp_path: Path, destination: Path
+) -> None:
+    # `restore-historical` supera el primer borrado; al volver a borrar la cuenta resucitada el seudonimo es nuevo
+    # y el sujeto el mismo. Las dos lineas `user_deleted` son legitimas: la primera ya no es vigente.
+    lines = export_of_a_subject_deleted_twice(tmp_path, overridden_between=True)
+    assert [parse_line(line)["kind"] for line in lines] == [
+        "journal_initialized", "user_deleted", "tombstones_overridden", "user_deleted",
+    ]
+
+    result = run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+
+    assert result.lines_imported == 4
+    assert destination.read_text(encoding="utf-8").splitlines() == lines
+
+
+def test_two_pseudonyms_for_the_same_subject_without_an_override_between_them_still_reject(
+    tmp_path: Path, destination: Path
+) -> None:
+    lines = export_of_a_subject_deleted_twice(tmp_path, overridden_between=False)
+
+    with pytest.raises(JournalImportError, match="dos seudonimos distintos"):
+        run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+    assert_nothing_written(destination)
+
+
+def test_effective_records_keep_both_deletions_without_an_override_and_only_the_later_with_one(
+    tmp_path: Path,
+) -> None:
+    plain = export_of_a_subject_deleted_twice(tmp_path, overridden_between=False)
+    plain_file = tmp_path / "plain.jsonl"
+    plain_file.write_text("\n".join(plain) + "\n", encoding="utf-8")
+    assert [record.generation for record in read_effective_records(plain_file, KEYRING)] == [2, 3]
+
+    overridden = export_of_a_subject_deleted_twice(tmp_path, overridden_between=True)
+    overridden_file = tmp_path / "overridden.jsonl"
+    overridden_file.write_text("\n".join(overridden) + "\n", encoding="utf-8")
+    records = read_effective_records(overridden_file, KEYRING)
+    assert [record.generation for record in records] == [4]
+    assert records[0].subject_digest == SUBJECT_DIGEST
+
+
+def test_effective_user_deleted_returns_hex_fields_and_drops_what_a_later_override_supersedes(tmp_path: Path) -> None:
+    lines = export_of_a_subject_deleted_twice(tmp_path, overridden_between=True)
+    parsed = [parse_line(line) for line in lines]
+
+    effective = effective_user_deleted(parsed)
+
+    assert [fields["generation"] for fields in effective] == [4]
+    assert effective[0]["subject_digest"] == SUBJECT_DIGEST.hex()
+    assert effective_user_deleted(parsed[:2]) == [parsed[1]]
 
 
 def test_a_line_that_does_not_recompute_from_its_mirror_row_writes_nothing(destination: Path) -> None:

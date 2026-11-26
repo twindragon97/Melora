@@ -139,14 +139,6 @@ def read_effective_records(journal_file: Path, keyring: Keyring) -> list[Effecti
     Fallo cerrado (`JournalReconciliationError`) si el fichero falta o esta vacio, la cadena esta rota, o algun
     registro vigente usa una `digest_key_version` que el llavero no tiene (S5).
     """
-    parsed = read_journal_fields(journal_file)
-
-    last_override_generation: dict[str, int] = {}
-    for fields in parsed:
-        if fields["kind"] == TOMBSTONES_OVERRIDDEN_KIND:
-            for digest in _overridden_digests(fields):
-                last_override_generation[digest] = fields["generation"]
-
     records = [
         EffectiveRecord(
             generation=fields["generation"],
@@ -155,9 +147,7 @@ def read_effective_records(journal_file: Path, keyring: Keyring) -> list[Effecti
             at=fields["at"],
             payload=fields["payload"],
         )
-        for fields in parsed
-        if fields["kind"] == USER_DELETED_KIND
-        and last_override_generation.get(fields["subject_digest"], 0) < fields["generation"]
+        for fields in effective_user_deleted(read_journal_fields(journal_file))
     ]
 
     missing = sorted({record.digest_key_version for record in records} - keyring.versions)
@@ -166,6 +156,31 @@ def read_effective_records(journal_file: Path, keyring: Keyring) -> list[Effecti
             f"el llavero no tiene la(s) version(es) {missing} de clave de digest que usa el diario"
         )
     return records
+
+
+def effective_user_deleted(parsed: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Los `user_deleted` vigentes de unas lineas YA parseadas (`parse_line`), en orden de generacion.
+
+    Unico sitio que decide la vigencia: un `user_deleted` deja de serlo cuando un `tombstones_overridden` de una
+    generacion POSTERIOR supera su digest. Lo usan `read_effective_records` y la comprobacion de fusion de la
+    importacion del diario (`journal_import`), para que no puedan derivar.
+
+    Pura, y trabaja con lo que devuelve `parse_line`: `subject_digest` en HEXADECIMAL. Devuelve los mismos dicts, sin
+    convertir; quien necesite bytes (`read_effective_records`) convierte al construir su `EffectiveRecord`.
+    Fallo cerrado (`JournalReconciliationError`) si un `tombstones_overridden` trae `subject_digests` mal formado.
+    """
+    lines = list(parsed)
+    last_override_generation: dict[str, int] = {}
+    for fields in lines:
+        if fields["kind"] == TOMBSTONES_OVERRIDDEN_KIND:
+            for digest in _overridden_digests(fields):
+                last_override_generation[digest] = fields["generation"]
+    return [
+        fields
+        for fields in lines
+        if fields["kind"] == USER_DELETED_KIND
+        and last_override_generation.get(fields["subject_digest"], 0) < fields["generation"]
+    ]
 
 
 def _overridden_digests(fields: dict[str, Any]) -> set[str]:
