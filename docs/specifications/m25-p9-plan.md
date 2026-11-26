@@ -389,7 +389,31 @@ mediciones fueron falsas por mis propios datos —`table_privileges` no ve los p
 `repeat('ab',32)::bytea` da 64 bytes y no 32—, así que las dos primeras respuestas fueron «denegado» por motivos que
 no eran el permiso. **Un «denegado» hay que leerlo hasta saber quién lo deniega.**
 
-## 1. Las cuatro órdenes, y qué existe ya de cada una
+### 0.12 No son cuatro órdenes: son TRES y una bandera (2026-11-26, leído en ADR-0004 §8.7)
+
+Toda esta ficha —y el documento de relevo— contaba «las cuatro órdenes». **Medido leyendo la tabla de §8.7: son
+tres.** `--accept-journal-loss` no es una orden: es la **bandera del escenario de importar**, y la tabla lo dice en
+la fila del caso «se pierde el volumen `instance` **y** se restaura un volcado antiguo»: el operador aporta la
+exportación de la copia más reciente que tenga, los borrados posteriores **no se pueden conocer**, y Melora
+*«sólo puede obligar a reconocerlo de forma explícita (`--accept-journal-loss`, auditado)»*.
+
+**Consecuencia que cambia cómo se cuenta el progreso:** importar **sin** esa bandera **no es todavía una salida**,
+porque el punto de control por delante de la exportación es el caso **normal** (§0.11 y la validación 7 del motor).
+O sea que la orden de importar y su bandera son **una sola pieza funcional**, y no se puede anunciar «importar está
+hecho» hasta que la bandera exista.
+
+**Y la tabla tiene una TERCERA fila que no estaba en el plan:** *«se pierde el volumen `instance` y **no queda
+ninguna** exportación»* → *«igual que el caso anterior con J_max = H_db: todo borrado posterior al volcado resucita
+tras el reconocimiento explícito»*. Ese camino **no existe hoy en ningún sitio**: no es importar (no hay nada que
+importar) y no es `rebuild-from-db` tal como está, porque esa orden exige declarar que la base **no** se restauró —
+aquí sí se restauró—. Hace falta decidir si es una bandera más de `rebuild-from-db` con la declaración **inversa**, y
+eso es una decisión de diseño, no una tarea.
+
+**Por qué importa para el rechazo de §C1:** la guarda que rechaza `rebuild-from-db` cuando hay señales de
+restauración es correcta, pero **las dos salidas a las que debería remitir están pendientes**, así que su mensaje
+tiene que nombrarlas como tales y no prometer una orden disponible.
+
+## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
 está **ya decidida** en ADR-0044 **decisión 7**.
