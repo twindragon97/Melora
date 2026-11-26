@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -245,6 +246,54 @@ def restore_superseded_checkpoint(superseded: Path, path: Path) -> None:
     os.replace(superseded, path)
     logger.error(
         "security_journal.checkpoint_superseded_restored preserved_as=%s", superseded.name,
+    )
+
+
+def superseded_checkpoint_names(path: Path, attested_generation: int) -> set[str]:
+    """Nombres de los puntos de control ya apartados por `set_aside_superseded_checkpoint` para esa generacion.
+
+    Es el testigo que usan las ordenes tras una interrupcion DENTRO del apartado: el renombrado pudo ocurrir antes de
+    que la funcion retornara, y solo el directorio lo sabe.
+    """
+    pattern = f"{path.name}.superseded-g{attested_generation}-*"
+    return {candidate.name for candidate in path.parent.glob(pattern)}
+
+
+_SET_ASIDE_SHAPE = re.compile(r"\.superseded-g\d+-\d{8}T\d{12}Z-[0-9a-f]{4}\Z")
+
+
+def incomplete_set_aside_refusal(path: Path, state: CheckpointState) -> str | None:
+    """UNICO sitio que decide si hay un apartado incompleto; devuelve el mensaje de rechazo, o `None` si no lo hay.
+
+    Un `.superseded-g*` SIN punto de control usable es un apartado que algun proceso no completo: lo dejan una
+    importacion con `--accept-journal-loss` o una reconstruccion con `--database-was-restored`. Un SIGKILL, un corte
+    de luz, un Ctrl-C o una reversion fallida entre apartar y escribir el diario no dejan a nadie vivo que devuelva el
+    fichero; sin esta comprobacion el siguiente intento entraria por «punto de control ausente» (N = 0, sin aviso).
+    Con un punto de control USABLE el apartado es el de una orden ya completada (la resiembra escribio el nuevo):
+    benigno, y avisar ahi ensenaria al operador a despacharlo justo el dia que signifique algo. Si la resiembra de
+    una orden completada fallo, el punto de control tambien falta y la comprobacion SI salta: el detector no esta y
+    es correcto volver a avisar. Un punto de control presente pero inverificable cuenta como no usable. Las salidas
+    del mensaje (devolverlo o sacarlo del directorio) no pasan por estas ordenes: el operador no queda atascado. No
+    se le dice que lo borre: es la unica prueba del punto de control anterior.
+
+    Lanza `OSError` si no puede listar el directorio: cada orden lo traduce a su propio error de fallo cerrado.
+    """
+    if state is CheckpointState.USABLE:
+        return None
+    found = sorted(
+        candidate.name
+        for candidate in path.parent.glob(f"{path.name}.superseded-g*")
+        if _SET_ASIDE_SHAPE.fullmatch(candidate.name[len(path.name):])
+    )
+    if not found:
+        return None
+    return (
+        f"Hay un punto de control apartado ({', '.join(found)}) y {path.name} no esta o no es verificable: una "
+        "importacion con `--accept-journal-loss` o una reconstruccion con `--database-was-restored` se interrumpio "
+        "(o su resiembra fallo) y el punto de control quedo sin reponer, asi que seguir ahora no contrastaria la "
+        f"frescura. Devuelvalo a su nombre original ({path.name}) para que la comprobacion vuelva a funcionar; si de "
+        "verdad quiere seguir sin ella, muevalo FUERA de ese directorio sin borrarlo: es la unica prueba del punto "
+        "de control anterior. No se escribe nada."
     )
 
 

@@ -828,18 +828,39 @@ def test_el_marcador_restore_pending_no_bloquea_a_quien_declara_que_se_restauro(
     seams.rebuild.assert_awaited_once()
 
 
-def test_un_marcador_indeterminable_no_bloquea_a_quien_declara_que_se_restauro(
+def test_un_marcador_indeterminable_sigue_bloqueando_incluso_con_la_bandera(
     settings: Settings,
     seams: SimpleNamespace,
     validate: AsyncMock,
     typed: Callable[..., list[str]],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No significa «la base se restauro» sino «el volumen esta roto»: declarar no arregla un permiso."""
+    monkeypatch.setattr("melora.platform.safe_read.path_presence", lambda _path: None)
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+    err = capsys.readouterr().err
+    assert "montaje o permisos" in err and "NO es una restauración" in err
+
+
+def test_un_marcador_indeterminable_sin_la_bandera_sigue_rechazando_con_la_salida_de_siempre(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr("melora.platform.safe_read.path_presence", lambda _path: None)
-    typed(INSTANCE_ID, RESTORED_PHRASE)
+    typed(INSTANCE_ID, PHRASE)
 
-    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
-    seams.rebuild.assert_awaited_once()
+    assert cli._journal_rebuild_from_db(settings) == 2
+    seams.rebuild.assert_not_called()
+    assert "--database-was-restored" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("state", ["pending", "running", "failed"])
@@ -905,6 +926,34 @@ def test_con_la_bandera_un_rechazo_de_la_validacion_sale_2_sin_preguntar(
     assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
     assert prompts == [] and "no cuadra" in capsys.readouterr().err
     seams.rebuild.assert_not_called()
+
+
+def test_con_la_bandera_el_desajuste_del_punto_de_control_lleva_las_dos_causas_como_sin_ella(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.rebuild import JournalCheckpointMismatch
+
+    validate.side_effect = JournalCheckpointMismatch("no cuadra")
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert cli._CHECKPOINT_MISMATCH_CAUSES in capsys.readouterr().err
+
+
+def test_el_resto_de_la_perdida_nombra_lo_que_supero_al_punto_de_control_y_si_se_resembro() -> None:
+    unknown = cli._journal_import_loss_leftover(4, superseded_by="lo reconstruido")
+    assert "superado por lo reconstruido" in unknown and "exportación" not in unknown
+    assert "puede no haberse resembrado" in unknown
+    reseeded = cli._journal_import_loss_leftover(4, superseded_by="lo reconstruido", checkpoint_reseeded=True)
+    assert "puede no haberse" not in reseeded and "se resembró uno nuevo" in reseeded
+    failed = cli._journal_import_loss_leftover(4, superseded_by="lo reconstruido", checkpoint_reseeded=False)
+    assert "NO se pudo resembrar" in failed
+    assert "superado por la exportación" in cli._journal_import_loss_leftover(4)
+    assert cli._journal_import_loss_leftover(0) == ""
 
 
 def test_con_la_bandera_un_fallo_de_disco_al_validar_sale_1_sin_preguntar(

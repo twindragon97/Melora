@@ -740,21 +740,35 @@ _RESTORED_DATABASE_REFUSAL = (
 )
 
 
-def _restore_marker_blocks_rebuild(instance_directory: Path) -> bool:
-    """`True` (y mensaje) si `restore-pending` existe o no se puede determinar si existe. Falla cerrada, igual que
-    `restore_gate._read_marker`: `path_presence` (lstat) cuenta un enlace colgante, `Path.exists` no."""
+def _restore_marker_blocks_rebuild(instance_directory: Path, *, database_was_restored: bool = False) -> bool:
+    """`True` (y mensaje) si el marcador `restore-pending` bloquea. Falla cerrada, igual que
+    `restore_gate._read_marker`: `path_presence` (lstat) cuenta un enlace colgante, `Path.exists` no.
+
+    Marcador PRESENTE: bloquea solo sin la bandera; con ella significa «la base se restauro», que es lo que se
+    declara. Presencia INDETERMINABLE: bloquea SIEMPRE, tambien con la bandera. No significa «la base se restauro»
+    sino «el volumen esta roto» (`RestoreSignal.S1_MARKER_UNVERIFIABLE`): declarar una restauracion no arregla un
+    permiso o un montaje, y dejarla pasar convertiria un fallo cerrado en uno abierto."""
     from melora.backup.restore_plan import RESTORE_MARKER_NAME
     from melora.platform.safe_read import path_presence
 
     presence = path_presence(instance_directory / RESTORE_MARKER_NAME)
     if presence is False:
         return False
-    reason = (
-        "No se puede comprobar si existe el marcador `restore-pending`; se trata como una restauración pendiente."
-        if presence is None
-        else "Existe el marcador `restore-pending`: hay una restauración pendiente."
-    )
-    print(f"{reason} {_RESTORED_DATABASE_REFUSAL}", file=sys.stderr)
+    if presence is None:
+        message = (
+            "No se puede comprobar si existe el marcador `restore-pending`: esto NO es una restauración, es un "
+            "problema del volumen de instancia (montaje o permisos). Arréglalo y repite la orden; declarar una "
+            "restauración no lo soluciona y por eso esta guarda no se salta con `--database-was-restored`. No se ha "
+            "hecho nada."
+            if database_was_restored
+            else "No se puede comprobar si existe el marcador `restore-pending`; se trata como una restauración "
+            f"pendiente. {_RESTORED_DATABASE_REFUSAL}"
+        )
+    elif database_was_restored:
+        return False
+    else:
+        message = f"Existe el marcador `restore-pending`: hay una restauración pendiente. {_RESTORED_DATABASE_REFUSAL}"
+    print(message, file=sys.stderr)
     return True
 
 
@@ -783,15 +797,24 @@ def _journal_written_without_audit_message(reason: str, extra: str = "") -> str:
     return message + extra
 
 
-def _journal_import_loss_leftover(records_lost: int) -> str:
-    """Lo que le queda al operador de la pérdida aceptada cuando la importación sale 3: el punto de control quedó
+def _journal_import_loss_leftover(
+    records_lost: int, *, superseded_by: str = "la exportación", checkpoint_reseeded: bool | None = None
+) -> str:
+    """Lo que le queda al operador de la pérdida aceptada cuando la orden sale 3: el punto de control quedó
     apartado y N no consta en la auditoría. Vacío si no se perdió nada (no se apartó ningún punto de control); si no,
-    empieza por un espacio para pegarse al aviso que ya había."""
+    empieza por un espacio para pegarse al aviso que ya había. `superseded_by` nombra lo que superó al punto de
+    control (la exportación al importar, lo reconstruido al reconstruir). `checkpoint_reseeded` es `None` si aún no
+    se sabe (la orden no llegó a devolver resultado) y `True`/`False` si ya se midió."""
     if not records_lost:
         return ""
+    if checkpoint_reseeded is None:
+        reseed = "y puede no haberse resembrado: hasta el vaciado siguiente las copias de seguridad no se admitirán. "
+    elif checkpoint_reseeded:
+        reseed = "y se resembró uno nuevo desde la cola del diario. "
+    else:
+        reseed = "y NO se pudo resembrar: hasta el vaciado siguiente las copias de seguridad no se admitirán. "
     return (
-        " Además, el punto de control quedó APARTADO (superado por la exportación) y puede no haberse resembrado: "
-        "hasta el vaciado siguiente las copias de seguridad no se admitirán. "
+        f" Además, el punto de control quedó APARTADO (superado por {superseded_by}) {reseed}"
         f"Se perdieron al menos {records_lost} registro(s) y ese número NO queda auditado: anótalo."
     )
 
@@ -881,11 +904,14 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
 
     Con `--database-was-restored` (la otra mitad de D-403) el operador declara lo INVERSO: que la base SI se
     restauro y que los borrados posteriores al volcado son incognoscibles. Esa declaracion no convive con la de
-    arriba (teclear la vieja ante la nueva se rechaza, no se elige una) y a la vieja no se le pide. Las dos senales
-    de restauracion (marcador y estado de reconciliacion) NO bloquean con la bandera: solo significan «la base se
-    restauro», que es justo lo que se declara. Un estado «en curso» con los servicios parados (que esta orden exige)
-    son restos de una ejecucion cortada, porque la reconciliacion solo corre desde el arranque de `api`. SI siguen
-    bloqueando los servicios en marcha, el diario que ya existe, la ausencia de terminal y el instance_id. N se mide
+    arriba (teclear la vieja ante la nueva se rechaza, no se elige una) y a la vieja no se le pide. El marcador
+    `restore-pending` PRESENTE y el estado de reconciliacion sin cerrar NO bloquean con la bandera: solo significan
+    «la base se restauro», que es justo lo que se declara. Que una reconciliacion VIVA no corra en paralelo no lo
+    garantiza ninguna de esas guardas sino `_application_services_block` (servicios parados, comprobado dos veces),
+    que sigue en pie en los dos caminos; con los servicios parados un estado «en curso» son restos de una ejecucion
+    cortada. SI siguen bloqueando, con la bandera: un marcador de presencia INDETERMINABLE (significa «el volumen
+    esta roto», no «se restauro»: declarar no arregla un permiso), los servicios en marcha, el diario que ya existe,
+    la ausencia de terminal y el instance_id. N se mide
     ANTES de la primera pregunta con la entrada de solo validar y la consola solo lo transporta.
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien no poder contar las conexiones);
     2 rechazada sin tocar nada y sin que repetir ayude (incluidos el diario que ya existe y los rechazos del motor);
@@ -907,7 +933,7 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     if services_exit is not None:
         return services_exit
 
-    if not database_was_restored and _restore_marker_blocks_rebuild(security_journal_directory()):
+    if _restore_marker_blocks_rebuild(security_journal_directory(), database_was_restored=database_was_restored):
         return 2
 
     # Doble comprobacion, como la de los servicios: esta evita pedir dos confirmaciones para que luego se niegue; la
@@ -942,6 +968,9 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         # Solo valida, sin efectos, y ANTES de la primera pregunta: el operador ve N antes de declarar nada.
         try:
             records_lost = asyncio.run(_validate_journal_rebuild(settings, keyring)).records_lost
+        except JournalCheckpointMismatch as exc:
+            print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}", file=sys.stderr)
+            return 2
         except JournalRebuildError as exc:
             print(str(exc), file=sys.stderr)
             return 2
@@ -977,7 +1006,7 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     if services_exit is not None:
         return services_exit
 
-    loss_leftover = _journal_import_loss_leftover(records_lost)
+    loss_leftover = _journal_import_loss_leftover(records_lost, superseded_by="lo reconstruido")
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring, database_was_restored=database_was_restored))
     except JournalRebuildRestoreFailed as exc:
@@ -1011,7 +1040,9 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
             f"Error ({type(exc).__name__}) al auditar DESPUÉS de reconstruir: el diario ya está escrito "
             f"({result.lines_rebuilt} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
             "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia."
-            + _journal_import_loss_leftover(result.records_lost),
+            + _journal_import_loss_leftover(
+                result.records_lost, superseded_by="lo reconstruido", checkpoint_reseeded=result.checkpoint_reseeded
+            ),
             file=sys.stderr,
         )
         if not isinstance(exc, Exception):
@@ -1176,10 +1207,11 @@ async def _record_journal_rebuild_audit(
                         result.lines_rebuilt,
                         result.last_generation,
                         result.checkpoint_verified and not result.checkpoint_set_aside,
-                        result.checkpoint_state is CheckpointState.ABSENT,
-                        result.checkpoint_generation if database_was_restored else (
-                            None if result.checkpoint_set_aside else result.checkpoint_generation
-                        ),
+                        # Con el punto de control apartado, «ausente» describe lo que queda tras la orden (lo esta si la
+                        # resiembra fallo): el estado leido era USABLE y leerlo como tal diria «inverificable».
+                        result.checkpoint_state is CheckpointState.ABSENT
+                        or (result.checkpoint_set_aside and not result.checkpoint_reseeded),
+                        result.checkpoint_generation,
                         **declaration_facts,
                     ),
                 ),

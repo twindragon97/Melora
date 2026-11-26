@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import hmac
 import logging
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,9 +52,11 @@ from melora.platform.security_journal.checkpoint import (
     CheckpointVerdict,
     checkpoint_mac,
     classify_checkpoint,
+    incomplete_set_aside_refusal,
     read_checkpoint,
     restore_superseded_checkpoint,
     set_aside_superseded_checkpoint,
+    superseded_checkpoint_names,
     write_checkpoint,
 )
 from melora.platform.security_journal.format import (
@@ -311,7 +312,7 @@ def import_journal_from_rows(
         # `set_aside_path` en `None` aunque el renombrado ya ocurrio. Por eso se recuerdan los apartados previos y,
         # ante una interrupcion, se busca en el DIRECTORIO el que ha aparecido: el sistema de ficheros es el unico
         # testigo que no depende de en que linea cayo la interrupcion.
-        previous_set_asides = _superseded_names(checkpoint_file, checkpoint_generation)
+        previous_set_asides = superseded_checkpoint_names(checkpoint_file, checkpoint_generation)
         try:
             set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
         except OSError as error:
@@ -320,7 +321,7 @@ def import_journal_from_rows(
                 f"({type(error).__name__}); no se importa nada."
             ) from error
         except BaseException:
-            appeared = _superseded_names(checkpoint_file, checkpoint_generation) - previous_set_asides
+            appeared = superseded_checkpoint_names(checkpoint_file, checkpoint_generation) - previous_set_asides
             if len(appeared) == 1:
                 _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
             raise
@@ -395,48 +396,16 @@ def import_journal_from_rows(
     )
 
 
-_SET_ASIDE_SHAPE = re.compile(r"\.superseded-g\d+-\d{8}T\d{12}Z-[0-9a-f]{4}\Z")
-
-
 def _require_no_incomplete_set_aside(checkpoint_file: Path, checkpoint_state: CheckpointState) -> None:
-    """Un `.superseded-g*` SIN punto de control usable es un apartado que algun proceso no completo.
-
-    Un SIGKILL, un corte de luz o una reversion fallida entre apartar y escribir el diario no dejan a nadie vivo que
-    devuelva el fichero; sin esta comprobacion el siguiente intento entraria por «punto de control ausente» (N = 0, sin
-    aviso). Con un punto de control USABLE el apartado es el de una importacion ya completada (la resiembra escribio
-    el nuevo): benigno, y avisar ahi ensenaria al operador a despacharlo justo el dia que signifique algo. Si la
-    resiembra de una importacion completada fallo, el punto de control tambien falta y la comprobacion SI salta: el
-    detector no esta y es correcto volver a avisar. Un punto de control presente pero inverificable cuenta como no
-    usable. Las salidas del mensaje (devolverlo o sacarlo del directorio) no pasan por esta orden: el operador no
-    queda atascado. No se le dice que lo borre: es la unica prueba del punto de control anterior.
-    """
-    if checkpoint_state is CheckpointState.USABLE:
-        return
+    """La decision y el mensaje viven en `checkpoint.incomplete_set_aside_refusal`, compartidos con la reconstruccion."""
     try:
-        found = sorted(
-            candidate.name
-            for candidate in checkpoint_file.parent.glob(f"{checkpoint_file.name}.superseded-g*")
-            if _SET_ASIDE_SHAPE.fullmatch(candidate.name[len(checkpoint_file.name):])
-        )
+        refusal = incomplete_set_aside_refusal(checkpoint_file, checkpoint_state)
     except OSError as error:
         raise JournalImportError(
             f"No se pudo comprobar si hay un punto de control apartado ({type(error).__name__}); no se importa nada."
         ) from error
-    if found:
-        raise JournalImportError(
-            f"Hay un punto de control apartado ({', '.join(found)}) y {checkpoint_file.name} no esta o no es "
-            "verificable: una importacion con `--accept-journal-loss` se interrumpio (o su resiembra fallo) y el "
-            "punto de control quedo sin reponer, asi que importar ahora no contrastaria la frescura. Devuelvalo a su "
-            f"nombre original ({checkpoint_file.name}) para que la comprobacion vuelva a funcionar; si de verdad "
-            "quiere seguir sin ella, muevalo FUERA de ese directorio sin borrarlo: es la unica prueba del punto de "
-            "control anterior. No se importa nada."
-        )
-
-
-def _superseded_names(checkpoint_file: Path, attested_generation: int) -> set[str]:
-    """Nombres de los puntos de control ya apartados con la forma de `set_aside_superseded_checkpoint`."""
-    pattern = f"{checkpoint_file.name}.superseded-g{attested_generation}-*"
-    return {candidate.name for candidate in checkpoint_file.parent.glob(pattern)}
+    if refusal is not None:
+        raise JournalImportError(refusal)
 
 
 def _journal_has_content(journal_file: Path) -> bool:

@@ -17,6 +17,7 @@ from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
     read_checkpoint,
+    set_aside_superseded_checkpoint,
     write_checkpoint,
 )
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
@@ -550,3 +551,76 @@ def test_validate_refuses_a_live_journal(tmp_path: Path) -> None:
 
     with pytest.raises(JournalRebuildError, match="ya existe"):
         _validate(tmp_path)
+
+
+# --- Las tres protecciones del apartado, heredadas de la importacion (M25 P9, re-cierre) ---
+
+
+def _leave_orphan_set_aside(tmp_path: Path, generation: int = 9) -> tuple[Path, Path]:
+    """Deja lo que deja un Ctrl-C durante la escritura: apartado colgando y punto de control AUSENTE."""
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path, generation)
+    orphan = set_aside_superseded_checkpoint(checkpoint_file, generation)
+    return checkpoint_file, orphan
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["with-declaration", "without-declaration"])
+def test_an_orphan_set_aside_with_an_absent_checkpoint_fails_closed_and_writes_nothing(
+    tmp_path: Path, declared: bool
+) -> None:
+    checkpoint_file, orphan = _leave_orphan_set_aside(tmp_path)
+
+    with pytest.raises(JournalRebuildError, match="superseded-g9-") as raised:
+        _restored_rebuild(tmp_path, declared=declared)
+
+    assert "reconstruccion" in str(raised.value) and "importacion" in str(raised.value)
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+    assert not checkpoint_file.exists() and orphan.exists() and _superseded(checkpoint_file) == [orphan]
+
+
+def test_the_validate_only_entry_refuses_an_orphan_set_aside_too(tmp_path: Path) -> None:
+    _leave_orphan_set_aside(tmp_path)
+
+    with pytest.raises(JournalRebuildError, match="superseded-g9-"):
+        _validate(tmp_path)
+
+
+def test_an_orphan_set_aside_with_a_usable_checkpoint_proceeds(tmp_path: Path) -> None:
+    checkpoint_file, orphan = _leave_orphan_set_aside(tmp_path)
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 5)
+
+    result = _rebuild(tmp_path, 5)
+
+    assert result.lines_rebuilt == 5 and orphan.exists()
+
+
+def test_an_interruption_inside_the_set_aside_gives_the_checkpoint_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    original = checkpoint_file.read_bytes()
+
+    def rename_then_interrupt(path: Path, generation: int) -> Path:
+        set_aside_superseded_checkpoint(path, generation)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.set_aside_superseded_checkpoint", rename_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        _restored_rebuild(tmp_path)
+
+    assert checkpoint_file.read_bytes() == original and _superseded(checkpoint_file) == []
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+def test_a_reseed_that_neither_writes_nor_raises_is_reported_and_the_journal_is_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_checkpoint", lambda *_args, **_kwargs: None)
+
+    result = _restored_rebuild(tmp_path)
+
+    assert (result.checkpoint_set_aside, result.checkpoint_reseeded) == (True, False)
+    journal_file = tmp_path / "instance" / "journal.jsonl"
+    assert journal_file.read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
+    assert not checkpoint_file.exists()

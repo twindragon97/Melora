@@ -36,9 +36,11 @@ from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
     classify_checkpoint,
+    incomplete_set_aside_refusal,
     read_checkpoint,
     restore_superseded_checkpoint,
     set_aside_superseded_checkpoint,
+    superseded_checkpoint_names,
     write_checkpoint,
 )
 from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatError, validate_chain
@@ -173,6 +175,14 @@ def validate_journal_rebuild_from_rows(
     lines, last_hash_by_generation = _reconstruct(state, rows)
     last_generation = len(lines)
     reading = read_checkpoint(checkpoint_file, keyring, state.instance_id)
+    try:
+        refusal = incomplete_set_aside_refusal(checkpoint_file, reading.state)
+    except OSError as error:
+        raise JournalRebuildError(
+            f"No se pudo comprobar si hay un punto de control apartado ({type(error).__name__}); no se escribe nada."
+        ) from error
+    if refusal is not None:
+        raise JournalRebuildError(refusal)
     attested_generation: int | None = None
     records_lost = 0
     if reading.state is CheckpointState.USABLE:
@@ -260,7 +270,10 @@ def rebuild_journal_from_rows(
     set_aside_path: Path | None = None
     if superseded:
         assert attested_generation is not None
-        # ANTES de escribir: si el apartado falla no se gasta nada.
+        # ANTES de escribir: si el apartado falla no se gasta nada. Una interrupcion DENTRO del apartado, tras el
+        # `os.replace` y antes de que la funcion retorne, deja `set_aside_path` en `None` aunque el renombrado ya
+        # ocurrio: se pregunta al DIRECTORIO, el unico testigo que no depende de en que linea cayo.
+        previous_set_asides = superseded_checkpoint_names(checkpoint_file, attested_generation)
         try:
             set_aside_path = set_aside_superseded_checkpoint(checkpoint_file, attested_generation)
         except OSError as error:
@@ -268,6 +281,11 @@ def rebuild_journal_from_rows(
                 f"No se pudo apartar el punto de control que va por delante de lo reconstruido "
                 f"({type(error).__name__}); no se escribe nada."
             ) from error
+        except BaseException:
+            appeared = superseded_checkpoint_names(checkpoint_file, attested_generation) - previous_set_asides
+            if len(appeared) == 1:
+                _restore_checkpoint_or_log(checkpoint_file, checkpoint_file.with_name(next(iter(appeared))))
+            raise
     try:
         write_new_journal(journal_file, list(lines))
     except JournalWrittenButNotClosed:
@@ -299,6 +317,17 @@ def rebuild_journal_from_rows(
                 sha256_at_generation=last_hash_by_generation.get,
                 contrasted_after=0,
             )
+            # `write_checkpoint` tiene retornos silenciosos que no escriben y no lanzan: que no lanzara no prueba que
+            # escribiera. Se relee y se exige que atestigue la cola; si no, el arranque se negaria con el diario ya
+            # escrito.
+            reread = read_checkpoint(checkpoint_file, keyring, state.instance_id)
+            expected_tail = (CheckpointState.USABLE, last_generation, last_hash_by_generation[last_generation])
+            if (reread.state, reread.generation, reread.sha256) != expected_tail:
+                checkpoint_reseeded = False
+                logger.error(
+                    "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d",
+                    reread.state.value, last_generation,
+                )
         except OSError as error:
             # El diario ya esta escrito y entero y un punto de control AUSENTE no niega el arranque: no es un fallo.
             checkpoint_reseeded = False
