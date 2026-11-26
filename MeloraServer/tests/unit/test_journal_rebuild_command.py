@@ -376,6 +376,62 @@ def test_un_fallo_tras_el_fsync_sale_3_y_no_dice_que_el_diario_no_queda_escrito(
     seams.audit.assert_not_called()
 
 
+def test_un_ctrl_c_tras_el_fsync_sale_3_con_el_aviso_y_no_130(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ctrl-C al soltar el cerrojo: la primitiva no lo envuelve (solo envuelve `OSError`), el diario esta entero."""
+    from melora.platform.security_journal.writer import journal_path
+
+    async def interrupted_after_fsync(_settings: object, _keyring: object) -> JournalRebuildResult:
+        journal_path(seams.instance_dir).write_text("linea\n", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    seams.rebuild.side_effect = interrupted_after_fsync
+    typed(INSTANCE_ID, PHRASE)
+
+    with pytest.raises(SystemExit) as raised:
+        cli._journal_rebuild_from_db(settings)
+
+    assert raised.value.code == 3
+    error = capsys.readouterr().err
+    assert "NO repitas" in error and "NO arranques los servicios" in error and "KeyboardInterrupt" in error
+    seams.audit.assert_not_called()
+
+
+def test_un_ctrl_c_antes_de_escribir_el_diario_no_da_el_aviso_de_ya_escrito(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Contraprueba: la primitiva deja el fichero a 0 bytes (o sin crear) si falla antes del `fsync`."""
+    from melora.platform.security_journal.writer import journal_path
+
+    async def interrupted_before_fsync(_settings: object, _keyring: object) -> JournalRebuildResult:
+        journal_path(seams.instance_dir).write_text("", encoding="utf-8")
+        raise KeyboardInterrupt
+
+    seams.rebuild.side_effect = interrupted_before_fsync
+    typed(INSTANCE_ID, PHRASE)
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._journal_rebuild_from_db(settings)
+
+    assert "NO repitas" not in capsys.readouterr().err
+    seams.audit.assert_not_called()
+
+
+def test_un_ctrl_c_durante_la_auditoria_sale_3_con_el_aviso_y_no_130(
+    settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seams.audit.side_effect = KeyboardInterrupt
+    typed(INSTANCE_ID, PHRASE)
+
+    with pytest.raises(SystemExit) as raised:
+        cli._journal_rebuild_from_db(settings)
+
+    assert raised.value.code == 3
+    error = capsys.readouterr().err
+    assert "NO repitas" in error and "NO arranques los servicios" in error
+
+
 def test_si_el_fichero_ya_existe_el_mensaje_lo_explica(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

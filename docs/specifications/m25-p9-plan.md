@@ -477,11 +477,28 @@ gastada**, que es exactamente el fallo que §0.13 denuncia.
   legítimamente por detrás del fichero (`checkpoint.py:160`), así que la diferencia de generaciones es un mínimo; y
   el diario lleva varias clases de registro. §0.13 escribió «el número de registros perdidos», que promete más de
   lo que el dato puede dar.
-- **Un hueco que acepto por escrito:** si el apartado sale bien y la escritura falla, el operador repite y la
-  segunda vez toma el camino «checkpoint ausente», así que **N no llega al apunte de auditoría**. Lo acepto a
-  cambio de que el fichero apartado **lleve la generación en el nombre**: la prueba sobrevive en el disco aunque el
-  número no llegue a la auditoría. Auditar en el momento del apartado sería peor — dejaría un apunte afirmando una
-  importación que puede no haber ocurrido.
+- ~~**Un hueco que acepto por escrito:** si el apartado sale bien y la escritura falla, el operador repite, la
+  segunda vez toma el camino «checkpoint ausente» y **N no llega al apunte de auditoría**; lo acepto a cambio de que
+  el fichero apartado lleve la generación en el nombre.~~
+
+  **ACEPTACIÓN RETIRADA el mismo día.** Planteé el caso como una elección entre **dos** males —auditar antes de
+  escribir, o perder N— y había una **tercera** opción que no busqué: **devolver el punto de control a su sitio
+  cuando el diario no llega a escribirse.**
+
+  Y al verla aparece el daño de verdad, que la aceptación tapaba y que no es el de la auditoría: tras un apartado
+  con la escritura fallida **el punto de control ya no existe**, así que el **segundo** intento del operador pasa por
+  el camino «ausente» y **se salta la comprobación de frescura entera** — no contrasta, no mide N y no pide
+  reconocer nada. O sea que **un primer intento fallido destruye la protección**, en silencio. Revertir el apartado
+  devuelve el estado a «punto de control por delante», que es donde la bandera vuelve a exigir el reconocimiento.
+
+  **Alcance exacto de la reversión**, porque no es «siempre»: va cuando el diario **no** se escribió —el destino
+  apareció con contenido, o un `OSError` anterior al `fsync`—. Para una interrupción **cruda** hay que decidir por
+  el **contenido del fichero**, porque un Ctrl-C posterior al `fsync` llega igual de crudo y revertir ahí
+  **recrearía** el `TAIL_TRUNCATED` sobre un diario ya bueno.
+
+  **La lección de método, que es la que quiero conservar:** la frase «lo acepto a cambio de» suena a decisión
+  informada **precisamente cuando no se ha buscado la tercera opción**. Dos alternativas sobre la mesa no son un
+  abanico: son las dos primeras que se me ocurrieron.
 
 ### 0.14 Los tres bloqueantes de la segunda pasada de las puertas (2026-11-26, verificados por mí)
 
@@ -516,6 +533,25 @@ hecho hasta medirlo:
    **Por qué bloquea:** lo lee el operador que acaba de perder el volumen, con la exportación en la mano, en el peor
    momento posible para un texto caducado. Es la undécima aparición del patrón de §100 de `improvements.md`, y la
    primera en la que la frase caducada **esconde una salida que sí existe** en vez de prometer una que no.
+
+#### Cómo se cerraron, y lo que cada uno enseñó
+
+- **El de D-404** se cerró poniendo la guarda en las dos órdenes que le faltaban, **justo antes de la primera
+  pregunta de cada una y no antes**: así a quien le falte un requisito se le dice **ese**, y no que le falta un
+  terminal. Y la prueba que vale no es «sale 2»: es que **no se llega a preguntar nada**, porque eso es lo único
+  que demuestra que la guarda está donde debe. Los docstrings enumeraban el orden de guardas sin nombrarla; el
+  agente lo señaló y **acertó en no tocarlo** (su encargo decía «no cambies nada más»), y lo arreglé yo.
+- **El del Ctrl-C** se cerró en la consola, no en la primitiva, y la decisión interesante fue **cómo saber que el
+  diario ya estaba escrito** cuando llega la interrupción. Se resolvió **consultando el fichero** (tamaño > 0) y
+  **sólo tras una interrupción**, y es fiable exactamente ahí porque `writer._write_new_journal` **trunca a 0 antes
+  de relanzar** cualquier fallo anterior al `fsync`: un fichero con contenido sólo puede ser uno ya sincronizado.
+  Si no hay contenido **no se imprime nada** y la interrupción se relanza tal cual, porque **un aviso de «ya
+  escrito» falso es un defecto igual de malo en el otro sentido**.
+  El texto del aviso se extrajo a una función compartida en vez de escribir una tercera variante, que era el riesgo
+  real de este arreglo (hay dos caminos que dicen lo mismo: el `OSError` posterior al `fsync` y la interrupción).
+  **Y lo que esta pieza enseña sobre probarla:** una prueba que deja escapar la interrupción **aborta la sesión de
+  pytest**, así que el rojo de la mutación se manifiesta como un `!!!! KeyboardInterrupt !!!!` y no como un `FAILED`
+  — es la forma que tiene el 130 de escaparse, y es la razón de desarrollar estas pruebas **aisladas por id**.
 
 **Lo no bloqueante de esta pasada está en `improvements.md` §106**, con su motivo — incluido un hallazgo cuyo
 remedio el informe llamó «barato» y **no lo es**, y una pregunta que no es una mejora sino una incógnita sobre si

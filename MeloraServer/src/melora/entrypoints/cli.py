@@ -749,6 +749,40 @@ async def _read_reconciliation_state(settings: Settings) -> str:
         await engine.dispose()
 
 
+def _journal_written_without_audit_message(reason: str) -> str:
+    """Aviso de «el fichero ya esta completo pero no hay apunte de auditoria»: lo comparten las dos ordenes y los
+    dos caminos (un `OSError` tras el `fsync` y una interrupcion)."""
+    return (
+        f"Error ({reason}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
+        "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
+        "dejar constancia."
+    )
+
+
+def _journal_has_content(journal_file: Path) -> bool:
+    """Si el diario esta escrito. Se usa SOLO tras una interrupcion, y es fiable en esa situacion: la primitiva
+    (`writer._write_new_journal`) trunca a 0 antes de relanzar cualquier fallo anterior al `fsync` (y ademas lo borra),
+    asi que un fichero con contenido solo puede ser uno ya sincronizado. La orden comprobo antes que no existia."""
+    try:
+        return journal_file.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _exit_if_interrupted_after_journal_written(exc: BaseException, journal_file: Path) -> None:
+    """Para el `except BaseException` de la escritura. Un Ctrl-C (o `SystemExit`...) tras el `fsync` no pasa por
+    `JournalWrittenButNotClosed`, que solo envuelve `OSError`: sin esto la orden saldria 130 con el diario completo y
+    sin ningun aviso. Si el diario NO esta escrito (o es una `Exception` que ya trataban los demas `except`) no
+    hace nada y el llamante relanza: un aviso de «ya escrito» falso tambien es un defecto.
+
+    `SystemExit(3)` y no `raise`, como en `restore-historical`: el codigo tiene que ser 3 («se toco algo, queda
+    trabajo manual») y no 130; sigue desenrollando la pila, asi que los `finally` y `atexit` corren igual."""
+    if isinstance(exc, Exception) or not _journal_has_content(journal_file):
+        return
+    print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
+    raise SystemExit(3) from None
+
+
 def _journal_rebuild_from_db(settings: Settings) -> int:
     """`melora journal rebuild-from-db` (M25 P9 S4, ADR-0004 §8.7). Rol propietario, solo consola.
 
@@ -851,20 +885,20 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         return 2
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
-        print(
-            f"Error ({type(exc).__name__}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
-            "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
-            "dejar constancia.",
-            file=sys.stderr,
-        )
+        print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)
         return 1
+    except BaseException as exc:
+        # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
+        _exit_if_interrupted_after_journal_written(exc, journal_path(security_journal_directory()))
+        raise
 
     try:
         asyncio.run(_record_journal_rebuild_audit(settings, result))
-    except Exception as exc:
+    except BaseException as exc:
+        # BaseException: el diario ya esta escrito, asi que un Ctrl-C mientras espera el INSERT dejaria 130 sin aviso.
         # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
         print(
             f"Error ({type(exc).__name__}) al auditar DESPUÉS de reconstruir: el diario ya está escrito "
@@ -872,6 +906,8 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
             "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
             file=sys.stderr,
         )
+        if not isinstance(exc, Exception):
+            raise SystemExit(3) from None
         return 3
 
     print(
@@ -1087,20 +1123,20 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         return _EXIT_REFUSED
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
-        print(
-            f"Error ({type(exc).__name__}) DESPUÉS de escribir el diario: el fichero ya está completo en disco pero "
-            "no hay apunte de auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin "
-            "dejar constancia.",
-            file=sys.stderr,
-        )
+        print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al importar; el diario no queda escrito. Repite la orden.", file=sys.stderr)
         return _EXIT_RETRYABLE
+    except BaseException as exc:
+        # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
+        _exit_if_interrupted_after_journal_written(exc, journal_file)
+        raise
 
     try:
         asyncio.run(_record_journal_import_audit(settings, result))
-    except Exception as exc:
+    except BaseException as exc:
+        # BaseException: el diario ya esta escrito, asi que un Ctrl-C mientras espera el INSERT dejaria 130 sin aviso.
         # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
         print(
             f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
@@ -1108,6 +1144,8 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
             "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
             file=sys.stderr,
         )
+        if not isinstance(exc, Exception):
+            raise SystemExit(3) from None
         return 3
 
     print(
