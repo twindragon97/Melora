@@ -4649,11 +4649,17 @@ propósito (S2). Las separo a propósito.
    pierde datos, sólo tiempo; pero es exactamente la clase de mensaje que hace que alguien abandone una
    recuperación que sí tenía salida. Cuesta dos líneas cada uno.
 
-4. **Una frase afirma autenticidad antes de que nada la haya verificado.** `_JOURNAL_LOSS_EXPLANATION` dice *«La
+4. **CERRADO el mismo día, y gratis.** La pieza de consola puso una **validación completa antes** de explicar —hacía
+   falta para poder enseñar N—, y esa validación **verifica el MAC**. Así que cuando la frase afirma autenticidad,
+   la autenticidad **ya está probada**: el defecto desapareció sin tocar el texto. Queda apuntado porque la lección
+   es la contraria de la que yo esperaba: **el arreglo salió de atacar otro problema**, no de reescribir la frase.
+   Lo que decía el hallazgo, para que se entienda la corrección: ~~una frase afirma autenticidad antes de que nada
+   la haya verificado~~. `_JOURNAL_LOSS_EXPLANATION` dice *«La
    exportación es auténtica y completa HASTA SU COPIA»* en el camino que **sólo** ha comprobado el `sha256` contra
    el del **propio manifiesto** —los dos editables a la vez y sin clave—. Lo que prueba autenticidad es el MAC, que
-   corre después y sólo en el camino con bandera. **No bloquea** porque ese camino no escribe nada; pero es la
-   décima aparición del patrón de §100 («la frase que promete más que el código») y la cura es ponerlo en futuro.
+   corría después y sólo en el camino con bandera — **eso es justo lo que cambió**: ahora corre antes, para todos.
+   Era la décima aparición del patrón de §100 («la frase que promete más que el código»), y la cura que yo había
+   anotado era «ponerlo en futuro». **Se arregló al revés y mejor: haciendo verdadera la frase.**
 
 5. **`JournalImportResult` puede construirse incoherente, al revés que su gemela.** `JournalRebuildResult` ganó un
    `__post_init__` que rechaza el estado imposible (commit `15d83280`), y la de importación no lo tiene; y

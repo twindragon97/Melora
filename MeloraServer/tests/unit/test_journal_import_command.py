@@ -18,7 +18,13 @@ from melora.entrypoints import cli
 from melora.platform.config import DatabaseRoleCredentials, Environment, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import CheckpointState
-from melora.platform.security_journal.journal_import import FRESHNESS_LIMIT, JournalImportError, JournalImportResult
+from melora.platform.security_journal.journal_import import (
+    FRESHNESS_LIMIT,
+    JournalImportError,
+    JournalImportRestoreFailed,
+    JournalImportResult,
+    JournalImportValidation,
+)
 from melora.platform.security_journal.writer import JournalWrittenButNotClosed
 
 VALID_BACKUP_NAME = "20261120T100000Z"
@@ -36,6 +42,33 @@ def _result(lines_beyond_mirror: int = 2) -> JournalImportResult:
         freshness_proven=False,
         checkpoint_state=CheckpointState.ABSENT,
         checkpoint_generation=None,
+    )
+
+
+def _validation(records_lost: int = 0) -> JournalImportValidation:
+    return JournalImportValidation(
+        last_generation=5,
+        mirror_cross_checked_through=3,
+        lines_beyond_mirror=2,
+        checkpoint_state=CheckpointState.USABLE if records_lost else CheckpointState.ABSENT,
+        checkpoint_generation=5 + records_lost if records_lost else None,
+        records_lost=records_lost,
+    )
+
+
+def _set_aside_result(*, reseeded: bool = True) -> JournalImportResult:
+    return JournalImportResult(
+        lines_imported=5,
+        last_generation=5,
+        mirror_cross_checked_through=3,
+        lines_beyond_mirror=2,
+        mac_verified=True,
+        freshness_proven=False,
+        checkpoint_state=CheckpointState.USABLE,
+        checkpoint_generation=9,
+        checkpoint_set_aside=True,
+        records_lost=4,
+        checkpoint_reseeded=reseeded,
     )
 
 
@@ -72,6 +105,7 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         count=AsyncMock(return_value=0),
         keyring=MagicMock(return_value=KEYRING),
         instance=AsyncMock(return_value=INSTANCE_ID),
+        validate=AsyncMock(return_value=_validation()),
         run=AsyncMock(return_value=_result()),
         audit=AsyncMock(return_value=None),
         terminal=MagicMock(return_value=True),
@@ -83,6 +117,7 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     monkeypatch.setattr("melora.backup.restore_plan.check_journal_export", seams.export)
     monkeypatch.setattr(cli, "_load_keyring_read_only", seams.keyring)
     monkeypatch.setattr(cli, "_read_mirror_instance_id", seams.instance)
+    monkeypatch.setattr(cli, "_validate_journal_import", seams.validate)
     monkeypatch.setattr(cli, "_run_journal_import", seams.run)
     monkeypatch.setattr(cli, "_record_journal_import_audit", seams.audit)
     monkeypatch.setattr(cli, "_stdin_is_terminal", seams.terminal)
@@ -587,3 +622,185 @@ def test_el_resumen_de_auditoria_lleva_los_recuentos_y_el_reconocimiento(
     if checkpoint_generation is not None:
         wanted["checkpoint_generation"] = checkpoint_generation
     assert facts == wanted
+
+
+def test_el_resumen_de_auditoria_con_apartado_lleva_los_tres_hechos_y_no_avala(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    audited: list[object] = []
+
+    async def record(_connection: object, entry: object) -> None:
+        audited.append(entry)
+
+    class _Transaction:
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *_rest: object) -> None:
+            return None
+
+    engine = MagicMock()
+    engine.begin = lambda: _Transaction()
+    engine.dispose = AsyncMock()
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.create_async_engine", lambda *_a, **_k: engine)
+    monkeypatch.setattr("melora.audit.store.record", record)
+    settings = SimpleNamespace(owner_database_url="postgresql+asyncpg://x")
+
+    asyncio.run(_ORIGINAL_AUDIT(settings, _set_aside_result(reseeded=False)))  # type: ignore[arg-type]
+
+    (entry,) = audited
+    facts = {key.value: value for key, value in entry.change_summary.facts}  # type: ignore[attr-defined]
+    assert facts["checkpoint_set_aside"] is True
+    assert facts["records_lost_floor_count"] == 4
+    assert facts["checkpoint_reseeded"] is False
+    assert facts["superseded_checkpoint_generation"] == 9
+    assert "checkpoint_generation" not in facts
+
+
+# --- N antes de la declaracion (D-403) ---
+
+
+def test_con_el_punto_de_control_por_delante_se_ensena_n_antes_de_la_primera_pregunta_y_se_reconoce(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.validate.return_value = _validation(records_lost=4)
+    shown_before_first_question: list[str] = []
+
+    def fake_input(_prompt: str = "") -> str:
+        shown_before_first_question.append(capsys.readouterr().out)
+        return INSTANCE_ID
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    (before,) = shown_before_first_question
+    assert "AL MENOS 4 registro(s)" in before
+    assert "SUELO" in before and "no cuentas de usuario" in before
+    assert "TODAS las sesiones" in before
+    assert seams.run.await_args.args[-1] == 4
+
+
+def test_sin_la_bandera_la_explicacion_incluye_n_y_las_sesiones_y_no_escribe(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args.accept_journal_loss = False
+    seams.validate.return_value = _validation(records_lost=4)
+    prompts = typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "AL MENOS 4 registro(s)" in output and "TODAS las sesiones" in output
+    _assert_nothing_done(seams, prompts)
+
+
+def test_si_no_se_pierde_nada_no_se_enseña_ninguna_perdida_pero_si_el_aviso_de_sesiones(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "PÉRDIDA" not in output and "TODAS las sesiones" in output
+    assert seams.run.await_args.args[-1] == 0
+
+
+def test_el_aviso_de_las_sesiones_sale_antes_de_la_declaracion(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shown: list[str] = []
+
+    def fake_input(_prompt: str = "") -> str:
+        shown.append(capsys.readouterr().out)
+        return INSTANCE_ID
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+    assert "volver a entrar" in shown[0]
+
+
+def test_un_fallo_al_validar_sale_2_o_1_y_no_pregunta(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    seams.validate.side_effect = JournalImportError("MAC no valido")
+    prompts = typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+
+    seams.validate.side_effect = OSError("disco")
+    assert cli._journal_import_from_backup(settings, args) == 1
+    _assert_nothing_done(seams, prompts)
+
+
+def test_si_el_punto_de_control_no_se_repuso_se_avisa_despues_del_resultado(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.return_value = _set_aside_result(reseeded=False)
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    output = capsys.readouterr().out
+    assert "punto de control quedó AUSENTE" in output and "NO se negará" in output
+
+
+def test_con_el_punto_de_control_repuesto_no_sale_el_aviso_de_ausente(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.return_value = _set_aside_result(reseeded=True)
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+    assert "quedó AUSENTE" not in capsys.readouterr().out
+
+
+def test_la_descripcion_con_apartado_no_dice_que_coincide_con_la_exportacion() -> None:
+    text = cli._describe_journal_import(_set_aside_result())
+
+    assert "coincide con la exportación" not in text and "avala hasta" not in text
+    assert "SUPERADO y APARTADO" in text and "generación 9" in text and "al menos 4" in text
+
+
+def test_un_punto_de_control_que_no_se_pudo_devolver_sale_3_y_un_rechazo_normal_sigue_en_2(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.side_effect = JournalImportRestoreFailed("el punto de control quedo apartado")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+    assert "apartado" in capsys.readouterr().err
+    seams.audit.assert_not_called()
+
+    seams.run.side_effect = JournalImportError("rechazada")
+    typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 2

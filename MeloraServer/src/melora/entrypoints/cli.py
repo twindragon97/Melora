@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from melora.platform.keyring import Keyring
-    from melora.platform.security_journal.journal_import import JournalImportResult
+    from melora.platform.security_journal.journal_import import JournalImportResult, JournalImportValidation
     from melora.platform.security_journal.rebuild import JournalRebuildResult
 
 logger = logging.getLogger(__name__)
@@ -1014,6 +1014,22 @@ _JOURNAL_LOSS_EXPLANATION = (
     "repite la orden con la bandera si de verdad lo aceptas."
 )
 
+_JOURNAL_IMPORT_SESSIONS_NOTICE = (
+    "AVISO: al arrancar `api` tras importar, la reconciliación revoca TODAS las sesiones y refrescos de la instancia: "
+    "todos los usuarios tendrán que volver a entrar."
+)
+
+
+def _journal_loss_floor_notice(records_lost: int) -> str:
+    """N es el suelo que mide el motor y la consola solo lo transporta. Cuenta registros del diario de CUALQUIER
+    clase, no cuentas de usuario: decir «N cuentas» seria falso."""
+    return (
+        f"PÉRDIDA: el punto de control firmado atestigua una generación posterior a la última de la exportación: "
+        f"faltan AL MENOS {records_lost} registro(s) del diario. Es un SUELO y cuenta registros de cualquier clase, "
+        "no cuentas de usuario. Esos registros, y los borrados posteriores a la exportación, son INCOGNOSCIBLES. El "
+        "punto de control quedará apartado y lo repondrá el vaciado siguiente."
+    )
+
 
 def _stdin_is_terminal() -> bool:
     return sys.stdin.isatty()
@@ -1035,7 +1051,14 @@ def _require_interactive_terminal() -> bool:
 def _describe_journal_import(result: JournalImportResult) -> str:
     from melora.platform.security_journal.checkpoint import CheckpointState
 
-    if result.checkpoint_state is CheckpointState.USABLE:
+    if result.checkpoint_set_aside:
+        # Antes que `checkpoint_state`: la generacion es la del punto de control SUPERADO, que ya no avala nada.
+        checkpoint = (
+            f"Punto de control: SUPERADO y APARTADO (atestiguaba la generación {result.checkpoint_generation}, "
+            "posterior a la de la exportación); ya no avala nada y sólo el MAC de la exportación la respalda. "
+            f"Faltan al menos {result.records_lost} registro(s) (suelo, de cualquier clase)."
+        )
+    elif result.checkpoint_state is CheckpointState.USABLE:
         checkpoint = f"Punto de control: coincide con la exportación (avala hasta la generación {result.checkpoint_generation})."
     elif result.checkpoint_state is CheckpointState.ABSENT:
         checkpoint = "Punto de control: AUSENTE; sólo el MAC de la exportación la respalda."
@@ -1062,15 +1085,22 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     pueden contar) -> nombre del directorio (no `.partial`/`.purging`), manifiesto y exportacion de la copia (2) -> destino vacio (2) -> llavero y espejo (1 si fallan
     la base o el disco). Luego: sin `--accept-journal-loss` explica y sale 0; sin terminal sale 2; `instance_id`
     tecleado (2); servicios parados DE NUEVO (las preguntas duran minutos).
-    Salidas: 0 hecho (o explicacion); 1 fallo antes de escribir (repetible); 2 rechazada, repetir no ayuda; 3 diario
-    ya escrito (fallo tras el `fsync`, o al auditar) y queda trabajo manual: NO repetir.
+    Antes de explicar o preguntar se VALIDA (sin efectos) para ensenar N, el suelo de registros perdidos, y se pasa
+    como reconocimiento al camino que escribe: la consola no recalcula, solo transporta lo que mide el motor.
+    Salidas: 0 hecho (o explicacion); 1 fallo antes de escribir (repetible); 2 rechazada, no se toco nada y repetir no
+    ayuda; 3 queda trabajo manual, NO repetir: diario ya escrito (fallo tras el `fsync`, o al auditar), o el punto de
+    control quedo apartado y no se pudo devolver (`JournalImportRestoreFailed`).
     """
     from pathlib import Path
 
     from melora.backup.errors import BackupError
     from melora.backup.restore_plan import check_directory_name, check_journal_export, read_backup_manifest
     from melora.platform.config import security_journal_directory
-    from melora.platform.security_journal.journal_import import JournalImportError, require_destination_is_empty
+    from melora.platform.security_journal.journal_import import (
+        JournalImportError,
+        JournalImportRestoreFailed,
+        require_destination_is_empty,
+    )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed, journal_path
 
@@ -1106,13 +1136,29 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         print(f"No se puede leer el estado ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
         return _EXIT_RETRYABLE
 
+    try:
+        validation = asyncio.run(_validate_journal_import(settings, keyring, export_file, export_block))
+    except JournalImportError as exc:
+        print(str(exc), file=sys.stderr)
+        return _EXIT_REFUSED
+    except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
+        print(f"Error ({type(exc).__name__}) al validar la exportación; no se ha hecho nada.", file=sys.stderr)
+        return _EXIT_RETRYABLE
+    records_lost = validation.records_lost
+
     if not args.accept_journal_loss:
         print(_JOURNAL_LOSS_EXPLANATION)
+        if records_lost:
+            print(_journal_loss_floor_notice(records_lost))
+        print(_JOURNAL_IMPORT_SESSIONS_NOTICE)
         return 0
 
     if not _require_interactive_terminal():
         return _EXIT_REFUSED
 
+    if records_lost:
+        print(_journal_loss_floor_notice(records_lost))
+    print(_JOURNAL_IMPORT_SESSIONS_NOTICE)
     if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
         print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
         return _EXIT_REFUSED
@@ -1122,7 +1168,11 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         return services_exit
 
     try:
-        result = asyncio.run(_run_journal_import(settings, keyring, export_file, export_block))
+        result = asyncio.run(_run_journal_import(settings, keyring, export_file, export_block, records_lost))
+    except JournalImportRestoreFailed as exc:
+        # Subclase de `JournalImportError`: va ANTES. Aqui SI se toco algo (punto de control apartado sin devolver).
+        print(str(exc), file=sys.stderr)
+        return 3
     except JournalImportError as exc:
         print(str(exc), file=sys.stderr)
         return _EXIT_REFUSED
@@ -1156,14 +1206,51 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     print(
         f"Hecho: {result.lines_imported} línea(s) importada(s), hasta la generación {result.last_generation}.\n"
         f"{_describe_journal_import(result)}\n"
-        f"LÍMITE: {result.freshness_limit} La frescura NO se ha probado.\n"
-        "Arranca ahora los servicios (docker compose up -d api worker)."
+        f"LÍMITE: {result.freshness_limit} La frescura NO se ha probado."
     )
+    if not result.checkpoint_reseeded:
+        print(
+            "AVISO: el diario está bien y el arranque NO se negará, pero el punto de control quedó AUSENTE (no se "
+            "pudo reponer); lo repondrá el vaciado siguiente."
+        )
+    print("Arranca ahora los servicios (docker compose up -d api worker).")
     return 0
 
 
-async def _run_journal_import(
+async def _validate_journal_import(
     settings: Settings, keyring: Keyring, export_file: Path, export_block: Mapping[str, Any]
+) -> JournalImportValidation:
+    """Solo valida, sin efectos. Con `accept_journal_loss=True` y sin reconocimiento: con `False` un punto de control
+    por delante rechazaria y no se podria ensenar N."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.journal_import import validate_journal_export
+    from melora.platform.security_journal.startup import default_checkpoint_file
+    from melora.platform.security_journal.writer import journal_path
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return await validate_journal_export(
+            engine,
+            export_file,
+            export_block,
+            keyring,
+            journal_path(security_journal_directory()),
+            default_checkpoint_file(),
+            accept_journal_loss=True,
+        )
+    finally:
+        await engine.dispose()
+
+
+async def _run_journal_import(
+    settings: Settings,
+    keyring: Keyring,
+    export_file: Path,
+    export_block: Mapping[str, Any],
+    acknowledged_records_lost: int,
 ) -> JournalImportResult:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -1182,9 +1269,9 @@ async def _run_journal_import(
             keyring,
             journal_path(security_journal_directory()),
             default_checkpoint_file(),
-            # Inerte a proposito: la consola (ensenar N antes de la declaracion tecleada) es otra pieza.
-            accept_journal_loss=False,
-            acknowledged_records_lost=None,
+            # La bandera ya se exigio y N se ensenio antes de la declaracion: el motor rechaza si ahora mide otro N.
+            accept_journal_loss=True,
+            acknowledged_records_lost=acknowledged_records_lost,
         )
     finally:
         await engine.dispose()
@@ -1212,6 +1299,9 @@ async def _record_journal_import_audit(settings: Settings, result: JournalImport
                         result.mirror_cross_checked_through,
                         result.lines_beyond_mirror,
                         result.checkpoint_generation,
+                        checkpoint_set_aside=result.checkpoint_set_aside,
+                        records_lost=result.records_lost,
+                        checkpoint_reseeded=result.checkpoint_reseeded,
                     ),
                 ),
             )
