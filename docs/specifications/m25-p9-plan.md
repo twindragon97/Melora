@@ -413,6 +413,44 @@ eso es una decisión de diseño, no una tarea.
 restauración es correcta, pero **las dos salidas a las que debería remitir están pendientes**, así que su mensaje
 tiene que nombrarlas como tales y no prometer una orden disponible.
 
+### 0.13 La bandera existe y NO hace lo que el ADR dice que hace (2026-11-26, medido por un agente)
+
+Lo midió el agente que construyó la orden de importar, al negarse a escribir una frase que yo le había **autorizado**
+—que `--accept-journal-loss` ya estaba «disponible» como salida—. Fue a comprobarlo antes de escribirlo y encontró
+que habría sido falso:
+
+**`--accept-journal-loss` NO salta el rechazo del punto de control por delante.** El rechazo sale de
+`_require_export_accepted_by_checkpoint`, y ocurre **con o sin la bandera**: si el punto de control firmado atestigua
+una generación mayor que la última de la exportación, el motor rechaza antes de escribir. La bandera sólo reconoce
+el **límite de frescura**.
+
+**Y eso deja a P9 sin cerrar en su propósito.** ADR-0044 decisión 7 punto 8 dice del punto de control **por
+delante**: *«es el truncamiento contra el que existe ⇒ **fallo cerrado**, y la salida explícita es
+`--accept-journal-loss` (auditado), que reconoce que hay borrados que no se pueden conocer»*. Y §8.7 lo repite para
+el escenario de importar. O sea que **la bandera es, por especificación, la salida de ese caso exacto** — y ese caso
+es el **normal** (§0.11: el punto de control sobrevive en el volumen `keyring`, así que casi siempre va por delante
+de una exportación anterior).
+
+Dicho de otra forma: hoy, el operador con el escenario **más probable** de todos —volumen perdido, base restaurada,
+una exportación de hace unos días— **sigue sin poder arrancar**, que es justo lo que P9 existe para arreglar.
+
+**Lo que falta, y tiene dos mitades, porque escribir no basta:**
+
+1. **Que la bandera permita escribir** cuando el punto de control va por delante, y que la **diferencia de
+   generaciones** —el número de registros perdidos, §0.8— quede en el mensaje **y en el apunte de auditoría**. Es el
+   reconocimiento que el ADR exige, y el dato que convierte «falta algo» en «faltan N».
+2. **Que el punto de control viejo deje de negar el arranque.** Si se escribe un diario más corto y se deja el punto
+   de control atestiguando la cola anterior, el arranque se niega con `TAIL_TRUNCATED` y **el operador se queda
+   igual, pero habiendo gastado su exportación** (la escritura es de un solo uso). La decisión 7 punto 8 ya dice
+   cómo: con una exportación importada y su **MAC válido**, *«ese MAC hace de punto de control, y al terminar la
+   reconciliación el vivo se resiembra»*. Hay precedente de mecanismo en `checkpoint._set_aside_unverifiable`, que
+   **conserva como prueba** un punto de control antes de reemplazarlo: apartar y no borrar.
+
+**La lección de método, que es la tercera igual hoy:** el agente **no escribió la frase falsa que yo autoricé**. Fue
+a medirla primero. Mi autorización estaba basada en que la bandera «ya existe», y existir no es cubrir. Una frase que
+promete una salida que no funciona es peor que la frase anterior, que al menos decía la verdad («aún no está
+implementada»).
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
