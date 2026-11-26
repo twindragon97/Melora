@@ -9,7 +9,11 @@ Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espe
 3. fusion: dos seudonimos distintos para el mismo `subject_digest`;
 4. el bloque del manifiesto describe exactamente lo importado (lineas, ultima generacion, ultimo sha256);
 5. MAC de exportacion (necesita el llavero; sin la version de clave, fallo cerrado);
-6. cruce con el espejo: toda generacion `<= H_b` se recomputa byte a byte desde su fila (`build_line_from_mirror_row`).
+6. cruce con el espejo: toda generacion `<= H_b` se recomputa byte a byte desde su fila (`build_line_from_mirror_row`);
+7. punto de control: el del volumen `keyring` SOBREVIVE a la perdida de `instance`. Si es usable y atestigua una
+   generacion POSTERIOR a la ultima de la exportacion, esta no es la mas reciente y se rechaza (importarla haria
+   que el arranque se negara con `TAIL_TRUNCATED`). Ausente o no usable NO rechaza: es la maquina limpia, donde el
+   MAC de la exportacion hace de punto de control (ADR-0044 decision 7 punto 8).
 
 **LIMITE, medido y a decir al operador:** la cadena de hashes es SHA-256 SIN CLAVE, asi que una linea forjada pasa
 `parse_line`; y no ve el truncamiento de la COLA. Lo unico que lo ve es el MAC. Aun asi, un MAC valido prueba que la
@@ -38,7 +42,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import checkpoint_mac
+from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, read_checkpoint
 from melora.platform.security_journal.format import (
     GENESIS_PREV,
     JournalFormatError,
@@ -79,6 +83,11 @@ class JournalImportResult:
     mac_verified: bool
     #: Siempre `False`: ninguna validacion prueba que la exportacion sea la mas reciente.
     freshness_proven: bool
+    #: `USABLE` solo si habia un punto de control con MAC valida contra el que se contrasto la exportacion; si no,
+    #: `ABSENT` o `UNVERIFIABLE` (no rechaza: el MAC de la exportacion hace de punto de control).
+    checkpoint_state: CheckpointState
+    #: Generacion que atestigua el punto de control; `None` si no era usable. Siempre `<= last_generation`.
+    checkpoint_generation: int | None
     freshness_limit: str = FRESHNESS_LIMIT
 
 
@@ -88,6 +97,7 @@ async def import_journal_export(
     export_block: Mapping[str, Any],
     keyring: Keyring,
     journal_file: Path,
+    checkpoint_file: Path,
 ) -> JournalImportResult:
     """Valida `export_file` contra la base, el bloque `journal_export` del manifiesto y el llavero; luego escribe.
 
@@ -104,7 +114,7 @@ async def import_journal_export(
         state = await read_mirror_state_on(connection)
         rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
         await connection.rollback()
-    return import_journal_from_rows(state, rows, lines, export_block, keyring, journal_file)
+    return import_journal_from_rows(state, rows, lines, export_block, keyring, journal_file, checkpoint_file)
 
 
 def import_journal_from_rows(
@@ -114,8 +124,13 @@ def import_journal_from_rows(
     export_block: Mapping[str, Any],
     keyring: Keyring,
     journal_file: Path,
+    checkpoint_file: Path,
 ) -> JournalImportResult:
-    """Nucleo sincrono. `rows` son las filas anexadas (`journaled_at`) del espejo, en orden de generacion."""
+    """Nucleo sincrono. `rows` son las filas anexadas (`journaled_at`) del espejo, en orden de generacion.
+
+    Recibe la RUTA del punto de control y no la lectura: el nucleo ya tiene el llavero (lo necesita para el MAC) y
+    asi sigue el patron de `rebuild_journal_from_rows`, sin repartir la lectura entre dos capas.
+    """
     require_destination_is_empty(journal_file)
     chain_tip = _validate_export_shape(lines)
     last_generation, last_sha256, instance_id = chain_tip
@@ -127,6 +142,9 @@ def import_journal_from_rows(
     _require_block_matches(export_block, len(lines), last_generation, last_sha256)
     _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
     cross_checked = _cross_check_against_mirror(state, rows, lines)
+    checkpoint_reading = read_checkpoint(checkpoint_file, keyring, instance_id)
+    checkpoint_generation = checkpoint_reading.generation if checkpoint_reading.state is CheckpointState.USABLE else None
+    _require_export_not_behind_checkpoint(checkpoint_generation, last_generation)
     try:
         write_new_journal(journal_file, list(lines))
     except JournalAlreadyHasContent as error:
@@ -140,6 +158,20 @@ def import_journal_from_rows(
         lines_beyond_mirror=last_generation - cross_checked,
         mac_verified=True,
         freshness_proven=False,
+        checkpoint_state=checkpoint_reading.state,
+        checkpoint_generation=checkpoint_generation,
+    )
+
+
+def _require_export_not_behind_checkpoint(checkpoint_generation: int | None, last_generation: int) -> None:
+    if checkpoint_generation is None or checkpoint_generation <= last_generation:
+        return
+    missing = checkpoint_generation - last_generation
+    raise JournalImportError(
+        f"El punto de control firmado atestigua la generacion {checkpoint_generation} y la exportacion llega solo "
+        f"a la {last_generation}: faltan {missing} registros, asi que esta exportacion no es la mas reciente y "
+        "el arranque se negaria despues de importarla. Busque una exportacion mas nueva; si no existe, la salida "
+        "sera `--accept-journal-loss`, que AUN NO esta implementada. No se importa nada."
     )
 
 

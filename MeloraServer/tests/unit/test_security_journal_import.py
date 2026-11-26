@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import checkpoint_mac
+from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, write_checkpoint
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.journal_import import (
     FRESHNESS_LIMIT,
@@ -86,6 +86,7 @@ def run_import(
     rows: list[SimpleNamespace] | None = None,
     keyring: Keyring = KEYRING,
     state: MirrorState | None = None,
+    checkpoint_file: Path | None = None,
 ) -> JournalImportResult:
     return import_journal_from_rows(
         state or MirrorState(INSTANCE, mirror_count, mirror_count),
@@ -94,12 +95,26 @@ def run_import(
         block,
         keyring,
         destination,
+        # Por defecto, la maquina limpia: un punto de control que no existe (volumen `keyring` nuevo).
+        checkpoint_file if checkpoint_file is not None else destination.parent.parent / "keyring" / "absent.json",
+    )
+
+
+def plant_checkpoint(path: Path, generation: int, sha256: str = "a" * 64) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_checkpoint(
+        path, KEYRING, generation, sha256, INSTANCE, sha256_at_generation=lambda _generation: None, contrasted_after=0
     )
 
 
 @pytest.fixture
 def destination(tmp_path: Path) -> Path:
     return tmp_path / "instance" / "journal.jsonl"
+
+
+@pytest.fixture
+def checkpoint_file(tmp_path: Path) -> Path:
+    return tmp_path / "keyring" / "checkpoint.json"
 
 
 def assert_nothing_written(destination: Path) -> None:
@@ -239,6 +254,61 @@ def test_existing_destination_with_content_fails_closed_and_is_untouched(destina
     with pytest.raises(JournalImportError, match="ya existe y no esta vacio"):
         run_import(destination, lines, block_for(lines))
     assert destination.read_text(encoding="utf-8") == "vivo\n"
+
+
+def test_checkpoint_ahead_of_the_export_rejects_says_how_many_are_missing_and_writes_nothing(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    with pytest.raises(JournalImportError) as raised:
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    message = str(raised.value)
+    assert "generacion 9" in message and "a la 5" in message
+    assert "faltan 4 registros" in message
+    assert "no es la mas reciente" in message
+    assert "--accept-journal-loss" in message and "AUN NO esta implementada" in message
+    assert "deleted-user" not in message
+    assert not destination.exists()
+
+
+def test_absent_checkpoint_does_not_reject_the_clean_machine_case(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    assert not checkpoint_file.exists()
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert destination.exists()
+    assert result.checkpoint_state is CheckpointState.ABSENT
+    assert result.checkpoint_generation is None
+
+
+def test_unverifiable_checkpoint_does_not_reject_either(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    checkpoint_file.parent.mkdir(parents=True)
+    checkpoint_file.write_text("no es json", encoding="utf-8")
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert destination.exists()
+    assert result.checkpoint_state is CheckpointState.UNVERIFIABLE
+    assert result.checkpoint_generation is None
+
+
+@pytest.mark.parametrize("checkpoint_generation", [3, 5])
+def test_checkpoint_behind_or_equal_to_the_export_imports(
+    destination: Path, checkpoint_file: Path, checkpoint_generation: int
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=checkpoint_generation)
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert destination.exists()
+    assert result.checkpoint_state is CheckpointState.USABLE
+    assert result.checkpoint_generation == checkpoint_generation
 
 
 def test_failure_messages_carry_no_digests_or_pseudonyms(destination: Path) -> None:
