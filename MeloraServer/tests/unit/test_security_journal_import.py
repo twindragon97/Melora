@@ -995,3 +995,96 @@ def test_a_failed_restore_raises_its_own_subclass_so_the_console_can_tell_it_tou
     with pytest.raises(JournalImportError) as plain:
         run_import(destination, lines, tampered_mac(lines))
     assert not isinstance(plain.value, JournalImportRestoreFailed)
+
+
+def test_a_set_aside_left_by_a_killed_import_fails_closed_names_the_file_and_writes_nothing(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    # El estado que deja un SIGKILL entre apartar y escribir: apartado presente, punto de control ausente, sin diario.
+    leftover = set_aside_superseded_checkpoint(checkpoint_file, 9)
+
+    with pytest.raises(JournalImportError) as refused:
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    message = str(refused.value)
+    assert leftover.name in message and "FUERA" in message
+    assert "borre" not in message.lower(), "no se le dice que lo borre; solo 'sin borrarlo'"
+    assert_nothing_written(destination)
+    assert leftover.exists() and not checkpoint_file.exists()
+    with pytest.raises(JournalImportError):
+        validate_journal_import_from_rows(
+            MirrorState(INSTANCE, 5, 5), mirror_entries(5), lines, block_for(lines), KEYRING, destination,
+            checkpoint_file, accept_journal_loss=True, acknowledged_records_lost=4,
+        )
+
+
+def test_a_set_aside_next_to_a_usable_checkpoint_is_the_benign_completed_case_and_imports(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    leftover = set_aside_superseded_checkpoint(checkpoint_file, 9)
+    # Lo que deja una importacion completada: el apartado conservado y el punto de control resembrado y usable.
+    plant_checkpoint(checkpoint_file, generation=5, sha256=json.loads(lines[-1])["sha256"])
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert result.checkpoint_state is CheckpointState.USABLE and leftover.exists()
+
+
+def test_the_way_out_the_message_offers_works(destination: Path, checkpoint_file: Path, tmp_path: Path) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    leftover = set_aside_superseded_checkpoint(checkpoint_file, 9)
+    with pytest.raises(JournalImportError):
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    leftover.replace(tmp_path / "elsewhere.json")
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+    assert result.checkpoint_state is CheckpointState.ABSENT and result.records_lost == 0
+
+
+def test_a_clean_checkpoint_directory_and_other_files_do_not_trip_the_set_aside_check(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=5, sha256=json.loads(lines[-1])["sha256"])
+    (checkpoint_file.parent / f"{checkpoint_file.name}.rejected-20261126T000000000000Z-abcd").write_text("x")
+
+    result = run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert result.checkpoint_state is CheckpointState.USABLE and not result.checkpoint_set_aside
+
+
+def test_a_reseed_that_neither_wrote_nor_raised_is_reported_and_leaves_the_journal_whole(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    # Simula los tres retornos silenciosos de `write_checkpoint`: no escribe y no lanza.
+    monkeypatch.setattr(f"{JOURNAL_IMPORT_MODULE}.write_checkpoint", lambda *args, **kwargs: None)
+
+    result = accept_loss_import(destination, checkpoint_file, lines)
+
+    assert result.checkpoint_reseeded is False
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert read_checkpoint(checkpoint_file, KEYRING, INSTANCE).state is CheckpointState.ABSENT
+
+
+def test_a_good_reseed_is_confirmed_by_rereading_a_checkpoint_that_attests_the_tail(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    result = accept_loss_import(destination, checkpoint_file, lines)
+
+    reread = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    assert result.checkpoint_reseeded is True
+    assert (reread.state, reread.generation, reread.sha256) == (
+        CheckpointState.USABLE, 5, json.loads(lines[-1])["sha256"]
+    )
