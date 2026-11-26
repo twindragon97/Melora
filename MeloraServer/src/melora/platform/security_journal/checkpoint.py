@@ -215,6 +215,24 @@ def _set_aside_unverifiable(path: Path, reading: CheckpointReading) -> None:
     )
 
 
+def set_aside_superseded_checkpoint(path: Path, attested_generation: int) -> Path:
+    """Aparta un punto de control USABLE que `--accept-journal-loss` deja de reconocer; LANZA si no puede.
+
+    Lo renombra a `<nombre>.superseded-g<G>-<UTC con microsegundos>-<4 hex>`. La generacion `G` que atestiguaba va en
+    el nombre porque este fichero es la unica prueba que sobrevive si la auditoria no llega a escribirse.
+    A diferencia de `_set_aside_unverifiable` NO traga el `OSError`: quien llama tiene que abortar ANTES de escribir
+    el diario, o el operador se quedaria con un diario que no arranca y la exportacion gastada.
+    """
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    superseded = path.with_name(f"{path.name}.superseded-g{attested_generation}-{stamp}-{secrets.token_hex(2)}")
+    os.replace(path, superseded)
+    logger.error(
+        "security_journal.checkpoint_superseded_set_aside attested_generation=%d preserved_as=%s",
+        attested_generation, superseded.name,
+    )
+    return superseded
+
+
 def write_checkpoint(
     path: Path,
     keyring: Keyring,

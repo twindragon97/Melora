@@ -4639,11 +4639,29 @@ restauración (`mirror_generation < journal_last_generation`, independiente del 
 importación afirma el invariante *«la importación sólo escribe si el arranque va a aceptar el resultado»* **referido
 al punto de control**, no a S2.
 
-Si S2 dispara, lo que corresponde es que **la reconciliación corra** y su paso 8 reponga en el espejo las filas que
-le faltan, abriendo entonces la compuerta. Eso sería el comportamiento correcto, no un defecto. **Pero no está
-medido**, y de que lo haga depende que el operador acabe con un servidor arrancado en vez de con una compuerta
-cerrada y la exportación ya gastada — el mismo fallo que §0.13 denuncia, por otra puerta. **Hay que medirlo antes de
-cerrar P9**, y es trabajo de integración, no de unidad.
+**MEDIDO EL MISMO DÍA, y la respuesta es que sí: el operador acaba con el servidor arrancado.** Prueba de
+integración `tests/integration/test_journal_ahead_of_mirror_gate.py`, ejecutada por mí además del agente. Con el
+fichero por delante del espejo y sin marcador:
+
+- `evaluate_restore_gate` devuelve `RECONCILIATION_PENDING` con **S2 como única señal** (ni S1 ni S3);
+- `run_reconciliation` **completa**, y su paso 8 (`replay_journal_into_mirror`) repone en el espejo las generaciones
+  que faltaban, cada una con su `journaled_at`;
+- reevaluada, **la compuerta queda abierta**, y el diario importado **no se reescribe**: sus bytes siguen siendo el
+  prefijo del fichero.
+
+Así que el invariante que el docstring afirma del punto de control **también se sostiene para S2**, aunque por otro
+mecanismo: no es que la señal no dispare, es que **disparar es el camino correcto** y se cierra sola. La prueba fija
+eso, y se la vio roja mutando el rango del paso 8.
+
+**Lo que queda de aquí, y es un aviso al operador, no un defecto:** los pasos 3 y 4 de la reconciliación tienen
+efectos propios, y **el paso 4 revoca todas las sesiones y los refrescos de la instancia**. Ocurre también por este
+camino. Es razonable tras perder el volumen del diario, pero **el operador debe saberlo antes de correr la orden**,
+porque todos sus usuarios tendrán que volver a entrar. Va al mensaje de la orden (pieza de consola).
+
+**Dos cosas que quedaron sin medir y no bloquean:** la ejecución **real** de `api_entrypoint` (el agente simuló su
+bucle: evaluar, reconciliar, reevaluar, que es lo que ese bucle hace), y si `verify_security_journal` (la señal S4,
+que corre **antes** de la compuerta) rechaza un diario por delante — un comentario del código dice que no, y el
+camino real lo cubre la importación, que esta medición no tocó a propósito.
 
 ## 105. Lo que las dos puertas de P9 dejaron sin bloquear, con decisión explícita (2026-11-26)
 

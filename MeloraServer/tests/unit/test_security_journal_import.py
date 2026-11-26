@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, write_checkpoint
+from melora.platform.security_journal.checkpoint import CheckpointState, checkpoint_mac, read_checkpoint, write_checkpoint
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, parse_line, validate_chain
 from melora.platform.security_journal.reconcile import (
     append_overridden_to_journal,
@@ -24,8 +24,13 @@ from melora.platform.security_journal.journal_import import (
     JournalImportResult,
     import_journal_from_rows,
 )
-from melora.platform.security_journal.startup import MirrorState
-from melora.platform.security_journal.writer import JournalWrittenButNotClosed, _ExclusiveFileLock
+from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
+from melora.platform.security_journal.writer import (
+    JournalWrittenButNotClosed,
+    _ExclusiveFileLock,
+    read_journal_tail,
+    write_new_journal,
+)
 
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 OTHER_INSTANCE = "7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
@@ -93,6 +98,8 @@ def run_import(
     keyring: Keyring = KEYRING,
     state: MirrorState | None = None,
     checkpoint_file: Path | None = None,
+    accept_journal_loss: bool = False,
+    acknowledged_records_lost: int | None = None,
 ) -> JournalImportResult:
     return import_journal_from_rows(
         state or MirrorState(INSTANCE, mirror_count, mirror_count),
@@ -103,6 +110,8 @@ def run_import(
         destination,
         # Por defecto, la maquina limpia: un punto de control que no existe (volumen `keyring` nuevo).
         checkpoint_file if checkpoint_file is not None else destination.parent.parent / "keyring" / "absent.json",
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
     )
 
 
@@ -429,9 +438,9 @@ def test_checkpoint_ahead_of_the_export_rejects_says_how_many_are_missing_and_wr
 
     message = str(raised.value)
     assert "generacion 9" in message and "a la 5" in message
-    assert "faltan 4 registros" in message
+    assert "faltan al menos 4 registros del diario, de cualquier clase, no necesariamente cuentas" in message
     assert "no es la mas reciente" in message
-    assert "--accept-journal-loss" in message and "AUN NO" not in message and "NO salta esta comprobacion" in message
+    assert "--accept-journal-loss" in message and "NO salta esta comprobacion" not in message
     assert "deleted-user" not in message
     assert not destination.exists()
 
@@ -488,6 +497,184 @@ def test_checkpoint_behind_but_contradicting_the_export_rejects_with_its_own_mes
     assert "faltan" not in message
     assert ("b" * 64) not in message and "deleted-user" not in message
     assert not destination.exists()
+
+
+def superseded_files(checkpoint_file: Path) -> list[Path]:
+    return sorted(checkpoint_file.parent.glob(f"{checkpoint_file.name}.superseded-g*"))
+
+
+def test_accepting_the_loss_writes_sets_the_old_checkpoint_aside_and_the_startup_check_does_not_deny(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    result = run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+        accept_journal_loss=True, acknowledged_records_lost=4,
+    )
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert (result.checkpoint_set_aside, result.records_lost, result.checkpoint_generation) == (True, 4, 9)
+    # La prueba que cierra la pieza: el comprobador REAL del arranque, no que el fichero se haya renombrado.
+    reseeded = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    verify_checkpoint_against_tail(
+        MirrorState(INSTANCE, 5, 5), reseeded, read_journal_tail(destination), destination, checkpoint_file
+    )
+    assert (reseeded.state, reseeded.generation) == (CheckpointState.USABLE, 5)
+    assert reseeded.sha256 == json.loads(lines[-1])["sha256"]
+    [kept] = superseded_files(checkpoint_file)
+    assert "superseded-g9-" in kept.name
+    assert read_checkpoint(kept, KEYRING, INSTANCE).generation == 9, "el apartado conserva el fichero firmado"
+
+
+def test_a_failed_reseed_is_not_a_failed_import_and_the_startup_check_tolerates_the_absent_checkpoint(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    def failing_write_checkpoint(*args: Any, **kwargs: Any) -> None:
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(
+        "melora.platform.security_journal.journal_import.write_checkpoint", failing_write_checkpoint
+    )
+
+    result = run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+        accept_journal_loss=True, acknowledged_records_lost=4,
+    )
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert (result.checkpoint_reseeded, result.checkpoint_set_aside, result.records_lost) == (False, True, 4)
+    assert any(record.levelname == "ERROR" and "OSError" in record.getMessage() for record in caplog.records)
+    assert "disco lleno" not in caplog.text
+    [kept] = superseded_files(checkpoint_file)
+    assert kept.exists()
+    absent = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+    assert absent.state is CheckpointState.ABSENT
+    # El comprobador REAL del arranque: un punto de control ausente no niega.
+    verify_checkpoint_against_tail(
+        MirrorState(INSTANCE, 5, 5), absent, read_journal_tail(destination), destination, checkpoint_file
+    )
+
+
+def test_a_successful_reseed_reports_checkpoint_reseeded(destination: Path, checkpoint_file: Path) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+
+    result = run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+        accept_journal_loss=True, acknowledged_records_lost=4,
+    )
+
+    assert result.checkpoint_reseeded is True
+
+
+def test_without_the_set_aside_the_startup_check_denies_with_tail_truncated(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    """Contraprueba de la mitad 2: el diario escrito pero con el punto de control viejo SI niega el arranque."""
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    write_new_journal(destination, list(lines))
+    old = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
+
+    with pytest.raises(JournalStartupRefused, match="le falta la cola"):
+        verify_checkpoint_against_tail(
+            MirrorState(INSTANCE, 5, 5), old, read_journal_tail(destination), destination, checkpoint_file
+        )
+
+
+def test_accepting_the_loss_without_a_checkpoint_ahead_changes_nothing(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=3, sha256=json.loads(lines[2])["sha256"])
+    before = checkpoint_file.read_bytes()
+
+    result = run_import(
+        destination, lines, block_for(lines), checkpoint_file=checkpoint_file, accept_journal_loss=True
+    )
+
+    assert (result.checkpoint_set_aside, result.records_lost) == (False, 0)
+    assert checkpoint_file.read_bytes() == before and not superseded_files(checkpoint_file)
+
+
+@pytest.mark.parametrize(
+    ("planted_generation", "planted_sha256", "message"),
+    [(3, "b" * 64, "contradice la exportacion"), (0, "a" * 64, "no es contrastable")],
+    ids=["tail_replaced", "line_missing"],
+)
+def test_the_flag_does_not_excuse_a_contradiction_or_a_missing_line(
+    destination: Path, checkpoint_file: Path, planted_generation: int, planted_sha256: str, message: str
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=planted_generation, sha256=planted_sha256)
+    before = checkpoint_file.read_bytes()
+
+    with pytest.raises(JournalImportError, match=message):
+        run_import(
+            destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+            accept_journal_loss=True, acknowledged_records_lost=None,
+        )
+
+    assert not destination.exists()
+    assert checkpoint_file.read_bytes() == before and not superseded_files(checkpoint_file)
+
+
+def test_an_acknowledged_number_that_does_not_match_rejects_without_touching_anything(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    before = checkpoint_file.read_bytes()
+
+    with pytest.raises(JournalImportError, match=r"\(3\) no es el que mide la importacion \(4\)"):
+        run_import(
+            destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+            accept_journal_loss=True, acknowledged_records_lost=3,
+        )
+
+    assert not destination.exists()
+    assert checkpoint_file.read_bytes() == before and not superseded_files(checkpoint_file)
+
+
+def test_a_failed_set_aside_aborts_before_writing_the_journal(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    before = checkpoint_file.read_bytes()
+
+    def refuse(source: Any, target: Any) -> None:
+        raise PermissionError("volumen de solo lectura")
+
+    monkeypatch.setattr("melora.platform.security_journal.checkpoint.os.replace", refuse)
+
+    with pytest.raises(JournalImportError, match="No se pudo apartar"):
+        run_import(
+            destination, lines, block_for(lines), checkpoint_file=checkpoint_file,
+            accept_journal_loss=True, acknowledged_records_lost=4,
+        )
+
+    assert not destination.exists(), "la exportacion no se gasta si el apartado falla"
+    assert checkpoint_file.read_bytes() == before
+
+
+def test_without_the_flag_a_checkpoint_ahead_still_rejects_and_touches_nothing(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    before = checkpoint_file.read_bytes()
+
+    with pytest.raises(JournalImportError, match="faltan al menos 4 registros"):
+        run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
+
+    assert not destination.exists()
+    assert checkpoint_file.read_bytes() == before and not superseded_files(checkpoint_file)
 
 
 def test_failure_messages_carry_no_digests_or_pseudonyms(destination: Path) -> None:

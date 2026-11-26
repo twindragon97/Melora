@@ -14,7 +14,8 @@ Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espe
 7. punto de control: el del volumen `keyring` SOBREVIVE a la perdida de `instance`. Si es usable, se contrasta con
    `classify_checkpoint` (la funcion que decide en el arranque) y solo se acepta `CORRECT`: por delante
    (`TAIL_TRUNCATED`, la exportacion no es la mas reciente) o con otro sha en su generacion (`TAIL_REPLACED`,
-   tambien POR DETRAS) se rechaza. Ausente o no usable NO rechaza: es la maquina limpia, donde el MAC de la
+   tambien POR DETRAS) se rechaza. Solo `TAIL_TRUNCATED` admite salida, con `accept_journal_loss`: se aparta el
+   punto de control y se resiembra con la cola de la exportacion. Ausente o no usable NO rechaza: es la maquina limpia, donde el MAC de la
    exportacion hace de punto de control (ADR-0044 decision 7 punto 8).
    **Invariante: la importacion solo escribe si el arranque va a aceptar el resultado.**
 
@@ -36,6 +37,7 @@ Ningun mensaje lleva `subject_digest` ni seudonimos: solo recuentos, generacione
 from __future__ import annotations
 
 import hmac
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +53,8 @@ from melora.platform.security_journal.checkpoint import (
     checkpoint_mac,
     classify_checkpoint,
     read_checkpoint,
+    set_aside_superseded_checkpoint,
+    write_checkpoint,
 )
 from melora.platform.security_journal.format import (
     GENESIS_PREV,
@@ -65,6 +69,8 @@ from melora.platform.security_journal.writer import (
     build_line_from_mirror_row,
     write_new_journal,
 )
+
+logger = logging.getLogger(__name__)
 
 FRESHNESS_LIMIT = (
     "La exportacion es autentica y completa hasta el momento de su copia; NO se puede probar que sea la mas "
@@ -95,8 +101,16 @@ class JournalImportResult:
     #: `USABLE` solo si habia un punto de control con MAC valida contra el que se contrasto la exportacion; si no,
     #: `ABSENT` o `UNVERIFIABLE` (no rechaza: el MAC de la exportacion hace de punto de control).
     checkpoint_state: CheckpointState
-    #: Generacion que atestigua el punto de control; `None` si no era usable. Siempre `<= last_generation`.
+    #: Generacion que atestiguaba el punto de control; `None` si no era usable. Es `<= last_generation` salvo que
+    #: `checkpoint_set_aside` sea `True`: entonces iba por DELANTE y ya no es el vigente.
     checkpoint_generation: int | None
+    #: `True` si se aparto un punto de control que iba por delante (`--accept-journal-loss`) y se resembro.
+    checkpoint_set_aside: bool = False
+    #: Suelo de registros del diario (de cualquier clase, no necesariamente cuentas) que faltan; 0 si coincide.
+    records_lost: int = 0
+    #: `False` solo si se aparto el viejo y la resiembra fallo: el diario esta bien y el arranque no se niega; el
+    #: punto de control quedo ausente y lo repondra el vaciado siguiente.
+    checkpoint_reseeded: bool = True
     freshness_limit: str = FRESHNESS_LIMIT
 
 
@@ -107,6 +121,9 @@ async def import_journal_export(
     keyring: Keyring,
     journal_file: Path,
     checkpoint_file: Path,
+    *,
+    accept_journal_loss: bool,
+    acknowledged_records_lost: int | None,
 ) -> JournalImportResult:
     """Valida `export_file` contra la base, el bloque `journal_export` del manifiesto y el llavero; luego escribe.
 
@@ -126,7 +143,17 @@ async def import_journal_export(
         state = await read_mirror_state_on(connection)
         rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
         await connection.rollback()
-    return import_journal_from_rows(state, rows, lines, export_block, keyring, journal_file, checkpoint_file)
+    return import_journal_from_rows(
+        state,
+        rows,
+        lines,
+        export_block,
+        keyring,
+        journal_file,
+        checkpoint_file,
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
+    )
 
 
 def import_journal_from_rows(
@@ -137,11 +164,19 @@ def import_journal_from_rows(
     keyring: Keyring,
     journal_file: Path,
     checkpoint_file: Path,
+    *,
+    accept_journal_loss: bool,
+    acknowledged_records_lost: int | None,
 ) -> JournalImportResult:
     """Nucleo sincrono. `rows` son las filas anexadas (`journaled_at`) del espejo, en orden de generacion.
 
     Recibe la RUTA del punto de control y no la lectura: el nucleo ya tiene el llavero (lo necesita para el MAC) y
     asi sigue el patron de `rebuild_journal_from_rows`, sin repartir la lectura entre dos capas.
+
+    Con `accept_journal_loss` y un punto de control POR DELANTE (`TAIL_TRUNCATED`) se aparta ese punto de control
+    (`set_aside_superseded_checkpoint`, que lanza), se escribe el diario y se resiembra el punto de control con la cola
+    de la exportacion, para que el arranque diga `CORRECT`. Es el unico caso en que se toca el punto de control.
+    `acknowledged_records_lost`, si no es `None`, debe coincidir con lo que mide el motor.
     """
     require_destination_is_empty(journal_file)
     chain_tip = _validate_export_shape(lines)
@@ -156,13 +191,57 @@ def import_journal_from_rows(
     cross_checked = _cross_check_against_mirror(state, rows, lines)
     checkpoint_reading = read_checkpoint(checkpoint_file, keyring, instance_id)
     checkpoint_generation = checkpoint_reading.generation if checkpoint_reading.state is CheckpointState.USABLE else None
-    _require_export_accepted_by_checkpoint(checkpoint_generation, checkpoint_reading.sha256, lines)
+    records_lost = _require_export_accepted_by_checkpoint(
+        checkpoint_generation,
+        checkpoint_reading.sha256,
+        lines,
+        accept_journal_loss=accept_journal_loss,
+        acknowledged_records_lost=acknowledged_records_lost,
+    )
+    superseded = records_lost > 0
+    if superseded:
+        assert checkpoint_generation is not None
+        # ANTES de escribir el diario y despues de todas las validaciones: si el apartado falla no se gasta la
+        # exportacion; si falla la escritura, el punto de control queda ausente (no niega el arranque) y repetir sirve.
+        try:
+            set_aside_superseded_checkpoint(checkpoint_file, checkpoint_generation)
+        except OSError as error:
+            raise JournalImportError(
+                f"No se pudo apartar el punto de control que va por delante de la exportacion "
+                f"({type(error).__name__}); no se importa nada."
+            ) from error
     try:
         write_new_journal(journal_file, list(lines))
     except JournalAlreadyHasContent as error:
         raise JournalImportError(
             f"El diario de seguridad {journal_file} aparecio mientras se importaba; no se sobrescribe."
         ) from error
+    checkpoint_reseeded = True
+    if superseded:
+        # El destino esta ausente, asi que `write_checkpoint` no contrasta nada: el sha sale de la linea importada.
+        try:
+            write_checkpoint(
+                checkpoint_file,
+                keyring,
+                last_generation,
+                last_sha256,
+                instance_id,
+                sha256_at_generation=lambda generation: (
+                    parse_line(lines[generation - 1])["sha256"] if 1 <= generation <= len(lines) else None
+                ),
+                contrasted_after=0,
+            )
+        except OSError as error:
+            # Un fallo de la resiembra NO es un fallo de la importacion: el diario ya esta escrito y entero, y un
+            # punto de control AUSENTE no niega el arranque (el vaciado siguiente lo repone). Lanzar convertiria un
+            # estado sano en un fallo, haria que la consola dijera «repite» (repetir da «ya existe») y tiraria el
+            # apunte de auditoria con el reconocimiento de los registros perdidos.
+            checkpoint_reseeded = False
+            # Clave estructurada como las de `checkpoint.py`: estas lineas se buscan con grep tras un incidente.
+            logger.error(
+                "security_journal.checkpoint_reseed_failed_after_import error=%s last_generation=%d",
+                type(error).__name__, last_generation,
+            )
     return JournalImportResult(
         lines_imported=len(lines),
         last_generation=last_generation,
@@ -172,13 +251,36 @@ def import_journal_from_rows(
         freshness_proven=False,
         checkpoint_state=checkpoint_reading.state,
         checkpoint_generation=checkpoint_generation,
+        checkpoint_set_aside=superseded,
+        records_lost=records_lost,
+        checkpoint_reseeded=checkpoint_reseeded,
     )
 
 
-def _require_export_accepted_by_checkpoint(checkpoint_generation: int | None, checkpoint_sha256: str | None, lines: Sequence[str]) -> None:
-    """Delega en `classify_checkpoint`, la funcion que decide en el arranque, para no derivar de ella."""
+def _require_acknowledgement_matches(acknowledged_records_lost: int | None, records_lost: int) -> None:
+    """Un solo sitio decide N: la consola no puede ensenar un numero y que el motor escriba otro."""
+    if acknowledged_records_lost is not None and acknowledged_records_lost != records_lost:
+        raise JournalImportError(
+            f"El numero de registros perdidos que se reconocio ({acknowledged_records_lost}) no es el que mide la "
+            f"importacion ({records_lost}); no se importa nada."
+        )
+
+
+def _require_export_accepted_by_checkpoint(
+    checkpoint_generation: int | None,
+    checkpoint_sha256: str | None,
+    lines: Sequence[str],
+    *,
+    accept_journal_loss: bool,
+    acknowledged_records_lost: int | None,
+) -> int:
+    """Delega en `classify_checkpoint`, la funcion que decide en el arranque, para no derivar de ella.
+
+    Devuelve cuantos registros faltan respecto al punto de control (0 si coincide o no hay uno usable). Solo
+    `TAIL_TRUNCATED` se acepta con la bandera: reconoce falta de frescura, no una contradiccion ni una manipulacion.
+    """
     if checkpoint_generation is None or checkpoint_sha256 is None:
-        return
+        return 0
     last_generation = len(lines)
     # `validate_chain` exige generaciones consecutivas desde 1: la linea de la generacion G es `lines[G - 1]`.
     in_range = 1 <= checkpoint_generation <= last_generation
@@ -189,15 +291,21 @@ def _require_export_accepted_by_checkpoint(checkpoint_generation: int | None, ch
         sha256_at_checkpoint_generation=parse_line(lines[checkpoint_generation - 1])["sha256"] if in_range else None,
     )
     if verdict is CheckpointVerdict.CORRECT:
-        return
+        _require_acknowledgement_matches(acknowledged_records_lost, 0)
+        return 0
     if verdict is CheckpointVerdict.TAIL_TRUNCATED:
-        missing = checkpoint_generation - last_generation
+        # Suelo, no recuento de cuentas: el punto de control puede ir legitimamente por detras del fichero
+        # (`classify_checkpoint`) y el diario lleva registros de varias clases.
+        records_lost = checkpoint_generation - last_generation
+        if accept_journal_loss:
+            _require_acknowledgement_matches(acknowledged_records_lost, records_lost)
+            return records_lost
         raise JournalImportError(
             f"El punto de control firmado atestigua la generacion {checkpoint_generation} y la exportacion llega "
-            f"solo a la {last_generation}: faltan {missing} registros, asi que esta exportacion no es la mas "
-            "reciente y el arranque se negaria despues de importarla. Busque una exportacion mas nueva: "
-            "`--accept-journal-loss` (disponible) reconoce que los borrados posteriores a la exportacion son "
-            "incognoscibles, pero NO salta esta comprobacion. No se importa nada."
+            f"solo a la {last_generation}: faltan al menos {records_lost} registros del diario, de cualquier clase, "
+            "no necesariamente cuentas, asi que esta exportacion no es la mas reciente y el arranque se negaria "
+            "despues de importarla. Busque una exportacion mas nueva, o use `--accept-journal-loss` para reconocer "
+            "que esos registros y los borrados posteriores a la exportacion son incognoscibles. No se importa nada."
         )
     if verdict is CheckpointVerdict.TAIL_REPLACED:
         raise JournalImportError(
