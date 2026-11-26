@@ -322,6 +322,52 @@ luego un vaciado posterior firmó la cola**, que es legítimo porque las filas s
 dos supusieron que el contraste de la ventana *exige* la fila— y ninguna de las dos lo había leído. Omitir no es
 exigir.
 
+### 0.11 MEDIDO Y ABIERTO: la línea que anula un borrado puede nacer en el espejo por SQL (2026-11-26)
+
+La auditoría de P9 recomendó, **antes de cerrar**, comprobar los permisos reales: si `melora_app` pudiera insertar en
+`security_journal_entry`, el camino «la línea nace en el espejo» existiría **por debajo** de la guarda de Python de
+`stage()`. Lo medí contra `melora_ci` (nunca `melora`), en transacciones revertidas. **El resultado es peor de lo que
+la auditoría planteó como hipótesis, y es mío, no suyo: el camino está abierto.**
+
+**Lo que hay, medido:**
+
+- `melora_app` tiene `INSERT` en `security_journal_entry` y `UPDATE` **por columna** en
+  `security_journal_state.journal_generation` y en `security_journal_entry.journaled_at` (no en `payload`). O sea que
+  el modelo de permisos es fino, y eso está bien hecho.
+- Hay **tres disparadores** que imponen los invariantes en SQL, y son la defensa de verdad:
+  `security_journal_state_guard` (el contador sólo sube **exactamente +1**, R-1),
+  `security_journal_entry_insert_guard` (`INSERT` sólo con `generation = journal_generation` y `journaled_at` **nulo**,
+  R-2) y `security_journal_entry_update_guard`.
+- `ck_security_journal_entry_kind` **admite** `tombstones_overridden`, porque es una clase legítima del fichero.
+
+**Y encadenando sólo pasos permitidos, desde el rol de la propia API:**
+
+1. `UPDATE security_journal_state SET journal_generation = journal_generation + 1` → **permitido** (es +1).
+2. `INSERT` de un `tombstones_overridden` en esa generación, con un `subject_digest` de 32 bytes y
+   `digest_key_version` → **permitido** (cumple R-2 y los seis `CHECK`).
+3. `UPDATE ... SET journaled_at = now()` → **permitido**.
+
+Resultado: **una línea de anulación de borrado nace en el espejo**, que es exactamente lo que ADR-0044 decisión 9
+declara imposible. La guarda de `writer.stage()` no se rodea: se **ignora**, porque es Python y esto es SQL.
+
+**Qué daño hace, dicho con su alcance.** Por sí sola, nada: el fichero es la fuente de verdad y
+`read_effective_records` lee el **fichero**. El daño aparece al combinarla con P9: si el diario se pierde y el
+operador ejecuta `melora journal rebuild-from-db`, la fila forjada **se reconstruye como línea legítima**, y como la
+verificación del punto de control es **de prefijo** (hallazgo C2 de la auditoría), puede salir incluso
+«VERIFICADO». Requiere ejecutar SQL arbitrario como `melora_app` —inyección o ejecución de código en el proceso de
+`api`—, así que no es trivial; pero la guarda existe precisamente para que ni siquiera eso valga.
+
+**Remedio, barato y exactamente en el espíritu del invariante:** que
+`security_journal_entry_insert_guard` **rechace `tombstones_overridden` en `INSERT`**. Esa clase **nunca** puede
+prepararse legítimamente en el espejo —lo dice la propia guarda de Python—, así que la comprobación no tiene falsos
+positivos: el único camino legítimo de esa fila al espejo es el paso 8 de la reconciliación, que **copia del
+fichero** con el rol propietario. Lleva **migración**, así que entra en la tanda del final de M25.
+
+**La lección de método:** la auditoría no midió esto, lo **pidió**, y acertó al pedirlo. Y mis dos primeras
+mediciones fueron falsas por mis propios datos —`table_privileges` no ve los permisos por columna, y
+`repeat('ab',32)::bytea` da 64 bytes y no 32—, así que las dos primeras respuestas fueron «denegado» por motivos que
+no eran el permiso. **Un «denegado» hay que leerlo hasta saber quién lo deniega.**
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
