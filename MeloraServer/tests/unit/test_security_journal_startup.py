@@ -207,7 +207,9 @@ def test_checkpoint_por_delante_de_la_cola_se_niega_con_su_mensaje(tmp_path: Pat
     message = str(raised.value)
     assert "atestigua hasta la generacion 5" in message
     assert "solo sirve si existe uno mas nuevo" in message
-    assert "recuperacion todavia esta pendiente" in message
+    assert "melora journal import-from-backup <directorio de la copia>" in message
+    assert "--accept-journal-loss" in message and "resucitaran" in message
+    assert "pendiente" not in message
     assert "Reponga" not in message
 
 

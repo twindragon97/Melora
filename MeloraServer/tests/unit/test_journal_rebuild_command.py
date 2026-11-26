@@ -480,7 +480,9 @@ def _assert_refused_as_restored_database(
     assert code == 2
     assert prompts == []
     assert "No se ha hecho nada" in error and "borraría del diario los borrados posteriores" in error
-    assert "ninguna está implementada todavía" in error and "no hay ninguna opción que salte" in error
+    assert "solo la primera está implementada" in error and "no hay ninguna opción que salte" in error
+    assert "melora journal import-from-backup <directorio de la copia>" in error
+    assert "--accept-journal-loss" in error and "PENDIENTE" in error
     seams.rebuild.assert_not_called()
     seams.audit.assert_not_called()
     assert not (seams.instance_dir / "journal.jsonl").exists()

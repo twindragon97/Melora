@@ -710,9 +710,14 @@ _CHECKPOINT_MISMATCH_CAUSES = (
 _RESTORED_DATABASE_REFUSAL = (
     "No se ha hecho nada. La base da señales de ser una restauración, y reconstruir el diario desde un espejo "
     "restaurado borraría del diario los borrados posteriores a la copia, dejando esas cuentas sin prueba de su "
-    "eliminación. Hay dos salidas y ninguna está implementada todavía: si conservas una exportación del diario de la "
-    "copia, aportarla (los borrados posteriores a ella no se pueden conocer); si no te queda ninguna, reconocer "
-    "explícitamente que esos borrados son incognoscibles y reconstruir entonces desde el espejo restaurado. "
+    "eliminación. Hay dos salidas y solo la primera está implementada. (1) Si conservas la exportación del diario "
+    "que viajó en la copia, impórtala con `melora journal import-from-backup <directorio de la copia>`; si el punto "
+    "de control firmado va por delante de la exportación, añade `--accept-journal-loss`, que reconoce que la "
+    "exportación es auténtica y completa solo hasta su copia, que los borrados posteriores a ella no se pueden "
+    "conocer y que esas cuentas resucitarán (con su identidad real en la auditoría; el administrador puede volver "
+    "a eliminarlas a mano). Si existe una exportación más nueva, búscala antes de aceptar esa pérdida. "
+    "(2) Reconocer explícitamente que esos borrados son incognoscibles y reconstruir desde el espejo restaurado: "
+    "esta segunda salida sigue PENDIENTE, no existe todavía. "
     "Repetir esta orden no la fuerza: no hay ninguna opción que salte esta guarda."
 )
 

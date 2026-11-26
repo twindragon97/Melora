@@ -68,8 +68,12 @@ FLUSH_INTERVAL_SECONDS = 60.0
 #: lineas, la ventana (0, cola] lo supera, nunca se escribe un checkpoint y `FlushOutcome.checkpoint_attests_tail`
 #: queda en `False`, de modo que TODAS las copias de seguridad se niegan. Se acepta porque 50 000 eventos de
 #: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario. La
-#: salida es la orden de recuperacion de P9 (ADR-0044), que reconstruye el diario/checkpoint desde el espejo; hasta
-#: que exista, el estado es irrecuperable sin intervencion manual.
+#: CORREGIDO (2026-11-26): este comentario decia que la salida es «la orden de recuperacion de P9, hasta que
+#: exista». Las ordenes de P9 ya existen y NO sirven para este caso, asi que la promesa era falsa en los dos
+#: sentidos. Medido: tanto `journal rebuild-from-db` (`rebuild.require_journal_is_lost`, `rebuild.py:95,107`) como
+#: `journal import-from-backup` (`journal_import.require_destination_is_empty`) exigen que el diario NO exista, y
+#: aqui el diario existe y esta entero: lo que se perdio es el checkpoint. El estado sigue sin salida automatica y
+#: necesita intervencion manual. Ver `improvements.md`.
 MAX_ATTESTED_WINDOW_LINES = 50_000
 
 #: Limites de la lectura acotada (`_read_mirror_window`: UNA conexion, un `SET LOCAL` y dos sentencias). Corre con
@@ -240,8 +244,13 @@ _CHECKPOINT_REFUSALS = {
     CheckpointVerdict.TAIL_TRUNCATED: (
         "Al diario de seguridad {journal} le falta la cola: el checkpoint firmado {checkpoint} atestigua hasta "
         "la generacion {checkpoint_generation} y el fichero solo llega a la {file_generation}; no se arranca. "
-        "Reponer el fichero del volumen de instancia solo sirve si existe uno mas nuevo. La orden de "
-        "recuperacion todavia esta pendiente."
+        "Reponer el fichero del volumen de instancia solo sirve si existe uno mas nuevo; busque primero una "
+        "exportacion del diario mas reciente. Si solo conserva la exportacion que viajo en una copia de "
+        "seguridad, la orden `melora journal import-from-backup <directorio de la copia>` la importa; como el "
+        "checkpoint va por delante, hay que anadir `--accept-journal-loss`, que reconoce que la exportacion es "
+        "autentica y completa solo hasta su copia, que los borrados posteriores a ella no se pueden conocer y "
+        "que esas cuentas resucitaran (con su identidad real en la auditoria; el administrador puede volver a "
+        "eliminarlas a mano)."
     ),
     CheckpointVerdict.TAIL_REPLACED: (
         "El contenido del diario de seguridad {journal} se reescribio: la linea de la generacion "

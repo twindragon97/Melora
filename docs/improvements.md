@@ -4566,6 +4566,42 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 107. El callejón de las 50 000 líneas sigue sin salida, y el código prometía una que no sirve (2026-11-26)
+
+Salió al arreglar los **dos** mensajes caducados de P9. Un agente avisó de un **tercero** —un comentario, no un
+mensaje— y al medirlo resultó ser peor que los dos que arreglamos, porque **nombra una salida que ya existe y que
+no sirve para ese caso**.
+
+**El callejón, que es una decisión aceptada de antes** (`startup.py`, comentario de `MAX_ATTESTED_WINDOW_LINES`):
+si se pierde **el checkpoint** y el diario ya pasa de **50 000 líneas**, la ventana `(0, cola]` supera el tope, no
+se escribe nunca un checkpoint nuevo, y entonces **todas las copias de seguridad se niegan**. Se aceptó porque
+50 000 eventos de seguridad son años de uso y porque la alternativa —contrastar sin tope— retendría el cerrojo del
+diario.
+
+**Lo que el comentario prometía:** *«la salida es la orden de recuperación de P9, que reconstruye el
+diario/checkpoint desde el espejo; hasta que exista, el estado es irrecuperable»*.
+
+**Lo que medí:** las **dos** órdenes de P9 exigen que el diario **NO exista** —`rebuild-from-db` por
+`rebuild.require_journal_is_lost` (`rebuild.py:95,107`) y `import-from-backup` por
+`journal_import.require_destination_is_empty`—. **Y en este callejón el diario existe y está entero**: lo que se
+perdió es el checkpoint. Así que ninguna de las dos se puede ni ejecutar.
+
+**Por qué es un hallazgo y no una errata:** la frase estaba mal **en los dos sentidos a la vez**. Decía «hasta que
+exista» de algo que ya existe, y señalaba como remedio algo que **no aplica**. Un lector futuro —o yo mismo al
+cerrar M25— habría dado el callejón por resuelto al ver las órdenes implementadas, **sin volver a leer la
+condición**. Corregido el comentario para que diga la verdad: sigue sin salida automática.
+
+**No bloquea**, por lo mismo que se aceptó el tope: años de uso para alcanzarlo. **Lo que haría falta** si alguna
+vez se quiere cerrar es otra cosa que P9: una orden que **re-atestigüe** un diario presente —reconstruir el
+checkpoint desde el fichero y el espejo **sin** reescribir el diario—, o subir el tope aceptando el coste del
+cerrojo. Las dos son decisiones del owner, no arreglos.
+
+**La lección, que ya es la tercera del día en la misma familia:** una frase que promete una salida futura **caduca
+en silencio cuando la salida llega**, y lo hace **sin que nadie toque esa línea**. Las otras dos de hoy decían «no
+está implementado» de algo implementado; ésta además recomendaba el remedio equivocado. Conviene buscarlas por el
+patrón —«pendiente», «todavía», «hasta que exista», «aún no»— cada vez que se implementa una orden que alguien
+anunció.
+
 ## 106. Segunda pasada de las puertas de P9: lo no bloqueante, y una pregunta que decide si P9 cumple (2026-11-26)
 
 Las dos puertas sobre `273386a3..a7815f17`, adelantadas sobre el diff **ya comitado** mientras se seguía
