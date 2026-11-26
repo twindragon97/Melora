@@ -684,10 +684,51 @@ sitio donde la compuerta la buscaría está justo al lado.
    así que **no hace falta ninguna migración** — importante, con trece pendientes de entrar. Y es un valor que
    **existe en el esquema y nadie escribe todavía**: estaba previsto justo para esto.
 
-**Lo que NO está medido y hay que comprobar antes de darlo por bueno:** que la maquinaria de reclamación sepa
-**arrancar desde `pending`** (hoy sólo transita `running`/`idle`/`failed`). Si no sabe, la variante 2 cerraría la
-compuerta sin que nada la abra, que sería cambiar un agujero por un callejón — exactamente lo que P9 existe para
-eliminar. **Eso se comprueba antes de elegir.**
+~~**Lo que NO está medido y hay que comprobar antes de darlo por bueno:** que la maquinaria de reclamación sepa
+arrancar desde `pending`.~~ **MEDIDO Y ELEGIDO el mismo día: sí sabe.** `claim_reconciliation` reclama desde
+cualquier estado salvo `running` con lease vivo, y se comprobó con la reconciliación **real**: desde `pending`
+completa, deja `idle` y la compuerta abre. Se eligió la **variante 2** y está escrita y probada
+(`tests/integration/test_journal_rebuild_closes_gate.py`). **Esta aclaración está aquí porque la puerta siguiente
+leyó la decisión como pendiente**, que es el mismo defecto de §107: un documento que dice «falta medir» cuando ya
+se midió engaña igual que un mensaje caducado. Y la frase de arriba sobre «un valor que nadie escribe todavía»
+también caducó: **ahora lo escribe esta orden**.
+
+### 0.18 El MISMO agujero de accesos existe en la orden hermana (2026-11-26, medido por mí)
+
+La tercera pasada de las puertas lo levantó como asimetría sin motivo escrito, y al medirlo es más que eso.
+
+**El aviso que las dos órdenes comparten** promete que *«al arrancar `api` tras **importar o reconstruir** tras una
+restauración, la reconciliación revoca TODAS las sesiones y refrescos»*. Tras §0.17 eso es **cierto para
+reconstruir** —deja la restauración pendiente— y **no está garantizado para importar**: `journal_import.py` no
+nombra la compuerta en ninguna línea y no deja ningún estado.
+
+**Lo que §106 midió, y el caso que NO cubrió.** Allí se comprobó que un diario importado **por delante** del espejo
+dispara **S2** y la reconciliación abre la compuerta sola. Pero eso no es el único resultado posible, y lo he
+verificado en el código: `_cross_check_against_mirror` sólo rechaza si `len(lines) < ceiling`, así que **una
+exportación cuya cola sea EXACTAMENTE la del espejo se acepta** — y entonces el diario importado queda **igual** al
+espejo, **S2 no dispara**, y sin marcador y con el estado en `idle` **no hay ninguna señal**.
+
+⇒ **Compuerta abierta, ninguna reconciliación, ninguna revocación**, y con un volcado propio y completo el residuo
+de §0.17 **intacto en la orden de importar**: sobreviven las sesiones y refrescos de las cuentas que la importación
+no puede conocer y que por tanto resucitan.
+
+**Bloquea por el mismo criterio que apliqué en §0.17**, y conviene decir por qué me lo creo sin dudar esta vez: ya
+acepté una vez el argumento «esa señal dispara sola» basándome en **una** medición, y resultó medir **un** caso de
+dos. **La simetría entre hermanas no es estética: es que un agujero cerrado en una y abierto en la otra es un
+agujero abierto.**
+
+#### Dos defectos más de la misma familia que van con ello
+
+- **El `UPDATE` no se lee de vuelta, y el éxito afirma que se hizo.** No se mira cuántas filas afectó, y el mensaje
+  dice «la restauración ha quedado marcada como pendiente» **siempre**. Si la fila única no está en el volcado del
+  operador, afecta **0 filas**, nadie lanza, **el mensaje miente** y `api` muere después con un error opaco. **Es
+  literalmente la lección que este mismo commit aplicó al punto de control** —releerlo porque *«que no lanzara no
+  prueba que escribiera»*— y aquí no se aplicó. Tercera vez hoy del mismo fondo.
+- **El remedio manual que se ofrece primero deja al operador PEOR que la reconciliación.** Dice «revoca a mano
+  todas las sesiones y refrescos», y el paso 4 real hace **cuatro** cosas más: pasa a `disabled` las identidades
+  resucitadas y revoca **invitaciones pendientes** y **vales de restablecimiento de credenciales**. Quien siga esa
+  instrucción al pie de la letra se queda con **cuentas resucitadas habilitadas** y vales del volcado vivos. Una
+  instrucción incompleta en un camino de recuperación es peor que ninguna, porque se sigue con confianza.
 
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
