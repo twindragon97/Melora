@@ -4628,7 +4628,29 @@ porque no lanzó. En un camino de recuperación, suponer es el defecto.
    comentario evita a propósito, pero es la misma familia de «dos sitios deciden» que ya ha dado cinco defectos
    aquí, así que **si alguno de los tres cambia, hay que mirar los otros dos**.
 8. **`last_sha256` se re-deriva** en el camino que escribe aunque la validación ya lo calculó y lo tiró. Trivial y
-   sin consecuencia; queda como limpieza.
+   sin consecuencia; queda como limpieza. **Resuelto para la reconstrucción** en `12d3bdb6`, donde la validación ya
+   lleva lo reconstruido; queda sólo en la importación.
+
+9. **El marcador de restauración se escribe ANTES de `pg_restore`, así que un marcador presente puede significar
+   una restauración INTERRUMPIDA** con la base a medias — no una terminada. Lo levantó el agente de la consola y me
+   lo pasó a mí, con razón: la declaración del operador («la base sí se restauró») **no distingue** las dos cosas, y
+   él puede no saber que su `pg_restore` se cortó.
+   **Por qué no bloquea, medido:** la reconstrucción **no** se fía del espejo a ciegas — exige que la cadena valide
+   y que el contador del espejo cuadre con lo reconstruido (`rebuild.py`, `_reconstruct`), así que un espejo roto a
+   media restauración falla cerrado por ahí. O sea que el caso peligroso de verdad —reconstruir sobre datos
+   incompletos **sin** enterarse— ya está cubierto por otra comprobación, aunque no por ésta.
+   **Lo que queda abierto es más fino:** un espejo **coherente pero parcial** (una restauración que se cortó justo
+   en un límite limpio) pasaría. Cerrarlo exigiría que la orden distinguiera «restauración terminada» de
+   «restauración empezada», y hoy el marcador no lleva esa información. Es una decisión de diseño sobre el
+   marcador, no un parche.
+
+10. **El apunte de la reconstrucción NO puede registrar todavía la declaración inversa ni N.** Lo declaró el agente
+    como defecto abierto, y es el que más me importa de esta lista, porque **D-403 pide que la bandera sea
+    «auditada»** y hoy la consola imprime el número con un «NO queda en la auditoría: anótalo». O sea que la
+    segunda salida de P9 funciona pero **no deja constancia**, que es justo la mitad que el ADR exige.
+    **No lleva migración**, medido: `audit_event.action` es texto libre a propósito y las claves del resumen no
+    tienen `CHECK`. Es una pieza pequeña y va antes de cerrar P9, no a esta lista — queda escrito aquí sólo para que
+    no se pierda si la jornada se corta.
 
 **Lo que la auditoría confirma medido y no hay que volver a mirar:** el apartado tiene **un solo** camino y exige
 la bandera; cualquier veredicto **futuro** falla cerrado por construcción (el rechazo es el caso por defecto); la

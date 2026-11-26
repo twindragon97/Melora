@@ -382,7 +382,7 @@ def test_un_ctrl_c_tras_el_fsync_sale_3_con_el_aviso_y_no_130(
     """Ctrl-C al soltar el cerrojo: la primitiva no lo envuelve (solo envuelve `OSError`), el diario esta entero."""
     from melora.platform.security_journal.writer import journal_path
 
-    async def interrupted_after_fsync(_settings: object, _keyring: object) -> JournalRebuildResult:
+    async def interrupted_after_fsync(_settings: object, _keyring: object, **_kw: object) -> JournalRebuildResult:
         journal_path(seams.instance_dir).write_text("linea\n", encoding="utf-8")
         raise KeyboardInterrupt
 
@@ -404,7 +404,7 @@ def test_un_ctrl_c_antes_de_escribir_el_diario_no_da_el_aviso_de_ya_escrito(
     """Contraprueba: la primitiva deja el fichero a 0 bytes (o sin crear) si falla antes del `fsync`."""
     from melora.platform.security_journal.writer import journal_path
 
-    async def interrupted_before_fsync(_settings: object, _keyring: object) -> JournalRebuildResult:
+    async def interrupted_before_fsync(_settings: object, _keyring: object, **_kw: object) -> JournalRebuildResult:
         journal_path(seams.instance_dir).write_text("", encoding="utf-8")
         raise KeyboardInterrupt
 
@@ -438,7 +438,7 @@ def test_si_el_fichero_ya_existe_el_mensaje_lo_explica(
     """La del motor es la autoritativa: aqui el fichero aparece DESPUES de la comprobacion previa de la orden."""
     journal = tmp_path / "journal.jsonl"
 
-    async def real_engine(_settings: object, _keyring: object) -> JournalRebuildResult:
+    async def real_engine(_settings: object, _keyring: object, **_kw: object) -> JournalRebuildResult:
         journal.write_text("algo\n", encoding="utf-8")
         return rebuild_journal_from_rows(
             MirrorState(INSTANCE_ID, 3, 3), _mirror_rows(3), journal, KEYRING, tmp_path / "journal.checkpoint"
@@ -480,9 +480,12 @@ def _assert_refused_as_restored_database(
     assert code == 2
     assert prompts == []
     assert "No se ha hecho nada" in error and "borraría del diario los borrados posteriores" in error
-    assert "solo la primera está implementada" in error and "no hay ninguna opción que salte" in error
+    assert "sin esa bandera no hay ninguna opción que salte" in error
     assert "melora journal import-from-backup <directorio de la copia>" in error
-    assert "--accept-journal-loss" in error and "PENDIENTE" in error
+    assert "--accept-journal-loss" in error
+    # La segunda salida EXISTE: el mensaje la nombra con su orden y ya no dice que este pendiente.
+    assert "rebuild-from-db --database-was-restored" in error
+    assert "PENDIENTE" not in error and "todavía" not in error and "solo la primera" not in error
     seams.rebuild.assert_not_called()
     seams.audit.assert_not_called()
     assert not (seams.instance_dir / "journal.jsonl").exists()
@@ -587,7 +590,7 @@ def test_un_punto_de_control_que_no_cuadra_nombra_las_dos_causas_y_no_escribe(
         checkpoint, KEYRING, 4, "0" * 64, INSTANCE_ID, sha256_at_generation=lambda _generation: None, contrasted_after=0
     )
 
-    async def real_engine(_settings: object, _keyring: object) -> JournalRebuildResult:
+    async def real_engine(_settings: object, _keyring: object, **_kw: object) -> JournalRebuildResult:
         return rebuild_journal_from_rows(MirrorState(INSTANCE_ID, 3, 3), _mirror_rows(3), journal, KEYRING, checkpoint)
 
     seams.rebuild.side_effect = real_engine
@@ -633,3 +636,251 @@ def test_el_subcomando_esta_despachado_desde_main(settings: Settings, monkeypatc
 def test_el_subcomando_existe_en_el_parser() -> None:
     args = cli._build_parser(Environment.PRODUCTION).parse_args(["journal", "rebuild-from-db"])
     assert args.command == "journal" and args.journal_command == "rebuild-from-db"
+    assert args.database_was_restored is False
+
+
+def test_la_bandera_llega_a_la_orden_desde_main(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    called = MagicMock(return_value=0)
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "configure_logging", lambda _level: None)
+    monkeypatch.setattr(cli, "_journal_rebuild_from_db", called)
+
+    assert cli.main(["journal", "rebuild-from-db", "--database-was-restored"]) == 0
+    called.assert_called_once_with(settings, database_was_restored=True)
+
+
+# --- La declaracion INVERSA (`--database-was-restored`, la otra mitad de D-403) -----------------------------------
+
+RESTORED_PHRASE = "LA BASE SI SE HA RESTAURADO"
+
+
+@pytest.fixture
+def validate(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """Seam de la entrada de SOLO validar: la consola transporta N, no lo calcula."""
+    validation = AsyncMock(return_value=SimpleNamespace(records_lost=5))
+    monkeypatch.setattr(cli, "_validate_journal_rebuild", validation)
+    return validation
+
+
+def test_con_la_bandera_se_ensena_n_y_el_aviso_de_sesiones_antes_de_la_primera_pregunta(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shown_before_first_prompt: list[str] = []
+    answers = [INSTANCE_ID, RESTORED_PHRASE]
+
+    def fake_input(_prompt: str = "") -> str:
+        if not shown_before_first_prompt:
+            shown_before_first_prompt.append(capsys.readouterr().err)
+        return answers.pop(0)
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+
+    before = shown_before_first_prompt[0]
+    validate.assert_awaited_once()
+    assert "AL MENOS 5 registro(s)" in before
+    assert "SUELO" in before and "no cuentas de usuario" in before
+    assert "revoca TODAS las sesiones y refrescos" in before
+    assert "INCOGNOSCIBLES" in before and "RESUCITARÁN" in before
+
+
+def test_con_la_bandera_la_declaracion_inversa_reconstruye_audita_y_lo_dice(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.rebuild.return_value = JournalRebuildResult(5, 5, CheckpointState.USABLE, 10, True, 5)
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+
+    assert len(prompts) == 2 and RESTORED_PHRASE in prompts[1] and PHRASE not in prompts[1]
+    seams.rebuild.assert_awaited_once_with(settings, KEYRING, database_was_restored=True)
+    seams.audit.assert_awaited_once()
+    seams.reconciliation.assert_not_called()
+    out = capsys.readouterr().out
+    assert "SUPERADO y APARTADO" in out and "ya no avala nada" in out
+    assert "prueba completa" not in out and "VERIFICADO" not in out
+    assert "al menos 5 registro(s)" in out and "NO queda en la auditoría" in out
+
+
+def test_las_dos_declaraciones_no_conviven_la_vieja_ante_la_bandera_se_rechaza(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+
+    assert "declaraciones contrarias" in capsys.readouterr().err
+    seams.rebuild.assert_not_called()
+    seams.audit.assert_not_called()
+
+
+def test_con_la_bandera_otra_declaracion_cualquiera_rechaza(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    typed(INSTANCE_ID, "si, restaurada")
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    seams.rebuild.assert_not_called()
+
+
+def test_sin_la_bandera_todo_sigue_como_antes(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    prompts = typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 0
+
+    validate.assert_not_called()
+    seams.reconciliation.assert_awaited_once()
+    assert "no se restauró" in prompts[1]
+    seams.rebuild.assert_awaited_once_with(settings, KEYRING, database_was_restored=False)
+
+
+def test_sin_la_bandera_la_declaracion_inversa_no_vale(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 2
+    seams.rebuild.assert_not_called()
+
+
+def test_el_marcador_restore_pending_no_bloquea_a_quien_declara_que_se_restauro(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    """El marcador solo significa «la base se restauro»: es exactamente lo que se declara."""
+    from melora.backup.restore_plan import RESTORE_MARKER_NAME
+
+    (seams.instance_dir / RESTORE_MARKER_NAME).write_text("x", encoding="utf-8")
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+    seams.rebuild.assert_awaited_once()
+
+
+def test_un_marcador_indeterminable_no_bloquea_a_quien_declara_que_se_restauro(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("melora.platform.safe_read.path_presence", lambda _path: None)
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+    seams.rebuild.assert_awaited_once()
+
+
+@pytest.mark.parametrize("state", ["pending", "running", "failed"])
+def test_una_reconciliacion_sin_terminar_no_bloquea_a_quien_declara_que_se_restauro(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]], state: str
+) -> None:
+    """Con los servicios parados, «en curso» son restos de una ejecucion cortada: la reconciliacion solo corre
+    desde el arranque de `api`. Ni se lee el estado: no decide nada con la bandera."""
+    seams.reconciliation.return_value = state
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+    seams.rebuild.assert_awaited_once()
+
+
+def test_con_la_bandera_siguen_bloqueando_los_servicios_vivos_sin_validar_ni_preguntar(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    seams.count.return_value = 2
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert prompts == []
+    validate.assert_not_called()
+    seams.rebuild.assert_not_called()
+
+
+def test_con_la_bandera_un_diario_que_ya_existe_sigue_rechazando(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    from melora.platform.security_journal.writer import journal_path
+
+    journal_path(seams.instance_dir).write_text("algo\n", encoding="utf-8")
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+
+
+def test_con_la_bandera_sin_terminal_rechaza_antes_de_la_declaracion_inversa(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    """La guarda de terminal (D-404) va antes de la declaracion nueva."""
+    seams.terminal.return_value = False
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert prompts == []
+    seams.rebuild.assert_not_called()
+
+
+def test_con_la_bandera_un_rechazo_de_la_validacion_sale_2_sin_preguntar(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    validate.side_effect = JournalRebuildError("El punto de control no cuadra")
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 2
+    assert prompts == [] and "no cuadra" in capsys.readouterr().err
+    seams.rebuild.assert_not_called()
+
+
+def test_con_la_bandera_un_fallo_de_disco_al_validar_sale_1_sin_preguntar(
+    settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
+) -> None:
+    validate.side_effect = OSError("disco")
+    prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 1
+    assert prompts == []
+
+
+def test_un_punto_de_control_apartado_que_no_se_pudo_devolver_sale_3_y_no_2(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Es el unico caso en que SI se toco algo: queda trabajo manual. Subclase de `JournalRebuildError` (que sale 2)."""
+    from melora.platform.security_journal.rebuild import JournalRebuildRestoreFailed
+
+    seams.rebuild.side_effect = JournalRebuildRestoreFailed("el punto de control sigue apartado")
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 3
+
+    assert "sigue apartado" in capsys.readouterr().err
+    seams.audit.assert_not_called()
+
+
+def test_el_mensaje_de_la_segunda_salida_dice_que_existe_y_con_que_orden() -> None:
+    message = cli._RESTORED_DATABASE_REFUSAL
+    assert "rebuild-from-db --database-was-restored" in message
+    assert "PENDIENTE" not in message and "no existe todavía" not in message
+    assert "D-403 (pendiente)" not in (cli._journal_rebuild_from_db.__doc__ or "")

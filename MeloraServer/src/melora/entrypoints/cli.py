@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from melora.platform.keyring import Keyring
     from melora.platform.security_journal.journal_import import JournalImportResult, JournalImportValidation
-    from melora.platform.security_journal.rebuild import JournalRebuildResult
+    from melora.platform.security_journal.rebuild import JournalRebuildResult, JournalRebuildValidation
 
 logger = logging.getLogger(__name__)
 
@@ -137,9 +137,16 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
 
     journal = subparsers.add_parser("journal", help="Operaciones sobre el diario de seguridad (M25 P9)")
     journal_commands = journal.add_subparsers(dest="journal_command", required=True)
-    journal_commands.add_parser(
+    journal_rebuild = journal_commands.add_parser(
         "rebuild-from-db",
-        help="Reconstruye el diario perdido desde su espejo en la base; sólo si la base NO se restauró (ADR-0004 §8.7)",
+        help="Reconstruye el diario perdido desde su espejo en la base. Sin bandera, sólo si la base NO se restauró; "
+        "con --database-was-restored, si SÍ se restauró (ADR-0004 §8.7)",
+    )
+    journal_rebuild.add_argument(
+        "--database-was-restored",
+        action="store_true",
+        help="Reconoce que la base SÍ se restauró desde una copia y que los borrados posteriores al volcado son "
+        "incognoscibles: esas cuentas resucitarán. Sustituye a la declaración «la base no se restauró»",
     )
     journal_import = journal_commands.add_parser(
         "import-from-backup",
@@ -251,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.journal_command == "import-from-backup":
             return _journal_import_from_backup(settings, args)
         if args.journal_command == "rebuild-from-db":
-            return _journal_rebuild_from_db(settings)
+            return _journal_rebuild_from_db(settings, database_was_restored=args.database_was_restored)
         raise AssertionError(f"Subcomando de journal no manejado: {args.journal_command}")
     if args.command == "artists":
         return _artists_backfill(settings, args)
@@ -698,6 +705,15 @@ def _application_services_block(settings: Settings) -> int | None:
 
 
 _DATABASE_NOT_RESTORED_PHRASE = "LA BASE NO SE HA RESTAURADO"
+# Sin tilde a proposito: se teclea. Es la inversa exacta de la anterior y las dos no pueden convivir.
+_DATABASE_WAS_RESTORED_PHRASE = "LA BASE SI SE HA RESTAURADO"
+
+_JOURNAL_REBUILD_RESTORED_EXPLANATION = (
+    "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base, y declaras que la base SÍ se restauró "
+    "desde una copia. El espejo restaurado NO tiene los borrados posteriores a la copia: son INCOGNOSCIBLES, el "
+    "diario reconstruido no los contendrá y esas cuentas RESUCITARÁN con su identidad real en la auditoría; el "
+    "administrador podrá volver a eliminarlas a mano. No hay forma de recuperarlos desde esta orden."
+)
 
 _CHECKPOINT_MISMATCH_CAUSES = (
     "Hay DOS causas posibles y esta orden no puede distinguirlas: (1) el espejo de la base se manipuló, o (2) un "
@@ -710,15 +726,17 @@ _CHECKPOINT_MISMATCH_CAUSES = (
 _RESTORED_DATABASE_REFUSAL = (
     "No se ha hecho nada. La base da señales de ser una restauración, y reconstruir el diario desde un espejo "
     "restaurado borraría del diario los borrados posteriores a la copia, dejando esas cuentas sin prueba de su "
-    "eliminación. Hay dos salidas y solo la primera está implementada. (1) Si conservas la exportación del diario "
+    "eliminación. Hay dos salidas. (1) Si conservas la exportación del diario "
     "que viajó en la copia, impórtala con `melora journal import-from-backup <directorio de la copia>`; si el punto "
     "de control firmado va por delante de la exportación, añade `--accept-journal-loss`, que reconoce que la "
     "exportación es auténtica y completa solo hasta su copia, que los borrados posteriores a ella no se pueden "
     "conocer y que esas cuentas resucitarán (con su identidad real en la auditoría; el administrador puede volver "
     "a eliminarlas a mano). Si existe una exportación más nueva, búscala antes de aceptar esa pérdida. "
-    "(2) Reconocer explícitamente que esos borrados son incognoscibles y reconstruir desde el espejo restaurado: "
-    "esta segunda salida sigue PENDIENTE, no existe todavía. "
-    "Repetir esta orden no la fuerza: no hay ninguna opción que salte esta guarda."
+    "(2) Reconocer explícitamente que la base SÍ se restauró, que esos borrados son incognoscibles y que esas "
+    "cuentas resucitarán, y reconstruir desde el espejo restaurado: "
+    "`melora journal rebuild-from-db --database-was-restored` (con los servicios parados; enseña cuántos registros "
+    "se pierden como mínimo antes de pedir la declaración). "
+    "Repetir esta orden tal cual no la fuerza: sin esa bandera no hay ninguna opción que salte esta guarda."
 )
 
 
@@ -802,8 +820,50 @@ def _exit_if_interrupted_after_journal_written(exc: BaseException, journal_file:
     raise SystemExit(3) from None
 
 
-def _journal_rebuild_from_db(settings: Settings) -> int:
-    """`melora journal rebuild-from-db` (M25 P9 S4, ADR-0004 §8.7). Rol propietario, solo consola.
+def _journal_rebuild_loss_floor_notice(records_lost: int) -> str:
+    """N es el suelo que mide el motor y la consola solo lo transporta. Cuenta registros del diario de CUALQUIER
+    clase, no cuentas de usuario: decir «N cuentas» seria falso."""
+    if not records_lost:
+        return (
+            "PÉRDIDA: no hay punto de control por delante del espejo, así que el suelo medido es 0. Eso NO prueba que "
+            "no se perdiera nada: un punto de control ausente, inverificable o por detrás no puede delatar la pérdida."
+        )
+    return (
+        f"PÉRDIDA: el punto de control firmado atestigua una generación posterior a la última del espejo: faltan AL "
+        f"MENOS {records_lost} registro(s) del diario. Es un SUELO y cuenta registros de cualquier clase, no cuentas "
+        "de usuario. Esos registros, y los borrados posteriores al volcado, son INCOGNOSCIBLES. El punto de control "
+        "quedará apartado (renombrado, no borrado) y se resembrará acto seguido con la cola reconstruida; sólo si esa "
+        "resiembra fallase quedaría ausente hasta el vaciado siguiente, y se avisaría."
+    )
+
+
+def _confirm_restored_database(instance_id: str, records_lost: int) -> bool:
+    """Las dos preguntas de la declaracion INVERSA, tras ensenar N y el aviso de sesiones. `False` rechaza (sale 2).
+    Teclear la declaracion de que la base NO se restauro aqui es un error del operador y se dice, no se elige una."""
+    print(_JOURNAL_REBUILD_RESTORED_EXPLANATION, file=sys.stderr)
+    print(_journal_rebuild_loss_floor_notice(records_lost), file=sys.stderr)
+    print(_JOURNAL_IMPORT_SESSIONS_NOTICE, file=sys.stderr)
+    if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
+        print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
+        return False
+    declaration = _typed_answer(f"Escriba {_DATABASE_WAS_RESTORED_PHRASE} para declarar que la base SÍ se restauró: ")
+    if declaration == _DATABASE_NOT_RESTORED_PHRASE:
+        print(
+            "Has afirmado a la vez que la base se restauró (--database-was-restored) y que NO: son declaraciones "
+            "contrarias y no se elige una por ti. No se ha hecho nada; repite la orden sin la bandera o con ella y "
+            "la declaración correcta.",
+            file=sys.stderr,
+        )
+        return False
+    if declaration != _DATABASE_WAS_RESTORED_PHRASE:
+        print("Declaración distinta; no se ha hecho nada.", file=sys.stderr)
+        return False
+    return True
+
+
+def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = False) -> int:
+    """`melora journal rebuild-from-db [--database-was-restored]` (M25 P9 S4, ADR-0004 §8.7, D-403/D-404). Rol
+    propietario, solo consola.
 
     Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
     Orden de las guardas (ninguna toca nada; las que rechazan salen 2 salvo donde se dice): servicios parados ->
@@ -819,18 +879,25 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     `api` mientras la compuerta esta disparada (y ella solo se dispara por el marcador, S2 o una reconciliacion
     sin terminar).
 
-    D-403 (pendiente): la bandera con la declaracion INVERSA («la base SI se restauro») hara justo lo que la
-    declaracion tecleada prohibe, no convivira con ella en una invocacion, y estas guardas deberan dejarla pasar a
-    ella y solo a ella.
+    Con `--database-was-restored` (la otra mitad de D-403) el operador declara lo INVERSO: que la base SI se
+    restauro y que los borrados posteriores al volcado son incognoscibles. Esa declaracion no convive con la de
+    arriba (teclear la vieja ante la nueva se rechaza, no se elige una) y a la vieja no se le pide. Las dos senales
+    de restauracion (marcador y estado de reconciliacion) NO bloquean con la bandera: solo significan «la base se
+    restauro», que es justo lo que se declara. Un estado «en curso» con los servicios parados (que esta orden exige)
+    son restos de una ejecucion cortada, porque la reconciliacion solo corre desde el arranque de `api`. SI siguen
+    bloqueando los servicios en marcha, el diario que ya existe, la ausencia de terminal y el instance_id. N se mide
+    ANTES de la primera pregunta con la entrada de solo validar y la consola solo lo transporta.
     Salidas: 0 hecho; 1 fallo antes de escribir el diario (repetible; tambien no poder contar las conexiones);
     2 rechazada sin tocar nada y sin que repetir ayude (incluidos el diario que ya existe y los rechazos del motor);
-    3 diario ya escrito (fallo al cerrar tras el `fsync`, o al auditar) pero sin apunte de auditoria.
+    3 queda trabajo manual: diario ya escrito (fallo al cerrar tras el `fsync`, o al auditar) pero sin apunte de
+    auditoria, o punto de control apartado que no se pudo devolver (`JournalRebuildRestoreFailed`).
     """
     from melora.backup.restore_gate import PENDING_RECONCILIATION_STATES
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.rebuild import (
         JournalCheckpointMismatch,
         JournalRebuildError,
+        JournalRebuildRestoreFailed,
         require_journal_is_lost,
     )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
@@ -840,7 +907,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     if services_exit is not None:
         return services_exit
 
-    if _restore_marker_blocks_rebuild(security_journal_directory()):
+    if not database_was_restored and _restore_marker_blocks_rebuild(security_journal_directory()):
         return 2
 
     # Doble comprobacion, como la de los servicios: esta evita pedir dos confirmaciones para que luego se niegue; la
@@ -854,7 +921,7 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
     try:
         keyring = _load_keyring_read_only(settings)
         instance_id = asyncio.run(_read_mirror_instance_id(settings))
-        reconciliation_state = asyncio.run(_read_reconciliation_state(settings))
+        reconciliation_state = None if database_was_restored else asyncio.run(_read_reconciliation_state(settings))
     except (SQLAlchemyError, OSError) as exc:
         print(f"Error de base de datos o de disco ({type(exc).__name__}) al leer el estado; no se ha hecho nada.", file=sys.stderr)
         return 1
@@ -870,32 +937,53 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         )
         return 2
 
+    records_lost = 0
+    if database_was_restored:
+        # Solo valida, sin efectos, y ANTES de la primera pregunta: el operador ve N antes de declarar nada.
+        try:
+            records_lost = asyncio.run(_validate_journal_rebuild(settings, keyring)).records_lost
+        except JournalRebuildError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
+            print(f"Error ({type(exc).__name__}) al validar la reconstrucción; no se ha hecho nada.", file=sys.stderr)
+            return 1
+
     if not _require_interactive_terminal():
         return _EXIT_REFUSED
 
-    print(
-        "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base. Esto sólo es correcto si la base de "
-        "datos NO se ha restaurado desde una copia de seguridad: si SÍ se restauró, el espejo restaurado no tiene los "
-        "borrados posteriores a la copia, y reconstruir el diario desde él RESUCITARÍA a las cuentas borradas después "
-        "de esa copia. Esa declaración no es una formalidad: es la premisa de la que depende que el resultado sea "
-        "correcto, y sólo tú puedes afirmarla.",
-        file=sys.stderr,
-    )
-    if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
-        print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
-        return 2
-    if _typed_answer(
-        f"Escriba {_DATABASE_NOT_RESTORED_PHRASE} para declarar que la base no se restauró: "
-    ) != _DATABASE_NOT_RESTORED_PHRASE:
-        print("Declaración distinta; no se ha hecho nada.", file=sys.stderr)
-        return 2
+    if database_was_restored:
+        if not _confirm_restored_database(instance_id, records_lost):
+            return 2
+    else:
+        print(
+            "Se va a RECONSTRUIR el diario de seguridad desde su espejo en la base. Esto sólo es correcto si la base de "
+            "datos NO se ha restaurado desde una copia de seguridad: si SÍ se restauró, el espejo restaurado no tiene los "
+            "borrados posteriores a la copia, y reconstruir el diario desde él RESUCITARÍA a las cuentas borradas después "
+            "de esa copia. Esa declaración no es una formalidad: es la premisa de la que depende que el resultado sea "
+            "correcto, y sólo tú puedes afirmarla.",
+            file=sys.stderr,
+        )
+        if _typed_answer("Escriba el instance_id de esta instancia para confirmar: ") != instance_id:
+            print("Confirmación distinta del instance_id; no se ha hecho nada.", file=sys.stderr)
+            return 2
+        if _typed_answer(
+            f"Escriba {_DATABASE_NOT_RESTORED_PHRASE} para declarar que la base no se restauró: "
+        ) != _DATABASE_NOT_RESTORED_PHRASE:
+            print("Declaración distinta; no se ha hecho nada.", file=sys.stderr)
+            return 2
 
     services_exit = _application_services_block(settings)
     if services_exit is not None:
         return services_exit
 
+    loss_leftover = _journal_import_loss_leftover(records_lost)
     try:
-        result = asyncio.run(_run_journal_rebuild(settings, keyring))
+        result = asyncio.run(_run_journal_rebuild(settings, keyring, database_was_restored=database_was_restored))
+    except JournalRebuildRestoreFailed as exc:
+        # Subclase de `JournalRebuildError`: va ANTES. Aqui SI se toco algo (punto de control apartado sin devolver).
+        print(str(exc), file=sys.stderr)
+        return 3
     except JournalCheckpointMismatch as exc:
         print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}", file=sys.stderr)
         return 2
@@ -904,14 +992,14 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         return 2
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
-        print(_journal_written_without_audit_message(type(exc).__name__), file=sys.stderr)
+        print(_journal_written_without_audit_message(type(exc).__name__, loss_leftover), file=sys.stderr)
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)
         return 1
     except BaseException as exc:
         # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
-        _exit_if_interrupted_after_journal_written(exc, journal_path(security_journal_directory()))
+        _exit_if_interrupted_after_journal_written(exc, journal_path(security_journal_directory()), loss_leftover)
         raise
 
     try:
@@ -922,7 +1010,8 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
         print(
             f"Error ({type(exc).__name__}) al auditar DESPUÉS de reconstruir: el diario ya está escrito "
             f"({result.lines_rebuilt} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
-            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia.",
+            "auditoría. NO repitas la orden (el fichero ya existe) y NO arranques los servicios sin dejar constancia."
+            + _journal_import_loss_leftover(result.records_lost),
             file=sys.stderr,
         )
         if not isinstance(exc, Exception):
@@ -931,15 +1020,37 @@ def _journal_rebuild_from_db(settings: Settings) -> int:
 
     print(
         f"Hecho: {result.lines_rebuilt} línea(s) reconstruida(s), hasta la generación {result.last_generation}.\n"
-        f"{_describe_checkpoint(result)}\n"
-        "Arranca ahora los servicios (docker compose up -d api worker)."
+        f"{_describe_checkpoint(result)}"
     )
+    if database_was_restored:
+        # El apunte de auditoria de la reconstruccion no tiene sitio para N ni para la declaracion: se deja aqui.
+        lost = (
+            f"Se perdieron al menos {result.records_lost} registro(s) del diario (suelo; de cualquier clase, no "
+            "cuentas de usuario) y ese número NO queda en la auditoría: anótalo."
+            if result.records_lost
+            else "El suelo de registros perdidos medido es 0, lo que NO prueba que no se perdiera nada."
+        )
+        print(f"Declaraste que la base SÍ se restauró: los borrados posteriores al volcado son incognoscibles. {lost}")
+    print("Arranca ahora los servicios (docker compose up -d api worker).")
     return 0
 
 
 def _describe_checkpoint(result: JournalRebuildResult) -> str:
     from melora.platform.security_journal.checkpoint import CheckpointState
 
+    if result.checkpoint_set_aside:
+        # Antes que la generacion: aqui es la del punto de control SUPERADO, por delante del diario, y ya no avala nada.
+        return (
+            f"Punto de control: SUPERADO y APARTADO (atestiguaba la generación {result.checkpoint_generation}, "
+            f"posterior a la {result.last_generation} reconstruida) y ya no avala nada; "
+            + (
+                "se resembró uno nuevo desde la cola reconstruida, así que no prueba frescura. "
+                if result.checkpoint_reseeded
+                else "NO se pudo resembrar uno nuevo: el punto de control queda AUSENTE y lo repondrá el vaciado "
+                "siguiente (el arranque no se negará). "
+            )
+            + f"Faltan al menos {result.records_lost} registro(s) (suelo, de cualquier clase)."
+        )
     # Decide solo la generacion atestiguada: «prueba completa» no se puede anunciar sin una.
     attested = result.checkpoint_generation
     if attested is not None:
@@ -973,7 +1084,33 @@ async def _read_mirror_instance_id(settings: Settings) -> str:
         await engine.dispose()
 
 
-async def _run_journal_rebuild(settings: Settings, keyring: Keyring) -> JournalRebuildResult:
+async def _validate_journal_rebuild(settings: Settings, keyring: Keyring) -> JournalRebuildValidation:
+    """Solo valida, sin efectos. Siempre con `database_was_restored=True`: es la unica situacion en la que se
+    necesita N, y con `False` un punto de control por delante rechazaria y no se podria ensenar."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.rebuild import validate_journal_rebuild_from_mirror
+    from melora.platform.security_journal.startup import default_checkpoint_file
+    from melora.platform.security_journal.writer import journal_path
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        return await validate_journal_rebuild_from_mirror(
+            engine,
+            journal_path(security_journal_directory()),
+            keyring,
+            default_checkpoint_file(),
+            database_was_restored=True,
+        )
+    finally:
+        await engine.dispose()
+
+
+async def _run_journal_rebuild(
+    settings: Settings, keyring: Keyring, *, database_was_restored: bool = False
+) -> JournalRebuildResult:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
@@ -985,7 +1122,11 @@ async def _run_journal_rebuild(settings: Settings, keyring: Keyring) -> JournalR
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
     try:
         return await rebuild_journal_from_mirror(
-            engine, journal_path(security_journal_directory()), keyring, default_checkpoint_file()
+            engine,
+            journal_path(security_journal_directory()),
+            keyring,
+            default_checkpoint_file(),
+            database_was_restored=database_was_restored,
         )
     finally:
         await engine.dispose()
@@ -1008,12 +1149,14 @@ async def _record_journal_rebuild_audit(settings: Settings, result: JournalRebui
                     action=AuditAction.JOURNAL_REBUILT_FROM_MIRROR,
                     outcome=AuditOutcome.SUCCEEDED,
                     actor=AuditActor.system(),
+                    # Con el punto de control apartado, su generacion va POR DELANTE del diario y ya no avala nada:
+                    # el apunte no la lleva, o se leeria como «avalado hasta N».
                     change_summary=ChangeSummary.journal_rebuilt(
                         result.lines_rebuilt,
                         result.last_generation,
-                        result.checkpoint_verified,
+                        result.checkpoint_verified and not result.checkpoint_set_aside,
                         result.checkpoint_state is CheckpointState.ABSENT,
-                        result.checkpoint_generation,
+                        None if result.checkpoint_set_aside else result.checkpoint_generation,
                     ),
                 ),
             )
@@ -1029,7 +1172,7 @@ _JOURNAL_LOSS_EXPLANATION = (
 )
 
 _JOURNAL_IMPORT_SESSIONS_NOTICE = (
-    "AVISO: al arrancar `api` tras importar, la reconciliación revoca TODAS las sesiones y refrescos de la instancia: "
+    "AVISO: al arrancar `api` tras importar o reconstruir tras una restauración, la reconciliación revoca TODAS las sesiones y refrescos de la instancia: "
     "todos los usuarios tendrán que volver a entrar."
 )
 
