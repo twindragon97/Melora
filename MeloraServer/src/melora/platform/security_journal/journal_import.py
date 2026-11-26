@@ -1,0 +1,263 @@
+"""Importacion de una exportacion del diario de seguridad aportada por el operador (M25 P9 S5a, ADR-0044 decision 7).
+
+Caso: se perdio el volumen `instance` Y la base es una restauracion (puede ir por detras del diario). El operador
+aporta la exportacion que viajo en la copia. Se valida entera y SOLO entonces se escribe; nada a medias.
+
+Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espejo despues):
+1. forma y cadena (`parse_line`, `validate_chain`), y dos registros distintos con la misma generacion;
+2. pertenencia: el `instance_id` de la exportacion es el de `security_journal_state`;
+3. fusion: dos seudonimos distintos para el mismo `subject_digest`;
+4. el bloque del manifiesto describe exactamente lo importado (lineas, ultima generacion, ultimo sha256);
+5. MAC de exportacion (necesita el llavero; sin la version de clave, fallo cerrado);
+6. cruce con el espejo: toda generacion `<= H_b` se recomputa byte a byte desde su fila (`build_line_from_mirror_row`).
+
+**LIMITE, medido y a decir al operador:** la cadena de hashes es SHA-256 SIN CLAVE, asi que una linea forjada pasa
+`parse_line`; y no ve el truncamiento de la COLA. Lo unico que lo ve es el MAC. Aun asi, un MAC valido prueba que la
+exportacion es autentica y completa HASTA ESA COPIA, no que sea la mas reciente (`FRESHNESS_LIMIT`).
+
+**DISCREPANCIA CON LA DECISION 7 PUNTO 5, sin resolver aqui:** el ADR pide una etiqueta propia
+(`melora.security_journal.export.v1`) y numero de lineas dentro del MAC, pero el PRODUCTOR real
+(`export.export_journal`, spec m25-backup §4) firma con `checkpoint_mac` y la etiqueta del punto de control, y
+ADR-0044 §7.8 / improvements §2 declaran deliberado que ese MAC "haga de checkpoint". Una exportacion real solo
+verifica con `checkpoint_mac`; por eso `_expected_export_mac` es el UNICO sitio que decide la firma y es lo que
+hay que tocar cuando el productor cambie. El numero de lineas no esta firmado, pero con generaciones consecutivas
+desde 1 es `last_generation`, que si lo esta, y se comprueba aparte.
+
+Ningun mensaje lleva `subject_digest` ni seudonimos: solo recuentos, generaciones y versiones de clave.
+"""
+
+from __future__ import annotations
+
+import hmac
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.checkpoint import checkpoint_mac
+from melora.platform.security_journal.format import (
+    GENESIS_PREV,
+    JournalFormatError,
+    parse_line,
+    validate_chain,
+)
+from melora.platform.security_journal.reconcile import JournalReconciliationError
+from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
+from melora.platform.security_journal.writer import (
+    JournalAlreadyHasContent,
+    build_line_from_mirror_row,
+    write_new_journal,
+)
+
+FRESHNESS_LIMIT = (
+    "La exportacion es autentica y completa hasta el momento de su copia; NO se puede probar que sea la mas "
+    "reciente. Los borrados posteriores a la exportacion mas nueva que exista son incognoscibles."
+)
+
+_READ_APPENDED_ENTRIES_SQL = text(
+    "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
+    "FROM security_journal_entry WHERE journaled_at IS NOT NULL ORDER BY generation ASC"
+)
+
+
+class JournalImportError(JournalReconciliationError):
+    """Fallo cerrado de la importacion: no se ha escrito nada. Sin digests ni seudonimos."""
+
+
+@dataclass(frozen=True, slots=True)
+class JournalImportResult:
+    lines_imported: int
+    last_generation: int
+    #: Hasta que generacion se recomputo byte a byte desde el espejo (`H_b`); 0 si el espejo no anexo nada.
+    mirror_cross_checked_through: int
+    #: Lineas por encima de `H_b`: validadas por cadena y MAC, pero sin fila del espejo con la que contrastarlas.
+    lines_beyond_mirror: int
+    mac_verified: bool
+    #: Siempre `False`: ninguna validacion prueba que la exportacion sea la mas reciente.
+    freshness_proven: bool
+    freshness_limit: str = FRESHNESS_LIMIT
+
+
+async def import_journal_export(
+    engine: AsyncEngine,
+    export_file: Path,
+    export_block: Mapping[str, Any],
+    keyring: Keyring,
+    journal_file: Path,
+) -> JournalImportResult:
+    """Valida `export_file` contra la base, el bloque `journal_export` del manifiesto y el llavero; luego escribe.
+
+    El destino no puede existir con contenido: esto es para un diario PERDIDO. Lanza `JournalImportError` sin haber
+    escrito nada (salvo fallo de E/S, que `write_new_journal` deshace).
+    """
+    require_destination_is_empty(journal_file)
+    try:
+        raw = export_file.read_bytes()
+        lines = raw.decode("utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise JournalImportError(f"No se pudo leer la exportacion del diario ({type(error).__name__}).") from error
+    async with engine.connect() as connection:
+        state = await read_mirror_state_on(connection)
+        rows = (await connection.execute(_READ_APPENDED_ENTRIES_SQL)).all()
+        await connection.rollback()
+    return import_journal_from_rows(state, rows, lines, export_block, keyring, journal_file)
+
+
+def import_journal_from_rows(
+    state: MirrorState,
+    rows: Sequence[Any],
+    lines: Sequence[str],
+    export_block: Mapping[str, Any],
+    keyring: Keyring,
+    journal_file: Path,
+) -> JournalImportResult:
+    """Nucleo sincrono. `rows` son las filas anexadas (`journaled_at`) del espejo, en orden de generacion."""
+    require_destination_is_empty(journal_file)
+    chain_tip = _validate_export_shape(lines)
+    last_generation, last_sha256, instance_id = chain_tip
+    if instance_id != state.instance_id:
+        raise JournalImportError(
+            "La exportacion pertenece a otra instancia que la base restaurada; no se importa nada."
+        )
+    _reject_conflicting_pseudonyms(lines)
+    _require_block_matches(export_block, len(lines), last_generation, last_sha256)
+    _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
+    cross_checked = _cross_check_against_mirror(state, rows, lines)
+    try:
+        write_new_journal(journal_file, list(lines))
+    except JournalAlreadyHasContent as error:
+        raise JournalImportError(
+            f"El diario de seguridad {journal_file} aparecio mientras se importaba; no se sobrescribe."
+        ) from error
+    return JournalImportResult(
+        lines_imported=len(lines),
+        last_generation=last_generation,
+        mirror_cross_checked_through=cross_checked,
+        lines_beyond_mirror=last_generation - cross_checked,
+        mac_verified=True,
+        freshness_proven=False,
+    )
+
+
+def require_destination_is_empty(journal_file: Path) -> None:
+    if journal_file.exists() and journal_file.stat().st_size > 0:
+        raise JournalImportError(
+            f"El diario de seguridad {journal_file} ya existe y no esta vacio; la importacion es para un diario "
+            "perdido y no sobrescribe uno vivo."
+        )
+
+
+def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str]:
+    """Forma, cadena y registros duplicados. Devuelve `(ultima generacion, ultimo sha256, instance_id)`."""
+    if not lines:
+        raise JournalImportError("La exportacion del diario esta vacia; no se importa nada.")
+    hash_by_generation: dict[int, str] = {}
+    for number, line in enumerate(lines, start=1):
+        try:
+            fields = parse_line(line)
+        except JournalFormatError as error:
+            raise JournalImportError(f"La exportacion no es valida ({error}); no se importa nada.") from error
+        known = hash_by_generation.setdefault(fields["generation"], fields["sha256"])
+        if known != fields["sha256"]:
+            raise JournalImportError(
+                f"La exportacion trae dos registros distintos para la generacion {fields['generation']} "
+                f"(linea {number}); no se importa nada."
+            )
+    try:
+        last_generation, last_sha256 = validate_chain(lines)
+    except JournalFormatError as error:
+        raise JournalImportError(f"La cadena de la exportacion no es valida ({error}); no se importa nada.") from error
+    return last_generation, last_sha256, parse_line(lines[0])["instance_id"]
+
+
+def _reject_conflicting_pseudonyms(lines: Sequence[str]) -> None:
+    pseudonym_by_subject: dict[tuple[int, str], str] = {}
+    for line in lines:
+        fields = parse_line(line)
+        tombstone = fields["payload"].get("tombstone") if fields["kind"] == "user_deleted" else None
+        if not isinstance(tombstone, dict) or not isinstance(tombstone.get("pseudonym"), str):
+            continue
+        subject = (fields["digest_key_version"], fields["subject_digest"])
+        if pseudonym_by_subject.setdefault(subject, tombstone["pseudonym"]) != tombstone["pseudonym"]:
+            raise JournalImportError(
+                f"La exportacion da dos seudonimos distintos para un mismo sujeto (generacion "
+                f"{fields['generation']}); no se importa nada."
+            )
+
+
+def _require_block_matches(
+    export_block: Mapping[str, Any], line_count: int, last_generation: int, last_sha256: str
+) -> None:
+    if export_block.get("lines") != line_count or export_block.get("last_generation") != last_generation:
+        raise JournalImportError(
+            f"El manifiesto declara {export_block.get('lines')} lineas hasta la generacion "
+            f"{export_block.get('last_generation')} y la exportacion trae {line_count} hasta la {last_generation}; "
+            "no se importa nada."
+        )
+    if export_block.get("last_sha256") != last_sha256:
+        raise JournalImportError(
+            f"El ultimo hash de la exportacion (generacion {last_generation}) no es el del manifiesto; "
+            "no se importa nada."
+        )
+
+
+def _expected_export_mac(
+    keyring: Keyring, key_version: int, instance_id: str, last_generation: int, last_sha256: str
+) -> str:
+    """Unico sitio que decide la firma de exportacion: lo que firma `export.export_journal`. Ver el modulo."""
+    return checkpoint_mac(keyring, last_generation, last_sha256, key_version, instance_id)
+
+
+def _verify_export_mac(
+    export_block: Mapping[str, Any], keyring: Keyring, instance_id: str, last_generation: int, last_sha256: str
+) -> None:
+    key_version = export_block.get("key_version")
+    if isinstance(key_version, bool) or not isinstance(key_version, int):
+        raise JournalImportError("El manifiesto no declara la version de clave de la exportacion; no se importa nada.")
+    if key_version not in keyring.versions:
+        raise JournalImportError(
+            f"Falta la version {key_version} del llavero: el MAC de la exportacion no se puede verificar y sin el "
+            "no se distingue una exportacion truncada o forjada. Recupere el llavero del operador; no se importa nada."
+        )
+    stored = export_block.get("mac")
+    expected = _expected_export_mac(keyring, key_version, instance_id, last_generation, last_sha256)
+    if not isinstance(stored, str) or not hmac.compare_digest(expected, stored):
+        raise JournalImportError(
+            f"El MAC de la exportacion no cuadra con la generacion {last_generation} y la version de clave "
+            f"{key_version}: la exportacion esta truncada, alterada o es de otra copia; no se importa nada."
+        )
+
+
+def _cross_check_against_mirror(state: MirrorState, rows: Sequence[Any], lines: Sequence[str]) -> int:
+    """Recomputa desde el espejo cada generacion `<= H_b` y exige la misma linea byte a byte. Devuelve `H_b` o 0."""
+    ceiling = state.max_journaled_generation
+    if ceiling is None:
+        return 0
+    if len(lines) < ceiling:
+        raise JournalImportError(
+            f"La exportacion llega a la generacion {len(lines)} y el espejo restaurado ya da por anexada la "
+            f"{ceiling}; no se importa nada."
+        )
+    if [int(row.generation) for row in rows] != list(range(1, ceiling + 1)):
+        raise JournalImportError(
+            f"Las filas anexadas del espejo no son contiguas hasta la generacion {ceiling}; no se importa nada."
+        )
+    previous_hash = GENESIS_PREV
+    for row, line in zip(rows, lines):
+        try:
+            expected_line, previous_hash = build_line_from_mirror_row(row, state.instance_id, previous_hash)
+        except (JournalFormatError, ValueError, TypeError) as error:
+            raise JournalImportError(
+                f"La fila del espejo de la generacion {row.generation} no produce una linea valida "
+                f"({type(error).__name__}); no se importa nada."
+            ) from error
+        if expected_line != line:
+            raise JournalImportError(
+                f"La linea {row.generation} de la exportacion no coincide con su fila del espejo restaurado; "
+                "no se importa nada."
+            )
+    return ceiling

@@ -1,0 +1,253 @@
+"""Importacion de una exportacion del diario (M25 P9 S5a, ADR-0044 decision 7). Nucleo sincrono, sin base."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.checkpoint import checkpoint_mac
+from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
+from melora.platform.security_journal.journal_import import (
+    FRESHNESS_LIMIT,
+    JournalImportError,
+    JournalImportResult,
+    import_journal_from_rows,
+)
+from melora.platform.security_journal.startup import MirrorState
+
+INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
+OTHER_INSTANCE = "7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
+KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+START = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+PSEUDONYM_A = "deleted-user:01ARZ3NDEKTSV4RRFFQ69G5FAV"
+PSEUDONYM_B = "deleted-user:01ARZ3NDEKTSV4RRFFQ69G5FAW"
+
+
+def entry_fields(generation: int, subject_byte: int | None = None, pseudonym: str | None = None) -> dict[str, Any]:
+    if generation == 1:
+        return {"kind": "journal_initialized", "subject_digest": None, "digest_key_version": None, "payload": {}}
+    digest = bytes([subject_byte or generation]) * 32
+    if pseudonym is not None:
+        return {
+            "kind": "user_deleted",
+            "subject_digest": digest,
+            "digest_key_version": 1,
+            "payload": {"tombstone": {"pseudonym": pseudonym}},
+        }
+    return {"kind": "user_disabled", "subject_digest": digest, "digest_key_version": 1, "payload": {"n": generation}}
+
+
+def mirror_entries(count: int) -> list[SimpleNamespace]:
+    return [
+        SimpleNamespace(generation=generation, at=START + timedelta(minutes=generation), **entry_fields(generation))
+        for generation in range(1, count + 1)
+    ]
+
+
+def journal_lines(count: int, instance: str = INSTANCE) -> list[str]:
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for generation in range(1, count + 1):
+        line, previous = build_line(
+            instance_id=instance,  # type: ignore[arg-type]
+            generation=generation,
+            at=START + timedelta(minutes=generation),
+            prev=previous,
+            **entry_fields(generation),
+        )
+        lines.append(line)
+    return lines
+
+
+def block_for(lines: list[str], keyring: Keyring = KEYRING, key_version: int = 1) -> dict[str, Any]:
+    last_generation, last_sha256 = validate_chain(lines)
+    return {
+        "file": "journal.jsonl",
+        "lines": len(lines),
+        "last_generation": last_generation,
+        "last_sha256": last_sha256,
+        "key_version": key_version,
+        "mac": checkpoint_mac(keyring, last_generation, last_sha256, key_version, INSTANCE),
+    }
+
+
+def run_import(
+    destination: Path,
+    lines: list[str],
+    block: dict[str, Any],
+    *,
+    mirror_count: int = 5,
+    rows: list[SimpleNamespace] | None = None,
+    keyring: Keyring = KEYRING,
+    state: MirrorState | None = None,
+) -> JournalImportResult:
+    return import_journal_from_rows(
+        state or MirrorState(INSTANCE, mirror_count, mirror_count),
+        mirror_entries(mirror_count) if rows is None else rows,
+        lines,
+        block,
+        keyring,
+        destination,
+    )
+
+
+@pytest.fixture
+def destination(tmp_path: Path) -> Path:
+    return tmp_path / "instance" / "journal.jsonl"
+
+
+def assert_nothing_written(destination: Path) -> None:
+    assert not destination.exists() or destination.stat().st_size == 0
+
+
+def test_happy_path_writes_the_export_and_states_the_freshness_limit(destination: Path) -> None:
+    lines = journal_lines(7)
+
+    result = run_import(destination, lines, block_for(lines), mirror_count=5)
+
+    assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
+    assert (result.lines_imported, result.last_generation) == (7, 7)
+    assert (result.mirror_cross_checked_through, result.lines_beyond_mirror) == (5, 2)
+    assert result.mac_verified is True
+    assert result.freshness_proven is False
+    assert result.freshness_limit == FRESHNESS_LIMIT
+
+
+def test_happy_path_with_an_empty_mirror_crosses_nothing(destination: Path) -> None:
+    lines = journal_lines(3)
+
+    result = run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+
+    assert (result.mirror_cross_checked_through, result.lines_beyond_mirror) == (0, 3)
+    assert destination.exists()
+
+
+def test_broken_chain_writes_nothing(destination: Path) -> None:
+    lines = journal_lines(5)
+    del lines[2]
+
+    with pytest.raises(JournalImportError, match="cadena de la exportacion no es valida"):
+        run_import(destination, lines, block_for(journal_lines(5)))
+    assert_nothing_written(destination)
+
+
+def test_instance_that_is_not_the_mirrors_writes_nothing(destination: Path) -> None:
+    lines = journal_lines(5, instance=OTHER_INSTANCE)
+
+    with pytest.raises(JournalImportError, match="otra instancia"):
+        run_import(destination, lines, block_for(lines))
+    assert_nothing_written(destination)
+
+
+def test_two_distinct_records_with_the_same_generation_write_nothing(destination: Path) -> None:
+    lines = journal_lines(4)
+    forged, _ = build_line(
+        instance_id=INSTANCE,  # type: ignore[arg-type]
+        generation=3,
+        at=START,
+        prev=json.loads(lines[1])["sha256"],
+        **entry_fields(3, subject_byte=99),
+    )
+    lines.insert(3, forged)
+
+    with pytest.raises(JournalImportError, match="dos registros distintos para la generacion 3"):
+        run_import(destination, lines, block_for(journal_lines(4)))
+    assert_nothing_written(destination)
+
+
+def test_two_pseudonyms_for_the_same_digest_write_nothing(destination: Path) -> None:
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for generation, pseudonym in ((1, None), (2, PSEUDONYM_A), (3, PSEUDONYM_B)):
+        line, previous = build_line(
+            instance_id=INSTANCE,  # type: ignore[arg-type]
+            generation=generation,
+            at=START + timedelta(minutes=generation),
+            prev=previous,
+            **entry_fields(generation, subject_byte=None if generation == 1 else 7, pseudonym=pseudonym),
+        )
+        lines.append(line)
+
+    with pytest.raises(JournalImportError, match="dos seudonimos distintos"):
+        run_import(destination, lines, block_for(lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+    assert_nothing_written(destination)
+
+
+def test_a_line_that_does_not_recompute_from_its_mirror_row_writes_nothing(destination: Path) -> None:
+    # Cadena y MAC validos (un operador con el llavero, o un volcado distinto): solo el espejo lo delata.
+    lines = journal_lines(5)
+    rows = mirror_entries(5)
+    rows[3].payload = {"n": 4000}
+
+    with pytest.raises(JournalImportError, match="La linea 4 .*no coincide con su fila del espejo"):
+        run_import(destination, lines, block_for(lines), rows=rows)
+    assert_nothing_written(destination)
+
+
+def test_export_shorter_than_what_the_mirror_already_appended_writes_nothing(destination: Path) -> None:
+    lines = journal_lines(3)
+
+    with pytest.raises(JournalImportError, match="ya da por anexada la 5"):
+        run_import(destination, lines, block_for(lines), mirror_count=5)
+    assert_nothing_written(destination)
+
+
+def test_mac_that_does_not_match_writes_nothing(destination: Path) -> None:
+    lines = journal_lines(5)
+    block = block_for(lines)
+    block["mac"] = "0" * 64
+
+    with pytest.raises(JournalImportError, match="El MAC de la exportacion no cuadra"):
+        run_import(destination, lines, block)
+    assert_nothing_written(destination)
+
+
+def test_tail_truncation_the_chain_cannot_see_is_caught_by_the_mac(destination: Path) -> None:
+    full = journal_lines(6)
+    signed_block = block_for(full)
+    truncated = full[:4]
+    # Quien trunca tambien reescribe lo que SI puede reescribir: los campos del manifiesto, no el MAC.
+    block = {**block_for(truncated), "mac": signed_block["mac"]}
+    assert validate_chain(truncated)[0] == 4  # la cadena truncada es perfectamente valida
+
+    with pytest.raises(JournalImportError, match="El MAC de la exportacion no cuadra con la generacion 4"):
+        run_import(destination, truncated, block, mirror_count=3)
+    assert_nothing_written(destination)
+
+
+def test_missing_key_version_fails_closed_and_says_what_is_missing(destination: Path) -> None:
+    lines = journal_lines(5)
+    block = block_for(lines, key_version=1)
+    block["key_version"] = 2
+
+    with pytest.raises(JournalImportError, match="Falta la version 2 del llavero"):
+        run_import(destination, lines, block)
+    assert_nothing_written(destination)
+
+
+def test_existing_destination_with_content_fails_closed_and_is_untouched(destination: Path) -> None:
+    destination.parent.mkdir(parents=True)
+    destination.write_text("vivo\n", encoding="utf-8")
+    lines = journal_lines(5)
+
+    with pytest.raises(JournalImportError, match="ya existe y no esta vacio"):
+        run_import(destination, lines, block_for(lines))
+    assert destination.read_text(encoding="utf-8") == "vivo\n"
+
+
+def test_failure_messages_carry_no_digests_or_pseudonyms(destination: Path) -> None:
+    lines = journal_lines(5)
+    rows = mirror_entries(5)
+    rows[3].payload = {"n": 4000}
+
+    with pytest.raises(JournalImportError) as raised:
+        run_import(destination, lines, block_for(lines), rows=rows)
+    message = str(raised.value)
+    assert (bytes([4]) * 32).hex() not in message
+    assert "deleted-user" not in message
