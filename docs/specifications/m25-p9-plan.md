@@ -240,6 +240,57 @@ tres casos del punto de control contra la cola del diario:
 dato que el operador puede recibir y hoy no recibe: **la diferencia de generaciones entre el punto de control y la
 cola es el número de registros que se han perdido**. Decirle «faltan N» es muy distinto de decirle «falta algo».
 
+### 0.9 Tres medidas antes de encargar S5b, y las dos decisiones que salen (2026-11-26)
+
+Las tres salieron de revisar el diseño de la orden de importar **antes** de escribirla, y las tres se midieron
+leyendo producción, no infiriendo.
+
+**M-1. El despacho manda toda la familia `journal` a reconstruir.** `cli.py` despacha
+`if args.command == "journal": return _journal_rebuild_from_db(settings)`, sin mirar `args.journal_command`. Hoy
+**no** es un defecto porque sólo existe un subcomando; lo es **en el momento en que entra el segundo**, y entonces
+`melora journal import-…` reconstruiría desde el espejo, que es justo la operación incorrecta en este escenario (la
+base es una restauración). Se arregla despachando por `args.journal_command`, con una prueba por subcomando de que
+llega a su manejador. Contraste medido: el bloque `lastfm` **sí** despacha por `args.lastfm_command`
+(`dismiss-purge-notice` va aparte, antes de cargar la configuración), así que el patrón correcto ya existe al lado.
+
+**M-2. BLOQUEA: el punto de control sobrevive y puede ir por delante de lo importado.** `classify_checkpoint`
+devuelve `TAIL_TRUNCATED` en cuanto `checkpoint_generation > last_file_generation`, y el punto de control vive en el
+volumen **`keyring`**, no en `instance`: en el escenario de esta orden —se perdió `instance`— **sobrevive**. O sea
+que no es un caso raro: es el caso **normal** siempre que la exportación aportada sea anterior al último vaciado.
+
+Consecuencia de diseño: `import_journal_export` **no recibe `checkpoint_file`** y `require_destination_is_empty`
+hace la escritura de **un solo uso**. Tal cual, la orden escribiría, auditaría y diría «arranca los servicios»; el
+arranque se negaría con `tail_truncated`; y el operador **no podría reimportar** una exportación mejor, porque el
+destino ya no está vacío. Así que **la comparación va antes de escribir**, dentro del motor (que es el único sitio
+que valida, y `rebuild.py` ya recibe `checkpoint_file`: la simetría apunta ahí). Tres casos:
+
+- punto de control **ausente o no usable** → se sigue. Es el caso de la máquina limpia de la decisión 8, y el MAC de
+  la exportación hace de punto de control. **No es un rechazo.**
+- usable y **por delante** de la cola de la exportación → **se rechaza sin escribir nada**, diciendo cuántas
+  generaciones faltan (`G − F`, el dato de §0.8) y que por tanto esa exportación **no es la más reciente**. Si no
+  existe otra más nueva, esa es la puerta de `--accept-journal-loss`, que **aún no existe**: el mensaje la nombra
+  como pendiente, no como disponible.
+- usable y **por detrás o igual** → se sigue; el arranque valida el tramo.
+
+**M-3. NO bloquea: un diario importado por delante del espejo reconcilia, no resucita en silencio.** Era la duda
+seria, porque `verify_journal_against_mirror` **tolera a propósito** el diario por delante del espejo (lo dice su
+docstring: «no volver a meter ese rechazo»), y el marcador `restore-pending` vive en el volumen `instance`, o sea
+que **se perdió con el diario**. Si la compuerta dependiera del marcador, el arranque habría seguido sin reconciliar
+y las cuentas borradas después de la copia habrían vuelto **sin aviso**. Medido: no depende. La señal S2 de
+`evaluate_restore_gate_readings` salta por **comparación de generaciones** (`mirror_generation <
+journal_last_generation`), independiente del marcador, y devuelve `RECONCILIATION_PENDING`. Sólo cambia **el texto
+final** de la orden, que debe decir que el próximo arranque reconciliará.
+
+**Decisión 1: la orden NO exige la copia entera.** `validate_backup` comprueba también el `sha256` del volcado, y la
+exportación más reciente puede vivir precisamente en la copia **cuyo volcado no sirve** — que es el motivo por el que
+se restauró una anterior. Exigir la copia entera rechazaría justo el caso para el que la orden existe. Se valida
+**sólo el manifiesto y el fichero del diario** (forma, ruta relativa y `sha256` declarado), con un punto de entrada
+público que compartan `validate_backup` y la orden, en vez de duplicar la comprobación.
+
+**Decisión 2: S5b son dos piezas, no una.** M-2 obliga a tocar el motor, así que: **S5b-1** el motor y sus
+unitarias; **S5b-2** la orden de consola, el arreglo del despacho y el apunte de auditoría. Van en **secuencia**,
+porque la segunda depende de la firma que cambia la primera.
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
