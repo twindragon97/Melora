@@ -557,6 +557,47 @@ hecho hasta medirlo:
 remedio el informe llamó «barato» y **no lo es**, y una pregunta que no es una mejora sino una incógnita sobre si
 P9 cumple: **si un diario importado dispara la señal S2 de la compuerta**.
 
+### 0.15 La otra mitad de D-403, medida antes de encargarla (2026-11-26)
+
+D-403 decidió construir «ahora, como bandera» **dos** salidas, y hasta hoy sólo se ha hecho la de **importar**. La
+otra es la bandera de `journal rebuild-from-db` con la declaración **INVERSA**: *la base **SÍ** se restauró*, y por
+tanto los borrados posteriores al volcado son incognoscibles.
+
+**La trampa estaba anticipada y la he medido, así que el encargo no tiene que re-derivarla.** Es el **mismo**
+problema de §0.13 por otra puerta:
+
+- Una reconstrucción desde un espejo **restaurado** llega **sólo hasta donde llegaba el volcado**, así que acaba
+  **por debajo** del punto de control que sobrevivió en el volumen `keyring`.
+- Y `rebuild.rebuild_journal_from_rows` (`rebuild.py:112-124`) **rechaza cualquier veredicto que no sea `CORRECT`**
+  con `JournalCheckpointMismatch` — `TAIL_TRUNCATED` incluido—, diciendo *«no se escribe nada»*.
+
+**O sea que la bandera inversa, por sí sola, no desatascaría nada**: el motor rechazaría antes de escribir,
+exactamente como pasaba con `--accept-journal-loss` antes de arreglarla. Y si se le permitiera escribir sin más, el
+arranque se negaría después con el punto de control viejo. **Las dos mitades otra vez.**
+
+**La buena noticia del scoping: la maquinaria ya existe y se reutiliza, no se reescribe.**
+`checkpoint.set_aside_superseded_checkpoint` y `checkpoint.restore_superseded_checkpoint` ya están escritas y
+probadas, igual que el criterio de **cuándo revertir y cuándo no** (por el estado en que queda el operador, no por
+el tipo de excepción) y el de **decidir por el contenido del fichero** ante una interrupción cruda. La forma de la
+pieza es la misma: validar → apartar → escribir → resembrar, y revertir si no se escribió.
+
+**Y una diferencia que conviene no aplanar:** aquí **N significa algo mejor** que en la importación. El punto de
+control por delante quiere decir que el diario tenía registros que el espejo restaurado **no** tiene, y ésos son
+precisamente los borrados que se perdieron con la restauración — o sea, justo lo que la declaración inversa
+reconoce. Sigue siendo un **suelo** (el punto de control puede ir legítimamente por detrás del fichero) y sigue
+contando registros de **cualquier clase**.
+
+**Lo que NO se puede copiar de la importación**, y es lo que hace que siga siendo una pieza con decisión:
+
+1. **Las dos declaraciones no pueden convivir.** La actual afirma que la base **no** se restauró, y la nueva lo
+   contrario. Una invocación con las dos es un error del operador y hay que rechazarla, no elegir una.
+2. **Las guardas de señal de restauración tienen que dejar pasar a la nueva, y sólo a ella.** Hoy
+   `_restore_marker_blocks_rebuild` y el estado de reconciliación **rechazan** precisamente el caso que la bandera
+   nueva viene a cubrir. Ahí está la decisión fina: cuáles de esas señales siguen bloqueando **con** la bandera
+   (porque indican algo distinto de «se restauró») y cuáles pasan a ser el **motivo** de usarla.
+3. **El mensaje caducado de `_RESTORED_DATABASE_REFUSAL`** que hoy dice que esta segunda salida está **PENDIENTE**
+   tendrá que actualizarse **en el mismo encargo**, o se queda caducado al revés — que es el patrón de §107.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
