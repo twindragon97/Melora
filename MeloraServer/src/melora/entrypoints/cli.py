@@ -924,6 +924,7 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         JournalCheckpointMismatch,
         JournalRebuildError,
         JournalRebuildRestoreFailed,
+        JournalRebuiltRestoreStateNotLeft,
         require_journal_is_lost,
     )
     from melora.platform.security_journal.reconcile import JournalReconciliationError
@@ -1009,6 +1010,15 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     loss_leftover = _journal_import_loss_leftover(records_lost, superseded_by="lo reconstruido")
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring, database_was_restored=database_was_restored))
+    except JournalRebuiltRestoreStateNotLeft as exc:
+        # El diario esta escrito y la compuerta puede abrir sin reconciliar: las sesiones de las cuentas resucitadas
+        # sobrevivirian. Se intenta dejar la auditoria igualmente (la declaracion tecleada no se pierde) y se sale 3.
+        print(_restore_state_not_left_message(str(exc), exc.result), file=sys.stderr)
+        try:
+            asyncio.run(_record_journal_rebuild_audit(settings, exc.result, database_was_restored=True))
+        except Exception as audit_exc:
+            print(f"Tampoco se pudo auditar ({type(audit_exc).__name__}).", file=sys.stderr)
+        return 3
     except JournalRebuildRestoreFailed as exc:
         # Subclase de `JournalRebuildError`: va ANTES. Aqui SI se toco algo (punto de control apartado sin devolver).
         print(str(exc), file=sys.stderr)
@@ -1062,8 +1072,22 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
             "consta en la auditoría."
         )
         print(f"Declaraste que la base SÍ se restauró: los borrados posteriores al volcado son incognoscibles. {lost}")
+        print(
+            "La restauración ha quedado marcada como pendiente: al arrancar `api` la reconciliación revocará TODAS las "
+            "sesiones y refrescos, incluidos los de las cuentas resucitadas."
+        )
     print("Arranca ahora los servicios (docker compose up -d api worker).")
     return 0
+
+
+def _restore_state_not_left_message(reason: str, result: JournalRebuildResult) -> str:
+    return (
+        f"{reason} El diario YA está escrito ({result.lines_rebuilt} línea(s), hasta la generación "
+        f"{result.last_generation}): NO repitas la orden. Pero la compuerta de restauración puede abrir sin reconciliar, "
+        "y entonces las sesiones y refrescos de las cuentas que esta orden ha resucitado SOBREVIVEN. ANTES de arrancar "
+        "`api` revoca a mano todas las sesiones y refrescos, o deja la restauración pendiente "
+        "(`UPDATE restore_reconciliation SET state = 'pending' WHERE id = 1 AND state = 'idle'`, con el rol propietario)."
+    )
 
 
 def _describe_checkpoint(result: JournalRebuildResult) -> str:

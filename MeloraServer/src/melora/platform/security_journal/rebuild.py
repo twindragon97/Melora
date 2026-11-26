@@ -115,6 +115,16 @@ class JournalRebuildResult:
         return self.checkpoint_generation is not None
 
 
+class JournalRebuiltRestoreStateNotLeft(JournalReconciliationError):
+    """El diario SI se escribio, pero no se pudo dejar el estado de restauracion pendiente: la compuerta puede abrir
+    y NINGUNA reconciliacion revocaria las sesiones. Trabajo manual del operador. No es `JournalRebuildError`: aquella
+    clase significa «no se escribio nada» y la orden la trata como repetible."""
+
+    def __init__(self, result: JournalRebuildResult, cause_name: str) -> None:
+        super().__init__(f"No se pudo dejar la restauracion pendiente ({cause_name}).")
+        self.result = result
+
+
 @dataclass(frozen=True, slots=True)
 class JournalRebuildValidation:
     """Lo que decide la validacion, y lo unico que el camino que escribe usa para decidir. Sin efectos."""
@@ -228,9 +238,34 @@ async def rebuild_journal_from_mirror(
     Lanza `JournalRebuildError` sin haber escrito nada, salvo fallo de E/S, que deshace lo escrito.
     """
     state, rows = await _read_mirror(engine, journal_file)
-    return rebuild_journal_from_rows(
+    result = rebuild_journal_from_rows(
         state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
     )
+    if database_was_restored:
+        await _leave_restore_pending(engine, result)
+    return result
+
+
+# Solo desde `idle`: un estado ya sin cerrar (`pending`/`running`/`failed`) cierra la compuerta por si solo y no hay que
+# pisarlo (pisar un `running` rompe el reclamo de una reconciliacion viva). La migracion 0077 ya admite `pending`.
+_LEAVE_RESTORE_PENDING_SQL = text(
+    "UPDATE restore_reconciliation SET state = 'pending' WHERE id = 1 AND state = 'idle'"
+)
+
+
+async def _leave_restore_pending(engine: AsyncEngine, result: JournalRebuildResult) -> None:
+    """Con la base declarada restaurada, deja la compuerta CERRADA para que el arranque de `api` reconcilie y revoque.
+
+    Sin esto, la compuerta abre (ninguna senal: S1 vive en el volumen perdido, S2 no puede disparar tras reconstruir,
+    S3 nace `idle`) y las sesiones y refrescos de las cuentas que esta orden resucita sobreviven. Va DESPUES de escribir
+    el diario: si fallase antes, el operador se quedaria con la compuerta cerrada sin motivo. Un fallo aqui NO se
+    esconde: el diario ya esta escrito, asi que se lanza un error propio que lleva el resultado.
+    """
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(_LEAVE_RESTORE_PENDING_SQL)
+    except Exception as error:
+        raise JournalRebuiltRestoreStateNotLeft(result, type(error).__name__) from error
 
 
 def rebuild_journal_from_rows(

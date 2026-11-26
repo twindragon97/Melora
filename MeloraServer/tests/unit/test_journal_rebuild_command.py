@@ -19,7 +19,12 @@ from melora.entrypoints import cli
 from melora.platform.config import DatabaseRoleCredentials, Environment, Settings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import CheckpointState, write_checkpoint
-from melora.platform.security_journal.rebuild import JournalRebuildError, JournalRebuildResult, rebuild_journal_from_rows
+from melora.platform.security_journal.rebuild import (
+    JournalRebuildError,
+    JournalRebuildResult,
+    JournalRebuiltRestoreStateNotLeft,
+    rebuild_journal_from_rows,
+)
 from melora.platform.security_journal.startup import MirrorState
 from melora.platform.security_journal.writer import JournalWrittenButNotClosed
 
@@ -687,6 +692,53 @@ def test_con_la_bandera_se_ensena_n_y_el_aviso_de_sesiones_antes_de_la_primera_p
     assert "SUELO" in before and "no cuentas de usuario" in before
     assert "revoca TODAS las sesiones y refrescos" in before
     assert "INCOGNOSCIBLES" in before and "RESUCITARÁN" in before
+
+
+def test_si_no_se_puede_dejar_la_restauracion_pendiente_sale_3_dice_que_revoque_y_aun_asi_audita(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result = JournalRebuildResult(7, 7, CheckpointState.USABLE, 7)
+    seams.rebuild.side_effect = JournalRebuiltRestoreStateNotLeft(result, "OperationalError")
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 3
+
+    error = capsys.readouterr().err
+    assert "OperationalError" in error and "NO repitas" in error
+    assert "revoca a mano todas las sesiones" in error
+    seams.audit.assert_awaited_once()
+    assert seams.audit.await_args.kwargs == {"database_was_restored": True}
+
+
+def test_con_la_bandera_el_exito_dice_que_la_restauracion_queda_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+
+    assert "marcada como pendiente" in capsys.readouterr().out
+
+
+def test_sin_la_bandera_el_exito_no_habla_de_restauracion_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    typed(INSTANCE_ID, PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings) == 0
+
+    assert "pendiente" not in capsys.readouterr().out
 
 
 def test_con_la_bandera_la_declaracion_inversa_reconstruye_audita_y_lo_dice(

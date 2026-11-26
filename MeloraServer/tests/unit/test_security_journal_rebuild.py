@@ -26,6 +26,8 @@ from melora.platform.security_journal.rebuild import (
     JournalRebuildError,
     JournalRebuildResult,
     JournalRebuildValidation,
+    JournalRebuiltRestoreStateNotLeft,
+    rebuild_journal_from_mirror,
     rebuild_journal_from_rows,
     validate_journal_rebuild_from_rows,
 )
@@ -624,3 +626,44 @@ def test_a_reseed_that_neither_writes_nor_raises_is_reported_and_the_journal_is_
     journal_file = tmp_path / "instance" / "journal.jsonl"
     assert journal_file.read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
     assert not checkpoint_file.exists()
+
+
+class _EngineWithoutTransaction:
+    def begin(self) -> Any:
+        raise ConnectionRefusedError("sin base")
+
+
+async def _rebuild_from_fake_mirror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, database_was_restored: bool
+) -> JournalRebuildResult:
+    async def read_fake_mirror(_engine: Any, _journal_file: Path) -> tuple[MirrorState, list[SimpleNamespace]]:
+        return _mirror_state(5), _mirror_entries(5)
+
+    monkeypatch.setattr("melora.platform.security_journal.rebuild._read_mirror", read_fake_mirror)
+    return await rebuild_journal_from_mirror(
+        _EngineWithoutTransaction(),  # type: ignore[arg-type]
+        tmp_path / "instance" / "journal.jsonl",
+        KEYRING,
+        tmp_path / "keyring" / "journal.checkpoint",
+        database_was_restored=database_was_restored,
+    )
+
+
+async def test_failing_to_leave_restore_pending_is_not_hidden_and_carries_the_written_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(JournalRebuiltRestoreStateNotLeft) as raised:
+        await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=True)
+
+    assert not isinstance(raised.value, JournalRebuildError)  # aquella clase significa «no se escribio nada»
+    assert raised.value.result.lines_rebuilt == 5
+    assert "ConnectionRefusedError" in str(raised.value)
+    assert (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+async def test_without_the_declaration_the_state_is_never_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=False)
+
+    assert result.lines_rebuilt == 5  # el motor de pega habria lanzado si hubiera intentado abrir una transaccion
