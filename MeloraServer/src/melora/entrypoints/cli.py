@@ -595,9 +595,6 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
     # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
     # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
-    # Las tres preguntas pueden haber tardado minutos: si `api` arrancó mientras tanto, la reconciliación podría
-    # leer los vigentes antes de que el override exista y purgar la cuenta. Es la comprobación que sostiene la
-    # premisa de `append_overridden_to_journal`; va justo antes de los efectos.
     services_exit = _application_services_block(settings)
     if services_exit is not None:
         return services_exit
