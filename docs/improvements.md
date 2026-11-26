@@ -4566,6 +4566,85 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 106. Segunda pasada de las puertas de P9: lo no bloqueante, y una pregunta que decide si P9 cumple (2026-11-26)
+
+Las dos puertas sobre `273386a3..a7815f17`, adelantadas sobre el diff **ya comitado** mientras se seguía
+escribiendo. Devolvieron **tres bloqueantes**, que se arreglan en la jornada y **no** se apuntan aquí: la guarda de
+terminal puesta en sólo una de las tres órdenes (D-404), el Ctrl-C posterior al `fsync` en las dos órdenes del
+diario, y un mensaje que afirma que no existe la salida que este mismo rango implementó. Lo que sigue es lo que
+**no** bloquea, con el motivo.
+
+**Lo que mide esta entrada y la §105 no:** aquí hay, por primera vez, un hallazgo cuyo remedio el informe llamó
+«barato» y **no lo es** (H1), y una pregunta que **no es una mejora** sino una incógnita sobre si P9 cumple su
+propósito (S2). Las separo a propósito.
+
+1. **Las dos firmas son la MISMA construcción, sin separación de dominio.** Medido por mí, no inferido:
+   `journal_import._expected_export_mac` delega en `checkpoint_mac`, y `export.export_journal` (`export.py:77`)
+   llama a `checkpoint_mac` con los mismos cuatro campos; la etiqueta `melora.security_journal.checkpoint.v1` está
+   **congelada** y es la única. O sea que el bloque `journal_export` de un manifiesto **es** un MAC válido de un
+   fichero `journal.checkpoint`, y al revés.
+
+   **No bloquea, y el motivo es que no concede nada nuevo:** quien tenga escritura en el volumen `keyring` ya puede
+   **borrar** el punto de control, y un punto de control **ausente no niega el arranque**. Plantar uno que lea
+   `USABLE` en vez de `UNVERIFIABLE` es más sigilo que capacidad, y no puede atestiguar una generación mayor que la
+   de la exportación que el atacante tenga en la mano.
+
+   **Lo que corrijo del informe:** propuso como «remedio barato» añadir un campo `purpose` al mensaje firmado. **No
+   es barato.** La etiqueta está congelada justamente porque cambiar lo que se firma **invalida todos los puntos de
+   control y todos los MAC de exportación que ya existen**, incluidos los de las copias que el owner guarda. Hacerlo
+   exige subir la versión del formato y aceptar las dos durante una transición, que es otra pieza entera. Queda como
+   mejora con ese coste dicho, no como un arreglo de una línea.
+
+2. **La revisión que el código se prometió a sí mismo no consta.** El comentario de `CheckpointReading`
+   (`checkpoint.py:78`) dice que la tolerancia a un punto de control **ausente o inverificable** *hay que revisarla
+   al cerrar P9* (§105 punto 3), y P9 se está cerrando con la tolerancia intacta. Hoy esa tolerancia es
+   **deliberada** —es la salida de ADR-0044 d7 p8 para la máquina limpia, donde el MAC de la exportación hace de
+   punto de control—, así que probablemente la revisión concluya «se queda». Pero **concluirlo es parte de cerrar
+   P9**, y es **decisión del owner**, no mía: cambia si su servidor arranca en un caso que hoy tolera. Va con las
+   demás decisiones de cierre de M25.
+
+3. **Códigos de salida: dos condiciones INDETERMINADAS salen 2 donde el mismo fichero elige 1.** El criterio bueno
+   lo fija `_application_services_block`: **1** cuando no se pudo *medir* (la base puede volver), **2** cuando la
+   medida dice que no. `_restore_marker_blocks_rebuild` devuelve «bloquea» también cuando la presencia del marcador
+   es **indeterminada** (permiso denegado, volumen a medio montar) y el llamante sale **2** con un texto que afirma
+   *«Repetir esta orden no la fuerza»* — y arreglar el montaje y repetir **sí** ayudaría. Igual en la importación,
+   donde un `OSError` leyendo el volumen de copias cae en el mismo `except` que un manifiesto inválido y sale 2,
+   contra lo que dice su propio docstring. **No bloquea** porque ninguna de las dos escribe nada y el operador no
+   pierde datos, sólo tiempo; pero es exactamente la clase de mensaje que hace que alguien abandone una
+   recuperación que sí tenía salida. Cuesta dos líneas cada uno.
+
+4. **Una frase afirma autenticidad antes de que nada la haya verificado.** `_JOURNAL_LOSS_EXPLANATION` dice *«La
+   exportación es auténtica y completa HASTA SU COPIA»* en el camino que **sólo** ha comprobado el `sha256` contra
+   el del **propio manifiesto** —los dos editables a la vez y sin clave—. Lo que prueba autenticidad es el MAC, que
+   corre después y sólo en el camino con bandera. **No bloquea** porque ese camino no escribe nada; pero es la
+   décima aparición del patrón de §100 («la frase que promete más que el código») y la cura es ponerlo en futuro.
+
+5. **`JournalImportResult` puede construirse incoherente, al revés que su gemela.** `JournalRebuildResult` ganó un
+   `__post_init__` que rechaza el estado imposible (commit `15d83280`), y la de importación no lo tiene; y
+   `_require_export_accepted_by_checkpoint` **retorna en silencio** si el `sha256` falta, donde `rebuild.py` hace
+   `assert`. Un `USABLE` con `sha256` nulo —que hoy no debería existir— se **saltaría** la única validación del
+   punto de control y la consola imprimiría «coincide con la exportación» sin haber contrastado nada: **falla
+   abierto donde su gemela falla cerrada.** No bloquea porque el estado no se puede construir hoy, pero es el mismo
+   defecto que ya arreglamos una vez en el fichero de al lado.
+
+6. **Residuos menores.** Un `assert export_block is not None` que con `python -O` desaparece y dejaría pasar `None`;
+   `_stdin_is_terminal()` como envoltorio de una línea; y dos vocabularios conviviendo para lo mismo
+   (`_EXIT_REFUSED` junto a `return 2` literales en las órdenes vecinas).
+
+### La pregunta que NO es una mejora: ¿abre la compuerta un diario importado?
+
+El auditor la dejó sin medir y es la única de la lista que puede decidir si P9 **cumple**. Tras importar con líneas
+por encima del espejo, el arranque ve **el espejo por detrás del diario**, que es la señal **S2** de la compuerta de
+restauración (`mirror_generation < journal_last_generation`, independiente del marcador). El docstring de la
+importación afirma el invariante *«la importación sólo escribe si el arranque va a aceptar el resultado»* **referido
+al punto de control**, no a S2.
+
+Si S2 dispara, lo que corresponde es que **la reconciliación corra** y su paso 8 reponga en el espejo las filas que
+le faltan, abriendo entonces la compuerta. Eso sería el comportamiento correcto, no un defecto. **Pero no está
+medido**, y de que lo haga depende que el operador acabe con un servidor arrancado en vez de con una compuerta
+cerrada y la exportación ya gastada — el mismo fallo que §0.13 denuncia, por otra puerta. **Hay que medirlo antes de
+cerrar P9**, y es trabajo de integración, no de unidad.
+
 ## 105. Lo que las dos puertas de P9 dejaron sin bloquear, con decisión explícita (2026-11-26)
 
 Las dos puertas sobre `41d2cdf4..HEAD` devolvieron **16** hallazgos de revisión y **14** de auditoría. Los

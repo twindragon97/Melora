@@ -483,6 +483,44 @@ gastada**, que es exactamente el fallo que §0.13 denuncia.
   número no llegue a la auditoría. Auditar en el momento del apartado sería peor — dejaría un apunte afirmando una
   importación que puede no haber ocurrido.
 
+### 0.14 Los tres bloqueantes de la segunda pasada de las puertas (2026-11-26, verificados por mí)
+
+Las dos puertas se adelantaron sobre el diff **ya comitado** `273386a3..a7815f17` mientras se seguía escribiendo, y
+eso resultó ser la decisión correcta: encontraron tres bloqueantes **antes** de que el milestone se diera por
+cerrado, y uno de ellos lo encontraron **las dos por separado**, que es la señal de que importaba.
+
+Los tres los verifiqué yo con el código en la mano antes de encargar nada, porque un hallazgo de agente no es un
+hecho hasta medirlo:
+
+1. **La guarda de terminal (D-404) estaba puesta en UNA de las tres órdenes.** Medido:
+   `_require_interactive_terminal()` se llamaba sólo en `cli.py:1062`, y los `_typed_answer` de `restore-historical`
+   (`:587,596,601`) y de `rebuild-from-db` (`:821,824`) no tenían ninguna. La ficha D-404
+   (`open-questions.md:4702`) nombra **las tres** declaraciones literalmente y está **decidida**, y ni el plan ni el
+   documento de estado acotan la decisión a una orden: era un hueco, no un alcance.
+   **Por qué bloquea:** `printf '<instance_id>\nall\nRESUCITAR TODAS\n' | melora restore-historical …` cumple la
+   ceremonia entera y **resucita cuentas sin que nadie teclee nada**. ADR-0044 decisión 9 apoya su invariante en que
+   *«sólo tú puedes afirmarla»*, y sin la guarda eso lo sostenía que nadie hubiera escrito el guion.
+2. **Ctrl-C DESPUÉS del `fsync` deja el diario escrito, sin apunte y sin aviso.** Medido en
+   `writer._write_new_journal`: el `except BaseException` que trunca cubre **sólo hasta el `fsync`**; después corre
+   `on_written()` y el `finally` suelta el cerrojo con `failed=False`, así que **el fichero queda escrito**. Y el
+   envoltorio `write_new_journal` convierte en `JournalWrittenButNotClosed` únicamente un **`OSError`**: un
+   `KeyboardInterrupt` se propaga crudo, y en la consola ninguna de las dos órdenes del diario captura
+   `BaseException` (el apunte de auditoría va bajo `except Exception`, que tampoco lo coge).
+   **Por qué bloquea:** el operador acaba con el diario completo, **cero** apunte de auditoría, salida **130** y
+   **ninguno** de los avisos de «NO repitas la orden / NO arranques los servicios»; y al repetir obtiene «ya existe»
+   sin saber por qué. Es exactamente el agujero que `1eb0578f` ya cerró para `restore-historical` con
+   `raise SystemExit(3) from None`, y que las dos órdenes nuevas no heredaron.
+3. **El mensaje que niega la salida que este mismo rango implementó.** `_RESTORED_DATABASE_REFUSAL` dice
+   *«Hay dos salidas y **ninguna está implementada todavía**»*, y la primera —aportar la exportación del diario de
+   la copia— se implementó en `22c3fd30`, en este mismo rango. El mensaje además **no nombra la orden**.
+   **Por qué bloquea:** lo lee el operador que acaba de perder el volumen, con la exportación en la mano, en el peor
+   momento posible para un texto caducado. Es la undécima aparición del patrón de §100 de `improvements.md`, y la
+   primera en la que la frase caducada **esconde una salida que sí existe** en vez de prometer una que no.
+
+**Lo no bloqueante de esta pasada está en `improvements.md` §106**, con su motivo — incluido un hallazgo cuyo
+remedio el informe llamó «barato» y **no lo es**, y una pregunta que no es una mejora sino una incógnita sobre si
+P9 cumple: **si un diario importado dispara la señal S2 de la compuerta**.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
