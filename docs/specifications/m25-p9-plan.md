@@ -753,6 +753,98 @@ se escribió su coste en el propio código.
   arquitectura (**9052 passed, 30 skipped**), que no abren base. Decirlo importa: un verde de unidad no dice nada de
   la compuerta, que es lo que esta pieza cambia.
 
+### 0.20 ESTADO AL CERRAR LA SESIÓN DEL 2026-11-26 — por dónde seguir
+
+**Último commit: `1c6d84b9`.** Árbol limpio. Medido por mí, con línea de resumen leída en los dos casos:
+**unidad + arquitectura `9064 passed, 30 skipped`** (208 s) · **integración completa, corrida sola, `3388 passed,
+1 skipped`** (2:00:24).
+
+**Lo que queda cerrado y no hay que volver a abrir:** las dos órdenes dejan la restauración pendiente (una por
+bandera, la otra por premisa), el `UPDATE` se relee en la misma transacción, `RestoreStateNotLeftPending` está
+capturada en las dos con salida 2, el remedio manual incompleto está retirado, y el código muerto
+(`JournalRebuiltRestoreStateNotLeft`, su `except`, `_restore_state_not_left_message`) ya no existe.
+
+#### Lo PRIMERO de la próxima sesión: B2, que es un bloqueante de la cuarta puerta
+
+**Un solo campo lleva dos hechos con consecuencias opuestas.** `checkpoint_reseeded=False` significa hoy a la vez:
+
+1. *la resiembra no dejó nada* → punto de control **ausente**, **no** niega el arranque, benigno; y
+2. *hay un punto de control presente que NO atestigua la cola* → al arrancar, `classify_checkpoint` ≠ `CORRECT` y
+   **el arranque se niega**.
+
+Y todo lo que ve el operador sale por el camino del caso 1: el mensaje dice *«el arranque NO se negará»*, la orden
+sale **0** y añade *«arranca ahora los servicios»*, y la auditoría escribe `checkpoint_absent=True` con el fichero
+**en disco**. O sea que en el caso 2 el operador arranca confiado, el arranque se niega, el diario ya está escrito y
+**la orden no es repetible**.
+
+**Qué está medido y qué no**, y esto importa para no repetir el error de aceptar una afirmación con una sola
+medición: la **contradicción interna** está medida —la comprobación distingue dos situaciones y el resultado las
+colapsa en la que no niega el arranque—. Lo que **no** está demostrado es un camino de producción que produzca el
+caso 2: haría falta un escritor ajeno o un resto en el volumen `keyring`, y la orden exige servicios parados. **Que
+no sepamos alcanzarlo no es motivo para dejarlo**: el coste de separarlo es un campo, y el daño aparece en el peor
+momento del único camino que existe para desatascar una instancia.
+
+**Remedio:** distinguir los dos hechos en el resultado; el caso 2 sale **3** con un mensaje que diga qué mover a
+mano. Y la prueba de hoy (`test_a_reseed_that_neither_writes_nor_raises_is_reported_and_the_journal_is_whole`)
+afirma `not checkpoint_file.exists()`: cubre **sólo** el sub-caso benigno.
+
+#### Después de B2, por orden
+
+1. **El mensaje de los rechazos posteriores al `pending` miente por contrato** (N1 de la revisión, y la auditoría lo
+   levantó igual como su hallazgo 2). Con la bandera, el `pending` queda puesto antes de escribir, y un
+   `JournalRebuildError` posterior sale **2** = «rechazada, **nada tocado**». La compuerta queda cerrada y el
+   operador no se entera. Es el lado seguro, pero el contrato miente: hay que pegar al mensaje de 2 y de 1 un «la
+   restauración ha quedado marcada como pendiente».
+2. **Dos pruebas vacuas, medidas.** `test_a_validation_failure_does_not_leave_the_state_pending` corre con
+   `declared=False`, y con la bandera apagada el bloque del `UPDATE` **no se entra nunca**: `events == []` es cierto
+   trivialmente y pasaría sin la pre-validación que pretende pinchar. Y
+   `test_a_failed_write_after_the_pending_state_is_still_repeatable_with_the_flag` pasaría con el orden anterior
+   porque no afirma `events`. Lo que de verdad mide eso es su hermana de integración.
+3. **El núcleo síncrono escribe con la bandera y NO cierra la compuerta** (hallazgo 1 de la auditoría).
+   `rebuild_journal_from_rows(..., database_was_restored=True)` es público, resucita cuentas y escribe el diario; la
+   propiedad de seguridad vive en el envoltorio **de fuera**, no en la función que **escribe**. Hoy hay un único
+   llamador de producción, así que no es alcanzable — pero es una garantía colgada del sitio equivocado.
+4. **`CHECKPOINT_ABSENT` significa ahora dos cosas y la definición vive en el otro módulo**: `cli.py` lo calcula
+   como «lo que queda tras la orden», `audit/entry.py` lo define como el estado **leído**. La fila puede decir
+   `checkpoint_absent=True` junto a `checkpoint_state_at_import=usable`, que es contradictorio para quien lea la
+   auditoría sin conocer el convenio. El invariante va en `journal_rebuilt`, no en un comentario de `cli.py`.
+5. **Lógica duplicada que esta pieza unificó a medias:** «devolver el apartado que apareció tras una interrupción»
+   sigue en **dos** implementaciones con forma distinta (`rebuild.py` con retorno temprano, `journal_import.py` en
+   línea), y `_restore_checkpoint_or_log` está en los dos módulos. El caso ambiguo (`len(appeared) != 1`) **no deja
+   ninguna línea de log**: el `OSError` sí, el ambiguo no.
+6. **Integración de este rango**: es un encargo aparte para `test_verifier`, con el código ya puesto. Y recuérdese
+   que **el motor de pega no ejecuta el SQL**: la cláusula `AND state='idle'` —la que evita pisar un `running`
+   vivo— sólo la puede cubrir la integración.
+7. **Re-cierre de las puertas** sobre el diff nuevo, que es la regla de `milestone-gates.md`: lo que se revisó es
+   otro árbol.
+
+#### Una hipótesis que NO hay que dar por buena, y lo que falta para resolverla
+
+La auditoría puso en duda una frase que yo había escrito en el docstring: *«que una reconciliación VIVA no corra en
+paralelo no lo garantiza ninguna de esas guardas sino `_application_services_block`»*.
+`count_application_connections` cuenta **sólo** conexiones con rol de `api`/`worker`, y la reconciliación corre como
+`melora_owner`. Si una `api` que reconcilia en su arranque no tiene aún una conexión de rol de app abierta, esa
+guarda **no la ve**. **Lo que falta para zanjarlo:** medir si `api` mantiene una conexión de rol de app durante
+`run_reconciliation` en su arranque. Hasta medirlo, lo que sí está medido es que **el `AND state='idle'` es lo que
+protege el reclamo vivo**, y la frase del docstring debería decir eso y no lo otro.
+
+#### Lo verificado y cerrado por la auditoría, para que nadie lo vuelva a mirar
+
+Privilegio mínimo correcto (el `UPDATE` lo hace `melora_owner`; `melora_app` perdió el `UPDATE` en 0082, el worker
+sólo lee en 0084, y **ninguna función `SECURITY DEFINER` escribe esa tabla**). Ninguna fuga de datos en los mensajes,
+logs ni `repr()` nuevos. Ninguna ceremonia esquivable. Ninguna guarda nueva que falle abierto. Y la cadena que hace
+útil al `pending` está medida de punta a punta: **los cuatro `UPDATE` de revocación corren sin `if`**, así que el
+riesgo que me preocupaba —«tras reconstruir no hay tombstones posteriores al volcado, así que no revocaría nada»—
+**no existe**.
+
+#### Y lo que sigue siendo del owner, no mío
+
+- **ADR-0044 decisión 8:** endurecer o no la compuerta de arranque. Cambia si su servidor arranca en un caso que hoy
+  tolera, así que **la decide él**.
+- **La revisión que el código se prometió a sí mismo** sobre tolerar un punto de control ausente o inverificable
+  (`CheckpointReading`, mejoras 81 punto 3). Hoy ya hay orden con la que desatascar, así que **el motivo original de
+  tolerarlo se ha debilitado** — y eso convierte la revisión en material, no en formalidad.
+
 ## 1. Las tres órdenes y la bandera, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado
