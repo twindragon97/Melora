@@ -401,6 +401,15 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 >
 > La excepción está **acotada por mecanismo**, no por convención: `stage` falla cerrado para ese tipo y una prueba de
 > arquitectura fija quién puede llamar a las dos funciones que escriben el fichero.
+>
+> **AMPLIADA el 2026-11-26: hay además una RECONSTRUCCIÓN, y no es lo mismo.** `melora journal rebuild-from-db`
+> (ADR-0004 §8.7) **reescribe el fichero entero desde el espejo** cuando se pierde el volumen de instancia. Eso **no
+> es una línea naciendo en el fichero**: no crea ninguna línea nueva, las **recompone byte a byte** desde las filas
+> del espejo, que sigue siendo la autoridad. O sea que **no debilita este invariante: lo usa.**
+>
+> Y es demostrable, no un acto de fe: el **punto de control sobrevive** a ese escenario —vive en el volumen `keyring`,
+> no en el de instancia (`platform/config.security_journal_checkpoint_directory`)—, así que la reconstrucción se
+> **verifica** contra él y **falla cerrado** si no cuadra.
 
 > **Requisito para M25, añadido el 2026-11-06 tras la re-auditoría de M24a-1a (R-1, R-2 y R-3).** Hoy las filas del
 > espejo sólo están protegidas por los permisos de columna y por 0057, donde el contador sólo sube. Antes de que un

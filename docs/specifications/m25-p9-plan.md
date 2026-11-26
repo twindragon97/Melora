@@ -202,6 +202,26 @@ las reglas de `user_status_change._denial` —por ejemplo «no desactivar al úl
 desactivara haría falta que ese Owner fuese candidato, y el replay de `owner_transferred` del paso 4B reasigna la
 propiedad en el escenario plausible. **Queda como hipótesis**: si alguien la convierte en alcanzable, es un hallazgo.
 
+### 0.7 Requisitos que deja el motor de la reconstrucción (2026-11-26)
+
+El motor de `rebuild-from-db` está entregado (`platform/security_journal/rebuild.py`). Deja **dos requisitos** para
+las piezas que vienen, los dos medidos por el agente que lo escribió:
+
+1. **El mensaje no puede acusar de manipulación algo que puede ser un vaciado interrumpido.** La reconstrucción sólo
+   toma filas con `journaled_at`; incluir las pendientes las duplicaría en el vaciado siguiente. La contrapartida es
+   un caso límite: si un vaciado murió **entre escribir la línea y marcarla**, el punto de control puede ir una
+   generación por delante de lo que el espejo da por anexado, y eso **falla cerrado como «cola truncada»**.
+
+   **El fallo cerrado se queda** —«no saber es no arrancar» es la disciplina de todo este subsistema—, pero **el texto
+   de la orden de consola tiene que nombrar las DOS causas posibles**: manipulación del espejo **o** un vaciado
+   interrumpido. Hoy sólo sugeriría la primera, y eso manda al operador a buscar un atacante donde puede haber habido
+   un corte de corriente. Es exactamente la clase de defecto que M25 ha corregido cinco veces: *el estado existe en el
+   código y no llega al mensaje*.
+
+2. **La parte asíncrona no tiene prueba.** El núcleo síncrono cubre todo menos **la lectura de la base**: la consulta
+   y el `connect()` **no se han ejecutado nunca**. Es trabajo de la pieza de integración, y hasta entonces esa
+   consulta es código **sin probar**, no código probado por el núcleo.
+
 ## 1. Las cuatro órdenes, y qué existe ya de cada una
 
 Fuente: ADR-0004 **§8.6 y §8.7** (`docs/decisions/0004-persistence.md:481-502`). La validación del diario importado

@@ -586,6 +586,15 @@ delante del espejo».
 acompaña—, **sólo** desde la orden de consola `restore-historical`, con `api` y `worker` parados y bajo el **cerrojo
 exclusivo** del fichero. Todo lo demás sigue naciendo en el espejo con `stage`.
 
+**Lo que NO es una excepción a esto, aunque también escriba el fichero (añadido el 2026-11-26):** la reconstrucción de
+`melora journal rebuild-from-db`. Reescribe el fichero **entero** desde el espejo cuando se pierde el volumen de
+instancia, pero **no crea ninguna línea**: las recompone **byte a byte** desde las filas del espejo, que sigue siendo
+la autoridad. Y se **verifica** contra el punto de control, que **sobrevive** a ese escenario porque vive en el volumen
+`keyring` (`platform/config.security_journal_checkpoint_directory`); si no cuadra, **fallo cerrado sin escribir nada**.
+
+La diferencia que conviene no aplanar: una línea que **nace** en el fichero existe sin pasar por el espejo; una línea
+**reconstruida** ya estaba en el espejo y vuelve al fichero. La primera necesita la excepción; la segunda no.
+
 **Y no es un agujero de autoridad:** el digest que se supera tiene que ser el de un `user_deleted` que devuelve
 `read_effective_records`, o sea del diario cuya **cadena de hashes** se valida en ese mismo camino, que para este
 propósito es una autoridad más fuerte que una tabla de la base restaurada —ella no tiene esos tombstones—.
