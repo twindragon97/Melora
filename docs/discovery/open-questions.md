@@ -4746,8 +4746,38 @@ se aplicó a sí misma para la mitad de «línea reescrita»: **el discriminador
 Que la mitad hermana ya se cerrara así y esta siguiera planteada por generaciones es, otra vez, el patrón de «dos
 sitios decidiendo lo mismo» de esta pieza.
 
-**Lo que esto NO dice**, para no pasarme de lo medido: no he medido qué hace hoy la reconciliación ante una línea
-sin fila, ni si el paso 8 puede dejar una ventana larga. Eso es lo que habría que acotar antes de implementar.
+#### La acotación que faltaba, hecha el mismo día — y mueve el sitio
+
+Eran las dos cosas que la medición anterior **no** cubría. Medidas ya:
+
+**1 · Qué hace hoy la reconciliación ante una línea que nadie firma: la acepta y la reproduce.** El **paso 2**
+(`append_missing_tombstones`) corre con la política `ReconciliationFlush`, que **admite a propósito el fichero por
+delante del espejo** («base restaurada», `reconcile.py:392-404`). Y el **paso 8**
+(`replay_journal_into_mirror`, `reconcile.py:604-614`) recorre **todas** las generaciones desde el contador del
+espejo hasta la última del fichero y las **inserta en el espejo**, una por transacción, sin más comprobación que la
+cadena —que una línea forjada **con la cadena bien recalculada supera**—. O sea que el ataque no sólo no se
+rechaza: **el propio paso 8 es quien lo materializa en la base**.
+
+**2 · La ventana de la clase excepcional es corta, pero es EXACTAMENTE la ventana equivocada.** La línea
+`tombstones_overridden` nace en el fichero desde la consola, y su fila del espejo la escribe **el paso 8** de la
+reconciliación siguiente. Así que una comprobación puesta **en la reconciliación** —que es donde el ADR manda
+ponerla— correría **antes del paso 8**, o sea **justo cuando la línea legítima todavía no tiene fila**.
+
+**La consecuencia, que es lo que esta acotación compra:** excluir esa clase **por su `kind`** no es un refinamiento
+opcional, es **la condición para que la comprobación no rompa una orden legítima tuya**. Si se implementara «toda
+línea sin fila es sospechosa», la primera víctima sería `restore historical --ignore-tombstones`, que es una orden
+de recuperación. Y hay respaldo para excluirla sin inventar nada: el escritor **ya** trata esa clase como
+«nace en el fichero, no en el espejo» y se niega a anexarla desde el espejo (`writer.py:908-915`).
+
+**Qué queda decidido con esto, para que quien lo implemente no vuelva a deliberar:** la comprobación va **en la
+reconciliación y antes del paso 8**, **por filas** y no por generaciones, y **excluye `tombstones_overridden` por
+`kind`**. Con eso el falso positivo rutinario desaparece y la única excepción legítima queda cubierta por el mismo
+invariante que el escritor ya sostiene.
+
+**Y lo que sigue sin medir, dicho para no pasarme:** no he probado que una línea forjada con la cadena recalculada
+atraviese de verdad los pasos 2 y 8 de punta a punta; lo afirmo **leyendo el código**, no ejecutándolo. Antes de
+implementar conviene una prueba de integración que lo demuestre, porque si algún otro paso ya la rechazara, el
+agujero sería menor de lo que parece y la prioridad bajaría.
 
 ### D-405 · Un punto de control ausente o inverificable sigue sin negar el arranque (2026-11-30, decidida)
 
