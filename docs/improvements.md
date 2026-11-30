@@ -4566,6 +4566,60 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 114. Séptima ronda: PASS las dos, y los tres que quedan ABIERTOS por la regla de parada (2026-11-30)
+
+Revisión **PASS** y auditoría **PASS** sobre `d77a82b0`. Puse la **regla de parada por delante del encargo**: *un
+hallazgo no bloqueante se registra y NO reabre el ciclo; sólo un BLOCK lo reabre*. Las dos devolvieron no
+bloqueantes, así que esto es el registro y aquí se cierra el re-cierre.
+
+**Lo que la auditoría confirmó, y era la pregunta que más pesaba.** La frontera afirma «nada tocado» para cualquier
+fallo, y eso sólo vale si es **verdad en todos los caminos**. Lo verificó hoja por hoja: dentro de la llamada
+envuelta no hay **ni un escritor** —ni fichero temporal, ni fila de auditoría, ni punto de control apartado, ni
+log—, los `SELECT` del espejo **no llevan `FOR UPDATE`**, y `default_checkpoint_file()` es construcción de rutas
+pura, **sin `mkdir`**. La afirmación se sostiene.
+
+Y confirmó lo que a mí me parecía el argumento más fuerte de la frontera, con el detalle que lo decide: el
+`RecursionError` del codec de `jsonb` **llega crudo y no envuelto en `DBAPIError`** (SQLAlchemy sólo envuelve un
+error no-DBAPI cuando el contexto es nulo), así que **no** cae en la rama de base de datos —que daría **1**— sino en
+la frontera, que da **2**. Si se hubiera envuelto, la frontera no lo vería.
+
+### Los tres abiertos
+
+**1. Una corrección a mi commit, y el recuento es peor que el del informe.** Escribí que el arreglo de
+`read_checkpoint` «cubre a sus **tres** llamadores»; la auditoría dijo cuatro; **medido por mí: son SEIS sitios de
+llamada en CUATRO módulos** (`checkpoint.py:221`, `journal_import.py:192` y `:422`, `rebuild.py:196` y `:369`,
+`startup.py:460`). Es la novena vez hoy que una afirmación mía sale más estrecha que el dato, y van dos de recuento
+—la regla de «contar antes de llamarlo norma» aplica también a los llamadores—.
+
+Lo que importa de ese sexto: `checkpoint.py:221` es `_read_valid_checkpoint`, del camino que **escribe**. Con el
+arreglo, un fichero anidado pasa de reventar el vaciado a clasificarse `UNVERIFIABLE`, y entonces
+`_set_aside_unverifiable` **lo renombra a `.rejected-*` y el punto de control nuevo lo reemplaza**. O sea que el
+arreglo convierte un cuelgue *fail-closed* en una **escritura**. **No es un agujero** —la prueba se conserva con su
+nombre apartado, es exactamente lo que ya pasa con un fichero de basura, y quien pueda escribir ese fichero ya
+conseguía lo mismo escribiendo basura—, pero mi frase describía menos de lo que el código hace.
+
+**2. El último miembro vivo de la familia, y está en `rebuild`.** `rebuild.py:464` captura
+`(JournalFormatError, ValueError, TypeError)` y **le falta `RecursionError`**, mientras su gemela
+`_cross_check_against_mirror` (`journal_import.py:730`) ya lo lleva **con mi propio comentario explicando por qué**.
+Entrada idéntica (el **volcado restaurado**: no confiable y **sin clave**) y disparador idéntico. Y el bloque del
+CLI que valida la reconstrucción **no tiene frontera**, así que sale traza y **1** donde el contrato dice **2**. No
+escribe nada: la validación precede a la compuerta y al apartado. **Preexistente, no de este diff.**
+
+**El arreglo es una palabra en una tupla más su prueba gemela**, y no lo hago por la regla de parada que yo mismo
+puse antes de preguntar: hacerlo sería la octava ronda con sus dos baterías. Queda especificado para que sea una
+pieza de cinco minutos cuando el owner quiera.
+
+**3. La frontera afirma además «repetir no ayuda»**, y para un `MemoryError` eso es un consejo **pesimista** —repetir
+podría ayudar—. El daño es un consejo, no un estado falso, y el compromiso ya está escrito en el código.
+
+### Lo que quedó comprobado y no hace falta tocar
+`type(exc).__name__` **siempre** es un identificador del código: no hay `pickle`, ni `yaml.load`, ni `eval`/`exec` en
+el subsistema ni en las copias, y `json.loads` no instancia clases de usuario. `UNREADABLE` está bien elegido: ya
+agrupaba E/S, no-fichero-corriente, exceso de tamaño, JSON inválido y no-dict, la señal de hostilidad es
+`INVALID_MAC` —que un atacante sin clave no puede producir— y `.reason` sólo llega a líneas de registro, nunca a una
+decisión. Y `startup.py` queda cubierto: su avance del punto de control ya tiene `except Exception` y el contraste de
+ventana falla **cerrado**.
+
 ## 113. Seis rondas enumerando no convergen: la frontera estructural, y tres afirmaciones mías acotadas (2026-11-30)
 
 La sexta auditoría dio el juicio que hacía falta y no un hallazgo más: *«seis rondas añadiendo tipos a tuplas es
