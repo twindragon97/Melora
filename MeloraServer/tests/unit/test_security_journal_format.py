@@ -314,9 +314,26 @@ def test_parse_line_exige_payload_diccionario(value: object) -> None:
 
 
 def test_el_mensaje_de_tipo_no_lleva_el_valor_crudo() -> None:
-    with pytest.raises(JournalFormatError) as raised:
+    # El `match` no es adorno: sin el, la prueba pasaria por CUALQUIER rechazo de `parse_line` --y entonces el
+    # «no lleva el valor» seria cierto por no haber llegado al mensaje de tipo, no por estar acotado.
+    with pytest.raises(JournalFormatError, match="^kind debe ser texto") as raised:
         parse_line(_forged_with(kind=123456789))
     assert "123456789" not in str(raised.value)
+
+
+@pytest.mark.parametrize("broken_sha", ["0" * 64, 123], ids=["texto_que_no_cuadra", "que_no_es_texto"])
+def test_el_sha_se_comprueba_ANTES_que_los_tipos(broken_sha: object) -> None:
+    """Fija el ORDEN, que es un requisito explicito del arreglo de tipos: no cambiar ningun rechazo anterior.
+
+    Ninguna prueba pinchaba que el bloque de tipos siga DESPUES del sha y de la forma canonica (lo señalo la
+    revision). Aqui la linea trae a la vez un `kind` mal tipado y un sha roto: tiene que hablar el sha. Y el segundo
+    caso cubre de paso que un `sha256` que no es texto se niega por ahi y no necesita atarse en el bloque de tipos,
+    porque `_line_hash` siempre devuelve texto y la igualdad nunca cuadra.
+    """
+    fields = json.loads(_forged_with(kind=123))
+    fields["sha256"] = broken_sha
+    with pytest.raises(JournalFormatError, match="^sha256 no coincide con el contenido$"):
+        parse_line(canonical_json(fields))
 
 
 def test_validate_chain_da_journal_format_error_y_no_type_error_con_subject_digest_que_no_es_texto() -> None:
