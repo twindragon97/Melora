@@ -303,9 +303,13 @@ def test_flush_se_niega_LIMPIAMENTE_si_la_cola_trae_una_generacion_que_el_escrit
     """La asimetria lector/escritor de §6.6, cerrada por el extremo que importa: la FORMA de la negativa.
 
     El arreglo del 2026-11-30 esta en `parse_line`, que lanza `JournalFormatError`. Lo que esta prueba mide es que
-    ese error no se asoma crudo: `_read_tail` lo convierte en `JournalCorrupt`, que es el unico tipo que el arranque
-    sabe volver negativa limpia (y `flush_and_checkpoint` se llama tambien desde las peticiones, asi que una traza
-    ahi seria un 500). Era un hecho que yo afirme leyendo el codigo y que nadie habia medido; ahora esta medido.
+    ese error no se asoma crudo: `_read_tail` lo convierte en `JournalCorrupt`, que es el unico tipo que el
+    ARRANQUE sabe volver negativa limpia (`initialize_and_flush_journal` captura solo `JournalCorrupt`, asi que
+    cualquier otro tipo cae en el `except Exception` generico con `logger.exception` y el operador ve una traza).
+
+    Donde NO importa, dicho porque yo escribi aqui lo contrario y era falso: los seis sitios de PETICION que llaman
+    `flush_and_checkpoint` envuelven en `except Exception` y registran solo la clase, asi que por esa via nunca hubo
+    un 500 ni con el error crudo. Lo di por bueno de un informe sin comprobar que hacia el llamador con la excepcion.
 
     El `match` fija el motivo a proposito: `flush` levanta `JournalCorrupt` desde media docena de sitios, y sin el
     «se nego» solo demostraria que algo fallo (`.claude/rules/testing.md`, 2026-11-30).

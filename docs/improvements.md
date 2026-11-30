@@ -4566,6 +4566,82 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 111. Las dos puertas sobre `d42dc61d`: PASS las dos, cinco hermanas del mismo defecto, y una afirmación mía falsa (2026-11-30)
+
+Revisión **PASS** y auditoría **PASS** sobre el arreglo de la asimetría lector/escritor del diario. Las dos
+convergieron, por caminos distintos, en que **el campo que cerré tiene cinco hermanos**: el sha de cada línea se
+calcula sobre el contenido **tal cual**, así que **el hash no ata los tipos**, y `parse_line` sólo ataba el conjunto
+de claves, `v`, el sha propio, la forma canónica y la generación.
+
+**Medido por mí** (no inferido): `bytes.fromhex(123)` → `TypeError: fromhex() argument must be str, not int`;
+`True != 1` es `False`; `1.0 != 1` es `False`.
+
+| campo | qué pasa hoy | dónde revienta |
+|---|---|---|
+| `subject_digest` no texto | `TypeError` que **se escapa** de `validate_chain` | `format.py:260`, `except` de la 263 |
+| `v` booleano o `1.0` | **pasa** como versión soportada | `format.py:213` (compara con `!=`) |
+| `payload` no diccionario | `AttributeError` crudo | `reconcile.py:193/595`, `journal_import.py:627` |
+| `at` cualquier tipo | `fromisoformat` **fuera de todo `try`** | `reconcile.py:646` |
+| `digest_key_version` no hasheable | `TypeError` en un conjunto | `reconcile.py:154` |
+
+**Decisión: se arreglan, y no quedan como «preexistente ajeno».** Las dos puertas recomendaban dejarlo para otra
+pieza, y lo que cambia mi decisión es un dato que verifiqué yo: **`journal_import.py:606` llama a `validate_chain`
+sobre el fichero IMPORTADO y sólo captura `JournalFormatError`**. O sea que el primero de la tabla sale como **traza
+cruda al importar una exportación** y rompe el contrato de salida del CLI que P9 define (2 = rechazado, nada tocado).
+No hace falta acceso de escritura al volumen del diario: basta un fichero que el operador importe, que es
+exactamente el asunto de P9. Va como pieza propia pero **dentro** del re-cierre.
+
+**Una cosa en la que NO sigo a la auditoría, con motivo.** Propone añadir `TypeError` al `except` de `format.py:263`.
+Si el lector ata los tipos, ese `TypeError` deja de ser alcanzable: capturarlo sería código defensivo **muerto** que
+además podría tapar un error de programación real. Un solo sitio valida y el resto confía
+(`.claude/rules/code-style.md`: nada de abstracciones ni defensas especulativas, y fuera el código muerto).
+
+### Y una afirmación mía que era FALSA, corregida por la auditoría
+
+Escribí —en el plan y en un docstring de prueba— que `flush_and_checkpoint` se llama desde las peticiones «así que una
+traza ahí sería un 500». **No lo es.** Lo medí después: los **seis** sitios de petición
+(`password_change.py`, `user_access_change.py`, `user_account_deletion.py`, `owner_transfer.py`,
+`credential_reset_redeem.py`, `owner_break_glass.py`) envuelven en `except Exception` y registran **sólo
+`type(exc).__name__`**. Por esa vía **nunca hubo un 500**.
+
+**El fallo fue de método y es mío:** tomé la afirmación del informe de una auditoría anterior, comprobé que el
+llamador **existía** y **no** comprobé qué hace con la excepción. Es el mismo descuido que llevo toda la sesión
+cerrando en otros. El motivo **verdadero** del arreglo es el **arranque**: `initialize_and_flush_journal` captura
+sólo `JournalCorrupt`, así que cualquier otro tipo cae en el `except Exception` genérico con `logger.exception` y el
+operador ve una traza. Corregido en los dos sitios donde lo había escrito.
+
+### Lo que la auditoría aportó y la revisión no, dejado ABIERTO con motivo
+
+1. **Beneficio que el commit no se atribuía:** antes, `_read_tail` hacía `int(fields["generation"])` **fuera** del
+   `try` que convierte a `JournalCorrupt`, así que una generación `"abc"` ponía **texto del atacante** en la traza
+   del arranque (`logger.exception`). El arreglo no sólo limpia la forma de la negativa: **cierra una fuga de valor
+   al registro del operador**. Esto ya está hecho; se anota porque el mensaje de commit no lo reclamaba.
+2. **`reconcile.py:153-156` interpola `digest_key_version` tal cual** en un `JournalReconciliationError`, y ese tipo
+   está en `_SANITIZED_ERRORS`, que **promete** mensajes sin datos del atacante. Con versiones forjadas como texto,
+   el `repr` mete bytes del atacante **sin tope de longitud** en el registro, y una cadena JSON puede llevar saltos
+   de línea → **inyección de líneas de registro**. Abierto: es una decisión sobre qué imprimir, no un tipo que atar,
+   y no llega a HTTP. Preexistente.
+3. **El operador no ve el motivo al negarse el arranque** (`startup.py:159-161` da sólo la clase), así que no puede
+   distinguir una escritura truncada de una línea forjada, y la nota con `melora journal import-from-backup` sólo
+   sale en las negativas de punto de control. Abierto, no bloqueante, y sin fuga: los textos de `JournalFormatError`
+   son fijos o pasan por `_describe_untrusted`.
+4. **Hipótesis, no medida y fuera del diff:** `export.py:77` y `checkpoint.py:145` usan el **mismo** `_MAC_LABEL` y el
+   mismo mensaje, así que el bloque `journal_export` de un manifiesto sería trasplantable a `journal.checkpoint`. Lo
+   frena que el estado resultante es una atestación **auténtica** de un punto anterior y que
+   `verify_journal_against_mirror` niega si el espejo va por delante, y `journal_import.py:28-30` indica que la
+   reutilización es deliberada. Se anota para que exista la ficha, no como hallazgo.
+5. **Dos límites del canario del forjado:** el control positivo no comprueba que la línea pase
+   `validate_chain`/`_check_subject`, y no había igualdad **byte a byte** contra `build_line`. Lo segundo entra en la
+   pieza en curso; lo primero queda abierto y sólo importaría si alguien usa el helper para sembrar una **cadena**.
+6. **Un comentario mío que aplanaba el alcance** (`test_security_journal_checkpoint.py`): dice «los dos lados
+   divergen» sin decir **para qué cola**. Con la cola nula y el lector real no divergen: el arranque también niega.
+   Es la misma clase de aplanado que mi nota «citar una medición con su alcance». Pendiente de una cláusula.
+
+Y una corrección de recuento, que no cambia la conclusión: el mensaje de `d42dc61d` dice «los seis llamadores
+restantes de `parse_line`». Hay **diez** sitios de llamada en `src`. La conclusión —ninguna ruta sin capturar— se
+sostiene, por un motivo que el mensaje no da: los seis de `journal_import` que no capturan son **posteriores** a
+`_validate_export_shape`, que ya parseó todas las líneas, así que no pueden lanzar.
+
 ## 110. Un tope nulo convierte el purgado por lotes en «borra todo», y así salió una roja (2026-11-30)
 
 **Cómo apareció.** La cuarta batería de integración de P9, corrida sola, volvió con

@@ -1061,7 +1061,32 @@ dejar ausente**. El siguiente paso natural, cuando reaparezca, es registrar **qu
 No se persigue más ahora, y se dice por qué: 1 rojo en ~90 ejecuciones, con la decisión cubierta por otras pruebas y
 con el arranque negándose igual. Perseguirlo ahora sale más caro que registrarlo bien.
 
-### 6.6 El lector del diario es más permisivo que el escritor (2026-11-30, PENDIENTE)
+### 6.6 El lector del diario es más permisivo que el escritor (2026-11-30, **HECHO** en `d42dc61d`)
+
+> **Estado al cerrar.** Arreglado en `parse_line`, **al final** de la función para no cambiar el texto de ningún
+> rechazo anterior. Y apareció **la otra mitad de la misma asimetría**, que esta sección no preveía: el sha se calcula
+> sobre el contenido tal cual, así que los **tipos** de los campos no están atados por el hash y una generación podía
+> llegar como `"7"`, `1.0`, `None` o `[1]`; `bool` es subclase de `int`, así que `true` se colaba **como generación 1**.
+> Sin rechazo eso no salía como negativa del diario sino como `TypeError` crudo (`reconcile.py` compara con `<`) o
+> `ValueError` (`writer.py` hace `int(...)`). Van las dos en el mismo commit.
+>
+> **No hubo que tocar el escritor**, y eso era un hecho que yo había afirmado leyendo el código y que **nadie había
+> medido** —lo señaló el propio agente en su informe, honestamente, y tenía razón—. Ahora está medido: una prueba
+> nueva del escritor planta la línea de generación 0 y exige `JournalCorrupt` con el motivo fijado.
+>
+> **Y esa prueba, vista en rojo, demuestra en vivo la regla que escribí esta misma mañana:** sin la guarda `flush`
+> **sigue** lanzando `JournalCorrupt`, pero por otro motivo («el diario va por detrás de lo que el espejo dio por
+> anexado»). Un `pytest.raises` pelado habría seguido **verde**. Es la mejor prueba de que el `match` no es adorno.
+>
+> El forjado de la línea vive en **un solo cuerpo** (`tests/support/forged_journal_line.py`) porque lo necesitan las
+> pruebas del lector y las del escritor: si deja de ser fiel, las dos se vuelven **vacuas a la vez** y ninguna avisa.
+> Novena aparición de «dos sitios decidiendo lo mismo», cerrada al nacer.
+>
+> Medido: `tests/unit tests/architecture` → **9141 passed, 30 skipped** (231 s), línea de resumen leída. Cuadra con
+> las 9130 anteriores más las 11 nuevas. Los dos comentarios menores del final de esta sección también están puestos.
+> Queda pendiente la integración, que es la medición que cuenta, y las dos puertas sobre este diff.
+
+Lo que sigue es la redacción original, que se conserva porque explica **por qué** importaba:
 
 Lo encontró la puerta de revisión sobre la guarda nueva de `write_checkpoint`, y lo dejó dicho como **inferido
 leyendo el código, no medido**. Hay que medirlo antes de arreglarlo, pero la asimetría está a la vista:
@@ -1083,9 +1108,24 @@ historia en el espejo, `_window_is_attested` ya lo frenaba antes de la guarda. O
 concreto —instancia recién nacida, o espejo vacío—, no de cualquier instancia. La **asimetría** lector/escritor es
 real igual; lo que no era real es el alcance que le puse.
 
-**Y un efecto que la auditoría vio y la revisión no:** `flush_and_checkpoint` se llama **también desde las
-peticiones** (`app.py`, sobre la 1101), así que en ese estado no fallaría sólo el arranque: **fallaría una petición**.
-Eso sube la prioridad del arreglo del lector.
+~~**Y un efecto que la auditoría vio y la revisión no:** `flush_and_checkpoint` se llama **también desde las
+peticiones** (`app.py`, sobre la 1101), así que en ese estado no fallaría sólo el arranque: **fallaría una
+petición**. Eso sube la prioridad del arreglo del lector.~~
+
+**FALSO, y el error es mío de método (corregido el 2026-11-30 por la auditoría del arreglo).** Lo medí yo después:
+los **seis** sitios de petición que llaman `flush_and_checkpoint` —`password_change.py`, `user_access_change.py`,
+`user_account_deletion.py`, `owner_transfer.py`, `credential_reset_redeem.py` y `owner_break_glass.py`— envuelven en
+`except Exception` y registran **sólo `type(exc).__name__`**. Por esa vía **nunca hubo un 500**, ni con el error
+crudo.
+
+Lo que falló no fue la lectura ajena, fue la mía: tomé la afirmación de un informe, comprobé que el llamador
+**existía** y **no** comprobé qué hace con la excepción. Es el mismo descuido que llevo toda la sesión cerrando en
+otros, cometido por mí; y es la cuarta vez hoy que una afirmación mía resulta más amplia que lo medido.
+
+**Dónde sí importa, que es el motivo verdadero:** el **arranque**. `initialize_and_flush_journal` captura **sólo**
+`JournalCorrupt`, así que cualquier otro tipo cae en el `except Exception` genérico con `logger.exception` y el
+operador ve una traza en vez de la negativa. La prueba nueva mide algo valioso; lo que estaba mal era su
+justificación.
 
 **Lo que la guarda nueva ya arregla:** ese camino ya no firma, lanza. O sea que la guarda vale más de lo que yo creía
 al pedirla — no es higiene, cierra eso.
