@@ -819,6 +819,15 @@ def _journal_import_loss_leftover(
     )
 
 
+_CONTRADICTING_CHECKPOINT_REMEDY = (
+    "ATENCIÓN: el diario está escrito y entero, pero la resiembra falló y en el directorio del punto de control quedó "
+    "un punto de control PRESENTE que contradice al diario: el arranque SE NEGARÁ y repetir la orden no ayuda (el "
+    "diario ya existe). Trabajo manual: retira ese fichero del directorio del punto de control (renómbralo o muévelo "
+    "fuera, no lo borres); el arranque dejará de negarse y el vaciado siguiente repondrá uno nuevo. NO arranques los "
+    "servicios hasta hacerlo."
+)
+
+
 def _journal_has_content(journal_file: Path) -> bool:
     """Si el diario esta escrito. Se usa SOLO tras una interrupcion, y es fiable en esa situacion: la primitiva
     (`writer._write_new_journal`) trunca a 0 antes de relanzar cualquier fallo anterior al `fsync` (y ademas lo borra),
@@ -1055,6 +1064,8 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
             ),
             file=sys.stderr,
         )
+        if result.checkpoint_left_contradicting:
+            print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
         if not isinstance(exc, Exception):
             raise SystemExit(3) from None
         return 3
@@ -1076,6 +1087,9 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
             "La restauración ha quedado marcada como pendiente: al arrancar `api` la reconciliación revocará TODAS las "
             "sesiones y refrescos, incluidos los de las cuentas resucitadas."
         )
+    if result.checkpoint_left_contradicting:
+        print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+        return 3
     print("Arranca ahora los servicios (docker compose up -d api worker).")
     return 0
 
@@ -1108,6 +1122,9 @@ def _describe_checkpoint(result: JournalRebuildResult) -> str:
             + (
                 "se resembró uno nuevo desde la cola reconstruida, así que no prueba frescura. "
                 if result.checkpoint_reseeded
+                else "NO se pudo resembrar uno nuevo y hay un punto de control PRESENTE que contradice al diario "
+                "(el arranque se negará). "
+                if result.checkpoint_left_contradicting
                 else "NO se pudo resembrar uno nuevo: el punto de control queda AUSENTE y lo repondrá el vaciado "
                 "siguiente (el arranque no se negará). "
             )
@@ -1220,6 +1237,7 @@ async def _record_journal_rebuild_audit(
             "records_lost": result.records_lost,
             "checkpoint_set_aside": result.checkpoint_set_aside,
             "checkpoint_reseeded": result.checkpoint_reseeded,
+            "checkpoint_left_contradicting": result.checkpoint_left_contradicting,
             "checkpoint_state": ImportedCheckpointState(result.checkpoint_state.value),
         }
         if database_was_restored
@@ -1239,9 +1257,14 @@ async def _record_journal_rebuild_audit(
                         result.last_generation,
                         result.checkpoint_verified and not result.checkpoint_set_aside,
                         # Con el punto de control apartado, «ausente» describe lo que queda tras la orden (lo esta si la
-                        # resiembra fallo): el estado leido era USABLE y leerlo como tal diria «inverificable».
+                        # resiembra fallo SIN dejar uno contradictorio): el estado leido era USABLE y leerlo como tal
+                        # diria «inverificable». Si quedo uno contradictorio, el fichero existe.
                         result.checkpoint_state is CheckpointState.ABSENT
-                        or (result.checkpoint_set_aside and not result.checkpoint_reseeded),
+                        or (
+                            result.checkpoint_set_aside
+                            and not result.checkpoint_reseeded
+                            and not result.checkpoint_left_contradicting
+                        ),
                         result.checkpoint_generation,
                         **declaration_facts,
                     ),
@@ -1306,6 +1329,9 @@ def _describe_journal_import(result: JournalImportResult) -> str:
                 "se resembró uno nuevo desde la cola de la exportación, así que no prueba frescura: sólo el MAC de la "
                 "exportación respalda el diario. "
                 if result.checkpoint_reseeded
+                else "NO se pudo resembrar uno nuevo y hay un punto de control PRESENTE que contradice al diario (el "
+                "arranque se negará). "
+                if result.checkpoint_left_contradicting
                 else "NO se pudo resembrar uno nuevo: sólo el MAC de la exportación respalda el diario. "
             )
             + f"Faltan al menos {result.records_lost} registro(s) (suelo, de cualquier clase)."
@@ -1460,6 +1486,8 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
             + _journal_import_loss_leftover(result.records_lost),
             file=sys.stderr,
         )
+        if result.checkpoint_left_contradicting:
+            print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
         if not isinstance(exc, Exception):
             raise SystemExit(3) from None
         return 3
@@ -1469,6 +1497,9 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         f"{_describe_journal_import(result)}\n"
         f"LÍMITE: {result.freshness_limit} La frescura NO se ha probado."
     )
+    if result.checkpoint_left_contradicting:
+        print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+        return 3
     if not result.checkpoint_reseeded:
         print(
             "AVISO: el diario está bien y el arranque NO se negará, pero el punto de control quedó AUSENTE (no se "
@@ -1570,6 +1601,7 @@ async def _record_journal_import_audit(settings: Settings, result: JournalImport
                         checkpoint_set_aside=result.checkpoint_set_aside,
                         records_lost=result.records_lost,
                         checkpoint_reseeded=result.checkpoint_reseeded,
+                        checkpoint_left_contradicting=result.checkpoint_left_contradicting,
                         checkpoint_state=ImportedCheckpointState(result.checkpoint_state.value),
                     ),
                 ),

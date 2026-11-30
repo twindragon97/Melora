@@ -225,10 +225,22 @@ class JournalImportResult:
     checkpoint_set_aside: bool = False
     #: Suelo de registros del diario (de cualquier clase, no necesariamente cuentas) que faltan; 0 si coincide.
     records_lost: int = 0
-    #: `False` solo si se aparto el viejo y la resiembra fallo: el diario esta bien y el arranque no se niega; el
-    #: punto de control quedo ausente y lo repondra el vaciado siguiente.
+    #: `False` solo si se aparto el viejo y la resiembra no dejo la cola atestiguada. Por si solo NO dice si el
+    #: arranque se negara: eso lo dice `checkpoint_left_contradicting`.
     checkpoint_reseeded: bool = True
+    #: `True` solo si la resiembra fallo Y hay un punto de control USABLE en disco que `classify_checkpoint` no da por
+    #: `CORRECT`: el arranque SE NEGARA con el diario ya escrito y la orden no es repetible; el operador debe retirar
+    #: ese fichero del directorio. Con `False` y `checkpoint_reseeded=False` el punto de control quedo ausente, o
+    #: usable y legitimamente por detras: el arranque no se niega y lo repone el vaciado siguiente. Mismo hecho que en
+    #: `JournalRebuildResult`.
+    checkpoint_left_contradicting: bool = False
     freshness_limit: str = FRESHNESS_LIMIT
+
+    def __post_init__(self) -> None:
+        if not self.checkpoint_reseeded and not self.checkpoint_set_aside:
+            raise ValueError("El resultado de la importacion es incoherente: resiembra fallida sin apartado.")
+        if self.checkpoint_left_contradicting and self.checkpoint_reseeded:
+            raise ValueError("El resultado de la importacion es incoherente: punto de control contradictorio y resembrado.")
 
 
 async def import_journal_export(
@@ -377,6 +389,7 @@ def import_journal_from_rows(
             _restore_checkpoint_or_log(checkpoint_file, set_aside_path)
         raise
     checkpoint_reseeded = True
+    checkpoint_left_contradicting = False
     if superseded:
         # El destino esta ausente, asi que `write_checkpoint` no contrasta nada: el sha sale de la linea importada.
         try:
@@ -397,9 +410,28 @@ def import_journal_from_rows(
             reread = read_checkpoint(checkpoint_file, keyring, instance_id)
             if (reread.state, reread.generation, reread.sha256) != (CheckpointState.USABLE, last_generation, last_sha256):
                 checkpoint_reseeded = False
+                # Solo un USABLE se contrasta al arrancar, y por detras con el sha correcto es CORRECT: se pregunta a
+                # `classify_checkpoint`, que es quien decide alli, en vez de comparar con la cola.
+                checkpoint_left_contradicting = (
+                    reread.state is CheckpointState.USABLE
+                    and reread.generation is not None
+                    and reread.sha256 is not None
+                    and classify_checkpoint(
+                        checkpoint_generation=reread.generation,
+                        checkpoint_sha256=reread.sha256,
+                        last_file_generation=last_generation,
+                        sha256_at_checkpoint_generation=(
+                            parse_line(lines[reread.generation - 1])["sha256"]
+                            if 1 <= reread.generation <= len(lines)
+                            else None
+                        ),
+                    )
+                    is not CheckpointVerdict.CORRECT
+                )
                 logger.error(
-                    "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d",
-                    reread.state.value, last_generation,
+                    "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d "
+                    "contradicts_journal=%s",
+                    reread.state.value, last_generation, checkpoint_left_contradicting,
                 )
         except OSError as error:
             # Un fallo de la resiembra NO es un fallo de la importacion: el diario ya esta escrito y entero, y un
@@ -424,6 +456,7 @@ def import_journal_from_rows(
         checkpoint_set_aside=superseded,
         records_lost=records_lost,
         checkpoint_reseeded=checkpoint_reseeded,
+        checkpoint_left_contradicting=checkpoint_left_contradicting,
     )
 
 

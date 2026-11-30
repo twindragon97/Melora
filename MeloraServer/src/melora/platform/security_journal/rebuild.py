@@ -92,9 +92,15 @@ class JournalRebuildResult:
     #: restauracion. SUELO, no recuento: el punto de control puede ir legitimamente por detras del diario real. Cuenta
     #: registros de CUALQUIER clase, no cuentas de usuario. 0 si no hubo perdida.
     records_lost: int = 0
-    #: `False` solo si se aparto el viejo y la resiembra fallo: el diario esta bien, el punto de control quedo ausente
-    #: (no niega el arranque) y lo repondra el vaciado siguiente.
+    #: `False` solo si se aparto el viejo y la resiembra no dejo la cola atestiguada. Por si solo NO dice si el
+    #: arranque se negara: eso lo dice `checkpoint_left_contradicting`.
     checkpoint_reseeded: bool = True
+    #: `True` solo si la resiembra fallo Y hay un punto de control USABLE en disco que `classify_checkpoint` no da por
+    #: `CORRECT`: el arranque SE NEGARA con el diario ya escrito y la orden no es repetible; el operador debe retirar
+    #: ese fichero del directorio. Con `False` y `checkpoint_reseeded=False` el punto de control quedo ausente, o
+    #: usable y legitimamente por detras: el arranque no se niega y lo repone el vaciado siguiente. Son dos hechos con
+    #: consecuencias opuestas y por eso no comparten un booleano.
+    checkpoint_left_contradicting: bool = False
 
     def __post_init__(self) -> None:
         # Un solo dato manda: «hubo contraste» y «hay generacion atestiguada» no pueden discrepar.
@@ -109,6 +115,8 @@ class JournalRebuildResult:
             raise ValueError("El resultado de la reconstruccion es incoherente: punto de control por delante sin apartar.")
         if not self.checkpoint_reseeded and not self.checkpoint_set_aside:
             raise ValueError("El resultado de la reconstruccion es incoherente: resiembra fallida sin apartado.")
+        if self.checkpoint_left_contradicting and self.checkpoint_reseeded:
+            raise ValueError("El resultado de la reconstruccion es incoherente: punto de control contradictorio y resembrado.")
 
     @property
     def checkpoint_verified(self) -> bool:
@@ -320,6 +328,7 @@ def rebuild_journal_from_rows(
             _restore_checkpoint_or_log(checkpoint_file, set_aside_path)
         raise
     checkpoint_reseeded = True
+    checkpoint_left_contradicting = False
     if superseded:
         try:
             write_checkpoint(
@@ -338,9 +347,24 @@ def rebuild_journal_from_rows(
             expected_tail = (CheckpointState.USABLE, last_generation, last_hash_by_generation[last_generation])
             if (reread.state, reread.generation, reread.sha256) != expected_tail:
                 checkpoint_reseeded = False
+                # Solo un USABLE se contrasta al arrancar, y por detras con el sha correcto es CORRECT: se pregunta a
+                # `classify_checkpoint`, que es quien decide alli, en vez de comparar con la cola.
+                checkpoint_left_contradicting = (
+                    reread.state is CheckpointState.USABLE
+                    and reread.generation is not None
+                    and reread.sha256 is not None
+                    and classify_checkpoint(
+                        checkpoint_generation=reread.generation,
+                        checkpoint_sha256=reread.sha256,
+                        last_file_generation=last_generation,
+                        sha256_at_checkpoint_generation=last_hash_by_generation.get(reread.generation),
+                    )
+                    is not CheckpointVerdict.CORRECT
+                )
                 logger.error(
-                    "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d",
-                    reread.state.value, last_generation,
+                    "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d "
+                    "contradicts_journal=%s",
+                    reread.state.value, last_generation, checkpoint_left_contradicting,
                 )
         except OSError as error:
             # El diario ya esta escrito y entero y un punto de control AUSENTE no niega el arranque: no es un fallo.
@@ -357,6 +381,7 @@ def rebuild_journal_from_rows(
         checkpoint_set_aside=superseded,
         records_lost=records_lost,
         checkpoint_reseeded=checkpoint_reseeded,
+        checkpoint_left_contradicting=checkpoint_left_contradicting,
     )
 
 

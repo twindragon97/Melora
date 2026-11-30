@@ -383,6 +383,9 @@ class SummaryKey(StrEnum):
     #: control firmado. El punto de control puede ir legitimamente por detras del fichero.
     RECORDS_LOST_FLOOR_COUNT = "records_lost_floor_count"
     CHECKPOINT_RESEEDED = "checkpoint_reseeded"
+    #: La resiembra fallo y quedo en disco un punto de control usable que contradice al diario: el arranque se niega.
+    #: Distinto de `CHECKPOINT_RESEEDED=False`, que tambien cubre el punto de control ausente (no niega nada).
+    CHECKPOINT_CONTRADICTS_JOURNAL = "checkpoint_contradicts_journal"
     #: Estado del punto de control al importar (`ImportedCheckpointState`): da contexto a `records_lost_floor_count`.
     CHECKPOINT_STATE_AT_IMPORT = "checkpoint_state_at_import"
     #: El operador declaro tecleando que la base SI se restauro (`rebuild-from-db --database-was-restored`): los
@@ -655,6 +658,7 @@ class ChangeSummary:
         checkpoint_set_aside: bool = False,
         checkpoint_reseeded: bool = True,
         checkpoint_state: ImportedCheckpointState | None = None,
+        checkpoint_left_contradicting: bool = False,
     ) -> ChangeSummary:
         """Lineas y generacion reconstruidas, y que paso con el punto de control. Ausente e inverificable son cosas
         distintas: `verified=False, absent=True` es ausente; `verified=False, absent=False`, inverificable.
@@ -670,7 +674,11 @@ class ChangeSummary:
         leerse como «avalado hasta N». Sin la declaracion el apunte es el de siempre, y pasar cualquiera de estos
         hechos es un error de programacion."""
         if not database_declared_restored and (
-            records_lost != 0 or checkpoint_set_aside or not checkpoint_reseeded or checkpoint_state is not None
+            records_lost != 0
+            or checkpoint_set_aside
+            or not checkpoint_reseeded
+            or checkpoint_state is not None
+            or checkpoint_left_contradicting
         ):
             raise ValueError("los hechos de la declaracion inversa solo tienen sentido con database_declared_restored")
         if database_declared_restored:
@@ -680,6 +688,12 @@ class ChangeSummary:
                 raise ValueError("la perdida y el apartado del punto de control no pueden discrepar")
             if not checkpoint_set_aside and not checkpoint_reseeded:
                 raise ValueError("checkpoint_reseeded solo tiene sentido si se aparto el punto de control")
+            if checkpoint_left_contradicting and checkpoint_reseeded:
+                raise ValueError("un punto de control resembrado no puede contradecir al diario")
+            if checkpoint_left_contradicting and checkpoint_absent:
+                raise ValueError("un punto de control que contradice al diario esta presente: no puede constar como ausente")
+            if checkpoint_set_aside and checkpoint_reseeded and checkpoint_absent:
+                raise ValueError("un punto de control resembrado esta presente: no puede constar como ausente")
             if (checkpoint_state is ImportedCheckpointState.USABLE) != (checkpoint_generation is not None):
                 raise ValueError("el punto de control es usable si y solo si hay generacion que registrar")
             if checkpoint_set_aside and checkpoint_verified:
@@ -704,6 +718,7 @@ class ChangeSummary:
                 facts += (
                     (SummaryKey.CHECKPOINT_SET_ASIDE, True),
                     (SummaryKey.CHECKPOINT_RESEEDED, checkpoint_reseeded),
+                    (SummaryKey.CHECKPOINT_CONTRADICTS_JOURNAL, checkpoint_left_contradicting),
                 )
         return cls(facts=facts)
 
@@ -719,6 +734,7 @@ class ChangeSummary:
         records_lost: int = 0,
         checkpoint_reseeded: bool = True,
         checkpoint_state: ImportedCheckpointState | None = None,
+        checkpoint_left_contradicting: bool = False,
     ) -> ChangeSummary:
         """Lineas y generacion importadas, hasta donde se cruzo con el espejo y cuantas lineas quedan por encima (sin
         fila del espejo con la que contrastarlas). `freshness_loss_accepted` es siempre `True`: la orden no importa sin
@@ -735,6 +751,8 @@ class ChangeSummary:
         cambiar los apuntes de quien no lo pasa."""
         if not checkpoint_set_aside and (records_lost != 0 or not checkpoint_reseeded):
             raise ValueError("records_lost y checkpoint_reseeded solo tienen sentido si se aparto el punto de control")
+        if checkpoint_left_contradicting and (not checkpoint_set_aside or checkpoint_reseeded):
+            raise ValueError("un punto de control contradictorio exige apartado y resiembra fallida")
         if checkpoint_set_aside and checkpoint_generation is None:
             # Solo se aparta un punto de control USABLE, asi que su generacion existe siempre. Sin esto, el estado
             # incoherente se podria construir y el apunte diria «se aparto» sin decir QUE se aparto, en silencio.
@@ -753,6 +771,7 @@ class ChangeSummary:
                 (SummaryKey.CHECKPOINT_SET_ASIDE, True),
                 (SummaryKey.RECORDS_LOST_FLOOR_COUNT, records_lost),
                 (SummaryKey.CHECKPOINT_RESEEDED, checkpoint_reseeded),
+                (SummaryKey.CHECKPOINT_CONTRADICTS_JOURNAL, checkpoint_left_contradicting),
             )
         elif checkpoint_generation is not None:
             facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)

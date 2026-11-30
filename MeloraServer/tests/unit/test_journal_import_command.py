@@ -56,7 +56,7 @@ def _validation(records_lost: int = 0) -> JournalImportValidation:
     )
 
 
-def _set_aside_result(*, reseeded: bool = True) -> JournalImportResult:
+def _set_aside_result(*, reseeded: bool = True, contradicting: bool = False) -> JournalImportResult:
     return JournalImportResult(
         lines_imported=5,
         last_generation=5,
@@ -69,6 +69,7 @@ def _set_aside_result(*, reseeded: bool = True) -> JournalImportResult:
         checkpoint_set_aside=True,
         records_lost=4,
         checkpoint_reseeded=reseeded,
+        checkpoint_left_contradicting=contradicting,
     )
 
 
@@ -844,6 +845,25 @@ def test_si_el_punto_de_control_no_se_repuso_se_avisa_despues_del_resultado(
 
     output = capsys.readouterr().out
     assert "punto de control quedó AUSENTE" in output and "NO se negará" in output
+
+
+def test_con_un_punto_de_control_contradictorio_sale_3_y_dice_que_retirarlo_a_mano(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.run.return_value = _set_aside_result(reseeded=False, contradicting=True)
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert "retira ese fichero" in captured.err and "no lo borres" in captured.err
+    assert "Arranca ahora" not in text and "NO se negará" not in text
+    assert "quedó AUSENTE" not in text
 
 
 def test_con_el_punto_de_control_repuesto_no_sale_el_aviso_de_ausente(

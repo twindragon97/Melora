@@ -744,6 +744,62 @@ def test_con_la_bandera_la_declaracion_inversa_reconstruye_audita_y_lo_dice(
     assert seams.audit.await_args.kwargs == {"database_was_restored": True}
 
 
+def test_con_un_punto_de_control_contradictorio_sale_3_y_dice_que_retirarlo_a_mano(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.rebuild.return_value = JournalRebuildResult(
+        5, 5, CheckpointState.USABLE, 10, True, 5, checkpoint_reseeded=False, checkpoint_left_contradicting=True
+    )
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 3
+
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert "retira ese fichero" in captured.err and "no lo borres" in captured.err
+    assert "Arranca ahora" not in text and "NO se negará" not in text and "no se negará" not in text
+    seams.audit.assert_awaited_once()
+
+
+def test_con_la_resiembra_fallida_y_el_punto_de_control_ausente_sigue_saliendo_0(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.rebuild.return_value = JournalRebuildResult(
+        5, 5, CheckpointState.USABLE, 10, True, 5, checkpoint_reseeded=False
+    )
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    assert cli._journal_rebuild_from_db(settings, database_was_restored=True) == 0
+
+    out = capsys.readouterr().out
+    assert "no se negará" in out and "Arranca ahora" in out
+
+
+def test_el_apunte_de_un_punto_de_control_contradictorio_no_lo_da_por_ausente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contradicting = JournalRebuildResult(
+        5, 5, CheckpointState.USABLE, 10, True, 5, checkpoint_reseeded=False, checkpoint_left_contradicting=True
+    )
+    absent = JournalRebuildResult(5, 5, CheckpointState.USABLE, 10, True, 5, checkpoint_reseeded=False)
+
+    contradicting_facts = _audited_facts(monkeypatch, contradicting, True)
+    absent_facts = _audited_facts(monkeypatch, absent, True)
+
+    assert contradicting_facts["checkpoint_absent"] is False
+    assert contradicting_facts["checkpoint_contradicts_journal"] is True
+    assert absent_facts["checkpoint_absent"] is True
+    assert absent_facts["checkpoint_contradicts_journal"] is False
+
+
 def _audited_facts(monkeypatch: pytest.MonkeyPatch, result: JournalRebuildResult, restored: bool) -> dict[str, object]:
     import asyncio
 

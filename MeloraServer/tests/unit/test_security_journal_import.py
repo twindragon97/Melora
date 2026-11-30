@@ -1098,8 +1098,56 @@ def test_a_reseed_that_neither_wrote_nor_raised_is_reported_and_leaves_the_journ
     result = accept_loss_import(destination, checkpoint_file, lines)
 
     assert result.checkpoint_reseeded is False
+    # Sub-caso BENIGNO: no quedo nada en disco, asi que no hay contradiccion que niegue el arranque.
+    assert result.checkpoint_left_contradicting is False
     assert destination.read_text(encoding="utf-8") == "\n".join(lines) + "\n"
     assert read_checkpoint(checkpoint_file, KEYRING, INSTANCE).state is CheckpointState.ABSENT
+
+
+def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_the_startup_denies(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    monkeypatch.setattr(
+        f"{JOURNAL_IMPORT_MODULE}.write_checkpoint",
+        lambda path, *args, **kwargs: plant_checkpoint(path, 5, "f" * 64),
+    )
+
+    result = accept_loss_import(destination, checkpoint_file, lines)
+
+    assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
+    with pytest.raises(JournalStartupRefused):
+        verify_checkpoint_against_tail(
+            MirrorState(INSTANCE, 5, 5),
+            read_checkpoint(checkpoint_file, KEYRING, INSTANCE),
+            read_journal_tail(destination),
+            destination,
+            checkpoint_file,
+        )
+
+
+def test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign(
+    destination: Path, checkpoint_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = journal_lines(5)
+    plant_checkpoint(checkpoint_file, generation=9)
+    monkeypatch.setattr(
+        f"{JOURNAL_IMPORT_MODULE}.write_checkpoint",
+        lambda path, *args, **kwargs: plant_checkpoint(path, 3, json.loads(lines[2])["sha256"]),
+    )
+
+    result = accept_loss_import(destination, checkpoint_file, lines)
+
+    assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, False)
+
+
+def test_the_import_result_rejects_a_contradicting_checkpoint_that_was_reseeded() -> None:
+    with pytest.raises(ValueError, match="contradictorio y resembrado"):
+        JournalImportResult(
+            5, 5, 5, 0, True, False, CheckpointState.USABLE, 9, checkpoint_set_aside=True, records_lost=4,
+            checkpoint_reseeded=True, checkpoint_left_contradicting=True,
+        )
 
 
 IMPORT_MODULE = "melora.platform.security_journal.journal_import"

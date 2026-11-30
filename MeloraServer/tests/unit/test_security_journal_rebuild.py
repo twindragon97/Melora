@@ -626,9 +626,57 @@ def test_a_reseed_that_neither_writes_nor_raises_is_reported_and_the_journal_is_
     result = _restored_rebuild(tmp_path)
 
     assert (result.checkpoint_set_aside, result.checkpoint_reseeded) == (True, False)
+    # Sub-caso BENIGNO: no quedo nada en disco, asi que no hay contradiccion que niegue el arranque.
+    assert result.checkpoint_left_contradicting is False
     journal_file = tmp_path / "instance" / "journal.jsonl"
     assert journal_file.read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
     assert not checkpoint_file.exists()
+    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_the_startup_denies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.platform.security_journal.startup import JournalStartupRefused
+
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    lines = _original_lines(5)
+
+    def reseed_with_wrong_sha(path: Path, *_args: Any, **_kwargs: Any) -> None:
+        _sign_checkpoint(path, lines, 5, sha256="f" * 64)
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_checkpoint", reseed_with_wrong_sha)
+
+    result = _restored_rebuild(tmp_path)
+
+    assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
+    with pytest.raises(JournalStartupRefused):
+        _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+def test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    lines = _original_lines(5)
+
+    def reseed_behind(path: Path, *_args: Any, **_kwargs: Any) -> None:
+        _sign_checkpoint(path, lines, 3)
+
+    monkeypatch.setattr(f"{REBUILD_MODULE}.write_checkpoint", reseed_behind)
+
+    result = _restored_rebuild(tmp_path)
+
+    assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, False)
+    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+
+
+def test_the_result_rejects_a_contradicting_checkpoint_that_was_reseeded() -> None:
+    with pytest.raises(ValueError, match="contradictorio y resembrado"):
+        JournalRebuildResult(
+            5, 5, CheckpointState.USABLE, 9, checkpoint_set_aside=True, records_lost=4,
+            checkpoint_reseeded=True, checkpoint_left_contradicting=True,
+        )
 
 
 class _EngineWithoutTransaction:

@@ -127,6 +127,48 @@ def test_journal_imported_set_aside_records_the_three_facts_and_never_claims_an_
     assert "checkpoint_generation" not in facts
 
 
+def test_journal_imported_records_whether_the_checkpoint_left_contradicts_the_journal() -> None:
+    facts = ChangeSummary.journal_imported(
+        5, 5, 3, 2, 9, checkpoint_set_aside=True, records_lost=4, checkpoint_reseeded=False,
+        checkpoint_left_contradicting=True,
+    ).as_json()
+    benign = ChangeSummary.journal_imported(
+        5, 5, 3, 2, 9, checkpoint_set_aside=True, records_lost=4, checkpoint_reseeded=False
+    ).as_json()
+
+    assert facts["checkpoint_contradicts_journal"] is True
+    assert benign["checkpoint_contradicts_journal"] is False
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"checkpoint_left_contradicting": True},  # sin apartado
+        {"checkpoint_set_aside": True, "records_lost": 4, "checkpoint_left_contradicting": True},  # resembrado
+    ],
+)
+def test_journal_imported_rejects_an_impossible_contradiction(kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_imported(5, 5, 3, 2, 9, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"checkpoint_reseeded": True, "checkpoint_left_contradicting": True},
+        {"checkpoint_reseeded": False, "checkpoint_left_contradicting": True},  # contradictorio: el fichero existe
+        {"checkpoint_reseeded": True},  # resembrado pero constando ausente
+    ],
+)
+def test_journal_rebuilt_declared_rejects_a_present_checkpoint_recorded_as_absent(kwargs: dict) -> None:
+    with pytest.raises(ValueError):
+        ChangeSummary.journal_rebuilt(
+            5, 5, False, True, 9,
+            database_declared_restored=True, records_lost=4, checkpoint_set_aside=True,
+            checkpoint_state=ImportedCheckpointState.USABLE, **kwargs,
+        )
+
+
 def test_journal_imported_rejects_loss_facts_without_a_set_aside() -> None:
     with pytest.raises(ValueError):
         ChangeSummary.journal_imported(5, 5, 3, 2, 4, records_lost=1)
