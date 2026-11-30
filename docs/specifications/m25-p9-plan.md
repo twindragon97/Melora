@@ -987,3 +987,43 @@ dejaría la medición describiendo un árbol a medio modificar.
 | H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba de arquitectura**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura |
 | H3 | `test_a_rejected_import_leaves_the_gate_open` no evalúa la compuerta, sólo el estado | **arreglar el nombre o la aserción**; preexistente, el fixture no lo empeora |
 | 3b | el fixture deja una fila pendiente permanente y el contador +1 por prueba | **lo resuelve la propia batería**: este fichero corre a mitad, así que dos tercios de las 3400 corren después con esas pendientes encima. Si la batería sale verde, la hipótesis queda refutada por medición |
+
+### 6.4 Integración limpia, y los seis hallazgos cerrados (2026-11-30)
+
+**`3396 passed, 1 skipped` en 6891.95 s (1:54:51)**, corrida **sola**, con línea de resumen leída y comprobado que no
+hay `KeyboardInterrupt`, `INTERNALERROR` ni `stopping after` por encima. El recuento cuadra exacto: 3388 + las 8
+nuevas = 3396. Es la **primera medición de integración limpia** sobre el árbol de P9, y con ella **3b queda refutada
+por medición**: dos tercios de la batería corrieron después del fichero, con sus filas pendientes encima.
+
+Cerrados después: **H2** y **H4** (el docstring del fixture dice ahora entero lo que el espejo vacío deja de medir,
+la ventana `journaled_at` del arranque incluida), **H3** (la prueba del rechazo **evalúa** la compuerta, que es lo que
+su nombre promete; el estado en `idle` era la causa, no el efecto) y **H5** + **H1** en la unidad: una prueba
+parametrizada ata el helper al arranque —devuelve `True` **si y sólo si** `verify_checkpoint_against_tail` se niega—
+sobre los ocho casos, más `LINE_MISSING` y el caso «por detrás» del índice. `tests/unit/test_security_journal_checkpoint.py`
+pasa de 24 a **34**, medido por mí. H1 se cierra **atando**, no refactorizando el arranque.
+
+### 6.5 Un rojo intermitente, medido una vez y NO reproducido — queda abierto
+
+**Lo medido.** En **una** ejecución, `test_a_contradicting_checkpoint_left_by_the_import_makes_the_real_startup_refuse`
+falló con `checkpoint_left_contradicting` en `False` cuando tiene que ser `True`. La línea de registro, literal:
+
+```
+ERROR melora.platform.security_journal.checkpoint:checkpoint.py:265 security_journal.checkpoint_superseded_set_aside attested_generation=46 preserved_as=journal.checkpoint.superseded-g46-20261130T130833154322Z-fe7f
+ERROR melora.platform.security_journal.journal_import:journal_import.py:432 security_journal.checkpoint_reseed_not_attesting_tail state=usable last_generation=44 contradicts_journal=False
+```
+
+O sea que la relectura del punto de control resembrado lo vio **USABLE en la 44 y con veredicto `CORRECT`**, cuando la
+resiembra de la prueba lo escribe con un sha de `"f"*64` que **no** puede cuadrar con la línea 44.
+
+**Lo NO reproducido.** Después: el fichero entero **10 veces seguidas** verde (8/8 cada vez), la prueba aislada verde,
+y el trío ordenado **21 passed**. En total ~90 ejecuciones posteriores de esa prueba sin un solo rojo.
+
+**Lo que es inferencia y se dice como tal.** El único rojo cayó mientras un subagente corría su propia batería, o sea
+**bajo carga de CPU**, que es la misma forma de la roja inestable conocida de `test_artwork_fetch_step2`. Pero no he
+encontrado en el código un camino que convierta `"f"*64` en el sha correcto, así que **la causa no está explicada** y
+no la doy por entendida.
+
+**Qué hacer con ella.** No bloquea: la prueba hermana y las unitarias nuevas cubren la misma decisión, y el arranque
+real sigue negándose. Pero queda **abierta** y con su línea de registro escrita aquí para que el próximo rojo igual se
+reconozca en vez de diagnosticarse de cero. Si reaparece, lo primero que hay que mirar es la **relectura** del fichero
+del punto de control tras la resiembra, no la función que clasifica.

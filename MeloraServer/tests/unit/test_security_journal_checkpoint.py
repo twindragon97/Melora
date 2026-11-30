@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from melora.platform.keyring import Keyring
+from melora.platform.security_journal import startup
 from melora.platform.security_journal.checkpoint import (
     CheckpointReading,
     CheckpointState,
@@ -19,6 +20,12 @@ from melora.platform.security_journal.checkpoint import (
     read_checkpoint,
     write_checkpoint,
 )
+from melora.platform.security_journal.startup import (
+    JournalStartupRefused,
+    MirrorState,
+    verify_checkpoint_against_tail,
+)
+from melora.platform.security_journal.writer import _FileTail
 
 INSTANCE = "instance-a"
 OWNER_SHA = "7e5908" + "0" * 52 + "962d"
@@ -112,6 +119,65 @@ def test_contradiction_only_counts_for_a_usable_checkpoint_that_startup_would_re
         CheckpointState.UNVERIFIABLE, generation=40, sha256="zz", reason=UnverifiableReason.INVALID_MAC
     )
     assert contradicts(unverifiable) is False
+
+
+def test_contradiction_is_true_when_the_checkpoint_line_is_missing_inside_the_range() -> None:
+    # LINE_MISSING: USABLE por detras (41 < 45) cuya linea no existe en el fichero.
+    reading = CheckpointReading(CheckpointState.USABLE, generation=41, sha256="aa")
+    assert checkpoint_contradicts_journal(reading, last_file_generation=45, sha256_at_generation={45: "cc"}.get) is True
+
+
+def test_contradiction_looks_up_the_sha_of_the_checkpoint_generation_not_of_the_tail() -> None:
+    # Con generation < cola, un error de indice (preguntar por la cola) leeria "cc" y daria otro veredicto.
+    shas = {40: "aa", 45: "cc"}
+    asked: list[int] = []
+
+    def sha_at(generation: int) -> str | None:
+        asked.append(generation)
+        return shas.get(generation)
+
+    reading = CheckpointReading(CheckpointState.USABLE, generation=40, sha256="aa")
+    assert checkpoint_contradicts_journal(reading, last_file_generation=45, sha256_at_generation=sha_at) is False
+    assert asked == [40]
+    other_sha = CheckpointReading(CheckpointState.USABLE, generation=40, sha256="cc")
+    assert checkpoint_contradicts_journal(other_sha, last_file_generation=45, sha256_at_generation=shas.get) is True
+
+
+_TAIL_SHAS = {40: "aa", 45: "cc"}
+_STARTUP_CASES = {
+    "behind_correct": CheckpointReading(CheckpointState.USABLE, generation=40, sha256="aa"),
+    "at_tail_correct": CheckpointReading(CheckpointState.USABLE, generation=45, sha256="cc"),
+    "tail_truncated": CheckpointReading(CheckpointState.USABLE, generation=46, sha256="aa"),
+    "tail_replaced_behind": CheckpointReading(CheckpointState.USABLE, generation=40, sha256="zz"),
+    "tail_replaced_at_tail": CheckpointReading(CheckpointState.USABLE, generation=45, sha256="zz"),
+    "line_missing": CheckpointReading(CheckpointState.USABLE, generation=41, sha256="aa"),
+    "absent": CheckpointReading(CheckpointState.ABSENT),
+    "unverifiable": CheckpointReading(
+        CheckpointState.UNVERIFIABLE, generation=40, sha256="zz", reason=UnverifiableReason.INVALID_MAC
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_STARTUP_CASES))
+def test_contradiction_helper_says_exactly_what_startup_decides(
+    case: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # El helper es la forma booleana de lo que decide `verify_checkpoint_against_tail`, que tiene su propia puerta
+    # porque necesita el veredicto para elegir el mensaje. Esta prueba ata las dos copias: True <=> el arranque se niega.
+    reading = _STARTUP_CASES[case]
+    monkeypatch.setattr(startup, "_sha256_at_generation", lambda journal_file, generation: _TAIL_SHAS.get(generation))
+    tail = _FileTail(last_generation=45, last_sha256=_TAIL_SHAS[45], instance_id=INSTANCE)
+    state = MirrorState(instance_id=INSTANCE, generation=45, max_journaled_generation=45)
+
+    try:
+        verify_checkpoint_against_tail(state, reading, tail, tmp_path / "journal", tmp_path / "journal.checkpoint")
+        startup_refuses = False
+    except JournalStartupRefused:
+        startup_refuses = True
+
+    helper = checkpoint_contradicts_journal(reading, last_file_generation=45, sha256_at_generation=_TAIL_SHAS.get)
+    assert helper is startup_refuses
+    assert startup_refuses is (case in {"tail_truncated", "tail_replaced_behind", "tail_replaced_at_tail", "line_missing"})
 
 
 # --- lector ---

@@ -49,7 +49,7 @@ async def _state_row(owner):
 
 @pytest.fixture(autouse=True)
 async def _mirror_without_leftovers(engines):
-    """Vacia el espejo antes de cada prueba, porque en `melora_ci` un espejo CONTIGUO es inalcanzable.
+    """Vacia el espejo antes de cada prueba, porque en la base de pruebas compartida un espejo CONTIGUO es inalcanzable.
 
     Medido el 2026-11-30, y encontrado por la bateria completa (estas pruebas pasaban solas y fallaban dentro):
     47 pruebas de integracion hacen `TRUNCATE security_journal_entry` y ninguna baja el contador, asi que al llegar
@@ -61,10 +61,19 @@ async def _mirror_without_leftovers(engines):
     No es un defecto de produccion: en `src` no hay ningun `DELETE` ni `TRUNCATE` del espejo (lo dice tambien
     `startup.py`), asi que la no-contiguidad es un artefacto de la base compartida.
 
-    Consecuencia honesta: con el espejo vacio `H_b` es `None` y el cuerpo byte a byte de
-    `_cross_check_against_mirror` NO se recorre aqui; eso lo cubren las pruebas unitarias. Lo que estas si miden es
-    la clausula SQL real, la cadena entera de la orden y el arranque real. La fila PENDIENTE que se siembra despues
-    le da al paso 2 de la reconciliacion una fila de verdad que marcar, para que esa pata no sea degenerada.
+    Lo que el espejo vacio deja de medir, dicho entero para que nadie crea que estas pruebas cubren mas de lo que
+    cubren (los dos puntos los encontro la revision del 2026-11-30, y el segundo lo confirme midiendo que la
+    importacion NO marca `journaled_at`: solo lee las filas que ya lo tienen):
+
+    - `H_b` es `None`, asi que el cuerpo byte a byte de `_cross_check_against_mirror` NO se recorre aqui. Lo cubren
+      las pruebas unitarias.
+    - La ventana del arranque (`_READ_JOURNALED_WINDOW_SQL`, con `journaled_at IS NOT NULL`) devuelve CERO filas, asi
+      que el contraste ventana/espejo tampoco se recorre. La prueba del punto de control AUSENTE mide por tanto la
+      politica del punto de control y nada mas; su hermana, la del contradictorio, se niega antes de ese contraste.
+
+    Lo que estas si miden: la clausula SQL real de `leave_restore_pending`, la cadena entera de la orden de importar
+    y la decision real del arranque ante el punto de control. La fila PENDIENTE que se siembra despues le da al paso 2
+    de la reconciliacion una fila de verdad que marcar, para que esa pata no sea degenerada.
     """
     owner, _ = engines
     async with owner.begin() as conn:
@@ -241,6 +250,9 @@ async def test_a_rejected_import_leaves_the_gate_open(engines, tmp_path: Path) -
 
     assert (await _state_row(owner)).state == "idle"
     assert not journal_path(tmp_path).exists()
+    # El nombre promete la COMPUERTA, asi que hay que evaluarla: que el estado siga en `idle` es la causa, no el
+    # efecto, y sin esta linea la prueba no medía lo que dice (hallazgo de la revision del 2026-11-30).
+    assert (await _gate(app, tmp_path)).is_open
 
 
 # --- P3: punto de control contradictorio frente a ausente, con el arranque real -----------------------------------
