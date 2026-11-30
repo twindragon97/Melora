@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -34,6 +35,7 @@ from melora.platform.security_journal.journal_import import (
     import_journal_from_rows,
     validate_journal_import_from_rows,
 )
+from melora.platform.security_journal.restore_pending import RestoreGateClosedWitness, close_restore_gate
 from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
 from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
@@ -124,7 +126,13 @@ def run_import(
         checkpoint_file if checkpoint_file is not None else destination.parent.parent / "keyring" / "absent.json",
         accept_journal_loss=accept_journal_loss,
         acknowledged_records_lost=acknowledged_records_lost,
+        restore_gate_closed=closed_gate(),
     )
+
+
+def closed_gate() -> RestoreGateClosedWitness:
+    """El testigo por la unica via legitima: cerrando la compuerta contra un motor falso."""
+    return asyncio.run(close_restore_gate(_RecordingEngine([])))  # type: ignore[arg-type]
 
 
 def plant_checkpoint(path: Path, generation: int, sha256: str = "a" * 64) -> None:
@@ -1263,6 +1271,49 @@ async def test_a_rejected_import_does_not_leave_the_state_pending(
 
     assert events == []
     assert_nothing_written(destination)
+
+
+def _import_core(destination: Path, lines: list[str], **witness: Any) -> JournalImportResult:
+    return import_journal_from_rows(
+        MirrorState(INSTANCE, 5, 5),
+        mirror_entries(5),
+        lines,
+        block_for(lines),
+        KEYRING,
+        destination,
+        destination.parent.parent / "keyring" / "absent.json",
+        accept_journal_loss=False,
+        acknowledged_records_lost=None,
+        **witness,
+    )
+
+
+def test_the_core_refuses_to_write_without_the_gate_witness(destination: Path) -> None:
+    with pytest.raises(TypeError, match="restore_gate_closed"):
+        _import_core(destination, journal_lines(5))
+
+    assert_nothing_written(destination)
+
+
+@pytest.mark.parametrize("forged", [True, None, "closed", object()], ids=["true", "none", "string", "object"])
+def test_the_core_refuses_a_forged_witness_and_writes_nothing(destination: Path, forged: Any) -> None:
+    with pytest.raises(JournalImportError, match="compuerta"):
+        _import_core(destination, journal_lines(5), restore_gate_closed=forged)
+
+    assert_nothing_written(destination)
+
+
+def test_the_witness_cannot_be_built_by_hand_or_subclassed() -> None:
+    with pytest.raises(TypeError):
+        RestoreGateClosedWitness(True)
+    with pytest.raises(TypeError):
+        type("Forged", (RestoreGateClosedWitness,), {})
+
+
+def test_the_core_writes_with_the_witness_the_gate_closer_produces(destination: Path) -> None:
+    result = _import_core(destination, journal_lines(5), restore_gate_closed=closed_gate())
+
+    assert result.lines_imported == 5 and destination.exists()
 
 
 def test_a_good_reseed_is_confirmed_by_rereading_a_checkpoint_that_attests_the_tail(

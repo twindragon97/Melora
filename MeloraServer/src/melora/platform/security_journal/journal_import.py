@@ -66,7 +66,11 @@ from melora.platform.security_journal.format import (
     validate_chain,
 )
 from melora.platform.security_journal.reconcile import JournalReconciliationError, effective_user_deleted
-from melora.platform.security_journal.restore_pending import leave_restore_pending
+from melora.platform.security_journal.restore_pending import (
+    RestoreGateClosedWitness,
+    close_restore_gate,
+    require_restore_gate_closed,
+)
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
@@ -279,7 +283,7 @@ async def import_journal_export(
     # (S2 no dispara, el marcador vivia en el volumen perdido, el estado nace `idle`) y la compuerta abriria sin revocar
     # las sesiones de las cuentas que la importacion resucita. Aqui la base restaurada es la PREMISA de la orden, no una
     # bandera, asi que se deja pendiente siempre. Solo el camino que escribe: validar no toca nada.
-    await leave_restore_pending(engine)
+    gate_closed = await close_restore_gate(engine)
     return import_journal_from_rows(
         state,
         rows,
@@ -290,6 +294,7 @@ async def import_journal_export(
         checkpoint_file,
         accept_journal_loss=accept_journal_loss,
         acknowledged_records_lost=acknowledged_records_lost,
+        restore_gate_closed=gate_closed,
     )
 
 
@@ -304,8 +309,13 @@ def import_journal_from_rows(
     *,
     accept_journal_loss: bool,
     acknowledged_records_lost: int | None,
+    restore_gate_closed: RestoreGateClosedWitness,
 ) -> JournalImportResult:
     """Nucleo sincrono. `rows` son las filas anexadas (`journaled_at`) del espejo, en orden de generacion.
+
+    Siempre exige `restore_gate_closed` (la base restaurada es la premisa de la orden; ver `RestoreGateClosedWitness`) y se
+    niega ANTES de validar o escribir si no es el testigo: la garantia vivia en `import_journal_export`, la funcion de
+    fuera, y un segundo llamador la habria perdido en silencio. Misma forma y nombre que en la reconstruccion.
 
     Recibe la RUTA del punto de control y no la lectura: el nucleo ya tiene el llavero (lo necesita para el MAC) y
     asi sigue el patron de `rebuild_journal_from_rows`, sin repartir la lectura entre dos capas.
@@ -315,6 +325,7 @@ def import_journal_from_rows(
     de la exportacion, para que el arranque diga `CORRECT`. Es el unico caso en que se toca el punto de control.
     `acknowledged_records_lost`, si no es `None`, debe coincidir con lo que mide el motor.
     """
+    require_restore_gate_closed(restore_gate_closed, JournalImportError)
     validation = validate_journal_import_from_rows(
         state,
         rows,

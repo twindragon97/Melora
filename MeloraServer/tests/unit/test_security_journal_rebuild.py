@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -33,7 +34,12 @@ from melora.platform.security_journal.rebuild import (
     validate_journal_rebuild_from_rows,
 )
 from melora.platform.security_journal.reconcile import JournalReconciliationError
-from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending, leave_restore_pending
+from melora.platform.security_journal.restore_pending import (
+    RestoreGateClosedWitness,
+    RestoreStateNotLeftPending,
+    close_restore_gate,
+    leave_restore_pending,
+)
 from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
 from melora.platform.security_journal.writer import (
     JournalWrittenButNotClosed,
@@ -312,6 +318,7 @@ def _restored_rebuild(tmp_path: Path, count: int = 5, *, declared: bool = True) 
         KEYRING,
         tmp_path / "keyring" / "journal.checkpoint",
         database_was_restored=declared,
+        restore_gate_closed=_closed_gate() if declared else None,
     )
 
 
@@ -503,6 +510,57 @@ def _validate(tmp_path: Path, count: int = 5, *, declared: bool = True) -> Journ
         tmp_path / "keyring" / "journal.checkpoint",
         database_was_restored=declared,
     )
+
+
+def _closed_gate() -> RestoreGateClosedWitness:
+    """El testigo por la unica via legitima: cerrando la compuerta contra un motor falso."""
+    return asyncio.run(close_restore_gate(_RecordingEngine([])))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("forged", [None, True, "closed", object()], ids=["none", "true", "string", "object"])
+def test_the_core_refuses_the_declaration_without_a_real_gate_witness_and_writes_nothing(
+    tmp_path: Path, forged: Any
+) -> None:
+    with pytest.raises(JournalRebuildError, match="compuerta"):
+        rebuild_journal_from_rows(
+            _mirror_state(5),
+            _mirror_entries(5),
+            tmp_path / "instance" / "journal.jsonl",
+            KEYRING,
+            tmp_path / "keyring" / "journal.checkpoint",
+            database_was_restored=True,
+            restore_gate_closed=forged,
+        )
+
+    assert not (tmp_path / "instance").exists()
+
+
+def test_the_core_refuses_the_declaration_when_the_witness_is_left_out(tmp_path: Path) -> None:
+    with pytest.raises(JournalRebuildError, match="compuerta"):
+        rebuild_journal_from_rows(
+            _mirror_state(5),
+            _mirror_entries(5),
+            tmp_path / "instance" / "journal.jsonl",
+            KEYRING,
+            tmp_path / "keyring" / "journal.checkpoint",
+            database_was_restored=True,
+        )
+
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
+
+def test_the_witness_cannot_be_built_by_hand_or_subclassed() -> None:
+    with pytest.raises(TypeError):
+        RestoreGateClosedWitness(True)
+    with pytest.raises(TypeError):
+        type("Forged", (RestoreGateClosedWitness,), {})
+
+
+def test_the_witness_is_only_produced_after_the_gate_is_really_closed() -> None:
+    engine = _RecordingEngine([], state=None)
+
+    with pytest.raises(RestoreStateNotLeftPending):
+        asyncio.run(close_restore_gate(engine))  # type: ignore[arg-type]
 
 
 def test_validate_returns_n_with_the_checkpoint_ahead_and_touches_nothing(tmp_path: Path) -> None:

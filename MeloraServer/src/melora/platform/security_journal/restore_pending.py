@@ -58,3 +58,53 @@ async def leave_restore_pending(engine: AsyncEngine) -> None:
             "No se pudo dejar la restauracion pendiente: la fila de estado de restauracion falta o sigue en reposo. "
             "No se ha escrito nada; revise la base restaurada y repita la orden."
         )
+
+
+_RESTORE_GATE_TOKEN = object()
+
+
+class RestoreGateClosedWitness:
+    """Testigo de que `leave_restore_pending` ya dejo la compuerta de restauracion CERRADA.
+
+    Los nucleos sincronos (`rebuild_journal_from_rows` con la declaracion, `import_journal_from_rows`) resucitan
+    cuentas y escriben el diario, pero no tienen motor y no pueden cerrar la compuerta: la garantia vivia en el
+    envoltorio asincrono que llama a `leave_restore_pending` antes, o sea en la funcion de FUERA y no en la que
+    ESCRIBE. Un segundo llamador la habria perdido en silencio, y con ella las sesiones y refrescos de las cuentas
+    resucitadas. Ahora el nucleo exige este objeto y se niega antes de escribir; `close_restore_gate` es el unico
+    productor legitimo, y no se satisface con un `True`.
+
+    Limite declarado: quien fabrique el objeto a mano (`object.__new__`, o importando el token privado) lo falsifica.
+    Eso es un acto deliberado, no un olvido, y el olvido es lo que esto cubre. No hay forma de hacerlo estrictamente
+    infalsificable en Python puro con un nucleo que no tiene motor.
+
+    **El sufijo `Witness` no es ruido: evita una colision real.** `melora.backup.restore_gate.RestoreGateClosed` es
+    una EXCEPCION que significa «la compuerta esta cerrada, NO arranques». Esto significa casi lo contrario: «la
+    compuerta esta cerrada, ya puedes escribir». Dos clases con el mismo nombre y papeles opuestos sobre la misma
+    compuerta se confunden; de ahi el nombre distinto.
+    """
+
+    __slots__ = ()
+
+    def __init__(self, token: object) -> None:
+        if token is not _RESTORE_GATE_TOKEN:
+            raise TypeError("RestoreGateClosedWitness solo lo produce close_restore_gate.")
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        raise TypeError("RestoreGateClosedWitness no se hereda: una subclase falsificaria el testigo.")
+
+
+async def close_restore_gate(engine: AsyncEngine) -> RestoreGateClosedWitness:
+    """Cierra la compuerta (`leave_restore_pending`, que lanza si no queda cerrada) y devuelve el testigo."""
+    await leave_restore_pending(engine)
+    return RestoreGateClosedWitness(_RESTORE_GATE_TOKEN)
+
+
+def require_restore_gate_closed(
+    restore_gate_closed: object, error_type: type[JournalReconciliationError]
+) -> None:
+    """Falla cerrado, ANTES de validar y de escribir, si no hay testigo de compuerta cerrada."""
+    if not isinstance(restore_gate_closed, RestoreGateClosedWitness):
+        raise error_type(
+            "Se pidio escribir el diario de una base declarada restaurada sin haber cerrado la compuerta de "
+            "restauracion; no se escribe nada."
+        )

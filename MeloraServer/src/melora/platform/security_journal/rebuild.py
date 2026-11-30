@@ -45,7 +45,11 @@ from melora.platform.security_journal.checkpoint import (
 )
 from melora.platform.security_journal.format import GENESIS_PREV, JournalFormatError, validate_chain
 from melora.platform.security_journal.reconcile import JournalReconciliationError
-from melora.platform.security_journal.restore_pending import leave_restore_pending
+from melora.platform.security_journal.restore_pending import (
+    RestoreGateClosedWitness,
+    close_restore_gate,
+    require_restore_gate_closed,
+)
 from melora.platform.security_journal.startup import MirrorState, read_mirror_state_on
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
@@ -140,6 +144,11 @@ class JournalRebuildValidation:
     #: Lo reconstruido, para que quien escribe NO lo recalcule. `repr=False`: llevan seudonimos de sujeto.
     lines: tuple[str, ...] = field(default=(), repr=False, compare=False)
     sha256_by_generation: Mapping[int, str] = field(default_factory=dict, repr=False, compare=False)
+
+
+# El testigo, su productor y su comprobador viven en `restore_pending.py`, con el `UPDATE` que de verdad cierra la
+# compuerta: es un solo sitio para un solo concepto. Estuvieron aqui un rato por un reparto de ficheros mio, y eso
+# hacia que `journal_import` dependiera de `rebuild` sin ninguna razon de diseno.
 
 
 async def _read_mirror(engine: AsyncEngine, journal_file: Path) -> tuple[MirrorState, Sequence[Any]]:
@@ -240,14 +249,21 @@ async def rebuild_journal_from_mirror(
     consola no la nombra).
     """
     state, rows = await _read_mirror(engine, journal_file)
+    gate_closed: RestoreGateClosedWitness | None = None
     if database_was_restored:
         # Validar primero: un rechazo no debe dejar la compuerta cerrada. Despues, `pending` ANTES de escribir.
         validate_journal_rebuild_from_rows(
             state, rows, journal_file, keyring, checkpoint_file, database_was_restored=True
         )
-        await leave_restore_pending(engine)
+        gate_closed = await close_restore_gate(engine)
     return rebuild_journal_from_rows(
-        state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
+        state,
+        rows,
+        journal_file,
+        keyring,
+        checkpoint_file,
+        database_was_restored=database_was_restored,
+        restore_gate_closed=gate_closed,
     )
 
 
@@ -259,8 +275,12 @@ def rebuild_journal_from_rows(
     checkpoint_file: Path,
     *,
     database_was_restored: bool = False,
+    restore_gate_closed: RestoreGateClosedWitness | None = None,
 ) -> JournalRebuildResult:
     """Nucleo sincrono: `rows` son las filas anexadas del espejo en orden de generacion.
+
+    Con `database_was_restored` exige `restore_gate_closed` (ver `RestoreGateClosedWitness`) y se niega ANTES de validar o
+    escribir si falta: la garantia de que la compuerta queda cerrada vive aqui, en quien escribe, no en el llamador.
 
     `database_was_restored` es la declaracion INVERSA de la reconstruccion normal: «la base SI se restauro y acepto que
     los borrados posteriores al volcado son incognoscibles». Por omision no acepta nada. Con ella y un punto de
@@ -271,6 +291,8 @@ def rebuild_journal_from_rows(
     contrastaria nada. `TAIL_REPLACED` y `LINE_MISSING` fallan cerrado con la declaracion: reconoce que FALTA cola, no
     que el contenido se contradiga.
     """
+    if database_was_restored:
+        require_restore_gate_closed(restore_gate_closed, JournalRebuildError)
     validation = validate_journal_rebuild_from_rows(
         state, rows, journal_file, keyring, checkpoint_file, database_was_restored=database_was_restored
     )
