@@ -4588,6 +4588,77 @@ Las tres ocurren **antes** de la comprobación del sha, así que **un atacante n
 este proyecto significa «falló antes de tocar nada, **reintentar puede ayudar**» — para algo que no va a funcionar
 nunca. El correcto es **2**. Verificado por mí: `_EXIT_RETRYABLE = 1`, `_EXIT_REFUSED = 2` (`cli.py:669-670`).
 
+### La auditoría le dio la vuelta a mi propia preocupación, con una medición (2026-11-30)
+
+Pregunté expresamente si el `raise ... from error` del arreglo había **movido** la fuga en vez de cerrarla, porque la
+causa original **sí** lleva el carácter del atacante. La respuesta, **medida** reproduciendo el comportamiento
+anterior:
+
+```
+ANTES → "linea 1: 'utf-8' codec can't encode character '\ud800' in position 135: surrogates not allowed"
+HOY   → "linea 1: linea ilegible (UnicodeEncodeError)"
+```
+
+`validate_chain` **capturaba** ese error —porque `UnicodeEncodeError` **es** un `ValueError`— y **incrustaba
+`str(error)` en su mensaje**, que es precisamente el que `JournalReconciliationError` reenvía *prometiendo que está
+saneado* y el que el CLI imprime en stderr. Así que antes el carácter del atacante **salía por el camino del CLI**;
+hoy sólo queda un punto de código escapado (`\udXXX`, nunca el carácter crudo) en la traza del arranque. **El arreglo
+cerró una fuga; no la movió.** Y el `RecursionError`, que antes se escapaba de `validate_chain` entero, ya no.
+
+Tres cosas más que esa auditoría midió y conviene no perder:
+
+1. **El único hueco que queda en `parse_line` es `MemoryError`**, y capturarlo sería **peor**: reetiquetarlo como
+   error de formato sería mentir. 60 000 líneas aleatorias y 30 173 autocoherentes: **cero fugas**. Decisión: no se
+   toca.
+2. **El umbral del `RecursionError` está entre 2000 y 5000 caracteres de `[`**, o sea **dentro** del tope de 64 KB por
+   línea de `writer.py`. No es un caso teórico: los dos lectores del escritor lo alcanzan de verdad.
+3. **Ninguna pila queda dañada:** 2000 rechazos consecutivos en el mismo proceso, el límite de recursión intacto
+   después, y en **hilo trabajador** (que es como lo lee la reconciliación) los tres rechazos limpios con el proceso
+   vivo.
+
+**Y un peligro FUTURO que merece quedar escrito, porque hoy no se alcanza y mañana puede:** `repr` de la causa —y su
+atributo `object`— llevan **el cuerpo canónico completo de la línea, payload incluido** (medido sembrando un valor
+señuelo: aparece entero). Hoy no lo alcanza nadie, porque en `src` no hay ningún `repr(exc)`, `%r`, `{exc!r}` ni
+`exc.args`, y el formateador estándar usa `str`. **El día que alguien añada un registro estructurado que serialice
+excepciones con `repr`, esa cadena filtra la línea entera.** Es regla a recordar, no arreglo de hoy.
+
+### Y una regresión de diagnóstico que mi propio arreglo causó
+
+`journal_import.py:596-598` tiene `number` **en el alcance** y **no lo pone en el mensaje**, mientras su hermana de
+generación duplicada (602-605) sí. Antes, el `str(error)` reenviado daba al menos la **posición** del byte; ahora, en
+una exportación de miles de líneas, el operador se queda **sin ninguna coordenada**. Es consecuencia directa de dejar
+de reenviar el texto original, así que es mío: se arregla poniendo el número de línea en el mensaje.
+
+### La CUARTA capa, y esta vez la ventana está MEDIDA (2026-11-30)
+
+La revisión de `521e882d` respondió a «¿es ésta la última capa?» **partiendo la respuesta**, que es lo honesto:
+dentro de `parse_line`, sí; **fuera, queda una**. Y la dejó marcada como **inferida, no medida**, lo cual importaba
+porque de eso dependía si arreglarla era cerrar un agujero o escribir código muerto.
+
+**La medí yo, y existe.** `validate_journal_import_from_rows` parsea la misma exportación **tres veces**, y las tres
+a **profundidades distintas de la pila**: el bucle de `_validate_export_shape` (595), un tercer parseo de
+`lines[0]` sólo para sacar el `instance_id` (609), y `_reject_conflicting_pseudonyms` (620), que va **más abajo**
+(`list()` → marco del generador → `parse_line`). Como `parse_line` puede lanzar `RecursionError` por el anidamiento
+del payload, **el veredicto depende de la pila del llamador**:
+
+```
+shape pasa hasta profundidad 2995; a 2996 ya no
+  2993: shape=pasa  pseudonyms=pasa
+  2994: shape=pasa  pseudonyms=JournalFormatError   <-- VENTANA
+  2995: shape=pasa  pseudonyms=JournalFormatError   <-- VENTANA
+```
+
+Dos unidades de ventana, reales. Y pesa porque el único `except` de la 621 captura `JournalReconciliationError`, no
+`JournalFormatError`: el error **se escapa** y el CLI termina con **1** en vez de **2**. Peor, esa llamada ocurre en
+la **188**, **antes** de `_verify_export_mac` (190), así que la entrada todavía es forjable **sin la clave**.
+
+**El arreglo elegido no es capturar, es parsear una sola vez** y enhebrar los campos. Así la ventana desaparece **por
+construcción** y además desaparecen dos parseos redundantes. Capturar habría dejado dos sitios decidiendo sobre la
+misma línea, que es la familia de defectos que llevo nueve veces cerrando.
+
+**Y el umbral depende de la máquina y del build**, así que la prueba de regresión **no** puede fijar 2994: en la
+imagen Linux sería vacua. Busca la profundidad en ejecución y se omite si en esa máquina no existe.
+
 ### El criterio con el que decido, dicho en voz alta porque el re-cierre lleva tres rondas creciendo
 
 **Entra en el re-cierre lo que rompe un contrato que P9 DOCUMENTA.** Los códigos de salida del CLI y «la negativa
