@@ -1158,6 +1158,31 @@ def test_una_salida_1_al_escribir_con_la_base_restaurada_dice_que_la_restauracio
     assert cli._RESTORE_LEFT_PENDING_NOTE in err
 
 
+def test_una_interrupcion_al_leer_el_estado_no_se_lleva_por_delante_el_mensaje_del_rechazo(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El ORDEN de impresion es la proteccion, no un detalle de estilo.
+
+    La nota lee la base, y una interrupcion durante esa lectura se propaga a proposito (no se traga un Ctrl-C). Si el
+    texto completo se construyera antes de imprimir, esa interrupcion se llevaria por delante el mensaje del rechazo:
+    el operador no veria NADA en un camino de recuperacion. Imprimiendo primero, lo peor que se pierde es la nota.
+    """
+    from melora.platform.security_journal.rebuild import JournalRebuildError
+
+    seams.rebuild.side_effect = JournalRebuildError("el diario aparecio en la ventana")
+    seams.reconciliation.side_effect = KeyboardInterrupt()
+    typed(INSTANCE_ID, RESTORED_PHRASE)
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._journal_rebuild_from_db(settings, database_was_restored=True)
+
+    assert "el diario aparecio en la ventana" in capsys.readouterr().err
+
+
 def test_si_el_estado_sigue_en_reposo_no_se_afirma_que_quedo_pendiente(
     settings: Settings,
     seams: SimpleNamespace,

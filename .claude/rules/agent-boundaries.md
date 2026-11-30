@@ -70,6 +70,29 @@ cuello **no es git**: son dos cosas, y las dos tienen solución.
    roja de auditoría inexplicable en una base alternativa, lo primero que hay que comprobar es si el permiso está
    puesto, no el código.
 
+   **Y una QUINTA clase, medida el 2026-11-30: una prueba que BORRA una fila única compartida.**
+   `tests/integration/test_journal_restore_pending_paths.py::test_leave_restore_pending_raises_when_the_single_row_is_missing`
+   hace `DELETE FROM restore_reconciliation WHERE id = 1` sobre **la base asignada** —es la única forma de demostrar
+   que el `UPDATE` que afecta a **0 filas** ya no pasa inadvertido— y la repone en un `finally` con
+   `ON CONFLICT (id) DO NOTHING`.
+
+   Es una contraprueba legítima y es lo único que cubre ese caso. Lo que hay que saber al repartir:
+
+   - **Mientras esa ventana está abierta, cualquier otra prueba que lea `restore_reconciliation` en esa base falla**,
+     y el rojo **parece una regresión del código de la compuerta**. No lo es.
+   - **Una interrupción dura entre el `DELETE` y el `finally` deja la base sin la fila** hasta que alguien la repone,
+     y entonces **todas** las pruebas posteriores de restauración fallan en esa base. Es la misma forma que el
+     `REVOKE`/`GRANT` de la cuarta clase: un efecto global con reposición en un `finally`.
+   - Por tanto **no se asigna esa base a dos agentes a la vez**, y ante una roja inexplicable de restauración lo
+     primero que hay que comprobar es si **la fila está**, no el código.
+
+   La reposición, si hace falta a mano y con la base asignada explícita:
+   `INSERT INTO restore_reconciliation (id, state) VALUES (1, 'idle') ON CONFLICT (id) DO NOTHING`.
+
+   **Lo que esta quinta enseña y las cuatro anteriores no:** las trampas no son sólo de **permisos** ni de **nombres
+   escritos a mano**; también las hay de **filas únicas que una prueba retira un instante**. Al repartir conviene
+   preguntar no sólo «¿qué base usa?» sino «¿qué quita de en medio mientras corre?».
+
    Consecuencia práctica para repartir: **al agente que vaya a tocar esos caminos se le asigna `melora_ci`**, y
    antes de diagnosticar una roja en una base alternativa conviene repetirla en `melora_ci`. Y tampoco aíslan
    **tiempos**: `test_artwork_fetch_step2.py::TestClaimSql::test_two_workers_process_each_claimed_row_exactly_once`

@@ -4591,6 +4591,40 @@ conviene que esto esté escrito y no se redescubra.
 **Si se retoma, el sitio:** el campo, no el mensaje. La consola deriva su texto del resultado, así que arreglar el
 resultado arregla la consola y el apunte a la vez.
 
+### Ampliación del re-cierre: «ausente» cubre TRES situaciones, no dos (2026-11-30, medido por la auditoría)
+
+Yo había anotado **una** situación de más; la auditoría midió que son **tres**, y en **dos de ellas el fichero está
+presente**:
+
+1. la relectura da **`UNVERIFIABLE`** (fichero plantado, de otra instancia, MAC inválida, o un `OSError` al apartar
+   el inverificable) — **fichero presente**;
+2. la relectura da **`USABLE` por detrás** y el veredicto es `CORRECT` — **fichero presente**;
+3. el `except OSError`, donde **no se relee nada** y los dos hechos quedan por omisión — y aquí el destino **sí**
+   queda ausente de verdad, porque la escritura es atómica y desenlaza el temporal, así que este caso es exacto.
+
+En los tres el mensaje dice «queda AUSENTE» y el apunte escribe `checkpoint_absent=True`. **No es un agujero**, y
+conviene decir por qué con precisión: `UNVERIFIABLE` y un `USABLE` correcto **no niegan el arranque**, así que la
+promesa «el arranque no se negará» es **cierta** en los tres. Lo falso es la **palabra** y el **hecho auditado**. El
+único caso que sí niega el arranque —`USABLE` contradictorio, que el retorno silencioso `checkpoint_ahead` de
+`write_checkpoint` puede dejar— **sí** lo captura ya la bandera nueva.
+
+**Lo que esto corrige de mi propia nota:** dije que llegar al caso presente-pero-benigno exigía que apareciera un
+fichero donde acabábamos de dejar ausencia, o sea que no sabía alcanzarlo. La auditoría señala un camino que **no**
+requiere eso: el `OSError` **al apartar** el inverificable deja el fichero **en su sitio**. Así que la situación es
+alcanzable y mi «no he medido que lo sea» era demasiado prudente en una dirección y poco en la otra.
+
+### Dos restos más del mismo re-cierre, no bloqueantes
+
+- **Un efecto global sin rastro persistente.** Un fallo posterior a cerrar la compuerta deja `pending`, o sea **una
+  revocación de todas las sesiones de la instancia en el siguiente arranque**, y la constancia de eso vive **sólo en
+  `stderr`**: no hay apunte de auditoría. Es el lado seguro y está razonado, pero un efecto que alcanza a todos los
+  usuarios y sólo deja huella en una terminal que nadie guarda merece, algún día, su apunte.
+- **La frontera del camino SIN bandera.** El testigo protege el camino con la declaración; el camino sin ella se
+  apoya en tres guardas que viven **en la consola** (marcador, estado de reconciliación y declaración tecleada), no
+  en el núcleo. Un llamador futuro que reconstruya sin bandera sobre un espejo restaurado resucitaría cuentas sin
+  cerrar la compuerta. Hoy **no existe** tal llamador — es la misma forma de defecto que acabamos de cerrar para el
+  camino con bandera, y queda anotada para no redescubrirla.
+
 ## 108. Re-cierre de las puertas de P9: la auditoría pasa, y lo que decido arreglar igual (2026-11-26)
 
 Segundo re-cierre del día, sobre `a7815f17..c98bafca`. **La auditoría devolvió PASS**, sin ningún camino para

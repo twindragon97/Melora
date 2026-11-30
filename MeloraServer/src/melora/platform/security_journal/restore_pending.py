@@ -12,6 +12,7 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.backup.restore_gate import PENDING_RECONCILIATION_STATES
 from melora.platform.security_journal.reconcile import JournalReconciliationError
 
 # Solo desde `idle`: un estado ya sin cerrar (`pending`/`running`/`failed`) cierra la compuerta por si solo y no hay que
@@ -21,8 +22,16 @@ _LEAVE_RESTORE_PENDING_SQL = text(
 )
 _READ_RESTORE_STATE_SQL = text("SELECT state FROM restore_reconciliation WHERE id = 1")
 
-# Estados que ya cierran la compuerta por si solos: no hay nada que escribir y no se pisan.
-_STATES_THAT_ALREADY_CLOSE_THE_GATE = frozenset({"pending", "running", "failed"})
+#: Estados que ya cierran la compuerta por si solos: no hay nada que escribir y no se pisan.
+#
+#: **No se redefine aqui, se IMPORTA.** Estaba duplicado y habia hasta una tercera codificacion (`!= "idle"` en la
+#: consola): los tres coincidian hoy, pero el dia que se anada un quinto estado al `CHECK` de la 0077 la consola
+#: afirmaria en falso que la compuerta quedo cerrada mientras esta funcion lo rechazaba. Es la familia «dos sitios
+#: decidiendo lo mismo», que en esta pieza va por la septima vez, y la unica cura que no depende de que alguien se
+#: acuerde es que haya **un** sitio. La direccion del import (`platform` -> `backup`) ya existe en el proyecto
+#: (`security_journal/export.py` importa `backup.errors`) y no crea ciclo: `restore_gate` importa `reconcile`,
+#: `startup` y `writer`, y ninguno de los tres importa este modulo.
+_STATES_THAT_ALREADY_CLOSE_THE_GATE = PENDING_RECONCILIATION_STATES
 
 
 class RestoreStateNotLeftPending(JournalReconciliationError):

@@ -87,10 +87,16 @@ class CheckpointReading:
 
     El motivo de verdad es que negar el arranque no tendria salida: si se pierde ese volumen y la clave viene en
     linea, la instancia arrancaria bien y solo habria perdido el detector, asi que rechazarla la dejaria fallando
-    cerrada sin orden con la que desatascarla. **Esa orden YA existe** (`melora journal rebuild-from-db`, y su
-    hermana `journal import-from-backup`, M25 P9), asi que el motivo de tolerarlo se ha debilitado: hoy habria
-    salida. **Al cerrar P9 hay que revisar esta decision** (mejoras 81, punto 3) -- y ya no se puede justificar
-    diciendo que no hay por donde desatascar.
+    cerrada.
+
+    **Revision CUMPLIDA y decision CERRADA (D-405, 2026-11-30): se sigue tolerando, con otro fundamento.** Las
+    ordenes de P9 ya existen (`journal rebuild-from-db`, `journal import-from-backup`), asi que el motivo original
+    --«no habria salida»-- caduco; pero al medirlo **no cubren este caso**, porque las dos exigen
+    `require_journal_is_lost` y aqui el diario esta BUENO y lo que falta es el punto de control. Y el fundamento
+    nuevo es mas fuerte: negar el arranque seria un **bloqueo circular**, porque el unico que repone el punto de
+    control es el vaciado y el vaciado solo corre con `api` arriba. No es un intercambio, es un interbloqueo.
+    La barrera declarada sigue siendo el acceso de escritura a ese volumen. **No hay nada pendiente de revisar aqui**
+    (mejoras 81 punto 3 queda cubierto).
     """
 
     state: CheckpointState
