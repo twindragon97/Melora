@@ -4699,6 +4699,82 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-406 · La cola del diario que nadie firma: medir antes de decidir (2026-11-30, decidida)
+
+**El caso.** ADR-0044 decisión 8(b) dejó abierto que se pueden anexar al diario líneas forjadas **por encima** de la
+generación que el punto de control autentica, y la reconciliación **las reaplica**. El ataque concreto no es
+denegación de servicio sino **escalada de propiedad**: una línea de traspaso de Owner forjada que una restauración
+posterior reaplica. La mitad hermana —reescribir una línea que **sí** tiene fila en el espejo— ya se cerró
+comparando contra la fila.
+
+**Decisión del owner: medirlo primero y decidir con el dato.** No se implementa aún.
+
+**Por qué, y esto es lo que la decisión compra.** El intercambio es *bloquear una restauración legítima* frente a
+*reaplicar líneas sin firmar*, y yo **no tenía medido** cada cuánto se daría el falso positivo. Decidir un
+intercambio sin conocer uno de sus dos lados es decidir a ciegas, y esta pieza ya ha pagado dos veces por aceptar
+una afirmación con una sola medición. Lo que hay que medir: **en qué casos legítimos el diario queda por delante
+tanto del punto de control como del contador del espejo**. Si resulta que sólo ocurre en ventanas de caída, el
+cierre es barato; si ocurre de forma rutinaria, la magnitud propuesta por el ADR no sirve y hay que buscar otra.
+
+**Dónde iría si se cierra, ya decidido por el ADR y no se vuelve a discutir:** en **la reconciliación**, que tiene
+`failed_step` y auditoría — **nunca** una negativa muda en el arranque.
+
+#### La medición, hecha el 2026-11-30 — y cambia la respuesta
+
+**Lo medido** (todo leído en el código, con sitio):
+
+- **Toda línea que el vaciado del servicio anexa se construye desde una fila del espejo**
+  (`writer.py:916`, `build_line_from_mirror_row`). La fila se lee como **pendiente antes** de escribir el fichero
+  (`:893`) y se marca como anexada **después** (`:903`). O sea que en operación normal **el fichero nunca tiene una
+  línea sin fila**.
+- **La única ventana legítima en que el fichero va por delante del contador del espejo** es la que hay entre el
+  `fsync` (`:918`) y el `commit` del marcado (`:903-904`) — y en esa ventana **la fila existe**, pendiente.
+- **Hay exactamente UNA clase de línea que nace en el fichero y no tiene fila:** `tombstones_overridden`. El propio
+  escritor lo trata como invariante y **se niega** a anexar una fila de esa clase que aparezca en el espejo, porque
+  *«esta clase no puede nacer en el espejo, solo en el fichero desde la consola»* (`writer.py:908-915`). La escribe
+  la consola (`cli.py:1623`) y **el paso 8 de la reconciliación la copia** al espejo.
+
+**La consecuencia, que es lo que había que decidir:** la magnitud que el ADR propuso —
+`última_del_fichero > max(G, contador_del_espejo)`, una comparación **por generaciones**— tiene un falso positivo
+**rutinario**, porque el vaciado corre cada 60 s y cualquier caída a mitad de vaciado deja el fichero por delante
+del contador. **Un discriminador POR FILAS no lo tiene**: tiene exactamente **una** excepción legítima, y es
+identificable por su `kind`.
+
+O sea que el intercambio que el ADR daba por abierto —*bloquear una restauración legítima* frente a *reaplicar
+líneas sin firmar*— **estaba planteado sobre la magnitud equivocada**. Es la misma corrección que la decisión 8 ya
+se aplicó a sí misma para la mitad de «línea reescrita»: **el discriminador no es por generaciones, es por filas**.
+Que la mitad hermana ya se cerrara así y esta siguiera planteada por generaciones es, otra vez, el patrón de «dos
+sitios decidiendo lo mismo» de esta pieza.
+
+**Lo que esto NO dice**, para no pasarme de lo medido: no he medido qué hace hoy la reconciliación ante una línea
+sin fila, ni si el paso 8 puede dejar una ventana larga. Eso es lo que habría que acotar antes de implementar.
+
+### D-405 · Un punto de control ausente o inverificable sigue sin negar el arranque (2026-11-30, decidida)
+
+**Qué se revisó.** ADR-0044 decisión 8 se dejó con un *revisit trigger* explícito: «al cerrar P9, esta decisión se
+vuelve a mirar con la orden de recuperación ya disponible». El motivo escrito para tolerarlo era que **negar el
+arranque no tendría salida, porque la orden que reconstruiría el diario es de P9**.
+
+**Decisión del owner: seguir tolerando, y sustituir el motivo caducado por el medido.**
+
+**Por qué el motivo viejo caducó y el nuevo es más fuerte.** La orden de P9 **ya existe**, así que el argumento
+original dejó de valer — pero al medirla resulta que **no cubre este caso**: tanto `journal rebuild-from-db` como
+`journal import-from-backup` **exigen que el diario esté perdido** (`require_journal_is_lost`), y aquí el diario
+está **bueno** y lo que falta es el punto de control. O sea que la salida que el *revisit trigger* daba por
+disponible **no lo está para este caso**.
+
+**Y hay un segundo motivo, independiente y más contundente: negar el arranque sería un bloqueo circular.** El único
+que repone el punto de control es **el vaciado**, y el vaciado sólo corre con `api` **arriba**. Negar el arranque
+por un punto de control ausente impediría precisamente lo que lo repondría. No es un intercambio: es un interbloqueo.
+
+**Lo que se acepta con ello, dicho porque es real:** quien tenga **escritura en el volumen del punto de control**
+puede desactivar el detector borrándolo, y el arranque seguirá adelante dejando sólo un registro de nivel `error`.
+Esa es la barrera declarada —el acceso de escritura a ese volumen— y no cambia con esta decisión.
+
+**Esta decisión queda CERRADA, no pendiente.** El *revisit trigger* de ADR-0044 se considera cumplido: se revisó,
+se midió, y el resultado es mantener la política con otro fundamento. Lo que sigue abierto es la otra mitad de esa
+revisión, que es [[D-406]].
+
 ### D-404 · Las declaraciones tecleadas exigen un terminal de verdad (2026-11-26, decidida)
 
 **Qué se encontró.** La auditoría de P9 midió que las declaraciones tecleadas de las órdenes peligrosas

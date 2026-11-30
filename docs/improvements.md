@@ -4566,6 +4566,31 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 109. Cerrado B2, y el tercer hecho que el campo sigue sin distinguir (2026-11-30)
+
+**Lo cerrado.** `checkpoint_reseeded=False` llevaba dos hechos con consecuencias **opuestas** (ausente y benigno
+frente a presente, contradictorio y el arranque **se niega**), y el operador leía siempre el benigno: salida **0** y
+«arranca ahora». Ya están separados, el caso dañino sale **3** diciendo que hay que **retirar** el fichero —no
+borrarlo—, y la auditoría deja de darlo por ausente cuando el fichero está en disco. Medido: **9080 passed,
+30 skipped**.
+
+**Lo que queda, y es de la misma familia aunque mucho más leve.** Hay un **tercer** estado que el par de campos
+sigue sin distinguir: la resiembra no dejó la cola atestiguada **y** en disco hay un punto de control **USABLE
+legítimamente por detrás con el sha correcto**. Ese caso es **benigno** —`classify_checkpoint` lo da por `CORRECT`,
+el arranque no se niega— y por eso no bloquea nada. Pero la consola lo describe como **«ausente»** y el apunte de
+auditoría escribe `checkpoint_absent=True` **con el fichero presente**. La auditoría miente en un detalle, no en la
+consecuencia.
+
+**Por qué no lo arreglo ahora, dicho con su alcance.** No he medido que sea alcanzable: llegar ahí exige que
+`write_checkpoint` se niegue en silencio **y** que en un destino que acabábamos de dejar ausente aparezca un
+fichero usable y coherente. Arreglarlo exacto pide un **tercer** hecho en los dos resultados y tocar sus
+consumidores, y el beneficio es la exactitud de una palabra en un apunte. Queda anotado porque la familia «un campo
+para varios hechos» ya ha salido siete veces en esta pieza, y porque el día que alguien añada un cuarto estado
+conviene que esto esté escrito y no se redescubra.
+
+**Si se retoma, el sitio:** el campo, no el mensaje. La consola deriva su texto del resultado, así que arreglar el
+resultado arregla la consola y el apunte a la vez.
+
 ## 108. Re-cierre de las puertas de P9: la auditoría pasa, y lo que decido arreglar igual (2026-11-26)
 
 Segundo re-cierre del día, sobre `a7815f17..c98bafca`. **La auditoría devolvió PASS**, sin ningún camino para

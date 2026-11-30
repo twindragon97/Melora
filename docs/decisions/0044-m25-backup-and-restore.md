@@ -716,8 +716,25 @@ siempre al directorio que fija `security_journal_checkpoint_directory`, que ento
 checkpoint. La barrera real es el acceso de escritura a ese volumen. El motivo válido es otro: negar el arranque
 **no tendría salida**, porque la orden que reconstruiría el diario desde el espejo es de **P9**. El fichero
 inverificable **se aparta en vez de pisarse**, para no destruir la prueba.
-**Revisit trigger:** al cerrar **P9**, esta decisión y la de (b) se vuelven a mirar con la orden de recuperación ya
-disponible.
+~~**Revisit trigger:** al cerrar **P9**, esta decisión y la de (b) se vuelven a mirar con la orden de recuperación ya
+disponible.~~
+
+> **REVISIÓN CUMPLIDA (2026-11-30).** Las dos mitades se miraron con las órdenes de P9 ya escritas, y el resultado
+> no es el que el trigger esperaba:
+>
+> - **El punto de control ausente o inverificable sigue sin negar el arranque (D-405, cerrada).** El motivo original
+>   —«no habría salida»— caducó al existir la orden, pero al medirla **no cubre este caso**: `journal
+>   rebuild-from-db` y `journal import-from-backup` **exigen que el diario esté perdido**
+>   (`require_journal_is_lost`), y aquí el diario está bueno y lo que falta es el punto de control. Y hay un motivo
+>   nuevo más contundente: negar el arranque sería un **bloqueo circular**, porque el único que repone el punto de
+>   control es el **vaciado**, que sólo corre con `api` arriba. No es un intercambio, es un interbloqueo. La
+>   política se mantiene **con otro fundamento**, y la barrera declarada sigue siendo el acceso de escritura a ese
+>   volumen.
+> - **La cola que nadie firma, (b): se mide antes de decidir (D-406).** El intercambio es *bloquear una restauración
+>   legítima* frente a *reaplicar líneas sin firmar*, y el lado del falso positivo **no está medido**. Queda por
+>   medir en qué casos legítimos el diario va por delante **tanto** del punto de control **como** del contador del
+>   espejo. El sitio, si se cierra, ya está decidido arriba y no se vuelve a discutir: **la reconciliación**, nunca
+>   el arranque.
 
 ## Registros que esta decisión obliga a tocar
 
