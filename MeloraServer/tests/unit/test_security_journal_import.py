@@ -1135,6 +1135,13 @@ def test_no_payload_nesting_makes_the_validation_raise_anything_but_a_journal_im
     En el borde y justo debajo, la validacion completa tiene que negarse con `JournalImportError` y **nunca** con una
     excepcion cruda. El `match` lo ancla: «El manifiesto declara» es un rechazo POSTERIOR, asi que solo se satisface
     si forma, pertenencia y seudonimos pasaron sin que nada se escapara.
+
+    **Lo fragil, dicho porque la auditoria lo midio y yo no:** el borde al que converge la busqueda es el del
+    **forjado**, no el del parseo --los dos valen 2995 aqui, asi que coinciden por casualidad feliz--. La banda
+    divergente era 2993..2995, que es exactamente `range(low - 2, low + 1)`, y por eso esto SI pillo la regresion
+    cuando la provoque. Pero si algo le cuesta un marco mas al forjado (otra vuelta en `canonical_json`, un nivel
+    mas en `overrides`), `low` baja por debajo del borde del parseo y la ventana se va con el. Las dos puntas se
+    afirman para que no pase en falso por arriba; esto otro queda dicho para quien lo toque.
     """
 
     def shape_passes(nesting: int) -> bool:
@@ -1146,8 +1153,11 @@ def test_no_payload_nesting_makes_the_validation_raise_anything_but_a_journal_im
         except JournalImportError:
             return False
         except RecursionError:
-            # No se confunde con el rechazo limpio: si un `RecursionError` se escapa de la validacion de forma, eso
-            # ES la regresion que esto vigila, y tragarlo solo moveria el borde dejando la prueba verde.
+            # Alambre trampa, y HOY NO SE DISPARA: medido, el borde del forjado y el del parseo son el mismo (2995
+            # los dos en esta maquina), asi que todos los `False` de la busqueda vienen de la rama «no se puede
+            # forjar» y esta nunca se alcanza. Se queda porque no cuesta nada y avisaria si los dos bordes llegaran
+            # a separarse, pero NO demuestra nada hoy: lo escribi como si lo demostrara y no era cierto (lo midio
+            # la auditoria). Lo que de verdad vigila esta prueba es la banda de abajo.
             pytest.fail(f"un RecursionError se escapo de _validate_export_shape con anidamiento {nesting}")
         return True
 

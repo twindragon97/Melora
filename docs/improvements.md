@@ -4566,6 +4566,56 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 113. Seis rondas enumerando no convergen: la frontera estructural, y tres afirmaciones mías acotadas (2026-11-30)
+
+La sexta auditoría dio el juicio que hacía falta y no un hallazgo más: *«seis rondas añadiendo tipos a tuplas es
+evidencia de que el método no converge»*. Tiene razón, y de ahí sale lo que de verdad cierra la familia.
+
+### Lo que se hace (y por qué entra, con mi propio criterio)
+
+**1. `read_checkpoint` devolvía «inverificable» para todo menos para esto.** Medido: su `json.loads` está dentro de
+un `try` cuyo `except` es `(ValueError, KeyError, TypeError)`, y un `RecursionError` **es `RuntimeError`**: escapa.
+Y `json.loads(b"[" * 3000)` lanza, con 3 KB bajo un tope de 64 KiB que la propia función ya comprueba.
+
+**No es endurecimiento de la forma del dato, así que no cae en mi clase excluida:** **todas** las demás salidas de
+esa función devuelven `_unverifiable(...)`, y el diseño dice que un punto de control ausente o inverificable **NO
+rechaza**. O sea que un fichero anidado —que puede venir de un **cierre sucio o de una versión anterior**, sin
+atacante— convierte una importación **legítima** en un fallo inexplicado. Y es el camino de **recuperación**: falla
+justo cuando se necesita. Arreglarlo cubre de un golpe a sus tres llamadores: importación, arranque y reconstrucción.
+
+**2. La frontera estructural en la consola.** La llamada de **validación** sólo lee (lo dice su docstring), así que
+«rechazado, nada tocado» es **verdad para cualquier fallo**. Un `except Exception` **al final** del bloque —después
+de los dos que ya clasifican bien— agota la familia **por construcción** en vez de por enumeración, y además tapa un
+hueco que no se puede alcanzar desde dentro (ver abajo). **No** se pone alrededor de la importación real: ahí sí se
+escribe y un fallo a mitad es **3**, no 2.
+
+### Tres afirmaciones mías que esta ronda acotó
+
+**(a) Mi prueba del borde no demuestra lo que dije.** Medido por la auditoría y confirmado por mí: el borde del
+**forjado** y el del **parseo** son el mismo (**2995** los dos), así que **todos** los `False` de la búsqueda vienen
+de la rama «no se puede forjar» y las ramas `except JournalImportError` y `pytest.fail` **no se alcanzan nunca**. Mi
+frase «que siga verde con ese `pytest.fail` puesto demuestra que no se escapa ninguno» era **infundada**: es verde
+por rama muerta. La prueba **sí** pilló la regresión —la banda divergente 2993..2995 es exactamente el rango que
+comprueba— pero por la banda, no por el alambre trampa. Anotado en el propio código.
+
+**(b) Y es frágil por donde no mire:** como `low` lo fija el forjado, cualquier cosa que le cueste un marco más baja
+el borde y **arrastra la ventana**, y el bucle final seguiría pasando. Las dos puntas ya se afirman; esto queda
+escrito para quien lo toque.
+
+**(c) Lo que mi commit declaró cerrado es MÁS ESTRECHO de lo que dije.** Inferido por la auditoría leyendo el
+SQLAlchemy instalado: no hay `json_deserializer` configurado, así que el dialecto registra el codec de `jsonb` con
+`json.loads` y **el payload se deserializa al TRAER la fila** —antes del MAC y antes del `except` que añadí—. Para
+anidamiento ≥ ~2997 mi arreglo **no llega a correr**. Lo que sí cierra, y es real y ancho, es la banda
+**~1000..2996**: ahí el escáner de C pasa y la recursión de Python revienta. Sin verificar en ejecución (hace falta
+base). **La frontera estructural tapa también ese hueco sin tocarlo**, que es el argumento más fuerte a su favor.
+
+### Lo que NO hace falta tocar, comprobado
+El **llavero** no parsea JSON. El **manifiesto** ya captura `RecursionError` explícitamente. Y dentro del cruce con
+el espejo la tupla está completa: con el esquema en la mano (`generation`, `at`, `kind`, `payload` NOT NULL, con
+CHECK de `kind` y de `generation >= 1`), un `AttributeError` exigiría un `at` que no fuese datetime —imposible en
+`timestamptz NOT NULL`— y el `OverflowError` de la conversión de zona no puede ocurrir porque el driver ya devuelve
+UTC.
+
 ## 112. El re-cierre de P9 encontró el mismo defecto TRES capas seguidas, y aquí está el criterio con el que paro (2026-11-30)
 
 Las dos puertas sobre `d0c3e4cd`: **PASS** las dos. Y las dos vuelven a encontrar **el mismo defecto una capa más
