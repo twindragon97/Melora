@@ -30,6 +30,7 @@ from melora.platform.security_journal.reconcile import (
 )
 from melora.platform.security_journal import journal_import as journal_import_module
 from melora.platform.security_journal.journal_import import (
+    _cross_check_against_mirror,
     _reject_conflicting_pseudonyms,
     _validate_export_shape,
     FRESHNESS_LIMIT,
@@ -50,6 +51,7 @@ from melora.platform.security_journal.writer import (
     read_journal_tail,
     write_new_journal,
 )
+from tests.support.forged_journal_line import forged_line
 from tests.support.recording_engine import RecordingEngine
 
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
@@ -1008,11 +1010,16 @@ def _two_pseudonym_lines() -> list[str]:
     return lines
 
 
-def test_each_line_is_parsed_once_and_the_parsed_fields_are_threaded_to_the_pseudonym_check(
+def test_journal_import_parses_each_line_once_itself_and_threads_the_fields_to_the_pseudonym_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Dos sitios que parsean la misma linea a distinta profundidad de pila pueden decidir distinto (RecursionError
     por anidamiento): la forma y los seudonimos tienen que decidir sobre UN solo parseo.
+
+    **El nombre dice «itself» a proposito** (lo corrigio la revision): el `monkeypatch` es sobre el `parse_line` de
+    `journal_import`, asi que NO ve el que hace `validate_chain`, que lo resuelve en su propio modulo. Cada linea se
+    parsea en realidad DOS veces antes del MAC; lo que esto mide es que `journal_import` no la parsea mas de una, que
+    es la ventana que se cerro. La segunda, la de `validate_chain`, esta cubierta por captura, no por construccion.
     """
     lines = _two_pseudonym_lines()
     calls: list[str] = []
@@ -1064,27 +1071,48 @@ def test_rejections_keep_their_text_after_threading_the_parsed_fields(destinatio
     assert_nothing_written(destination)
 
 
-def _deeply_nested_line(nesting: int) -> str:
-    payload: dict[str, Any] = {}
+def test_a_mirror_row_with_a_deeply_nested_payload_is_refused_cleanly_and_not_with_a_raw_recursion_error() -> None:
+    """El cruce con el espejo tenia el mismo defecto de contrato, pero con OTRA entrada no confiable.
+
+    `build_line_from_mirror_row` llega a `_reject_forbidden_keys`, que recorre el payload con recursion de **Python**
+    (limite ~1000, muy por debajo del borde del escaner de JSON). La entrada aqui no es la exportacion sino el
+    **volcado restaurado**, que en una importacion es justo lo no confiable y **no exige clave**: su
+    `RecursionError` salia crudo y el CLI terminaba con 1 («reintentar puede ayudar») en vez de 2.
+    """
+    payload: Any = {}
+    for _ in range(2000):
+        payload = {"n": payload}
+    row = SimpleNamespace(generation=1, at=START + timedelta(minutes=1), **entry_fields(1))
+    row.payload = payload
+
+    with pytest.raises(JournalImportError, match=r"no produce una linea valida \(RecursionError\)"):
+        _cross_check_against_mirror(MirrorState(INSTANCE, 1, 1), [row], journal_lines(1))
+
+
+def _forged_nested_line(nesting: int) -> str | None:
+    """Linea autocoherente con el payload anidado `nesting` niveles, o `None` si ni se puede construir.
+
+    NO usa `build_line`: `_reject_forbidden_keys` recorre el payload con recursion de Python, cuyo limite (~1000)
+    esta muy por debajo del borde del escaner de JSON (~2997 medido), asi que `build_line` revienta antes de llegar
+    a las profundidades que interesan. El forjado a mano es la unica forma de sembrar este caso.
+    """
+    payload: Any = {}
     for _ in range(nesting):
         payload = {"n": payload}
-    line, _ = build_line(
-        instance_id=INSTANCE,  # type: ignore[arg-type]
-        generation=1,
-        at=START,
-        prev=GENESIS_PREV,
-        kind="journal_initialized",
-        subject_digest=None,
-        digest_key_version=None,
-        payload=payload,
-    )
-    return line
-
-
-def _call_at_stack_depth(depth: int, call: Any) -> Any:
-    if depth == 0:
-        return call()
-    return _call_at_stack_depth(depth - 1, call)
+    try:
+        return forged_line(
+            1,
+            instance_id=INSTANCE,
+            subject_digest=b"",
+            overrides={
+                "kind": "journal_initialized",
+                "subject_digest": None,
+                "digest_key_version": None,
+                "payload": payload,
+            },
+        )
+    except RecursionError:
+        return None
 
 
 def test_no_stack_depth_makes_the_validation_raise_anything_but_a_journal_import_error(
@@ -1092,39 +1120,53 @@ def test_no_stack_depth_makes_the_validation_raise_anything_but_a_journal_import
 ) -> None:
     """La ventana que existia cuando la forma y los seudonimos parseaban por separado.
 
-    Medido en la maquina del desarrollador (Windows, payload anidado a ~2990): la forma pasaba hasta la profundidad
-    de pila 2995; los seudonimos reventaban con `JournalFormatError` (no capturado: el CLI salia con 1 en vez de 2) en
-    2994 y 2995. El umbral DEPENDE de la maquina y del build, asi que aqui se BUSCA: la mayor profundidad en la que
-    la forma aun pasa, que es donde el codigo anterior divergia.
-    """
-    nesting = 200
-    lines = [_deeply_nested_line(nesting)]
+    El eje correcto es el ANIDAMIENTO, y la primera version de esta prueba variaba la profundidad de pila del
+    llamador, que no es. Medido al corregirla, y es lo que explica la ventana:
 
-    def shape_passes(depth: int) -> bool:
-        try:
-            _call_at_stack_depth(depth, lambda: _validate_export_shape(lines))
-        except (JournalImportError, RecursionError):
+    - anidamiento maximo que `json.loads` acepta: **2997**;
+    - el mismo consumido por un **generador**: **2995**. Un generador cuesta exactamente **2** unidades del
+      presupuesto del escaner, que son las 2 de la ventana que se vio;
+    - y la profundidad de pila extra **no cambia nada** (2997 a profundidad 1, 10, 100 y 300).
+
+    O sea que lo que divergia no era «quien llama desde mas abajo» sino que `_reject_conflicting_pseudonyms`
+    parseaba desde `parse_line(line) for line in lines`: el marco del generador gastaba las dos unidades que le
+    faltaban. Por eso la prueba busca el borde sobre el anidamiento, a profundidad fija.
+
+    En el borde y justo debajo, la validacion completa tiene que negarse con `JournalImportError` y **nunca** con una
+    excepcion cruda. El `match` lo ancla: «El manifiesto declara» es un rechazo POSTERIOR, asi que solo se satisface
+    si forma, pertenencia y seudonimos pasaron sin que nada se escapara.
+    """
+
+    def shape_passes(nesting: int) -> bool:
+        line = _forged_nested_line(nesting)
+        if line is None:
             return False
+        try:
+            _validate_export_shape([line])
+        except JournalImportError:
+            return False
+        except RecursionError:
+            # No se confunde con el rechazo limpio: si un `RecursionError` se escapa de la validacion de forma, eso
+            # ES la regresion que esto vigila, y tragarlo solo moveria el borde dejando la prueba verde.
+            pytest.fail(f"un RecursionError se escapo de _validate_export_shape con anidamiento {nesting}")
         return True
 
-    if not shape_passes(0):
-        pytest.skip("el anidamiento de prueba ya no cabe en esta maquina ni sin pila previa")
-    deepest_passing = 0
-    for depth in range(1, sys.getrecursionlimit()):
-        if not shape_passes(depth):
-            break
-        deepest_passing = depth
-    else:
-        pytest.skip("la forma pasa a cualquier profundidad que este limite de recursion permite: no hay borde")
+    assert shape_passes(10), "un anidamiento de 10 debe pasar en cualquier build; si no, la siembra esta rota"
+    low, high = 10, 100_000
+    while low + 1 < high:
+        middle = (low + high) // 2
+        if shape_passes(middle):
+            low = middle
+        else:
+            high = middle
 
-    for depth in range(max(0, deepest_passing - 6), deepest_passing + 1):
+    for nesting in range(low - 2, low + 1):
+        line = _forged_nested_line(nesting)
+        assert line is not None
         with pytest.raises(JournalImportError, match="^El manifiesto declara"):
-            _call_at_stack_depth(
-                depth,
-                lambda: validate_journal_import_from_rows(
-                    MirrorState(INSTANCE, 0, None), [], lines, {}, KEYRING, destination, checkpoint_file,
-                    accept_journal_loss=True,
-                ),
+            validate_journal_import_from_rows(
+                MirrorState(INSTANCE, 0, None), [], [line], {}, KEYRING, destination, checkpoint_file,
+                accept_journal_loss=True,
             )
 
 

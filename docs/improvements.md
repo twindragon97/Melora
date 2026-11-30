@@ -4652,6 +4652,31 @@ Dos unidades de ventana, reales. Y pesa porque el único `except` de la 621 capt
 `JournalFormatError`: el error **se escapa** y el CLI termina con **1** en vez de **2**. Peor, esa llamada ocurre en
 la **188**, **antes** de `_verify_export_mac` (190), así que la entrada todavía es forjable **sin la clave**.
 
+**Corrección a lo que escribí arriba: «el veredicto depende de la pila del llamador» es FALSO.** Lo midió la
+auditoría del arreglo y lo confirmé yo, y es la sexta vez hoy que una explicación mía resulta más amplia que el
+dato:
+
+| medición | resultado |
+|---|---|
+| anidamiento máximo que `json.loads` acepta a profundidad 0 | **2997** |
+| el mismo consumido por un **generador** | **2995** |
+| a profundidad de pila extra 1, 10, 100 y 300 | **2997, idéntico** |
+
+O sea: **la profundidad de pila extra no consume nada** del presupuesto del escáner de JSON, y lo que lo consumía
+—exactamente **dos** unidades, que son las dos de la ventana— era **el marco del generador**
+(`parse_line(line) for line in lines`). El eje es el **anidamiento**, no la pila.
+
+Importa porque con la explicación equivocada se encargó una prueba de regresión que **variaba la profundidad de
+pila** con el anidamiento fijo en 200: medía otro borde (el de los marcos de Python, ~992) y **no reproducía el
+mecanismo**. Con el código viejo y ese anidamiento, el generador tampoco habría divergido. Reescrita para buscar el
+borde sobre el **anidamiento**, y **vista en rojo** restaurando el generador: se escapa un
+`JournalFormatError: linea ilegible (RecursionError)` crudo. Ahora sí es guardián.
+
+**Y la misma clase, en otra entrada no confiable:** `_cross_check_against_mirror` no capturaba `RecursionError`, y
+`build_line_from_mirror_row` llega a `_reject_forbidden_keys`, que recorre el payload con recursión de **Python**
+(límite ~1000, muy por debajo del borde del escáner). Su entrada no es la exportación sino el **volcado restaurado**,
+que en una importación es justo lo no confiable y **no exige clave**. Cerrado, con prueba vista en rojo.
+
 **El arreglo elegido no es capturar, es parsear una sola vez** y enhebrar los campos. Así la ventana desaparece **por
 construcción** y además desaparecen dos parseos redundantes. Capturar habría dejado dos sitios decidiendo sobre la
 misma línea, que es la familia de defectos que llevo nueve veces cerrando.

@@ -589,10 +589,16 @@ def require_destination_is_empty(journal_file: Path) -> None:
 def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str, list[dict]]:
     """Forma, cadena y registros duplicados.
 
-    Devuelve `(ultima generacion, ultimo sha256, instance_id, campos de cada linea)`. Cada linea se parsea AQUI y
-    una sola vez: los campos se pasan a quien los necesite, porque un segundo parseo a otra profundidad de pila
-    puede lanzar `RecursionError` (anidamiento del payload) donde este no, y dejaria dos sitios decidiendo sobre
-    la misma linea.
+    Devuelve `(ultima generacion, ultimo sha256, instance_id, campos de cada linea)`. Los campos del bucle se pasan
+    a quien los necesite en vez de volver a parsear, porque un segundo parseo a otra profundidad de pila puede
+    lanzar `RecursionError` (anidamiento del payload) donde este no, y eso dejaba dos sitios decidiendo distinto
+    sobre la misma linea.
+
+    **Lo que NO dice esto, porque una redaccion anterior afirmaba de mas:** cada linea se parsea DOS veces antes del
+    MAC, no una. `validate_chain` la vuelve a parsear por dentro, y **un marco mas abajo**, que es justo la forma del
+    defecto. Esa segunda es benigna por un motivo distinto: su `JournalFormatError` lo captura el `except` de aqui
+    mismo y se convierte en `JournalImportError`. O sea que la ventana forma<->seudonimos esta cerrada **por
+    construccion** y la de `validate_chain` **por captura**. Quien toque ese `except` quita la segunda red.
     """
     if not lines:
         raise JournalImportError("La exportacion del diario esta vacia; no se importa nada.")
@@ -709,7 +715,13 @@ def _cross_check_against_mirror(state: MirrorState, rows: Sequence[Any], lines: 
     for row, line in zip(rows, lines):
         try:
             expected_line, previous_hash = build_line_from_mirror_row(row, state.instance_id, previous_hash)
-        except (JournalFormatError, ValueError, TypeError) as error:
+        # `RecursionError` va en la lista y no es defensa especulativa: `build_line_from_mirror_row` llega a
+        # `_reject_forbidden_keys`, que recorre el payload con recursion de PYTHON (limite ~1000, muy por debajo del
+        # borde del escaner de JSON, ~2997 medido). Asi que una fila del espejo con el payload anidado lo lanza, y
+        # la entrada aqui no es la exportacion sino el VOLCADO RESTAURADO, que en una importacion es justo lo no
+        # confiable y no exige clave. Sin esto salia crudo y el CLI terminaba con 1 («reintentar puede ayudar») en
+        # vez de 2 («rechazado, nada tocado»).
+        except (JournalFormatError, ValueError, TypeError, RecursionError) as error:
             raise JournalImportError(
                 f"La fila del espejo de la generacion {row.generation} no produce una linea valida "
                 f"({type(error).__name__}); no se importa nada."
