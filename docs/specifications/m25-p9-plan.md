@@ -1060,3 +1060,98 @@ dejar ausente**. El siguiente paso natural, cuando reaparezca, es registrar **qu
 
 No se persigue más ahora, y se dice por qué: 1 rojo en ~90 ejecuciones, con la decisión cubierta por otras pruebas y
 con el arranque negándose igual. Perseguirlo ahora sale más caro que registrarlo bien.
+
+### 6.6 El lector del diario es más permisivo que el escritor (2026-11-30, PENDIENTE)
+
+Lo encontró la puerta de revisión sobre la guarda nueva de `write_checkpoint`, y lo dejó dicho como **inferido
+leyendo el código, no medido**. Hay que medirlo antes de arreglarlo, pero la asimetría está a la vista:
+
+- **`build_line` rechaza `generation < 1`** al escribir (`format.py`, sobre la línea 186).
+- **`parse_line` NO lo comprueba** al leer (`format.py`, sobre la 205-223): valida campos, versión, el sha propio y
+  la forma canónica, pero no el rango de la generación.
+
+**Por qué importa, y no es cosmético.** Quien tenga acceso al fichero puede dejar como última línea una
+**autocoherente con `generation` 0 o negativa** y el `instance_id` correcto. Entonces `_read_tail` la devuelve con
+`instance_id` puesto, `attest_under_lock` no hace el `return` que sólo cubre la cola vacía, y **antes de la guarda el
+siguiente vaciado le firmaba un punto de control**: la historia truncada quedaba **avalada por una firma válida**.
+Las líneas van encadenadas por hash pero **no llevan MAC**; el MAC es del punto de control. Así que firmar es
+precisamente lo que convertía un fichero manipulado en uno creíble.
+
+**El alcance exacto, porque la primera redacción de este párrafo era más amplia de lo medido** (lo acotó la
+auditoría, y la corrección es mía): ese camino **exigía además que el espejo no tuviera ninguna fila anexada**. Con
+historia en el espejo, `_window_is_attested` ya lo frenaba antes de la guarda. O sea que era un agujero de un estado
+concreto —instancia recién nacida, o espejo vacío—, no de cualquier instancia. La **asimetría** lector/escritor es
+real igual; lo que no era real es el alcance que le puse.
+
+**Y un efecto que la auditoría vio y la revisión no:** `flush_and_checkpoint` se llama **también desde las
+peticiones** (`app.py`, sobre la 1101), así que en ese estado no fallaría sólo el arranque: **fallaría una petición**.
+Eso sube la prioridad del arreglo del lector.
+
+**Lo que la guarda nueva ya arregla:** ese camino ya no firma, lanza. O sea que la guarda vale más de lo que yo creía
+al pedirla — no es higiene, cierra eso.
+
+**Lo que queda mal, y es mío:** el `ValueError` **atraviesa** `reader.run_in_use` (`startup.py` sólo captura `OSError`
+ahí) y el arranque sólo convierte `JournalCorrupt`, así que el operador vería una **traza** en vez de una negativa
+limpia — y eso **contradice el docstring de `flush_and_checkpoint`**, que promete que nunca lanza por el punto de
+control. Un cierre en seguro, pero deshonesto en la forma.
+
+**Arreglo decidido, pendiente de ejecutar:** que el **lector** rechace `generation < 1` como `JournalCorrupt`, que es
+donde está la asimetría y lo que el escritor ya exige. Con eso la negativa vuelve a ser limpia, el docstring vuelve a
+ser verdad, y la guarda del punto de control queda como lo que debe ser: una red que nadie debería alcanzar.
+
+**Por qué no se ha hecho ya:** la batería de integración completa está corriendo sobre este árbol, y tocar un fichero
+que pytest aún no ha importado dejaría la medición describiendo un árbol a medio modificar. Se hace después, se mide,
+y vuelve a pasar por las dos puertas porque toca producción.
+
+**Pendientes menores de la misma puerta** (los dos en ficheros que pytest importa, así que esperan igual): un
+comentario que este mismo commit dejó obsoleto —pregunta «si `write_checkpoint` lo puede firmar», que el commit
+responde— y con un «ver informe» que no existe en el repositorio; y el comentario de la guarda, que dice «con la cola
+vacía compara contra GENESIS_PREV» cuando eso vale **sólo** con la cola del fichero vacío **y** el sha `GENESIS_PREV`
+(con otro sha los dos lados niegan y coinciden).
+
+### 6.7 La cuarta integración sobre el árbol de la guarda: una roja ajena, y lo que medí de ella (2026-11-30)
+
+**La medición, con su línea de resumen leída** (corrida **sola**, sin nada más contra el clúster):
+
+```
+1 failed, 3395 passed, 1 skipped, 3 warnings in 7484.73s (2:04:44)
+FAILED tests/integration/test_scrobble_purge.py::test_batches_of_500_take_two_passes_and_the_purge_is_idempotent
+```
+
+La sesión **llegó al final**: hay resumen, y por encima no hay `KeyboardInterrupt`, ni `stopping after N failures`,
+ni `INTERNALERROR`. Así que el número describe algo, al contrario que la de la sexta mentira del `exit code 0`.
+
+**Por tanto `80db89f2` NO se puede reportar como integración verde.** Es `1 failed / 3395 passed`, y lo digo así.
+
+**No es mía, y lo demuestro en vez de afirmarlo** (es la tercera vez hoy que me corrijo por afirmar de más, así que
+aquí va la prueba y no la convicción): el último commit que toca `scrobble_outbox_store.py` es del **2026-10-30**, el
+del módulo del purgado del **2026-10-30**, y el de la prueba del **2026-11-06**. Ningún commit de esta sesión los roza.
+
+**No reproducible:** el fichero entero, **6/6 verde en 3,18 s** aislado.
+
+**Lo que la roja dice, y por qué no es un fallo de aserción cualquiera.** El SQL lleva `LIMIT :batch_size` con 500 y
+borró **700**, o sea *todas* las sembradas. Un `LIMIT` no se salta por azar, así que fui a buscar el mecanismo:
+
+1. **Hipótesis del reescaneo, REFUTADA por medición.** Si el `IN (subconsulta)` se planificara como bucle anidado que
+   **reejecuta** la subconsulta por fila externa, cada pasada traería sus propias 500 y saldrían las 700. Lo medí
+   sembrando las 700 filas igual que la prueba y forzando **cinco** planes distintos
+   (`enable_hashjoin`/`enable_mergejoin`/`enable_material`/`enable_hashagg`/`enable_sort` en apagado, y con y sin
+   `ANALYZE`), todo en transacciones que acaban en `ROLLBACK` sobre `melora_ci`. **Las cinco borran 500**, y en las
+   cinco el nodo `Limit`/`LockRows` ejecuta `loops=1`. La hipótesis está muerta.
+2. **Mecanismo que SÍ reproduce el número exacto:** un `batch_size` **nulo**. En PostgreSQL `LIMIT NULL` significa
+   *sin límite*. Medido en la misma sonda: `batch_size=500` → **500 borradas**; `batch_size=None` → **700 borradas**.
+   Es el único camino que encontré capaz de producir un número por encima del tope, y da clavado el que se vio.
+
+**Lo que es medido y lo que no, separado a propósito.** Medido: que un límite nulo deja el borrado sin tope y produce
+700. **No medido, y por tanto no afirmado:** que en esa ejecución el valor llegara nulo — `PURGE_BATCH_SIZE` es un
+literal `500` y no he encontrado ningún camino de código que pase `None`. O sea que tengo el **mecanismo** y **no**
+tengo el **disparador**, y así queda escrito para que el próximo rojo igual no se diagnostique de cero.
+
+**Qué hago con ella, y qué no.** No es de M25 ni de P9: va a `docs/improvements.md` §110 con la evidencia y el
+endurecimiento que propongo (que el store se niegue a un tope no positivo o nulo, en vez de convertirlo en «borra
+todo»). **No lo arreglo ahora por mi cuenta:** toca código de Last.fm, ensancharía el diff del re-cierre fuera de su
+alcance, y eso lo decide el owner. Lo digo en voz alta en vez de colarlo.
+
+**Consecuencia de secuencia, que es lo que de verdad importa:** como §6.6 toca producción, **la batería que cuenta es
+la de después de §6.6**, no ésta. Si esa vuelve con la misma roja, ya está escrito aquí por dónde empezar; y si vuelve
+verde, queda como intermitente ajena con su mecanismo identificado.

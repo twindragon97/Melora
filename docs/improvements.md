@@ -4566,6 +4566,51 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 110. Un tope nulo convierte el purgado por lotes en «borra todo», y así salió una roja (2026-11-30)
+
+**Cómo apareció.** La cuarta batería de integración de P9, corrida sola, volvió con
+`1 failed, 3395 passed, 1 skipped (2:04:44)`. La roja:
+`tests/integration/test_scrobble_purge.py::test_batches_of_500_take_two_passes_and_the_purge_is_idempotent`,
+con `assert 700 == 500`: `delete_old_terminals` borró **las 700** filas sembradas aunque el SQL lleva
+`LIMIT :batch_size` con 500.
+
+**No es del trabajo de P9**, y está demostrado: el último commit sobre `scrobble_outbox_store.py` es del 2026-10-30,
+el del módulo del purgado del 2026-10-30 y el de la prueba del 2026-11-06. Y **no es reproducible**: el fichero entero
+da 6/6 verde en 3,18 s aislado.
+
+**Lo medido (sonda propia, todo en transacciones que acaban en `ROLLBACK` sobre `melora_ci`):**
+
+| variante | filas borradas de 700 |
+|---|---|
+| plan por defecto, sin y con `ANALYZE` | **500** |
+| `enable_hashjoin`+`enable_mergejoin`+`enable_material`+`enable_hashagg` apagados | **500** |
+| `enable_material`+`enable_hashagg` apagados | **500** |
+| `enable_material`+`enable_hashagg`+`enable_sort` apagados | **500** |
+| `batch_size = 500` | **500** |
+| **`batch_size = None`** | **700** |
+
+O sea: **el `LIMIT` se respeta en los cinco planes que supe forzar** (y en todos el nodo `Limit`/`LockRows` ejecuta
+`loops=1`, lo que **refuta** la hipótesis del reescaneo por fila externa), y el **único** mecanismo que encontré capaz
+de pasarse del tope es un tope **nulo**: en PostgreSQL `LIMIT NULL` significa *sin límite*. Da exactamente el 700 que
+se vio.
+
+**Lo que NO está medido y por tanto no se afirma:** que en esa ejecución el valor llegase nulo. `PURGE_BATCH_SIZE` es
+un literal `500` y no hay ningún camino de código localizado que pase `None`. Tengo el **mecanismo**, no el
+**disparador**.
+
+**El endurecimiento que propongo, que vale aunque el disparador siga sin explicar.** Hoy un tope nulo o no positivo no
+se niega: se convierte silenciosamente en «borra todo lo que cualifique», que es lo contrario de lo que el parámetro
+promete. Un purgado por lotes existe precisamente para **acotar** el tamaño de la transacción. Las tres funciones con
+esa forma son `delete_old_terminals` y `expire_by_window` (`src/melora/lastfm/scrobble_outbox_store.py`) y
+`purge_expired_entries` (`src/melora/audit/retention.py`), y conviene **contarlas antes de llamarlo norma**: son tres
+sitios, medidos, no «varios».
+
+Que se nieguen a un `batch_size` nulo o `<= 1` con un error claro, en vez de degradar a sin tope. Y que la prueba de
+regresión fije el **motivo** con `match`, no sólo que algo falle (`.claude/rules/testing.md`).
+
+**Por qué no lo arreglé en el momento:** toca código de Last.fm y ensancharía el diff del re-cierre de P9 fuera de su
+alcance. Lo decide el owner.
+
 ## 109. Cerrado B2, y el tercer hecho que el campo sigue sin distinguir (2026-11-30)
 
 **Lo cerrado.** `checkpoint_reseeded=False` llevaba dos hechos con consecuencias **opuestas** (ausente y benigno
