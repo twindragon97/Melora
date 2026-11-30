@@ -145,7 +145,11 @@ def read_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> Checkpoin
         expected = checkpoint_mac(keyring, generation, sha256, key_version, instance_id)
         if not isinstance(stored["mac"], str) or not hmac.compare_digest(expected, stored["mac"]):
             return _unverifiable(UnverifiableReason.INVALID_MAC)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
+        # `RecursionError` (un `RuntimeError`, no un `ValueError`): `json.loads` la lanza con un anidamiento profundo
+        # de pocos KB, que cabe bajo `_MAX_CHECKPOINT_BYTES`. Un fichero asi (cierre sucio, version anterior) es
+        # simplemente ilegible: el diseno dice que un checkpoint inverificable NO rechaza, y escaparia a los tres
+        # llamadores (importacion, arranque y reconstruccion) justo en el camino de recuperacion.
         return _unverifiable(UnverifiableReason.UNREADABLE)
     return CheckpointReading(CheckpointState.USABLE, generation=generation, sha256=sha256)
 

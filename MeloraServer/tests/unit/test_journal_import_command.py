@@ -893,6 +893,33 @@ def test_un_fallo_al_validar_sale_2_o_1_y_no_pregunta(
     _assert_nothing_done(seams, prompts)
 
 
+def test_una_excepcion_inesperada_al_validar_sale_2_sin_preguntar_y_sin_echar_su_texto(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seams.validate.side_effect = RuntimeError("texto-secreto-de-la-entrada")
+    prompts = typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 2
+    _assert_nothing_done(seams, prompts)
+    stderr = capsys.readouterr().err
+    assert "RuntimeError" in stderr
+    assert "texto-secreto-de-la-entrada" not in stderr
+
+
+def test_un_error_de_base_al_validar_sigue_dando_1(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    seams.validate.side_effect = OperationalError("SELECT 1", {}, Exception("caida"))
+    prompts = typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 1
+    _assert_nothing_done(seams, prompts)
+
+
 def test_si_el_punto_de_control_no_se_repuso_se_avisa_despues_del_resultado(
     settings: Settings,
     args: SimpleNamespace,

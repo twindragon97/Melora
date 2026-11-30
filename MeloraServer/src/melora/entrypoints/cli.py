@@ -1514,6 +1514,12 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
         print(f"Error ({type(exc).__name__}) al validar la exportación; no se ha hecho nada.", file=sys.stderr)
         return _EXIT_RETRYABLE
+    except Exception as exc:  # noqa: BLE001 - frontera estructural, ver comentario
+        # Compromiso aceptado: esto clasifica como «rechazado» tambien un error de programacion. Se acepta porque
+        # `_validate_journal_import` SOLO LEE, asi que «nada tocado» es verdad en todos los casos, y porque
+        # enumerar tipos no converge. Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
+        print(f"Error inesperado ({type(exc).__name__}) al validar la exportación; no se ha hecho nada.", file=sys.stderr)
+        return _EXIT_REFUSED
     records_lost = validation.records_lost
 
     if not args.accept_journal_loss:

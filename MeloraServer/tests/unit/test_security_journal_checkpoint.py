@@ -290,6 +290,14 @@ def test_read_garbage_is_unreadable(tmp_path: Path, content: bytes) -> None:
     assert reading.reason is UnverifiableReason.UNREADABLE
 
 
+def test_read_deeply_nested_json_is_unreadable_and_does_not_raise(tmp_path: Path) -> None:
+    path = tmp_path / "journal.checkpoint"
+    path.write_bytes(b"[" * 3000)
+    reading = read_checkpoint(path, _keyring(), INSTANCE)
+    assert reading.state is CheckpointState.UNVERIFIABLE
+    assert reading.reason is UnverifiableReason.UNREADABLE
+
+
 # --- apartado de un checkpoint inverificable ---
 
 
