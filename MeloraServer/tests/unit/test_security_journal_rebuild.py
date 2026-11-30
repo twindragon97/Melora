@@ -41,6 +41,7 @@ from melora.platform.security_journal.restore_pending import (
     leave_restore_pending,
 )
 from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
+from tests.support.recording_engine import RecordingEngine, StateResult
 from melora.platform.security_journal.writer import (
     JournalWrittenButNotClosed,
     _ExclusiveFileLock,
@@ -336,8 +337,11 @@ def _superseded(checkpoint_file: Path) -> list[Path]:
     return sorted(checkpoint_file.parent.glob(f"{checkpoint_file.name}.superseded-g*"))
 
 
-def _assert_startup_does_not_deny(tmp_path: Path, checkpoint_file: Path, count: int = 5) -> None:
-    """El comprobador REAL del arranque, con el punto de control y la cola releidos del disco."""
+def _run_startup_check(tmp_path: Path, checkpoint_file: Path, count: int = 5) -> None:
+    """Ejecuta el comprobador REAL del arranque, con el punto de control y la cola releidos del disco.
+
+    Vuelve en silencio si el arranque no deniega y lanza `JournalStartupRefused` si deniega: la prueba que espera lo
+    segundo lo envuelve en `pytest.raises`."""
     journal_file = tmp_path / "instance" / "journal.jsonl"
     reading = read_checkpoint(checkpoint_file, KEYRING, INSTANCE)
     verify_checkpoint_against_tail(
@@ -382,7 +386,7 @@ def test_with_the_declaration_it_writes_sets_aside_reseeds_and_the_startup_check
     assert (reseeded.state, reseeded.generation, reseeded.sha256) == (
         CheckpointState.USABLE, 5, _sha_of(lines, 5)
     )
-    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+    _run_startup_check(tmp_path, checkpoint_file)
 
 
 def test_the_declaration_with_a_matching_or_absent_checkpoint_loses_nothing(tmp_path: Path) -> None:
@@ -458,7 +462,7 @@ def test_a_written_but_not_closed_journal_keeps_the_checkpoint_aside_and_the_sta
     monkeypatch.setattr(_ExclusiveFileLock, "release", original_release)
     assert len(_superseded(checkpoint_file)) == 1
     assert read_checkpoint(checkpoint_file, KEYRING, INSTANCE).state is CheckpointState.ABSENT
-    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+    _run_startup_check(tmp_path, checkpoint_file)
 
 
 def test_a_failed_reseed_is_reported_and_leaves_an_absent_checkpoint_the_startup_tolerates(
@@ -474,7 +478,7 @@ def test_a_failed_reseed_is_reported_and_leaves_an_absent_checkpoint_the_startup
     result = _restored_rebuild(tmp_path)
 
     assert (result.checkpoint_set_aside, result.checkpoint_reseeded) == (True, False)
-    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+    _run_startup_check(tmp_path, checkpoint_file)
 
 
 @pytest.mark.parametrize(
@@ -514,7 +518,7 @@ def _validate(tmp_path: Path, count: int = 5, *, declared: bool = True) -> Journ
 
 def _closed_gate() -> RestoreGateClosedWitness:
     """El testigo por la unica via legitima: cerrando la compuerta contra un motor falso."""
-    return asyncio.run(close_restore_gate(_RecordingEngine([])))  # type: ignore[arg-type]
+    return asyncio.run(close_restore_gate(RecordingEngine([])))  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("forged", [None, True, "closed", object()], ids=["none", "true", "string", "object"])
@@ -557,7 +561,7 @@ def test_the_witness_cannot_be_built_by_hand_or_subclassed() -> None:
 
 
 def test_the_witness_is_only_produced_after_the_gate_is_really_closed() -> None:
-    engine = _RecordingEngine([], state=None)
+    engine = RecordingEngine([], state=None)
 
     with pytest.raises(RestoreStateNotLeftPending):
         asyncio.run(close_restore_gate(engine))  # type: ignore[arg-type]
@@ -689,7 +693,7 @@ def test_a_reseed_that_neither_writes_nor_raises_is_reported_and_the_journal_is_
     journal_file = tmp_path / "instance" / "journal.jsonl"
     assert journal_file.read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
     assert not checkpoint_file.exists()
-    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+    _run_startup_check(tmp_path, checkpoint_file)
 
 
 def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_the_startup_denies(
@@ -709,7 +713,7 @@ def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_t
 
     assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
     with pytest.raises(JournalStartupRefused):
-        _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+        _run_startup_check(tmp_path, checkpoint_file)
 
 
 def test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign(
@@ -726,7 +730,7 @@ def test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign(
     result = _restored_rebuild(tmp_path)
 
     assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, False)
-    _assert_startup_does_not_deny(tmp_path, checkpoint_file)
+    _run_startup_check(tmp_path, checkpoint_file)
 
 
 def test_the_result_rejects_a_contradicting_checkpoint_that_was_reseeded() -> None:
@@ -744,46 +748,8 @@ class _Interrupt(BaseException):
     """Hace de Ctrl-C sin cortar la sesion de pytest: es `BaseException`, no `Exception`, como `KeyboardInterrupt`."""
 
 
-class _StateResult:
-    def __init__(self, state: str | None) -> None:
-        self._state = state
-
-    def scalar_one_or_none(self) -> str | None:
-        return self._state
-
-
-class _RecordingEngine:
-    """Anota en `events` cada `UPDATE` que la orden intenta; `fail_with` lo hace fallar.
-
-    Modela la fila unica: `state=None` es «la fila no esta en el volcado» (el `UPDATE` no afecta a nada); el `UPDATE`
-    real solo mueve `idle` a `pending`, como el SQL de produccion. `state` queda al final para que la prueba lo lea."""
-
-    def __init__(self, events: list[str], fail_with: BaseException | None = None, state: str | None = "idle") -> None:
-        self.events = events
-        self.fail_with = fail_with
-        self.state = state
-
-    def begin(self) -> Any:
-        return self
-
-    async def __aenter__(self) -> _RecordingEngine:
-        return self
-
-    async def __aexit__(self, *_exc: object) -> bool:
-        return False
-
-    async def execute(self, statement: object) -> _StateResult:
-        if str(statement).startswith("UPDATE"):
-            self.events.append("update")
-            if self.fail_with is not None:
-                raise self.fail_with
-            if self.state == "idle":
-                self.state = "pending"
-        return _StateResult(self.state)
-
-
 async def _rebuild_with_engine(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: _RecordingEngine, *, declared: bool = True
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: RecordingEngine, *, declared: bool = True
 ) -> JournalRebuildResult:
     async def read_fake_mirror(_engine: Any, _journal_file: Path) -> tuple[MirrorState, list[SimpleNamespace]]:
         return _mirror_state(5), _mirror_entries(5)
@@ -810,7 +776,7 @@ async def test_the_pending_state_is_left_before_the_journal_is_written(
 
     monkeypatch.setattr(f"{REBUILD_MODULE}.write_new_journal", recording_write)
 
-    await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+    await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events))
 
     assert events == ["update", "write"]
 
@@ -828,7 +794,7 @@ async def test_a_journal_written_but_not_closed_still_leaves_the_state_pending(
     events: list[str] = []
 
     with pytest.raises(JournalWrittenButNotClosed):
-        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+        await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events))
 
     assert events == ["update"]
     assert (tmp_path / "instance" / "journal.jsonl").read_text(encoding="utf-8") == "\n".join(_original_lines(5)) + "\n"
@@ -850,12 +816,12 @@ async def test_a_failed_write_after_the_pending_state_is_still_repeatable_with_t
     monkeypatch.setattr(f"{REBUILD_MODULE}.write_new_journal", fail_once)
 
     with pytest.raises(OSError, match="disco lleno"):
-        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+        await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events))
     # Con el orden anterior (escribir y luego el UPDATE) el fallo de escritura impedia el UPDATE y aqui habria [].
     assert events == ["update"]
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
 
-    result = await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+    result = await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events))
 
     assert result.lines_rebuilt == 5 and (tmp_path / "instance" / "journal.jsonl").exists()
     assert events == ["update", "update"]
@@ -870,7 +836,7 @@ async def test_failing_to_leave_the_state_pending_writes_no_journal(
     events: list[str] = []
 
     with pytest.raises(type(failure)):
-        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events, fail_with=failure))
+        await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events, fail_with=failure))
 
     assert events == ["update"]
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
@@ -881,7 +847,7 @@ async def test_without_the_declaration_the_state_is_never_touched(
 ) -> None:
     events: list[str] = []
 
-    result = await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=False)
+    result = await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events), declared=False)
 
     assert result.lines_rebuilt == 5 and events == []
 
@@ -897,7 +863,7 @@ async def test_a_validation_failure_does_not_leave_the_state_pending(
     events: list[str] = []
 
     with pytest.raises(JournalCheckpointMismatch, match="tail_replaced"):
-        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=True)
+        await _rebuild_with_engine(tmp_path, monkeypatch, RecordingEngine(events), declared=True)
 
     assert events == []
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
@@ -907,7 +873,7 @@ async def test_a_validation_failure_does_not_leave_the_state_pending(
 
 
 async def test_a_missing_state_row_raises_and_writes_no_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    engine = _RecordingEngine([], state=None)
+    engine = RecordingEngine([], state=None)
 
     with pytest.raises(RestoreStateNotLeftPending):
         await _rebuild_with_engine(tmp_path, monkeypatch, engine)
@@ -916,16 +882,16 @@ async def test_a_missing_state_row_raises_and_writes_no_journal(tmp_path: Path, 
 
 
 async def test_an_update_that_leaves_the_state_idle_raises(tmp_path: Path) -> None:
-    class _InertEngine(_RecordingEngine):
-        async def execute(self, statement: object) -> _StateResult:
-            return _StateResult("idle")
+    class _InertEngine(RecordingEngine):
+        async def execute(self, statement: object) -> StateResult:
+            return StateResult("idle")
 
     with pytest.raises(RestoreStateNotLeftPending):
         await leave_restore_pending(_InertEngine([]))  # type: ignore[arg-type]
 
 
 async def test_from_idle_the_state_ends_pending() -> None:
-    engine = _RecordingEngine([])
+    engine = RecordingEngine([])
 
     await leave_restore_pending(engine)  # type: ignore[arg-type]
 
@@ -934,7 +900,7 @@ async def test_from_idle_the_state_ends_pending() -> None:
 
 @pytest.mark.parametrize("already", ["pending", "running", "failed"])
 async def test_a_state_already_open_is_accepted_and_not_overwritten(already: str) -> None:
-    engine = _RecordingEngine([], state=already)
+    engine = RecordingEngine([], state=already)
 
     await leave_restore_pending(engine)  # type: ignore[arg-type]
 

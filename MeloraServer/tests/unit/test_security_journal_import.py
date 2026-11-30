@@ -38,6 +38,7 @@ from melora.platform.security_journal.journal_import import (
 from melora.platform.security_journal.restore_pending import RestoreGateClosedWitness, close_restore_gate
 from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
 from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
+from tests.support.recording_engine import RecordingEngine
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
     JournalWrittenButNotClosed,
@@ -132,7 +133,7 @@ def run_import(
 
 def closed_gate() -> RestoreGateClosedWitness:
     """El testigo por la unica via legitima: cerrando la compuerta contra un motor falso."""
-    return asyncio.run(close_restore_gate(_RecordingEngine([])))  # type: ignore[arg-type]
+    return asyncio.run(close_restore_gate(RecordingEngine([])))  # type: ignore[arg-type]
 
 
 def plant_checkpoint(path: Path, generation: int, sha256: str = "a" * 64) -> None:
@@ -1161,45 +1162,10 @@ def test_the_import_result_rejects_a_contradicting_checkpoint_that_was_reseeded(
 IMPORT_MODULE = "melora.platform.security_journal.journal_import"
 
 
-class _StateResult:
-    def __init__(self, state: str | None) -> None:
-        self._state = state
-
-    def scalar_one_or_none(self) -> str | None:
-        return self._state
-
-
-class _RecordingEngine:
-    """Anota cada `UPDATE` en `events`; modela la fila unica (`state=None`: no esta en el volcado)."""
-
-    def __init__(self, events: list[str], fail_with: Exception | None = None, state: str | None = "idle") -> None:
-        self.events = events
-        self.fail_with = fail_with
-        self.state = state
-
-    def begin(self) -> Any:
-        return self
-
-    async def __aenter__(self) -> _RecordingEngine:
-        return self
-
-    async def __aexit__(self, *_exc: object) -> bool:
-        return False
-
-    async def execute(self, statement: object) -> _StateResult:
-        if str(statement).startswith("UPDATE"):
-            self.events.append("update")
-            if self.fail_with is not None:
-                raise self.fail_with
-            if self.state == "idle":
-                self.state = "pending"
-        return _StateResult(self.state)
-
-
 async def _import_with_engine(
     destination: Path,
     monkeypatch: pytest.MonkeyPatch,
-    engine: _RecordingEngine,
+    engine: RecordingEngine,
     lines: list[str],
     block: dict[str, Any] | None = None,
     mirror_count: int = 5,
@@ -1231,7 +1197,7 @@ async def test_import_leaves_the_state_pending_before_writing_the_journal(
         real_write(journal_file, lines)
 
     monkeypatch.setattr(f"{IMPORT_MODULE}.write_new_journal", recording_write)
-    engine = _RecordingEngine(events)
+    engine = RecordingEngine(events)
 
     # La cola es EXACTAMENTE la del espejo: el caso sin ninguna otra senal.
     await _import_with_engine(destination, monkeypatch, engine, journal_lines(5))
@@ -1242,7 +1208,7 @@ async def test_import_leaves_the_state_pending_before_writing_the_journal(
 async def test_import_with_a_failing_pending_update_writes_no_journal(
     destination: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    engine = _RecordingEngine([], fail_with=ConnectionRefusedError("sin base"))
+    engine = RecordingEngine([], fail_with=ConnectionRefusedError("sin base"))
 
     with pytest.raises(ConnectionRefusedError):
         await _import_with_engine(destination, monkeypatch, engine, journal_lines(5))
@@ -1254,7 +1220,7 @@ async def test_import_with_a_missing_state_row_raises_and_writes_no_journal(
     destination: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with pytest.raises(RestoreStateNotLeftPending):
-        await _import_with_engine(destination, monkeypatch, _RecordingEngine([], state=None), journal_lines(5))
+        await _import_with_engine(destination, monkeypatch, RecordingEngine([], state=None), journal_lines(5))
 
     assert_nothing_written(destination)
 
@@ -1267,7 +1233,7 @@ async def test_a_rejected_import_does_not_leave_the_state_pending(
     shorter = journal_lines(4)  # el bloque del manifiesto no describe esta exportacion: se rechaza antes de marcar
 
     with pytest.raises(JournalImportError):
-        await _import_with_engine(destination, monkeypatch, _RecordingEngine(events), shorter, good_block)
+        await _import_with_engine(destination, monkeypatch, RecordingEngine(events), shorter, good_block)
 
     assert events == []
     assert_nothing_written(destination)
