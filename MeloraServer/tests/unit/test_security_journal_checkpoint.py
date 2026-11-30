@@ -291,8 +291,24 @@ def test_read_garbage_is_unreadable(tmp_path: Path, content: bytes) -> None:
 
 
 def test_read_deeply_nested_json_is_unreadable_and_does_not_raise(tmp_path: Path) -> None:
+    """La siembra lleva holgura Y precondicion, y las dos hacen falta (lo midio la revision).
+
+    Medido en esta maquina: con 2995 niveles `json.loads` da `JSONDecodeError`, que **es un `ValueError`** y por
+    tanto ya lo atrapaba la tupla ANTERIOR; la rama nueva solo se ejercita desde ~3000. O sea que el margen de la
+    primera version era de CINCO niveles, y en un build con el contador del escaner algo mas alto --y produccion es
+    Linux en Docker, no esta maquina-- la prueba habria seguido verde **sin tocar la rama que dice probar**.
+
+    De ahi las dos cosas: 20 000 niveles (seis veces el borde, y aun muy por debajo del tope de 64 KiB que
+    `read_checkpoint` comprueba antes) y un `pytest.raises` que **afirma la precondicion**. Si algun dia la siembra
+    deja de provocar `RecursionError`, esto falla con un motivo legible en vez de pasar en vacio.
+    """
+    payload = b"[" * 20_000
+    assert len(payload) < 64 * 1024, "la siembra tiene que caber bajo el tope que read_checkpoint comprueba antes"
+    with pytest.raises(RecursionError):
+        json.loads(payload)
+
     path = tmp_path / "journal.checkpoint"
-    path.write_bytes(b"[" * 3000)
+    path.write_bytes(payload)
     reading = read_checkpoint(path, _keyring(), INSTANCE)
     assert reading.state is CheckpointState.UNVERIFIABLE
     assert reading.reason is UnverifiableReason.UNREADABLE
