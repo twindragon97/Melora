@@ -220,15 +220,35 @@ def parse_line(line: str) -> dict[str, Any]:
         raise JournalFormatError("sha256 no coincide con el contenido")
     if canonical_json(fields) != line:
         raise JournalFormatError("la linea no esta en forma canonica")
-    # Al final, para no cambiar el texto de ningun rechazo anterior. El sha se calcula sobre el contenido tal cual,
-    # asi que una linea forjada puede traer una generacion de cualquier tipo; `bool` es subclase de `int` y `True`
-    # se colaria como generacion 1.
-    generation = fields["generation"]
-    if isinstance(generation, bool) or not isinstance(generation, int):
-        raise JournalFormatError(f"generation debe ser un entero ({_describe_untrusted(generation)})")
-    if generation < 1:
+    # Al final, para no cambiar el texto de ningun rechazo anterior (p. ej. `"v": 2` sigue dando «version no
+    # soportada»). El sha se calcula sobre el contenido tal cual, asi que una linea forjada y autocoherente puede
+    # traer cada campo con cualquier tipo, y `build_line` emite uno fijo. `bool` es subclase de `int`: `True` se
+    # colaria como 1, y `True != 1` es False, asi que la comparacion de version de arriba no lo ve.
+    _reject_mistyped_fields(fields)
+    if fields["generation"] < 1:
         raise JournalFormatError("generation empieza en 1")
     return fields
+
+
+def _reject_mistyped_fields(fields: dict[str, Any]) -> None:
+    """Exige los tipos que emite `build_line`; un solo sitio valida y el resto del codigo confia."""
+    for name in ("v", "generation"):
+        value = fields[name]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise JournalFormatError(f"{name} debe ser un entero ({_describe_untrusted(value)})")
+    for name in ("kind", "instance_id", "at", "prev"):
+        if not isinstance(fields[name], str):
+            raise JournalFormatError(f"{name} debe ser texto ({_describe_untrusted(fields[name])})")
+    subject_digest = fields["subject_digest"]
+    if subject_digest is not None and not isinstance(subject_digest, str):
+        raise JournalFormatError(f"subject_digest debe ser texto o nulo ({_describe_untrusted(subject_digest)})")
+    key_version = fields["digest_key_version"]
+    if key_version is not None and (isinstance(key_version, bool) or not isinstance(key_version, int)):
+        raise JournalFormatError(
+            f"digest_key_version debe ser un entero o nulo ({_describe_untrusted(key_version)})"
+        )
+    if not isinstance(fields["payload"], dict):
+        raise JournalFormatError(f"payload debe ser un diccionario ({_describe_untrusted(fields['payload'])})")
 
 
 def validate_chain(

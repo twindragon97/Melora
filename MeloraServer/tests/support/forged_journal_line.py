@@ -32,8 +32,13 @@ def forged_line(
     subject_digest: bytes,
     kind: str = "user_disabled",
     prev: str = GENESIS_PREV,
+    overrides: dict[str, object] | None = None,
 ) -> str:
-    """Linea canonica y con su `sha256` correcto, con `generation` tal cual se pase (tipo incluido)."""
+    """Linea canonica y con su `sha256` correcto, con `generation` tal cual se pase (tipo incluido).
+
+    `overrides` fuerza cualquier otro campo (`v`, `at`, `payload`...) con el tipo que se pida, ANTES de calcular el
+    sha: es lo que hace la linea autocoherente aunque el campo no sea de un tipo que `build_line` pueda emitir.
+    """
     body: dict[str, Any] = {
         "v": 1,
         "kind": kind,
@@ -44,5 +49,6 @@ def forged_line(
         "digest_key_version": 1,
         "payload": {},
         "prev": prev,
+        **(overrides or {}),
     }
     return canonical_json({**body, "sha256": _line_hash(body)})

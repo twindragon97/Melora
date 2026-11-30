@@ -266,6 +266,74 @@ def test_parse_line_no_deja_pasar_un_bool_como_generacion_1() -> None:
         parse_line(_self_consistent_line(True))
 
 
+def _forged_with(**overrides: object) -> str:
+    return forged_line(1, instance_id=INSTANCE, subject_digest=DIGEST, overrides=overrides)
+
+
+@pytest.mark.parametrize("version", [True, 1.0])
+def test_parse_line_no_deja_pasar_v_que_es_igual_a_1_pero_no_es_entero(version: object) -> None:
+    # `True != 1` y `1.0 != 1` son False: la comparacion de version los daba por buenos.
+    with pytest.raises(JournalFormatError, match="^v debe ser un entero"):
+        parse_line(_forged_with(v=version))
+
+
+@pytest.mark.parametrize("version", ["1", None])
+def test_parse_line_da_version_no_soportada_para_v_distinta_de_1(version: object) -> None:
+    with pytest.raises(JournalFormatError, match="^version no soportada"):
+        parse_line(_forged_with(v=version))
+
+
+def test_parse_line_sigue_dando_version_no_soportada_para_v_2() -> None:
+    with pytest.raises(JournalFormatError, match="^version no soportada"):
+        parse_line(_forged_with(v=2))
+
+
+@pytest.mark.parametrize("name", ["kind", "instance_id", "at", "prev"])
+@pytest.mark.parametrize("value", [123, None, ["x"], True])
+def test_parse_line_exige_texto_en_los_campos_de_texto(name: str, value: object) -> None:
+    with pytest.raises(JournalFormatError, match=f"^{name} debe ser texto"):
+        parse_line(_forged_with(**{name: value}))
+
+
+@pytest.mark.parametrize("value", [123, True, ["ab"], {"a": 1}, 1.5])
+def test_parse_line_exige_subject_digest_texto_o_nulo(value: object) -> None:
+    with pytest.raises(JournalFormatError, match="^subject_digest debe ser texto o nulo"):
+        parse_line(_forged_with(subject_digest=value))
+
+
+@pytest.mark.parametrize("value", ["1", True, 1.0, [1], {"a": 1}])
+def test_parse_line_exige_digest_key_version_entero_o_nulo(value: object) -> None:
+    with pytest.raises(JournalFormatError, match="^digest_key_version debe ser un entero o nulo"):
+        parse_line(_forged_with(digest_key_version=value))
+
+
+@pytest.mark.parametrize("value", [None, [], "texto", 7, [{"a": 1}]])
+def test_parse_line_exige_payload_diccionario(value: object) -> None:
+    with pytest.raises(JournalFormatError, match="^payload debe ser un diccionario"):
+        parse_line(_forged_with(payload=value))
+
+
+def test_el_mensaje_de_tipo_no_lleva_el_valor_crudo() -> None:
+    with pytest.raises(JournalFormatError) as raised:
+        parse_line(_forged_with(kind=123456789))
+    assert "123456789" not in str(raised.value)
+
+
+def test_validate_chain_da_journal_format_error_y_no_type_error_con_subject_digest_que_no_es_texto() -> None:
+    # El agujero real: `validate_chain` hacia `bytes.fromhex(123)` -> TypeError, que su `except` no capturaba, y
+    # `journal_import` solo captura `JournalFormatError`: una exportacion forjada salia como traza.
+    with pytest.raises(JournalFormatError, match=r"^linea 1: subject_digest debe ser texto o nulo"):
+        validate_chain([_forged_with(subject_digest=123)])
+
+
+def test_forged_line_es_byte_a_byte_la_linea_que_emite_build_line() -> None:
+    real, _ = build_line(
+        kind="user_disabled", instance_id=INSTANCE, generation=1, at=AT,
+        subject_digest=DIGEST, digest_key_version=1, payload={}, prev=GENESIS_PREV,
+    )
+    assert forged_line(1, instance_id=INSTANCE, subject_digest=DIGEST) == real
+
+
 def test_parse_line_acepta_la_generacion_1_sembrada_a_mano() -> None:
     assert parse_line(_self_consistent_line(1))["generation"] == 1
 
