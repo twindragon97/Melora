@@ -4566,6 +4566,71 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 112. El re-cierre de P9 encontró el mismo defecto TRES capas seguidas, y aquí está el criterio con el que paro (2026-11-30)
+
+Las dos puertas sobre `d0c3e4cd`: **PASS** las dos. Y las dos vuelven a encontrar **el mismo defecto una capa más
+abajo**, que ya es la tercera vez seguida. La secuencia, para que se vea la forma:
+
+1. `parse_line` no comprobaba el **rango** de `generation` → cerrado en `d42dc61d`.
+2. `parse_line` no comprobaba el **tipo** de nueve campos → cerrado en `d0c3e4cd`.
+3. `parse_line` deja escapar **tres excepciones que no son `JournalFormatError`** → se cierra ahora.
+
+**Lo medido por mí** (stdlib puro, `python -I`), porque esto decide el alcance:
+
+| entrada forjada | lo que lanza | ¿necesita sha válido? |
+|---|---|---|
+| un entero de >4300 dígitos | `ValueError: Exceeds the limit (4300 digits)...` — **no** es `JSONDecodeError` | **no** |
+| `[`×200000 + `]`×200000 | `RecursionError: maximum recursion depth exceeded...` | **no** |
+| `"\ud800"` (sustituto solitario) | `UnicodeEncodeError: ... can't encode character '\ud800'` | **no** |
+
+Las tres ocurren **antes** de la comprobación del sha, así que **un atacante no necesita un hash correcto**. Y
+`journal_import` sólo captura `JournalFormatError`, así que salen como **traza** y el CLI termina con **1**, que en
+este proyecto significa «falló antes de tocar nada, **reintentar puede ayudar**» — para algo que no va a funcionar
+nunca. El correcto es **2**. Verificado por mí: `_EXIT_RETRYABLE = 1`, `_EXIT_REFUSED = 2` (`cli.py:669-670`).
+
+### El criterio con el que decido, dicho en voz alta porque el re-cierre lleva tres rondas creciendo
+
+**Entra en el re-cierre lo que rompe un contrato que P9 DOCUMENTA.** Los códigos de salida del CLI y «la negativa
+sale limpia» son contrato escrito de P9, así que el punto 3 entra: no es endurecimiento, es el contrato incumplido.
+
+**No entra el endurecimiento de la FORMA de los datos** que sólo es alcanzable con **escritura en el volumen de
+instancia** — quien la tiene ya puede impedir el arranque con medios triviales, así que no hay escalada. Eso es una
+pieza propia, y el owner decide cuándo.
+
+Con ese criterio, lo que queda **abierto** y por qué:
+
+**B. El `at` no se valida, y detona TARDE.** Único consumidor `reconcile.py:646` (`datetime.fromisoformat`), **fuera
+de todo `try`**. Lo que lo hace peor que los demás: el paso 8 corre **después de que los pasos 3-6 hayan comitado**
+(tombstones restaurados, identidades contenidas, reaplicación, purga, retención), así que un `at` basura deja una
+**reconciliación a medias** con la compuerta en `failed` y un mensaje que sólo dice «falló en el paso 8 (ValueError)».
+Validado en `parse_line` se negaría en el **paso 1**, antes de escribir nada. Y medido por la auditoría:
+`fromisoformat("2026-11-06")` vale y devuelve `tzinfo=None`, así que una fecha **sin zona** entraría en una columna
+`timestamptz`. **Sin medir** (hace falta base): qué hace el driver con ella.
+
+**C. El `payload` se exige diccionario, pero el lector sigue sin aplicar las dos comprobaciones del escritor.**
+Medido por la auditoría: `{"a": "\u0000"}` y `{"a": NaN}` **pasan el lector entero** y su forma canónica cuadra. Y lo
+que de verdad pesa, inferido leyendo el código: una **clave prohibida** (`email`, `username`, `refresh_token`) se
+blanquearía en el espejo, y como `build_line_from_mirror_row` reconstruye **con** `build_line` —que sí las
+prohíbe—, `rebuild_journal_from_rows` **dejaría de poder reconstruir**: el camino de recuperación inutilizado por una
+línea que el lector dejó pasar. Son dos llamadas a funciones que ya existen en el mismo módulo.
+
+**D. La laxitud de `bytes.fromhex`.** Medido: acepta **mayúsculas y espacios**. Y `effective_user_deleted`
+(`reconcile.py:181`) compara el texto crudo del digest mientras `_overridden_digests` (`:195`) sólo pasa a minúsculas
+los **listados**, así que un `user_deleted` forjado con el digest en mayúsculas no casaría con su
+`tombstones_overridden` y el borrado se trataría como **vigente** sin serlo. Va en el mismo saco que B.
+
+**E. Dos notas preexistentes que no son de este diff.** El `except (JournalFormatError, ValueError)` de
+`validate_chain` es **redundante** (`JournalFormatError` **es** un `ValueError`) y además reetiqueta como error de
+formato cualquier `ValueError` de programación de ese bloque. Y `instance_id` nunca se valida como UUID: hoy es
+inofensivo sólo porque el único `uuid.UUID(...)` va **después** de comparar contra el espejo.
+
+### Y una trampa que la auditoría vio en el helper de pruebas nuevo
+
+`overrides={"sha256": ...}` haría que el hash se calcule sobre un cuerpo que **ya lleva** `sha256` y luego se
+sobrescriba: la prueba quedaría **vacua en silencio**, negándose por «sha256 no coincide». Y
+`overrides={"generation": ...}` pisa el argumento posicional sin avisar. Se cierra con una guarda de una línea, y va
+con el punto 3.
+
 ## 111. Las dos puertas sobre `d42dc61d`: PASS las dos, cinco hermanas del mismo defecto, y una afirmación mía falsa (2026-11-30)
 
 Revisión **PASS** y auditoría **PASS** sobre el arreglo de la asimetría lector/escritor del diario. Las dos
