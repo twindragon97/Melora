@@ -962,6 +962,28 @@ def validate_only(destination: Path, checkpoint_file: Path, lines: list[str], **
     )
 
 
+@pytest.mark.parametrize(
+    ("forged", "tipo"),
+    [("{" + f'"a": {"9" * 5000}' + "}", "ValueError"), ("[" * 200000, "RecursionError")],
+    ids=["entero_gigante", "anidamiento"],
+)
+def test_una_exportacion_forjada_se_rechaza_como_JournalImportError_y_no_como_excepcion_cruda(
+    destination: Path, checkpoint_file: Path, forged: str, tipo: str
+) -> None:
+    """Mide el ESLABON que yo habia verificado leyendo: que el rechazo nuevo del lector llega como el tipo que el
+    CLI sabe convertir en codigo de salida 2 («rechazado, nada tocado») y no como excepcion cruda, que sale con 1
+    («reintentar puede ayudar») para algo que no va a funcionar nunca.
+
+    Las dos entradas no necesitan un sha valido: revientan antes de que se compruebe. El `match` fija ademas que el
+    mensaje nombra SOLO el tipo, porque el texto original de un `UnicodeEncodeError` lleva el caracter del atacante.
+    """
+    with pytest.raises(JournalImportError, match=rf"^La exportacion no es valida \(linea ilegible \({tipo}\)\)"):
+        validate_journal_import_from_rows(
+            MirrorState(INSTANCE, 5, 5), mirror_entries(5), [forged], {}, KEYRING, destination,
+            checkpoint_file, accept_journal_loss=True,
+        )
+
+
 def test_validate_only_returns_n_and_touches_nothing(destination: Path, checkpoint_file: Path) -> None:
     lines = journal_lines(5)
     plant_checkpoint(checkpoint_file, generation=9)

@@ -39,6 +39,11 @@ def forged_line(
     `overrides` fuerza cualquier otro campo (`v`, `at`, `payload`...) con el tipo que se pida, ANTES de calcular el
     sha: es lo que hace la linea autocoherente aunque el campo no sea de un tipo que `build_line` pueda emitir.
     """
+    reserved = {"sha256", "generation"} & set(overrides or {})
+    if reserved:
+        # `sha256` en el cuerpo haria que el hash se calcule sobre un cuerpo que ya lo lleva (prueba vacua en
+        # silencio); `generation` pisaria el argumento posicional sin avisar.
+        raise ValueError(f"overrides no admite {sorted(reserved)}: usa el argumento propio o deja que se calcule")
     body: dict[str, Any] = {
         "v": 1,
         "kind": kind,

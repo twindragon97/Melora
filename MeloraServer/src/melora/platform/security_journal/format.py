@@ -203,7 +203,32 @@ def build_line(
 
 
 def parse_line(line: str) -> dict[str, Any]:
-    """Lee una linea y comprueba forma y hash propio; no mira la cadena."""
+    """Lee una linea y comprueba forma y hash propio; no mira la cadena.
+
+    Contrato de salida: lo unico que sale de aqui es el resultado o `JournalFormatError`.
+    """
+    try:
+        return _parse_line_unguarded(line)
+    except JournalFormatError:
+        # Primero los rechazos propios: `JournalFormatError` ES un `ValueError`, y sin esta rama el `except` de
+        # abajo los reenvolveria y cambiaria sus textos.
+        raise
+    except (ValueError, RecursionError, UnicodeEncodeError) as error:
+        # Tres disparadores forjados que `json.loads` y `_line_hash` dejan escapar ANTES de comprobar el sha, asi
+        # que no necesitan un hash valido: un entero de mas de 4300 digitos (`ValueError`), un anidamiento
+        # enorme (`RecursionError`) y un sustituto solitario como `\ud800` (`UnicodeEncodeError`). Sin esto el
+        # llamador los ve como error inesperado y el CLI sale con 1 («reintentar puede ayudar») en vez de 2.
+        #
+        # Compromiso asumido: esto reetiqueta como error de formato cualquier `ValueError` de programacion que
+        # surja aqui dentro. Se acepta porque la alternativa es dejar roto el contrato de salida y porque el
+        # cuerpo es pequeno y conocido. Capturar `RecursionError` es deliberado aunque sea poco habitual: al
+        # desenrollarse hasta este marco la pila ya tiene holgura para lanzar la excepcion nueva.
+        #
+        # Solo se nombra el tipo (conjunto cerrado): `str(error)` puede llevar el caracter del atacante.
+        raise JournalFormatError(f"linea ilegible ({type(error).__name__})") from error
+
+
+def _parse_line_unguarded(line: str) -> dict[str, Any]:
     try:
         fields = json.loads(line)
     except json.JSONDecodeError as error:

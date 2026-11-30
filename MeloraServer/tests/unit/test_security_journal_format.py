@@ -355,6 +355,58 @@ def test_parse_line_acepta_la_generacion_1_sembrada_a_mano() -> None:
     assert parse_line(_self_consistent_line(1))["generation"] == 1
 
 
+def _lone_surrogate_line() -> str:
+    """Todos los campos de v:1 y un sustituto solitario en `kind`: llega a `_line_hash` sin hash valido."""
+    fields = json.loads(_self_consistent_line(1))
+    fields["kind"] = "\ud800"
+    fields["sha256"] = "0" * 64
+    return json.dumps(fields)  # `ensure_ascii` por defecto: sale como el escape `\ud800`
+
+
+def test_parse_line_entero_de_mas_de_4300_digitos_es_journal_format_error() -> None:
+    with pytest.raises(JournalFormatError, match=r"^linea ilegible \(ValueError\)$"):
+        parse_line('{"generation":' + "9" * 5000 + "}")
+
+
+def test_parse_line_anidamiento_enorme_es_journal_format_error() -> None:
+    with pytest.raises(JournalFormatError, match=r"^linea ilegible \(RecursionError\)$"):
+        parse_line("[" * 200000 + "]" * 200000)
+
+
+def test_parse_line_sustituto_solitario_es_journal_format_error() -> None:
+    with pytest.raises(JournalFormatError, match=r"^linea ilegible \(UnicodeEncodeError\)$"):
+        parse_line(_lone_surrogate_line())
+
+
+def test_el_rechazo_de_linea_ilegible_no_lleva_nada_del_atacante() -> None:
+    with pytest.raises(JournalFormatError) as raised:
+        parse_line(_lone_surrogate_line())
+    text = str(raised.value)
+    assert "\ud800" not in text
+    assert "d800" not in text.lower()
+    with pytest.raises(JournalFormatError) as raised_int:
+        parse_line('{"generation":' + "9" * 5000 + "}")
+    assert "9999" not in str(raised_int.value)
+    assert "4300" not in str(raised_int.value)
+
+
+def test_los_rechazos_propios_de_parse_line_conservan_su_texto_exacto() -> None:
+    """Si el `except` amplio reenvolviera los propios (`JournalFormatError` es `ValueError`), esta avisa."""
+    valid = _self_consistent_line(1)
+    bad_sha = json.loads(valid)
+    bad_sha["sha256"] = "0" * 64
+    spaced = json.dumps(json.loads(valid))
+    cases = [
+        ('{"a":1}', r"^campos distintos de los de v:1$"),
+        (_forged_with(v=2), r"^version no soportada \(tipo int\); se soporta 1$"),
+        (canonical_json(bad_sha), r"^sha256 no coincide con el contenido$"),
+        (spaced, r"^la linea no esta en forma canonica$"),
+    ]
+    for line, pattern in cases:
+        with pytest.raises(JournalFormatError, match=pattern):
+            parse_line(line)
+
+
 def test_digest_de_longitud_incorrecta_y_kind_desconocido_se_rechazan() -> None:
     with pytest.raises(JournalFormatError):
         build_line(
