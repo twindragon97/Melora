@@ -31,7 +31,7 @@ from tests.integration.test_reconciliation_run import (  # noqa: F401  (fixture:
     _KEYRING,
     engines,
 )
-from tests.support.mirror_journal import build_chain_lines, read_mirror_rows
+from tests.support.mirror_journal import build_chain_lines, read_mirror_rows, seed_pending_row
 
 pytestmark = pytest.mark.asyncio
 
@@ -45,6 +45,31 @@ async def _state_row(owner):
                 text("SELECT state, claimed_by, failed_step, error_code FROM restore_reconciliation WHERE id = 1")
             )
         ).one()
+
+
+@pytest.fixture(autouse=True)
+async def _mirror_without_leftovers(engines):
+    """Vacia el espejo antes de cada prueba, porque en `melora_ci` un espejo CONTIGUO es inalcanzable.
+
+    Medido el 2026-11-30, y encontrado por la bateria completa (estas pruebas pasaban solas y fallaban dentro):
+    47 pruebas de integracion hacen `TRUNCATE security_journal_entry` y ninguna baja el contador, asi que al llegar
+    aqui el espejo tiene filas solo en la cola (medido: 127 y 128 con el contador en 128).
+    `_cross_check_against_mirror` exige las filas anexadas contiguas `1..H_b`, y reponer las de abajo es imposible:
+    el gatillo de 0075 rechaza insertar una generacion pasada (`ME_INSERT`) y rechaza bajar el contador (`ME_LOWER`).
+    El unico estado limpio es el espejo VACIO con el contador donde este, que es lo que hacen esas 47.
+
+    No es un defecto de produccion: en `src` no hay ningun `DELETE` ni `TRUNCATE` del espejo (lo dice tambien
+    `startup.py`), asi que la no-contiguidad es un artefacto de la base compartida.
+
+    Consecuencia honesta: con el espejo vacio `H_b` es `None` y el cuerpo byte a byte de
+    `_cross_check_against_mirror` NO se recorre aqui; eso lo cubren las pruebas unitarias. Lo que estas si miden es
+    la clausula SQL real, la cadena entera de la orden y el arranque real. La fila PENDIENTE que se siembra despues
+    le da al paso 2 de la reconciliacion una fila de verdad que marcar, para que esa pata no sea degenerada.
+    """
+    owner, _ = engines
+    async with owner.begin() as conn:
+        await conn.execute(text("TRUNCATE security_journal_entry"))
+    await seed_pending_row(owner)
 
 
 # --- P1: la clausula SQL de `leave_restore_pending` ---------------------------------------------------------------
@@ -156,8 +181,12 @@ async def _gate(app, directory: Path):
 async def test_import_whose_tail_is_exactly_the_mirror_still_closes_the_gate_and_reconciliation_opens_it(
     engines, tmp_path: Path
 ) -> None:
-    """El caso que motivo la pieza: la cola de la exportacion ES la del espejo, asi que S2 no dispara. Sin la marca de
-    `pending` no queda ninguna senal, la compuerta abre y las sesiones de las cuentas resucitadas sobreviven."""
+    """El caso que motivo la pieza: la exportacion llega EXACTAMENTE al contador del espejo, asi que S2 (que compara
+    esos dos numeros) no dispara. Sin la marca de `pending` no queda ninguna senal, la compuerta abre y las sesiones
+    de las cuentas resucitadas sobreviven.
+
+    «La cola es la del espejo» hay que entenderlo del CONTADOR, no de las filas: las filas de abajo las vacia el
+    fixture por el motivo que explica, y la unica que queda (la pendiente) es la que marca el paso 2."""
     owner, app = engines
     instance_id, generation, mirror_rows = await _mirror(owner)
     lines = build_chain_lines(instance_id, mirror_rows, generation)
@@ -196,7 +225,9 @@ async def test_a_rejected_import_leaves_the_gate_open(engines, tmp_path: Path) -
     export_file = _write_export(tmp_path, lines)
     forged_block = {**_export_block(instance_id, lines), "mac": "0" * 64}
 
-    with pytest.raises(journal_import_module.JournalImportError):
+    # `match`: sin el, esta prueba salio VERDE por el motivo equivocado (el espejo no contiguo la rechazaba igual),
+    # que es como la bateria completa encontro el fixture que faltaba. El rechazo tiene que ser el del MAC forjado.
+    with pytest.raises(journal_import_module.JournalImportError, match="El MAC de la exportacion no cuadra"):
         await import_journal_export(
             owner,
             export_file,
@@ -263,7 +294,9 @@ async def test_a_contradicting_checkpoint_left_by_the_import_makes_the_real_star
 
     assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
     monkeypatch.setattr(startup, "security_journal_directory", lambda: tmp_path)
-    with pytest.raises(JournalStartupRefused):
+    # `match`: la negativa tiene que ser la del punto de control que NO cuadra con la linea (TAIL_REPLACED), no
+    # cualquier otra de las que el arranque puede dar.
+    with pytest.raises(JournalStartupRefused, match="se reescribio"):
         await startup.verify_security_journal(test_db_env, _KEYRING, checkpoint_file)
 
 
