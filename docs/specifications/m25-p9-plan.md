@@ -1195,3 +1195,36 @@ alcance, y eso lo decide el owner. Lo digo en voz alta en vez de colarlo.
 **Consecuencia de secuencia, que es lo que de verdad importa:** como §6.6 toca producción, **la batería que cuenta es
 la de después de §6.6**, no ésta. Si esa vuelve con la misma roja, ya está escrito aquí por dónde empezar; y si vuelve
 verde, queda como intermitente ajena con su mecanismo identificado.
+
+### 6.8 La quinta integración, verde — y una aritmética mía que se la dio por el motivo equivocado (2026-11-30)
+
+Sobre el árbol final (`33860acd`), corrida **sola**, con línea de resumen leída:
+
+```
+3396 passed, 1 skipped, 3 warnings in 7247.20s (2:00:47)
+```
+
+Sesión completa: hay resumen y por encima no hay `KeyboardInterrupt`, `stopping after N failures` ni `INTERNALERROR`.
+Así que **se cumple el caso que §6.7 dejó escrito**: la roja de `test_scrobble_purge` **no se reprodujo**, y queda como
+intermitente ajena con su mecanismo identificado y su disparador **todavía sin encontrar** (§110 de `improvements`).
+
+**Y aquí va una corrección mía, porque llegué a la conclusión correcta razonando mal.** Al leer el resumen dije que el
+recuento «cuadra hacia arriba con 3395 + 1 prueba nueva». **Es falso, y la aritmética lo demuestra:**
+
+| medición | recogidas |
+|---|---|
+| §6.7 | `1 failed + 3395 passed + 1 skipped` = **3397** |
+| §6.8 | `3396 passed + 1 skipped` = **3397** |
+
+**La recogida es idéntica.** No hay ninguna prueba nueva: lo que cambió es que la que fallaba ahora pasa. El `+1` de
+`passed` es exactamente la roja de §6.7 convertida en verde.
+
+**Por qué importa la distinción y no es pedantería.** Si de verdad hubiera una prueba nueva, el número **mayor** sería
+una explicación inocente del cambio y la roja de §6.7 seguiría sin respuesta. Siendo la misma recogida, el verde dice
+algo concreto y comprobable: **esa prueba, esta vez, pasó**. Mi versión tapaba el único dato nuevo que la medición
+traía.
+
+**Lo que esto añade a la regla de `testing.md`**, que hasta hoy decía comprobar que el recuento no sea **menor** de lo
+esperado (señal de sesión cortada): un recuento **mayor** también hay que explicarlo, y la explicación correcta se
+obtiene comparando **recogidas** (`passed + failed + skipped`), no `passed` contra `passed`. Comparar sólo los verdes
+hace que una roja que se arregla parezca una prueba que se añade.
