@@ -10,9 +10,11 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import (
+    CheckpointReading,
     CheckpointState,
     CheckpointVerdict,
     UnverifiableReason,
+    checkpoint_contradicts_journal,
     classify_checkpoint,
     read_checkpoint,
     write_checkpoint,
@@ -90,6 +92,26 @@ def test_classifier_rejects_positional_arguments() -> None:
     # Los dos enteros intercambiados invertirian en silencio la comprobacion de truncamiento.
     with pytest.raises(TypeError):
         classify_checkpoint(45, "aa", 45, "aa")  # type: ignore[misc]
+
+
+def test_contradiction_only_counts_for_a_usable_checkpoint_that_startup_would_refuse() -> None:
+    shas = {40: "aa", 45: "cc"}
+    usable_behind_correct = CheckpointReading(CheckpointState.USABLE, generation=40, sha256="aa")
+    usable_replaced = CheckpointReading(CheckpointState.USABLE, generation=40, sha256="zz")
+    usable_ahead = CheckpointReading(CheckpointState.USABLE, generation=46, sha256="aa")
+
+    def contradicts(reading: CheckpointReading) -> bool:
+        return checkpoint_contradicts_journal(reading, last_file_generation=45, sha256_at_generation=shas.get)
+
+    assert contradicts(usable_behind_correct) is False  # por detras con el sha correcto: benigno
+    assert contradicts(usable_replaced) is True
+    assert contradicts(usable_ahead) is True
+    assert contradicts(CheckpointReading(CheckpointState.ABSENT)) is False
+    # Con generacion y sha rellenos: lo que lo hace benigno es el estado, no la falta de campos.
+    unverifiable = CheckpointReading(
+        CheckpointState.UNVERIFIABLE, generation=40, sha256="zz", reason=UnverifiableReason.INVALID_MAC
+    )
+    assert contradicts(unverifiable) is False
 
 
 # --- lector ---

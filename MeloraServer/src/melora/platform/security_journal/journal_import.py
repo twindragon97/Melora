@@ -50,6 +50,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
+    checkpoint_contradicts_journal,
     checkpoint_mac,
     classify_checkpoint,
     incomplete_set_aside_refusal,
@@ -421,23 +422,12 @@ def import_journal_from_rows(
             reread = read_checkpoint(checkpoint_file, keyring, instance_id)
             if (reread.state, reread.generation, reread.sha256) != (CheckpointState.USABLE, last_generation, last_sha256):
                 checkpoint_reseeded = False
-                # Solo un USABLE se contrasta al arrancar, y por detras con el sha correcto es CORRECT: se pregunta a
-                # `classify_checkpoint`, que es quien decide alli, en vez de comparar con la cola.
-                checkpoint_left_contradicting = (
-                    reread.state is CheckpointState.USABLE
-                    and reread.generation is not None
-                    and reread.sha256 is not None
-                    and classify_checkpoint(
-                        checkpoint_generation=reread.generation,
-                        checkpoint_sha256=reread.sha256,
-                        last_file_generation=last_generation,
-                        sha256_at_checkpoint_generation=(
-                            parse_line(lines[reread.generation - 1])["sha256"]
-                            if 1 <= reread.generation <= len(lines)
-                            else None
-                        ),
-                    )
-                    is not CheckpointVerdict.CORRECT
+                checkpoint_left_contradicting = checkpoint_contradicts_journal(
+                    reread,
+                    last_file_generation=last_generation,
+                    sha256_at_generation=lambda generation: (
+                        parse_line(lines[generation - 1])["sha256"] if 1 <= generation <= len(lines) else None
+                    ),
                 )
                 logger.error(
                     "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d "

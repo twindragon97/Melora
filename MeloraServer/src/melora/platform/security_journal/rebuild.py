@@ -35,6 +35,7 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
+    checkpoint_contradicts_journal,
     classify_checkpoint,
     incomplete_set_aside_refusal,
     read_checkpoint,
@@ -369,19 +370,10 @@ def rebuild_journal_from_rows(
             expected_tail = (CheckpointState.USABLE, last_generation, last_hash_by_generation[last_generation])
             if (reread.state, reread.generation, reread.sha256) != expected_tail:
                 checkpoint_reseeded = False
-                # Solo un USABLE se contrasta al arrancar, y por detras con el sha correcto es CORRECT: se pregunta a
-                # `classify_checkpoint`, que es quien decide alli, en vez de comparar con la cola.
-                checkpoint_left_contradicting = (
-                    reread.state is CheckpointState.USABLE
-                    and reread.generation is not None
-                    and reread.sha256 is not None
-                    and classify_checkpoint(
-                        checkpoint_generation=reread.generation,
-                        checkpoint_sha256=reread.sha256,
-                        last_file_generation=last_generation,
-                        sha256_at_checkpoint_generation=last_hash_by_generation.get(reread.generation),
-                    )
-                    is not CheckpointVerdict.CORRECT
+                checkpoint_left_contradicting = checkpoint_contradicts_journal(
+                    reread,
+                    last_file_generation=last_generation,
+                    sha256_at_generation=last_hash_by_generation.get,
                 )
                 logger.error(
                     "security_journal.checkpoint_reseed_not_attesting_tail state=%s last_generation=%d "

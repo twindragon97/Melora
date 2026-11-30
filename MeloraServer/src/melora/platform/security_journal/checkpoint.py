@@ -180,6 +180,33 @@ def classify_checkpoint(
     return CheckpointVerdict.CORRECT
 
 
+def checkpoint_contradicts_journal(
+    reading: CheckpointReading,
+    *,
+    last_file_generation: int,
+    sha256_at_generation: Callable[[int], str | None],
+) -> bool:
+    """`True` si `reading` es un punto de control que el arranque NEGARIA frente al diario con esa cola.
+
+    Estaba escrita dos veces (`rebuild.py` y `journal_import.py`). El fallo que eso habilitaba: corregir una copia y
+    no la otra deja una orden diciendo «benigno, arranca ahora» y saliendo 0 ante un punto de control que negara el
+    arranque, con el diario ya escrito y la orden no repetible.
+
+    Solo un USABLE cuenta: ausente e inverificable no niegan el arranque. Y se pregunta a `classify_checkpoint`, no
+    se compara con la cola: un USABLE legitimamente por detras con el sha correcto es CORRECT, o sea benigno.
+    `sha256_at_generation(g)` devuelve el sha de la linea `g` del diario releido, o `None` si no existe.
+    """
+    if reading.state is not CheckpointState.USABLE or reading.generation is None or reading.sha256 is None:
+        return False
+    verdict = classify_checkpoint(
+        checkpoint_generation=reading.generation,
+        checkpoint_sha256=reading.sha256,
+        last_file_generation=last_file_generation,
+        sha256_at_checkpoint_generation=sha256_at_generation(reading.generation),
+    )
+    return verdict is not CheckpointVerdict.CORRECT
+
+
 def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tuple[int, str] | None:
     """`(generacion, sha256)` del checkpoint actual si es USABLE; si no, `None`.
 
