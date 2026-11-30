@@ -363,7 +363,7 @@ def test_a_checkpoint_ahead_without_the_declaration_still_rejects_and_touches_no
 def test_the_declaration_is_not_permissive_by_default(tmp_path: Path) -> None:
     checkpoint_file = _plant_ahead_checkpoint(tmp_path)
 
-    with pytest.raises(JournalCheckpointMismatch):
+    with pytest.raises(JournalCheckpointMismatch, match="tail_truncated"):
         rebuild_journal_from_rows(
             _mirror_state(5), _mirror_entries(5), tmp_path / "instance" / "journal.jsonl", KEYRING, checkpoint_file
         )

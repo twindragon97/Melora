@@ -1049,7 +1049,9 @@ def test_a_set_aside_left_by_a_killed_import_fails_closed_names_the_file_and_wri
     assert "borre" not in message.lower(), "no se le dice que lo borre; solo 'sin borrarlo'"
     assert_nothing_written(destination)
     assert leftover.exists() and not checkpoint_file.exists()
-    with pytest.raises(JournalImportError):
+    # `match` atado a la frase entera, no a la palabra «FUERA» sola: hoy esa palabra solo esta en este mensaje de
+    # `src`, pero un mensaje futuro que la contenga dejaria de distinguirse y nadie se enteraria.
+    with pytest.raises(JournalImportError, match="muevalo FUERA de ese directorio"):
         validate_journal_import_from_rows(
             MirrorState(INSTANCE, 5, 5), mirror_entries(5), lines, block_for(lines), KEYRING, destination,
             checkpoint_file, accept_journal_loss=True, acknowledged_records_lost=4,
@@ -1075,7 +1077,7 @@ def test_the_way_out_the_message_offers_works(destination: Path, checkpoint_file
     lines = journal_lines(5)
     plant_checkpoint(checkpoint_file, generation=9)
     leftover = set_aside_superseded_checkpoint(checkpoint_file, 9)
-    with pytest.raises(JournalImportError):
+    with pytest.raises(JournalImportError, match="muevalo FUERA de ese directorio"):
         run_import(destination, lines, block_for(lines), checkpoint_file=checkpoint_file)
 
     leftover.replace(tmp_path / "elsewhere.json")
@@ -1232,7 +1234,7 @@ async def test_a_rejected_import_does_not_leave_the_state_pending(
     good_block = block_for(journal_lines(5))
     shorter = journal_lines(4)  # el bloque del manifiesto no describe esta exportacion: se rechaza antes de marcar
 
-    with pytest.raises(JournalImportError):
+    with pytest.raises(JournalImportError, match="El manifiesto declara"):
         await _import_with_engine(destination, monkeypatch, RecordingEngine(events), shorter, good_block)
 
     assert events == []
