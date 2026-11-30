@@ -47,3 +47,22 @@ tarde **apilando baterías de unidad** contra el mismo clúster mientras ella co
 hacen `TRUNCATE` y abren conexiones; con otras encima, se degradan ellas y degradan a las demás (es también lo que
 hace aparecer la roja inestable de `test_artwork_fetch_step2`). **La batería de integración se corre sola**, y si
 hace falta medirla con otra cosa en marcha, se dice en el informe que la medición está contaminada.
+
+## Un `pytest.raises` pelado puede salir verde por el motivo equivocado (2026-11-30, medido)
+
+La batería de integración completa tumbó tres pruebas mías que **pasaban solas**. La causa era la base compartida, y
+eso ya lo cubre `agent-boundaries.md`. Lo que esta vez enseñó algo nuevo es **la cuarta prueba del mismo fichero: la
+que seguía verde**.
+
+Comprobaba que una importación con el MAC **forjado** se rechaza, con un `pytest.raises(JournalImportError)` **sin
+`match`**. Y se rechazaba, sí — pero **por otro motivo**: el espejo no contiguo la tumbaba antes de llegar a mirar el
+MAC. O sea que la prueba no medía lo que su nombre dice, y habría seguido verde aunque la comprobación del MAC
+desapareciera del código.
+
+**Regla:** una prueba que afirma que algo **se niega** lleva `match` (o comprueba el código de error), siempre que el
+mismo tipo de excepción pueda venir de más de un sitio — que es casi siempre en las validaciones encadenadas de este
+proyecto. Sin `match`, «se negó» sólo demuestra que **algo** falló.
+
+**Y el corolario del método:** la prueba que se puso roja me avisó; la que estaba mal **no**. Así que cuando la
+batería tumba una prueba por un problema de la base compartida, **hay que mirar también las vecinas que siguen
+verdes** en ese mismo estado, porque el estado que tumba a una puede estar sosteniendo a otra.

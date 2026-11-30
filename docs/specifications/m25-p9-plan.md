@@ -933,3 +933,57 @@ Una pieza por encargo. **Las de integración son encargos aparte**, con el códi
 - **No finge** que una exportación sea la más reciente. El MAC prueba que es auténtica y completa **hasta esa copia**;
   lo posterior sigue siendo incognoscible, y es exactamente lo que `--accept-journal-loss` obliga a reconocer
   (ADR-0044 decisión 7, punto 6).
+
+## 6. La batería completa encontró lo que las medidas parciales no podían (2026-11-30)
+
+### 6.1 Tres rojas mías, y una verde que mentía
+
+La primera batería de integración sobre el árbol de P9 dio **`3 failed, 3393 passed, 1 skipped` en 7209 s (2:00:09)**.
+Las tres rojas eran del fichero nuevo `tests/integration/test_journal_restore_pending_paths.py`, y **ninguna de
+producción**: el recuento cuadra (3388 de la medición anterior + mis 8 nuevas = 3393 + 3).
+
+**La causa, medida:** en la base de pruebas compartida el espejo del diario **no puede ser contiguo**. **47** pruebas
+de integración hacen `TRUNCATE security_journal_entry` y ninguna baja el contador, así que al llegar este fichero hay
+filas sólo en la cola (medido: 127 y 128 con el contador en 128), y `_cross_check_against_mirror` exige las filas
+anexadas seguidas `1..H_b`. Reponer las de abajo **no es cuestión de convención**: el gatillo de la migración 0075
+rechaza insertar una generación pasada (`ME_INSERT`) y rechaza bajar el contador (`ME_LOWER`). El único estado limpio
+es el espejo **vacío** con el contador donde esté, que es lo que hacen esas 47.
+
+**No es un defecto de producción**, y se comprobó antes de tratarlo como artefacto: en `src` no hay ningún `DELETE` ni
+`TRUNCATE` del espejo — `startup.py` ya lo documentaba—, así que la no-contiguidad la produce la base compartida y no
+un rechazo indebido de la orden de importar.
+
+**Y el hallazgo que más valía no fue ninguna de las rojas, sino la verde de al lado.** La prueba del rechazo por MAC
+forjado llevaba un `pytest.raises` **sin `match`**, y se estaba rechazando por la no-contiguidad **sin llegar a mirar
+el MAC**: habría seguido verde aunque la comprobación del MAC desapareciera del código. Ahora lleva `match` ella y la
+negativa del arranque. La lección general está en `.claude/rules/testing.md`, porque no es de esta pieza.
+
+**Método que conviene repetir:** el rojo se reconstruyó en **25 segundos** con tres ficheros en el orden que lo
+provoca (`pytest <truncador> <que anexa> <el mío>`, que respeta el orden de la línea de órdenes) en vez de esperar dos
+horas. Arreglo, verde con el mismo orden (21), el fichero dos veces seguidas (16) y junto a sus vecinos (15).
+Commit `59813b35`.
+
+### 6.2 Puertas sobre `0d858ce1..HEAD`: revisión PASS y auditoría PASS
+
+Las dos read-only, en paralelo y sin tocar el clúster. Lo que **yo** verifiqué de sus informes en vez de creerlo:
+
+- **La función unificada no está en el camino que decide el arranque.** `startup.py` llama a `classify_checkpoint`
+  **directamente**; `checkpoint_contradicts_journal` sólo la usan `rebuild.py` y `journal_import.py` para calcular
+  `checkpoint_left_contradicting`, que alimenta informe, auditoría y código de salida. Una equivocación ahí no puede
+  abrir el arranque.
+- **El matiz que el revisor dejó dicho como no medido, medido: la importación NO marca `journaled_at`** (sólo lee las
+  filas que ya lo tienen). Así que su hallazgo H2 **es real**.
+
+### 6.3 Cola de hallazgos no bloqueantes, con su disposición
+
+Ninguno bloquea, y **ninguno se toca mientras la batería corre**: editar un fichero que pytest aún no ha importado
+dejaría la medición describiendo un árbol a medio modificar.
+
+| # | qué | disposición |
+|---|---|---|
+| H2 | el docstring del fixture afirma que se mide «el arranque real», y con el espejo vacío la ventana `journaled_at` del arranque devuelve **cero filas**, así que la prueba del punto de control ausente sólo mide la política del punto de control | **arreglar**: decirlo en el docstring. La prueba no es vacua —mide lo que su nombre dice—, pero el docstring promete más |
+| H4 | el docstring del fixture nombra `melora_ci` mientras el del módulo dice que ningún nombre de base va escrito ahí | **arreglar**: «la base de pruebas compartida» |
+| H5 | la prueba unitaria nueva no cubre `LINE_MISSING` ni el caso «por detrás» de la lambda de índices de `journal_import.py` | **arreglar**: dos casos más, sin tocar producción |
+| H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba de arquitectura**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura |
+| H3 | `test_a_rejected_import_leaves_the_gate_open` no evalúa la compuerta, sólo el estado | **arreglar el nombre o la aserción**; preexistente, el fixture no lo empeora |
+| 3b | el fixture deja una fila pendiente permanente y el contador +1 por prueba | **lo resuelve la propia batería**: este fichero corre a mitad, así que dos tercios de las 3400 corren después con esas pendientes encima. Si la batería sale verde, la hipótesis queda refutada por medición |
