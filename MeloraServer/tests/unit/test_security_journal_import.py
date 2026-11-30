@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +28,10 @@ from melora.platform.security_journal.reconcile import (
     effective_user_deleted,
     read_effective_records,
 )
+from melora.platform.security_journal import journal_import as journal_import_module
 from melora.platform.security_journal.journal_import import (
+    _reject_conflicting_pseudonyms,
+    _validate_export_shape,
     FRESHNESS_LIMIT,
     JournalImportError,
     JournalImportResult,
@@ -974,14 +978,154 @@ def test_una_exportacion_forjada_se_rechaza_como_JournalImportError_y_no_como_ex
     CLI sabe convertir en codigo de salida 2 («rechazado, nada tocado») y no como excepcion cruda, que sale con 1
     («reintentar puede ayudar») para algo que no va a funcionar nunca.
 
-    Las dos entradas no necesitan un sha valido: revientan antes de que se compruebe. El `match` fija ademas que el
-    mensaje nombra SOLO el tipo, porque el texto original de un `UnicodeEncodeError` lleva el caracter del atacante.
+    Las dos entradas no necesitan un sha valido: revientan antes de que se compruebe. Y `export_block` puede ser
+    `{}` porque no se mira hasta `_require_block_matches`, varias lineas despues --no porque esta validacion sea la
+    primera de todas: antes corre `require_destination_is_empty`, y el `match` anclado distingue su rechazo de este.
+
+    El mensaje nombra SOLO el tipo de la excepcion. Esa decision la motiva un caso que NO esta parametrizado aqui
+    --el sustituto solitario, cuyo texto original lleva el caracter del atacante, cubierto en la unitaria de
+    `format.py`--; estos dos casos heredan la decision, no la demuestran.
     """
-    with pytest.raises(JournalImportError, match=rf"^La exportacion no es valida \(linea ilegible \({tipo}\)\)"):
+    with pytest.raises(JournalImportError, match=rf"^La exportacion no es valida \(linea 1: linea ilegible \({tipo}\)\)"):
         validate_journal_import_from_rows(
             MirrorState(INSTANCE, 5, 5), mirror_entries(5), [forged], {}, KEYRING, destination,
             checkpoint_file, accept_journal_loss=True,
         )
+
+
+def _two_pseudonym_lines() -> list[str]:
+    lines: list[str] = []
+    previous = GENESIS_PREV
+    for generation, pseudonym in ((1, None), (2, PSEUDONYM_A), (3, PSEUDONYM_B)):
+        line, previous = build_line(
+            instance_id=INSTANCE,  # type: ignore[arg-type]
+            generation=generation,
+            at=START + timedelta(minutes=generation),
+            prev=previous,
+            **entry_fields(generation, subject_byte=None if generation == 1 else 7, pseudonym=pseudonym),
+        )
+        lines.append(line)
+    return lines
+
+
+def test_each_line_is_parsed_once_and_the_parsed_fields_are_threaded_to_the_pseudonym_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dos sitios que parsean la misma linea a distinta profundidad de pila pueden decidir distinto (RecursionError
+    por anidamiento): la forma y los seudonimos tienen que decidir sobre UN solo parseo.
+    """
+    lines = _two_pseudonym_lines()
+    calls: list[str] = []
+
+    def counting_parse_line(line: str) -> dict[str, Any]:
+        calls.append(line)
+        return parse_line(line)
+
+    monkeypatch.setattr(journal_import_module, "parse_line", counting_parse_line)
+
+    last_generation, last_sha256, instance_id, parsed = _validate_export_shape(lines)
+
+    assert (last_generation, instance_id) == (3, INSTANCE)
+    assert [fields["generation"] for fields in parsed] == [1, 2, 3]
+    assert last_sha256 == parsed[-1]["sha256"]
+    with pytest.raises(JournalImportError, match="^La exportacion da dos seudonimos distintos para un mismo sujeto"):
+        _reject_conflicting_pseudonyms(parsed)
+    assert calls == lines
+
+
+def test_rejections_keep_their_text_after_threading_the_parsed_fields(destination: Path) -> None:
+    lines = journal_lines(4)
+    with pytest.raises(JournalImportError, match="^La exportacion del diario esta vacia; no se importa nada\\.$"):
+        run_import(destination, [], {})
+
+    forged, _ = build_line(
+        instance_id=INSTANCE,  # type: ignore[arg-type]
+        generation=3,
+        at=START,
+        prev=json.loads(lines[1])["sha256"],
+        **entry_fields(3, subject_byte=99),
+    )
+    with pytest.raises(
+        JournalImportError,
+        match=r"^La exportacion trae dos registros distintos para la generacion 3 \(linea 4\); no se importa nada\.$",
+    ):
+        run_import(destination, [*lines[:3], forged, lines[3]], block_for(lines))
+
+    broken = [lines[0], lines[2], lines[3]]
+    with pytest.raises(JournalImportError, match="^La cadena de la exportacion no es valida"):
+        run_import(destination, broken, block_for(lines))
+
+    pseudonym_lines = _two_pseudonym_lines()
+    with pytest.raises(
+        JournalImportError,
+        match=r"^La exportacion da dos seudonimos distintos para un mismo sujeto \(generacion 3\); no se importa nada\.$",
+    ):
+        run_import(destination, pseudonym_lines, block_for(pseudonym_lines), rows=[], state=MirrorState(INSTANCE, 0, None))
+    assert_nothing_written(destination)
+
+
+def _deeply_nested_line(nesting: int) -> str:
+    payload: dict[str, Any] = {}
+    for _ in range(nesting):
+        payload = {"n": payload}
+    line, _ = build_line(
+        instance_id=INSTANCE,  # type: ignore[arg-type]
+        generation=1,
+        at=START,
+        prev=GENESIS_PREV,
+        kind="journal_initialized",
+        subject_digest=None,
+        digest_key_version=None,
+        payload=payload,
+    )
+    return line
+
+
+def _call_at_stack_depth(depth: int, call: Any) -> Any:
+    if depth == 0:
+        return call()
+    return _call_at_stack_depth(depth - 1, call)
+
+
+def test_no_stack_depth_makes_the_validation_raise_anything_but_a_journal_import_error(
+    destination: Path, checkpoint_file: Path
+) -> None:
+    """La ventana que existia cuando la forma y los seudonimos parseaban por separado.
+
+    Medido en la maquina del desarrollador (Windows, payload anidado a ~2990): la forma pasaba hasta la profundidad
+    de pila 2995; los seudonimos reventaban con `JournalFormatError` (no capturado: el CLI salia con 1 en vez de 2) en
+    2994 y 2995. El umbral DEPENDE de la maquina y del build, asi que aqui se BUSCA: la mayor profundidad en la que
+    la forma aun pasa, que es donde el codigo anterior divergia.
+    """
+    nesting = 200
+    lines = [_deeply_nested_line(nesting)]
+
+    def shape_passes(depth: int) -> bool:
+        try:
+            _call_at_stack_depth(depth, lambda: _validate_export_shape(lines))
+        except (JournalImportError, RecursionError):
+            return False
+        return True
+
+    if not shape_passes(0):
+        pytest.skip("el anidamiento de prueba ya no cabe en esta maquina ni sin pila previa")
+    deepest_passing = 0
+    for depth in range(1, sys.getrecursionlimit()):
+        if not shape_passes(depth):
+            break
+        deepest_passing = depth
+    else:
+        pytest.skip("la forma pasa a cualquier profundidad que este limite de recursion permite: no hay borde")
+
+    for depth in range(max(0, deepest_passing - 6), deepest_passing + 1):
+        with pytest.raises(JournalImportError, match="^El manifiesto declara"):
+            _call_at_stack_depth(
+                depth,
+                lambda: validate_journal_import_from_rows(
+                    MirrorState(INSTANCE, 0, None), [], lines, {}, KEYRING, destination, checkpoint_file,
+                    accept_journal_loss=True,
+                ),
+            )
 
 
 def test_validate_only_returns_n_and_touches_nothing(destination: Path, checkpoint_file: Path) -> None:

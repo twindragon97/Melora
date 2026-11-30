@@ -180,12 +180,12 @@ def validate_journal_import_from_rows(
     antes de que el operador declare, la consola lo llama con la bandera puesta y sin reconocimiento.
     """
     require_destination_is_empty(journal_file)
-    last_generation, last_sha256, instance_id = _validate_export_shape(lines)
+    last_generation, last_sha256, instance_id, parsed_lines = _validate_export_shape(lines)
     if instance_id != state.instance_id:
         raise JournalImportError(
             "La exportacion pertenece a otra instancia que la base restaurada; no se importa nada."
         )
-    _reject_conflicting_pseudonyms(lines)
+    _reject_conflicting_pseudonyms(parsed_lines)
     _require_block_matches(export_block, len(lines), last_generation, last_sha256)
     _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
     cross_checked = _cross_check_against_mirror(state, rows, lines)
@@ -586,16 +586,29 @@ def require_destination_is_empty(journal_file: Path) -> None:
         )
 
 
-def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str]:
-    """Forma, cadena y registros duplicados. Devuelve `(ultima generacion, ultimo sha256, instance_id)`."""
+def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str, list[dict]]:
+    """Forma, cadena y registros duplicados.
+
+    Devuelve `(ultima generacion, ultimo sha256, instance_id, campos de cada linea)`. Cada linea se parsea AQUI y
+    una sola vez: los campos se pasan a quien los necesite, porque un segundo parseo a otra profundidad de pila
+    puede lanzar `RecursionError` (anidamiento del payload) donde este no, y dejaria dos sitios decidiendo sobre
+    la misma linea.
+    """
     if not lines:
         raise JournalImportError("La exportacion del diario esta vacia; no se importa nada.")
     hash_by_generation: dict[int, str] = {}
+    parsed: list[dict] = []
     for number, line in enumerate(lines, start=1):
         try:
             fields = parse_line(line)
         except JournalFormatError as error:
-            raise JournalImportError(f"La exportacion no es valida ({error}); no se importa nada.") from error
+            # El numero de linea va en el mensaje porque desde que `parse_line` dejo de reenviar el texto original
+            # (que llevaba la posicion del byte, y tambien el caracter del atacante) esta era la unica coordenada
+            # que le quedaba al operador en una exportacion de miles de lineas. Su hermana de abajo ya lo ponia.
+            raise JournalImportError(
+                f"La exportacion no es valida (linea {number}: {error}); no se importa nada."
+            ) from error
+        parsed.append(fields)
         known = hash_by_generation.setdefault(fields["generation"], fields["sha256"])
         if known != fields["sha256"]:
             raise JournalImportError(
@@ -606,10 +619,10 @@ def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str]:
         last_generation, last_sha256 = validate_chain(lines)
     except JournalFormatError as error:
         raise JournalImportError(f"La cadena de la exportacion no es valida ({error}); no se importa nada.") from error
-    return last_generation, last_sha256, parse_line(lines[0])["instance_id"]
+    return last_generation, last_sha256, parsed[0]["instance_id"], parsed
 
 
-def _reject_conflicting_pseudonyms(lines: Sequence[str]) -> None:
+def _reject_conflicting_pseudonyms(parsed_lines: Sequence[dict]) -> None:
     """Dos seudonimos distintos para un mismo sujeto, entre los `user_deleted` VIGENTES.
 
     Un `restore-historical` supera el borrado antiguo (`tombstones_overridden`) y el sujeto conserva digest y version
@@ -617,7 +630,7 @@ def _reject_conflicting_pseudonyms(lines: Sequence[str]) -> None:
     la decide `effective_user_deleted`, la misma que usa la reconciliacion; aqui no se reimplementa.
     """
     try:
-        effective = effective_user_deleted(parse_line(line) for line in lines)
+        effective = effective_user_deleted(parsed_lines)
     except JournalReconciliationError as error:
         raise JournalImportError(
             "La exportacion trae una linea de anulacion (tombstones_overridden) mal formada; no se importa nada."
