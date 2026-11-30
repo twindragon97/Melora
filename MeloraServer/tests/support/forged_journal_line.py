@@ -4,9 +4,11 @@ Existe porque `build_line` **rechaza** `generation < 1` (`format.py`), que es pr
 pruebas cubren: el escritor lo prohibe y el lector, hasta el 2026-11-30, lo aceptaba. Con `build_line` la linea ni
 podria construirse y las pruebas quedarian sin cobertura, asi que se siembra a mano.
 
-**Vive aqui, en un solo sitio, a proposito.** Lo usan la prueba del lector (`parse_line`, en
-`tests/unit/test_security_journal_format.py`) y la del escritor (que el camino de la cola salga como `JournalCorrupt`,
-en `tests/unit/test_security_journal_writer.py`). Si el forjado deja de ser fiel —otro orden de campos, otra forma de
+**Vive aqui, en un solo sitio, a proposito.** Lo usan **tres** pruebas: la del lector (`parse_line`, en
+`tests/unit/test_security_journal_format.py`), la del escritor (que el camino de la cola salga como `JournalCorrupt`,
+en `tests/unit/test_security_journal_writer.py`) y la del importador (la ventana de recursion, en
+`tests/unit/test_security_journal_import.py`, que necesita anidar el payload mas alla de lo que `build_line`
+tolera). Si el forjado deja de ser fiel —otro orden de campos, otra forma de
 calcular el sha— las dos pruebas se volverian **vacuas a la vez** y ninguna avisaria: se negarian por la forma canonica
 o por el sha en vez de por la generacion, que es lo que dicen medir. Un `match` en cada una lo detecta, y tener el
 forjado en un solo cuerpo hace que arreglarlo sea un sitio y no dos.

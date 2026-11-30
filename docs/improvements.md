@@ -4673,9 +4673,20 @@ borde sobre el **anidamiento**, y **vista en rojo** restaurando el generador: se
 `JournalFormatError: linea ilegible (RecursionError)` crudo. Ahora sí es guardián.
 
 **Y la misma clase, en otra entrada no confiable:** `_cross_check_against_mirror` no capturaba `RecursionError`, y
-`build_line_from_mirror_row` llega a `_reject_forbidden_keys`, que recorre el payload con recursión de **Python**
+`build_line_from_mirror_row` llega a los recorridos del payload de `build_line`, que son recursión de **Python**
 (límite ~1000, muy por debajo del borde del escáner). Su entrada no es la exportación sino el **volcado restaurado**,
 que en una importación es justo lo no confiable y **no exige clave**. Cerrado, con prueba vista en rojo.
+
+**Y una corrección factual mía, la séptima del día:** escribí en cuatro sitios que el que revienta es
+`_reject_forbidden_keys`. **Falso, y medido:** `build_line` ejecuta `_reject_unsupported_types` **antes**, las dos
+recursan, así que revienta la **primera** y la segunda **ni se alcanza**. No cambia ningún veredicto; cambia a quién
+culpa quien lo lea, que es justo por lo que importa. Hay además un tercer disparador del mismo error en ese camino:
+`row.payload` puede llegar como texto y entonces su `json.loads` también recursa.
+
+**Y una vacuidad mía en el arreglo de una vacuidad.** La prueba reescrita bisecaba entre 10 y 100 000 **asumiendo**
+que la punta de arriba no pasa, sin afirmarlo: si en algún build no hubiera borde por debajo de 100 000, convergería
+a 99 999 y las tres aserciones pasarían **trivialmente sin tocar la ventana**. Es exactamente la clase que esta pieza
+cierra en otros sitios, cometida al cerrarla. Ahora **las dos puntas se afirman**.
 
 **El arreglo elegido no es capturar, es parsear una sola vez** y enhebrar los campos. Así la ventana desaparece **por
 construcción** y además desaparecen dos parseos redundantes. Capturar habría dejado dos sitios decidiendo sobre la

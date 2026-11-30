@@ -590,14 +590,18 @@ def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str, list[di
     """Forma, cadena y registros duplicados.
 
     Devuelve `(ultima generacion, ultimo sha256, instance_id, campos de cada linea)`. Los campos del bucle se pasan
-    a quien los necesite en vez de volver a parsear, porque un segundo parseo a otra profundidad de pila puede
-    lanzar `RecursionError` (anidamiento del payload) donde este no, y eso dejaba dos sitios decidiendo distinto
-    sobre la misma linea.
+    a quien los necesite en vez de volver a parsear, porque un segundo parseo **desde un generador** puede lanzar
+    `RecursionError` (anidamiento del payload) donde este no, y eso dejaba dos sitios decidiendo distinto sobre la
+    misma linea.
 
-    **Lo que NO dice esto, porque una redaccion anterior afirmaba de mas:** cada linea se parsea DOS veces antes del
-    MAC, no una. `validate_chain` la vuelve a parsear por dentro, y **un marco mas abajo**, que es justo la forma del
-    defecto. Esa segunda es benigna por un motivo distinto: su `JournalFormatError` lo captura el `except` de aqui
-    mismo y se convierte en `JournalImportError`. O sea que la ventana forma<->seudonimos esta cerrada **por
+    **Lo medido, porque dos redacciones anteriores de esto afirmaban de mas:** el borde lo pone el contador de
+    recursion del escaner de JSON (anidamiento maximo 2997 en esta maquina), y la profundidad de pila del llamador
+    **no lo mueve** (identico a 1, 10, 100 y 300 marcos). Lo que costaba exactamente **2** unidades era el marco de
+    un **generador** (2995 por generador), que es lo que hacia divergir a `_reject_conflicting_pseudonyms`.
+
+    Y cada linea se parsea **DOS** veces antes del MAC, no una: `validate_chain` la vuelve a parsear por dentro. Esa
+    segunda es benigna por un motivo distinto, y conviene saber cual: su `JournalFormatError` lo captura el `except`
+    de aqui mismo y se convierte en `JournalImportError`. O sea que la ventana forma<->seudonimos esta cerrada **por
     construccion** y la de `validate_chain` **por captura**. Quien toque ese `except` quita la segunda red.
     """
     if not lines:
@@ -716,8 +720,11 @@ def _cross_check_against_mirror(state: MirrorState, rows: Sequence[Any], lines: 
         try:
             expected_line, previous_hash = build_line_from_mirror_row(row, state.instance_id, previous_hash)
         # `RecursionError` va en la lista y no es defensa especulativa: `build_line_from_mirror_row` llega a
-        # `_reject_forbidden_keys`, que recorre el payload con recursion de PYTHON (limite ~1000, muy por debajo del
-        # borde del escaner de JSON, ~2997 medido). Asi que una fila del espejo con el payload anidado lo lanza, y
+        # `_reject_unsupported_types` --el PRIMERO de los dos recorridos del payload que hace `build_line`, asi que
+        # `_reject_forbidden_keys` ni se alcanza; lo medi al reves y lo corrigio la revision--, que recorre el
+        # payload con recursion de PYTHON (limite ~1000, muy por debajo del borde del escaner de JSON, ~2997
+        # medido). Y `row.payload` puede llegar como texto, asi que su `json.loads` es un tercer disparador del
+        # mismo error. Asi que una fila del espejo con el payload anidado lo lanza, y
         # la entrada aqui no es la exportacion sino el VOLCADO RESTAURADO, que en una importacion es justo lo no
         # confiable y no exige clave. Sin esto salia crudo y el CLI terminaba con 1 («reintentar puede ayudar») en
         # vez de 2 («rechazado, nada tocado»).

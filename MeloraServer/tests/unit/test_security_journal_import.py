@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -1013,8 +1012,9 @@ def _two_pseudonym_lines() -> list[str]:
 def test_journal_import_parses_each_line_once_itself_and_threads_the_fields_to_the_pseudonym_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Dos sitios que parsean la misma linea a distinta profundidad de pila pueden decidir distinto (RecursionError
-    por anidamiento): la forma y los seudonimos tienen que decidir sobre UN solo parseo.
+    """Dos sitios que parsean la misma linea pueden decidir distinto cuando uno de ellos parsea **desde un
+    generador** (RecursionError por anidamiento del payload: un marco de generador cuesta 2 unidades del
+    presupuesto del escaner de JSON, medido). La forma y los seudonimos tienen que decidir sobre UN solo parseo.
 
     **El nombre dice «itself» a proposito** (lo corrigio la revision): el `monkeypatch` es sobre el `parse_line` de
     `journal_import`, asi que NO ve el que hace `validate_chain`, que lo resuelve en su propio modulo. Cada linea se
@@ -1074,7 +1074,7 @@ def test_rejections_keep_their_text_after_threading_the_parsed_fields(destinatio
 def test_a_mirror_row_with_a_deeply_nested_payload_is_refused_cleanly_and_not_with_a_raw_recursion_error() -> None:
     """El cruce con el espejo tenia el mismo defecto de contrato, pero con OTRA entrada no confiable.
 
-    `build_line_from_mirror_row` llega a `_reject_forbidden_keys`, que recorre el payload con recursion de **Python**
+    `build_line_from_mirror_row` llega a `_reject_unsupported_types`, que recorre el payload con recursion de **Python**
     (limite ~1000, muy por debajo del borde del escaner de JSON). La entrada aqui no es la exportacion sino el
     **volcado restaurado**, que en una importacion es justo lo no confiable y **no exige clave**: su
     `RecursionError` salia crudo y el CLI terminaba con 1 («reintentar puede ayudar») en vez de 2.
@@ -1092,7 +1092,7 @@ def test_a_mirror_row_with_a_deeply_nested_payload_is_refused_cleanly_and_not_wi
 def _forged_nested_line(nesting: int) -> str | None:
     """Linea autocoherente con el payload anidado `nesting` niveles, o `None` si ni se puede construir.
 
-    NO usa `build_line`: `_reject_forbidden_keys` recorre el payload con recursion de Python, cuyo limite (~1000)
+    NO usa `build_line`: `_reject_unsupported_types` recorre el payload con recursion de Python, cuyo limite (~1000)
     esta muy por debajo del borde del escaner de JSON (~2997 medido), asi que `build_line` revienta antes de llegar
     a las profundidades que interesan. El forjado a mano es la unica forma de sembrar este caso.
     """
@@ -1115,7 +1115,7 @@ def _forged_nested_line(nesting: int) -> str | None:
         return None
 
 
-def test_no_stack_depth_makes_the_validation_raise_anything_but_a_journal_import_error(
+def test_no_payload_nesting_makes_the_validation_raise_anything_but_a_journal_import_error(
     destination: Path, checkpoint_file: Path
 ) -> None:
     """La ventana que existia cuando la forma y los seudonimos parseaban por separado.
@@ -1153,6 +1153,11 @@ def test_no_stack_depth_makes_the_validation_raise_anything_but_a_journal_import
 
     assert shape_passes(10), "un anidamiento de 10 debe pasar en cualquier build; si no, la siembra esta rota"
     low, high = 10, 100_000
+    # Las DOS puntas se afirman, y la de arriba es la que importa: sin ella la biseccion la da por supuesta, y si en
+    # algun build no hubiera borde por debajo de 100 000 convergeria a 99 999 y las tres aserciones de abajo pasarian
+    # TRIVIALMENTE sin tocar la ventana. Es la misma vacuidad que esta pieza cierra en otros sitios, y la primera
+    # version de esta prueba la cubria con un `skip` que la reescritura se llevo (hallazgo de la revision).
+    assert not shape_passes(high), "no hay borde por debajo de 100 000: esta prueba no mediria nada"
     while low + 1 < high:
         middle = (low + high) // 2
         if shape_passes(middle):
