@@ -372,6 +372,17 @@ def write_checkpoint(
     diario (ver `writer.flush`). `contrasted_after` tambien: es la generacion del checkpoint que el llamante leyo
     al contrastar la ventana (0 si no habia), y sin el un llamador que lo olvide dejaria de comprobar en silencio.
     """
+    # Invariante: no existe un punto de control de la generacion 0. Sin esta guarda el estado es construible y
+    # entonces el arranque (`verify_checkpoint_against_tail`, que con la cola vacia compara contra GENESIS_PREV)
+    # lo da por benigno mientras `checkpoint_contradicts_journal` (su lector no encuentra la linea 0) dice que
+    # contradice: dos sitios decidiendo lo contrario sobre el mismo estado. Se LANZA y no se retorna en silencio
+    # porque esta funcion ya tiene retornos que ni escriben ni lanzan (por eso sus llamadores releen el fichero
+    # para saber si escribio) y otro mas seria la misma trampa; ademas atestiguar un diario vacio es un error de
+    # programacion, no una carrera: ningun llamador legitimo lo hace.
+    if last_generation < 1:
+        raise ValueError(
+            f"un punto de control nunca atestigua un diario vacio: la generacion minima es 1 (recibida {last_generation})"
+        )
     current = _read_valid_checkpoint(path, keyring, instance_id)
     if (0 if current is None else current[0]) < contrasted_after:
         # El llamante contrasto (contrasted_after, cola] con el checkpoint que leyo; si ahora hay uno mas bajo o

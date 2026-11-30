@@ -14,6 +14,7 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import (
+    CHECKPOINT_FORMAT_VERSION,
     CheckpointState,
     checkpoint_mac,
     read_checkpoint,
@@ -141,6 +142,28 @@ def plant_checkpoint(path: Path, generation: int, sha256: str = "a" * 64) -> Non
     write_checkpoint(
         path, KEYRING, generation, sha256, INSTANCE, sha256_at_generation=lambda _generation: None, contrasted_after=0
     )
+
+
+def plant_generation_zero_checkpoint(path: Path, sha256: str) -> None:
+    """Siembra a mano, sin `write_checkpoint`, un punto de control de la generacion 0.
+
+    Esta version SE NIEGA a escribir ese punto de control (`write_checkpoint` lanza con `last_generation < 1`),
+    asi que no se puede sembrar por la via real. La prueba sigue valiendo porque el arranque puede ENCONTRARSE un
+    fichero asi, escrito por una version anterior o por un fallo, y tiene que aguantarlo. Y `LINE_MISSING` SOLO se
+    alcanza con la generacion 0: con el `lambda` de la importacion (guarda `1 <= g <= len(lines)`), para cualquier
+    generacion entre 1 y la ultima la linea existe y el sha nunca es `None`; por eso la siembra es esta y no otra.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key_version = KEYRING.active_version
+    content = {
+        "v": CHECKPOINT_FORMAT_VERSION,
+        "instance_id": INSTANCE,
+        "key_version": key_version,
+        "last_generation": 0,
+        "last_sha256": sha256,
+        "mac": checkpoint_mac(KEYRING, 0, sha256, key_version, INSTANCE),
+    }
+    path.write_bytes(json.dumps(content, sort_keys=True).encode("utf-8"))
 
 
 @pytest.fixture
@@ -830,14 +853,22 @@ def test_accepting_the_loss_without_a_checkpoint_ahead_changes_nothing(
 
 @pytest.mark.parametrize(
     ("planted_generation", "planted_sha256", "message"),
-    [(3, "b" * 64, "contradice la exportacion"), (0, "a" * 64, "no es contrastable")],
+    # El segundo `match` fija el VEREDICTO, no solo el rechazo: «no es contrastable» sale del `raise` de ARRASTRE
+    # de `journal_import.py`, que atrapa cualquier veredicto que no sea TAIL_TRUNCATED ni TAIL_REPLACED. Con el
+    # fragmento corto, este caso seguiria verde si el veredicto dejara de ser LINE_MISSING -- y justo esta prueba
+    # cambio de siembra, asi que hacia falta comprobar que sigue produciendo el mismo. El mensaje interpola
+    # `verdict.value`, que es lo que permite fijarlo.
+    [(3, "b" * 64, "contradice la exportacion"), (0, "a" * 64, r"no es contrastable con la exportacion \(line_missing\)")],
     ids=["tail_replaced", "line_missing"],
 )
 def test_the_flag_does_not_excuse_a_contradiction_or_a_missing_line(
     destination: Path, checkpoint_file: Path, planted_generation: int, planted_sha256: str, message: str
 ) -> None:
     lines = journal_lines(5)
-    plant_checkpoint(checkpoint_file, generation=planted_generation, sha256=planted_sha256)
+    if planted_generation == 0:
+        plant_generation_zero_checkpoint(checkpoint_file, planted_sha256)
+    else:
+        plant_checkpoint(checkpoint_file, generation=planted_generation, sha256=planted_sha256)
     before = checkpoint_file.read_bytes()
 
     with pytest.raises(JournalImportError, match=message):
@@ -1049,8 +1080,9 @@ def test_a_set_aside_left_by_a_killed_import_fails_closed_names_the_file_and_wri
     assert "borre" not in message.lower(), "no se le dice que lo borre; solo 'sin borrarlo'"
     assert_nothing_written(destination)
     assert leftover.exists() and not checkpoint_file.exists()
-    # `match` atado a la frase entera, no a la palabra «FUERA» sola: hoy esa palabra solo esta en este mensaje de
-    # `src`, pero un mensaje futuro que la contenga dejaria de distinguirse y nadie se enteraria.
+    # `match` atado a la frase entera, no a la palabra «FUERA» sola: hoy este es el unico MENSAJE de `src` que la
+    # contiene (la palabra sale ademas en un comentario y en un docstring, que no son mensajes), pero un mensaje
+    # futuro que la contenga dejaria de distinguirse y nadie se enteraria.
     with pytest.raises(JournalImportError, match="muevalo FUERA de ese directorio"):
         validate_journal_import_from_rows(
             MirrorState(INSTANCE, 5, 5), mirror_entries(5), lines, block_for(lines), KEYRING, destination,

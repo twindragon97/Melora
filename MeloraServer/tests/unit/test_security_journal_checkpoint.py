@@ -10,6 +10,7 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal import startup
+from melora.platform.security_journal.format import GENESIS_PREV
 from melora.platform.security_journal.checkpoint import (
     CheckpointReading,
     CheckpointState,
@@ -182,13 +183,21 @@ def test_contradiction_helper_says_exactly_what_startup_decides(
 
 _EMPTY_TAILS = {
     "tail_none": None,
-    "tail_without_instance_id": _FileTail(last_generation=0, last_sha256="", instance_id=None),
+    # Lo que `_read_tail` devuelve de verdad para un fichero vacio.
+    "empty_file_tail": _FileTail(0, GENESIS_PREV),
+    # Cola con lineas pero sin `instance_id`: el arranque la trata como vacia y fuerza `last_generation = 0`.
+    "tail_with_lines_but_no_instance_id": _FileTail(last_generation=45, last_sha256="cc", instance_id=None),
 }
-# Cola vacia: el arranque fuerza `last_generation = 0`, asi que cualquier USABLE (incluida la generacion 0, cuya
-# linea no existe) se niega, y ausente/inverificable no. Quien llame al helper debe pasar `last_file_generation=0`.
+# Cola vacia: el arranque fuerza `last_generation = 0`, asi que un USABLE con otra generacion se niega, y
+# ausente/inverificable no. Quien llame al helper debe pasar `last_file_generation=0`. NO se cubre un USABLE con
+# generacion 0 y sha GENESIS_PREV: en ese punto los dos lados divergen (ver informe), y que `write_checkpoint` lo
+# pueda firmar es otra pregunta.
+# `usable_at_the_ignored_tail` es el que distingue de verdad el forzado: coincide con la cola ignorada (45, "cc"),
+# asi que sin forzar el arranque lo daria por CORRECT.
 _EMPTY_TAIL_CASES = {
     "usable_gen_40": (CheckpointReading(CheckpointState.USABLE, generation=40, sha256="aa"), True),
-    "usable_gen_0": (CheckpointReading(CheckpointState.USABLE, generation=0, sha256="aa"), True),
+    "usable_gen_0_other_sha": (CheckpointReading(CheckpointState.USABLE, generation=0, sha256="aa"), True),
+    "usable_at_the_ignored_tail": (CheckpointReading(CheckpointState.USABLE, generation=45, sha256="cc"), True),
     "absent": (CheckpointReading(CheckpointState.ABSENT), False),
     "unverifiable": (
         CheckpointReading(CheckpointState.UNVERIFIABLE, generation=40, sha256="zz", reason=UnverifiableReason.INVALID_MAC),
@@ -310,6 +319,16 @@ def test_absent_checkpoint_sets_nothing_aside(tmp_path: Path) -> None:
     _rewrite(path)
     assert _rejected(tmp_path) == []
     assert read_checkpoint(path, _keyring(), INSTANCE).generation == 46
+
+
+def test_write_checkpoint_refuses_generation_zero_and_writes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "journal.checkpoint"
+    with pytest.raises(ValueError, match="nunca atestigua un diario vacio"):
+        write_checkpoint(
+            path, _keyring(), 0, GENESIS_PREV, INSTANCE, sha256_at_generation=lambda g: None, contrasted_after=0
+        )
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_usable_up_to_date_checkpoint_is_untouched(tmp_path: Path) -> None:

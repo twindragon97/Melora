@@ -984,7 +984,7 @@ dejaría la medición describiendo un árbol a medio modificar.
 | H2 | el docstring del fixture afirma que se mide «el arranque real», y con el espejo vacío la ventana `journaled_at` del arranque devuelve **cero filas**, así que la prueba del punto de control ausente sólo mide la política del punto de control | **arreglar**: decirlo en el docstring. La prueba no es vacua —mide lo que su nombre dice—, pero el docstring promete más |
 | H4 | el docstring del fixture nombra `melora_ci` mientras el del módulo dice que ningún nombre de base va escrito ahí | **arreglar**: «la base de pruebas compartida» |
 | H5 | la prueba unitaria nueva no cubre `LINE_MISSING` ni el caso «por detrás» de la lambda de índices de `journal_import.py` | **arreglar**: dos casos más, sin tocar producción |
-| H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura. (Se cerró con una prueba **unitaria parametrizada**, no de arquitectura: ejecuta los dos lados de verdad, que ata más que leer el código con `ast`) |
+| H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura. (Se cerró con una prueba **unitaria parametrizada**, no de arquitectura: ejecuta los dos lados **con la misma búsqueda de shas**, que ata más que leer el código con `ast`. «De verdad» sería inexacto: la búsqueda del arranque va parcheada, y es justo el límite que explica el párrafo siguiente) |
 | H3 | `test_a_rejected_import_leaves_the_gate_open` no evalúa la compuerta, sólo el estado | **arreglar el nombre o la aserción**; preexistente, el fixture no lo empeora |
 | 3b | el fixture deja una fila pendiente permanente y el contador +1 por prueba | **lo resuelve la propia batería**: este fichero corre a mitad, así que dos tercios de las 3400 corren después con esas pendientes encima. Si la batería sale verde, la hipótesis queda refutada por medición |
 
@@ -1007,8 +1007,17 @@ revisión del re-cierre, y tiene razón): la prueba da a los **dos** lados el **
 **la puerta y el veredicto**, que es la decisión. **No** ata las tres búsquedas del sha, que son distintas en cada
 llamador: el lector de fichero de `startup`, la lambda `lines[generation - 1]` de `journal_import.py` y el diccionario
 de `rebuild.py`. La lambda «por detrás» sí la recorre una prueba que ya existía
-(`test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign`). O sea: el «si y sólo si» vale para la
+(`test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign`, **la de
+`tests/unit/test_security_journal_import.py`**: ese nombre existe en **dos** ficheros y la lambda que interesa es la
+de importación). O sea: el «si y sólo si» vale para la
 **decisión**, no para las búsquedas, y así hay que citarlo.
+
+**Y «la decisión» es el booleano «se niega», no el veredicto** (lo precisó la auditoría de la pasada final, y es la
+clase de matiz que luego se cita mal). Medido en uno de los ocho casos del borde: con una cola sin `instance_id` y una
+lectura USABLE en la generación 0, **los dos niegan pero con veredictos distintos** — el arranque da `TAIL_REPLACED`
+porque compara contra `tail.last_sha256= ""`, y el helper da `LINE_MISSING` porque su lector devuelve `None`. La
+prueba afirma la equivalencia del **booleano**, que es lo que dice afirmar. Nadie debe citarla como «dan el mismo
+veredicto».
 
 ### 6.5 Un rojo intermitente, medido una vez y NO reproducido — queda abierto
 
@@ -1039,7 +1048,7 @@ del punto de control tras la resiembra, no la función que clasifica.
 **Una hipótesis descartada y la firma afilada (2026-11-30, tras la auditoría).** La auditoría propuso que el
 `monkeypatch` de `write_checkpoint` no estuviera en efecto y hubiera corrido la resiembra **real**. **Queda refutada
 leyendo el código:** ese registro se emite **sólo dentro** de la rama en que la relectura **no** cuadra con la cola
-(`journal_import.py`, sobre la línea 423). Con la resiembra real, la relectura habría cuadrado exactamente, la
+(`journal_import.py`: la condición está en la 424 y el registro en la 432). Con la resiembra real, la relectura habría cuadrado exactamente, la
 condición habría sido falsa y **no habría aparecido ninguna línea**. Apareció, así que el parche estaba puesto.
 
 Y de ahí sale una firma **mucho más estrecha** que la de la primera anotación: con `state=usable` y
