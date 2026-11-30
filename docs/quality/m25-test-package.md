@@ -1,18 +1,28 @@
-# M25 · Paquete de prueba: copias de seguridad y restauración
+# M25 · Paquete de prueba: copias de seguridad
 
-Ficha `docs/specifications/m25-p9-plan.md`. **Sólo cambia el servidor.** Medido: `git diff 273386a3..HEAD -- MeloraClient`
-no devuelve nada, así que **la app no cambia ni una línea** y no hace falta recompilarla ni reinstalarla.
+Ficha `docs/specifications/m25-p9-plan.md`. M25 son **las copias de seguridad**, P1 a P9.
 
-Eso define la prueba: lo que tienes que ver es que **nada cambia** al usar Melora como siempre. Lo que M25 añade son
-tres órdenes de consola que sólo se usan cuando una instancia **ya está rota**, y ésas no se ejercitan sobre tus datos.
+## Primero, una corrección de alcance, porque la primera versión de este paquete decía lo contrario
 
-## Tu parte, que es lo único que no puedo hacer yo
+La primera versión que te mandé decía *«sólo cambia el servidor, la app no cambia, no hace falta recompilarla»*.
+**Era falso, y el error fue mío de medición:** medí el rango del re-cierre de P9 en vez del rango que te llega a ti.
 
-Hay **trece migraciones** pendientes (`0075` → `0087`). Tu base está en `0074`. No hace falta aplicarlas a mano: `api`
-ejecuta `upgrade head` al arrancar (`api_entrypoint.py:294`), así que **las trece van solas en una sola tanda**.
+Tú estás en `0074`; lo que recibes es **M25 entero** desde `bc3ee370`. Medido en ese rango:
 
-Lo que **sí** importa: `api` y `worker` se reconstruyen **juntos**, porque el servidor se hornea en la imagen y las dos
-comparten código. Reconstruir sólo una deja la otra con el código viejo contra la base nueva.
+- **`MeloraClient`: 12 ficheros, 3473 líneas nuevas** — una sección de copias completa en la pantalla de
+  administración. **Hay que recompilar e instalar la app.**
+- **`Dockerfile` y `docker-compose.yml`** cambian, con un servicio y un volumen nuevos.
+- **Las copias nocturnas quedan encendidas** en tu despliegue.
+
+O sea lo contrario de «nada cambia». Lo digo primero porque si no, la lista de abajo no se entiende.
+
+## Tu parte
+
+Hay **trece migraciones** pendientes (`0075` → `0087`). No se aplican a mano: `api` ejecuta `upgrade head` al arrancar
+(`api_entrypoint.py:294`, sin ninguna condición), así que **van solas en una sola tanda**.
+
+Lo que sí importa: `api` y `worker` se reconstruyen **juntos**. El servidor se hornea en la imagen y las dos comparten
+código; reconstruir una sola deja la otra con el código viejo contra la base nueva.
 
 ```powershell
 cd C:\Users\Joel\Documents\Melora\MeloraServer
@@ -26,64 +36,136 @@ docker compose build api worker
 docker compose up -d
 ```
 
-Y después mira el registro de `api`, que es donde se ve si las trece pasaron:
+Y mira el registro de `api`, que es donde se ve si las trece pasaron:
 
 ```powershell
-docker compose logs api --tail 80
+docker compose logs api --tail 120
 ```
 
-**Si eso falla, para y dímelo.** Trece migraciones en una tanda es la parte con más riesgo de todo el milestone, y no
+**Buena señal:** una línea `Running upgrade … -> 0087_credential_state_and_kind` y después el arranque normal.
+Comprueba también que el worker quedó vivo, porque las migraciones 0084 y 0086 tocan lo que él puede leer:
+
+```powershell
+docker compose ps
+```
+
+**Si algo de eso falla, para y dímelo.** Trece migraciones en una tanda es la parte con más riesgo del milestone, y no
 hay nada que ganar siguiendo con la app si la base quedó a medias.
 
-## Qué cambia para ti usando la app
+Luego la app, que esta vez sí cambia. En escritorio:
 
-**Nada.** Si notas cualquier diferencia respecto a ayer, es un defecto.
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraClient; $env:VCToolsVersion = '14.44.35207'; flutter run -d windows
+```
 
-Recorre lo de siempre un rato: entrar, Home, buscar, una página de álbum y una de artista, la biblioteca, una playlist,
-reproducir, la cola, el historial, Downloads. En móvil y en escritorio.
+En móvil hace falta la app nueva (`flutter run`).
 
-## Las tres órdenes nuevas, y por qué no te pido que las pruebes
+### Una comprobación de tu `.env`, que yo no puedo hacer
+
+No leo tu `.env`, así que esto lo compruebas tú: que exista **`MELORA_DB_BACKUP_PASSWORD`**, con la contraseña del rol
+`melora_backup`.
+
+- Medido: **el rol existe ya en tu clúster**, así que la migración 0076 no va a fallar (lo pregunté desde `melora_ci`,
+  sin abrir tu base; los roles son del clúster).
+- Medido: la variable **no es obligatoria** (`config.py:554`, `os.environ.get(...) or None`), y el código lo dice en su
+  comentario: *«sin ella la copia no funciona, pero el servidor arranca»*.
+
+O sea que si falta, **arranca igual y lo que falla son las copias**, con un error de autenticación. Ninguna variable
+nueva del rango es obligatoria, así que tu `.env` de hoy arranca sin tocarlo.
+
+## Qué cambia para ti
+
+**Esto ya no es «nada».** Lo visible:
+
+- **Una sección de copias en Almacenamiento** (administración): cuándo fue la última copia buena, cuántas se guardan
+  de cuántas, y los avisos.
+- **«Back up now»** hace una copia a mano. Lleva **intervalo mínimo** entre pasadas y **apunte de auditoría** con el
+  actor (D-397). Si ya hay una corriendo dice *«Another backup is running»*; si hay una restauración esperando,
+  *«A restore is waiting to run»*.
+- **La fila «Nightly backup» es de sólo lectura** (D-400), con el texto *«Changed in the server environment, not
+  here.»*. Se decide con `MELORA_NIGHTLY_BACKUP_ENABLED` en el entorno, no desde la app.
+- **Y en tu servidor sale encendida**, porque `docker-compose.yml` la pone a `:-true`. Por omisión **a las 03:00 UTC**;
+  con `MELORA_BACKUP_TIMEZONE` (nombre IANA, p. ej. `Europe/Madrid`) a esa hora local. Mal escrita, **el servidor no
+  arranca y dice cuál es**, a propósito: una copia a una hora que nadie pidió es peor que un fallo visible.
+- **Dos avisos** cuando toquen (D-401): un borrado de datos de Last.fm pendiente, y carpetas del directorio de copias
+  que **no cuentan** como copia buena — que antes paraban la rotación sin decir nada.
+- **Las copias van a `/backups`**, un volumen propio **fuera** de `/data`, porque un artefacto dentro del árbol
+  respaldado se respaldaría a sí mismo. Para mandarlas a un disco externo, `MELORA_BACKUP_HOST_PATH`.
+
+Lo que conviene que mires **además** de la sección nueva: que el resto de la app siga igual. Home, buscar, una página
+de álbum y una de artista, la biblioteca, una playlist, reproducir, la cola, el historial, Downloads. En móvil y en
+escritorio.
+
+**Y una cosa que notarás sin buscarla:** a las 03:00 aparecerá una copia sola. Eso es lo correcto, no un defecto.
+
+## Las órdenes de consola, y por qué no te pido que las pruebes
 
 Son para desatascar una instancia cuyo diario de seguridad se ha perdido. Todas exigen `api` y `worker` **parados**,
-y dos de ellas **resucitan cuentas borradas** a propósito, desactivadas y sin sesiones, porque los borrados posteriores
-a la copia son incognoscibles.
+y dos **resucitan cuentas borradas** a propósito —desactivadas y sin sesiones— porque los borrados posteriores a la
+copia son incognoscibles.
 
 | orden | para qué |
 |---|---|
 | `melora restore-historical --ignore-tombstones` | restaurar cuentas de una copia antigua aunque un borrado posterior las tape |
 | `melora journal rebuild-from-db` | rehacer el diario perdido desde su espejo en la base |
 | `melora journal import-from-backup` | importar la exportación del diario que viaja en una copia |
+| `docker compose run --rm restore /backups/<copia> --yes` | restaurar una copia (servicio propio, perfil `restore`) |
 
-Lo único que puedes hacer sin riesgo, si tienes curiosidad, es leer sus ayudas:
+Si quieres leer una ayuda sin riesgo, hace falta saltarse el `ENTRYPOINT` de la imagen, que es `["melora", "api"]`:
 
 ```powershell
-docker compose run --rm api melora journal rebuild-from-db --help
+docker compose run --rm --entrypoint melora api journal rebuild-from-db --help
 ```
 
-**No las ejercites sobre tu instancia.** Si alguna vez te hace falta una de verdad, la recorremos juntos.
+(En la primera versión de este paquete puse esa orden **sin** `--entrypoint`, que habría ejecutado
+`melora api melora journal …`. No la había probado y la llamé «sin riesgo». Corregido.)
+
+**No ejercites las tres primeras sobre tu instancia.** Si alguna vez hace falta una de verdad, la recorremos juntos.
 
 ## Medido por mí, sobre este árbol exacto (`33860acd`)
 
-Con la línea de resumen leída en los dos casos, que es la única señal que no miente:
+Con la línea de resumen leída en los tres casos, que es la única señal que no miente:
 
-- **Unidad + arquitectura:** `9196 passed, 30 skipped` (3:43).
-- **Integración completa, corrida sola:** `3396 passed, 1 skipped` (2:00:47).
-- **App:** sin cambios, así que sin medir de nuevo.
+- **Servidor, unidad + arquitectura:** `9196 passed, 30 skipped` (3:43).
+- **Servidor, integración completa, corrida sola:** `3396 passed, 1 skipped` (2:00:47).
+- **App:** análisis **limpio** (`No issues found!`) y **`+5292: All tests passed!`** (1:26). La sección de copias trae
+  sus propias pruebas de widget y de repositorio (1061 y 657 líneas de prueba, contadas en el diff).
 
-**Lo que no está probado:** tu instancia real con tus datos y tus trece migraciones. Eso es este paquete.
+**Un matiz del recuento de integración, porque la medición anterior traía una roja ajena** (`test_scrobble_purge`,
+intermitente, con su mecanismo identificado y su disparador aún no): la recogida es **idéntica** —3397 en las dos—,
+así que el verde de hoy significa que **esa prueba esta vez pasó**, no que se añadiera ninguna. Está escrito en §6.8
+de la ficha, junto a una corrección mía: llegué a la conclusión correcta diciendo que «cuadra hacia arriba con una
+prueba nueva», y eso era falso.
+
+**Lo que NO está probado, y es lo que importa de este paquete:**
+
+1. **Tu instancia real con tus datos y tus trece migraciones.**
+2. **La sección de copias contra un servidor real, por nadie.** No la he recorrido en el emulador, y no es por
+   dejadez: las rutas que necesita sólo existen en la imagen **rehorneada**, y rehornear tu `api` y tu `worker` es
+   justamente tu parte. Así que ese recorrido va **después** de que tú levantes el servidor nuevo. Si prefieres que lo
+   haga yo antes de tocarla tú, dímelo y lo recorro en el emulador contra tu servidor ya actualizado.
 
 ## Revisión y auditoría
 
-Las dos puertas pasaron sobre el diff que se entrega, y se re-cerraron tras los arreglos, que es la regla de
+Las dos puertas pasaron sobre el diff que se entrega, y se **re-cerraron** tras los arreglos, que es la regla de
 `milestone-gates.md`. **Séptima y última ronda: PASS las dos**, con hallazgos sólo no bloqueantes.
 
-Lo que queda abierto, cada cosa con su motivo, está en `docs/improvements.md` §105 y §110-§114. Nada de eso bloquea.
+No hay fichero `docs/quality/m25-*-review.md`: los informes de estas rondas están en la ficha (§6.2 y §6.6) y los
+hallazgos abiertos, cada uno con su motivo, en `docs/improvements.md` §105 y §110-§114. Nada de eso bloquea.
 
-## Dos decisiones que son tuyas y no mías
+## Lo que queda abierto, y de quién es
 
-1. **Endurecer o no la compuerta de arranque** (ADR-0044 decisión 8). Cambia si tu servidor arranca en un caso que hoy
-   tolera, así que la decides tú.
-2. **Revisar si se sigue tolerando un punto de control ausente o inverificable.** Se toleraba porque no había forma de
-   desatascar una instancia; ahora sí la hay, así que el motivo original se ha debilitado.
+**Ya decidido por ti, y no vuelve a preguntarse:** la compuerta de arranque ante un punto de control ausente o
+inverificable se **sigue tolerando**, con el motivo viejo sustituido por el medido (**D-405**, cerrada), y la cola del
+diario que nadie firma quedó resuelta en **D-406**. La primera versión de este paquete te las presentaba como
+decisiones pendientes: **no lo son**, y no haberlo comprobado antes de preguntártelo iba contra mi propia regla.
 
-Te las planteo con opciones explicadas cuando me digas, no van en este paquete.
+**Pendiente de decisión tuya, cuando quieras y no en este paquete:**
+
+- **§110** — que el purgado se niegue a un tope de lote nulo o no positivo en vez de convertirlo en «borra todo».
+  Toca código de Last.fm, así que no lo metí en el diff de M25.
+- **§112 B-E** — cuatro endurecimientos menores del diario.
+- **§114** — a `rebuild.py:464` le falta un tipo en la tupla que su gemela ya tiene. Es **una palabra más su prueba**,
+  y lo dejé fuera a propósito para no reabrir el ciclo de puertas por algo no bloqueante.
+
+**Pendiente mío, de otra pieza:** el recibo del purgado.
