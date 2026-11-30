@@ -41,12 +41,12 @@ from melora.platform.security_journal.restore_pending import (
     leave_restore_pending,
 )
 from melora.platform.security_journal.startup import MirrorState, verify_checkpoint_against_tail
-from tests.support.recording_engine import RecordingEngine, StateResult
 from melora.platform.security_journal.writer import (
     JournalWrittenButNotClosed,
     _ExclusiveFileLock,
     read_journal_tail,
 )
+from tests.support.recording_engine import RecordingEngine, StateResult
 
 REBUILD_MODULE = "melora.platform.security_journal.rebuild"
 
@@ -712,7 +712,7 @@ def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_t
     result = _restored_rebuild(tmp_path)
 
     assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
-    with pytest.raises(JournalStartupRefused):
+    with pytest.raises(JournalStartupRefused, match="se reescribio"):
         _run_startup_check(tmp_path, checkpoint_file)
 
 

@@ -984,7 +984,7 @@ dejaría la medición describiendo un árbol a medio modificar.
 | H2 | el docstring del fixture afirma que se mide «el arranque real», y con el espejo vacío la ventana `journaled_at` del arranque devuelve **cero filas**, así que la prueba del punto de control ausente sólo mide la política del punto de control | **arreglar**: decirlo en el docstring. La prueba no es vacua —mide lo que su nombre dice—, pero el docstring promete más |
 | H4 | el docstring del fixture nombra `melora_ci` mientras el del módulo dice que ningún nombre de base va escrito ahí | **arreglar**: «la base de pruebas compartida» |
 | H5 | la prueba unitaria nueva no cubre `LINE_MISSING` ni el caso «por detrás» de la lambda de índices de `journal_import.py` | **arreglar**: dos casos más, sin tocar producción |
-| H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba de arquitectura**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura |
+| H1 | `startup.py` mantiene su propia puerta «sólo USABLE» y no llama al helper, cuyo docstring dice que devuelve «lo que el arranque negaría» | **atar con una prueba**, no refactorizar el arranque: es la superficie más sensible y el refactor cambiaría comportamiento por comodidad de lectura. (Se cerró con una prueba **unitaria parametrizada**, no de arquitectura: ejecuta los dos lados de verdad, que ata más que leer el código con `ast`) |
 | H3 | `test_a_rejected_import_leaves_the_gate_open` no evalúa la compuerta, sólo el estado | **arreglar el nombre o la aserción**; preexistente, el fixture no lo empeora |
 | 3b | el fixture deja una fila pendiente permanente y el contador +1 por prueba | **lo resuelve la propia batería**: este fichero corre a mitad, así que dos tercios de las 3400 corren después con esas pendientes encima. Si la batería sale verde, la hipótesis queda refutada por medición |
 
@@ -1001,6 +1001,14 @@ su nombre promete; el estado en `idle` era la causa, no el efecto) y **H5** + **
 parametrizada ata el helper al arranque —devuelve `True` **si y sólo si** `verify_checkpoint_against_tail` se niega—
 sobre los ocho casos, más `LINE_MISSING` y el caso «por detrás» del índice. `tests/unit/test_security_journal_checkpoint.py`
 pasa de 24 a **34**, medido por mí. H1 se cierra **atando**, no refactorizando el arranque.
+
+**El alcance exacto de ese «si y sólo si», porque la frase de arriba es más amplia de lo medido** (lo señaló la
+revisión del re-cierre, y tiene razón): la prueba da a los **dos** lados el **mismo** diccionario de shas, así que ata
+**la puerta y el veredicto**, que es la decisión. **No** ata las tres búsquedas del sha, que son distintas en cada
+llamador: el lector de fichero de `startup`, la lambda `lines[generation - 1]` de `journal_import.py` y el diccionario
+de `rebuild.py`. La lambda «por detrás» sí la recorre una prueba que ya existía
+(`test_a_usable_checkpoint_legitimately_behind_with_the_right_sha_is_benign`). O sea: el «si y sólo si» vale para la
+**decisión**, no para las búsquedas, y así hay que citarlo.
 
 ### 6.5 Un rojo intermitente, medido una vez y NO reproducido — queda abierto
 
@@ -1027,3 +1035,19 @@ no la doy por entendida.
 real sigue negándose. Pero queda **abierta** y con su línea de registro escrita aquí para que el próximo rojo igual se
 reconozca en vez de diagnosticarse de cero. Si reaparece, lo primero que hay que mirar es la **relectura** del fichero
 del punto de control tras la resiembra, no la función que clasifica.
+
+**Una hipótesis descartada y la firma afilada (2026-11-30, tras la auditoría).** La auditoría propuso que el
+`monkeypatch` de `write_checkpoint` no estuviera en efecto y hubiera corrido la resiembra **real**. **Queda refutada
+leyendo el código:** ese registro se emite **sólo dentro** de la rama en que la relectura **no** cuadra con la cola
+(`journal_import.py`, sobre la línea 423). Con la resiembra real, la relectura habría cuadrado exactamente, la
+condición habría sido falsa y **no habría aparecido ninguna línea**. Apareció, así que el parche estaba puesto.
+
+Y de ahí sale una firma **mucho más estrecha** que la de la primera anotación: con `state=usable` y
+`contradicts_journal=False`, el veredicto tuvo que ser `CORRECT`, y un `CORRECT` con la cola en 44 significa un punto
+de control **por detrás de la 44 y con el sha correcto de su propia generación** — no el `"f"*64` que la prueba
+escribe, y no el que se apartó (que iba por delante, en la 46). O sea que lo que hay que explicar no es «por qué
+clasificó mal» sino **de dónde salió un punto de control legítimo y antiguo en un fichero que la prueba acababa de
+dejar ausente**. El siguiente paso natural, cuando reaparezca, es registrar **quién** escribió ese fichero.
+
+No se persigue más ahora, y se dice por qué: 1 rojo en ~90 ejecuciones, con la decisión cubierta por otras pruebas y
+con el arranque negándose igual. Perseguirlo ahora sale más caro que registrarlo bien.

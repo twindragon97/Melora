@@ -180,6 +180,45 @@ def test_contradiction_helper_says_exactly_what_startup_decides(
     assert startup_refuses is (case in {"tail_truncated", "tail_replaced_behind", "tail_replaced_at_tail", "line_missing"})
 
 
+_EMPTY_TAILS = {
+    "tail_none": None,
+    "tail_without_instance_id": _FileTail(last_generation=0, last_sha256="", instance_id=None),
+}
+# Cola vacia: el arranque fuerza `last_generation = 0`, asi que cualquier USABLE (incluida la generacion 0, cuya
+# linea no existe) se niega, y ausente/inverificable no. Quien llame al helper debe pasar `last_file_generation=0`.
+_EMPTY_TAIL_CASES = {
+    "usable_gen_40": (CheckpointReading(CheckpointState.USABLE, generation=40, sha256="aa"), True),
+    "usable_gen_0": (CheckpointReading(CheckpointState.USABLE, generation=0, sha256="aa"), True),
+    "absent": (CheckpointReading(CheckpointState.ABSENT), False),
+    "unverifiable": (
+        CheckpointReading(CheckpointState.UNVERIFIABLE, generation=40, sha256="zz", reason=UnverifiableReason.INVALID_MAC),
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_EMPTY_TAIL_CASES))
+@pytest.mark.parametrize("tail_kind", list(_EMPTY_TAILS))
+def test_contradiction_helper_agrees_with_startup_on_an_empty_tail(
+    tail_kind: str, case: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reading, expected_refusal = _EMPTY_TAIL_CASES[case]
+    monkeypatch.setattr(startup, "_sha256_at_generation", lambda journal_file, generation: None)
+    state = MirrorState(instance_id=INSTANCE, generation=0, max_journaled_generation=None)
+
+    try:
+        verify_checkpoint_against_tail(
+            state, reading, _EMPTY_TAILS[tail_kind], tmp_path / "journal", tmp_path / "journal.checkpoint"
+        )
+        startup_refuses = False
+    except JournalStartupRefused:
+        startup_refuses = True
+
+    helper = checkpoint_contradicts_journal(reading, last_file_generation=0, sha256_at_generation=lambda g: None)
+    assert helper is startup_refuses
+    assert startup_refuses is expected_refusal
+
+
 # --- lector ---
 
 

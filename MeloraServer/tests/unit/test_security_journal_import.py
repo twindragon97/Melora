@@ -38,7 +38,6 @@ from melora.platform.security_journal.journal_import import (
 from melora.platform.security_journal.restore_pending import RestoreGateClosedWitness, close_restore_gate
 from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
 from melora.platform.security_journal.startup import JournalStartupRefused, MirrorState, verify_checkpoint_against_tail
-from tests.support.recording_engine import RecordingEngine
 from melora.platform.security_journal.writer import (
     JournalAlreadyHasContent,
     JournalWrittenButNotClosed,
@@ -46,6 +45,7 @@ from melora.platform.security_journal.writer import (
     read_journal_tail,
     write_new_journal,
 )
+from tests.support.recording_engine import RecordingEngine
 
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 OTHER_INSTANCE = "7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
@@ -1126,7 +1126,7 @@ def test_a_reseed_that_leaves_a_contradicting_usable_checkpoint_is_flagged_and_t
     result = accept_loss_import(destination, checkpoint_file, lines)
 
     assert (result.checkpoint_reseeded, result.checkpoint_left_contradicting) == (False, True)
-    with pytest.raises(JournalStartupRefused):
+    with pytest.raises(JournalStartupRefused, match="se reescribio"):
         verify_checkpoint_against_tail(
             MirrorState(INSTANCE, 5, 5),
             read_checkpoint(checkpoint_file, KEYRING, INSTANCE),

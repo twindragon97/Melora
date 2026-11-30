@@ -251,7 +251,7 @@ async def test_a_rejected_import_leaves_the_gate_open(engines, tmp_path: Path) -
     assert (await _state_row(owner)).state == "idle"
     assert not journal_path(tmp_path).exists()
     # El nombre promete la COMPUERTA, asi que hay que evaluarla: que el estado siga en `idle` es la causa, no el
-    # efecto, y sin esta linea la prueba no medía lo que dice (hallazgo de la revision del 2026-11-30).
+    # efecto, y sin esta linea la prueba no media lo que dice (hallazgo de la revision del 2026-11-30).
     assert (await _gate(app, tmp_path)).is_open
 
 
