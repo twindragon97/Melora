@@ -373,11 +373,12 @@ def write_checkpoint(
     al contrastar la ventana (0 si no habia), y sin el un llamador que lo olvide dejaria de comprobar en silencio.
     """
     # Invariante: no existe un punto de control de la generacion 0. Sin esta guarda el estado es construible y
-    # entonces el arranque (`verify_checkpoint_against_tail`, que con la cola vacia compara contra GENESIS_PREV)
-    # lo da por benigno mientras `checkpoint_contradicts_journal` (su lector no encuentra la linea 0) dice que
-    # contradice: dos sitios decidiendo lo contrario sobre el mismo estado. Se LANZA y no se retorna en silencio
-    # porque esta funcion ya tiene retornos que ni escriben ni lanzan (por eso sus llamadores releen el fichero
-    # para saber si escribio) y otro mas seria la misma trampa; ademas atestiguar un diario vacio es un error de
+    # entonces el arranque (`verify_checkpoint_against_tail`, que con la cola del fichero vacio y el sha
+    # GENESIS_PREV --solo con esos dos: con cualquier otro sha los dos lados niegan y coinciden-- compara contra
+    # GENESIS_PREV) lo da por benigno mientras `checkpoint_contradicts_journal` (su lector no encuentra la linea 0)
+    # dice que contradice: dos sitios decidiendo lo contrario sobre el mismo estado. Se LANZA y no se retorna en
+    # silencio porque esta funcion ya tiene retornos que ni escriben ni lanzan (por eso sus llamadores releen el
+    # fichero para saber si escribio) y otro mas seria la misma trampa; ademas atestiguar un diario vacio es un error de
     # programacion, no una carrera: ningun llamador legitimo lo hace.
     if last_generation < 1:
         raise ValueError(

@@ -16,6 +16,7 @@ from melora.platform.security_journal.format import (
     parse_line,
     validate_chain,
 )
+from tests.support.forged_journal_line import forged_line
 
 INSTANCE = UUID("11111111-2222-3333-4444-555555555555")
 DIGEST = bytes(range(32))
@@ -240,6 +241,33 @@ def test_version_no_soportada_no_copia_el_valor_de_la_linea(forged: object) -> N
     assert str(forged) not in message
     assert "se soporta 1" in message
     assert len(message) < 200
+
+
+def _self_consistent_line(generation: object) -> str:
+    # El forjado vive en `tests/support/forged_journal_line.py`, en UN solo cuerpo, porque la prueba del escritor
+    # necesita exactamente la misma linea: si el forjado deja de ser fiel, las dos se vuelven vacuas a la vez.
+    return forged_line(generation, instance_id=INSTANCE, subject_digest=DIGEST)
+
+
+@pytest.mark.parametrize("generation", [0, -1, -(10**6)])
+def test_parse_line_rechaza_una_generacion_menor_que_1(generation: int) -> None:
+    with pytest.raises(JournalFormatError, match="^generation empieza en 1$"):
+        parse_line(_self_consistent_line(generation))
+
+
+@pytest.mark.parametrize("generation", ["7", "abc", 1.0, None, [1]])
+def test_parse_line_rechaza_una_generacion_que_no_es_entero(generation: object) -> None:
+    with pytest.raises(JournalFormatError, match="generation debe ser un entero"):
+        parse_line(_self_consistent_line(generation))
+
+
+def test_parse_line_no_deja_pasar_un_bool_como_generacion_1() -> None:
+    with pytest.raises(JournalFormatError, match="generation debe ser un entero"):
+        parse_line(_self_consistent_line(True))
+
+
+def test_parse_line_acepta_la_generacion_1_sembrada_a_mano() -> None:
+    assert parse_line(_self_consistent_line(1))["generation"] == 1
 
 
 def test_digest_de_longitud_incorrecta_y_kind_desconocido_se_rechazan() -> None:

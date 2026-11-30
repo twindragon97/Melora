@@ -220,6 +220,14 @@ def parse_line(line: str) -> dict[str, Any]:
         raise JournalFormatError("sha256 no coincide con el contenido")
     if canonical_json(fields) != line:
         raise JournalFormatError("la linea no esta en forma canonica")
+    # Al final, para no cambiar el texto de ningun rechazo anterior. El sha se calcula sobre el contenido tal cual,
+    # asi que una linea forjada puede traer una generacion de cualquier tipo; `bool` es subclase de `int` y `True`
+    # se colaria como generacion 1.
+    generation = fields["generation"]
+    if isinstance(generation, bool) or not isinstance(generation, int):
+        raise JournalFormatError(f"generation debe ser un entero ({_describe_untrusted(generation)})")
+    if generation < 1:
+        raise JournalFormatError("generation empieza en 1")
     return fields
 
 

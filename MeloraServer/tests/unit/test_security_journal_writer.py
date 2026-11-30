@@ -31,6 +31,7 @@ from melora.platform.security_journal.writer import (
     preflight,
     stage,
 )
+from tests.support.forged_journal_line import forged_line
 
 INSTANCE_ID = uuid4()
 USER_ID = uuid4()
@@ -294,6 +295,30 @@ def test_flush_no_marca_si_el_instance_id_de_la_cola_es_otro(tmp_path: Path) -> 
     with pytest.raises(JournalCorrupt):
         asyncio.run(flush(database.engine(), foreign))
     assert database.entries[1]["journaled_at"] is None
+
+
+def test_flush_se_niega_LIMPIAMENTE_si_la_cola_trae_una_generacion_que_el_escritor_prohibe(
+    tmp_path: Path,
+) -> None:
+    """La asimetria lector/escritor de §6.6, cerrada por el extremo que importa: la FORMA de la negativa.
+
+    El arreglo del 2026-11-30 esta en `parse_line`, que lanza `JournalFormatError`. Lo que esta prueba mide es que
+    ese error no se asoma crudo: `_read_tail` lo convierte en `JournalCorrupt`, que es el unico tipo que el arranque
+    sabe volver negativa limpia (y `flush_and_checkpoint` se llama tambien desde las peticiones, asi que una traza
+    ahi seria un 500). Era un hecho que yo afirme leyendo el codigo y que nadie habia medido; ahora esta medido.
+
+    El `match` fija el motivo a proposito: `flush` levanta `JournalCorrupt` desde media docena de sitios, y sin el
+    «se nego» solo demostraria que algo fallo (`.claude/rules/testing.md`, 2026-11-30).
+    """
+    database, _ = _flushed_two(tmp_path)
+    forged = tmp_path / "generacion-cero.jsonl"
+    forged.write_bytes((forged_line(0, instance_id=INSTANCE_ID, subject_digest=DIGEST) + "\n").encode("utf-8"))
+    database.entries[1]["journaled_at"] = None
+
+    with pytest.raises(JournalCorrupt, match="ultima linea del diario invalida: generation empieza en 1"):
+        asyncio.run(flush(database.engine(), forged))
+    assert database.entries[1]["journaled_at"] is None
+    assert len(_lines(forged)) == 1  # no se anexo nada al fichero manipulado
 
 
 def test_flush_no_marca_si_la_cola_va_por_delante_del_espejo(tmp_path: Path) -> None:
