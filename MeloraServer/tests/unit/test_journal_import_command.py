@@ -559,6 +559,68 @@ def test_un_rechazo_del_motor_sale_2_y_no_audita(
     seams.audit.assert_not_called()
 
 
+def test_las_salidas_1_y_2_al_escribir_dicen_que_la_restauracion_quedo_pendiente(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Importar siempre parte de la base restaurada, pero la nota se MIDE: `_read_export_and_mirror` corre antes de
+    dejar el estado pendiente, asi que un fallo suyo llega al mismo `except` sin haberlo tocado."""
+    monkeypatch.setattr(cli, "_read_reconciliation_state", AsyncMock(return_value="pending"))
+
+    seams.run.side_effect = JournalImportError("el diario aparecio en la ventana")
+    typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 2
+    assert cli._RESTORE_LEFT_PENDING_NOTE in capsys.readouterr().err
+
+    seams.run.side_effect = OSError("disco lleno")
+    typed(INSTANCE_ID)
+    assert cli._journal_import_from_backup(settings, args) == 1
+    assert cli._RESTORE_LEFT_PENDING_NOTE in capsys.readouterr().err
+
+
+def test_al_importar_un_estado_en_reposo_no_afirma_que_quedo_pendiente(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """La hermana de la de reconstruir: el rechazo puede ocurrir ANTES de tocar el estado, y entonces no se afirma."""
+    monkeypatch.setattr(cli, "_read_reconciliation_state", AsyncMock(return_value="idle"))
+    seams.run.side_effect = JournalImportError("la exportacion pertenece a otra instancia")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+
+    err = capsys.readouterr().err
+    assert cli._RESTORE_LEFT_PENDING_NOTE not in err
+    assert cli._RESTORE_PENDING_UNKNOWN_NOTE not in err
+
+
+def test_no_poder_dejar_la_restauracion_pendiente_al_importar_no_lleva_la_nota(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
+
+    seams.run.side_effect = RestoreStateNotLeftPending("la fila falta")
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 2
+
+    err = capsys.readouterr().err
+    assert "No se ha escrito nada" in err
+    assert cli._RESTORE_LEFT_PENDING_NOTE not in err
+
+
 def test_un_fallo_de_auditoria_tras_importar_sale_3_sin_volcar_el_detalle(
     settings: Settings,
     args: SimpleNamespace,

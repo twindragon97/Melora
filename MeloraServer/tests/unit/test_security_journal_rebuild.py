@@ -679,44 +679,6 @@ def test_the_result_rejects_a_contradicting_checkpoint_that_was_reseeded() -> No
         )
 
 
-class _EngineWithoutTransaction:
-    def begin(self) -> Any:
-        raise ConnectionRefusedError("sin base")
-
-
-async def _rebuild_from_fake_mirror(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, database_was_restored: bool
-) -> JournalRebuildResult:
-    async def read_fake_mirror(_engine: Any, _journal_file: Path) -> tuple[MirrorState, list[SimpleNamespace]]:
-        return _mirror_state(5), _mirror_entries(5)
-
-    monkeypatch.setattr("melora.platform.security_journal.rebuild._read_mirror", read_fake_mirror)
-    return await rebuild_journal_from_mirror(
-        _EngineWithoutTransaction(),  # type: ignore[arg-type]
-        tmp_path / "instance" / "journal.jsonl",
-        KEYRING,
-        tmp_path / "keyring" / "journal.checkpoint",
-        database_was_restored=database_was_restored,
-    )
-
-
-async def test_failing_to_leave_restore_pending_is_not_hidden_and_writes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with pytest.raises(ConnectionRefusedError):
-        await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=True)
-
-    assert not (tmp_path / "instance" / "journal.jsonl").exists()
-
-
-async def test_without_the_declaration_the_state_is_never_touched(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    result = await _rebuild_from_fake_mirror(tmp_path, monkeypatch, database_was_restored=False)
-
-    assert result.lines_rebuilt == 5  # el motor de pega habria lanzado si hubiera intentado abrir una transaccion
-
-
 # --- M25 P9: el estado pendiente se deja ANTES de escribir el diario ---
 
 
@@ -831,9 +793,14 @@ async def test_a_failed_write_after_the_pending_state_is_still_repeatable_with_t
 
     with pytest.raises(OSError, match="disco lleno"):
         await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
+    # Con el orden anterior (escribir y luego el UPDATE) el fallo de escritura impedia el UPDATE y aqui habria [].
+    assert events == ["update"]
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
+
     result = await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events))
 
     assert result.lines_rebuilt == 5 and (tmp_path / "instance" / "journal.jsonl").exists()
+    assert events == ["update", "update"]
 
 
 @pytest.mark.parametrize(
@@ -851,16 +818,31 @@ async def test_failing_to_leave_the_state_pending_writes_no_journal(
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
 
 
+async def test_without_the_declaration_the_state_is_never_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+
+    result = await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=False)
+
+    assert result.lines_rebuilt == 5 and events == []
+
+
 async def test_a_validation_failure_does_not_leave_the_state_pending(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    checkpoint_file = _plant_ahead_checkpoint(tmp_path)
+    # Con la bandera ENCENDIDA y un rechazo que la bandera no cubre (cola sustituida): sin pre-validar, el UPDATE
+    # se intentaria y la compuerta quedaria cerrada tras un rechazo.
+    checkpoint_file = tmp_path / "keyring" / "journal.checkpoint"
+    checkpoint_file.parent.mkdir()
+    _sign_checkpoint(checkpoint_file, _original_lines(5), 3, sha256="f" * 64)
     events: list[str] = []
 
-    with pytest.raises(JournalRebuildError):
-        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=False)
+    with pytest.raises(JournalCheckpointMismatch, match="tail_replaced"):
+        await _rebuild_with_engine(tmp_path, monkeypatch, _RecordingEngine(events), declared=True)
 
-    assert events == [] and checkpoint_file.exists()
+    assert events == []
+    assert not (tmp_path / "instance" / "journal.jsonl").exists()
 
 
 # --- M25 P9: el `UPDATE` se relee; que no lance no prueba que escribiera ---

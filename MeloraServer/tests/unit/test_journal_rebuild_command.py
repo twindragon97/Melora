@@ -1095,6 +1095,150 @@ def test_no_poder_dejar_la_restauracion_pendiente_sale_2_y_no_como_traza(
     seams.audit.assert_not_called()
 
 
+def _error_text_of_rebuild_write_failure(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+    failure: BaseException,
+    *,
+    restored: bool,
+    state_after: str | BaseException = "pending",
+) -> tuple[int, str]:
+    """`state_after` es lo que la consola LEE del estado de restauracion tras el fallo, o lo que lanza esa lectura.
+
+    La nota de «quedo pendiente» no se infiere: se mide. Y hay que poder medir los tres resultados, porque
+    `_read_mirror` corre ANTES de `leave_restore_pending` y un fallo suyo llega al mismo `except` con el estado
+    todavia en reposo: ahi afirmar que quedo pendiente seria mentir.
+    """
+    seams.rebuild.side_effect = failure
+    # Solo con la bandera: SIN ella la consola lee ese mismo estado como GUARDA antes de preguntar, y un valor
+    # distinto de reposo la haria rechazar antes de llegar al fallo que esta prueba quiere provocar.
+    if restored:
+        if isinstance(state_after, BaseException):
+            seams.reconciliation.side_effect = state_after
+        else:
+            seams.reconciliation.return_value = state_after
+    typed(INSTANCE_ID, RESTORED_PHRASE if restored else PHRASE)
+    code = cli._journal_rebuild_from_db(settings, database_was_restored=restored)
+    return code, capsys.readouterr().err
+
+
+def test_una_salida_2_al_escribir_con_la_base_restaurada_dice_que_la_restauracion_quedo_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.rebuild import JournalRebuildError
+
+    code, err = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, JournalRebuildError("el diario aparecio en la ventana"), restored=True
+    )
+
+    assert code == 2  # el codigo NO sube a 3: no queda trabajo manual
+    assert "ventana" in err
+    assert cli._RESTORE_LEFT_PENDING_NOTE in err
+    assert "revocará TODAS las sesiones y refrescos" in err
+
+
+def test_una_salida_1_al_escribir_con_la_base_restaurada_dice_que_la_restauracion_quedo_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, err = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, OSError("disco lleno"), restored=True
+    )
+
+    assert code == 1
+    assert cli._RESTORE_LEFT_PENDING_NOTE in err
+
+
+def test_si_el_estado_sigue_en_reposo_no_se_afirma_que_quedo_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El caso que la nota inferida se comia: `_read_mirror` corre ANTES de dejar el estado pendiente, asi que un
+    fallo suyo sale por este mismo `except` **sin** haberlo tocado. Afirmar ahi que quedo pendiente seria falso, y
+    una afirmacion falsa en un camino de recuperacion se cree."""
+    code, err = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, OSError("la base no responde"), restored=True, state_after="idle"
+    )
+
+    assert code == 1
+    assert cli._RESTORE_LEFT_PENDING_NOTE not in err
+    assert cli._RESTORE_PENDING_UNKNOWN_NOTE not in err
+
+
+def test_si_no_se_puede_leer_el_estado_se_dice_que_no_se_sabe_y_no_se_afirma(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """El fallo de la salida 1 puede ser la base misma, y entonces la lectura de comprobacion falla tambien. No se
+    enmascara el fallo original ni se afirma nada: se dice que no se sabe y que hay que comprobarlo."""
+    code, err = _error_text_of_rebuild_write_failure(
+        settings,
+        seams,
+        typed,
+        capsys,
+        OSError("disco lleno"),
+        restored=True,
+        state_after=RuntimeError("la base no responde"),
+    )
+
+    assert code == 1
+    assert cli._RESTORE_PENDING_UNKNOWN_NOTE in err
+    assert cli._RESTORE_LEFT_PENDING_NOTE not in err
+
+
+def test_no_poder_dejar_la_restauracion_pendiente_no_lleva_la_nota_de_que_quedo_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    validate: AsyncMock,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
+
+    code, err = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, RestoreStateNotLeftPending("la fila falta"), restored=True
+    )
+
+    assert code == 2
+    assert "No se ha escrito nada" in err
+    assert cli._RESTORE_LEFT_PENDING_NOTE not in err
+
+
+def test_sin_la_bandera_las_salidas_al_escribir_no_llevan_la_nota_de_restauracion_pendiente(
+    settings: Settings,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Sin la bandera no se toca el estado de la reconciliacion: decir que quedo pendiente seria mentir al reves."""
+    from melora.platform.security_journal.rebuild import JournalRebuildError
+
+    code_two, err_two = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, JournalRebuildError("rechazo"), restored=False
+    )
+    code_one, err_one = _error_text_of_rebuild_write_failure(
+        settings, seams, typed, capsys, OSError("disco"), restored=False
+    )
+
+    assert (code_two, code_one) == (2, 1)
+    assert "pendiente" not in err_two and "pendiente" not in err_one
+
+
 def test_el_remedio_de_ese_fallo_no_ofrece_revocar_a_mano_las_sesiones() -> None:
     """La version anterior del mensaje decia «revoca a mano todas las sesiones y refrescos», y era INCOMPLETA: la
     reconciliacion hace cuatro cosas mas (pasa a `disabled` las identidades resucitadas y revoca invitaciones

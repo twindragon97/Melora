@@ -1020,6 +1020,9 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         return services_exit
 
     loss_leftover = _journal_import_loss_leftover(records_lost, superseded_by="lo reconstruido")
+    # La nota de «quedó pendiente» se MIDE en cada camino de error, con `_restore_pending_note`, y DESPUES del fallo.
+    # Calcularla aqui la convertiria en una inferencia, y la inferencia es falsa: `_read_mirror` corre ANTES de
+    # `leave_restore_pending`, asi que un fallo suyo sale por aqui con el estado todavia en reposo.
     try:
         result = asyncio.run(_run_journal_rebuild(settings, keyring, database_was_restored=database_was_restored))
     except RestoreStateNotLeftPending:
@@ -1033,17 +1036,23 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
         print(str(exc), file=sys.stderr)
         return 3
     except JournalCheckpointMismatch as exc:
-        print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}", file=sys.stderr)
+        note = _restore_pending_note(settings, database_was_restored=database_was_restored)
+        print(f"{exc} {_CHECKPOINT_MISMATCH_CAUSES}{note}", file=sys.stderr)
         return 2
     except JournalRebuildError as exc:
-        print(str(exc), file=sys.stderr)
+        note = _restore_pending_note(settings, database_was_restored=database_was_restored)
+        print(f"{exc}{note}", file=sys.stderr)
         return 2
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
         print(_journal_written_without_audit_message(type(exc).__name__, loss_leftover), file=sys.stderr)
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
-        print(f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden.", file=sys.stderr)
+        print(
+            f"Error ({type(exc).__name__}) al reconstruir; el diario no queda escrito. Repite la orden."
+            + _restore_pending_note(settings, database_was_restored=database_was_restored),
+            file=sys.stderr,
+        )
         return 1
     except BaseException as exc:
         # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
@@ -1109,6 +1118,56 @@ _RESTORE_STATE_NOT_LEFT_MESSAGE = (
     "(`INSERT INTO restore_reconciliation (id, state) VALUES (1, 'pending')`) y repite la orden. Repetirla tal cual, "
     "sin reparar la fila, no ayuda."
 )
+
+# Se añade a las salidas 1 y 2 de las órdenes que escriben el diario cuando la base se declaró restaurada. Estas
+# órdenes dejan `restore_reconciliation.state='pending'` ANTES de escribir el diario y después aún pueden fallar, así
+# que el mensaje del motor («no se escribe nada») dejaba al operador creyendo que la orden no hizo nada, cuando la
+# compuerta SÍ quedó cerrada. NO se sube el código de 2 a 3 por esto: no queda trabajo manual, el estado `pending` es
+# el correcto y deseado y repetir la orden sigue siendo lo que toca. Lo que se corrige es lo que se DICE, no el código.
+# No se añade a `RestoreStateNotLeftPending`: ahí el `pending` NO quedó puesto y su mensaje ya lo explica.
+#
+# **Y nunca se añade por inferencia, siempre midiendo** (`_restore_pending_note`). La primera versión la ponía con
+# sólo mirar la bandera, sobre la premisa de que todas las excepciones de ese bloque ocurren DESPUÉS de dejar el
+# estado pendiente. Esa premisa es FALSA: `_read_mirror` y `_read_export_and_mirror` corren **antes**, así que un
+# fallo de base o de disco llega al mismo `except` con el estado todavía en reposo y la nota habría afirmado algo
+# falso. En un camino de recuperación una afirmación falsa se cree, y el operador no tiene otra forma de
+# comprobarlo. Hay tres resultados y los tres se dicen: quedó pendiente, sigue en reposo, o no se pudo comprobar.
+_RESTORE_LEFT_PENDING_NOTE = (
+    " La restauración ha quedado marcada como pendiente: al arrancar `api` la reconciliación correrá y revocará TODAS "
+    "las sesiones y refrescos. Repetir la orden sigue siendo lo que toca."
+)
+
+_RESTORE_PENDING_UNKNOWN_NOTE = (
+    " NO se ha podido comprobar si la restauración quedó marcada como pendiente. Antes de arrancar los servicios, "
+    "compruébalo: si quedó en reposo, la compuerta abriría sin reconciliar y las sesiones y refrescos de las cuentas "
+    "que esta orden resucita sobrevivirían."
+)
+
+
+def _restore_pending_note(settings: Settings, *, database_was_restored: bool) -> str:
+    """La nota de «quedó pendiente», **medida** y no inferida. Para los caminos de error, tras un fallo ya capturado.
+
+    Nació de un defecto mío: afirmé como medido que todas las excepciones de este bloque ocurren DESPUES de
+    `leave_restore_pending`, y es falso. `_read_mirror` corre **antes** (`rebuild.py`), asi que un fallo de base o de
+    disco ahi sale por el camino de la salida 1 con el estado todavia en reposo. Una nota inferida mentiria justo en
+    el caso que el operador no puede comprobar de otra forma, y en un camino de recuperacion una afirmacion falsa se
+    cree. Asi que se LEE el estado.
+
+    Cualquier estado distinto de reposo vale: da igual si lo dejo esta orden o la compuerta al dispararse, porque lo
+    que la nota promete --que la reconciliacion correra y revocara-- es cierto en los dos casos.
+
+    Se traga `Exception` a proposito y devuelve la nota de «no se ha podido comprobar»: el fallo original ya esta
+    capturado y no se debe enmascarar con uno nuevo. Una interrupcion SI se propaga. Y el coste de leer aqui es
+    aceptable porque es una orden de consola sobre una instancia parada, pero conviene saberlo: en el camino de la
+    salida 1 la base puede ser justo lo que acaba de fallar, y entonces esta lectura falla tambien y se dice.
+    """
+    if not database_was_restored:
+        return ""
+    try:
+        state = asyncio.run(_read_reconciliation_state(settings))
+    except Exception:  # noqa: BLE001 - cualquier fallo significa «no lo se», y no se afirma nada
+        return _RESTORE_PENDING_UNKNOWN_NOTE
+    return "" if state == "idle" else _RESTORE_LEFT_PENDING_NOTE
 
 
 def _describe_checkpoint(result: JournalRebuildResult) -> str:
@@ -1457,7 +1516,10 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         print(str(exc), file=sys.stderr)
         return 3
     except JournalImportError as exc:
-        print(str(exc), file=sys.stderr)
+        # Importar siempre presupone la base restaurada, asi que la nota SIEMPRE se mide; pero se MIDE, porque
+        # `_read_export_and_mirror` corre antes de `leave_restore_pending` y un fallo suyo llega aqui con el estado
+        # todavia en reposo.
+        print(f"{exc}{_restore_pending_note(settings, database_was_restored=True)}", file=sys.stderr)
         return _EXIT_REFUSED
     except JournalWrittenButNotClosed as exc:
         # El `fsync` fue bien: el fichero esta entero en disco. Repetir daria «ya existe» y no hay apunte de auditoria.
@@ -1467,7 +1529,11 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         )
         return 3
     except (SQLAlchemyError, OSError, DatabaseUnavailableError) as exc:
-        print(f"Error ({type(exc).__name__}) al importar; el diario no queda escrito. Repite la orden.", file=sys.stderr)
+        print(
+            f"Error ({type(exc).__name__}) al importar; el diario no queda escrito. Repite la orden."
+            + _restore_pending_note(settings, database_was_restored=True),
+            file=sys.stderr,
+        )
         return _EXIT_RETRYABLE
     except BaseException as exc:
         # Ctrl-C posterior al `fsync` (p. ej. al soltar el cerrojo): el diario esta entero y no hay auditoria.
