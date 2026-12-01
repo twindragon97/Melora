@@ -487,9 +487,9 @@ class _Empty extends StatelessWidget {
               gradient: AppGradients.emptyDownloads,
               borderRadius: BorderRadius.circular(30),
             ),
-            child: const CustomPaint(
-              size: Size(42, 42),
-              painter: _DashedSquarePainter(),
+            child: CustomPaint(
+              size: const Size(42, 42),
+              painter: DashedSquarePainter(color: AppColors.veil(0x4D)),
             ),
           ),
           const SizedBox(height: 13),
@@ -521,13 +521,19 @@ class _Empty extends StatelessWidget {
 }
 
 /// Cuadrado de 42 px con borde discontinuo de 2 px y radio 14 (M:L298).
-class _DashedSquarePainter extends CustomPainter {
-  const _DashedSquarePainter();
+///
+/// El color entra como campo y se compara en [shouldRepaint]: si se leyera de
+/// `AppColors` dentro de [paint], un cambio de tema no repintaría el cuadrado.
+@visibleForTesting
+class DashedSquarePainter extends CustomPainter {
+  const DashedSquarePainter({required this.color});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Paint paint = Paint()
-      ..color = const Color(0x4DFFFFFF)
+      ..color = color
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
     final Path path = Path()
@@ -544,7 +550,8 @@ class _DashedSquarePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant DashedSquarePainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// Nota del servidor al pie (M:L316-319).

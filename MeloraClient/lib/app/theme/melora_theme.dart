@@ -29,13 +29,13 @@ abstract final class MeloraTheme {
       scaffoldBackgroundColor: palette.app,
       canvasColor: palette.surface,
       dividerColor: palette.textDisabled,
-      textTheme: _textTheme(shell),
+      textTheme: _textTheme(shell, palette),
       splashFactory: NoSplash.splashFactory,
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: palette.blue,
           foregroundColor: palette.textPrimary,
-          textStyle: AppTypography.button,
+          textStyle: _primary(AppTypography.button, palette),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
           ),
@@ -45,7 +45,7 @@ abstract final class MeloraTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.textPrimary,
           side: BorderSide(color: palette.textDisabled),
-          textStyle: AppTypography.button,
+          textStyle: _primary(AppTypography.button, palette),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
           ),
@@ -54,7 +54,7 @@ abstract final class MeloraTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: palette.textSecondary,
-          textStyle: AppTypography.button,
+          textStyle: _primary(AppTypography.button, palette),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
           ),
@@ -94,8 +94,8 @@ abstract final class MeloraTheme {
             AppSpacing.radiusCardDesktopLarge,
           ),
         ),
-        titleTextStyle: AppTypography.sectionTitle,
-        contentTextStyle: AppTypography.body,
+        titleTextStyle: _primary(AppTypography.sectionTitle, palette),
+        contentTextStyle: _muted(AppTypography.body, palette),
       ),
     );
   }
@@ -118,21 +118,34 @@ abstract final class MeloraTheme {
     );
   }
 
-  static TextTheme _textTheme(MeloraShell shell) {
-    final TextStyle screenTitle = AppTypography.screenTitle(shell);
+  /// `AppTypography` lee la paleta activa global; aquí se le pisa el color con
+  /// la del argumento para que el `ThemeData` no dependa de cuál esté activa
+  /// cuando se construye (los estilos de papel "texto" son `textPrimary` o
+  /// `textMuted`, según `app_typography.dart`).
+  static TextStyle _primary(TextStyle style, AppPalette palette) =>
+      style.copyWith(color: palette.textPrimary);
+
+  static TextStyle _muted(TextStyle style, AppPalette palette) =>
+      style.copyWith(color: palette.textMuted);
+
+  static TextTheme _textTheme(MeloraShell shell, AppPalette palette) {
+    final TextStyle screenTitle = _primary(
+      AppTypography.screenTitle(shell),
+      palette,
+    );
 
     return TextTheme(
       displayLarge: shell == MeloraShell.desktop
-          ? AppTypography.heroDesktop
+          ? _primary(AppTypography.heroDesktop, palette)
           : screenTitle,
       titleLarge: screenTitle,
-      titleMedium: AppTypography.sectionTitle,
-      titleSmall: AppTypography.rowTitle,
-      bodyMedium: AppTypography.body,
-      bodySmall: AppTypography.rowSubtitle,
-      labelLarge: AppTypography.button,
-      labelMedium: AppTypography.statusLabel,
-      labelSmall: AppTypography.caption,
+      titleMedium: _primary(AppTypography.sectionTitle, palette),
+      titleSmall: _primary(AppTypography.rowTitle, palette),
+      bodyMedium: _muted(AppTypography.body, palette),
+      bodySmall: _muted(AppTypography.rowSubtitle, palette),
+      labelLarge: _primary(AppTypography.button, palette),
+      labelMedium: _muted(AppTypography.statusLabel, palette),
+      labelSmall: _muted(AppTypography.caption, palette),
     );
   }
 }

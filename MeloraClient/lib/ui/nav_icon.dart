@@ -33,7 +33,11 @@ class NavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size.square(size),
-      painter: _NavIconPainter(glyph: glyph, selected: selected),
+      painter: NavIconPainter(
+        glyph: glyph,
+        selected: selected,
+        strokeColor: selected ? AppColors.textPrimary : AppColors.textFaint,
+      ),
     );
   }
 }
@@ -41,11 +45,21 @@ class NavIcon extends StatelessWidget {
 /// Una pieza del icono: su trazado y si se rellena al estar activo.
 typedef _Part = ({Path path, bool fillable});
 
-class _NavIconPainter extends CustomPainter {
-  const _NavIconPainter({required this.glyph, required this.selected});
+///
+/// El color del trazo entra como campo y se compara en [shouldRepaint]: leerlo
+/// de `AppColors` dentro de [paint] dejaría el icono con la paleta anterior si
+/// solo cambia el tema.
+@visibleForTesting
+class NavIconPainter extends CustomPainter {
+  const NavIconPainter({
+    required this.glyph,
+    required this.selected,
+    required this.strokeColor,
+  });
 
   final NavGlyph glyph;
   final bool selected;
+  final Color strokeColor;
 
   /// Los trazados se definen en una rejilla de 24 unidades.
   static const double _grid = 24;
@@ -62,7 +76,7 @@ class _NavIconPainter extends CustomPainter {
       ..strokeWidth = 2 / scale
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..color = selected ? AppColors.textPrimary : AppColors.textFaint;
+      ..color = strokeColor;
     final Paint fill = Paint()
       ..style = PaintingStyle.fill
       ..shader = AppGradients.navActive.createShader(
@@ -237,6 +251,8 @@ class _NavIconPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_NavIconPainter oldDelegate) =>
-      oldDelegate.glyph != glyph || oldDelegate.selected != selected;
+  bool shouldRepaint(NavIconPainter oldDelegate) =>
+      oldDelegate.glyph != glyph ||
+      oldDelegate.selected != selected ||
+      oldDelegate.strokeColor != strokeColor;
 }

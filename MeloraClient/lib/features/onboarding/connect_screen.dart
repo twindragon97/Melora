@@ -78,12 +78,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     super.dispose();
   }
 
+  /// Mientras dura la reanudación pedida con "Try again": el almacén puede
+  /// tardar hasta 30 s en rendirse y el control tiene que decirlo.
+  bool _isRetrying = false;
+
   bool _canSubmit(SessionState state) {
     final ConnectionPhase phase = state.phase;
-    if (state.storedSessionUnreadable) {
-      return true;
-    }
-    if (phase == ConnectionPhase.checking) {
+    if (_isRetrying || phase == ConnectionPhase.checking) {
       return false;
     }
     if (phase == ConnectionPhase.serverOk ||
@@ -96,7 +97,17 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   /// Repite la reanudación del arranque y va donde habría ido el splash. Si el
   /// almacén sigue sin contestar, la marca de estado se queda y el aviso también.
   Future<void> _retryResume() async {
-    await ref.read(sessionControllerProvider.notifier).resume();
+    if (_isRetrying) {
+      return;
+    }
+    setState(() => _isRetrying = true);
+    try {
+      await ref.read(sessionControllerProvider.notifier).resume();
+    } finally {
+      if (mounted) {
+        setState(() => _isRetrying = false);
+      }
+    }
     if (!mounted) {
       return;
     }
@@ -115,10 +126,6 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 
   void _onPrimaryPressed(SessionState state) {
-    if (state.storedSessionUnreadable) {
-      _retryResume();
-      return;
-    }
     switch (state.phase) {
       case ConnectionPhase.disconnected:
       case ConnectionPhase.incompatible:
@@ -264,15 +271,25 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ],
                 const SizedBox(height: 26),
                 PrimaryButton(
-                  label: state.storedSessionUnreadable
-                      ? AppStrings.connectTryAgainButton
-                      : _buttonLabel(phase),
+                  label: _buttonLabel(phase),
                   size: ButtonSize.large,
                   shell: shell,
                   onPressed: _canSubmit(state)
                       ? () => _onPrimaryPressed(state)
                       : null,
                 ),
+                // Acción secundaria: con el almacén colgado el formulario
+                // sigue conectando; reintentar la sesión guardada es opcional.
+                if (state.storedSessionUnreadable) ...<Widget>[
+                  const SizedBox(height: 12),
+                  GhostButton(
+                    label: AppStrings.connectTryAgainButton,
+                    size: ButtonSize.large,
+                    shell: shell,
+                    isLoading: _isRetrying,
+                    onPressed: _retryResume,
+                  ),
+                ],
                 const SizedBox(height: 26),
                 const _OrDivider(),
                 const SizedBox(height: 26),

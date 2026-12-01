@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -76,6 +77,24 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Sin AppBar, la barra de estado conserva el estilo del arranque nativo
+    // (iconos claros) y con la paleta clara el reloj no se lee. En Android
+    // `statusBarIconBrightness` es el brillo de los ICONOS: fondo claro, dark.
+    final bool isLightPalette =
+        AppColors.active.brightness == Brightness.light;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness:
+            isLightPalette ? Brightness.dark : Brightness.light,
+        // iOS: brillo del fondo, el inverso del de los iconos.
+        statusBarBrightness: isLightPalette ? Brightness.light : Brightness.dark,
+      ),
+      child: _buildScaffold(),
+    );
+  }
+
+  Widget _buildScaffold() {
     return Scaffold(
       backgroundColor: AppColors.app,
       body: DecoratedBox(
