@@ -154,6 +154,28 @@ porque **es visible para el usuario hoy**.
 | **A5** | Las **1498** traducciones | la pieza larga, y la única puramente mecánica |
 | **A6** | **Revisión en el emulador**, cuatro combinaciones | es lo que el owner pidió explícitamente y es la parte cara |
 
+## 4.bis Los diez tokens que el diseño no define en claro (propuesta para B4)
+
+El export del owner da **27** tokens por tema, y `AppPalette` tiene **65**. Diez no tienen equivalente y hay que
+juzgarlos. **No los decidí por analogía: miré cómo se usan**, que es lo que fija el criterio.
+
+| token | usos | qué es | valor claro propuesto | por qué |
+|---|---|---|---|---|
+| `failedLight` | **28** | color de **texto** de error | `#B3253A` | ~5,6:1 sobre blanco: pasa AA |
+| `blueNote` | 8 | **texto/icono**, estado elegido | `#1C5DD6` | es el `--blue` claro del propio diseño |
+| `keepGreen` | 7 | **texto** «se conserva» | `#0A7F5D` | es el `--green` claro del diseño |
+| `desktopChrome` | 7 | cromo de escritorio | `#F1F3F9` | entre `page` y `surface`, como en oscuro |
+| `textStrong` | 6 | texto fuerte | `#22263F` | entre `tx1` y `tx2`, más cerca de `tx1` |
+| `deleteBullet` | 3 | viñeta destructiva | `#C62339` | |
+| `deleteLabel` | 2 | **texto** destructivo | `#B3253A` | mismo criterio que `failedLight` |
+| `surfaceSunken` | 2 | superficie hundida | `#EDEFF6` | más oscura que `surface`, como en oscuro |
+| `errorSoft` | 1 | error suave | `#C52B3C` | |
+| `dangerFill` | 1 | **relleno** peligroso | `#B81F30` | va texto blanco encima: hay que oscurecerlo |
+
+**La distinción que ordena la tabla:** los que son **texto** se oscurecen hasta pasar AA sobre blanco; los que son
+**relleno** se oscurecen para que el blanco de encima se lea; los que son **superficie** se derivan de la rampa.
+Cuatro de ellos (`blueNote`, `keepGreen`) salen directamente del diseño, así que ésos no son juicio mío.
+
 ## 5. Trampas medidas, para que vayan en los encargos
 
 1. **`app_strings.dart` NO se formatea nunca** (`flutter-client.md`): lo incumplieron tres agentes el mismo día.
