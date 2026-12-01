@@ -107,6 +107,30 @@ el de idioma igual. Así que persistir pasa a ser **requisito previo**, antes de
 **Decisión del owner (D-409): guardar en el aparato ahora, y el servidor más adelante.** Es además lo correcto para
 tema e idioma, que son **de este aparato**: el móvil puede querer oscuro y el escritorio claro.
 
+### 3.bis.2b Lo que la primera versión de A2-0 enseñó sobre revisar a los agentes
+
+La primera entrega guardaba con **una sola clave de aparato** compartida entre cuentas y, para que eso funcionara,
+**quitaba `invalidate(preferencesControllerProvider)` del cierre de sesión**. Contradice el invariante de `CLAUDE.md`
+—*«… y preferencias están acotadas a un usuario»*—. Además dejaba `main()` esperando al almacén seguro **hasta 5 s**
+antes de pintar.
+
+**Lo que lo destapó no fue desconfiar, sino leer entero el precedente que el propio informe citaba.** Decía «seguí el
+patrón de `PlaylistViewSortStore`», y ese patrón (a) guarda con `playlistViewSortStoreKey(userId)`, **por usuario**, y
+(b) **no aparece en `main.dart` ni una vez**: se lee perezosamente. O sea que el precedente contradecía las dos
+decisiones que de él se derivaban.
+
+**Y el agente marcó él mismo el cambio no pedido**, que es lo que permitió verlo a tiempo. Sin esa confesión yo habría
+comitado una fuga entre cuentas.
+
+**Queda abierto, anotado y sin decidir** (lo marcó el propio informe, y es correcto que lo decida el owner):
+
+1. **La copia del aparato refleja el último cambio de cualquier cuenta** y **no** se borra al olvidar el aparato. Sólo
+   gobierna la pantalla de inicio, donde no se muestran ajustes, así que el efecto práctico es pequeño — pero es la
+   misma forma de fuga que se acaba de cerrar.
+2. **`PreferencesStore.read` no lleva plazo**, a diferencia de `write` y `delete`. El motivo **válido** es que nadie
+   espera esa lectura en serie; el otro que se dio —evitar editar 13 ficheros de prueba— es de conveniencia y **no
+   sostendría la decisión solo**. Si algún día alguien espera esa lectura, no hay plazo que la corte.
+
 ### 3.bis.3 Defecto encontrado de paso: la fila de idioma dice una frase rota y caducada
 
 En pantalla se lee *«Coming soon: more languages once M0 ships English-only text»*: dos fragmentos pegados, y
@@ -121,7 +145,7 @@ porque **es visible para el usuario hoy**.
 | **A1** | La explicación de «Reduced motion» · **HECHA** (`b6b0db1a`) | |
 | **A1b-1** | `ReducedMotionScope` · **HECHA** (`ae6f732d`) | el interruptor ya hace algo |
 | **A1b-2** | Sustituir los 29 comprobantes por `isReducedMotion` | **limpieza**, sin cambio de comportamiento. No bloquea |
-| **A2-0** | **Persistir las preferencias en el aparato** (D-409) | **BLOQUEANTE**: sin esto, tema e idioma no sirven |
+| **A2-0** | **Persistir las preferencias por usuario** (D-409) · **HECHA** (`b857bde4`) | verificada en el emulador: encendida, app matada, sigue encendida |
 | **A2** | El mecanismo: provider de tema + idioma, raíz que reconstruye, los ~123 `const` retirados | sin paleta ni traducción todavía: sólo que **se pueda** cambiar |
 | **A3** | La paleta clara y el selector de tres opciones, con contraste AA | se le enseña al owner **antes** de extenderla |
 | **A4** | `flutter_localizations` + catálogo de dos idiomas, **sin traducir** | el español entra con las cadenas en inglés y se ve que nada se rompe |
