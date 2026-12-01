@@ -137,13 +137,36 @@ así que el verde de hoy significa que **esa prueba esta vez pasó**, no que se 
 de la ficha, junto a una corrección mía: llegué a la conclusión correcta diciendo que «cuadra hacia arriba con una
 prueba nueva», y eso era falso.
 
-**Lo que NO está probado, y es lo que importa de este paquete:**
+## Medido ya en TU servidor real (2026-12-01, lo hice yo con tu autorización)
 
-1. **Tu instancia real con tus datos y tus trece migraciones.**
-2. **La sección de copias contra un servidor real, por nadie.** No la he recorrido en el emulador, y no es por
-   dejadez: las rutas que necesita sólo existen en la imagen **rehorneada**, y rehornear tu `api` y tu `worker` es
-   justamente tu parte. Así que ese recorrido va **después** de que tú levantes el servidor nuevo. Si prefieres que lo
-   haga yo antes de tocarla tú, dímelo y lo recorro en el emulador contra tu servidor ya actualizado.
+Esta sección sustituye al «lo que no está probado» que ponía aquí: la reconstrucción y las trece migraciones **ya
+están hechas**, sobre tu base y tus datos.
+
+**Antes de migrar tomé un volcado de seguro** (1,46 MB, 763 entradas, verificado con `pg_restore --list`). Hacía falta
+porque las copias de Melora **todavía no existían** en ese momento: eran lo que iba a desplegar.
+
+- **Las dos imágenes reconstruidas juntas**, y comprobado por fecha de creación, no por el código de salida.
+- **Las trece migraciones pasaron en una sola tanda**, `0074` → `0087`, y la base lo confirma:
+  `version_num = 0087_credential_state_and_kind`.
+- **Ni un error** en el registro de `api` ni en el de `worker`; el worker quedó vivo (las 0084 y 0086 tocan lo que él
+  puede leer).
+- **La primera copia se hizo sola al arrancar** (`backup.nightly_done`), y eso **demuestra que tu `.env` ya tiene
+  `MELORA_DB_BACKUP_PASSWORD`**: sin ella habría fallado con un error de autenticación. Era la única comprobación que
+  te pedía y ya está contestada.
+- **La copia es completa y verificable:** volcado de 1,37 MB con su `sha256`, revisión `0087`, 163 carátulas
+  (58,7 MB), **184 ficheros de audio (871 MB)**, la exportación del diario con su **MAC** (45 líneas, generación 45) y
+  las versiones de clave del llavero. Tardó **3 segundos**.
+
+### Un coste de disco que conviene que sepas, y que no estaba escrito en ninguna parte
+
+Medí si el audio se **enlaza** o se **copia**: `enlaces=1` en las dos rutas e **inodos distintos**, o sea que **cada
+copia duplica los 871 MB**. Con `RETAINED_BACKUP_COUNT = 7` eso son **~6,2 GB** en régimen, y **crece con tu
+biblioteca**.
+
+No lo llamo defecto —enlazar sería frágil frente a una restauración— pero es una consecuencia operativa real, y es
+justo el caso para el que existe `MELORA_BACKUP_HOST_PATH`: mandar `/backups` a un disco externo.
+
+**Lo que sigue sin probar:** la sección de copias en la app, que estoy recorriendo en el emulador ahora.
 
 ## Revisión y auditoría
 
