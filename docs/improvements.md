@@ -4630,6 +4630,14 @@ cerrar sesión ya no las alcanza. Sólo afecta a instalaciones de **desarrollo**
 **E. Los cambios hechos mientras falla la lectura de preferencias se pierden en silencio**, sin reintento ni
 aviso. Es anterior a M30 y choca con `ui-feedback.md` §3.
 
+**G. Una prueba que pasa por el motivo equivocado, encontrada por la auditoría.** «Si falla la lectura de la copia
+del aparato no se escribe nada encima» (`test/state/preferences_controller_test.dart`) usa un doble cuyo `read`
+lanza en **todas** las lecturas, así que falla la **primera** —la de la cuenta— y **nunca llega** a la del
+aparato. El nombre promete un caso que no ejercita: si alguien envolviera sólo `store.read(null)` en un `try` que
+devolviera `null`, la prueba seguiría verde. **Lo que haría falta:** que el doble pueda fallar sólo para la clave
+`null`. Es la misma forma que el `pytest.raises` sin `match` de `.claude/rules/testing.md`: *«se negó» sólo
+demuestra que **algo** falló*.
+
 **F. El PRIMER fotograma de Flutter sale con el tema por omisión**, antes de que se haya leído la preferencia del
 aparato. **Medido en el emulador sobre el árbol ya arreglado:** tras ~10 s de pantalla nativa de Android, dos
 fotogramas de Melora en oscuro (brillo 19.3 y 19.6) y luego el claro (230.9).

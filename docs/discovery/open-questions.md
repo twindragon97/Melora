@@ -4732,6 +4732,24 @@ Se deja así, sin volver a preguntar, porque **es lo que D-409 y D-410 ya decía
 **del aparato**, no de la cuenta, y el aparato es compartido por definición. Lo que no sería aceptable es que el
 owner lo descubriera usándolo, así que está escrito aquí y en su paquete de prueba.
 
+**Tres precisiones más que pidió la auditoría, del mismo alcance (tema, idioma y `reducedMotion`, ningún campo
+nuevo):**
+
+- **También hereda una cuenta que entra por primera vez** en ese aparato, no sólo el dueño al volver.
+- **Lo heredado pasa a ser de la cuenta**: se persiste en su clave, y desde ese momento no se distingue de una
+  elección propia hasta el siguiente cierre de sesión.
+- **La exposición va en los dos sentidos**: quien entra después **ve** las elecciones del anterior, incluido si
+  tenía el movimiento reducido activado, que es un dato de accesibilidad. El invariante de `CLAUDE.md` habla de
+  no **exponer**, no sólo de no mezclar, así que conviene nombrarlo aunque el impacto sea menor.
+
+**Y un defecto que esta decisión destapó, arreglado dentro de M30.** La copia del aparato **sólo se escribía al
+heredar o al tocar un ajuste**, nunca al cargar una cuenta que ya tenía valor propio. Así que si los dos
+divergían, el arranque pintaba uno y saltaba al otro **en cada arranque en frío**, indefinidamente. Se llegaba sin
+hacer nada raro: A pierde la sesión **sin cerrarla** (eso no borra su clave), entra B, hereda y cambia el tema; al
+volver A, salta siempre. Con `reducedMotion` era peor, porque A veía animaciones en cada arranque. Ahora **una
+carga con usuario refresca siempre la copia del aparato**, de modo que ésta significa «lo que usa la última cuenta
+cargada».
+
 **Lo que enseña:** las tres decisiones de hoy —D-409, D-410 y D-411— eran correctas por separado y **juntas
 producían un defecto**, porque ninguna miraba el camino de **cerrar sesión**. Las pruebas no lo vieron porque
 simulaban un salto directo de la cuenta A a la B, que **en producción no existe**: siempre se pasa por «sin

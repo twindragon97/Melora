@@ -282,15 +282,21 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       ref
           .read(languageProvider.notifier)
           ._set(_languageChangedBeforeLoad ?? storedLanguage);
-      // Una cuenta sin valor propio persiste lo resuelto como suyo: así su
-      // copia y la del aparato coinciden y el siguiente arranque no salta.
-      if (isFirstLoadOfAccount ||
+      // Con usuario se persiste siempre tras una carga correcta: una cuenta sin
+      // valor propio lo escribe como suyo, y una con valor propio refresca la
+      // copia del aparato, que pudo dejar otra cuenta. Sin eso el arranque en
+      // frío (que empieza sin usuario y lee esa copia) saltaría de la copia al
+      // valor de la cuenta en cada arranque. Se escribe sin comparar para no
+      // pagar otra lectura del almacén seguro, que tarda varios segundos.
+      // Sin usuario solo se escribe si hubo cambios antes de cargar.
+      final bool hasChangesBeforeLoad =
           _changedBeforeLoad.isNotEmpty ||
           _themeModeChangedBeforeLoad != null ||
-          _languageChangedBeforeLoad != null) {
-        _changedBeforeLoad.clear();
-        _themeModeChangedBeforeLoad = null;
-        _languageChangedBeforeLoad = null;
+          _languageChangedBeforeLoad != null;
+      _changedBeforeLoad.clear();
+      _themeModeChangedBeforeLoad = null;
+      _languageChangedBeforeLoad = null;
+      if (userId != null || hasChangesBeforeLoad) {
         unawaited(_persist());
       }
     } on Object catch (error) {

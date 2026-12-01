@@ -238,6 +238,40 @@ void main() {
     expect(seen, isNot(contains(AppThemeMode.dark)));
   });
 
+  test('una cuenta con valor propio refresca la copia del aparato y el siguiente arranque no muestra el de otro', () async {
+    final _MemoryStore store = _MemoryStore();
+    // A tiene su clave (claro); la copia del aparato es la que dejó B (oscuro).
+    store.records['user-a'] = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.light,
+    );
+    store.records[null] = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.dark,
+    );
+    final ProviderContainer first = _container(store, user: 'user-a');
+    first.read(preferencesControllerProvider);
+    await _settle();
+
+    expect(first.read(themeModeProvider), AppThemeMode.light);
+    expect(decodeThemeMode(store.records[null]!), AppThemeMode.light);
+
+    final ProviderContainer restarted = _container(store);
+    final List<AppThemeMode> seen = <AppThemeMode>[];
+    restarted.listen<AppThemeMode>(
+      themeModeProvider,
+      (AppThemeMode? _, AppThemeMode next) => seen.add(next),
+    );
+    restarted.read(preferencesControllerProvider);
+    await _settle();
+    (restarted.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-a');
+    await _settle();
+
+    expect(restarted.read(themeModeProvider), AppThemeMode.light);
+    expect(seen, isNot(contains(AppThemeMode.dark)));
+  });
+
   test('el usuario nuevo sin valor guardado hereda el tema del aparato', () async {
     final _MemoryStore store = _MemoryStore();
     final ProviderContainer container = _container(store, user: 'user-a');

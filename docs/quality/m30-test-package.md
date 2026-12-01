@@ -108,6 +108,13 @@ Las dos las tomaste hoy, y conviene que las reconozcas al probar:
   tu cuenta no tiene nada guardado — y sin esto **perdías el tema y se te apagaba «Reduced motion» cada vez que
   cerrabas sesión y volvías**.
 
+  **Y aquí te debo una precisión, porque al preguntarte te conté el precio más pequeño de los dos.** Te dije que
+  una cuenta nueva en tu móvil heredaría tu tema la primera vez. Es verdad, pero la regla es «cuenta **sin valor
+  guardado**», y por D-301 **toda** cuenta queda así cada vez que cierra sesión. Así que también pasa esto:
+  cierras sesión, otra persona entra en ese aparato y cambia el tema o **apaga el movimiento reducido**, y
+  **cuando tú vuelves a entrar lo heredas**. No vuelvo a preguntártelo porque es exactamente lo que ya decían
+  D-409 y D-410 —estas tres son preferencias **del aparato**— pero no quiero que lo descubras usándolo.
+
 **Una cosa que notarás la primera vez y no es un fallo:** las preferencias que tu cuenta tenía guardadas en el
 emulador quedaron huérfanas al arreglar la clave. La copia del aparato sí se conserva, así que el **tema no se
 pierde**; lo que vuelve a su valor de omisión una vez son los otros interruptores (sin cortes y los dos avisos).
