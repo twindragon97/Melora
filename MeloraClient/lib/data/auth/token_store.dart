@@ -195,6 +195,17 @@ class SecureTokenStore implements TokenStore {
   final FlutterSecureStorage _storage;
   final Duration _operationTimeout;
 
+  /// Las lecturas de la sesión esperan más que las escrituras.
+  ///
+  /// Medido el 2026-12-01 en el emulador: la **primera** llamada al almacén
+  /// seguro de Android tardó 10-12 s (inicialización del cifrado) y la lectura
+  /// del refresh token, con 5 s, agotó el plazo y devolvió `null`: la app
+  /// arrancó en «Connect to your server» con la sesión intacta en disco. Una
+  /// lectura lenta no es una credencial ausente, y perder la sesión en
+  /// silencio es mucho peor que esperar en el splash. El plazo sigue siendo
+  /// finito (ADR-0017): un almacén que no contesta acaba en `null`.
+  Duration get _readTimeout => _operationTimeout * 4;
+
   /// Cola de operaciones (M29 §3.5): cada una espera a que termine la
   /// anterior, así que «escritura ya lanzada y luego borrado» llega al plugin
   /// en ese orden en cualquier plataforma, sin depender de cómo trate la
@@ -280,7 +291,7 @@ class SecureTokenStore implements TokenStore {
   // secreto o a quién lo tiene (ADR-0017 punto 7).
   Future<String?> _readKey(String key) => _enqueue(() async {
     try {
-      return await _storage.read(key: key).timeout(_operationTimeout);
+      return await _storage.read(key: key).timeout(_readTimeout);
     } catch (_) {
       return null;
     }
