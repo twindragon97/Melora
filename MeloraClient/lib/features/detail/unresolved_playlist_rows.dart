@@ -17,6 +17,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/playlists_repository.dart';
 import '../../domain/track.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/reduced_motion.dart';
 import '../../ui/strings/app_strings.dart';
 
 /// Una fila sin pista y el número de filas con pista que van antes que ella.
@@ -106,10 +107,6 @@ String _labelOf(UnresolvedStatus status) => switch (status) {
   UnresolvedStatus.needsPick => AppStrings.unresolvedNeedsPick,
   UnresolvedStatus.notFound => AppStrings.unresolvedNotFound,
 };
-
-bool _reducedMotion(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context) ||
-    View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
 class UnresolvedPlaylistRow extends StatelessWidget {
   const UnresolvedPlaylistRow({
@@ -254,7 +251,7 @@ class _StatusLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color color = AppColors.colorForAvailability(_availabilityOf(status));
-    final bool reduced = _reducedMotion(context);
+    final bool reduced = isReducedMotion(context);
     final Widget leading = switch (status) {
       // Una espera nunca se parece a una pausa: un indicador que gira, o un
       // reloj de arena quieto con el movimiento reducido.

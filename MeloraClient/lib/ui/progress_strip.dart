@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_gradients.dart';
+import 'reduced_motion.dart';
 
 /// Barra fina de progreso del mini-player (M:L703): pista translúcida a todo
 /// el ancho que se le dé y relleno con degradado que crece desde la izquierda,
@@ -86,9 +87,7 @@ class _IndeterminateProgressStripState extends State<IndeterminateProgressStrip>
 
   @override
   Widget build(BuildContext context) {
-    final bool reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    final bool reduceMotion = isReducedMotion(context);
     _sync(shouldRun: !reduceMotion);
 
     final DecoratedBox segment = DecoratedBox(

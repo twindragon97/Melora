@@ -18,6 +18,7 @@ import '../domain/session.dart';
 import '../state/real_audio_playback_provider.dart';
 import '../state/session_controller.dart';
 import '../ui/artwork_shimmer.dart';
+import '../ui/reduced_motion.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
 import 'routing/mobile_router.dart';
@@ -123,10 +124,12 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
       // shell (editor de playlist, reproductor, cola) lo taparían si lo
       // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
       // Un solo reloj de brillo para todas las listas (C6).
-      builder: (BuildContext context, Widget? navigator) => ShimmerScope(
-        child: shell == MeloraShell.mobile
-            ? MobileToastHost(child: navigator!)
-            : navigator!,
+      builder: (BuildContext context, Widget? navigator) => ReducedMotionScope(
+        child: ShimmerScope(
+          child: shell == MeloraShell.mobile
+              ? MobileToastHost(child: navigator!)
+              : navigator!,
+        ),
       ),
     );
   }
