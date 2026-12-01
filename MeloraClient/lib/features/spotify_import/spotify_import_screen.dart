@@ -286,13 +286,13 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         trackCount: preview.total,
       ),
       if (preview.isPersonalizedMix)
-        const StatusBanner(
+        StatusBanner(
           color: AppColors.warningLight,
           title: AppStrings.spotifyImportMixTitle,
           message: AppStrings.spotifyImportMixMessage,
         ),
       if (preview.nameTruncated || preview.descriptionTruncated)
-        const StatusBanner(
+        StatusBanner(
           color: AppColors.blueLight,
           title: AppStrings.spotifyImportTruncatedTitle,
           message: AppStrings.spotifyImportTruncatedMessage,
@@ -306,7 +306,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
               '${AppStrings.spotifyImportSkippedCounts(preview.skippedLocal, preview.skippedEpisode)}',
         ),
       if (state.alreadyImported.isNotEmpty)
-        const StatusBanner(
+        StatusBanner(
           color: AppColors.violetLight,
           title: AppStrings.spotifyImportAlreadyTitle,
           message: AppStrings.spotifyImportAlreadyMessage,
@@ -381,7 +381,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         trackCount: total ?? state.preview?.total,
       ),
       if (job?.isPersonalizedMix ?? false)
-        const StatusBanner(
+        StatusBanner(
           color: AppColors.warningLight,
           title: AppStrings.spotifyImportMixTitle,
           message: AppStrings.spotifyImportMixMessage,
@@ -396,7 +396,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
       ),
       if (isResolving) _CountsGrid(counts: counts, includeAll: false),
       if (state.isConnectionLost)
-        const StatusBanner(
+        StatusBanner(
           color: AppColors.warningLight,
           title: AppStrings.spotifyImportConnectionLost,
         ),
@@ -417,7 +417,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
             onPressed: _continueInBackground,
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             AppStrings.spotifyImportBackgroundHint,
             style: AppTypography.caption,
             textAlign: TextAlign.center,
@@ -439,7 +439,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         ownerName: state.preview?.ownerName,
         trackCount: job.counts.total,
       ),
-      const StatusBanner(
+      StatusBanner(
         color: AppColors.success,
         title: AppStrings.spotifyImportDone,
       ),
@@ -511,7 +511,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
       return const <Widget>[];
     }
     return <Widget>[
-      const StatusBanner(
+      StatusBanner(
         color: AppColors.success,
         title: AppStrings.spotifyImportTrackFoundTitle,
         message: AppStrings.spotifyImportTrackFoundMessage,
@@ -569,7 +569,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
 
   List<Widget> _pickTrack(MeloraShell shell) {
     return <Widget>[
-      const StatusBanner(
+      StatusBanner(
         color: AppColors.violetLight,
         title: AppStrings.spotifyImportPickTrackTitle,
         message: AppStrings.spotifyImportPickTrackMessage,
@@ -599,7 +599,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     final bool isSaving = state.savingBrowseId != null;
     final LibrarySavesErrorCode? saveError = state.albumSaveError;
     return <Widget>[
-      const StatusBanner(
+      StatusBanner(
         color: AppColors.violetLight,
         title: AppStrings.spotifyImportChooseAlbumTitle,
         message: AppStrings.spotifyImportChooseAlbumMessage,

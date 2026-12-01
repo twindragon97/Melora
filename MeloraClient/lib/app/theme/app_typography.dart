@@ -13,6 +13,9 @@ import 'melora_shell.dart';
 /// La fuente es Plus Jakarta Sans, empaquetada en `assets/fonts/` (SIL OFL 1.1,
 /// aprobada por el owner el 2026-09-21). Ningún otro fichero de la app declara
 /// `fontFamily`.
+///
+/// Los estilos son getters y no constantes porque llevan color, y el color se
+/// resuelve contra la paleta activa (ADR-0045).
 abstract final class AppTypography {
   AppTypography._();
 
@@ -28,7 +31,7 @@ abstract final class AppTypography {
 
   /// Título de las pantallas de acceso: "Connect to your server", "Welcome
   /// back" (M:L62, L101).
-  static const TextStyle display = TextStyle(
+  static TextStyle get display => TextStyle(
     fontFamily: fontFamily,
     fontSize: 30,
     height: 1.15,
@@ -37,7 +40,7 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
   );
 
-  static const TextStyle _screenTitleMobile = TextStyle(
+  static TextStyle get _screenTitleMobile => TextStyle(
     fontFamily: fontFamily,
     fontSize: 25,
     height: 1.15,
@@ -46,7 +49,7 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
   );
 
-  static const TextStyle _screenTitleDesktop = TextStyle(
+  static TextStyle get _screenTitleDesktop => TextStyle(
     fontFamily: fontFamily,
     fontSize: 29,
     height: 1.15,
@@ -64,7 +67,7 @@ abstract final class AppTypography {
 
   /// Título de una pantalla con botón atrás: Settings, Liked songs, Last.fm
   /// (M:L433, L624, L659).
-  static const TextStyle pageTitle = TextStyle(
+  static TextStyle get pageTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 23,
     fontWeight: FontWeight.w800,
@@ -73,7 +76,7 @@ abstract final class AppTypography {
   );
 
   /// Título de una subvista de perfil o administración (M:L526).
-  static const TextStyle subTitle = TextStyle(
+  static TextStyle get subTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 21,
     height: 1.2,
@@ -83,7 +86,7 @@ abstract final class AppTypography {
   );
 
   /// Título del hero de detalle y del reproductor (24 px).
-  static const TextStyle heroTitle = TextStyle(
+  static TextStyle get heroTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 24,
     height: 1.12,
@@ -93,7 +96,7 @@ abstract final class AppTypography {
   );
 
   /// Hero de desktop (46 px). No tiene equivalente móvil.
-  static const TextStyle heroDesktop = TextStyle(
+  static TextStyle get heroDesktop => TextStyle(
     fontFamily: fontFamily,
     fontSize: 46,
     fontWeight: FontWeight.w800,
@@ -103,7 +106,7 @@ abstract final class AppTypography {
 
   /// Título de página de escritorio: el saludo de Home, Search, Downloads,
   /// Your library (D:L117, 30 px).
-  static const TextStyle desktopPageTitle = TextStyle(
+  static TextStyle get desktopPageTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 30,
     height: 1.15,
@@ -114,7 +117,7 @@ abstract final class AppTypography {
 
   /// Encabezado de sección de escritorio: "Made for you", "Quick picks"
   /// (D:L136, 19 px).
-  static const TextStyle desktopSectionTitle = TextStyle(
+  static TextStyle get desktopSectionTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,
     fontWeight: FontWeight.w700,
@@ -123,7 +126,7 @@ abstract final class AppTypography {
   );
 
   /// Encabezado de sección: "Recently played", "Made for you" (M:L140).
-  static const TextStyle sectionTitle = TextStyle(
+  static TextStyle get sectionTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 16.5,
     fontWeight: FontWeight.w700,
@@ -132,7 +135,7 @@ abstract final class AppTypography {
   );
 
   /// Encabezado de sección de Búsqueda: "Recent searches", "Browse".
-  static const TextStyle sectionTitleSmall = TextStyle(
+  static TextStyle get sectionTitleSmall => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15.5,
     fontWeight: FontWeight.w700,
@@ -140,7 +143,7 @@ abstract final class AppTypography {
   );
 
   /// Título de una tarjeta de mix (22 px, blanco).
-  static const TextStyle mixTitle = TextStyle(
+  static TextStyle get mixTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 22,
     height: 1.15,
@@ -150,7 +153,7 @@ abstract final class AppTypography {
   );
 
   /// Título de una hoja inferior y de un estado vacío (19 px).
-  static const TextStyle sheetTitle = TextStyle(
+  static TextStyle get sheetTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,
     fontWeight: FontWeight.w800,
@@ -163,7 +166,7 @@ abstract final class AppTypography {
   // -------------------------------------------------------------------------
 
   /// Etiqueta de campo de formulario: "SERVER URL", "USERNAME" (M:L66).
-  static const TextStyle fieldLabel = TextStyle(
+  static TextStyle get fieldLabel => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11.5,
     fontWeight: FontWeight.w700,
@@ -172,7 +175,7 @@ abstract final class AppTypography {
   );
 
   /// Rótulo de grupo: "PLAYBACK", "NOW PLAYING", "NEXT UP" (M:L628, L771).
-  static const TextStyle overline = TextStyle(
+  static TextStyle get overline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w700,
@@ -182,7 +185,7 @@ abstract final class AppTypography {
 
   /// Rótulo con color de estado: grupos de Descargas y secciones de
   /// resultados de búsqueda (M:L265, L308).
-  static const TextStyle stateOverline = TextStyle(
+  static TextStyle get stateOverline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     fontWeight: FontWeight.w700,
@@ -191,7 +194,7 @@ abstract final class AppTypography {
   );
 
   /// Tipo de elemento en el hero de detalle: "ALBUM", "ARTIST" (M:L334).
-  static const TextStyle heroKicker = TextStyle(
+  static TextStyle get heroKicker => TextStyle(
     fontFamily: fontFamily,
     fontSize: 10.5,
     fontWeight: FontWeight.w700,
@@ -200,7 +203,7 @@ abstract final class AppTypography {
   );
 
   /// Tagline del splash (M:L48).
-  static const TextStyle tagline = TextStyle(
+  static TextStyle get tagline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w600,
@@ -209,7 +212,7 @@ abstract final class AppTypography {
   );
 
   /// Insignia pequeña en mayúsculas: "ADMIN", "NEW", la de un mix.
-  static const TextStyle badge = TextStyle(
+  static TextStyle get badge => TextStyle(
     fontFamily: fontFamily,
     fontSize: 10,
     fontWeight: FontWeight.w800,
@@ -222,7 +225,7 @@ abstract final class AppTypography {
   // -------------------------------------------------------------------------
 
   /// Título de una fila de pista (`TrackRow.dc.html`).
-  static const TextStyle rowTitle = TextStyle(
+  static TextStyle get rowTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,
     height: 1.25,
@@ -231,7 +234,7 @@ abstract final class AppTypography {
   );
 
   /// Segunda línea de una fila: artista y estado.
-  static const TextStyle rowSubtitle = TextStyle(
+  static TextStyle get rowSubtitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     height: 1.3,
@@ -240,7 +243,7 @@ abstract final class AppTypography {
   );
 
   /// Etiqueta de estado dentro de una fila (mismo tamaño, más peso).
-  static const TextStyle statusLabel = TextStyle(
+  static TextStyle get statusLabel => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     height: 1.3,
@@ -249,7 +252,7 @@ abstract final class AppTypography {
   );
 
   /// Valor a la derecha de una fila: duración, porcentaje o posición en cola.
-  static const TextStyle rowTrailing = TextStyle(
+  static TextStyle get rowTrailing => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     fontWeight: FontWeight.w600,
@@ -258,7 +261,7 @@ abstract final class AppTypography {
   );
 
   /// Línea de datos de una descarga: MB, MB/s y ETA.
-  static const TextStyle downloadMeta = TextStyle(
+  static TextStyle get downloadMeta => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w500,
@@ -267,7 +270,7 @@ abstract final class AppTypography {
   );
 
   /// Título de una fila de ajustes o de biblioteca (14,5 px).
-  static const TextStyle listTitle = TextStyle(
+  static TextStyle get listTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 14.5,
     fontWeight: FontWeight.w600,
@@ -275,7 +278,7 @@ abstract final class AppTypography {
   );
 
   /// Segunda línea de una fila de ajustes (12 px).
-  static const TextStyle listSubtitle = TextStyle(
+  static TextStyle get listSubtitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
     height: 1.4,
@@ -284,7 +287,7 @@ abstract final class AppTypography {
   );
 
   /// Valor azul a la derecha de una fila de ajustes: "English", "Automatic".
-  static const TextStyle listValue = TextStyle(
+  static TextStyle get listValue => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     fontWeight: FontWeight.w600,
@@ -292,7 +295,7 @@ abstract final class AppTypography {
   );
 
   /// Título bajo una portada de carrusel (13,5 px).
-  static const TextStyle cardTitle = TextStyle(
+  static TextStyle get cardTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 13.5,
     height: 1.3,
@@ -301,7 +304,7 @@ abstract final class AppTypography {
   );
 
   /// Subtítulo bajo una portada de carrusel (12 px).
-  static const TextStyle cardSubtitle = TextStyle(
+  static TextStyle get cardSubtitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w500,
@@ -320,7 +323,7 @@ abstract final class AppTypography {
   // -------------------------------------------------------------------------
 
   /// Texto explicativo principal (15 px, M:L63).
-  static const TextStyle lead = TextStyle(
+  static TextStyle get lead => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,
     height: 1.55,
@@ -329,7 +332,7 @@ abstract final class AppTypography {
   );
 
   /// Texto explicativo de un estado vacío o una tarjeta (13,5 px).
-  static const TextStyle body = TextStyle(
+  static TextStyle get body => TextStyle(
     fontFamily: fontFamily,
     fontSize: 13.5,
     height: 1.55,
@@ -338,7 +341,7 @@ abstract final class AppTypography {
   );
 
   /// Nota pequeña (12,5 px).
-  static const TextStyle caption = TextStyle(
+  static TextStyle get caption => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     height: 1.55,
@@ -351,7 +354,7 @@ abstract final class AppTypography {
   // -------------------------------------------------------------------------
 
   /// Botón grande de acceso (15,5 px).
-  static const TextStyle buttonLarge = TextStyle(
+  static TextStyle get buttonLarge => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15.5,
     fontWeight: FontWeight.w700,
@@ -359,7 +362,7 @@ abstract final class AppTypography {
   );
 
   /// Botón estándar (14,5 px): Play, Connect Last.fm.
-  static const TextStyle button = TextStyle(
+  static TextStyle get button => TextStyle(
     fontFamily: fontFamily,
     fontSize: 14.5,
     fontWeight: FontWeight.w700,
@@ -367,7 +370,7 @@ abstract final class AppTypography {
   );
 
   /// Botón pequeño en píldora: "Download", "Try again", "Open", "Clear".
-  static const TextStyle buttonSmall = TextStyle(
+  static TextStyle get buttonSmall => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     fontWeight: FontWeight.w700,
@@ -376,7 +379,7 @@ abstract final class AppTypography {
   );
 
   /// Chip de filtro (12,5 px).
-  static const TextStyle chip = TextStyle(
+  static TextStyle get chip => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
     fontWeight: FontWeight.w600,
@@ -384,7 +387,7 @@ abstract final class AppTypography {
   );
 
   /// Etiqueta de la barra de navegación (10,5 px).
-  static const TextStyle navLabel = TextStyle(
+  static TextStyle get navLabel => TextStyle(
     fontFamily: fontFamily,
     fontSize: 10.5,
     fontWeight: FontWeight.w600,
@@ -393,7 +396,7 @@ abstract final class AppTypography {
   );
 
   /// Cifras de tiempo del reproductor, con números tabulares.
-  static const TextStyle timecode = TextStyle(
+  static TextStyle get timecode => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w600,

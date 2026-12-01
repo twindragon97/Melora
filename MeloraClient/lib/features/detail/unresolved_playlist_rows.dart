@@ -180,7 +180,7 @@ class UnresolvedPlaylistRow extends StatelessWidget {
                       color: AppColors.ghostFillStrong,
                       borderRadius: BorderRadius.circular(11),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.music_note_outlined,
                       size: 20,
                       color: AppColors.textDisabled,
@@ -217,7 +217,7 @@ class UnresolvedPlaylistRow extends StatelessWidget {
                       item.status == UnresolvedStatus.notFound)
                     PopupMenuButton<void>(
                       tooltip: AppStrings.unresolvedMenuTooltip,
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.more_horiz_rounded,
                         color: AppColors.textMuted,
                       ),
@@ -321,7 +321,7 @@ class ImportedFromSpotifyMark extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(
+              Icon(
                 Icons.link_rounded,
                 size: 14,
                 color: AppColors.textSecondary,

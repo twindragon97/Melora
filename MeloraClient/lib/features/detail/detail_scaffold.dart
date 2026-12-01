@@ -168,7 +168,7 @@ class HeroSquareButton extends ConsumerWidget {
               ),
             ),
             child: busy
-                ? const BusyGlyph(size: 20, color: AppColors.blueLight)
+                ? BusyGlyph(size: 20, color: AppColors.blueLight)
                 : Icon(
                     icon,
                     size: 20,
@@ -240,7 +240,7 @@ class DetailEmptyBody extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const BusyGlyph(size: 28, color: AppColors.blueLight),
+            BusyGlyph(size: 28, color: AppColors.blueLight),
             const SizedBox(height: 14),
             Text(
               message,
@@ -722,12 +722,13 @@ class _Hero extends StatelessWidget {
 /// Botón atrás redondo de 40 px (M:L327, L432).
 class RoundBackButton extends StatelessWidget {
   const RoundBackButton({
-    this.background = AppColors.ghostFill,
+    this.background,
     this.onPressed,
     super.key,
   });
 
-  final Color background;
+  /// `null` vale el relleno fantasma de la paleta activa (ADR-0045).
+  final Color? background;
 
   /// Por defecto vuelve atrás en la pila; si no hay nada detrás, a Home.
   final VoidCallback? onPressed;
@@ -751,8 +752,11 @@ class RoundBackButton extends StatelessWidget {
           width: 40,
           height: 40,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: background, shape: BoxShape.circle),
-          child: const Icon(
+          decoration: BoxDecoration(
+            color: background ?? AppColors.ghostFill,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
             Icons.chevron_left_rounded,
             color: AppColors.textPrimary,
             size: 24,
@@ -819,7 +823,7 @@ class _StatusCard extends StatelessWidget {
             ),
             if (inProgress) ...<Widget>[
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 AppStrings.detailPriorityNote,
                 style: AppTypography.caption,
               ),

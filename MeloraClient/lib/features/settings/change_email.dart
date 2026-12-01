@@ -228,8 +228,8 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
           onChanged: (_) => setState(() => _emailError = null),
         ),
         if (_emailError == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 6, left: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
             child: Text(
               AppStrings.changeEmailHint,
               style: AppTypography.caption,
@@ -300,7 +300,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (_saving && !reduceMotion) ...<Widget>[
-              const SizedBox(
+              SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(

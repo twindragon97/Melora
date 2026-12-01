@@ -29,9 +29,9 @@ class CatalogDetailLoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       backgroundColor: AppColors.app,
-      body: Center(
+      body: const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: LoadingState(lineCount: 6),

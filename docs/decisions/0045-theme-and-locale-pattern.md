@@ -26,8 +26,21 @@ M30 añade un tema claro y el español. Lo que hace que esto sea un ADR y no un 
 **El hecho central: la app pinta y escribe con constantes resueltas en compilación, y no consulta el tema ni una sola
 vez.** Hoy no existe el punto por donde cambiar ninguna de las dos cosas.
 
-**La asimetría que decide el ADR, y que no se ve sin contar:** de esos 1530 y 2243 usos, sólo **38 y 85** están
-dentro de una expresión `const`. O sea que **el mecanismo se puede cambiar sin tocar los call sites**, salvo ese ~3%.
+**La asimetría que decide el ADR:** la inmensa mayoría de esos 1530 y 2243 usos **no hay que editarlos**: basta con
+cambiar cómo se resuelve el token. Lo que sí hay que tocar es cada sitio donde el valor se congelaba en compilación.
+
+> **CORRECCIÓN (2026-12-01, medida al ejecutar A2a).** La primera versión de este ADR decía «**38 y 85** líneas», y
+> era **falso por un factor de diez**. Medido sobre el diff real de A2a: se retiraron **393** `const`, en ~75
+> ficheros, y de ellos **sólo 38** tenían `AppColors.` en la **misma línea** — que es exactamente lo que mi `grep`
+> contaba.
+>
+> **Por qué el recuento engañaba, que es lo que hay que recordar:** `const` **se propaga hacia abajo**. En
+> `const Column(children: [ … AppColors.x … ])` la palabra está muchas líneas por encima del color, y además había
+> **39 `static const TextStyle`** en `AppTypography` y degradados `static final` que capturaban color. Contar
+> coincidencias en una línea no mide la constancia de nada.
+>
+> **La cifra para los textos (85) está viciada por el mismo motivo** y no debe usarse para estimar la pieza del
+> idioma: hay que medirla con el analizador, no con `grep`.
 
 Y dos medidas más que abaratan la decisión, tomadas antes de elegir:
 
@@ -49,11 +62,25 @@ herencia, sin tocar los 30 sitios que la consumen. **Está probado y en producci
 `static const` y pasan a resolverse contra la **paleta activa** y el **idioma activo**.
 
 Quien fija esos dos valores es un `ConsumerWidget` colocado **una sola vez** sobre el navegador, igual que
-`ReducedMotionScope`: observa la preferencia, y el cambio provoca la reconstrucción normal de Flutter. **El
-repintado no es un problema abierto: es el mecanismo que ya funciona en el árbol.**
+`ReducedMotionScope`: observa la preferencia y activa la paleta.
 
-**Coste exacto y acotado:** quitar `const` en las **~123** líneas medidas. Una a una, con Edit, mirando cada una
-—nunca con una sustitución masiva (`agent-boundaries.md`)—.
+> **CORRECCIÓN (2026-12-01, encontrada al implementar A2a).** La primera versión decía: *«el repintado no es un
+> problema abierto: es el mecanismo que ya funciona en el árbol»*. **Es falso, y el motivo es exacto:**
+> `ReducedMotionScope` repinta porque `MediaQuery` es un **`InheritedWidget`**, y un `InheritedWidget` **avisa** a
+> quien lo lee. `AppColors` es **estado global y no avisa a nadie**; además **un subárbol `const` se salta la
+> reconstrucción** aunque su padre reconstruya. O sea que observar la preferencia y escribir la paleta **no basta
+> para que se repinte lo ya construido**.
+>
+> **Lo que A2a hizo para cerrarlo:** `ThemeScope`, tras activar una paleta distinta, **marca sucios a todos sus
+> descendientes** (lo mismo que hace un *hot reload*). Cuesta un repintado completo del árbol en cada cambio de
+> tema, que es una acción rara, y queda **cubierto por una prueba que verifica que un subárbol `const` ya construido
+> se repinta** — vista en rojo al quitar el marcado.
+>
+> **Lo que esto deja abierto para la revisión:** ese marcado escribe estado global **durante el `build`**. Es el
+> punto del diff que más conviene mirar.
+
+**Coste real, medido y no estimado:** **393** `const` retirados en ~75 ficheros. Uno a uno, con Edit, mirando cada
+uno —nunca con una sustitución masiva (`agent-boundaries.md`)—.
 
 ### [DECISIÓN] 2. Se descarta `Theme.of(context)` en los call sites, y queda dicho por qué
 
@@ -80,6 +107,13 @@ sigue siendo `AppStrings`, con una tabla por idioma detrás.
 `MeloraTheme.mobile()` sin argumentos **sigue significando oscuro**, así que los 201 ficheros que la usan no cambian.
 Para probar el tema claro o el español habrá un ayudante explícito. **Una prueba que no diga nada sobre tema o idioma
 debe seguir viendo exactamente lo de hoy.**
+
+> **Matiz medido en A2a, para que esta decisión no diga más de lo que cumple.** Las 201 pruebas que construyen el
+> tema **no se tocaron** y siguen verdes. Pero **una** prueba sí hubo que editar:
+> `test/widget/lastfm_card_test.dart:231`, un `const Color green = AppColors.success;` que pasó a `final`. **No es
+> que viera otro color** —sigue viendo el mismo—: es que el token dejó de ser constante de compilación y esa línea
+> ya no compilaba. La decisión se cumple en lo que importa (lo que la prueba *ve*), pero no es literalmente cierto
+> que no se tocara ninguna.
 
 ## Consequences
 

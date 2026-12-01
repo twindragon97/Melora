@@ -212,7 +212,7 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               if (_checking && !reduceMotion) ...<Widget>[
-                const SizedBox(
+                SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(

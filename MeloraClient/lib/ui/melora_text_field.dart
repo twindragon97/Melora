@@ -58,14 +58,14 @@ class MeloraTextField extends StatelessWidget {
     borderSide: BorderSide.none,
   );
 
-  static final OutlineInputBorder _focusedBorder = OutlineInputBorder(
+  static OutlineInputBorder get _focusedBorder => OutlineInputBorder(
     borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-    borderSide: const BorderSide(color: AppColors.blue),
+    borderSide: BorderSide(color: AppColors.blue),
   );
 
-  static final OutlineInputBorder _errorBorder = OutlineInputBorder(
+  static OutlineInputBorder get _errorBorder => OutlineInputBorder(
     borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
-    borderSide: const BorderSide(color: AppColors.error),
+    borderSide: BorderSide(color: AppColors.error),
   );
 
   @override

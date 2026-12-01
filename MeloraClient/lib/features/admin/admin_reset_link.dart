@@ -192,7 +192,7 @@ class _ResetLinkViewState extends ConsumerState<ResetLinkView> {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         if (isDesktop)
-          const Text(
+          Text(
             AppStrings.adminUserResetPassword,
             style: TextStyle(
               fontSize: 20,

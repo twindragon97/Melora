@@ -48,12 +48,12 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             return DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 boxShadow: <BoxShadow>[
                   BoxShadow(
                     color: AppColors.elevationShadow,
                     blurRadius: 50,
-                    offset: Offset(0, 26),
+                    offset: const Offset(0, 26),
                     spreadRadius: -26,
                   ),
                 ],

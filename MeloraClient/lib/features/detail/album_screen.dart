@@ -32,9 +32,9 @@ class AlbumScreen extends ConsumerWidget {
     final Album? album = catalog.albumById(albumId);
 
     if (album == null) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppColors.app,
-        body: Center(
+        body: const Center(
           child: EmptyState(
             icon: Icons.album_outlined,
             title: AppStrings.albumNotFound,

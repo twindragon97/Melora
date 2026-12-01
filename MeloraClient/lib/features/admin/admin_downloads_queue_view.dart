@@ -592,7 +592,7 @@ class _AdminDownloadsQueueViewState
         ? SettingsGroup(
             shell: shell,
             title: AppStrings.adminJobsByAccount,
-            rows: const <SettingsRow>[
+            rows: <SettingsRow>[
               SettingsRow.label(
                 label: AppStrings.adminQueueIdle,
                 subtitle: AppStrings.adminQueueIdleSub,
@@ -762,7 +762,7 @@ class _AdminDownloadsQueueViewState
               key: const ValueKey<String>('queue-account-panel'),
               width: _accountPanelWidth,
               padding: const EdgeInsets.all(_accountPanelPadding),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.desktopChrome,
                 border: Border(left: BorderSide(color: AppColors.rowDivider)),
               ),
@@ -1038,10 +1038,10 @@ class _AccountsTable extends StatelessWidget {
                   ? AppColors.tint(AppColors.textPrimary, 0.05)
                   : null,
               border: Border(
-                top: const BorderSide(color: AppColors.rowDivider),
+                top: BorderSide(color: AppColors.rowDivider),
                 // `inset 3px 0 0 #2E7BFF`: la marca no depende solo del fondo.
                 left: isSelected
-                    ? const BorderSide(color: AppColors.blue, width: 3)
+                    ? BorderSide(color: AppColors.blue, width: 3)
                     : BorderSide.none,
               ),
             ),
@@ -1258,7 +1258,7 @@ class _QueueLoading extends StatelessWidget {
               ),
               const SizedBox(width: 12),
             ],
-            const Text(AppStrings.adminQueueLoading, style: AppTypography.body),
+            Text(AppStrings.adminQueueLoading, style: AppTypography.body),
           ],
         ),
       ),

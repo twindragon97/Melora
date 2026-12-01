@@ -112,7 +112,7 @@ class DesktopSidebar extends ConsumerWidget {
     final List<Widget> adminSection = <Widget>[
       if (adminEntries.isNotEmpty) ...<Widget>[
         const SizedBox(height: 9),
-        const Divider(
+        Divider(
           height: 1,
           thickness: 1,
           color: AppColors.sidebarSectionDivider,
@@ -150,7 +150,7 @@ class DesktopSidebar extends ConsumerWidget {
         vertical: 18,
         horizontal: compact ? 10 : 14,
       ),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.desktopChrome,
         border: Border(right: BorderSide(color: AppColors.chromeDivider)),
       ),
@@ -199,7 +199,7 @@ class DesktopSidebar extends ConsumerWidget {
                 children: <Widget>[
                   ...adminSection,
                   const SizedBox(height: 15),
-                  const Divider(
+                  Divider(
                     height: 1,
                     thickness: 1,
                     color: AppColors.sidebarSectionDivider,
@@ -232,7 +232,7 @@ class DesktopSidebar extends ConsumerWidget {
                                     : AppColors.ghostFill,
                                 borderRadius: BorderRadius.circular(7),
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.add_rounded,
                                 size: 15,
                                 color: AppColors.textSecondary,
@@ -464,7 +464,7 @@ class _ServerCard extends StatelessWidget {
               Container(
                 width: 7,
                 height: 7,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.success,
                   shape: BoxShape.circle,
                   boxShadow: <BoxShadow>[

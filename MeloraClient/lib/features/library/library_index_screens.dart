@@ -617,7 +617,7 @@ class LikedSongsScreen extends ConsumerWidget {
     return _ListPage(
       title: AppStrings.libraryLikedSongs,
       children: <Widget>[
-        const Align(
+        Align(
           alignment: Alignment.centerLeft,
           child: DotBadge(
             label: AppStrings.likedSongsPrivateBadge,
@@ -683,7 +683,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     return _ListPage(
       title: AppStrings.libraryHistory,
       children: <Widget>[
-        const Align(
+        Align(
           alignment: Alignment.centerLeft,
           child: DotBadge(
             label: AppStrings.likedSongsPrivateBadge,

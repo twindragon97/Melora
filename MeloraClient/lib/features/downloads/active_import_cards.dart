@@ -66,7 +66,7 @@ class _ImportCard extends StatelessWidget {
       color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: const BorderSide(color: AppColors.cardBorder),
+        side: BorderSide(color: AppColors.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

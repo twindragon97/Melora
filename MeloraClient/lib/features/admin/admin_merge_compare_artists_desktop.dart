@@ -280,7 +280,7 @@ class _ArtistColumn extends StatelessWidget {
           color: highlightsKept ? AppColors.blue : AppColors.cardBorder,
         ),
         boxShadow: highlightsKept
-            ? const <BoxShadow>[
+            ? <BoxShadow>[
                 BoxShadow(color: AppColors.blue, spreadRadius: 1),
               ]
             : null,
@@ -380,7 +380,7 @@ class _Field extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.only(top: 11),
       padding: const EdgeInsets.only(top: 9),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.rowDivider)),
       ),
       child: Column(
@@ -442,7 +442,7 @@ class _Radio extends StatelessWidget {
                         child: Container(
                           width: 8,
                           height: 8,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: AppColors.blue,
                           ),
@@ -571,10 +571,10 @@ class _ArtistMergeConfirmDialogState
                 color: AppColors.surface,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.modalBorder),
-                boxShadow: const <BoxShadow>[
+                boxShadow: <BoxShadow>[
                   BoxShadow(
                     color: AppColors.modalShadow,
-                    offset: Offset(0, 40),
+                    offset: const Offset(0, 40),
                     blurRadius: 80,
                     spreadRadius: -30,
                   ),

@@ -158,7 +158,7 @@ class AdminBadge extends StatelessWidget {
           Container(
             width: 5,
             height: 5,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.warningLight,
               shape: BoxShape.circle,
             ),
@@ -183,12 +183,14 @@ class SubPageStat {
   const SubPageStat({
     required this.label,
     required this.value,
-    this.color = AppColors.textPrimary,
+    this.color,
   });
 
   final String label;
   final String value;
-  final Color color;
+
+  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  final Color? color;
 }
 
 class SubPageStats extends StatelessWidget {
@@ -253,7 +255,7 @@ class _StatTile extends StatelessWidget {
             style: AppTypography.sheetTitle.copyWith(
               fontSize: 20,
               letterSpacing: -0.5,
-              color: stat.color,
+              color: stat.color ?? AppColors.textPrimary,
             ),
           ),
         ],

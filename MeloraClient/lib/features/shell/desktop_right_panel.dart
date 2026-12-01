@@ -60,7 +60,7 @@ class DesktopRightPanel extends StatelessWidget {
 
     return Container(
       width: AppSpacing.rightPanelWidth,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.desktopChrome,
         border: Border(left: BorderSide(color: AppColors.chromeDivider)),
       ),
@@ -90,7 +90,7 @@ class DesktopRightPanel extends StatelessWidget {
                             : AppColors.interactiveFillFaint,
                         borderRadius: BorderRadius.circular(9),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppColors.textFaint,

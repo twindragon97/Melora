@@ -73,9 +73,9 @@ class PlayerScreen extends ConsumerWidget {
             : catalog.trackById(playback.currentTrackId!));
 
     if (track == null) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppColors.app,
-        body: SafeArea(
+        body: const SafeArea(
           child: Column(
             children: <Widget>[
               Padding(
@@ -322,7 +322,7 @@ class _CircleButton extends StatelessWidget {
     required this.icon,
     this.onTap,
     this.size = 44,
-    this.iconColor = AppColors.textPrimary,
+    this.iconColor,
   });
 
   final IconData icon;
@@ -330,7 +330,8 @@ class _CircleButton extends StatelessWidget {
   /// Por defecto cierra el reproductor.
   final VoidCallback? onTap;
   final double size;
-  final Color iconColor;
+  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -345,11 +346,11 @@ class _CircleButton extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.ghostFillStrong,
           shape: BoxShape.circle,
         ),
-        child: Icon(icon, size: 22, color: iconColor),
+        child: Icon(icon, size: 22, color: iconColor ?? AppColors.textPrimary),
       ),
     );
   }

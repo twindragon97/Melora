@@ -228,7 +228,7 @@ void main() {
         WidgetTester tester,
       ) async {
         h = _Harness(tester, shell);
-        const Color green = AppColors.success;
+        final Color green = AppColors.success;
         Color? colorOf(String label) =>
             tester.widget<Text>(find.text(label)).style?.color;
 

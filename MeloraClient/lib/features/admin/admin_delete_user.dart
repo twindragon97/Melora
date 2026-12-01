@@ -45,10 +45,10 @@ Future<void> showDeleteUserConfirm(
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: AppColors.modalBorder),
                   // `0 40px 80px -30px` del `.modal`.
-                  boxShadow: const <BoxShadow>[
+                  boxShadow: <BoxShadow>[
                     BoxShadow(
                       color: AppColors.modalShadow,
-                      offset: Offset(0, 40),
+                      offset: const Offset(0, 40),
                       blurRadius: 80,
                       spreadRadius: -30,
                     ),
@@ -78,9 +78,9 @@ Future<void> showDeleteUserConfirm(
     barrierColor: AppColors.sheetScrim,
     builder: (BuildContext sheetContext) {
       return DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
           border: Border(
             top: BorderSide(color: AppColors.interactiveFillHighlight),
           ),
@@ -248,7 +248,7 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
             ],
           ),
           SizedBox(height: isDesktop ? 16 : 12),
-          const Text(
+          Text(
             AppStrings.deleteUserIrreversible,
             style: TextStyle(
               fontSize: 12,

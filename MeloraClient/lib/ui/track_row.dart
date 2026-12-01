@@ -304,7 +304,7 @@ class TrackRow extends StatelessWidget {
       if (onMore != null)
         IconButton(
           onPressed: onMore,
-          icon: const Icon(Icons.more_horiz, color: AppColors.textDisabled),
+          icon: Icon(Icons.more_horiz, color: AppColors.textDisabled),
           visualDensity: VisualDensity.compact,
           tooltip: AppStrings.trackActionsSheetTitle,
         ),

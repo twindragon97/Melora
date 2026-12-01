@@ -658,7 +658,7 @@ class _EntryRow extends StatelessWidget {
             color: isJustUndone ? AppColors.success : Colors.transparent,
             width: 3,
           ),
-          bottom: const BorderSide(color: AppColors.rowDivider),
+          bottom: BorderSide(color: AppColors.rowDivider),
         ),
       ),
       child: content,

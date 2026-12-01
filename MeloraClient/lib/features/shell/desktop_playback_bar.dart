@@ -59,7 +59,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
     return Container(
       height: AppSpacing.playbackBarHeight,
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.desktopChrome,
         border: Border(top: BorderSide(color: AppColors.playbackBarDivider)),
       ),
@@ -167,17 +167,17 @@ class DesktopPlaybackBar extends ConsumerWidget {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: AppGradients.ctaCyanDiagonal,
-                            boxShadow: const <BoxShadow>[
+                            boxShadow: <BoxShadow>[
                               BoxShadow(
                                 color: AppColors.playButtonGlow,
                                 blurRadius: 26,
-                                offset: Offset(0, 12),
+                                offset: const Offset(0, 12),
                                 spreadRadius: -12,
                               ),
                             ],
                           ),
                           foregroundDecoration: hovered
-                              ? const BoxDecoration(
+                              ? BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: AppColors.interactiveFillHover,
                                 )

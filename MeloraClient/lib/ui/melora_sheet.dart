@@ -58,10 +58,12 @@ Future<T?> showMeloraSheet<T>({
           maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
         ),
         child: DecoratedBox(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-            border: Border(top: BorderSide(color: Color(0x14FFFFFF))),
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(26),
+            ),
+            border: const Border(top: BorderSide(color: Color(0x14FFFFFF))),
           ),
           child: SafeArea(
             top: false,
@@ -228,7 +230,7 @@ class SheetRow extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.tag,
-    this.tagColor = AppColors.blueLight,
+    this.tagColor,
     this.destructive = false,
     super.key,
   });
@@ -237,7 +239,9 @@ class SheetRow extends StatelessWidget {
   final String? subtitle;
   final Widget? leading;
   final String? tag;
-  final Color tagColor;
+  /// `null` vale el azul claro de la paleta activa: un valor por omisión en el
+  /// constructor tendría que ser constante y no puede serlo (ADR-0045).
+  final Color? tagColor;
   final bool destructive;
 
   /// `null` pinta la fila sin acción: un `InkWell` sin `onTap` no responde ni
@@ -252,7 +256,7 @@ class SheetRow extends StatelessWidget {
         color: const Color(0x09FFFFFF),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.cardBorder),
+          side: BorderSide(color: AppColors.cardBorder),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -288,7 +292,9 @@ class SheetRow extends StatelessWidget {
                 if (tag != null)
                   Text(
                     tag!,
-                    style: AppTypography.buttonSmall.copyWith(color: tagColor),
+                    style: AppTypography.buttonSmall.copyWith(
+                      color: tagColor ?? AppColors.blueLight,
+                    ),
                   ),
               ],
             ),

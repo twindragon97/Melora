@@ -45,7 +45,7 @@ class PlaylistSortBar extends ConsumerWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Icon(
+                Icon(
                   Icons.swap_vert_rounded,
                   size: 18,
                   color: AppColors.textSecondary,

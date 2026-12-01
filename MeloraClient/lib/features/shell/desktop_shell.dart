@@ -285,7 +285,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                         right: 0,
                         bottom: AppSpacing.playbackBarHeight,
                         child: DecoratedBox(
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             boxShadow: <BoxShadow>[
                               BoxShadow(
                                 color: AppColors.overlayShadow,
@@ -338,11 +338,11 @@ class _Toast extends StatelessWidget {
         color: AppColors.surfaceRaised,
         borderRadius: BorderRadius.circular(13),
         border: Border.all(color: AppColors.toastBorder),
-        boxShadow: const <BoxShadow>[
+        boxShadow: <BoxShadow>[
           BoxShadow(
             color: AppColors.elevationShadow,
             blurRadius: 44,
-            offset: Offset(0, 22),
+            offset: const Offset(0, 22),
             spreadRadius: -20,
           ),
         ],

@@ -98,7 +98,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                   ],
           ),
           child: widget.isLoading
-              ? const SizedBox(
+              ? SizedBox(
                   width: AppSpacing.buttonLoadingIndicatorSize,
                   height: AppSpacing.buttonLoadingIndicatorSize,
                   child: CircularProgressIndicator(

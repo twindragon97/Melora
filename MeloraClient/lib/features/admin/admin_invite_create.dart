@@ -298,7 +298,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        const Text(AppStrings.inviteFormLead, style: _leadStyle),
+        Text(AppStrings.inviteFormLead, style: _leadStyle),
         SizedBox(height: gap),
         _Group(
           label: AppStrings.inviteRoleLabel,
@@ -508,19 +508,19 @@ String? linkAddressOf(String link) {
   return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
 }
 
-const TextStyle _leadStyle = TextStyle(
+TextStyle get _leadStyle => TextStyle(
   fontSize: 13.5,
   height: 1.55,
   fontWeight: FontWeight.w500,
   color: AppColors.textMuted,
 );
-const TextStyle _hintStyle = TextStyle(
+TextStyle get _hintStyle => TextStyle(
   fontSize: 12,
   height: 1.45,
   fontWeight: FontWeight.w500,
   color: AppColors.textMuted,
 );
-const TextStyle _monoStyle = TextStyle(
+TextStyle get _monoStyle => TextStyle(
   fontFamily: 'Consolas',
   fontFamilyFallback: <String>['monospace'],
   fontWeight: FontWeight.w600,
@@ -757,7 +757,7 @@ class _CodeRow extends StatelessWidget {
             children: <Widget>[
               Text(
                 AppStrings.inviteCodeLabel.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   letterSpacing: 1.2,
                   fontWeight: FontWeight.w700,
@@ -787,7 +787,7 @@ class _CodeRow extends StatelessWidget {
                 color: AppColors.tint(Colors.white, 0.07),
                 borderRadius: BorderRadius.circular(99),
               ),
-              child: const Text(
+              child: Text(
                 AppStrings.inviteCopyCode,
                 style: TextStyle(
                   fontSize: 12,
@@ -849,7 +849,7 @@ class _SummaryCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.rowDivider),
+            Divider(height: 1, color: AppColors.rowDivider),
             Container(
               constraints: const BoxConstraints(minHeight: 58),
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),

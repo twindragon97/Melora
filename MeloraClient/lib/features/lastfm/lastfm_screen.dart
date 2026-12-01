@@ -888,7 +888,7 @@ class _WaitingIndicator extends StatelessWidget {
           width: 18,
           height: 18,
           child: _isReducedMotion(context)
-              ? const Icon(
+              ? Icon(
                   Icons.hourglass_top_rounded,
                   size: 18,
                   color: AppColors.textSecondary,
@@ -1068,7 +1068,7 @@ class _Perk extends StatelessWidget {
   final bool isAvailable;
   final bool isActive;
 
-  static const Color _activeColor = AppColors.success;
+  static Color get _activeColor => AppColors.success;
 
   @override
   Widget build(BuildContext context) {
@@ -1383,7 +1383,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
                 Semantics(
                   liveRegion: true,
                   container: true,
-                  child: const _LovedSyncLine(
+                  child: _LovedSyncLine(
                     icon: Icons.error_outline_rounded,
                     color: AppColors.errorLight,
                     text: AppStrings.lastFmLovedSyncFailed,
@@ -1473,23 +1473,23 @@ class _LovedSyncStateLine extends StatelessWidget {
     final Widget leading = switch (sync.state) {
       LastFmLovedSyncState.syncing =>
         isReduced
-            ? const Icon(
+            ? Icon(
                 Icons.sync_rounded,
                 size: 16,
                 color: AppColors.textSecondary,
               )
             : const CircularProgressIndicator(strokeWidth: 2),
-      LastFmLovedSyncState.importing => const Icon(
+      LastFmLovedSyncState.importing => Icon(
         Icons.download_rounded,
         size: 16,
         color: AppColors.textSecondary,
       ),
-      LastFmLovedSyncState.upToDate => const Icon(
+      LastFmLovedSyncState.upToDate => Icon(
         Icons.check_circle_outline_rounded,
         size: 16,
         color: AppColors.success,
       ),
-      LastFmLovedSyncState.paused => const Icon(
+      LastFmLovedSyncState.paused => Icon(
         Icons.pause_circle_outline_rounded,
         size: 16,
         color: AppColors.warningLight,

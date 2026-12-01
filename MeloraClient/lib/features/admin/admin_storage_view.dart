@@ -232,7 +232,7 @@ class _UsageBar extends StatelessWidget {
                     top: -3,
                     bottom: -3,
                     width: 2,
-                    child: const ColoredBox(color: AppColors.warningLight),
+                    child: ColoredBox(color: AppColors.warningLight),
                   ),
               ],
             ),
@@ -256,7 +256,7 @@ class _FailedBlock extends StatelessWidget {
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Icon(
+            Icon(
               Icons.warning_amber_rounded,
               size: 16,
               color: AppColors.warningLight,
@@ -432,7 +432,7 @@ class _CacheBlock extends ConsumerWidget {
     return switch (result) {
       LastfmCacheApplied(:final LastfmCacheUsage usage) =>
         usage.measuredAt == null
-            ? const _Card(
+            ? _Card(
                 children: <Widget>[
                   Text(
                     AppStrings.storageCacheNotMeasured,
@@ -442,12 +442,12 @@ class _CacheBlock extends ConsumerWidget {
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  SizedBox(height: 6),
-                  _Hint(AppStrings.storageCacheNotMeasuredHint),
+                  const SizedBox(height: 6),
+                  const _Hint(AppStrings.storageCacheNotMeasuredHint),
                 ],
               )
             : _CacheUsageCard(usage: usage, isDesktop: isDesktop),
-      LastfmCacheNotConfigured() => const _Card(
+      LastfmCacheNotConfigured() => _Card(
         children: <Widget>[
           Text(
             AppStrings.storageCacheNotConfigured,
@@ -457,8 +457,8 @@ class _CacheBlock extends ConsumerWidget {
               color: AppColors.textSecondary,
             ),
           ),
-          SizedBox(height: 6),
-          _Hint(AppStrings.storageCacheNotConfiguredHint),
+          const SizedBox(height: 6),
+          const _Hint(AppStrings.storageCacheNotConfiguredHint),
         ],
       ),
       _ => _FailedBlock(
@@ -510,7 +510,7 @@ class _CacheUsageCard extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: <Widget>[
-            const Expanded(
+            Expanded(
               child: Text(
                 AppStrings.storageCachePersonal,
                 style: TextStyle(

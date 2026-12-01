@@ -158,7 +158,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
             ? const _Help(AppStrings.settingsRetentionHelp)
             : const _Help(AppStrings.storageMeasuring),
         trailing: isDesktop
-            ? const Text(AppStrings.storageMeasuring, style: _mutedStyle)
+            ? Text(AppStrings.storageMeasuring, style: _mutedStyle)
             : null,
       );
     }
@@ -202,12 +202,12 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
   }
 }
 
-const TextStyle _valueStyle = TextStyle(
+TextStyle get _valueStyle => TextStyle(
   fontSize: 13.5,
   fontWeight: FontWeight.w600,
   color: AppColors.textPrimary,
 );
-const TextStyle _mutedStyle = TextStyle(
+TextStyle get _mutedStyle => TextStyle(
   fontSize: 13,
   color: AppColors.textMuted,
 );
@@ -381,7 +381,7 @@ class _FailedHint extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        const Icon(
+        Icon(
           Icons.warning_amber_rounded,
           size: 14,
           color: AppColors.warningLight,
@@ -412,7 +412,7 @@ class _JournalRow extends ConsumerWidget {
               : AppStrings.storageMeasuring,
         ),
         trailing: isDesktop
-            ? const Text(AppStrings.storageMeasuring, style: _mutedStyle)
+            ? Text(AppStrings.storageMeasuring, style: _mutedStyle)
             : null,
       );
     }
@@ -465,7 +465,7 @@ class _JournalDisplay {
 
   factory _JournalDisplay.of(SecurityJournalStatus status) {
     if (!status.isWritable) {
-      return const _JournalDisplay(
+      return _JournalDisplay(
         icon: Icons.error_outline_rounded,
         color: AppColors.error,
         chipText: AppStrings.settingsJournalNotWritable,
@@ -488,7 +488,7 @@ class _JournalDisplay {
         desktopSubtitle: attention,
       );
     }
-    return const _JournalDisplay(
+    return _JournalDisplay(
       icon: Icons.check_rounded,
       color: AppColors.success,
       chipText: AppStrings.settingsJournalHealthy,
@@ -699,8 +699,8 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
                 : '',
             suffix: shell == MeloraShell.desktop
                 ? null
-                : const Padding(
-                    padding: EdgeInsets.only(right: AppSpacing.lg),
+                : Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.lg),
                     child: Center(
                       widthFactor: 1,
                       child: Text(
@@ -747,7 +747,7 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     if (_isSaving && !_reduceMotion(context)) ...<Widget>[
-                      const SizedBox(
+                      SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(

@@ -218,11 +218,11 @@ class _SearchBox extends StatelessWidget {
                 width: 34,
                 height: 34,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.ghostFillStrong,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.close_rounded,
                   size: 16,
                   color: AppColors.textSecondary,
@@ -275,11 +275,11 @@ class _Idle extends ConsumerWidget {
                       Container(
                         width: 30,
                         height: 30,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.ghostFill,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.history_rounded,
                           size: 15,
                           color: AppColors.textMuted,
@@ -301,7 +301,7 @@ class _Idle extends ConsumerWidget {
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => recentController.remove(search.id),
-                          child: const SizedBox(
+                          child: SizedBox(
                             width: 44,
                             height: 44,
                             child: Icon(
@@ -567,7 +567,7 @@ class _TypeSection extends StatelessWidget {
         if (!showServerLabels) ...local,
         if (!showServerLabels) ...external,
         if (showServerLabels && local.isNotEmpty) ...<Widget>[
-          const _ResultHeader(
+          _ResultHeader(
             label: AppStrings.searchOnYourServer,
             color: AppColors.success,
           ),
@@ -576,13 +576,13 @@ class _TypeSection extends StatelessWidget {
           const SizedBox(height: 18),
         ],
         if (showServerLabels && external.isNotEmpty) ...<Widget>[
-          const _ResultHeader(
+          _ResultHeader(
             label: AppStrings.searchNotOnYourServerYet,
             color: AppColors.textMuted,
             dotColor: AppColors.textFaint,
           ),
           const SizedBox(height: 2),
-          const Text(
+          Text(
             AppStrings.searchNotOnServerSub,
             style: AppTypography.caption,
           ),
@@ -683,7 +683,7 @@ class _ExternalNotice extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const _ResultHeader(
+        _ResultHeader(
           label: AppStrings.searchNotOnYourServerYet,
           color: AppColors.textMuted,
           dotColor: AppColors.textFaint,

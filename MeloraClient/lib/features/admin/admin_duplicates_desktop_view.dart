@@ -680,7 +680,7 @@ class _LoadFailed extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
-            const Icon(
+            Icon(
               Icons.error_outline_rounded,
               size: 16,
               color: AppColors.failedLight,
@@ -827,7 +827,7 @@ class _Skeleton extends StatelessWidget {
                   horizontal: 18,
                   vertical: 10,
                 ),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
@@ -870,7 +870,7 @@ class _TableHeader extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
       ),
       child: Row(
@@ -1093,7 +1093,7 @@ class _TableRow extends StatelessWidget {
         ? Container(
             constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.ghostFill,
               border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
             ),
@@ -1107,7 +1107,7 @@ class _TableRow extends StatelessWidget {
         : Container(
             constraints: const BoxConstraints(minHeight: 68),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
             ),
             child: Column(
@@ -1193,7 +1193,7 @@ class _RowActions extends StatelessWidget {
                   builder: (BuildContext anchor) => _Pill(
                     label: AppStrings.duplicatesMoreActions,
                     onTap: () => _openMenu(anchor),
-                    child: const Icon(
+                    child: Icon(
                       Icons.more_horiz_rounded,
                       size: 18,
                       color: AppColors.textSecondary,
@@ -1238,7 +1238,7 @@ class _Split extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 40),
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 alignment: Alignment.centerLeft,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
@@ -1307,7 +1307,7 @@ class _CompactRow extends StatelessWidget {
                 : hovered
                 ? AppColors.ghostFill
                 : null,
-            border: const Border(
+            border: Border(
               bottom: BorderSide(color: AppColors.rowDivider),
             ),
           ),
@@ -1488,7 +1488,7 @@ class _ArtistTableRow extends StatelessWidget {
         ? Container(
             constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.ghostFill,
               border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
             ),
@@ -1501,7 +1501,7 @@ class _ArtistTableRow extends StatelessWidget {
         : Container(
             constraints: const BoxConstraints(minHeight: 68),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
             ),
             child: Column(
@@ -1569,7 +1569,7 @@ class _ArtistSplit extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 40),
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 alignment: Alignment.centerLeft,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
@@ -1632,7 +1632,7 @@ class _ArtistCompactRow extends StatelessWidget {
                 : hovered
                 ? AppColors.ghostFill
                 : null,
-            border: const Border(
+            border: Border(
               bottom: BorderSide(color: AppColors.rowDivider),
             ),
           ),

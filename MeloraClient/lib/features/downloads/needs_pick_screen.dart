@@ -602,10 +602,10 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
             pageBottomGap,
           ),
           children: <Widget>[
-            const Row(
+            Row(
               children: <Widget>[
-                RoundBackButton(),
-                SizedBox(width: 12),
+                const RoundBackButton(),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     AppStrings.needsPickTitle,

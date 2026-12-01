@@ -228,8 +228,8 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
           }),
         ),
         if (_newError == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 6, left: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
             child: Text(
               AppStrings.changePasswordHint,
               style: AppTypography.caption,
@@ -244,7 +244,7 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
           onChanged: (_) => setState(() => _confirmError = null),
         ),
         const SizedBox(height: 16),
-        const Text(
+        Text(
           AppStrings.changePasswordSignedOutNote,
           style: AppTypography.caption,
         ),
@@ -294,7 +294,7 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (_saving) ...<Widget>[
-              const SizedBox(
+              SizedBox(
                 width: 16,
                 height: 16,
                 child: CircularProgressIndicator(

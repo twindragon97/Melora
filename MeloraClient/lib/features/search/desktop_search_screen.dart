@@ -257,7 +257,7 @@ class _RecentSearch extends StatelessWidget {
                 color: Color(0x0FFFFFFF),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.history_rounded,
                 size: 14,
                 color: AppColors.textMuted,
@@ -528,7 +528,7 @@ class _Block extends StatelessWidget {
         if (!showServerLabels) ...local,
         if (!showServerLabels) ...external,
         if (showServerLabels && local.isNotEmpty) ...<Widget>[
-          const _ResultHeader(
+          _ResultHeader(
             label: AppStrings.searchOnYourServer,
             color: AppColors.success,
           ),
@@ -538,7 +538,7 @@ class _Block extends StatelessWidget {
         if (showServerLabels && local.isNotEmpty && external.isNotEmpty)
           const SizedBox(height: 22),
         if (showServerLabels && external.isNotEmpty) ...<Widget>[
-          const _ResultHeader(
+          _ResultHeader(
             label: AppStrings.searchNotOnYourServerYet,
             color: AppColors.textMuted,
             dotColor: AppColors.textFaint,
@@ -657,7 +657,7 @@ class _ExternalNotice extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _ResultHeader(
+        _ResultHeader(
           label: AppStrings.searchNotOnYourServerYet,
           color: AppColors.textMuted,
           dotColor: AppColors.textFaint,

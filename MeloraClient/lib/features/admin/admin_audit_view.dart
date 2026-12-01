@@ -189,7 +189,7 @@ class AdminAuditView extends ConsumerWidget {
     if (audit.events.isEmpty) {
       final AuditPageResult? failure = audit.failure;
       if (failure == null) {
-        return const <Widget>[
+        return <Widget>[
           Text(AppStrings.auditEmpty, style: AppTypography.body),
         ];
       }
@@ -298,7 +298,7 @@ class _AuditTable extends StatelessWidget {
                   horizontal: 15,
                   vertical: 10,
                 ),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(top: BorderSide(color: AppColors.rowDivider)),
                 ),
                 child: Row(

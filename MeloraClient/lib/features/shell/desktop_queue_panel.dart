@@ -273,7 +273,7 @@ class _QueueRow extends StatelessWidget {
           children: <Widget>[
             ReorderableDragStartListener(
               index: index,
-              child: const MouseRegion(
+              child: MouseRegion(
                 cursor: SystemMouseCursors.grab,
                 child: Icon(
                   Icons.drag_handle_rounded,

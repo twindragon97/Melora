@@ -279,7 +279,7 @@ class AccountChevron extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ExcludeSemantics(
+    return ExcludeSemantics(
       child: Text(
         '›',
         style: TextStyle(
@@ -310,7 +310,7 @@ class _SettingsRowTile extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
       decoration: showDivider
-          ? const BoxDecoration(
+          ? BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
             )
           : null,
@@ -377,7 +377,7 @@ class _SettingsRowTile extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(
+          Icon(
             Icons.warning_amber_rounded,
             size: 14,
             color: AppColors.warningLight,

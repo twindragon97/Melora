@@ -144,7 +144,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: _OnlineChip(host: serverHost),
                         ),
                         const SizedBox(height: 24),
-                        const Text(
+                        Text(
                           AppStrings.loginTitle,
                           style: AppTypography.display,
                         ),
@@ -202,7 +202,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                         if (state.forgetFailed) ...<Widget>[
                           const SizedBox(height: 12),
-                          const StatusBanner(
+                          StatusBanner(
                             color: AppColors.warning,
                             icon: Icons.info_outline_rounded,
                             title: AppStrings.accountSavedSignInNotRemoved,
@@ -343,7 +343,7 @@ class _OnlineChip extends StatelessWidget {
           Container(
             width: 7,
             height: 7,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.success,
               shape: BoxShape.circle,
               boxShadow: <BoxShadow>[
@@ -394,7 +394,7 @@ class _RememberCheckbox extends StatelessWidget {
                       : Border.all(color: const Color(0x33FFFFFF)),
                 ),
                 child: value
-                    ? const Icon(
+                    ? Icon(
                         Icons.check_rounded,
                         size: 15,
                         color: AppColors.textPrimary,

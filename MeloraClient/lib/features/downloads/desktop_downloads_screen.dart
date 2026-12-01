@@ -146,7 +146,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         )
       else ...<Widget>[
         if (downloads.hasError)
-          const Text(
+          Text(
             AppStrings.downloadsRefreshError,
             style: AppTypography.caption,
           ),
@@ -220,7 +220,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                       Container(
                         width: 7,
                         height: 7,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.blueLight,
                           shape: BoxShape.circle,
                           boxShadow: <BoxShadow>[
@@ -692,7 +692,7 @@ class _Empty extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 13),
-            const Text(
+            Text(
               AppStrings.downloadsEmpty,
               style: AppTypography.sheetTitle,
             ),
@@ -794,7 +794,7 @@ class _ServerNote extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Text(
+          Text(
             AppStrings.downloadsServerNote,
             style: AppTypography.cardTitle,
           ),

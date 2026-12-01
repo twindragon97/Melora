@@ -24,7 +24,7 @@ class _EqualizerBarsState extends State<EqualizerBars>
     with SingleTickerProviderStateMixin {
   static const Duration _period = Duration(milliseconds: 900);
   static const List<double> _heights = <double>[9, 15, 7];
-  static const List<Color> _colors = <Color>[
+  static List<Color> get _colors => <Color>[
     AppColors.blueLight,
     AppColors.violetLight,
     AppColors.pinkLight,

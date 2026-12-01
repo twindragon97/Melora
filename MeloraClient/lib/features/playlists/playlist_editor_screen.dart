@@ -429,9 +429,9 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
       );
     }
     if (playlist == null) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppColors.app,
-        body: Center(child: CircularProgressIndicator()),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
 
@@ -650,11 +650,11 @@ class _EditorRow extends ConsumerWidget {
               child: Container(
                 width: 36,
                 height: 36,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.ghostFill,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.close_rounded,
                   size: 15,
                   color: AppColors.textMuted,

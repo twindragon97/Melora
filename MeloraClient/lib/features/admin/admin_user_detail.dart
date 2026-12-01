@@ -464,7 +464,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         PopupMenuButton<String>(
           tooltip: AppStrings.adminUserMoreActions,
           enabled: !isBusy,
-          icon: const Icon(Icons.more_horiz, color: AppColors.textMuted),
+          icon: Icon(Icons.more_horiz, color: AppColors.textMuted),
           onSelected: (_) => _confirmDelete(user, isDesktop: isDesktop),
           itemBuilder: (_) => <PopupMenuEntry<String>>[
             PopupMenuItem<String>(
@@ -774,7 +774,7 @@ class _Loading extends StatelessWidget {
               ),
               const SizedBox(width: 12),
             ],
-            const Text(AppStrings.adminUserLoading, style: AppTypography.body),
+            Text(AppStrings.adminUserLoading, style: AppTypography.body),
           ],
         ),
       ),
@@ -887,7 +887,7 @@ class _Card extends ConsumerWidget {
         child: Column(
           children: <Widget>[
             for (int i = 0; i < rows.length; i++) ...<Widget>[
-              if (i > 0) const Divider(height: 1, color: AppColors.rowDivider),
+              if (i > 0) Divider(height: 1, color: AppColors.rowDivider),
               rows[i],
             ],
           ],
@@ -1052,7 +1052,7 @@ class _Busy extends StatelessWidget {
       label: AppStrings.adminUserSaving,
       child: ExcludeSemantics(
         child: reduceMotion
-            ? const Text(
+            ? Text(
                 AppStrings.adminUserSaving,
                 style: AppTypography.caption,
               )

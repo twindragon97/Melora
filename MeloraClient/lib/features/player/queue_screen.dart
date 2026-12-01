@@ -393,11 +393,11 @@ class _Header extends StatelessWidget {
               child: Container(
                 width: 40,
                 height: 40,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.ghostFillStrong,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.chevron_left_rounded,
                   color: AppColors.textPrimary,
                 ),
@@ -569,7 +569,7 @@ class _EmptyNext extends StatelessWidget {
           const SizedBox(height: 9),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 230),
-            child: const Text(
+            child: Text(
               AppStrings.queueNothingNextSub,
               textAlign: TextAlign.center,
               style: AppTypography.caption,
@@ -639,11 +639,11 @@ class _QueueEntry extends ConsumerWidget {
               child: Container(
                 width: 36,
                 height: 36,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.ghostFill,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.close_rounded,
                   size: 15,
                   color: AppColors.textMuted,

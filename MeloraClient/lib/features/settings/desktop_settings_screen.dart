@@ -305,7 +305,7 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        const Icon(
+                        Icon(
                           Icons.warning_amber_rounded,
                           size: 14,
                           color: AppColors.error,

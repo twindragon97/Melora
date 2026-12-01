@@ -53,10 +53,10 @@ Future<bool> showRetryFailedConfirm(
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.modalBorder),
                     // `0 40px 80px -30px` del `.modal`.
-                    boxShadow: const <BoxShadow>[
+                    boxShadow: <BoxShadow>[
                       BoxShadow(
                         color: AppColors.modalShadow,
-                        offset: Offset(0, 40),
+                        offset: const Offset(0, 40),
                         blurRadius: 80,
                         spreadRadius: -30,
                       ),
@@ -79,9 +79,11 @@ Future<bool> showRetryFailedConfirm(
           backgroundColor: Colors.transparent,
           barrierColor: AppColors.sheetScrim,
           builder: (BuildContext sheetContext) => DecoratedBox(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(26),
+              ),
               border: Border(
                 top: BorderSide(color: AppColors.interactiveFillHighlight),
               ),
@@ -229,9 +231,9 @@ class AdminRetryConfirm extends StatelessWidget {
           // Anuncia por sí sola que la cifra no es la que la persona vio.
           Semantics(
             liveRegion: true,
-            child: const Text(
+            child: Text(
               AppStrings.adminRetryCountChanged,
-              key: ValueKey<String>('retry-failed-count-changed'),
+              key: const ValueKey<String>('retry-failed-count-changed'),
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.55,

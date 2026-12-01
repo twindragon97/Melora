@@ -503,7 +503,7 @@ class _Card extends StatelessWidget {
           for (int i = 0; i < children.length; i++) ...<Widget>[
             // `.prov{border-bottom}`: el último no lleva separador.
             if (i > 0)
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 1,
                 color: AppColors.rowDivider,
@@ -545,7 +545,7 @@ class _RefreshFailedNotice extends StatelessWidget {
         liveRegion: true,
         child: Row(
           children: <Widget>[
-            const Icon(
+            Icon(
               Icons.warning_amber_rounded,
               size: 16,
               color: AppColors.warningLight,
@@ -597,7 +597,7 @@ class _FailedList extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Icon(
+                  Icon(
                     Icons.warning_amber_rounded,
                     size: 16,
                     color: AppColors.warningLight,
@@ -1260,7 +1260,7 @@ class _TestButton extends StatelessWidget {
                         ),
                       ),
                     )
-                  : const CircularProgressIndicator(
+                  : CircularProgressIndicator(
                       strokeWidth: 2,
                       color: AppColors.blueLight,
                     ),

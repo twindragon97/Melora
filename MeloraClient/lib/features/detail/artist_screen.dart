@@ -47,9 +47,9 @@ class ArtistScreen extends ConsumerWidget {
     final Artist? artist = catalog.artistById(artistId);
 
     if (artist == null) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppColors.app,
-        body: Center(
+        body: const Center(
           child: EmptyState(
             icon: Icons.person_outline,
             title: AppStrings.artistNotFound,

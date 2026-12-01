@@ -120,7 +120,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   /// reposo: todavía no hay nada que decir.
   StatusBanner? _banner(SessionState state, ConnectionPhase phase) {
     if (state.security == ConnectionSecurity.httpRemoteRejected) {
-      return const StatusBanner(
+      return StatusBanner(
         color: AppColors.error,
         title: AppStrings.connectRemoteHttpRejected,
         message: AppStrings.connectRemoteHttpRejectedSub,
@@ -128,27 +128,27 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     }
     return switch (phase) {
       ConnectionPhase.disconnected || ConnectionPhase.authenticated => null,
-      ConnectionPhase.checking => const StatusBanner(
+      ConnectionPhase.checking => StatusBanner(
         color: AppColors.blueLight,
         title: AppStrings.connectCheckingConnection,
         message: AppStrings.connectCheckingConnectionSub,
       ),
-      ConnectionPhase.serverOk => const StatusBanner(
+      ConnectionPhase.serverOk => StatusBanner(
         color: AppColors.success,
         title: AppStrings.connectServerOk,
         message: AppStrings.connectServerOkSub,
       ),
-      ConnectionPhase.authRequired => const StatusBanner(
+      ConnectionPhase.authRequired => StatusBanner(
         color: AppColors.violetLight,
         title: AppStrings.connectAuthRequired,
         message: AppStrings.connectAuthRequiredSub,
       ),
-      ConnectionPhase.incompatible => const StatusBanner(
+      ConnectionPhase.incompatible => StatusBanner(
         color: AppColors.warning,
         title: AppStrings.connectIncompatibleServer,
         message: AppStrings.connectIncompatibleServerSub,
       ),
-      ConnectionPhase.serverError => const StatusBanner(
+      ConnectionPhase.serverError => StatusBanner(
         color: AppColors.error,
         title: AppStrings.connectNetworkError,
         message: AppStrings.connectNetworkErrorSub,
@@ -182,14 +182,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   child: Image.asset(meloraLogoAsset, width: 52, height: 52),
                 ),
                 const SizedBox(height: 26),
-                const Text(
+                Text(
                   AppStrings.connectTitle,
                   style: AppTypography.display,
                 ),
                 const SizedBox(height: 11),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 300),
-                  child: const Text(
+                  child: Text(
                     AppStrings.connectSubtitle,
                     style: AppTypography.lead,
                   ),
@@ -211,7 +211,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 if (state.security ==
                     ConnectionSecurity.httpLocalUnencrypted) ...<Widget>[
                   const SizedBox(height: 9),
-                  const StatusBanner(
+                  StatusBanner(
                     color: AppColors.warning,
                     title: AppStrings.connectInsecureLocalNetworkWarning,
                     message: AppStrings.connectInsecureLocalNetworkWarningSub,
@@ -219,7 +219,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ],
                 if (state.forgetFailed) ...<Widget>[
                   const SizedBox(height: 9),
-                  const StatusBanner(
+                  StatusBanner(
                     color: AppColors.warning,
                     icon: Icons.info_outline_rounded,
                     title: AppStrings.accountSavedSignInNotRemoved,

@@ -37,10 +37,10 @@ Future<int?> showParallelJobsPicker(
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.modalBorder),
                 // `0 40px 80px -30px` del `.modal`.
-                boxShadow: const <BoxShadow>[
+                boxShadow: <BoxShadow>[
                   BoxShadow(
                     color: AppColors.modalShadow,
-                    offset: Offset(0, 40),
+                    offset: const Offset(0, 40),
                     blurRadius: 80,
                     spreadRadius: -30,
                   ),
@@ -64,9 +64,9 @@ Future<int?> showParallelJobsPicker(
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.sheetScrim,
     builder: (BuildContext sheetContext) => DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
         border: Border(
           top: BorderSide(color: AppColors.interactiveFillHighlight),
         ),

@@ -1,36 +1,42 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
+import 'app_palette.dart';
 import 'app_spacing.dart';
 import 'app_typography.dart';
 import 'melora_shell.dart';
 
-/// Construye el `ThemeData` oscuro de Melora para cada shell.
+/// Construye el `ThemeData` de Melora para cada shell.
 ///
-/// Todos los colores vienen de [AppColors]; ningún valor literal se declara
-/// aquí fuera de las combinaciones de esos tokens.
+/// Los colores salen de la [AppPalette] que se pasa, no de la activa: así
+/// `MaterialApp` puede tener a la vez el tema claro y el oscuro. Sin
+/// argumentos significa oscuro (ADR-0045, decisión 4), que es lo que dan por
+/// supuesto las pruebas.
 abstract final class MeloraTheme {
   MeloraTheme._();
 
-  static ThemeData mobile() => _build(MeloraShell.mobile);
+  static ThemeData mobile({AppPalette palette = AppPalette.dark}) =>
+      _build(MeloraShell.mobile, palette);
 
-  static ThemeData desktop() => _build(MeloraShell.desktop);
+  static ThemeData desktop({AppPalette palette = AppPalette.dark}) =>
+      _build(MeloraShell.desktop, palette);
 
-  static ThemeData _build(MeloraShell shell) {
-    final ColorScheme colorScheme = _colorScheme();
+  static ThemeData _build(MeloraShell shell, AppPalette palette) {
+    final ColorScheme colorScheme = _colorScheme(palette);
 
+    // `brightness` sigue siendo oscuro en las dos paletas mientras la clara sea
+    // una copia de la oscura (M30 A2a); pasará a la de la paleta con A2b.
     return ThemeData(
       brightness: Brightness.dark,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.app,
-      canvasColor: AppColors.surface,
-      dividerColor: AppColors.textDisabled,
+      scaffoldBackgroundColor: palette.app,
+      canvasColor: palette.surface,
+      dividerColor: palette.textDisabled,
       textTheme: _textTheme(shell),
       splashFactory: NoSplash.splashFactory,
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.blue,
-          foregroundColor: AppColors.textPrimary,
+          backgroundColor: palette.blue,
+          foregroundColor: palette.textPrimary,
           textStyle: AppTypography.button,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
@@ -39,8 +45,8 @@ abstract final class MeloraTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          side: const BorderSide(color: AppColors.textDisabled),
+          foregroundColor: palette.textPrimary,
+          side: BorderSide(color: palette.textDisabled),
           textStyle: AppTypography.button,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
@@ -49,7 +55,7 @@ abstract final class MeloraTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.textSecondary,
+          foregroundColor: palette.textSecondary,
           textStyle: AppTypography.button,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
@@ -57,34 +63,34 @@ abstract final class MeloraTheme {
         ),
       ),
       sliderTheme: SliderThemeData(
-        activeTrackColor: AppColors.blue,
-        inactiveTrackColor: AppColors.surfaceRaised,
-        thumbColor: AppColors.textPrimary,
-        overlayColor: AppColors.blue.withValues(alpha: 0.2),
-        valueIndicatorColor: AppColors.surfaceRaised,
+        activeTrackColor: palette.blue,
+        inactiveTrackColor: palette.surfaceRaised,
+        thumbColor: palette.textPrimary,
+        overlayColor: palette.blue.withValues(alpha: 0.2),
+        valueIndicatorColor: palette.surfaceRaised,
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (Set<WidgetState> states) => states.contains(WidgetState.selected)
-              ? AppColors.textPrimary
-              : AppColors.textMuted,
+              ? palette.textPrimary
+              : palette.textMuted,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (Set<WidgetState> states) => states.contains(WidgetState.selected)
-              ? AppColors.blue
-              : AppColors.surfaceRaised,
+              ? palette.blue
+              : palette.surfaceRaised,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.surfaceRaised,
-        shape: RoundedRectangleBorder(
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surfaceRaised,
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppSpacing.radiusCardMobileLarge),
           ),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.surfaceRaised,
+        backgroundColor: palette.surfaceRaised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             AppSpacing.radiusCardDesktopLarge,
@@ -96,19 +102,19 @@ abstract final class MeloraTheme {
     );
   }
 
-  static ColorScheme _colorScheme() {
-    return const ColorScheme.dark(
+  static ColorScheme _colorScheme(AppPalette palette) {
+    return ColorScheme.dark(
       brightness: Brightness.dark,
-      primary: AppColors.blue,
-      onPrimary: AppColors.textPrimary,
-      secondary: AppColors.violet,
-      onSecondary: AppColors.textPrimary,
-      tertiary: AppColors.pink,
-      onTertiary: AppColors.textPrimary,
-      error: AppColors.error,
-      onError: AppColors.textPrimary,
-      surface: AppColors.surface,
-      onSurface: AppColors.textPrimary,
+      primary: palette.blue,
+      onPrimary: palette.textPrimary,
+      secondary: palette.violet,
+      onSecondary: palette.textPrimary,
+      tertiary: palette.pink,
+      onTertiary: palette.textPrimary,
+      error: palette.error,
+      onError: palette.textPrimary,
+      surface: palette.surface,
+      onSurface: palette.textPrimary,
     );
   }
 

@@ -140,116 +140,103 @@ abstract final class AppGradients {
   // -------------------------------------------------------------------------
 
   /// Botón primario de conexión e inicio de sesión (M:L80, L121).
-  static final LinearGradient cta = cssLinear(
-    100,
-    const <Color>[AppColors.blue, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  ///
+  /// Los degradados que llevan colores de la paleta son getters y no
+  /// `static final`, que congelaría la paleta del primer uso (ADR-0045).
+  static LinearGradient get cta => cssLinear(100, <Color>[
+    AppColors.blue,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Variante cian: Play del detalle, "Find music", "Discover music" y
   /// "Connect Last.fm" (M:L302, L340, L444, L1502).
-  static final LinearGradient ctaCyan = cssLinear(
-    100,
-    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  static LinearGradient get ctaCyan => cssLinear(100, <Color>[
+    AppColors.cyan,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Contador del sidebar de escritorio y punto del toast (D:L76, D:L828).
-  static final LinearGradient navCount = cssLinear(120, const <Color>[
-    AppColors.cyan,
-    AppColors.pink,
-  ]);
+  static LinearGradient get navCount =>
+      cssLinear(120, <Color>[AppColors.cyan, AppColors.pink]);
 
   /// Play de la barra de reproducción de escritorio (D:L776).
-  static final LinearGradient ctaCyanDiagonal = cssLinear(
-    135,
-    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
-
-  /// Barra de progreso de escritorio, que empieza en cian (D:L783).
-  static final LinearGradient progressCyan = cssLinear(
-    90,
-    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.6, 1],
-  );
-
-  /// Píldora "Download" de una fila de escritorio (D:L1042).
-  static final LinearGradient actionCyan = cssLinear(100, const <Color>[
+  static LinearGradient get ctaCyanDiagonal => cssLinear(135, <Color>[
     AppColors.cyan,
     AppColors.violet,
-  ]);
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
+
+  /// Barra de progreso de escritorio, que empieza en cian (D:L783).
+  static LinearGradient get progressCyan => cssLinear(90, <Color>[
+    AppColors.cyan,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.6, 1]);
+
+  /// Píldora "Download" de una fila de escritorio (D:L1042).
+  static LinearGradient get actionCyan =>
+      cssLinear(100, <Color>[AppColors.cyan, AppColors.violet]);
 
   /// Icono de "Playing from" en la cola (M:L815).
-  static final LinearGradient queueSource = cssLinear(
-    150,
-    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  static LinearGradient get queueSource => cssLinear(150, <Color>[
+    AppColors.cyan,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Pastilla "Download" de una fila y relleno del interruptor activo.
-  static final LinearGradient action = cssLinear(100, const <Color>[
-    AppColors.blue,
-    AppColors.violet,
-  ]);
+  static LinearGradient get action =>
+      cssLinear(100, <Color>[AppColors.blue, AppColors.violet]);
 
   /// Barras de progreso: reproducción, mini-player y descarga.
-  static final LinearGradient progress = cssLinear(
-    90,
-    const <Color>[AppColors.blue, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.6, 1],
-  );
-
-  /// Botón de play del mini-player y casilla "Remember this device".
-  static final LinearGradient playSmall = cssLinear(135, const <Color>[
+  static LinearGradient get progress => cssLinear(90, <Color>[
     AppColors.blue,
     AppColors.violet,
-  ]);
+    AppColors.pink,
+  ], const <double>[0, 0.6, 1]);
+
+  /// Botón de play del mini-player y casilla "Remember this device".
+  static LinearGradient get playSmall =>
+      cssLinear(135, <Color>[AppColors.blue, AppColors.violet]);
 
   /// Botón de play grande del reproductor.
-  static final LinearGradient playLarge = cssLinear(
-    135,
-    const <Color>[AppColors.blue, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  static LinearGradient get playLarge => cssLinear(135, <Color>[
+    AppColors.blue,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Forma activa de la barra de navegación.
-  static final LinearGradient navActive = cssLinear(135, const <Color>[
-    AppColors.blue,
-    AppColors.pink,
-  ]);
+  static LinearGradient get navActive =>
+      cssLinear(135, <Color>[AppColors.blue, AppColors.pink]);
 
   /// Insignia contadora de la navegación y punto del toast.
-  static final LinearGradient badge = cssLinear(120, const <Color>[
-    AppColors.blue,
-    AppColors.pink,
-  ]);
+  static LinearGradient get badge =>
+      cssLinear(120, <Color>[AppColors.blue, AppColors.pink]);
 
   /// Insignia "New" de "Because you played…".
-  static final LinearGradient newBadge = cssLinear(100, const <Color>[
-    AppColors.blue,
-    AppColors.pink,
-  ]);
+  static LinearGradient get newBadge =>
+      cssLinear(100, <Color>[AppColors.blue, AppColors.pink]);
 
   /// Punto de "liked" en una fila.
-  static final LinearGradient likedDot = cssLinear(135, const <Color>[
-    AppColors.pink,
-    Color(0xFFF2A8F0),
-  ]);
+  static LinearGradient get likedDot =>
+      cssLinear(135, <Color>[AppColors.pink, const Color(0xFFF2A8F0)]);
 
   /// Avatar de Home (M:L136).
-  static final LinearGradient avatarHome = cssLinear(
-    140,
-    const <Color>[AppColors.blue, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  static LinearGradient get avatarHome => cssLinear(140, <Color>[
+    AppColors.blue,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Avatar de Profile (M:L463).
-  static final LinearGradient avatarProfile = cssLinear(
-    140,
-    const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
-    const <double>[0, 0.55, 1],
-  );
+  static LinearGradient get avatarProfile => cssLinear(140, <Color>[
+    AppColors.cyan,
+    AppColors.violet,
+    AppColors.pink,
+  ], const <double>[0, 0.55, 1]);
 
   /// Degradado primario según el shell. El móvil empieza en azul y el desktop
   /// en cian; la divergencia está observada en los dos prototipos.

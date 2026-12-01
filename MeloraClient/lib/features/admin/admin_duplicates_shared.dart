@@ -58,7 +58,7 @@ String duplicateMarkText(DuplicateMark mark) => switch (mark) {
 
 enum DuplicateRowAction { compare, notDuplicate }
 
-final TextStyle _menuStyle = AppTypography.body.copyWith(
+TextStyle get _menuStyle => AppTypography.body.copyWith(
   fontSize: 13.5,
   fontWeight: FontWeight.w600,
   color: AppColors.textPrimary,
@@ -75,7 +75,7 @@ Future<DuplicateRowAction?> showDuplicateRowMenu(BuildContext anchor) {
     color: AppColors.rowMenuSurface,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(14),
-      side: const BorderSide(color: AppColors.ghostBorder),
+      side: BorderSide(color: AppColors.ghostBorder),
     ),
     position: RelativeRect.fromLTRB(
       origin.dx,

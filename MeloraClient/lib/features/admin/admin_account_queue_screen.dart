@@ -554,8 +554,8 @@ class _AccountPanel extends StatelessWidget {
                   key: const ValueKey<String>('account-panel-close'),
                   behavior: HitTestBehavior.opaque,
                   onTap: onClose,
-                  child: const Padding(
-                    padding: EdgeInsets.all(8),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
                     child: Icon(
                       Icons.close,
                       size: 20,
@@ -731,10 +731,10 @@ class AdminAccountJobRow extends StatelessWidget {
             : Colors.transparent,
         border: Border(
           left: isHighlighted
-              ? const BorderSide(color: AppColors.blueLight, width: 3)
+              ? BorderSide(color: AppColors.blueLight, width: 3)
               : BorderSide.none,
           bottom: showDivider
-              ? const BorderSide(color: AppColors.rowDivider)
+              ? BorderSide(color: AppColors.rowDivider)
               : BorderSide.none,
         ),
       ),
@@ -855,8 +855,8 @@ class AdminAccountJobRow extends StatelessWidget {
                         key: const ValueKey<String>('account-job-error'),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Padding(
-                            padding: EdgeInsets.only(top: 1),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
                             child: Icon(
                               Icons.error_outline,
                               size: 14,
@@ -1029,8 +1029,8 @@ class _ProgressBar extends StatelessWidget {
   final int? percent;
 
   // `.bar5`: blanco al 9 %.
-  static final Color _track = AppColors.tint(AppColors.textPrimary, 0.09);
-  static const LinearGradient _fill = LinearGradient(
+  static Color get _track => AppColors.tint(AppColors.textPrimary, 0.09);
+  static LinearGradient get _fill => LinearGradient(
     colors: <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
     stops: <double>[0, 0.6, 1],
   );
@@ -1055,9 +1055,9 @@ class _ProgressBar extends StatelessWidget {
                 duration: _isMotionReduced(context) ? Duration.zero : _barTween,
                 builder: (BuildContext context, double factor, Widget? child) =>
                     FractionallySizedBox(widthFactor: factor, child: child),
-                child: const DecoratedBox(
+                child: DecoratedBox(
                   decoration: BoxDecoration(gradient: _fill),
-                  child: SizedBox.expand(),
+                  child: const SizedBox.expand(),
                 ),
               ),
             ),
@@ -1113,7 +1113,7 @@ class _AccountQueueLoading extends StatelessWidget {
               ),
               const SizedBox(width: 12),
             ],
-            const Text(
+            Text(
               AppStrings.adminAccountQueueLoading,
               style: AppTypography.body,
             ),

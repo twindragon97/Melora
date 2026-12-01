@@ -50,7 +50,7 @@ class DesktopTitleBar extends ConsumerWidget {
     return Container(
       height: desktopTitleBarHeight,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.desktopChrome,
         border: Border(bottom: BorderSide(color: AppColors.chromeDivider)),
       ),
@@ -245,7 +245,7 @@ class _SearchBox extends ConsumerWidget {
                         ? AppColors.interactiveFillIntense
                         : AppColors.interactiveFillHighlight,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.close_rounded,
                     size: 12,
                     color: AppColors.textSecondary,
@@ -300,7 +300,7 @@ class _DownloadsChip extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.blueLight,
                 shape: BoxShape.circle,
               ),

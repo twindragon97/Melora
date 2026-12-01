@@ -1,50 +1,64 @@
 import 'package:flutter/widgets.dart';
 
 import '../../domain/track.dart';
+import 'app_palette.dart';
 
 /// Paleta de color única de Melora, tomada de `ui-map.md` §4
 /// (ver `docs/specifications/m0-client-architecture.md` §4).
 ///
 /// Ningún widget declara un color literal: todo color visible en la app
 /// sale de aquí.
+///
+/// Cada token se resuelve contra la paleta activa (ADR-0045), así que **no son
+/// constantes de compilación**: no pueden ir dentro de una expresión `const` ni
+/// guardarse en un `static final`, que congelaría la paleta del primer uso.
+/// Solo [activate] escribe la paleta, y solo lo llaman `ThemeScope` y el
+/// ayudante de pruebas.
 abstract final class AppColors {
   AppColors._();
 
+  static AppPalette _active = AppPalette.dark;
+
+  /// Paleta con la que se pinta ahora mismo.
+  static AppPalette get active => _active;
+
+  static void activate(AppPalette palette) => _active = palette;
+
   // Fondos.
-  static const Color page = Color(0xFF07080F);
-  static const Color app = Color(0xFF0A0B14);
-  static const Color desktopChrome = Color(0xFF0C0E1A);
-  static const Color surface = Color(0xFF131524);
-  static const Color surfaceRaised = Color(0xFF1C1F33);
-  static const Color surfaceSunken = Color(0xFF0F111E);
+  static Color get page => _active.page;
+  static Color get app => _active.app;
+  static Color get desktopChrome => _active.desktopChrome;
+  static Color get surface => _active.surface;
+  static Color get surfaceRaised => _active.surfaceRaised;
+  static Color get surfaceSunken => _active.surfaceSunken;
 
   // Texto.
-  static const Color textPrimary = Color(0xFFF3F4FA);
-  static const Color textStrong = Color(0xFFE6E8F2);
-  static const Color textSecondary = Color(0xFFB7BBD0);
-  static const Color textMuted = Color(0xFF8E93AE);
-  static const Color textFaint = Color(0xFF6F748F);
-  static const Color textDisabled = Color(0xFF4E5372);
+  static Color get textPrimary => _active.textPrimary;
+  static Color get textStrong => _active.textStrong;
+  static Color get textSecondary => _active.textSecondary;
+  static Color get textMuted => _active.textMuted;
+  static Color get textFaint => _active.textFaint;
+  static Color get textDisabled => _active.textDisabled;
 
   // Acentos (tono principal y tono claro).
-  static const Color blue = Color(0xFF2E7BFF);
-  static const Color blueLight = Color(0xFF7FB0FF);
+  static Color get blue => _active.blue;
+  static Color get blueLight => _active.blueLight;
 
   /// Texto de `.note.info` del prototipo, un punto más claro que `blueLight`.
-  static const Color blueNote = Color(0xFF9CC2FF);
-  static const Color violet = Color(0xFF8B3DFF);
-  static const Color violetLight = Color(0xFFC08BFF);
-  static const Color pink = Color(0xFFFF2D87);
-  static const Color pinkLight = Color(0xFFFF7FB8);
-  static const Color cyan = Color(0xFF00C2FF);
+  static Color get blueNote => _active.blueNote;
+  static Color get violet => _active.violet;
+  static Color get violetLight => _active.violetLight;
+  static Color get pink => _active.pink;
+  static Color get pinkLight => _active.pinkLight;
+  static Color get cyan => _active.cyan;
 
   // Semántica.
-  static const Color success = Color(0xFF35D6A4);
-  static const Color warning = Color(0xFFFFB238);
-  static const Color warningLight = Color(0xFFFFC46B);
-  static const Color error = Color(0xFFFF4D5E);
-  static const Color errorLight = Color(0xFFFF8A95);
-  static const Color errorSoft = Color(0xFFFF6B7A);
+  static Color get success => _active.success;
+  static Color get warning => _active.warning;
+  static Color get warningLight => _active.warningLight;
+  static Color get error => _active.error;
+  static Color get errorLight => _active.errorLight;
+  static Color get errorSoft => _active.errorSoft;
 
   // Opacidades de interacción y de superficie. No son colores en sí, pero
   // viven aquí porque solo tienen sentido moduladas sobre un color de la
@@ -91,64 +105,64 @@ abstract final class AppColors {
   // -------------------------------------------------------------------------
 
   /// Borde de tarjeta: `rgba(255,255,255,.07)`.
-  static const Color cardBorder = Color(0x12FFFFFF);
+  static Color get cardBorder => _active.cardBorder;
 
   /// Separador entre filas de una tarjeta: `rgba(255,255,255,.05)`.
-  static const Color rowDivider = Color(0x0DFFFFFF);
+  static Color get rowDivider => _active.rowDivider;
 
   /// Relleno de botón fantasma y de botón circular: `rgba(255,255,255,.06)`.
-  static const Color ghostFill = Color(0x0FFFFFFF);
+  static Color get ghostFill => _active.ghostFill;
 
   /// Relleno un punto más visible: `rgba(255,255,255,.07)`.
-  static const Color ghostFillStrong = Color(0x12FFFFFF);
+  static Color get ghostFillStrong => _active.ghostFillStrong;
 
   /// Borde de botón fantasma: `rgba(255,255,255,.1)`.
-  static const Color ghostBorder = Color(0x1AFFFFFF);
+  static Color get ghostBorder => _active.ghostBorder;
 
   /// Pista vacía de una barra de progreso: `rgba(255,255,255,.09)`.
-  static const Color progressTrack = Color(0x17FFFFFF);
+  static Color get progressTrack => _active.progressTrack;
 
   /// Interruptor apagado: `rgba(255,255,255,.14)`.
-  static const Color toggleOff = Color(0x24FFFFFF);
+  static Color get toggleOff => _active.toggleOff;
 
   /// Velo sobre una portada apagada (no disponible o fallida).
-  static const Color coverDim = Color(0x9E0A0B14);
+  static Color get coverDim => _active.coverDim;
 
   /// Velo sobre la portada que está sonando, bajo el ecualizador.
-  static const Color coverNowPlaying = Color(0x8C0A0B14);
+  static Color get coverNowPlaying => _active.coverNowPlaying;
 
   /// Fondo del botón "Try again": `rgba(255,77,94,.9)`.
-  static const Color retryFill = Color(0xE6FF4D5E);
+  static Color get retryFill => _active.retryFill;
 
   /// Fondo de la píldora destructiva de Ajustes: `rgba(255,77,94,.1)`.
-  static const Color destructiveFill = Color(0x1AFF4D5E);
+  static Color get destructiveFill => _active.destructiveFill;
 
   /// Borde de la píldora destructiva de Ajustes: `rgba(255,77,94,.25)`.
-  static const Color destructiveBorder = Color(0x40FF4D5E);
+  static Color get destructiveBorder => _active.destructiveBorder;
 
   /// Botón de borrado de la confirmación de «Delete user» (`.btn.danger`).
-  static const Color dangerFill = Color(0xFFE5384F);
+  static Color get dangerFill => _active.dangerFill;
 
   /// Viñeta de «Will be deleted» (`.ul.del li::marker`).
-  static const Color deleteBullet = Color(0xFFFF5A72);
+  static Color get deleteBullet => _active.deleteBullet;
 
   /// Etiqueta «Will be deleted» (`#FF8FA0` en 07 / D07).
-  static const Color deleteLabel = Color(0xFFFF8FA0);
+  static Color get deleteLabel => _active.deleteLabel;
 
   /// Cifra «Failed» de la cola de descargas (`#FF8FA0` en 01 / D01).
-  static const Color failedLight = Color(0xFFFF8FA0);
+  static Color get failedLight => _active.failedLight;
 
   /// Borde del `.modal` de D07 (`rgba(255,255,255,.09)`).
-  static const Color modalBorder = Color(0x17FFFFFF);
+  static Color get modalBorder => _active.modalBorder;
 
   /// Sombra del `.modal` de D07 (`rgba(0,0,0,.95)`).
-  static const Color modalShadow = Color(0xF2000000);
+  static Color get modalShadow => _active.modalShadow;
 
   /// Título y viñeta de «Will be kept» (`.ul.keep li::marker`).
-  static const Color keepGreen = Color(0xFF4ADE80);
+  static Color get keepGreen => _active.keepGreen;
 
   /// Fondo del overlay de una hoja inferior: `rgba(4,5,10,.68)`.
-  static const Color sheetScrim = Color(0xAD04050A);
+  static Color get sheetScrim => _active.sheetScrim;
 
   /// Fondo translúcido de un chip de estado, a partir de su color.
   static Color tint(Color color, double opacity) =>
@@ -167,77 +181,77 @@ abstract final class AppColors {
   /// Borde entre las regiones fijas del chasis de escritorio: debajo de la
   /// barra de título, a la derecha del sidebar, a la izquierda del panel
   /// derecho (D:L30, L62, L666): `rgba(255,255,255,.05)`.
-  static const Color chromeDivider = Color(0x0DFFFFFF);
+  static Color get chromeDivider => _active.chromeDivider;
 
   /// Separador entre la lista de navegación y "Your playlists" del sidebar
   /// (D:L80): `rgba(255,255,255,.06)`.
-  static const Color sidebarSectionDivider = Color(0x0FFFFFFF);
+  static Color get sidebarSectionDivider => _active.sidebarSectionDivider;
 
   /// Borde superior de la barra de reproducción de escritorio (D:L763), un
   /// punto más marcado que [chromeDivider]: `rgba(255,255,255,.06)`.
-  static const Color playbackBarDivider = Color(0x0FFFFFFF);
+  static Color get playbackBarDivider => _active.playbackBarDivider;
 
   /// Borde de la tarjeta "Playing from" de la cola de escritorio (D:L748):
   /// `rgba(255,255,255,.06)`.
-  static const Color playingFromCardBorder = Color(0x0FFFFFFF);
+  static Color get playingFromCardBorder => _active.playingFromCardBorder;
 
   /// Relleno en reposo de una fila o control pequeño de escritorio antes de
   /// pasar el ratón, más tenue que [ghostFill]: `rgba(255,255,255,.05)`.
-  static const Color interactiveFillFaint = Color(0x0DFFFFFF);
+  static Color get interactiveFillFaint => _active.interactiveFillFaint;
 
   /// Relleno apenas visible de una pestaña o botón al pasar el ratón, entre
   /// [interactiveFillFaint] y [interactiveFillHighlight]:
   /// `rgba(255,255,255,.04)`.
-  static const Color interactiveFillSubtle = Color(0x0AFFFFFF);
+  static Color get interactiveFillSubtle => _active.interactiveFillSubtle;
 
   /// Relleno de una pestaña activa o de un control al pasar el ratón, un
   /// escalón por encima de [ghostFillStrong]: `rgba(255,255,255,.08)`.
-  static const Color interactiveFillHighlight = Color(0x14FFFFFF);
+  static Color get interactiveFillHighlight => _active.interactiveFillHighlight;
 
   /// Relleno de un botón fantasma al pasar el ratón, el mismo valor que
   /// [ghostBorder] pero como relleno en vez de borde: `rgba(255,255,255,.1)`.
-  static const Color interactiveFillHover = Color(0x1AFFFFFF);
+  static Color get interactiveFillHover => _active.interactiveFillHover;
 
   /// Relleno del botón de limpiar la búsqueda de escritorio al pasar el
   /// ratón, el mismo valor que [toggleOff] pero como relleno de botón:
   /// `rgba(255,255,255,.14)`.
-  static const Color interactiveFillIntense = Color(0x24FFFFFF);
+  static Color get interactiveFillIntense => _active.interactiveFillIntense;
 
   /// Pista vacía de la barra de progreso y de volumen de escritorio
   /// (D:L783): `rgba(255,255,255,.1)`. Un punto más marcada que
   /// [progressTrack], que es la del móvil.
-  static const Color desktopProgressTrack = Color(0x1AFFFFFF);
+  static Color get desktopProgressTrack => _active.desktopProgressTrack;
 
   /// Fondo de la ficha técnica de "Now playing" en el panel derecho
   /// (D:L688): `rgba(255,255,255,.04)`.
-  static const Color factCardFill = Color(0x0AFFFFFF);
+  static Color get factCardFill => _active.factCardFill;
 
   /// Fondo de una tarjeta informativa del panel derecho: la cola vacía
   /// (D:L722) y la tarjeta "Playing from" (D:L748): `rgba(255,255,255,.03)`.
-  static const Color panelCardFill = Color(0x08FFFFFF);
+  static Color get panelCardFill => _active.panelCardFill;
 
   /// Menú de fila de «Duplicates» (`.menu` de `docs/design/m24d-mobile.html`).
-  static const Color rowMenuSurface = Color(0xFF1B1E33);
+  static Color get rowMenuSurface => _active.rowMenuSurface;
 
   /// Aviso con «Undo» de «Duplicates» (`.toast` de `m24d-mobile.html`).
-  static const Color undoToastSurface = Color(0xFF262A44);
+  static Color get undoToastSurface => _active.undoToastSurface;
 
   /// Borde de la tarjeta de cola vacía (D:L722): `rgba(255,255,255,.12)`.
-  static const Color panelCardBorder = Color(0x1FFFFFFF);
+  static Color get panelCardBorder => _active.panelCardBorder;
 
   /// Borde del toast de escritorio (D:L830), el mismo valor que
   /// [interactiveFillHighlight] pero como borde: `rgba(255,255,255,.08)`.
-  static const Color toastBorder = Color(0x14FFFFFF);
+  static Color get toastBorder => _active.toastBorder;
 
   /// Sombra de un elemento elevado sobre el fondo: la portada de "Now
   /// playing" (D:L688) y el toast (D:L830): `rgba(0,0,0,.95)`.
-  static const Color elevationShadow = Color(0xF2000000);
+  static Color get elevationShadow => _active.elevationShadow;
 
   /// Sombra del panel derecho cuando flota sobre el contenido en vez de
   /// compartir la fila con él (densidad `compact`/`medium`): `rgba(0,0,0,.7)`.
-  static const Color overlayShadow = Color(0xB3000000);
+  static Color get overlayShadow => _active.overlayShadow;
 
   /// Resplandor violeta del botón de play grande de escritorio (D:L776):
   /// violeta al 90%, `rgba(139,61,255,.9)`.
-  static const Color playButtonGlow = Color(0xE68B3DFF);
+  static Color get playButtonGlow => _active.playButtonGlow;
 }

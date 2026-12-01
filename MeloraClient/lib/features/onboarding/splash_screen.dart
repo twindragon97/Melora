@@ -79,11 +79,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     return Scaffold(
       backgroundColor: AppColors.app,
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: <Color>[AppColors.app, Color(0xFF120A22), AppColors.app],
+            colors: <Color>[AppColors.app, const Color(0xFF120A22), AppColors.app],
             stops: <double>[0, 0.6, 1],
           ),
         ),
@@ -172,7 +172,7 @@ class _Bars extends StatelessWidget {
               height: 6 + (26 * math.sin(i * 0.8).abs()).roundToDouble(),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(2),
-                gradient: const LinearGradient(
+                gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: <Color>[AppColors.blue, AppColors.pink],

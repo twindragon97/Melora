@@ -93,9 +93,9 @@ class _AdminInvitationDetailScreenState
             onRetry: () => ref.invalidate(adminInvitationsProvider),
           )
         else if (result == null)
-          const Text(AppStrings.adminUsersLoading, style: AppTypography.body)
+          Text(AppStrings.adminUsersLoading, style: AppTypography.body)
         else
-          const Text(
+          Text(
             AppStrings.adminInviteGone,
             style: TextStyle(color: AppColors.errorLight),
           ),
@@ -266,19 +266,19 @@ class _AdminInvitationDetailPanelState
                       ),
                     ),
                   ),
-                  const Divider(height: 1, color: AppColors.rowDivider),
+                  Divider(height: 1, color: AppColors.rowDivider),
                   _DetailRow(
                     title: AppStrings.adminInviteCreatedBy,
                     trailing: _Value(invitation.createdByName),
                   ),
-                  const Divider(height: 1, color: AppColors.rowDivider),
+                  Divider(height: 1, color: AppColors.rowDivider),
                   _DetailRow(
                     title: AppStrings.adminInviteCreatedRow,
                     trailing: _Value(
                       AppStrings.adminInviteCreatedAt(invitation.createdAt),
                     ),
                   ),
-                  const Divider(height: 1, color: AppColors.rowDivider),
+                  Divider(height: 1, color: AppColors.rowDivider),
                   _DetailRow(
                     title: AppStrings.adminInviteExpires,
                     subtitle: AppStrings.adminInviteExpiresIn(

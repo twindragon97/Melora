@@ -140,14 +140,14 @@ class _NavBar extends StatelessWidget {
         child: Container(
           height: _navHeight + bottomInset,
           padding: EdgeInsets.fromLTRB(6, 8, 6, bottomInset),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: <Color>[Color(0xBF0A0B14), AppColors.app],
+              colors: <Color>[const Color(0xBF0A0B14), AppColors.app],
               stops: <double>[0, 0.45],
             ),
-            border: Border(top: BorderSide(color: Color(0x0FFFFFFF))),
+            border: const Border(top: BorderSide(color: Color(0x0FFFFFFF))),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -37,11 +37,47 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
   Preference.notifyServerProblems: true,
 };
 
-String encodePreferences(Map<Preference, bool> preferences) =>
-    jsonEncode(<String, bool>{
-      for (final MapEntry<Preference, bool> entry in preferences.entries)
-        entry.key.name: entry.value,
-    });
+/// Modo de tema (M30, ADR-0045). No es un interruptor: tiene tres valores, así
+/// que no cabe en `Map<Preference, bool>`. Va en la misma copia guardada que
+/// los interruptores (una sola clave por usuario, un solo escritor) pero se
+/// expone por su propio proveedor, para no cambiar el tipo del mapa que ya
+/// consumen los ajustes y sus pruebas.
+enum AppThemeMode { dark, light, system }
+
+/// Oscuro: es lo que ve hoy todo el mundo (ADR-0045, decisión 4).
+const AppThemeMode defaultThemeMode = AppThemeMode.dark;
+
+/// Los interruptores y el modo de tema, en el JSON de una sola clave.
+String encodePreferences(
+  Map<Preference, bool> preferences, {
+  AppThemeMode themeMode = defaultThemeMode,
+}) => jsonEncode(<String, Object>{
+  for (final MapEntry<Preference, bool> entry in preferences.entries)
+    entry.key.name: entry.value,
+  _themeModeKey: themeMode.name,
+});
+
+const String _themeModeKey = 'themeMode';
+
+/// Un valor ausente, mal tipado o desconocido vale el de omisión.
+AppThemeMode decodeThemeMode(String raw) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } on FormatException {
+    return defaultThemeMode;
+  }
+  if (decoded is! Map<String, Object?>) {
+    return defaultThemeMode;
+  }
+  final Object? stored = decoded[_themeModeKey];
+  for (final AppThemeMode mode in AppThemeMode.values) {
+    if (mode.name == stored) {
+      return mode;
+    }
+  }
+  return defaultThemeMode;
+}
 
 /// Clave a clave: una ausente o mal tipada vale su valor por omisión sin
 /// invalidar las demás, y un contenido ilegible vale todos los de omisión.
@@ -71,6 +107,10 @@ Map<Preference, bool> decodePreferences(String raw) {
 class PreferencesController extends Notifier<Map<Preference, bool>> {
   int _generation = 0;
 
+  /// Cambio de modo hecho mientras la lectura sigue en vuelo; gana sobre lo
+  /// leído, igual que [_changedBeforeLoad].
+  AppThemeMode? _themeModeChangedBeforeLoad;
+
   /// Usuario cuya copia se leyó con éxito; `null` mientras no hay lectura
   /// válida, que es cuando no se escribe (se sobrescribiría lo guardado con
   /// valores por omisión).
@@ -92,6 +132,7 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       _loadedUserId = null;
       _stateUserId = null;
       _changedBeforeLoad.clear();
+      _themeModeChangedBeforeLoad = null;
     });
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
@@ -115,6 +156,14 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     unawaited(_persist());
   }
 
+  void setThemeMode(AppThemeMode mode) {
+    ref.read(themeModeProvider.notifier)._set(mode);
+    if (!_isLoaded) {
+      _themeModeChangedBeforeLoad = mode;
+    }
+    unawaited(_persist());
+  }
+
   String? get _userId => ref.read(sessionControllerProvider).user?.id;
 
   Future<void> _load() async {
@@ -125,6 +174,8 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     if (_stateUserId != userId) {
       state = defaultPreferences;
       _changedBeforeLoad.clear();
+      _themeModeChangedBeforeLoad = null;
+      ref.read(themeModeProvider.notifier)._set(defaultThemeMode);
     }
     _stateUserId = userId;
     try {
@@ -138,8 +189,15 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       _loadedUserId = userId;
       _isLoaded = true;
       state = <Preference, bool>{...stored, ..._changedBeforeLoad};
-      if (_changedBeforeLoad.isNotEmpty) {
+      final AppThemeMode storedMode = raw == null
+          ? defaultThemeMode
+          : decodeThemeMode(raw);
+      ref
+          .read(themeModeProvider.notifier)
+          ._set(_themeModeChangedBeforeLoad ?? storedMode);
+      if (_changedBeforeLoad.isNotEmpty || _themeModeChangedBeforeLoad != null) {
         _changedBeforeLoad.clear();
+        _themeModeChangedBeforeLoad = null;
         unawaited(_persist());
       }
     } on Object catch (error) {
@@ -155,7 +213,10 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       return Future<void>.value();
     }
     final String? userId = _loadedUserId;
-    final String json = encodePreferences(state);
+    final String json = encodePreferences(
+      state,
+      themeMode: ref.read(themeModeProvider),
+    );
     final PreferencesStore store = ref.read(preferencesStoreProvider);
     return _writeChain = _writeChain.then((_) async {
       for (final String? key in <String?>{userId, null}) {
@@ -168,6 +229,19 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     });
   }
 }
+
+/// Solo lo escribe [PreferencesController], que es quien lo guarda y lo lee.
+class ThemeModeController extends Notifier<AppThemeMode> {
+  @override
+  AppThemeMode build() => defaultThemeMode;
+
+  void _set(AppThemeMode mode) => state = mode;
+}
+
+final NotifierProvider<ThemeModeController, AppThemeMode> themeModeProvider =
+    NotifierProvider<ThemeModeController, AppThemeMode>(
+      ThemeModeController.new,
+    );
 
 final NotifierProvider<PreferencesController, Map<Preference, bool>>
 preferencesControllerProvider =

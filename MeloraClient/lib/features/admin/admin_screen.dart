@@ -60,7 +60,7 @@ import 'server_admin_entries.dart';
 /// la izquierda.
 const double _detailPanelWidth = 420;
 const double _detailPanelPadding = 22;
-const Color _detailPanelColor = AppColors.desktopChrome;
+Color get _detailPanelColor => AppColors.desktopChrome;
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({required this.section, super.key});
@@ -84,9 +84,9 @@ class AdminScreen extends ConsumerWidget {
     if (!isAllowed) {
       // El texto explica que faltan permisos **sin revelar** qué contiene la
       // sección restringida.
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: AppColors.app,
-        body: SafeArea(
+        body: const SafeArea(
           child: Padding(
             padding: EdgeInsets.fromLTRB(
               pageSideGap,
@@ -275,7 +275,7 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                       key: const ValueKey<String>('admin-detail-panel'),
                       width: _detailPanelWidth,
                       padding: const EdgeInsets.all(_detailPanelPadding),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: _detailPanelColor,
                         border: Border(
                           left: BorderSide(color: AppColors.rowDivider),
@@ -463,7 +463,7 @@ class _UsersLoading extends StatelessWidget {
               ),
               const SizedBox(width: 12),
             ],
-            const Text(AppStrings.adminUsersLoading, style: AppTypography.body),
+            Text(AppStrings.adminUsersLoading, style: AppTypography.body),
           ],
         ),
       ),
@@ -580,7 +580,7 @@ class _UsersTable extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
       decoration: BoxDecoration(
         color: isSelected ? AppColors.tint(AppColors.violet, 0.14) : null,
-        border: const Border(top: BorderSide(color: AppColors.rowDivider)),
+        border: Border(top: BorderSide(color: AppColors.rowDivider)),
       ),
       child: Row(
         children: <Widget>[
@@ -739,7 +739,7 @@ class _InvitationsTable extends StatelessWidget {
             color: invitation.id == selectedId
                 ? AppColors.tint(AppColors.violet, 0.14)
                 : null,
-            border: const Border(top: BorderSide(color: AppColors.rowDivider)),
+            border: Border(top: BorderSide(color: AppColors.rowDivider)),
           ),
           child: Row(
             children: <Widget>[

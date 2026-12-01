@@ -196,7 +196,7 @@ class _EditProfileView extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
+                    Text(
                       AppStrings.editProfileAvatarHint,
                       style: AppTypography.caption,
                     ),
@@ -335,7 +335,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           : context.push(Routes.settingsSection('change-password')),
     );
     // D-328.8: visible y atenuada; pulsarla no hace nada.
-    const SettingsRow twoFactorRow = SettingsRow.label(
+    final SettingsRow twoFactorRow = SettingsRow.label(
       label: AppStrings.accountTwoFactor,
       tag: AppStrings.accountComingSoon,
       tagColor: AppColors.textMuted,
@@ -425,7 +425,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
             announce: true,
           ),
         if (personalization.hasReadFailed)
-          const StatusBanner(
+          StatusBanner(
             color: AppColors.error,
             icon: Icons.error_outline,
             title: AppStrings.privacyUseHistoryLoadFailed,
@@ -442,7 +442,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
         // R4: si el servidor no confirmó, la marca queda hasta el siguiente
         // intento; no es un toast que se va.
         if (_signOutAllFailed)
-          const StatusBanner(
+          StatusBanner(
             color: AppColors.error,
             icon: Icons.error_outline,
             title: AppStrings.accountSignOutAllFailed,
@@ -852,7 +852,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
             announce: true,
           ),
         if (personalization.hasReadFailed)
-          const StatusBanner(
+          StatusBanner(
             color: AppColors.error,
             icon: Icons.error_outline,
             title: AppStrings.privacyUseHistoryLoadFailed,

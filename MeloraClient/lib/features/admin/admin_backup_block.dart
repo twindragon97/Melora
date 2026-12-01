@@ -217,7 +217,7 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     // Un sondeo vuelve a cargar con el valor anterior a la vista: solo la
     // primera carga, o reintentar tras un fallo, enseña «Measuring…».
     if (result.isLoading && result.value is! BackupStatusApplied) {
-      return const _Card(
+      return _Card(
         children: <Widget>[
           Text(
             AppStrings.storageMeasuring,
@@ -313,14 +313,15 @@ class _Notice extends StatelessWidget {
     required this.detail,
     required this.icon,
     required this.iconColor,
-    this.titleColor = AppColors.textPrimary,
+    this.titleColor,
   });
 
   final String title;
   final String? detail;
   final IconData icon;
   final Color iconColor;
-  final Color titleColor;
+  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  final Color? titleColor;
 
   @override
   Widget build(BuildContext context) {
@@ -340,7 +341,7 @@ class _Notice extends StatelessWidget {
                 title,
                 style: AppTypography.cardTitle.copyWith(
                   fontSize: 14,
-                  color: titleColor,
+                  color: titleColor ?? AppColors.textPrimary,
                 ),
               ),
             ),
@@ -740,25 +741,25 @@ class _LastBackupCard extends StatelessWidget {
         titleColor: AppColors.errorLight,
       ),
       BackupHealthState.inProgress => const _InProgressNotice(),
-      BackupHealthState.notConfigured => const _Notice(
+      BackupHealthState.notConfigured => _Notice(
         title: AppStrings.backupNotConfiguredTitle,
         detail: AppStrings.backupNotConfiguredDetail,
         icon: Icons.info_outline_rounded,
         iconColor: AppColors.textMuted,
       ),
-      BackupHealthState.neverRun => const _Notice(
+      BackupHealthState.neverRun => _Notice(
         title: AppStrings.backupNeverRunTitle,
         detail: AppStrings.backupNeverRunDetail,
         icon: Icons.info_outline_rounded,
         iconColor: AppColors.textMuted,
       ),
-      BackupHealthState.markUnreadable => const _Notice(
+      BackupHealthState.markUnreadable => _Notice(
         title: AppStrings.backupUnreadableTitle,
         detail: AppStrings.backupUnreadableDetail,
         icon: Icons.help_outline_rounded,
         iconColor: AppColors.textMuted,
       ),
-      BackupHealthState.markInFuture => const _Notice(
+      BackupHealthState.markInFuture => _Notice(
         title: AppStrings.backupInFutureTitle,
         detail: AppStrings.backupInFutureDetail,
         icon: Icons.help_outline_rounded,
@@ -798,12 +799,12 @@ class _InProgressNotice extends StatelessWidget {
               width: 16,
               height: 16,
               child: reduceMotion
-                  ? const Icon(
+                  ? Icon(
                       Icons.sync_rounded,
                       size: 16,
                       color: AppColors.blueLight,
                     )
-                  : const CircularProgressIndicator(
+                  : CircularProgressIndicator(
                       strokeWidth: 2,
                       color: AppColors.blueLight,
                     ),

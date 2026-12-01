@@ -34,10 +34,10 @@ Future<bool> showPauseQueueConfirm(
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.modalBorder),
                     // `0 40px 80px -30px` del `.modal`.
-                    boxShadow: const <BoxShadow>[
+                    boxShadow: <BoxShadow>[
                       BoxShadow(
                         color: AppColors.modalShadow,
-                        offset: Offset(0, 40),
+                        offset: const Offset(0, 40),
                         blurRadius: 80,
                         spreadRadius: -30,
                       ),
@@ -55,15 +55,17 @@ Future<bool> showPauseQueueConfirm(
           isScrollControlled: true,
           backgroundColor: Colors.transparent,
           barrierColor: AppColors.sheetScrim,
-          builder: (BuildContext sheetContext) => const DecoratedBox(
+          builder: (BuildContext sheetContext) => DecoratedBox(
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(26),
+              ),
               border: Border(
                 top: BorderSide(color: AppColors.interactiveFillHighlight),
               ),
             ),
-            child: SafeArea(
+            child: const SafeArea(
               top: false,
               child: Padding(
                 padding: EdgeInsets.fromLTRB(20, 14, 20, 28),
@@ -122,7 +124,7 @@ class _PauseQueueConfirm extends StatelessWidget {
           ),
         ),
         SizedBox(height: gap),
-        const Text(
+        Text(
           AppStrings.adminPauseConfirmBody,
           style: TextStyle(
             fontSize: 13.5,

@@ -168,7 +168,7 @@ class _RefreshErrorNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
+    return Text(
       AppStrings.downloadsRefreshError,
       style: AppTypography.caption,
     );
@@ -194,7 +194,7 @@ class _ServerChip extends StatelessWidget {
           Container(
             width: 7,
             height: 7,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.blueLight,
               shape: BoxShape.circle,
               boxShadow: <BoxShadow>[
@@ -418,7 +418,7 @@ class _DownloadRow extends ConsumerWidget {
                             row,
                             (ServerDownloadsController c) => c.cancel(row),
                           ),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
                       size: 18,
                       color: AppColors.textMuted,
@@ -493,14 +493,14 @@ class _Empty extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 13),
-          const Text(
+          Text(
             AppStrings.downloadsEmpty,
             style: AppTypography.sheetTitle,
           ),
           const SizedBox(height: 13),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 250),
-            child: const Text(
+            child: Text(
               AppStrings.downloadsEmptySub,
               textAlign: TextAlign.center,
               style: AppTypography.body,
@@ -568,7 +568,7 @@ class _ServerNote extends StatelessWidget {
             style: AppTypography.cardTitle.copyWith(height: 1.2),
           ),
           const SizedBox(height: 7),
-          const Text(
+          Text(
             AppStrings.downloadsServerNoteSub,
             style: AppTypography.caption,
           ),

@@ -195,7 +195,7 @@ class ArtworkImage extends StatelessWidget {
         // `cover` lleva el brillo (C6) mientras espera: encima del BlurHash y
         // debajo de la portada, que lo reemplaza al llegar.
         ?cover,
-        if (dimmed) const ColoredBox(color: AppColors.coverDim),
+        if (dimmed) ColoredBox(color: AppColors.coverDim),
         if (nowPlaying)
           ColoredBox(
             color: AppColors.coverNowPlaying,

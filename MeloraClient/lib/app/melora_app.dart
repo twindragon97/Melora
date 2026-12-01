@@ -18,11 +18,14 @@ import '../domain/session.dart';
 import '../state/real_audio_playback_provider.dart';
 import '../state/session_controller.dart';
 import '../ui/artwork_shimmer.dart';
+import '../state/preferences_controller.dart';
 import '../ui/reduced_motion.dart';
+import '../ui/theme_scope.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
 import 'routing/mobile_router.dart';
 import 'routing/routes.dart';
+import 'theme/app_palette.dart';
 import 'theme/melora_shell.dart';
 import 'theme/melora_theme.dart';
 
@@ -114,21 +117,31 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     // M24a-2 C3: permisos, desactivación y revocación por tiempo real.
     ref.watch(accountEventsSyncProvider);
 
+    final AppThemeMode themeMode = ref.watch(themeModeProvider);
+    final bool isMobile = shell == MeloraShell.mobile;
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
-      theme: shell == MeloraShell.mobile
-          ? MeloraTheme.mobile()
-          : MeloraTheme.desktop(),
+      theme: isMobile
+          ? MeloraTheme.mobile(palette: AppPalette.light)
+          : MeloraTheme.desktop(palette: AppPalette.light),
+      darkTheme: isMobile ? MeloraTheme.mobile() : MeloraTheme.desktop(),
+      themeMode: switch (themeMode) {
+        AppThemeMode.dark => ThemeMode.dark,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.system => ThemeMode.system,
+      },
       routerConfig: router,
       // El toast móvil vive por encima del `Navigator`: las rutas fuera del
       // shell (editor de playlist, reproductor, cola) lo taparían si lo
       // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
       // Un solo reloj de brillo para todas las listas (C6).
-      builder: (BuildContext context, Widget? navigator) => ReducedMotionScope(
-        child: ShimmerScope(
-          child: shell == MeloraShell.mobile
-              ? MobileToastHost(child: navigator!)
-              : navigator!,
+      builder: (BuildContext context, Widget? navigator) => ThemeScope(
+        child: ReducedMotionScope(
+          child: ShimmerScope(
+            child: isMobile
+                ? MobileToastHost(child: navigator!)
+                : navigator!,
+          ),
         ),
       ),
     );

@@ -96,12 +96,12 @@ class LiveUpdatesPausedNote extends ConsumerWidget {
     if (!isPaused) {
       return const SizedBox.shrink();
     }
-    return const Padding(
-      padding: EdgeInsets.only(bottom: 12),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: <Widget>[
           Icon(Icons.sync_disabled, size: 14, color: AppColors.textMuted),
-          SizedBox(width: 6),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
               AppStrings.liveUpdatesPaused,

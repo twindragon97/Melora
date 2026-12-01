@@ -339,8 +339,8 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
           onChanged: (_) => setState(() => _nameError = null),
         ),
         if (_nameError == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 6, left: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
             child: Text(
               AppStrings.editProfileNameHint,
               style: AppTypography.caption,
@@ -377,7 +377,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (_saving && !reduceMotion) ...<Widget>[
-                  const SizedBox(
+                  SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(

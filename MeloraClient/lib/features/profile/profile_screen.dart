@@ -345,7 +345,7 @@ class _ServerCard extends ConsumerWidget {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AppColors.success,
                         shape: BoxShape.circle,
                       ),
@@ -668,7 +668,7 @@ class _AdminRow extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 2),
                         child: Row(
                           children: <Widget>[
-                            const Icon(
+                            Icon(
                               Icons.warning_amber_rounded,
                               size: 13,
                               color: AppColors.warningLight,
@@ -689,7 +689,7 @@ class _AdminRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
                 color: AppColors.textFaint,

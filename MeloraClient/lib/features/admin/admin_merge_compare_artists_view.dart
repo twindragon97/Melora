@@ -381,7 +381,7 @@ class _ArtistColumn extends StatelessWidget {
                                 child: Container(
                                   width: 8,
                                   height: 8,
-                                  decoration: const BoxDecoration(
+                                  decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: AppColors.success,
                                   ),
@@ -590,7 +590,7 @@ class _FullButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
                   if (isBusy) ...<Widget>[
-                    const SizedBox(
+                    SizedBox(
                       width: 11,
                       height: 11,
                       child: CircularProgressIndicator(
@@ -711,7 +711,7 @@ class _ArtistMergeConfirmSheetState
 
   TextSpan _bold(String text) => TextSpan(
     text: text,
-    style: const TextStyle(
+    style: TextStyle(
       fontWeight: FontWeight.w700,
       color: AppColors.textPrimary,
     ),
@@ -754,9 +754,9 @@ class _ArtistMergeConfirmSheetState
     return PopScope(
       canPop: !_isMerging,
       child: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
           border: Border(
             top: BorderSide(color: AppColors.interactiveFillHighlight),
           ),
@@ -784,7 +784,7 @@ class _ArtistMergeConfirmSheetState
                     ),
                   ),
                 ),
-                const Text(
+                Text(
                   AppStrings.mergeArtistSheetTitle,
                   style: AppTypography.sheetTitle,
                 ),

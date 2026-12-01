@@ -434,7 +434,7 @@ class _HeaderRow extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
       ),
       child: _Columns(
@@ -543,7 +543,7 @@ class _Skeleton extends StatelessWidget {
                   horizontal: 18,
                   vertical: 10,
                 ),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
@@ -721,7 +721,7 @@ class _EntryRow extends StatelessWidget {
                 : Colors.transparent,
             width: 3,
           ),
-          bottom: const BorderSide(color: AppColors.rowDivider),
+          bottom: BorderSide(color: AppColors.rowDivider),
         ),
       ),
       child: Opacity(

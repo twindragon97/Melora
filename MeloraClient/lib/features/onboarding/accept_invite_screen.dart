@@ -264,7 +264,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Text(
+        Text(
           AppStrings.acceptInvitePasteTitle,
           style: AppTypography.display,
         ),
@@ -361,12 +361,12 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
             decoration: BoxDecoration(
               gradient: AppGradients.cssLinear(
                 140,
-                const <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
+                <Color>[AppColors.cyan, AppColors.violet, AppColors.pink],
                 const <double>[0, 0.55, 1],
               ),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Text(
+            child: Text(
               'M',
               style: TextStyle(
                 fontFamily: AppTypography.fontFamily,
@@ -395,7 +395,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
               ),
               TextSpan(
                 text: roleLabel,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
@@ -417,7 +417,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         if (_usernameError != null)
           _InlineError(_usernameError!)
         else
-          const Text(
+          Text(
             AppStrings.acceptInviteUsernameHint,
             style: AppTypography.caption,
           ),
@@ -449,7 +449,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
             liveRegion: true,
             child: Row(
               children: <Widget>[
-                const Icon(
+                Icon(
                   Icons.error_outline_rounded,
                   size: 14,
                   color: AppColors.errorLight,

@@ -419,14 +419,14 @@ class _DuplicatesBodyState extends State<_DuplicatesBody> {
         ),
       _Tabs(selected: widget.tab, onSelect: widget.onSelectTab),
       if (widget.pairChanged && showList)
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesPairChangedTitle,
           body: AppStrings.duplicatesPairChangedBody,
           color: AppColors.warning,
           textColor: AppColors.warningLight,
         ),
       if (widget.hasStaleNotice && showList)
-        const _Note(
+        _Note(
           title: AppStrings.mergeStaleTitle,
           body: AppStrings.mergeStaleBody,
           color: AppColors.warning,
@@ -434,14 +434,14 @@ class _DuplicatesBodyState extends State<_DuplicatesBody> {
         ),
       if (isLoading) const _Skeleton(),
       if (isFailed && widget.isForbidden)
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesForbiddenTitle,
           body: AppStrings.duplicatesForbiddenBody,
           color: AppColors.error,
           textColor: AppColors.failedLight,
         ),
       if (isFailed && !widget.isForbidden) ...<Widget>[
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesLoadFailedTitle,
           body: AppStrings.duplicatesLoadFailedBody,
           color: AppColors.error,
@@ -944,7 +944,7 @@ class _PairRowState extends State<_PairRow> {
 
     final Widget content = Container(
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.rowDivider)),
       ),
       child: Column(
@@ -1072,11 +1072,11 @@ class _PairRowState extends State<_PairRow> {
                       child: Container(
                         width: 32,
                         height: 32,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.ghostFillStrong,
                           shape: BoxShape.circle,
                         ),
-                        child: const ExcludeSemantics(
+                        child: ExcludeSemantics(
                           child: Icon(
                             Icons.more_horiz_rounded,
                             size: 18,
