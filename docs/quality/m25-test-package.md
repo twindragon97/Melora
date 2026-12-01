@@ -157,14 +157,28 @@ porque las copias de Melora **todavía no existían** en ese momento: eran lo qu
   (58,7 MB), **184 ficheros de audio (871 MB)**, la exportación del diario con su **MAC** (45 líneas, generación 45) y
   las versiones de clave del llavero. Tardó **3 segundos**.
 
-### Un coste de disco que conviene que sepas, y que no estaba escrito en ninguna parte
+### El coste de disco: me equivoqué, y la medición que me equivocó era correcta
 
-Medí si el audio se **enlaza** o se **copia**: `enlaces=1` en las dos rutas e **inodos distintos**, o sea que **cada
-copia duplica los 871 MB**. Con `RETAINED_BACKUP_COUNT = 7` eso son **~6,2 GB** en régimen, y **crece con tu
-biblioteca**.
+**Lo que dije primero, y es FALSO:** que cada copia duplica los 871 MB de audio y que siete serían ~6,2 GB.
 
-No lo llamo defecto —enlazar sería frágil frente a una restauración— pero es una consecuencia operativa real, y es
-justo el caso para el que existe `MELORA_BACKUP_HOST_PATH`: mandar `/backups` a un disco externo.
+**Lo medido de verdad, con dos copias ya hechas:**
+
+| copia | tamaño |
+|---|---|
+| la primera | **892 MB** |
+| la segunda | **14 MB** |
+| total de `/backups` | **905 MB** |
+
+Y el mismo fichero de audio en las dos copias: **`enlaces=2` y el mismo inodo**. O sea que **las copias se enlazan
+entre sí** y sólo la primera cuesta la biblioteca entera; las siguientes cuestan el volcado más lo que haya cambiado.
+Siete copias **no** son siete bibliotecas.
+
+**Por qué me equivoqué, que es lo que importa para no repetirlo.** La primera medición decía `enlaces=1`, y era
+**cierta**: sólo existía **una** copia, así que no había con qué enlazar. Y comparé el fichero de la copia contra el
+de `/data/media`, que está en **otro volumen** y por tanto no puede compartir inodo **nunca**, enlace o no. O sea que
+monté una conclusión general sobre una medición hecha en la única condición en que no podía distinguir nada.
+
+`MELORA_BACKUP_HOST_PATH` sigue siendo la vía para mandar `/backups` a un disco externo, pero **no por este motivo**.
 
 ### El recorrido en el emulador, hecho (2026-12-01)
 
