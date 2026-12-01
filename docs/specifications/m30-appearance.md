@@ -74,12 +74,54 @@ salida es reconstruir desde la raíz al cambiar (el estado vive en un provider y
 
 **ADR pendiente:** patrón de temas e i18n, con esa medición dentro. No se escribe código de producción antes.
 
+## 3.bis Lo que A1 y A1b descubrieron, y que cambia el plan (2026-12-01)
+
+Tres hallazgos de las dos primeras piezas, los tres **medidos**, y los tres cambian lo que había escrito arriba.
+
+### 3.bis.1 «Reduced motion» no hacía nada, y el arreglo resultó ser más barato que mi plan
+
+El interruptor se guardaba y **ningún sitio lo leía**: las ~27 pantallas obedecían al ajuste del **sistema**, con
+**30 copias** inlineadas del mismo comprobante. Yo planifiqué convertir los 30 sitios. El diseño que salió es mejor:
+**`ReducedMotionScope`** se monta **una vez** en el `builder` de `MaterialApp.router` y, si la preferencia está
+activa, fuerza `MediaQuery.disableAnimations` sobre todo el árbol. Así **los 30 sitios ya obedecen sin tocarlos**, y
+también los widgets del propio framework.
+
+**Consecuencia para el ADR (A0), que se simplifica:** el riesgo que yo había marcado como bloqueante —«un getter que
+lee estado global no provoca reconstrucción»— **ya tiene solución probada en el árbol**: un `ConsumerWidget` alto que
+observa la preferencia y propaga por herencia. El tema y el idioma pueden seguir el mismo patrón.
+
+**Y lo que queda de A1b-2 es limpieza, no arreglo.** Medido después: de los 29 comprobantes que quedan, **29 usan la
+forma completa**. El único que parecía incompleto es **un comentario** (`download_progress_bar.dart:82`), y es
+correcto. Así que sustituirlos por `isReducedMotion` no cambia ningún comportamiento: vale por la duplicación, no
+por un defecto.
+
+### 3.bis.2 BLOQUEANTE: las preferencias no se guardan, y el tema las necesita
+
+Medido en el emulador: el interruptor se enciende, se reinicia la app y **vuelve a salir apagado**. No es un
+defecto nuevo — lo dice el propio `preferences_controller.dart`: *«En M0 viven en memoria; con el servidor se
+persistirán por usuario»*. **Las cuatro** preferencias se olvidan al cerrar.
+
+**Por qué esto bloquea M30 y no es un extra:** un selector de tema que vuelve a oscuro en cada arranque no sirve, y
+el de idioma igual. Así que persistir pasa a ser **requisito previo**, antes del mecanismo.
+
+**Decisión del owner (D-409): guardar en el aparato ahora, y el servidor más adelante.** Es además lo correcto para
+tema e idioma, que son **de este aparato**: el móvil puede querer oscuro y el escritorio claro.
+
+### 3.bis.3 Defecto encontrado de paso: la fila de idioma dice una frase rota y caducada
+
+En pantalla se lee *«Coming soon: more languages once M0 ships English-only text»*: dos fragmentos pegados, y
+menciona **M0**, que se entregó hace meses. Lo arregla A4, que es quien toca esa fila — pero queda anotado aquí
+porque **es visible para el usuario hoy**.
+
 ## 4. Reparto en piezas (una por encargo, `agent-boundaries.md`)
 
 | pieza | qué | por qué en este orden |
 |---|---|---|
-| **A0** | **ADR** del patrón, con la medición del repintado | nada depende de menos cosas, y todo lo demás depende de él |
-| **A1** | La explicación de «Reduced motion» | es lo único entregable sin el ADR; cierra ya una de las cuatro peticiones |
+| **A0** | **ADR** del patrón | ya **simplificado** por 3.bis.1: el repintado está resuelto |
+| **A1** | La explicación de «Reduced motion» · **HECHA** (`b6b0db1a`) | |
+| **A1b-1** | `ReducedMotionScope` · **HECHA** (`ae6f732d`) | el interruptor ya hace algo |
+| **A1b-2** | Sustituir los 29 comprobantes por `isReducedMotion` | **limpieza**, sin cambio de comportamiento. No bloquea |
+| **A2-0** | **Persistir las preferencias en el aparato** (D-409) | **BLOQUEANTE**: sin esto, tema e idioma no sirven |
 | **A2** | El mecanismo: provider de tema + idioma, raíz que reconstruye, los ~123 `const` retirados | sin paleta ni traducción todavía: sólo que **se pueda** cambiar |
 | **A3** | La paleta clara y el selector de tres opciones, con contraste AA | se le enseña al owner **antes** de extenderla |
 | **A4** | `flutter_localizations` + catálogo de dos idiomas, **sin traducir** | el español entra con las cadenas en inglés y se ve que nada se rompe |

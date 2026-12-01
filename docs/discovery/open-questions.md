@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-409 · Las preferencias se guardan en el aparato, y el servidor más adelante (2026-12-01, decidida)
+
+**El caso, medido en el emulador y no supuesto.** Al cablear «Reduced motion» (M30 A1b-1) comprobé el ciclo
+completo: el interruptor se enciende, se reinicia la app y **vuelve a salir apagado**. No es una regresión: lo dice
+el propio `preferences_controller.dart` desde M0 — *«En M0 viven en memoria; con el servidor se persistirán por
+usuario»*. **Las cuatro** preferencias (sin cortes, movimiento reducido y los dos avisos) se olvidan al cerrar.
+
+**Por qué se decide ahora y no cuando toque:** M30 añade selector de tema y de idioma, y **los dos chocan con el
+mismo muro**. Un tema que vuelve a oscuro en cada arranque no sirve. Así que persistir deja de ser una deuda
+aplazable y pasa a ser **requisito previo** de M30.
+
+**Decisión del owner: guardar en el aparato ahora; la sincronización por cuenta, más adelante.**
+
+Y hay un argumento de producto además del de coste: tema e idioma son preferencias **de este aparato**. Sincronizarlas
+por cuenta forzaría el mismo tema en el móvil y en el escritorio, que es justo lo que no se quiere.
+
+Ficha: `docs/specifications/m30-appearance.md` §3.bis.2, pieza **A2-0**.
+
 ### D-408 · M30: tema claro e idioma español, las cuatro decisiones de apariencia (2026-12-01, decidida)
 
 El owner pidió, tras el APROBADO de M25: tema oscuro **y claro**, español, revisarlo en el emulador para que no se
