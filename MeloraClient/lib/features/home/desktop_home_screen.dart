@@ -346,7 +346,7 @@ class _ShortcutTile extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 64),
         padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
         decoration: BoxDecoration(
-          color: hovered ? const Color(0x17FFFFFF) : const Color(0x0DFFFFFF),
+          color: hovered ? AppColors.veil(0x17) : AppColors.veil(0x0D),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -424,7 +424,7 @@ class _PersonalizationCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: AppGradients.lastFmCard,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x14FFFFFF)),
+        border: Border.all(color: AppColors.veil(0x14)),
       ),
       child: Row(
         children: <Widget>[

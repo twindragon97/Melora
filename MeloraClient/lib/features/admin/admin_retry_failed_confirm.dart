@@ -219,7 +219,7 @@ class AdminRetryConfirm extends StatelessWidget {
               width: 42,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.tint(Colors.white, 0.18),
+                color: AppColors.veil(0x2E),
                 borderRadius: BorderRadius.circular(3),
               ),
             ),

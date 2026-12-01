@@ -44,8 +44,8 @@ class TrackTableHeader extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.fromLTRB(compact ? 8 : 12, 0, compact ? 8 : 12, 8),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0x0FFFFFFF))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.veil(0x0F))),
       ),
       child: Row(
         children: <Widget>[

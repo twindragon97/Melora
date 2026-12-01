@@ -515,7 +515,7 @@ class DesktopLikeButton extends ConsumerWidget {
             child: Icon(
               isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
               size: size * 0.47,
-              color: isLiked ? AppColors.pink : AppColors.textSecondary,
+              color: isLiked ? AppColors.pinkLight : AppColors.textSecondary,
             ),
           ),
         ),

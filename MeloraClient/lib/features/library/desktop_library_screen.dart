@@ -764,9 +764,9 @@ class _OutlineButton extends StatelessWidget {
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 15),
         decoration: BoxDecoration(
-          color: hovered ? const Color(0x14FFFFFF) : const Color(0x0FFFFFFF),
+          color: hovered ? AppColors.veil(0x14) : AppColors.veil(0x0F),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0x1AFFFFFF)),
+          border: Border.all(color: AppColors.veil(0x1A)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

@@ -126,7 +126,7 @@ class TrackTableRow extends StatelessWidget {
           constraints: BoxConstraints(minHeight: _isCompact ? 56 : 58),
           padding: EdgeInsets.symmetric(horizontal: _isCompact ? 8 : 12),
           decoration: BoxDecoration(
-            color: hovered ? const Color(0x0DFFFFFF) : null,
+            color: hovered ? AppColors.veil(0x0D) : null,
             borderRadius: BorderRadius.circular(_isCompact ? 10 : 11),
           ),
           child: Row(
@@ -273,7 +273,7 @@ class TrackTableRow extends StatelessWidget {
           DownloadProgressBar(
             fraction: progress.determinateFraction,
             height: 4,
-            trackColor: const Color(0x17FFFFFF),
+            trackColor: AppColors.veil(0x17),
             gradient: AppGradients.progressCyan,
           ),
           const SizedBox(height: 5),
@@ -359,7 +359,7 @@ class TrackTableRow extends StatelessWidget {
             shape: BoxShape.circle,
             color: hovered
                 ? AppColors.tint(AppColors.error, 0.2)
-                : const Color(0x0DFFFFFF),
+                : AppColors.veil(0x0D),
           ),
           child: Icon(
             Icons.close,
@@ -400,7 +400,7 @@ class _LikeHeart extends ConsumerWidget {
           height: 30,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: hovered ? const Color(0x14FFFFFF) : null,
+            color: hovered ? AppColors.veil(0x14) : null,
           ),
           child: Icon(
             isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,

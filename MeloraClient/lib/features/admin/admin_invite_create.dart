@@ -588,7 +588,7 @@ class _Chip extends StatelessWidget {
           decoration: BoxDecoration(
             color: isOn
                 ? AppColors.tint(AppColors.blue, 0.2)
-                : AppColors.tint(Colors.white, 0.07),
+                : AppColors.veil(0x12),
             borderRadius: BorderRadius.circular(99),
             border: isOn
                 ? Border.all(color: AppColors.tint(AppColors.blue, 0.5))
@@ -654,10 +654,10 @@ class AdminFlowButton extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: isSecondary ? null : AppGradients.cta,
             color: isSecondary && !isDesktop
-                ? AppColors.tint(Colors.white, 0.07)
+                ? AppColors.veil(0x12)
                 : null,
             border: isSecondary && isDesktop
-                ? Border.all(color: AppColors.tint(Colors.white, 0.12))
+                ? Border.all(color: AppColors.veil(0x1F))
                 : null,
             borderRadius: BorderRadius.circular(radius),
           ),
@@ -784,7 +784,7 @@ class _CodeRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.tint(Colors.white, 0.07),
+                color: AppColors.veil(0x12),
                 borderRadius: BorderRadius.circular(99),
               ),
               child: Text(

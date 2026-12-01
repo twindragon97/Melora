@@ -245,7 +245,7 @@ class _RecentSearch extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: hovered ? const Color(0x0DFFFFFF) : null,
+          color: hovered ? AppColors.veil(0x0D) : null,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -253,8 +253,8 @@ class _RecentSearch extends StatelessWidget {
             Container(
               width: 28,
               height: 28,
-              decoration: const BoxDecoration(
-                color: Color(0x0FFFFFFF),
+              decoration: BoxDecoration(
+                color: AppColors.veil(0x0F),
                 shape: BoxShape.circle,
               ),
               child: Icon(

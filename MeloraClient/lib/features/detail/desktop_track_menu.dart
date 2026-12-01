@@ -46,7 +46,7 @@ Future<void> showDesktopTrackMenu(
     elevation: 12,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: Color(0x17FFFFFF)),
+      side: BorderSide(color: AppColors.veil(0x17)),
     ),
     constraints: const BoxConstraints(minWidth: 200),
     items: <PopupMenuEntry<TrackAction>>[

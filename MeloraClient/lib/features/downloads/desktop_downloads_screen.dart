@@ -396,7 +396,7 @@ class _Group extends StatelessWidget {
           decoration: BoxDecoration(
             color: const Color(0xFF0F111E),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x0FFFFFFF)),
+            border: Border.all(color: AppColors.veil(0x0F)),
           ),
           child: Column(
             children: <Widget>[
@@ -464,8 +464,8 @@ class _DownloadRow extends ConsumerWidget {
       constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: showDivider
-          ? const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0x0AFFFFFF))),
+          ? BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.veil(0x0A))),
             )
           : null,
       child: Row(
@@ -519,7 +519,7 @@ class _DownloadRow extends ConsumerWidget {
                   DownloadProgressBar(
                     fraction: fraction,
                     height: 5,
-                    trackColor: const Color(0x17FFFFFF),
+                    trackColor: AppColors.veil(0x17),
                     gradient: AppGradients.progressCyan,
                   ),
                   const SizedBox(height: 6),
@@ -577,7 +577,7 @@ class _DownloadRow extends ConsumerWidget {
                           shape: BoxShape.circle,
                           color: hovered
                               ? AppColors.tint(AppColors.error, 0.2)
-                              : const Color(0x0FFFFFFF),
+                              : AppColors.veil(0x0F),
                         ),
                         child: Icon(
                           Icons.close_rounded,
@@ -669,7 +669,7 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: const _DashedBorderPainter(radius: 18),
+      painter: _DashedBorderPainter(radius: 18, color: AppColors.veil(0x1A)),
       child: Container(
         padding: const EdgeInsets.all(50),
         decoration: BoxDecoration(
@@ -686,9 +686,14 @@ class _Empty extends StatelessWidget {
                 gradient: AppGradients.emptyDownloads,
                 borderRadius: BorderRadius.circular(26),
               ),
-              child: const CustomPaint(
-                size: Size(38, 38),
-                painter: _DashedBorderPainter(radius: 12, dash: 5, width: 2),
+              child: CustomPaint(
+                size: const Size(38, 38),
+                painter: _DashedBorderPainter(
+                  radius: 12,
+                  color: AppColors.veil(0x4D),
+                  dash: 5,
+                  width: 2,
+                ),
               ),
             ),
             const SizedBox(height: 13),
@@ -744,18 +749,20 @@ class _Empty extends StatelessWidget {
 class _DashedBorderPainter extends CustomPainter {
   const _DashedBorderPainter({
     required this.radius,
+    required this.color,
     this.dash = 6,
     this.width = 1,
   });
 
   final double radius;
+  final Color color;
   final double dash;
   final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Paint paint = Paint()
-      ..color = width > 1 ? const Color(0x4DFFFFFF) : const Color(0x1AFFFFFF)
+      ..color = color
       ..strokeWidth = width
       ..style = PaintingStyle.stroke;
     final Path path = Path()
@@ -774,6 +781,7 @@ class _DashedBorderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
       oldDelegate.radius != radius ||
+      oldDelegate.color != color ||
       oldDelegate.dash != dash ||
       oldDelegate.width != width;
 }

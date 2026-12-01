@@ -209,7 +209,7 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.tint(Colors.white, 0.18),
+                  color: AppColors.veil(0x2E),
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -391,10 +391,10 @@ class _ConfirmButton extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: isSecondary
-                  ? (isDesktop ? null : AppColors.tint(Colors.white, 0.07))
+                  ? (isDesktop ? null : AppColors.veil(0x12))
                   : AppColors.dangerFill,
               border: isSecondary && isDesktop
-                  ? Border.all(color: AppColors.tint(Colors.white, 0.12))
+                  ? Border.all(color: AppColors.veil(0x1F))
                   : null,
               borderRadius: BorderRadius.circular(isDesktop ? 12 : 15),
             ),

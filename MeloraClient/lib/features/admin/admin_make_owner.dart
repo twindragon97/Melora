@@ -257,7 +257,7 @@ class _MakeOwnerViewState extends ConsumerState<MakeOwnerView> {
                 width: 42,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.tint(Colors.white, 0.18),
+                  color: AppColors.veil(0x2E),
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -343,7 +343,7 @@ class _PasswordField extends StatelessWidget {
       borderSide: BorderSide(
         color: hasError
             ? AppColors.deleteBullet
-            : AppColors.tint(Colors.white, 0.1),
+            : AppColors.veil(0x1A),
       ),
     );
     return Column(
@@ -456,10 +456,10 @@ class _SheetButton extends StatelessWidget {
             decoration: BoxDecoration(
               gradient: isSecondary ? null : AppGradients.primary(shell),
               color: isSecondary && !isDesktop
-                  ? AppColors.tint(Colors.white, 0.07)
+                  ? AppColors.veil(0x12)
                   : null,
               border: isSecondary && isDesktop
-                  ? Border.all(color: AppColors.tint(Colors.white, 0.12))
+                  ? Border.all(color: AppColors.veil(0x1F))
                   : null,
               borderRadius: BorderRadius.circular(isDesktop ? 12 : 15),
             ),

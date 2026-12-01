@@ -131,7 +131,7 @@ class _ParallelJobsPickerState extends State<_ParallelJobsPicker> {
               width: 42,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.tint(Colors.white, 0.18),
+                color: AppColors.veil(0x2E),
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
@@ -215,7 +215,7 @@ class _ParallelJobsPickerState extends State<_ParallelJobsPicker> {
           decoration: BoxDecoration(
             color: isOn
                 ? AppColors.tint(AppColors.blue, 0.2)
-                : AppColors.tint(Colors.white, 0.07),
+                : AppColors.veil(0x12),
             borderRadius: BorderRadius.circular(99),
             // Borde de 1 px en todos: la maqueta usa `inset box-shadow`, que no
             // cambia el tamaño, y `Border.all` solo en el marcado sumaría 2 px.

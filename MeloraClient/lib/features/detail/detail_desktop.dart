@@ -579,13 +579,13 @@ class DesktopHeroButton extends StatelessWidget {
             color: active
                 ? AppColors.tint(AppColors.blue, 0.16)
                 : hovered && enabled
-                ? const Color(0x1AFFFFFF)
-                : const Color(0x12FFFFFF),
+                ? AppColors.veil(0x1A)
+                : AppColors.veil(0x12),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: active
                   ? AppColors.tint(AppColors.blue, 0.5)
-                  : const Color(0x1CFFFFFF),
+                  : AppColors.veil(0x1C),
             ),
           ),
           child: Row(

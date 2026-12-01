@@ -63,7 +63,7 @@ class DesktopOnboardingFrame extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: AppColors.app,
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: const Color(0x0FFFFFFF)),
+                    border: Border.all(color: AppColors.veil(0x0F)),
                     boxShadow: const <BoxShadow>[
                       BoxShadow(
                         color: Color(0xF2000000),

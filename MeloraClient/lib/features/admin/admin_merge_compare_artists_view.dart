@@ -372,7 +372,9 @@ class _ArtistColumn extends StatelessWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: isKept ? AppColors.success : Colors.white24,
+                            color: isKept
+                                ? AppColors.success
+                                : AppColors.veil(0x3D),
                             width: 2,
                           ),
                         ),
