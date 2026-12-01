@@ -4699,6 +4699,36 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-408 · M30: tema claro e idioma español, las cuatro decisiones de apariencia (2026-12-01, decidida)
+
+El owner pidió, tras el APROBADO de M25: tema oscuro **y claro**, español, revisarlo en el emulador para que no se
+salgan los textos, y la opción «Reduced motion» **con una explicación de qué es**.
+
+**Lo primero, porque cambia la pregunta: tres de las cuatro no son ajustes.** Medido antes de contestar:
+**1530** usos de `AppColors.` en 117 ficheros y **cero** `Theme.of(context)`; **2243** usos de `AppStrings.`;
+**1498** cadenas; y **ninguna** infraestructura de i18n. O sea que hoy **no existe el punto por donde cambiar el
+tema**. Y **«Reduced motion» ya existe** (`settings_screen.dart:710`): lo que falta es la explicación.
+
+**Decisión de alcance: los dos juntos, como un milestone (M30)**, porque las dos obligan a mirar cada pantalla y
+mirarlas una vez en cuatro combinaciones sale más barato que dos veces en dos.
+
+**Las cuatro decisiones:**
+
+1. **Tema: Oscuro, Claro y Automático** (siguiendo al sistema), como Apple Music y YouTube Music.
+2. **Español de España con tuteo**, que es el trato de Spotify y YouTube Music en España.
+3. **La paleta clara la propongo yo y él la aprueba**, derivada de la oscura, con la identidad intacta y
+   **contraste AA** comprobado, enseñada en el emulador sobre pantallas reales antes de extenderla.
+4. **El idioma sigue al del sistema** y se puede forzar desde Apariencia.
+
+**Lo que dijo la investigación, y es la razón de que la 3 se decida así:** `look-at-spotify-first.md` obliga a mirar
+Spotify primero, y **Spotify no tiene tema claro**. La petición lleva años abierta en su foro y la respuesta ha sido
+que no; todo lo demás son apaños de terceros. Así que aquí **no hay referencia que copiar** y la paleta es una
+decisión propia, dicha como propia.
+
+Ficha: `docs/specifications/m30-appearance.md`. **Necesita un ADR antes de código**, porque el patrón de colores y
+textos cambia y la opción barata (getters en vez de `Theme.of`) tiene un riesgo que hay que **medir**: un getter que
+lee estado global no provoca reconstrucción.
+
 ### D-407 · M25 (copias de seguridad) APROBADO (2026-12-01, decidida)
 
 **Decisión del owner: APROBADO**, con el fleco de §114 anotado para después en vez de arreglado antes.
