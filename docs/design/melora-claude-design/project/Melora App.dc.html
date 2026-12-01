@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+  a{color:#7FB0FF;text-decoration:none}a:hover{color:#C08BFF}
+  ::-webkit-scrollbar{width:0;height:0}
+  @keyframes eq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1.5)}}
+  @keyframes shimmer{0%{background-position:-260px 0}100%{background-position:260px 0}}
+  @keyframes glow{0%,100%{opacity:.5}50%{opacity:.95}}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</helmet>
+
+<div style="min-height:100vh;display:flex;align-items:flex-start;justify-content:center;gap:34px;padding:36px 28px 60px;background:radial-gradient(1100px 620px at 20% -10%,rgba(46,123,255,.16),transparent 60%),radial-gradient(900px 600px at 88% 8%,rgba(255,45,135,.11),transparent 62%),#07080F">
+
+  <div style="display:flex;flex-direction:column;gap:16px;align-items:center">
+    <div style="position:relative;width:393px;height:830px;border-radius:46px;padding:9px;background:linear-gradient(160deg,#2b2f45,#0c0e18 40%,#23263a);box-shadow:0 50px 90px -30px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.05)">
+      <div style="position:relative;width:100%;height:100%;border-radius:38px;overflow:hidden;background:#0A0B14">
+
+        <div style="position:absolute;top:0;left:0;right:0;height:34px;z-index:40;display:flex;align-items:center;justify-content:space-between;padding:0 20px;font:700 12.5px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.9);pointer-events:none">
+          <span style="letter-spacing:.2px">9:41</span>
+          <div style="display:flex;align-items:center;gap:5px">
+            <span style="display:flex;align-items:flex-end;gap:1.5px"><span style="width:3px;height:5px;background:currentColor;border-radius:1px"></span><span style="width:3px;height:8px;background:currentColor;border-radius:1px"></span><span style="width:3px;height:11px;background:currentColor;border-radius:1px"></span></span>
+            <span style="width:12px;height:11px;border-radius:2px;border:1.5px solid currentColor;position:relative"><span style="position:absolute;inset:2px;background:currentColor;border-radius:1px"></span></span>
+          </div>
+        </div>
+
+        <div style="position:absolute;inset:0;overflow-y:auto;overflow-x:hidden">
+          <sc-if value="{{ isSplash }}" hint-placeholder-val="{{ true }}">
+            <div style="min-height:812px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:radial-gradient(520px 380px at 50% 38%,rgba(139,61,255,.28),transparent 70%),linear-gradient(180deg,#0A0B14,#120A22 60%,#0A0B14)">
+              <div style="animation:rise .7s ease both">
+                <img src="assets/melora-logo.png" alt="Melora" width="150" height="150" style="display:block;width:150px;height:150px;object-fit:contain;filter:drop-shadow(0 18px 40px rgba(139,61,255,.55))">
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;animation:rise .7s ease .12s both">
+                <div style="font:800 40px/1 'Plus Jakarta Sans',sans-serif;letter-spacing:-1.4px;color:#F3F4FA">Melora</div>
+                <div style="font:600 11px 'Plus Jakarta Sans',sans-serif;letter-spacing:4.6px;color:#8E93AE;text-transform:uppercase">{{ t.tagline }}</div>
+              </div>
+              <div style="position:absolute;bottom:96px;display:flex;align-items:flex-end;gap:3px;height:34px;opacity:.85">
+                <sc-for list="{{ bars }}" as="b" hint-placeholder-count="24">
+                  <span style="width:3px;border-radius:2px;background:linear-gradient(180deg,#2E7BFF,#FF2D87);height:{{ b.h }}px;animation:glow 1.6s ease-in-out infinite"></span>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isServer }}" hint-placeholder-val="{{ false }}">
+            <div style="min-height:812px;padding:96px 26px 40px;display:flex;flex-direction:column;gap:26px;background:radial-gradient(460px 320px at 50% 0%,rgba(46,123,255,.2),transparent 70%)">
+              <img src="assets/melora-logo.png" alt="Melora" width="52" height="52" style="display:block;width:52px;height:52px;object-fit:contain">
+              <div style="display:flex;flex-direction:column;gap:11px">
+                <h1 style="margin:0;font:800 30px/1.15 'Plus Jakarta Sans',sans-serif;letter-spacing:-1px;color:#F3F4FA">{{ t.welcome }}</h1>
+                <p style="margin:0;font:500 15px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE;max-width:300px">{{ t.welcomeSub }}</p>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:9px">
+                <label style="font:700 11.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#6F748F">{{ t.serverUrl }}</label>
+                <div style="display:flex;align-items:center;gap:10px;min-height:54px;padding:0 16px;border-radius:16px;background:#131524;border:1px solid {{ serverBorder }}">
+                  <span style="font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">https://music.melora.io</span>
+                </div>
+                <sc-if value="{{ serverMsg }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;align-items:flex-start;gap:9px;padding:12px 14px;border-radius:14px;background:{{ serverMsgBg }}">
+                    <span style="flex:none;width:7px;height:7px;border-radius:50%;margin-top:6px;background:{{ serverMsgColor }}"></span>
+                    <div style="display:flex;flex-direction:column;gap:3px">
+                      <span style="font:700 13px 'Plus Jakarta Sans',sans-serif;color:{{ serverMsgColor }}">{{ serverMsg }}</span>
+                      <span style="font:500 12.5px/1.45 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ serverMsgSub }}</span>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+              <button onClick="{{ onConnect }}" style="border:0;cursor:pointer;min-height:54px;border-radius:16px;font:700 15.5px 'Plus Jakarta Sans',sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);box-shadow:0 14px 34px -14px rgba(139,61,255,.9)" style-hover="filter:brightness(1.08)">{{ connectLabel }}</button>
+              <div style="display:flex;align-items:center;gap:14px;color:#4E5372"><span style="flex:1;height:1px;background:rgba(255,255,255,.09)"></span><span style="font:600 11.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase">{{ t.or }}</span><span style="flex:1;height:1px;background:rgba(255,255,255,.09)"></span></div>
+              <button onClick="{{ onQr }}" style="cursor:pointer;min-height:54px;border-radius:16px;background:transparent;border:1px solid rgba(255,255,255,.14);font:700 15px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA" style-hover="background:rgba(255,255,255,.05)">{{ t.scanQr }}</button>
+              <div style="margin-top:auto;display:flex;flex-direction:column;gap:12px">
+                <span style="font:700 11px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#4E5372">{{ t.demoStates }}</span>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                  <sc-for list="{{ serverDemos }}" as="d" hint-placeholder-count="4">
+                    <button onClick="{{ d.on }}" style="cursor:pointer;min-height:36px;padding:0 14px;border-radius:99px;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:{{ d.fg }};background:{{ d.bg }};border:1px solid {{ d.bd }}">{{ d.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isLogin }}" hint-placeholder-val="{{ false }}">
+            <div style="min-height:812px;padding:96px 26px 40px;display:flex;flex-direction:column;gap:24px;background:radial-gradient(460px 320px at 50% 0%,rgba(255,45,135,.14),transparent 70%)">
+              <div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:99px;background:rgba(53,214,164,.1);align-self:flex-start">
+                <span style="width:7px;height:7px;border-radius:50%;background:#35D6A4;box-shadow:0 0 10px #35D6A4"></span>
+                <span style="font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#35D6A4">music.melora.io · {{ t.online }}</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <h1 style="margin:0;font:800 30px/1.15 'Plus Jakarta Sans',sans-serif;letter-spacing:-1px;color:#F3F4FA">{{ t.welcomeBack }}</h1>
+                <p style="margin:0;font:500 15px/1.5 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ t.loginSub }}</p>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:14px">
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <label style="font:700 11.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#6F748F">{{ t.username }}</label>
+                  <div style="display:flex;align-items:center;min-height:54px;padding:0 16px;border-radius:16px;background:#131524;border:1px solid rgba(46,123,255,.45);font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">joel</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <label style="font:700 11.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#6F748F">{{ t.password }}</label>
+                  <div style="display:flex;align-items:center;justify-content:space-between;min-height:54px;padding:0 16px;border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.09)">
+                    <span style="font:600 16px 'Plus Jakarta Sans',sans-serif;letter-spacing:4px;color:#F3F4FA">••••••••</span>
+                    <span style="font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF">{{ t.show }}</span>
+                  </div>
+                </div>
+              </div>
+              <button onClick="{{ onToggleRemember }}" style="cursor:pointer;background:transparent;border:0;padding:0;display:flex;align-items:center;gap:11px;min-height:44px;text-align:left">
+                <span style="flex:none;width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:{{ rememberBg }};border:1px solid {{ rememberBd }};font:800 12px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ rememberMark }}</span>
+                <span style="font:500 14px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ t.remember }}</span>
+              </button>
+              <button onClick="{{ onSignIn }}" style="border:0;cursor:pointer;min-height:54px;border-radius:16px;font:700 15.5px 'Plus Jakarta Sans',sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);box-shadow:0 14px 34px -14px rgba(139,61,255,.9)" style-hover="filter:brightness(1.08)">{{ t.signIn }}</button>
+              <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+                <span style="font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ t.serverLabel }}</span>
+                <button onClick="{{ onBackToServer }}" style="align-self:flex-start;background:transparent;border:0;padding:0;cursor:pointer;font:700 13.5px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF">music.melora.io · {{ t.change }}</button>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isHome }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 0 0;display:flex;flex-direction:column;gap:28px">
+              <div style="padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <span style="font:600 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:.3px;color:#8E93AE">{{ t.greetingKicker }}</span>
+                  <h1 style="margin:0;font:800 25px/1.15 'Plus Jakarta Sans',sans-serif;letter-spacing:-.9px;color:#F3F4FA">{{ t.greeting }}</h1>
+                </div>
+                <button onClick="{{ goProfile }}" style="flex:none;width:42px;height:42px;border-radius:50%;border:0;cursor:pointer;background:linear-gradient(140deg,#2E7BFF,#8B3DFF 55%,#FF2D87);font:800 15px 'Plus Jakarta Sans',sans-serif;color:#fff">J</button>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:13px">
+                <h2 style="margin:0;padding:0 20px;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.recentlyPlayed }}</h2>
+                <div style="display:flex;gap:12px;overflow-x:auto;padding:0 20px 4px">
+                  <sc-for list="{{ recent }}" as="c" hint-placeholder-count="4">
+                    <button onClick="{{ c.on }}" style="flex:none;width:132px;border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;gap:9px;text-align:left">
+                      <span style="position:relative;width:132px;height:132px;border-radius:16px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:{{ c.grad }};box-shadow:0 16px 30px -18px rgba(0,0,0,.9)">
+                        <span style="position:absolute;inset:0;background:linear-gradient(155deg,rgba(255,255,255,.18),transparent 60%)"></span>
+                        <span style="position:relative;font:800 30px 'Plus Jakarta Sans',sans-serif;letter-spacing:-1px;color:rgba(255,255,255,.94)">{{ c.initials }}</span>
+                      </span>
+                      <span style="display:flex;flex-direction:column;gap:2px">
+                        <span style="font:700 13.5px/1.3 'Plus Jakarta Sans',sans-serif;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.title }}</span>
+                        <span style="font:500 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.sub }}</span>
+                      </span>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:13px">
+                <div style="padding:0 20px;display:flex;align-items:baseline;justify-content:space-between">
+                  <h2 style="margin:0;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.madeForYou }}</h2>
+                  <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ t.privateToYou }}</span>
+                </div>
+                <div style="display:flex;gap:13px;overflow-x:auto;padding:0 20px 4px">
+                  <sc-for list="{{ mixes }}" as="m" hint-placeholder-count="2">
+                    <button onClick="{{ m.on }}" style="flex:none;width:212px;height:238px;border:0;cursor:pointer;padding:16px;border-radius:22px;background:{{ m.grad }};position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:7px;text-align:left;box-shadow:0 22px 44px -24px rgba(0,0,0,.95)">
+                      <span style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.14),transparent 45%,rgba(6,7,14,.6))"></span>
+                      <span style="position:absolute;top:14px;left:16px;padding:5px 11px;border-radius:99px;background:rgba(10,11,20,.45);font:700 10.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:rgba(255,255,255,.92)">{{ m.badge }}</span>
+                      <span style="position:relative;font:800 22px/1.15 'Plus Jakarta Sans',sans-serif;letter-spacing:-.7px;color:#fff">{{ m.title }}</span>
+                      <span style="position:relative;font:500 12.5px/1.4 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.78)">{{ m.sub }}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:6px;padding:0 20px">
+                <h2 style="margin:0 0 4px;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.quickPicks }}</h2>
+                <sc-for list="{{ quickPicks }}" as="r" hint-placeholder-count="4">
+                  <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                </sc-for>
+              </div>
+
+              <sc-if value="{{ recoUnlocked }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:13px;animation:rise .5s ease both">
+                  <div style="padding:0 20px;display:flex;align-items:center;gap:9px">
+                    <h2 style="margin:0;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.becauseYou }}</h2>
+                    <span style="padding:4px 9px;border-radius:99px;background:linear-gradient(100deg,#2E7BFF,#FF2D87);font:800 9.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#fff">{{ t.new }}</span>
+                  </div>
+                  <div style="display:flex;gap:12px;overflow-x:auto;padding:0 20px 4px">
+                    <sc-for list="{{ reco }}" as="c" hint-placeholder-count="3">
+                      <button onClick="{{ c.on }}" style="flex:none;width:126px;border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;gap:9px;text-align:left">
+                        <span style="position:relative;width:126px;height:126px;border-radius:16px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:{{ c.grad }};box-shadow:0 0 0 1px rgba(255,45,135,.35),0 16px 30px -18px rgba(0,0,0,.9)">
+                          <span style="position:relative;font:800 28px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.94)">{{ c.initials }}</span>
+                        </span>
+                        <span style="display:flex;flex-direction:column;gap:2px">
+                          <span style="font:700 13.5px/1.3 'Plus Jakarta Sans',sans-serif;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.title }}</span>
+                          <span style="font:500 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ c.sub }}</span>
+                        </span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+
+              <div style="display:flex;flex-direction:column;gap:13px;padding-bottom:150px">
+                <h2 style="margin:0;padding:0 20px;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.yourPlaylists }}</h2>
+                <div style="display:flex;gap:12px;overflow-x:auto;padding:0 20px 4px">
+                  <sc-for list="{{ playlists }}" as="c" hint-placeholder-count="3">
+                    <button onClick="{{ c.on }}" style="flex:none;width:150px;border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;gap:9px;text-align:left">
+                      <span style="position:relative;width:150px;height:150px;border-radius:18px;overflow:hidden;display:flex;align-items:flex-end;padding:12px;background:{{ c.grad }};box-shadow:0 18px 34px -20px rgba(0,0,0,.9)">
+                        <span style="position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(6,7,14,.55))"></span>
+                        <span style="position:relative;font:800 17px/1.15 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:#fff">{{ c.title }}</span>
+                      </span>
+                      <span style="font:500 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ c.sub }}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isSearch }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 0 150px;display:flex;flex-direction:column;gap:22px">
+              <div style="padding:0 20px;display:flex;flex-direction:column;gap:14px">
+                <h1 style="margin:0;font:800 25px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.9px;color:#F3F4FA">{{ t.searchTitle }}</h1>
+                <div onClick="{{ onSearchTap }}" style="cursor:pointer;display:flex;align-items:center;gap:11px;min-height:52px;padding:0 16px;border-radius:16px;background:#131524;border:1px solid rgba(46,123,255,.4)">
+                  <span style="flex:none;width:14px;height:14px;border-radius:50%;border:2px solid #7FB0FF"></span>
+                  <span style="flex:1;font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:{{ searchColor }}">{{ searchText }}</span>
+                  <sc-if value="{{ searched }}" hint-placeholder-val="{{ false }}">
+                    <button onClick="{{ onSearchClear }}" aria-label="Clear" style="width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,.07);cursor:pointer;color:#B7BBD0;font:700 12px 'Plus Jakarta Sans',sans-serif">✕</button>
+                  </sc-if>
+                </div>
+                <div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px">
+                  <sc-for list="{{ searchChips }}" as="c" hint-placeholder-count="4">
+                    <button onClick="{{ c.on }}" style="flex:none;min-height:36px;padding:0 15px;border-radius:99px;cursor:pointer;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:{{ c.fg }};background:{{ c.bg }};border:1px solid {{ c.bd }}">{{ c.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+
+              <sc-if value="{{ searchIdle }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex;flex-direction:column;gap:22px">
+                  <div style="padding:0 20px;display:flex;flex-direction:column;gap:4px">
+                    <h2 style="margin:0 0 4px;font:700 15.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.recentSearches }}</h2>
+                    <sc-for list="{{ recentSearches }}" as="r" hint-placeholder-count="3">
+                      <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:12px;min-height:46px;background:transparent;border:0;cursor:pointer;text-align:left;padding:0">
+                        <span style="flex:none;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;font:700 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">↺</span>
+                        <span style="flex:1;font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ r.label }}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                  <div style="padding:0 20px;display:flex;flex-direction:column;gap:12px">
+                    <h2 style="margin:0;font:700 15.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.browse }}</h2>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">
+                      <sc-for list="{{ browseTiles }}" as="b" hint-placeholder-count="6">
+                        <button onClick="{{ b.on }}" style="border:0;cursor:pointer;height:86px;border-radius:16px;padding:13px;background:{{ b.grad }};display:flex;align-items:flex-end;text-align:left;font:800 15px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#fff">{{ b.label }}</button>
+                      </sc-for>
+                    </div>
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ searched }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:24px;animation:rise .3s ease both">
+                  <div style="padding:0 20px;display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                      <span style="width:6px;height:6px;border-radius:50%;background:#35D6A4"></span>
+                      <h2 style="margin:0;font:700 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#35D6A4">{{ t.onYourServer }}</h2>
+                    </div>
+                    <sc-for list="{{ resultsLocal }}" as="r" hint-placeholder-count="2">
+                      <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                    </sc-for>
+                  </div>
+                  <div style="padding:0 20px;display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+                      <span style="width:6px;height:6px;border-radius:50%;background:#6F748F"></span>
+                      <h2 style="margin:0;font:700 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#8E93AE">{{ t.notOnServer }}</h2>
+                    </div>
+                    <p style="margin:0 0 6px;font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ t.notOnServerSub }}</p>
+                    <sc-for list="{{ resultsExternal }}" as="r" hint-placeholder-count="3">
+                      <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isDownloads }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:22px">
+              <div style="display:flex;flex-direction:column;gap:11px">
+                <h1 style="margin:0;font:800 25px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.9px;color:#F3F4FA">{{ t.downloads }}</h1>
+                <div style="display:flex;align-items:center;gap:9px;align-self:flex-start;padding:8px 13px;border-radius:99px;background:rgba(46,123,255,.1);border:1px solid rgba(46,123,255,.22)">
+                  <span style="width:7px;height:7px;border-radius:50%;background:#7FB0FF;box-shadow:0 0 10px #2E7BFF"></span>
+                  <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF">{{ t.toYourServer }}</span>
+                </div>
+              </div>
+              <sc-if value="{{ dlEmpty }}" hint-placeholder-val="{{ false }}">
+                <div style="margin-top:56px;display:flex;flex-direction:column;align-items:center;gap:13px;text-align:center">
+                  <div style="width:104px;height:104px;border-radius:30px;background:linear-gradient(150deg,rgba(46,123,255,.22),rgba(255,45,135,.18));display:flex;align-items:center;justify-content:center">
+                    <div style="width:42px;height:42px;border-radius:14px;border:2px dashed rgba(255,255,255,.3)"></div>
+                  </div>
+                  <span style="font:800 19px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:#F3F4FA">{{ t.dlEmptyTitle }}</span>
+                  <span style="font:500 13.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE;max-width:250px">{{ t.dlEmptySub }}</span>
+                  <button onClick="{{ goSearch }}" style="margin-top:6px;min-height:46px;padding:0 22px;border:0;border-radius:99px;cursor:pointer;background:linear-gradient(100deg,#00C2FF,#8B3DFF 55%,#FF2D87);font:700 14px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ t.findMusic }}</button>
+                </div>
+              </sc-if>
+              <sc-for list="{{ dlGroups }}" as="g" hint-placeholder-count="3">
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between">
+                    <h2 style="margin:0;font:700 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:{{ g.color }}">{{ g.label }}</h2>
+                    <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ g.count }}</span>
+                  </div>
+                  <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="2">
+                    <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                  </sc-for>
+                </div>
+              </sc-for>
+              <div style="padding:15px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:7px">
+                <span style="font:700 13.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.serverNote }}</span>
+                <span style="font:500 12.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ t.serverNoteSub }}</span>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isDetail }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:0 0 150px;display:flex;flex-direction:column;gap:20px">
+              <div style="position:relative;padding:56px 20px 22px;display:flex;flex-direction:column;gap:16px;background:{{ detail.hero }}">
+                <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,20,.1),#0A0B14)"></div>
+                <button onClick="{{ goBack }}" aria-label="Back" style="position:relative;align-self:flex-start;width:40px;height:40px;border:0;border-radius:50%;background:rgba(10,11,20,.5);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+                <div style="position:relative;display:flex;align-items:flex-end;gap:16px">
+                  <span style="flex:none;width:128px;height:128px;border-radius:{{ detail.radius }};overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center;background:{{ detail.grad }};box-shadow:0 26px 46px -22px rgba(0,0,0,.95)">
+                    <span style="position:absolute;inset:0;background:linear-gradient(155deg,rgba(255,255,255,.2),transparent 55%)"></span>
+                    <span style="position:relative;font:800 36px 'Plus Jakarta Sans',sans-serif;letter-spacing:-1.4px;color:rgba(255,255,255,.95)">{{ detail.initials }}</span>
+                  </span>
+                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;padding-bottom:4px">
+                    <span style="font:700 10.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#B7BBD0">{{ detail.kicker }}</span>
+                    <span style="font:800 24px/1.12 'Plus Jakarta Sans',sans-serif;letter-spacing:-1px;color:#F3F4FA">{{ detail.title }}</span>
+                    <span style="font:500 12.5px/1.45 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ detail.meta }}</span>
+                  </span>
+                </div>
+                <div style="position:relative;display:flex;align-items:center;gap:10px">
+                  <button onClick="{{ detail.onPlay }}" style="flex:1;min-height:50px;border:0;border-radius:15px;cursor:pointer;background:linear-gradient(100deg,#00C2FF,#8B3DFF 55%,#FF2D87);box-shadow:0 16px 32px -16px rgba(139,61,255,.9);font:700 14.5px 'Plus Jakarta Sans',sans-serif;color:#fff" style-hover="filter:brightness(1.1)">{{ t.play }}</button>
+                  <button onClick="{{ detail.onShuffle }}" aria-label="Shuffle" style="flex:none;width:50px;height:50px;border-radius:15px;cursor:pointer;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);font:700 15px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">⤨</button>
+                  <button onClick="{{ detail.onDownload }}" aria-label="Download all" style="flex:none;width:50px;height:50px;border-radius:15px;cursor:pointer;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);font:700 15px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">⤓</button>
+                </div>
+              </div>
+
+              <sc-if value="{{ detail.stats }}" hint-placeholder-val="{{ false }}">
+                <div style="margin:0 20px;padding:15px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:12px">
+                  <div style="display:flex;flex-wrap:wrap;gap:8px">
+                    <sc-for list="{{ detail.stats }}" as="s" hint-placeholder-count="3">
+                      <span style="display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;background:{{ s.bg }};font:700 12px 'Plus Jakarta Sans',sans-serif;color:{{ s.fg }}">
+                        <span style="width:6px;height:6px;border-radius:50%;background:{{ s.fg }}"></span>{{ s.label }}
+                      </span>
+                    </sc-for>
+                  </div>
+                  <span style="font:500 12.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ detail.note }}</span>
+                </div>
+              </sc-if>
+
+              <div style="padding:0 20px;display:flex;flex-direction:column;gap:2px">
+                <sc-for list="{{ detail.tracks }}" as="r" hint-placeholder-count="6">
+                  <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                </sc-for>
+              </div>
+
+              <sc-if value="{{ detail.albums }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:13px">
+                  <h2 style="margin:0;padding:0 20px;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.albums }}</h2>
+                  <div style="display:flex;gap:12px;overflow-x:auto;padding:0 20px 4px">
+                    <sc-for list="{{ detail.albums }}" as="c" hint-placeholder-count="3">
+                      <button onClick="{{ c.on }}" style="flex:none;width:126px;border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;gap:8px;text-align:left">
+                        <span style="width:126px;height:126px;border-radius:16px;background:{{ c.grad }};display:flex;align-items:center;justify-content:center;font:800 27px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.94)">{{ c.initials }}</span>
+                        <span style="font:700 13px/1.3 'Plus Jakarta Sans',sans-serif;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.title }}</span>
+                        <span style="font:500 11.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ c.sub }}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ detail.similar }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:13px">
+                  <h2 style="margin:0;padding:0 20px;font:700 16.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.similarArtists }}</h2>
+                  <div style="display:flex;gap:14px;overflow-x:auto;padding:0 20px 4px">
+                    <sc-for list="{{ detail.similar }}" as="c" hint-placeholder-count="3">
+                      <button onClick="{{ c.on }}" style="flex:none;width:96px;border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;align-items:center;gap:9px">
+                        <span style="width:96px;height:96px;border-radius:50%;background:{{ c.grad }};display:flex;align-items:center;justify-content:center;font:800 23px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.94)">{{ c.initials }}</span>
+                        <span style="font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0;text-align:center">{{ c.title }}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isLibrary }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:22px">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+                <h1 style="margin:0;font:800 25px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.9px;color:#F3F4FA">{{ t.yourLibrary }}</h1>
+                <span style="font:600 11.5px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ t.privateToYou }}</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:2px">
+                <sc-for list="{{ libRows }}" as="r" hint-placeholder-count="5">
+                  <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 4px;background:transparent;border:0;cursor:pointer;text-align:left;border-radius:14px" style-hover="background:rgba(255,255,255,.04)">
+                    <span style="flex:none;width:48px;height:48px;border-radius:14px;background:{{ r.grad }};display:flex;align-items:center;justify-content:center;font:700 17px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ r.icon }}</span>
+                    <span style="flex:1;display:flex;flex-direction:column;gap:3px">
+                      <span style="font:700 15px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ r.label }}</span>
+                      <span style="font:500 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ r.sub }}</span>
+                    </span>
+                    <span style="flex:none;font:700 17px 'Plus Jakarta Sans',sans-serif;color:#4E5372">›</span>
+                  </button>
+                </sc-for>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <h2 style="margin:0;font:700 16px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.recentlyAdded }}</h2>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                  <sc-for list="{{ libGrid }}" as="c" hint-placeholder-count="4">
+                    <button onClick="{{ c.on }}" style="border:0;padding:0;cursor:pointer;background:transparent;display:flex;flex-direction:column;gap:8px;text-align:left">
+                      <span style="width:100%;aspect-ratio:1;border-radius:16px;background:{{ c.grad }};display:flex;align-items:center;justify-content:center;font:800 28px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.94)">{{ c.initials }}</span>
+                      <span style="font:700 13px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.title }}</span>
+                      <span style="font:500 11.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ c.sub }}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:20px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <button onClick="{{ goBack }}" aria-label="Back" style="flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.06);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+                <h1 style="margin:0;font:800 23px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.8px;color:#F3F4FA">{{ list.title }}</h1>
+              </div>
+              <div style="display:flex;align-items:center;gap:9px;align-self:flex-start;padding:8px 13px;border-radius:99px;background:{{ list.badgeBg }}">
+                <span style="width:7px;height:7px;border-radius:50%;background:{{ list.badgeFg }}"></span>
+                <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:{{ list.badgeFg }}">{{ list.badge }}</span>
+              </div>
+              <sc-if value="{{ list.empty }}" hint-placeholder-val="{{ false }}">
+                <div style="margin-top:56px;display:flex;flex-direction:column;align-items:center;gap:13px;text-align:center">
+                  <div style="width:100px;height:100px;border-radius:50%;background:linear-gradient(150deg,rgba(255,45,135,.24),rgba(139,61,255,.16));display:flex;align-items:center;justify-content:center;font:400 38px 'Plus Jakarta Sans',sans-serif;color:rgba(255,255,255,.55)">{{ list.emptyIcon }}</div>
+                  <span style="font:800 19px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:#F3F4FA">{{ list.emptyTitle }}</span>
+                  <span style="font:500 13.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE;max-width:240px">{{ list.emptySub }}</span>
+                  <button onClick="{{ goHome }}" style="margin-top:6px;min-height:46px;padding:0 22px;border:0;border-radius:99px;cursor:pointer;background:linear-gradient(100deg,#00C2FF,#8B3DFF 55%,#FF2D87);font:700 14px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ t.discover }}</button>
+                </div>
+              </sc-if>
+              <sc-for list="{{ list.groups }}" as="g" hint-placeholder-count="2">
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <sc-if value="{{ g.label }}" hint-placeholder-val="{{ true }}">
+                    <h2 style="margin:0 0 2px;font:700 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#6F748F">{{ g.label }}</h2>
+                  </sc-if>
+                  <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                    <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                  </sc-for>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isProfile }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:22px">
+              <div style="display:flex;align-items:center;gap:15px">
+                <span style="flex:none;width:68px;height:68px;border-radius:50%;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87);display:flex;align-items:center;justify-content:center;font:800 25px 'Plus Jakarta Sans',sans-serif;color:#fff">J</span>
+                <span style="display:flex;flex-direction:column;gap:5px">
+                  <span style="font:800 22px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.7px;color:#F3F4FA">joel</span>
+                  <span style="font:500 13px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ t.profileMeta }}</span>
+                </span>
+              </div>
+              <div style="padding:16px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:14px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                  <span style="font:700 14px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">music.melora.io</span>
+                  <span style="display:flex;align-items:center;gap:7px;padding:6px 11px;border-radius:99px;background:rgba(53,214,164,.12);font:700 11.5px 'Plus Jakarta Sans',sans-serif;color:#35D6A4">
+                    <span style="width:6px;height:6px;border-radius:50%;background:#35D6A4"></span>{{ t.online }}
+                  </span>
+                </div>
+                <div style="display:flex;gap:22px">
+                  <sc-for list="{{ serverStats }}" as="s" hint-placeholder-count="3">
+                    <span style="display:flex;flex-direction:column;gap:3px">
+                      <span style="font:800 17px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ s.value }}</span>
+                      <span style="font:500 11.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ s.label }}</span>
+                    </span>
+                  </sc-for>
+                </div>
+              </div>
+              <sc-if value="{{ isAdmin }}" hint-placeholder-val="{{ true }}">
+                <div style="display:flex;flex-direction:column;gap:11px;padding:16px;border-radius:18px;background:linear-gradient(150deg,rgba(255,178,56,.1),rgba(139,61,255,.08));border:1px solid rgba(255,178,56,.22)">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                    <span style="font:800 15px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.3px;color:#F3F4FA">{{ t.adminTitle }}</span>
+                    <span style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B">
+                      <span style="width:5px;height:5px;border-radius:50%;background:#FFC46B"></span>{{ t.adminBadge }}
+                    </span>
+                  </div>
+                  <span style="font:500 12.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ t.adminSub }}</span>
+                  <div style="display:flex;flex-direction:column;gap:2px">
+                    <sc-for list="{{ adminRows }}" as="r" hint-placeholder-count="4">
+                      <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 4px;background:transparent;border:0;cursor:pointer;text-align:left;border-radius:12px" style-hover="background:rgba(255,255,255,.05)">
+                        <span style="flex:none;width:32px;height:32px;border-radius:10px;background:rgba(255,178,56,.14);display:flex;align-items:center;justify-content:center;font:700 12px 'Plus Jakarta Sans',sans-serif;color:#FFC46B">{{ r.icon }}</span>
+                        <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                          <span style="font:600 14px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ r.label }}</span>
+                          <span style="font:500 11.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ r.sub }}</span>
+                        </span>
+                        <span style="flex:none;font:700 15px 'Plus Jakarta Sans',sans-serif;color:#6F748F">›</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+
+              <div style="display:flex;flex-direction:column;gap:2px">
+                <sc-for list="{{ profileRows }}" as="r" hint-placeholder-count="7">
+                  <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:13px;min-height:56px;padding:8px 4px;background:transparent;border:0;cursor:pointer;text-align:left;border-radius:12px" style-hover="background:rgba(255,255,255,.04)">
+                    <span style="flex:none;width:34px;height:34px;border-radius:11px;background:{{ r.iconBg }};display:flex;align-items:center;justify-content:center;font:700 13px 'Plus Jakarta Sans',sans-serif;color:{{ r.iconFg }}">{{ r.icon }}</span>
+                    <span style="flex:1;font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:{{ r.color }}">{{ r.label }}</span>
+                    <span style="flex:none;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ r.value }}</span>
+                    <span style="flex:none;font:700 16px 'Plus Jakarta Sans',sans-serif;color:#4E5372">›</span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isSub }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:20px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <button onClick="{{ closeSub }}" aria-label="Back" style="flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.06);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+                <h1 style="margin:0;font:800 21px/1.2 'Plus Jakarta Sans',sans-serif;letter-spacing:-.7px;color:#F3F4FA">{{ sub.title }}</h1>
+              </div>
+              <sc-if value="{{ sub.isAdmin }}" hint-placeholder-val="{{ false }}">
+                <span style="align-self:flex-start;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B">
+                  <span style="width:5px;height:5px;border-radius:50%;background:#FFC46B"></span>{{ t.adminBadge }}
+                </span>
+              </sc-if>
+              <sc-if value="{{ sub.sub }}" hint-placeholder-val="{{ true }}">
+                <p style="margin:0;font:500 13.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ sub.sub }}</p>
+              </sc-if>
+
+              <sc-if value="{{ sub.avatar }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;align-items:center;gap:15px;padding:16px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07)">
+                  <span style="flex:none;width:64px;height:64px;border-radius:50%;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87);display:flex;align-items:center;justify-content:center;font:800 24px 'Plus Jakarta Sans',sans-serif;color:#fff">J</span>
+                  <span style="flex:1;display:flex;flex-direction:column;gap:4px">
+                    <span style="font:800 18px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:#F3F4FA">joel</span>
+                    <span style="font:500 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ sub.avatarSub }}</span>
+                  </span>
+                  <button onClick="{{ sub.onAvatar }}" style="flex:none;min-height:36px;padding:0 13px;border:0;border-radius:99px;cursor:pointer;background:rgba(255,255,255,.07);font:700 11.5px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ t.change }}</button>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ sub.stats }}" hint-placeholder-val="{{ false }}">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                  <sc-for list="{{ sub.stats }}" as="s" hint-placeholder-count="4">
+                    <div style="padding:13px 15px;border-radius:14px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:5px">
+                      <span style="font:700 10px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE">{{ s.label }}</span>
+                      <span style="font:800 20px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:{{ s.color }}">{{ s.value }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ sub.bar }}" hint-placeholder-val="{{ false }}">
+                <div style="padding:16px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:11px">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
+                    <span style="font:700 13.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ sub.bar.label }}</span>
+                    <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ sub.bar.meta }}</span>
+                  </div>
+                  <div style="height:8px;border-radius:5px;background:rgba(255,255,255,.09);overflow:hidden;display:flex">
+                    <sc-for list="{{ sub.bar.parts }}" as="p" hint-placeholder-count="3">
+                      <span style="height:100%;width:{{ p.pct }}%;background:{{ p.color }}"></span>
+                    </sc-for>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:12px">
+                    <sc-for list="{{ sub.bar.parts }}" as="p" hint-placeholder-count="3">
+                      <span style="display:flex;align-items:center;gap:7px;font:600 11.5px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">
+                        <span style="width:8px;height:8px;border-radius:3px;background:{{ p.color }}"></span>{{ p.label }}
+                      </span>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-for list="{{ sub.sections }}" as="g" hint-placeholder-count="2">
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <sc-if value="{{ g.label }}" hint-placeholder-val="{{ true }}">
+                    <span style="font:700 11.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F">{{ g.label }}</span>
+                  </sc-if>
+                  <div style="border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column">
+                    <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                      <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:12px;min-height:58px;padding:11px 15px;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;text-align:left" style-hover="background:rgba(255,255,255,.035)">
+                        <sc-if value="{{ r.initials }}" hint-placeholder-val="{{ false }}">
+                          <span style="flex:none;width:36px;height:36px;border-radius:11px;background:{{ r.grad }};display:flex;align-items:center;justify-content:center;font:800 12px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ r.initials }}</span>
+                        </sc-if>
+                        <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+                          <span style="font:600 14px 'Plus Jakarta Sans',sans-serif;color:{{ r.color }}">{{ r.label }}</span>
+                          <sc-if value="{{ r.sub }}" hint-placeholder-val="{{ true }}">
+                            <span style="font:500 12px/1.45 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ r.sub }}</span>
+                          </sc-if>
+                        </span>
+                        <sc-if value="{{ r.tag }}" hint-placeholder-val="{{ false }}">
+                          <span style="flex:none;padding:5px 10px;border-radius:99px;background:{{ r.tagBg }};font:700 10.5px 'Plus Jakarta Sans',sans-serif;color:{{ r.tagColor }}">{{ r.tag }}</span>
+                        </sc-if>
+                        <sc-if value="{{ r.isToggle }}" hint-placeholder-val="{{ false }}">
+                          <span style="flex:none;width:44px;height:26px;border-radius:99px;background:{{ r.trackBg }};padding:3px;display:flex;align-items:center;justify-content:{{ r.knobPos }};box-sizing:border-box;transition:background .2s">
+                            <span style="width:20px;height:20px;border-radius:50%;background:#fff"></span>
+                          </span>
+                        </sc-if>
+                        <sc-if value="{{ r.value }}" hint-placeholder-val="{{ false }}">
+                          <span style="flex:none;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF">{{ r.value }}</span>
+                        </sc-if>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+
+              <sc-if value="{{ sub.action }}" hint-placeholder-val="{{ false }}">
+                <button onClick="{{ sub.action.on }}" style="min-height:50px;border-radius:15px;border:0;cursor:pointer;font:700 14px 'Plus Jakarta Sans',sans-serif;color:#fff;background:{{ sub.action.bg }}">{{ sub.action.label }}</button>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:22px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <button onClick="{{ goProfile }}" aria-label="Back" style="flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.06);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+                <h1 style="margin:0;font:800 23px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.8px;color:#F3F4FA">{{ t.settings }}</h1>
+              </div>
+              <sc-for list="{{ settingsGroups }}" as="g" hint-placeholder-count="3">
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <h2 style="margin:0;font:700 12px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F">{{ g.label }}</h2>
+                  <div style="border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column">
+                    <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                      <button onClick="{{ r.on }}" style="display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 15px;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer;text-align:left" style-hover="background:rgba(255,255,255,.03)">
+                        <span style="flex:1;display:flex;flex-direction:column;gap:3px">
+                          <span style="font:600 14.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ r.label }}</span>
+                          <sc-if value="{{ r.sub }}" hint-placeholder-val="{{ true }}">
+                            <span style="font:500 12px/1.4 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ r.sub }}</span>
+                          </sc-if>
+                        </span>
+                        <sc-if value="{{ r.isToggle }}" hint-placeholder-val="{{ true }}">
+                          <span style="flex:none;width:44px;height:26px;border-radius:99px;background:{{ r.trackBg }};padding:3px;display:flex;align-items:center;justify-content:{{ r.knobPos }};box-sizing:border-box;transition:background .2s">
+                            <span style="width:20px;height:20px;border-radius:50%;background:#fff"></span>
+                          </span>
+                        </sc-if>
+                        <sc-if value="{{ r.value }}" hint-placeholder-val="{{ false }}">
+                          <span style="flex:none;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF">{{ r.value }}</span>
+                        </sc-if>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </sc-for>
+              <button onClick="{{ onSignOut }}" style="min-height:50px;border-radius:15px;cursor:pointer;background:rgba(255,77,94,.1);border:1px solid rgba(255,77,94,.25);font:700 14px 'Plus Jakarta Sans',sans-serif;color:#FF8A95">{{ t.signOut }}</button>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isLastfm }}" hint-placeholder-val="{{ false }}">
+            <div style="padding:46px 20px 150px;display:flex;flex-direction:column;gap:20px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <button onClick="{{ goProfile }}" aria-label="Back" style="flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.06);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+                <h1 style="margin:0;font:800 23px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.8px;color:#F3F4FA">Last.fm</h1>
+              </div>
+              <div style="padding:20px;border-radius:22px;background:linear-gradient(150deg,rgba(255,45,135,.14),rgba(46,123,255,.1));border:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:13px">
+                <span style="font:800 20px/1.25 'Plus Jakarta Sans',sans-serif;letter-spacing:-.6px;color:#F3F4FA">{{ lastfm.title }}</span>
+                <span style="font:500 13.5px/1.55 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ lastfm.sub }}</span>
+                <div style="display:flex;flex-direction:column;gap:9px">
+                  <sc-for list="{{ lastfm.perks }}" as="p" hint-placeholder-count="3">
+                    <span style="display:flex;align-items:center;gap:10px;font:600 13px 'Plus Jakarta Sans',sans-serif;color:{{ p.color }}">
+                      <span style="flex:none;width:17px;height:17px;border-radius:50%;background:{{ p.dotBg }};display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff">✓</span>{{ p.label }}
+                    </span>
+                  </sc-for>
+                </div>
+                <button onClick="{{ onToggleLastfm }}" style="margin-top:4px;min-height:50px;border-radius:15px;border:0;cursor:pointer;font:700 14.5px 'Plus Jakarta Sans',sans-serif;color:#fff;background:{{ lastfm.btnBg }}">{{ lastfm.btn }}</button>
+              </div>
+              <sc-if value="{{ lastfm.on }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;flex-direction:column;gap:10px">
+                  <h2 style="margin:0;font:700 12.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#6F748F">{{ t.scrobbled }}</h2>
+                  <sc-for list="{{ lastfm.rows }}" as="r" hint-placeholder-count="3">
+                    <dc-import name="TrackRow" row="{{ r }}" hint-size="100%,62px"></dc-import>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ isPlaceholder }}" hint-placeholder-val="{{ false }}">
+            <div style="min-height:812px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:40px">
+              <span style="font:700 15px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ screenTitle }}</span>
+              <span style="font:500 13px/1.5 'Plus Jakarta Sans',sans-serif;color:#6F748F;text-align:center;max-width:220px">{{ t.comingNext }}</span>
+            </div>
+          </sc-if>
+        </div>
+
+        <sc-if value="{{ showMini }}" hint-placeholder-val="{{ false }}">
+          <div onClick="{{ openPlayer }}" style="position:absolute;left:10px;right:10px;bottom:74px;z-index:30;cursor:pointer;border-radius:18px;overflow:hidden;background:#1C1F33;box-shadow:0 18px 40px -18px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06)">
+            <div style="display:flex;align-items:center;gap:12px;padding:9px 12px">
+              <span style="position:relative;flex:none;width:42px;height:42px;border-radius:11px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:{{ np.grad }};font:800 14px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ np.initials }}</span>
+              <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+                <span style="font:700 13.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ np.title }}</span>
+                <span style="font:500 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ np.artist }}</span>
+              </span>
+              <button onClick="{{ onFavNp }}" aria-label="Favorite" style="flex:none;width:44px;height:44px;border:0;border-radius:50%;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;font:600 18px 'Plus Jakarta Sans',sans-serif;color:{{ favColor }}">{{ favGlyph }}</button>
+              <button onClick="{{ onTogglePlay }}" aria-label="Play" style="flex:none;width:44px;height:44px;border:0;border-radius:50%;cursor:pointer;background:linear-gradient(135deg,#2E7BFF,#8B3DFF);display:flex;align-items:center;justify-content:center;font:700 14px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ playGlyph }}</button>
+            </div>
+            <div style="height:3px;background:rgba(255,255,255,.08)"><div style="height:100%;background:linear-gradient(90deg,#2E7BFF,#8B3DFF 60%,#FF2D87);width:{{ progPct }}%"></div></div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ showNav }}" hint-placeholder-val="{{ false }}">
+          <div style="position:absolute;left:0;right:0;bottom:0;z-index:31;height:74px;display:flex;align-items:flex-start;padding:8px 6px 0;background:linear-gradient(180deg,rgba(10,11,20,.75),#0A0B14 45%);border-top:1px solid rgba(255,255,255,.06);backdrop-filter:blur(14px)">
+            <sc-for list="{{ navItems }}" as="n" hint-placeholder-count="5">
+              <button onClick="{{ n.on }}" style="flex:1;min-height:52px;border:0;background:transparent;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px 0">
+                <span style="width:22px;height:22px;display:flex;align-items:center;justify-content:center;position:relative">
+                  <span style="width:18px;height:18px;border-radius:{{ n.radius }};border:2px solid {{ n.color }};background:{{ n.fill }}"></span>
+                  <sc-if value="{{ n.dot }}" hint-placeholder-val="{{ false }}">
+                    <span style="position:absolute;top:-2px;right:-3px;min-width:15px;height:15px;padding:0 3px;border-radius:99px;background:linear-gradient(120deg,#2E7BFF,#FF2D87);font:800 9px/15px 'Plus Jakarta Sans',sans-serif;color:#fff;text-align:center">{{ n.dot }}</span>
+                  </sc-if>
+                </span>
+                <span style="font:600 10.5px 'Plus Jakarta Sans',sans-serif;letter-spacing:.1px;color:{{ n.color }}">{{ n.label }}</span>
+              </button>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ playerOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="position:absolute;inset:0;z-index:50;animation:rise .3s ease both;display:flex;flex-direction:column;padding:44px 22px 26px;background:linear-gradient(180deg,{{ np.tint }} 0%,#0A0B14 58%),#0A0B14">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <button onClick="{{ closePlayer }}" aria-label="Collapse" style="width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.07);cursor:pointer;color:#F3F4FA;font:700 15px 'Plus Jakarta Sans',sans-serif">⌄</button>
+              <span style="font:700 11px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.5px;text-transform:uppercase;color:#8E93AE">{{ t.playingFrom }}</span>
+              <button onClick="{{ openQueue }}" aria-label="Queue" style="width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.07);cursor:pointer;color:#F3F4FA;font:700 15px 'Plus Jakarta Sans',sans-serif">≡</button>
+            </div>
+            <div style="margin-top:26px;position:relative;width:100%;aspect-ratio:1;border-radius:26px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:{{ np.grad }};box-shadow:0 40px 70px -30px rgba(0,0,0,.95)">
+              <span style="position:absolute;inset:0;background:linear-gradient(155deg,rgba(255,255,255,.18),transparent 55%)"></span>
+              <span style="position:relative;font:800 76px 'Plus Jakarta Sans',sans-serif;letter-spacing:-3px;color:rgba(255,255,255,.95)">{{ np.initials }}</span>
+            </div>
+            <div style="margin-top:26px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px">
+              <div style="min-width:0;display:flex;flex-direction:column;gap:6px">
+                <span style="font:800 24px/1.2 'Plus Jakarta Sans',sans-serif;letter-spacing:-.8px;color:#F3F4FA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ np.title }}</span>
+                <span style="font:500 14.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ np.artist }}</span>
+              </div>
+              <button onClick="{{ onFavNp }}" aria-label="Favorite" style="flex:none;width:48px;height:48px;border:0;border-radius:50%;cursor:pointer;background:rgba(255,255,255,.06);font:600 21px 'Plus Jakarta Sans',sans-serif;color:{{ favColor }}" style-hover="background:rgba(255,255,255,.1)">{{ favGlyph }}</button>
+            </div>
+            <div style="margin-top:22px;display:flex;flex-direction:column;gap:9px">
+              <div style="height:6px;border-radius:4px;background:rgba(255,255,255,.1);position:relative">
+                <div style="height:100%;border-radius:4px;background:linear-gradient(90deg,#2E7BFF,#8B3DFF 60%,#FF2D87);width:{{ progPct }}%"></div>
+                <span style="position:absolute;top:-4px;left:{{ progPct }}%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;box-shadow:0 0 14px rgba(255,45,135,.8)"></span>
+              </div>
+              <div style="display:flex;justify-content:space-between;font:600 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE;font-variant-numeric:tabular-nums"><span>{{ elapsed }}</span><span>{{ np.dur }}</span></div>
+            </div>
+            <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between">
+              <button onClick="{{ onShuffle }}" aria-label="Shuffle" style="width:48px;height:48px;border:0;border-radius:50%;background:transparent;cursor:pointer;font:700 16px 'Plus Jakarta Sans',sans-serif;color:{{ shuffleColor }}">⤨</button>
+              <button onClick="{{ onPrev }}" aria-label="Previous" style="width:52px;height:52px;border:0;border-radius:50%;background:transparent;cursor:pointer;font:700 20px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">⏮</button>
+              <button onClick="{{ onTogglePlay }}" aria-label="Play" style="width:72px;height:72px;border:0;border-radius:50%;cursor:pointer;background:linear-gradient(135deg,#2E7BFF,#8B3DFF 55%,#FF2D87);box-shadow:0 18px 40px -14px rgba(139,61,255,.85);font:700 22px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ playGlyph }}</button>
+              <button onClick="{{ onNext }}" aria-label="Next" style="width:52px;height:52px;border:0;border-radius:50%;background:transparent;cursor:pointer;font:700 20px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">⏭</button>
+              <button onClick="{{ onRepeat }}" aria-label="Repeat" style="width:48px;height:48px;border:0;border-radius:50%;background:transparent;cursor:pointer;font:700 16px 'Plus Jakarta Sans',sans-serif;color:{{ repeatColor }}">⟳</button>
+            </div>
+            <div style="margin-top:auto;display:flex;gap:10px">
+              <button onClick="{{ openAddToPlaylist }}" style="flex:1;min-height:46px;border-radius:14px;cursor:pointer;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);font:700 13px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.addToPlaylist }}</button>
+              <button onClick="{{ openQueue }}" style="flex:1;min-height:46px;border-radius:14px;cursor:pointer;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);font:700 13px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.queue }}</button>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ queueOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="position:absolute;inset:0;z-index:55;display:flex;flex-direction:column;background:linear-gradient(180deg,{{ np.tint }} 0%,#0A0B14 45%),#0A0B14;animation:rise .28s ease both">
+            <div style="flex:none;padding:44px 20px 14px;display:flex;align-items:center;gap:12px">
+              <button onClick="{{ closeQueue }}" aria-label="Back" style="flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.08);cursor:pointer;color:#F3F4FA;font:700 16px 'Plus Jakarta Sans',sans-serif">‹</button>
+              <span style="flex:1;font:800 20px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.7px;color:#F3F4FA">{{ t.queue }}</span>
+              <button onClick="{{ onClearQueue }}" style="flex:none;min-height:36px;padding:0 14px;border:0;border-radius:99px;cursor:pointer;background:rgba(255,255,255,.07);font:700 12px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ t.clearQueue }}</button>
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:0 20px 30px;display:flex;flex-direction:column;gap:22px">
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span style="font:700 12px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F">{{ t.nowPlayingLabel }}</span>
+                <div style="display:flex;align-items:center;gap:13px;padding:11px;border-radius:16px;background:rgba(46,123,255,.1);border:1px solid rgba(46,123,255,.25)">
+                  <span style="position:relative;flex:none;width:48px;height:48px;border-radius:12px;overflow:hidden;background:{{ np.grad }};display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:14px">
+                    <span style="width:3px;height:9px;border-radius:2px;background:#7FB0FF;animation:eq 900ms ease-in-out infinite"></span>
+                    <span style="width:3px;height:15px;border-radius:2px;background:#C08BFF;animation:eq 900ms ease-in-out infinite .18s"></span>
+                    <span style="width:3px;height:7px;border-radius:2px;background:#FF7FB8;animation:eq 900ms ease-in-out infinite .36s"></span>
+                  </span>
+                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+                    <span style="font:700 14.5px 'Plus Jakarta Sans',sans-serif;color:#7FB0FF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ np.title }}</span>
+                    <span style="font:500 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ np.artist }}</span>
+                  </span>
+                  <span style="flex:none;font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE;font-variant-numeric:tabular-nums">{{ elapsed }} / {{ np.dur }}</span>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
+                  <span style="font:700 12px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F">{{ t.nextUp }}</span>
+                  <span style="font:600 12px 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ queueMeta }}</span>
+                </div>
+                <sc-if value="{{ queueEmpty }}" hint-placeholder-val="{{ false }}">
+                  <div style="padding:26px 18px;border-radius:18px;background:#131524;border:1px dashed rgba(255,255,255,.12);display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center">
+                    <span style="font:700 14.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ t.queueEmptyTitle }}</span>
+                    <span style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:#8E93AE;max-width:230px">{{ t.queueEmptySub }}</span>
+                  </div>
+                </sc-if>
+                <sc-for list="{{ queueRows }}" as="q" hint-placeholder-count="4">
+                  <div style="display:flex;align-items:center;gap:11px;padding:5px 2px;border-radius:14px" style-hover="background:rgba(255,255,255,.04)">
+                    <span style="flex:none;width:20px;display:flex;flex-direction:column;gap:3px;align-items:center;color:#4E5372;cursor:grab">
+                      <span style="width:12px;height:2px;border-radius:2px;background:currentColor"></span>
+                      <span style="width:12px;height:2px;border-radius:2px;background:currentColor"></span>
+                      <span style="width:12px;height:2px;border-radius:2px;background:currentColor"></span>
+                    </span>
+                    <span style="flex:1;min-width:0">
+                      <dc-import name="TrackRow" row="{{ q.row }}" hint-size="100%,62px"></dc-import>
+                    </span>
+                    <button onClick="{{ q.onRemove }}" aria-label="Remove" style="flex:none;width:36px;height:36px;border:0;border-radius:50%;background:rgba(255,255,255,.06);cursor:pointer;font:700 12px 'Plus Jakarta Sans',sans-serif;color:#8E93AE" style-hover="background:rgba(255,77,94,.18);color:#FF8A95">✕</button>
+                  </div>
+                </sc-for>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span style="font:700 12px 'Plus Jakarta Sans',sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F">{{ t.fromSource }}</span>
+                <div style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07)">
+                  <span style="flex:none;width:44px;height:44px;border-radius:12px;background:linear-gradient(150deg,#00C2FF,#8B3DFF 55%,#FF2D87);display:flex;align-items:center;justify-content:center;font:800 14px 'Plus Jakarta Sans',sans-serif;color:#fff">RC</span>
+                  <span style="flex:1;display:flex;flex-direction:column;gap:3px">
+                    <span style="font:700 14px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">Rock Classics</span>
+                    <span style="font:500 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ t.playlistOf }} · joel</span>
+                  </span>
+                  <button onClick="{{ goPlaylist }}" style="flex:none;min-height:36px;padding:0 14px;border:0;border-radius:99px;cursor:pointer;background:rgba(255,255,255,.07);font:700 12px 'Plus Jakarta Sans',sans-serif;color:#B7BBD0">{{ t.open }}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}">
+          <div onClick="{{ closeSheet }}" style="position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.68);display:flex;align-items:flex-end">
+            <div style="width:100%;max-height:78%;overflow-y:auto;border-radius:26px 26px 0 0;background:#131524;border-top:1px solid rgba(255,255,255,.08);padding:14px 20px 28px;animation:rise .28s ease both">
+              <div style="width:42px;height:4px;border-radius:3px;background:rgba(255,255,255,.18);margin:0 auto 16px"></div>
+              <h3 style="margin:0 0 6px;font:800 19px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.5px;color:#F3F4FA">{{ sheetTitle }}</h3>
+              <p style="margin:0 0 16px;font:500 13.5px/1.5 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ sheetSub }}</p>
+              <sc-for list="{{ sheetRows }}" as="s" hint-placeholder-count="3">
+                <button onClick="{{ s.on }}" style="width:100%;display:flex;align-items:center;gap:13px;text-align:left;padding:11px 12px;margin-bottom:8px;border-radius:16px;cursor:pointer;background:{{ s.bg }};border:1px solid {{ s.bd }}">
+                  <span style="flex:none;width:44px;height:44px;border-radius:12px;background:{{ s.grad }};display:flex;align-items:center;justify-content:center;font:800 14px 'Plus Jakarta Sans',sans-serif;color:#fff">{{ s.initials }}</span>
+                  <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+                    <span style="font:700 14.5px 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ s.title }}</span>
+                    <span style="font:500 12.5px 'Plus Jakarta Sans',sans-serif;color:#8E93AE">{{ s.sub }}</span>
+                  </span>
+                  <span style="flex:none;font:700 12.5px 'Plus Jakarta Sans',sans-serif;color:{{ s.tagColor }}">{{ s.tag }}</span>
+                </button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+          <div style="position:absolute;left:16px;right:16px;bottom:158px;z-index:70;padding:13px 16px;border-radius:15px;background:#1C1F33;box-shadow:0 20px 40px -18px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.08);display:flex;align-items:center;gap:11px;animation:rise .25s ease both">
+            <span style="width:8px;height:8px;border-radius:50%;background:linear-gradient(120deg,#2E7BFF,#FF2D87)"></span>
+            <span style="font:600 13.5px/1.4 'Plus Jakarta Sans',sans-serif;color:#F3F4FA">{{ toast }}</span>
+          </div>
+        </sc-if>
+
+        <div style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:112px;height:4px;border-radius:3px;background:rgba(255,255,255,.28);z-index:80;pointer-events:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="width:236px;display:flex;flex-direction:column;gap:18px;padding-top:6px">
+    <div style="display:flex;flex-direction:column;gap:7px">
+      <span style="font:800 19px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.6px;color:#F3F4FA">Melora</span>
+      <span style="font:500 12.5px/1.5 'Plus Jakarta Sans',sans-serif;color:#6F748F">{{ t.railHint }}</span>
+    </div>
+    <div style="display:flex;gap:7px">
+      <sc-for list="{{ langs }}" as="l" hint-placeholder-count="2">
+        <button onClick="{{ l.on }}" style="flex:1;min-height:36px;border-radius:11px;cursor:pointer;font:700 12px 'Plus Jakarta Sans',sans-serif;color:{{ l.fg }};background:{{ l.bg }};border:1px solid {{ l.bd }}">{{ l.label }}</button>
+      </sc-for>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{ jumpItems }}" as="j" hint-placeholder-count="12">
+        <button onClick="{{ j.on }}" style="display:flex;align-items:center;gap:9px;text-align:left;min-height:34px;padding:0 11px;border-radius:9px;cursor:pointer;background:{{ j.bg }};border:1px solid {{ j.bd }};font:600 12.5px 'Plus Jakarta Sans',sans-serif;color:{{ j.fg }}">
+          <span style="font-variant-numeric:tabular-nums;color:#4E5372;font-weight:700">{{ j.n }}</span>{{ j.label }}
+        </button>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:720,&quot;height&quot;:920},&quot;isAdmin&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Account&quot;}}">
+const G = {
+  thunder: 'linear-gradient(140deg,#2E7BFF,#8B3DFF)',
+  black: 'linear-gradient(140deg,#151828,#5B2E9E)',
+  puppets: 'linear-gradient(140deg,#8B3DFF,#FF2D87)',
+  gnr: 'linear-gradient(140deg,#FF2D87,#F2A8F0)',
+  zep: 'linear-gradient(140deg,#0EA5E9,#2E7BFF)',
+  queen: 'linear-gradient(140deg,#6E3BFF,#2E7BFF)',
+  mix: 'linear-gradient(150deg,#2E7BFF,#8B3DFF 55%,#FF2D87)',
+  night: 'linear-gradient(150deg,#101427,#3A1C6B)'
+};
+const CAT = [
+  { id: 'thunder', title: 'Thunderstruck', artist: 'AC/DC', album: 'The Razors Edge', dur: '4:52', secs: 292, grad: G.thunder, initials: 'RE', tint: 'rgba(46,123,255,.35)' },
+  { id: 'black', title: 'Back in Black', artist: 'AC/DC', album: 'Back in Black', dur: '4:15', secs: 255, grad: G.black, initials: 'BB', tint: 'rgba(91,46,158,.4)' },
+  { id: 'highway', title: 'Highway to Hell', artist: 'AC/DC', album: 'Highway to Hell', dur: '3:28', secs: 208, grad: G.thunder, initials: 'HH', tint: 'rgba(46,123,255,.32)' },
+  { id: 'shoot', title: 'Shoot to Thrill', artist: 'AC/DC', album: 'Back in Black', dur: '5:17', secs: 317, grad: G.black, initials: 'BB', tint: 'rgba(91,46,158,.4)' },
+  { id: 'puppets', title: 'Master of Puppets', artist: 'Metallica', album: 'Master of Puppets', dur: '8:35', secs: 515, grad: G.puppets, initials: 'MP', tint: 'rgba(139,61,255,.36)' },
+  { id: 'sandman', title: 'Enter Sandman', artist: 'Metallica', album: 'Metallica', dur: '5:31', secs: 331, grad: G.puppets, initials: 'MT', tint: 'rgba(139,61,255,.36)' },
+  { id: 'sweet', title: "Sweet Child O' Mine", artist: "Guns N' Roses", album: 'Appetite for Destruction', dur: '5:56', secs: 356, grad: G.gnr, initials: 'AD', tint: 'rgba(255,45,135,.3)' },
+  { id: 'welcome', title: 'Welcome to the Jungle', artist: "Guns N' Roses", album: 'Appetite for Destruction', dur: '4:34', secs: 274, grad: G.gnr, initials: 'AD', tint: 'rgba(255,45,135,.3)' },
+  { id: 'kashmir', title: 'Kashmir', artist: 'Led Zeppelin', album: 'Physical Graffiti', dur: '8:28', secs: 508, grad: G.zep, initials: 'PG', tint: 'rgba(14,165,233,.3)' },
+  { id: 'rhapsody', title: 'Bohemian Rhapsody', artist: 'Queen', album: 'A Night at the Opera', dur: '5:55', secs: 355, grad: G.queen, initials: 'NO', tint: 'rgba(110,59,255,.34)' }
+];
+const STR = {
+  en: {
+    tagline: 'Your music, your way', welcome: 'Connect to your server', welcomeSub: 'Melora streams from the library on your own machine. Point it at your server to begin.',
+    serverUrl: 'Server URL', or: 'or', scanQr: 'Scan QR code', demoStates: 'Try a connection state', online: 'Online',
+    welcomeBack: 'Welcome back', loginSub: 'Sign in to your account on this server.', username: 'Username', password: 'Password', show: 'Show',
+    remember: 'Remember this device', signIn: 'Sign in', serverLabel: 'Server', change: 'Change',
+    connect: 'Connect', connecting: 'Connecting…', retry: 'Try again', continue: 'Continue',
+    greetingKicker: 'Good evening', greeting: 'Ready when you are, Joel', recentlyPlayed: 'Recently played', madeForYou: 'Made for you',
+    privateToYou: 'Only yours', quickPicks: 'Quick picks', becauseYou: 'Because you played AC/DC', new: 'New', yourPlaylists: 'Your playlists',
+    playingFrom: 'Now playing', addToPlaylist: 'Add to playlist', queue: 'Queue', comingNext: 'This screen is next in the build.',
+    railHint: 'Interactive prototype. Jump to any screen, or follow the flow from the splash.',
+    stAvailable: 'On your server', stDownloading: 'Downloading', stQueued: 'Queued', stFailed: 'Failed', stUnavailable: 'Not on your server', stAwaiting: 'Needs your pick',
+    download: 'Download', choose: 'Choose', favAdded: 'Added to your Liked Songs', favRemoved: 'Removed from Liked Songs',
+    srvConnecting: 'Reaching your server', srvConnectingSub: 'Checking melora.io over your network.',
+    srvOffline: "Couldn't connect to your server", srvOfflineSub: 'Check your connection or try again.',
+    srvInvalid: 'That address is not a Melora server', srvInvalidSub: 'Melora expects a server running version 1.4 or newer.',
+    srvAuth: 'Authentication required', srvAuthSub: 'This server asks every device to sign in.',
+    srvOk: 'Server found', srvOkSub: 'melora.io · 12,480 tracks · version 1.6',
+    clearQueue: 'Clear', nowPlayingLabel: 'Now playing', nextUp: 'Next up', fromSource: 'Playing from',
+    queueEmptyTitle: 'Nothing queued', queueEmptySub: 'Melora will keep playing from Rock Classics when this track ends.', open: 'Open',
+    searchTitle: 'Search', searchPlaceholder: 'Songs, artists, albums', searchQuery: 'thunderstruck',
+    recentSearches: 'Recent searches', browse: 'Browse', onYourServer: 'On your server', notOnServer: 'Not on your server yet',
+    notOnServerSub: 'Melora found these elsewhere. Download one and it lands on your server for good.',
+    downloads: 'Downloads', toYourServer: 'Saved to your server, not your phone',
+    dlEmptyTitle: 'Nothing downloading', dlEmptySub: 'Search for a track that is not on your server and Melora will fetch it.', findMusic: 'Find music',
+    serverNote: 'Downloads live on your server', serverNoteSub: 'Every device signed into music.melora.io plays them straight away. No re-downloading.',
+    play: 'Play', albums: 'Albums', similarArtists: 'Similar artists', yourLibrary: 'Your library', recentlyAdded: 'Recently added',
+    discover: 'Discover music', profileMeta: 'Listener since 2023 · 12,480 tracks', settings: 'Settings', signOut: 'Sign out',
+    scrobbled: 'Recently scrobbled', history: 'Listening history', favorites: 'Liked songs', onlyYou: 'Only you can see this',
+    albumOf: 'Album', artistOf: 'Artist', playlistOf: 'Playlist', priorityNote: 'Tracks download in the order you see them. Drag to reprioritise.',
+    followers: 'monthly listeners', songs: 'songs',
+    favEmptyTitle: 'No liked songs yet', favEmptySub: 'Tap the heart on any track and it lands here.',
+    editProfile: 'Edit profile', editProfileSub: 'Display name, avatar and what other accounts see',
+    accountSec: 'Account and security', accountSecSub: 'Password, sessions, sign-in history',
+    appearance: 'Appearance', appearanceSub: 'Theme, artwork density, language',
+    notifs: 'Notifications', notifsSub: 'Downloads, new releases, server alerts',
+    privacy: 'Privacy', privacySub: 'Who sees your listening on this server',
+    device: 'This device', deviceSub: 'Cache, offline copies, playback quality',
+    helpAbout: 'Help and about', helpAboutSub: 'Version 1.6 · guides and diagnostics',
+    displayName: 'Display name', avatarLabel: 'Avatar', bio: 'About you', publicProfile: 'Visible to other accounts',
+    changePwd: 'Change password', twoFa: 'Two-factor authentication', sessions: 'Active sessions', signOutAll: 'Sign out everywhere',
+    theme: 'Theme', density: 'Artwork density', animations: 'Reduced motion',
+    notifDl: 'Download finished', notifRelease: 'New release from artists you follow', notifServer: 'Server problems',
+    privListening: 'Share what I play', privHistory: 'Keep listening history', privRecs: 'Use my history for recommendations', clearHistory: 'Clear my history',
+    cacheSize: 'Cache on this phone', clearCache: 'Clear cache', offlineCopies: 'Keep offline copies', streamQuality: 'Streaming quality',
+    version: 'Version', diagnostics: 'Send diagnostics', guides: 'Guides', licenses: 'Open source licenses',
+    admUsersTitle: 'Users and access', admUsersLead: 'Accounts that can sign in to music.melora.io.',
+    admQueueTitle: 'Server download queue', admQueueLead: 'Every job the server is working on, across all accounts.',
+    admLibraryTitle: 'Library and scanning', admLibraryLead: 'Where the server keeps music and how often it re-reads it.',
+    admStorageTitle: 'Storage and backups', admStorageLead: 'Disk usage on the machine running Melora.',
+    admSourcesTitle: 'Download sources', admSourcesLead: 'Providers the server queries when a track is missing.',
+    inviteUser: 'Invite a user', owner: 'Owner', admin: 'Admin', listener: 'Listener', invited: 'Invited',
+    pauseQueue: 'Pause the whole queue', maxJobs: 'Maximum parallel jobs', retryFailed: 'Retry failed jobs',
+    musicFolder: 'Music folder', autoScan: 'Automatic scan', scanNow: 'Scan now', watchChanges: 'Watch for file changes',
+    transcode: 'Store a transcoded copy', backupNightly: 'Nightly backup', backupNow: 'Back up now',
+    sourcePriority: 'Priority order', sourceQuality: 'Minimum quality', addSource: 'Add source',
+    stAvailableShort: 'Ready', jobs: 'jobs', job: 'job', accounts: 'accounts',
+    queueIdle: 'The server queue is empty', queueIdleSub: 'Nothing is downloading for any account right now.',
+    avatarHint: 'PNG or JPG, up to 2 MB',
+    adminTitle: 'Server administration', adminBadge: 'Admin', adminSub: 'You manage music.melora.io. These controls affect every account on the server.',
+    admUsers: 'Users and access', admUsersSub: '4 accounts · 1 invite pending',
+    admQueue: 'Server download queue', admQueueSub: 'All users · 3 active jobs',
+    admLibrary: 'Library and scanning', admLibrarySub: 'Last scan 2 hours ago',
+    admStorage: 'Storage and backups', admStorageSub: '1.2 TB used · 812 GB free',
+    admSources: 'Download sources', admSourcesSub: 'Where Melora looks for missing tracks'
+  },
+  es: {
+    tagline: 'Tu música, a tu manera', welcome: 'Conecta con tu servidor', welcomeSub: 'Melora reproduce la biblioteca de tu propia máquina. Indica tu servidor para empezar.',
+    serverUrl: 'URL del servidor', or: 'o', scanQr: 'Escanear código QR', demoStates: 'Prueba un estado de conexión', online: 'En línea',
+    welcomeBack: 'Bienvenido de nuevo', loginSub: 'Entra con tu cuenta de este servidor.', username: 'Usuario', password: 'Contraseña', show: 'Ver',
+    remember: 'Recordar este dispositivo', signIn: 'Entrar', serverLabel: 'Servidor', change: 'Cambiar',
+    connect: 'Conectar', connecting: 'Conectando…', retry: 'Reintentar', continue: 'Continuar',
+    greetingKicker: 'Buenas tardes', greeting: 'Cuando quieras, Joel', recentlyPlayed: 'Escuchado hace poco', madeForYou: 'Hecho para ti',
+    privateToYou: 'Solo tuyo', quickPicks: 'Elecciones rápidas', becauseYou: 'Porque escuchaste AC/DC', new: 'Nuevo', yourPlaylists: 'Tus playlists',
+    playingFrom: 'Reproduciendo', addToPlaylist: 'Añadir a playlist', queue: 'Cola', comingNext: 'Esta pantalla llega en el siguiente paso.',
+    railHint: 'Prototipo interactivo. Salta a cualquier pantalla o sigue el flujo desde el splash.',
+    stAvailable: 'En tu servidor', stDownloading: 'Descargando', stQueued: 'En cola', stFailed: 'Falló', stUnavailable: 'No está en tu servidor', stAwaiting: 'Elige una versión',
+    download: 'Descargar', choose: 'Elegir', favAdded: 'Añadida a tus favoritos', favRemoved: 'Quitada de favoritos',
+    srvConnecting: 'Contactando con tu servidor', srvConnectingSub: 'Comprobando melora.io en tu red.',
+    srvOffline: 'No se pudo conectar con tu servidor', srvOfflineSub: 'Revisa tu conexión o inténtalo de nuevo.',
+    srvInvalid: 'Esa dirección no es un servidor Melora', srvInvalidSub: 'Melora necesita un servidor con la versión 1.4 o superior.',
+    srvAuth: 'Se requiere autenticación', srvAuthSub: 'Este servidor pide iniciar sesión en cada dispositivo.',
+    srvOk: 'Servidor encontrado', srvOkSub: 'melora.io · 12.480 pistas · versión 1.6',
+    clearQueue: 'Vaciar', nowPlayingLabel: 'Reproduciendo', nextUp: 'A continuación', fromSource: 'Suena desde',
+    queueEmptyTitle: 'La cola está vacía', queueEmptySub: 'Melora seguirá con Rock Classics cuando acabe esta pista.', open: 'Abrir',
+    searchTitle: 'Buscar', searchPlaceholder: 'Canciones, artistas, álbumes', searchQuery: 'thunderstruck',
+    recentSearches: 'Búsquedas recientes', browse: 'Explorar', onYourServer: 'En tu servidor', notOnServer: 'Aún no está en tu servidor',
+    notOnServerSub: 'Melora las encontró fuera. Descarga una y queda en tu servidor para siempre.',
+    downloads: 'Descargas', toYourServer: 'Se guardan en tu servidor, no en el móvil',
+    dlEmptyTitle: 'Nada en descarga', dlEmptySub: 'Busca una pista que no esté en tu servidor y Melora la traerá.', findMusic: 'Buscar música',
+    serverNote: 'Las descargas viven en tu servidor', serverNoteSub: 'Cualquier dispositivo con sesión en music.melora.io las reproduce al instante. Sin volver a descargar.',
+    play: 'Reproducir', albums: 'Álbumes', similarArtists: 'Artistas similares', yourLibrary: 'Tu biblioteca', recentlyAdded: 'Añadido hace poco',
+    discover: 'Descubrir música', profileMeta: 'Oyente desde 2023 · 12.480 pistas', settings: 'Ajustes', signOut: 'Cerrar sesión',
+    scrobbled: 'Scrobbles recientes', history: 'Historial', favorites: 'Favoritos', onlyYou: 'Solo tú ves esto',
+    albumOf: 'Álbum', artistOf: 'Artista', playlistOf: 'Playlist', priorityNote: 'Se descargan en el orden que ves. Arrastra para cambiar la prioridad.',
+    followers: 'oyentes al mes', songs: 'canciones',
+    favEmptyTitle: 'Aún no tienes favoritos', favEmptySub: 'Toca el corazón en cualquier pista y aparecerá aquí.',
+    editProfile: 'Editar perfil', editProfileSub: 'Nombre, avatar y lo que ven las demás cuentas',
+    accountSec: 'Cuenta y seguridad', accountSecSub: 'Contraseña, sesiones, historial de accesos',
+    appearance: 'Apariencia', appearanceSub: 'Tema, densidad de portadas, idioma',
+    notifs: 'Notificaciones', notifsSub: 'Descargas, novedades, avisos del servidor',
+    privacy: 'Privacidad', privacySub: 'Quién ve lo que escuchas en este servidor',
+    device: 'Este dispositivo', deviceSub: 'Caché, copias sin conexión, calidad',
+    helpAbout: 'Ayuda y acerca de', helpAboutSub: 'Versión 1.6 · guías y diagnóstico',
+    displayName: 'Nombre visible', avatarLabel: 'Avatar', bio: 'Sobre ti', publicProfile: 'Visible para otras cuentas',
+    changePwd: 'Cambiar contraseña', twoFa: 'Verificación en dos pasos', sessions: 'Sesiones activas', signOutAll: 'Cerrar sesión en todo',
+    theme: 'Tema', density: 'Densidad de portadas', animations: 'Reducir movimiento',
+    notifDl: 'Descarga terminada', notifRelease: 'Novedades de artistas que sigues', notifServer: 'Problemas del servidor',
+    privListening: 'Compartir lo que escucho', privHistory: 'Guardar historial', privRecs: 'Usar mi historial para recomendaciones', clearHistory: 'Borrar mi historial',
+    cacheSize: 'Caché en este móvil', clearCache: 'Vaciar caché', offlineCopies: 'Guardar copias sin conexión', streamQuality: 'Calidad de reproducción',
+    version: 'Versión', diagnostics: 'Enviar diagnóstico', guides: 'Guías', licenses: 'Licencias de código abierto',
+    admUsersTitle: 'Usuarios y accesos', admUsersLead: 'Cuentas que pueden entrar en music.melora.io.',
+    admQueueTitle: 'Cola de descargas del servidor', admQueueLead: 'Todos los trabajos del servidor, de todas las cuentas.',
+    admLibraryTitle: 'Biblioteca y escaneo', admLibraryLead: 'Dónde guarda el servidor la música y cada cuánto la relee.',
+    admStorageTitle: 'Almacenamiento y copias', admStorageLead: 'Uso de disco en la máquina que ejecuta Melora.',
+    admSourcesTitle: 'Fuentes de descarga', admSourcesLead: 'Proveedores que consulta el servidor cuando falta una pista.',
+    inviteUser: 'Invitar usuario', owner: 'Propietario', admin: 'Admin', listener: 'Oyente', invited: 'Invitado',
+    pauseQueue: 'Pausar toda la cola', maxJobs: 'Trabajos en paralelo', retryFailed: 'Reintentar los fallidos',
+    musicFolder: 'Carpeta de música', autoScan: 'Escaneo automático', scanNow: 'Escanear ahora', watchChanges: 'Vigilar cambios de archivos',
+    transcode: 'Guardar copia transcodificada', backupNightly: 'Copia nocturna', backupNow: 'Copiar ahora',
+    sourcePriority: 'Orden de prioridad', sourceQuality: 'Calidad mínima', addSource: 'Añadir fuente',
+    stAvailableShort: 'Lista', jobs: 'trabajos', job: 'trabajo', accounts: 'cuentas',
+    queueIdle: 'La cola del servidor está vacía', queueIdleSub: 'Ahora mismo no se descarga nada para ninguna cuenta.',
+    avatarHint: 'PNG o JPG, hasta 2 MB',
+    adminTitle: 'Administración del servidor', adminBadge: 'Admin', adminSub: 'Administras music.melora.io. Estos ajustes afectan a todas las cuentas del servidor.',
+    admUsers: 'Usuarios y accesos', admUsersSub: '4 cuentas · 1 invitación pendiente',
+    admQueue: 'Cola de descargas del servidor', admQueueSub: 'Todos los usuarios · 3 trabajos activos',
+    admLibrary: 'Biblioteca y escaneo', admLibrarySub: 'Último escaneo hace 2 horas',
+    admStorage: 'Almacenamiento y copias', admStorageSub: '1,2 TB usados · 812 GB libres',
+    admSources: 'Fuentes de descarga', admSourcesSub: 'Dónde busca Melora las pistas que faltan'
+  }
+};
+
+class Component extends DCLogic {
+  state = {
+    lang: 'en', screen: 'splash', tab: 'home',
+    st: { thunder: 'UNAVAILABLE', black: 'AVAILABLE', highway: 'AVAILABLE', shoot: 'AVAILABLE', puppets: 'AVAILABLE', sandman: 'AVAILABLE', sweet: 'AVAILABLE', welcome: 'QUEUED', kashmir: 'AVAILABLE', rhapsody: 'FAILED' },
+    pct: {}, server: 'idle', remember: true, fav: ['black', 'puppets'],
+    playing: null, isPlaying: false, prog: 0, playerOpen: false, sheet: null,
+    shuffle: false, repeat: false, toast: null, recoUnlocked: false, queue: ['highway', 'shoot', 'black', 'puppets'],
+    searched: false, detailKind: 'album', listKind: 'favorites', lastfmOn: false,
+    opts: { wifi: true, hifi: true, gapless: false, notify: true, autoDl: true }, queueOpen: false,
+    sub: null,
+    admOpts: { autoScan: true, watch: true, transcode: false, backup: true, queuePaused: false },
+    prefs: { publicProfile: false, reducedMotion: false, notifDl: true, notifRelease: false, notifServer: true, shareListening: false, keepHistory: true, useHistory: true, offline: true }
+  };
+
+  componentDidMount() {
+    this.timer = setInterval(() => this.tick(), 250);
+    this.splash = setTimeout(() => { if (this.state.screen === 'splash') this.setState({ screen: 'server' }); }, 2200);
+  }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.splash); }
+
+  tick() {
+    const st = { ...this.state.st }, pct = { ...this.state.pct };
+    let changed = false, done = null;
+    Object.keys(st).forEach(id => {
+      if (st[id] === 'DOWNLOADING') {
+        const p = Math.min(100, (pct[id] || 0) + 3.4);
+        pct[id] = p; changed = true;
+        if (p >= 100) { st[id] = 'AVAILABLE'; done = id; }
+      }
+    });
+    if (Object.values(st).filter(v => v === 'DOWNLOADING').length === 0) {
+      const nextQ = Object.keys(st).filter(k => st[k] === 'QUEUED')[0];
+      if (nextQ) { st[nextQ] = 'DOWNLOADING'; pct[nextQ] = 0; changed = true; }
+    }
+    const patch = {};
+    if (changed) { patch.st = st; patch.pct = pct; }
+    if (done) {
+      patch.toast = this.t().stAvailable + ' · ' + (CAT.find(c => c.id === done) || {}).title;
+      const q = Object.keys(st).filter(k => st[k] === 'QUEUED');
+      if (q.length) { st[q[0]] = 'DOWNLOADING'; pct[q[0]] = 0; }
+    }
+    if (this.state.isPlaying) {
+      const tr = CAT.find(c => c.id === this.state.playing);
+      if (tr) patch.prog = (this.state.prog + 0.6) % tr.secs;
+    }
+    if (Object.keys(patch).length) this.setState(patch);
+  }
+
+  t() { return STR[this.state.lang]; }
+  go(screen) { return () => this.setState({ screen, sheet: null, playerOpen: false }); }
+  say(msg) { this.setState({ toast: msg }); clearTimeout(this.tt); this.tt = setTimeout(() => this.setState({ toast: null }), 2600); }
+
+  download(id) {
+    return () => {
+      const c = CAT.find(x => x.id === id);
+      if (id === 'thunder') { this.setState({ sheet: 'matching' }); return; }
+      const st = { ...this.state.st }, pct = { ...this.state.pct };
+      const busy = Object.values(st).filter(v => v === 'DOWNLOADING').length;
+      st[id] = busy ? 'QUEUED' : 'DOWNLOADING'; pct[id] = 0;
+      this.setState({ st, pct });
+      this.say((busy ? this.t().stQueued : this.t().stDownloading) + ' · ' + c.title);
+    };
+  }
+  chooseVersion(i) {
+    return () => {
+      const st = { ...this.state.st }, pct = { ...this.state.pct };
+      st.thunder = 'DOWNLOADING'; pct.thunder = 0;
+      this.setState({ st, pct, sheet: null, recoUnlocked: true });
+      this.say(this.t().stDownloading + ' · Thunderstruck');
+    };
+  }
+  toggleFav(id) {
+    return () => {
+      const has = this.state.fav.indexOf(id) >= 0;
+      this.setState({ fav: has ? this.state.fav.filter(f => f !== id) : this.state.fav.concat([id]) });
+      this.say(has ? this.t().favRemoved : this.t().favAdded);
+    };
+  }
+  play(id) {
+    return () => {
+      if (this.state.st[id] !== 'AVAILABLE') { this.say(this.stateLabel(this.state.st[id])); return; }
+      this.setState({ playing: id, isPlaying: true, prog: 0, recoUnlocked: true });
+    };
+  }
+  stateLabel(s) {
+    const t = this.t();
+    return { AVAILABLE: '', DOWNLOADING: t.stDownloading, QUEUED: t.stQueued, FAILED: t.stFailed, UNAVAILABLE: t.stUnavailable, AWAITING: t.stAwaiting }[s] || '';
+  }
+  stateColor(s) { return { DOWNLOADING: '#7FB0FF', QUEUED: '#FFB238', FAILED: '#FF4D5E', UNAVAILABLE: '#6F748F', AWAITING: '#C08BFF' }[s] || '#8E93AE'; }
+
+  row(id, opts) {
+    const c = CAT.find(x => x.id === id), s = this.state.st[id], o = opts || {};
+    const p = Math.round(this.state.pct[id] || 0);
+    const mb = (10.4 * p / 100).toFixed(1);
+    return {
+      id, title: c.title, artist: o.showAlbum ? (c.album === c.title ? c.artist : (o.artistOnly ? c.album : c.artist + ' · ' + c.album)) : c.artist, initials: c.initials, grad: c.grad,
+      isFav: this.state.fav.indexOf(id) >= 0, isNowPlaying: this.state.playing === id,
+      titleColor: this.state.playing === id ? '#7FB0FF' : (s === 'UNAVAILABLE' ? '#B7BBD0' : '#F3F4FA'),
+      dim: s === 'UNAVAILABLE' || s === 'FAILED',
+      stateLabel: this.stateLabel(s), stateColor: this.stateColor(s),
+      isDown: s === 'DOWNLOADING', pct: p, meta: mb + ' MB / 10.4 MB · 3.2 MB/s · ETA ' + Math.max(1, Math.ceil((100 - p) / 14)) + 's',
+      right: s === 'AVAILABLE' ? c.dur : (s === 'DOWNLOADING' ? p + '%' : (s === 'QUEUED' ? '#' + (o.pos || 4) : '')),
+      action: s === 'UNAVAILABLE' ? this.t().download : (s === 'FAILED' ? this.t().retry : ''),
+      actionBg: s === 'FAILED' ? 'rgba(255,77,94,.9)' : 'linear-gradient(100deg,#2E7BFF,#8B3DFF)',
+      onAction: this.download(id), onTap: s === 'AVAILABLE' ? this.play(id) : this.download(id)
+    };
+  }
+
+  card(id, sub, on) {
+    const c = CAT.find(x => x.id === id);
+    return { initials: c.initials, grad: c.grad, title: c.album || c.title, sub: sub || c.artist, on: on || this.go('album') };
+  }
+
+  renderVals() {
+    const s = this.state, t = this.t();
+    const np = CAT.find(c => c.id === s.playing) || CAT[0];
+    const chip = (on, active) => ({ bg: active ? 'rgba(46,123,255,.16)' : 'rgba(255,255,255,.03)', bd: active ? 'rgba(46,123,255,.5)' : 'rgba(255,255,255,.07)', fg: active ? '#7FB0FF' : '#B7BBD0', on });
+    const serverInfo = { connecting: ['srvConnecting', '#7FB0FF', 'rgba(46,123,255,.12)'], offline: ['srvOffline', '#FF4D5E', 'rgba(255,77,94,.12)'], invalid: ['srvInvalid', '#FFB238', 'rgba(255,178,56,.12)'], auth: ['srvAuth', '#C08BFF', 'rgba(139,61,255,.14)'], ok: ['srvOk', '#35D6A4', 'rgba(53,214,164,.12)'] }[s.server];
+    const screens = [['splash', 'Splash'], ['server', 'Server connection'], ['login', 'Login'], ['home', 'Home'], ['search', 'Search'], ['downloads', 'Downloads'], ['album', 'Album'], ['artist', 'Artist'], ['playlist', 'Playlist'], ['library', 'Library'], ['favorites', 'Favorites'], ['history', 'History'], ['profile', 'Profile'], ['lastfm', 'Last.fm'], ['settings', 'Settings']];
+    const known = ['splash', 'server', 'login', 'home', 'search', 'downloads', 'album', 'artist', 'playlist', 'library', 'favorites', 'history', 'profile', 'lastfm', 'settings', 'sub'];
+    const isDetailScreen = ['album', 'artist', 'playlist'].indexOf(s.screen) >= 0;
+    const isListScreen = ['favorites', 'history'].indexOf(s.screen) >= 0;
+    const stateBg = { DOWNLOADING: 'rgba(46,123,255,.14)', QUEUED: 'rgba(255,178,56,.14)', FAILED: 'rgba(255,77,94,.14)', AVAILABLE: 'rgba(53,214,164,.14)' };
+    const dlGroup = (key, label, color) => {
+      const ids = Object.keys(s.st).filter(id => s.st[id] === key);
+      return { label, color, count: ids.length, rows: ids.map((id, i) => this.row(id, { pos: i + 1 })) };
+    };
+    const detailData = {
+      album: {
+        kicker: t.albumOf, title: 'Back in Black', initials: 'BB', grad: G.black, radius: '18px',
+        hero: 'linear-gradient(180deg,rgba(91,46,158,.5),transparent)',
+        meta: 'AC/DC · 1980 · 10 ' + t.songs + ' · 42 min',
+        tracks: ['black', 'shoot', 'highway'].map((id, i) => this.row(id, { showAlbum: false, pos: i + 1 })),
+        onPlay: this.play('black'), onShuffle: () => this.setState({ shuffle: true }), onDownload: this.download('thunder')
+      },
+      artist: {
+        kicker: t.artistOf, title: 'AC/DC', initials: 'AC', grad: G.thunder, radius: '50%',
+        hero: 'linear-gradient(180deg,rgba(46,123,255,.42),transparent)',
+        meta: '1.4M ' + t.followers,
+        tracks: ['black', 'highway', 'thunder', 'shoot'].map((id, i) => this.row(id, { showAlbum: true, artistOnly: true, pos: i + 1 })),
+        albums: [this.card('black', '1980'), this.card('highway', '1979'), this.card('thunder', '1990')],
+        similar: [{ initials: 'MT', grad: G.puppets, title: 'Metallica', on: this.go('artist') }, { initials: 'GR', grad: G.gnr, title: "Guns N' Roses", on: this.go('artist') }, { initials: 'LZ', grad: G.zep, title: 'Led Zeppelin', on: this.go('artist') }],
+        onPlay: this.play('black'), onShuffle: () => this.setState({ shuffle: true }), onDownload: this.download('thunder')
+      },
+      playlist: {
+        kicker: t.playlistOf, title: 'Rock Classics', initials: 'RC', grad: G.puppets, radius: '18px',
+        hero: 'linear-gradient(180deg,rgba(139,61,255,.42),transparent)',
+        meta: 'joel · 6 ' + t.songs + ' · 38 min', note: t.priorityNote,
+        stats: [['AVAILABLE', '4 ' + t.stAvailable], ['DOWNLOADING', '1 ' + t.stDownloading], ['QUEUED', '1 ' + t.stQueued]].map(([k, label]) => ({ label, fg: this.stateColor(k) === '#8E93AE' ? '#35D6A4' : this.stateColor(k), bg: stateBg[k] })),
+        tracks: ['puppets', 'sweet', 'kashmir', 'thunder', 'welcome', 'rhapsody'].map((id, i) => this.row(id, { pos: i + 1 })),
+        onPlay: this.play('puppets'), onShuffle: () => this.setState({ shuffle: true }), onDownload: this.download('thunder')
+      }
+    }[isDetailScreen ? s.screen : 'album'];
+    const listData = {
+      favorites: {
+        title: t.favorites, badge: t.onlyYou, badgeBg: 'rgba(255,45,135,.12)', badgeFg: '#FF7FB8',
+        empty: s.fav.length === 0, emptyIcon: '♡', emptyTitle: t.favEmptyTitle, emptySub: t.favEmptySub,
+        groups: [{ label: '', rows: s.fav.map(id => this.row(id, { showAlbum: true })) }]
+      },
+      history: {
+        title: t.history, badge: t.onlyYou, badgeBg: 'rgba(139,61,255,.12)', badgeFg: '#C08BFF', empty: false,
+        groups: [
+          { label: s.lang === 'es' ? 'Hoy' : 'Today', rows: ['black', 'highway'].map(id => this.row(id, { showAlbum: true })) },
+          { label: s.lang === 'es' ? 'Ayer' : 'Yesterday', rows: ['puppets', 'sweet'].map(id => this.row(id, { showAlbum: true })) },
+          { label: s.lang === 'es' ? 'Esta semana' : 'Earlier this week', rows: ['kashmir', 'shoot'].map(id => this.row(id, { showAlbum: true })) }
+        ]
+      }
+    }[isListScreen ? s.screen : 'favorites'];
+    const liveJobs = Object.keys(s.st).filter(k => s.st[k] === 'DOWNLOADING' || s.st[k] === 'QUEUED').length;
+    const togPref = k => () => this.setState({ prefs: { ...s.prefs, [k]: !s.prefs[k] } });
+    const togAdm = k => () => this.setState({ admOpts: { ...s.admOpts, [k]: !s.admOpts[k] } });
+    const swRow = (on, val, label, sub) => ({ label, sub, isToggle: true, on, trackBg: val ? 'linear-gradient(100deg,#2E7BFF,#8B3DFF)' : 'rgba(255,255,255,.14)', knobPos: val ? 'flex-end' : 'flex-start', color: '#F3F4FA' });
+    const navRow = (label, value, on, sub) => ({ label, sub, value: value || '', on: on || (() => this.say(label)), color: '#F3F4FA' });
+    const tagRow = (initials, grad, label, sub, tag, tagColor, tagBg) => ({ initials, grad, label, sub, tag, tagColor, tagBg, color: '#F3F4FA', on: () => this.say(label) });
+    const subViews = {
+      editProfile: {
+        title: t.editProfile, sub: t.editProfileSub, avatar: true, avatarSub: t.avatarHint, onAvatar: () => this.say(t.avatarLabel),
+        sections: [{ label: '', rows: [
+          navRow(t.displayName, 'joel'),
+          navRow(t.bio, s.lang === 'es' ? 'Añadir' : 'Add'),
+          swRow(togPref('publicProfile'), s.prefs.publicProfile, t.publicProfile, s.lang === 'es' ? 'Otras cuentas del servidor podrán verte' : 'Other accounts on this server can see you')
+        ] }]
+      },
+      account: {
+        title: t.accountSec, sub: t.accountSecSub,
+        sections: [
+          { label: s.lang === 'es' ? 'Acceso' : 'Sign-in', rows: [navRow(t.changePwd, ''), navRow(t.twoFa, s.lang === 'es' ? 'Desactivada' : 'Off')] },
+          { label: t.sessions, rows: [
+            tagRow('AN', G.thunder, s.lang === 'es' ? 'Este móvil · Android' : 'This phone · Android', s.lang === 'es' ? 'Madrid · ahora' : 'Madrid · now', s.lang === 'es' ? 'Actual' : 'Current', '#35D6A4', 'rgba(53,214,164,.14)'),
+            tagRow('MC', G.zep, 'MacBook Pro', s.lang === 'es' ? 'Madrid · hace 2 h' : 'Madrid · 2 h ago', '', '', ''),
+            tagRow('TV', G.night, 'Living room TV', s.lang === 'es' ? 'Madrid · ayer' : 'Madrid · yesterday', '', '', '')
+          ] }
+        ],
+        action: { label: t.signOutAll, bg: 'rgba(255,77,94,.9)', on: () => this.say(t.signOutAll) }
+      },
+      appearance: {
+        title: t.appearance, sub: t.appearanceSub,
+        sections: [{ label: '', rows: [
+          navRow(t.theme, s.lang === 'es' ? 'Oscuro' : 'Dark'),
+          navRow(t.density, s.lang === 'es' ? 'Cómoda' : 'Comfortable'),
+          navRow(s.lang === 'es' ? 'Idioma' : 'Language', s.lang === 'es' ? 'Español' : 'English', () => this.setState({ lang: s.lang === 'es' ? 'en' : 'es' })),
+          swRow(togPref('reducedMotion'), s.prefs.reducedMotion, t.animations, '')
+        ] }]
+      },
+      notifs: {
+        title: t.notifs, sub: t.notifsSub,
+        sections: [{ label: '', rows: [
+          swRow(togPref('notifDl'), s.prefs.notifDl, t.notifDl, s.lang === 'es' ? 'Cuando el servidor termina una pista' : 'When the server finishes a track'),
+          swRow(togPref('notifRelease'), s.prefs.notifRelease, t.notifRelease, ''),
+          swRow(togPref('notifServer'), s.prefs.notifServer, t.notifServer, s.lang === 'es' ? 'Servidor caído o disco lleno' : 'Server offline or disk full')
+        ] }]
+      },
+      privacy: {
+        title: t.privacy, sub: t.privacySub,
+        sections: [{ label: '', rows: [
+          swRow(togPref('shareListening'), s.prefs.shareListening, t.privListening, s.lang === 'es' ? 'Otras cuentas verán tu actividad' : 'Other accounts see your activity'),
+          swRow(togPref('keepHistory'), s.prefs.keepHistory, t.privHistory, ''),
+          swRow(togPref('useHistory'), s.prefs.useHistory, t.privRecs, '')
+        ] }],
+        action: { label: t.clearHistory, bg: 'rgba(255,77,94,.9)', on: () => this.say(t.clearHistory) }
+      },
+      device: {
+        title: t.device, sub: t.deviceSub,
+        stats: [{ label: t.cacheSize, value: '1.4 GB', color: '#F3F4FA' }, { label: s.lang === 'es' ? 'Copias sin conexión' : 'Offline copies', value: '38', color: '#7FB0FF' }],
+        sections: [{ label: '', rows: [
+          swRow(togPref('offline'), s.prefs.offline, t.offlineCopies, s.lang === 'es' ? 'Guarda favoritos en el móvil' : 'Keep liked songs on the phone'),
+          navRow(t.streamQuality, s.opts.hifi ? 'FLAC' : '320'),
+          navRow(t.clearCache, '1.4 GB')
+        ] }]
+      },
+      help: {
+        title: t.helpAbout, sub: t.helpAboutSub,
+        sections: [{ label: '', rows: [navRow(t.version, '1.6.2'), navRow(t.guides, ''), navRow(t.diagnostics, ''), navRow(t.licenses, '')] }]
+      },
+      admUsers: {
+        title: t.admUsersTitle, sub: t.admUsersLead, isAdmin: true,
+        stats: [{ label: t.accounts, value: '4', color: '#F3F4FA' }, { label: t.invited, value: '1', color: '#FFC46B' }],
+        sections: [{ label: '', rows: [
+          tagRow('J', G.mix, 'joel', 'joel@melora.io', t.owner, '#FFC46B', 'rgba(255,178,56,.16)'),
+          tagRow('MA', G.puppets, 'marta', 'marta@melora.io', t.admin, '#C08BFF', 'rgba(139,61,255,.16)'),
+          tagRow('LU', G.zep, 'luis', 'luis@melora.io', t.listener, '#8E93AE', 'rgba(255,255,255,.07)'),
+          tagRow('AN', G.gnr, 'ana', 'ana@melora.io', t.invited, '#7FB0FF', 'rgba(46,123,255,.16)')
+        ] }],
+        action: { label: t.inviteUser, bg: 'linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87)', on: () => this.say(t.inviteUser) }
+      },
+      admQueue: {
+        title: t.admQueueTitle, sub: t.admQueueLead, isAdmin: true,
+        stats: [{ label: t.stDownloading, value: String(Object.keys(s.st).filter(k => s.st[k] === 'DOWNLOADING').length), color: '#7FB0FF' }, { label: t.stQueued, value: String(Object.keys(s.st).filter(k => s.st[k] === 'QUEUED').length), color: '#FFC46B' }],
+        sections: [
+          { label: s.lang === 'es' ? 'Trabajos por cuenta' : 'Jobs by account', rows: (() => {
+            const own = { joel: ['thunder', 'welcome', 'rhapsody'], marta: ['sandman', 'kashmir'], luis: ['sweet'] };
+            const av = { joel: ['J', G.mix], marta: ['MA', G.puppets], luis: ['LU', G.zep] };
+            const rows = Object.keys(own).map(user => {
+              const dl = own[user].filter(id => s.st[id] === 'DOWNLOADING').length;
+              const qd = own[user].filter(id => s.st[id] === 'QUEUED').length;
+              const n = dl + qd;
+              if (!n) return null;
+              const jobWord = n === 1 ? t.job : t.jobs;
+              const tag = dl ? (s.lang === 'es' ? 'activo' : 'active') : t.stQueued.toLowerCase();
+              return tagRow(av[user][0], av[user][1], user, n + ' ' + jobWord, tag, dl ? '#7FB0FF' : '#FFC46B', dl ? 'rgba(46,123,255,.16)' : 'rgba(255,178,56,.16)');
+            }).filter(Boolean);
+            return rows.length ? rows : [{ label: t.queueIdle, sub: t.queueIdleSub, color: '#B7BBD0', on: () => {} }];
+          })() },
+          { label: s.lang === 'es' ? 'Ajustes de la cola' : 'Queue settings', rows: [
+            swRow(togAdm('queuePaused'), s.admOpts.queuePaused, t.pauseQueue, s.lang === 'es' ? 'Afecta a todas las cuentas' : 'Affects every account'),
+            navRow(t.maxJobs, '2'),
+            navRow(t.retryFailed, '')
+          ] }
+        ]
+      },
+      admLibrary: {
+        title: t.admLibraryTitle, sub: t.admLibraryLead, isAdmin: true,
+        stats: [{ label: s.lang === 'es' ? 'Pistas' : 'Tracks', value: '12,480', color: '#F3F4FA' }, { label: s.lang === 'es' ? 'Último escaneo' : 'Last scan', value: '2 h', color: '#35D6A4' }],
+        sections: [{ label: '', rows: [
+          navRow(t.musicFolder, '/srv/music'),
+          swRow(togAdm('autoScan'), s.admOpts.autoScan, t.autoScan, s.lang === 'es' ? 'Cada 6 horas' : 'Every 6 hours'),
+          swRow(togAdm('watch'), s.admOpts.watch, t.watchChanges, ''),
+          swRow(togAdm('transcode'), s.admOpts.transcode, t.transcode, s.lang === 'es' ? 'MP3 320 junto al original' : 'MP3 320 next to the original')
+        ] }],
+        action: { label: t.scanNow, bg: 'linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87)', on: () => this.say(t.scanNow) }
+      },
+      admStorage: {
+        title: t.admStorageTitle, sub: t.admStorageLead, isAdmin: true,
+        bar: { label: s.lang === 'es' ? 'Disco del servidor' : 'Server disk', meta: '1.2 TB / 2 TB', parts: [
+          { pct: 48, color: '#2E7BFF', label: s.lang === 'es' ? 'Música 960 GB' : 'Music 960 GB' },
+          { pct: 8, color: '#8B3DFF', label: s.lang === 'es' ? 'Portadas 24 GB' : 'Artwork 24 GB' },
+          { pct: 4, color: '#FF2D87', label: s.lang === 'es' ? 'Copias 216 GB' : 'Backups 216 GB' }
+        ] },
+        sections: [{ label: '', rows: [
+          swRow(togAdm('backup'), s.admOpts.backup, t.backupNightly, s.lang === 'es' ? 'A las 03:00, disco externo' : 'At 03:00, external disk'),
+          navRow(s.lang === 'es' ? 'Última copia' : 'Last backup', s.lang === 'es' ? 'hoy 03:00' : 'today 03:00')
+        ] }],
+        action: { label: t.backupNow, bg: 'linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87)', on: () => this.say(t.backupNow) }
+      },
+      admSources: {
+        title: t.admSourcesTitle, sub: t.admSourcesLead, isAdmin: true,
+        sections: [
+          { label: t.sourcePriority, rows: [
+            tagRow('01', G.thunder, 'Primary provider', s.lang === 'es' ? 'FLAC y 320 kbps' : 'FLAC and 320 kbps', s.lang === 'es' ? 'activa' : 'on', '#35D6A4', 'rgba(53,214,164,.14)'),
+            tagRow('02', G.puppets, 'Secondary provider', s.lang === 'es' ? 'Solo 320 kbps' : '320 kbps only', s.lang === 'es' ? 'activa' : 'on', '#35D6A4', 'rgba(53,214,164,.14)'),
+            tagRow('03', G.night, 'Archive mirror', s.lang === 'es' ? 'Rarezas y directos' : 'Rarities and live sets', s.lang === 'es' ? 'apagada' : 'off', '#8E93AE', 'rgba(255,255,255,.07)')
+          ] },
+          { label: '', rows: [navRow(t.sourceQuality, '320 kbps')] }
+        ],
+        action: { label: t.addSource, bg: 'linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87)', on: () => this.say(t.addSource) }
+      }
+    };
+    const toggleOpt = k => () => this.setState({ opts: { ...s.opts, [k]: !s.opts[k] } });
+    const optRow = (k, label, sub) => ({ label, sub, isToggle: true, value: '', on: toggleOpt(k), trackBg: s.opts[k] ? 'linear-gradient(100deg,#2E7BFF,#8B3DFF)' : 'rgba(255,255,255,.14)', knobPos: s.opts[k] ? 'flex-end' : 'flex-start' });
+    const sheets = {
+      matching: {
+        title: this.state.lang === 'es' ? 'Encontramos varias versiones' : 'We found several versions',
+        sub: this.state.lang === 'es' ? 'Elige la que quieres en tu servidor. Melora descargará solo esa.' : 'Pick the one you want on your server. Melora downloads only that one.',
+        rows: [
+          { initials: 'RE', grad: G.thunder, title: 'Thunderstruck', sub: 'AC/DC — Official Audio · 320 kbps', tag: '98%', tagColor: '#35D6A4' },
+          { initials: 'LV', grad: G.night, title: 'Thunderstruck', sub: 'AC/DC — Live at River Plate', tag: '74%', tagColor: '#FFB238' },
+          { initials: 'RM', grad: G.puppets, title: 'Thunderstruck', sub: 'AC/DC — Remastered 2020', tag: '81%', tagColor: '#FFB238' }
+        ]
+      },
+      playlist: {
+        title: this.state.lang === 'es' ? 'Añadir a playlist' : 'Add to playlist',
+        sub: this.state.lang === 'es' ? 'Tus playlists son privadas. Nadie más en el servidor las ve.' : 'Your playlists are private. Nobody else on the server sees them.',
+        rows: [
+          { initials: 'GY', grad: G.mix, title: 'Gym', sub: '24 · ' + (this.state.lang === 'es' ? 'privada' : 'private'), tag: '+', tagColor: '#7FB0FF' },
+          { initials: 'RC', grad: G.puppets, title: 'Rock Classics', sub: '28 · ' + (this.state.lang === 'es' ? 'privada' : 'private'), tag: '+', tagColor: '#7FB0FF' },
+          { initials: 'LN', grad: G.night, title: 'Late Night', sub: '16 · ' + (this.state.lang === 'es' ? 'privada' : 'private'), tag: '+', tagColor: '#7FB0FF' }
+        ]
+      }
+    }[s.sheet];
+
+    return {
+      t, np: { ...np, tint: np.tint },
+      bars: Array.from({ length: 26 }, (_, i) => ({ h: 6 + Math.round(26 * Math.abs(Math.sin(i * 0.8))) })),
+      isSplash: s.screen === 'splash', isServer: s.screen === 'server', isLogin: s.screen === 'login', isHome: s.screen === 'home',
+      isPlaceholder: known.indexOf(s.screen) < 0,
+      screenTitle: (screens.find(x => x[0] === s.screen) || ['', ''])[1],
+      serverBorder: s.server === 'offline' || s.server === 'invalid' ? 'rgba(255,77,94,.45)' : 'rgba(46,123,255,.45)',
+      serverMsg: serverInfo ? t[serverInfo[0]] : '', serverMsgSub: serverInfo ? t[serverInfo[0] + 'Sub'] : '',
+      serverMsgColor: serverInfo ? serverInfo[1] : '#8E93AE', serverMsgBg: serverInfo ? serverInfo[2] : 'transparent',
+      connectLabel: s.server === 'connecting' ? t.connecting : (s.server === 'ok' ? t.continue : (s.server === 'offline' || s.server === 'invalid' ? t.retry : t.connect)),
+      serverDemos: [['connecting', 'Connecting'], ['ok', 'Connected'], ['offline', 'Offline'], ['invalid', 'Invalid'], ['auth', 'Auth required']].map(([k, label]) => ({
+        label, ...chip(() => this.setState({ server: k }), s.server === k)
+      })),
+      onConnect: () => {
+        if (s.server === 'ok' || s.server === 'auth') { this.setState({ screen: 'login' }); return; }
+        this.setState({ server: 'connecting' });
+        setTimeout(() => this.setState({ server: 'ok' }), 1200);
+      },
+      onQr: () => this.say(this.state.lang === 'es' ? 'Apunta la cámara al QR de tu panel Melora' : 'Point the camera at the QR in your Melora dashboard'),
+      onSignIn: () => this.setState({ screen: 'home', tab: 'home' }),
+      onBackToServer: this.go('server'),
+      onToggleRemember: () => this.setState({ remember: !s.remember }),
+      rememberBg: s.remember ? 'linear-gradient(135deg,#2E7BFF,#8B3DFF)' : 'transparent',
+      rememberBd: s.remember ? 'transparent' : 'rgba(255,255,255,.2)',
+      rememberMark: s.remember ? '✓' : '',
+      goProfile: this.go('profile'),
+      recent: [this.card('black'), this.card('puppets'), this.card('thunder'), this.card('sweet'), this.card('kashmir')],
+      mixes: [
+        { badge: 'Daily mix 1', title: 'Riff Engine', sub: 'AC/DC, Metallica, Zeppelin — built from your week', grad: G.mix, on: this.go('playlist') },
+        { badge: 'Melora radio', title: 'Slow Burn', sub: 'Quieter picks for the evening', grad: G.night, on: this.go('playlist') }
+      ],
+      quickPicks: [this.row('highway'), this.row('sweet'), this.row('rhapsody'), this.row('welcome', { pos: 4 })],
+      recoUnlocked: s.recoUnlocked,
+      reco: [this.card('shoot', 'AC/DC'), this.card('sandman', 'Metallica'), this.card('kashmir', 'Led Zeppelin')],
+      playlists: [
+        { title: 'Gym', sub: '24 ' + (s.lang === 'es' ? 'canciones' : 'songs'), grad: G.mix, on: this.go('playlist') },
+        { title: 'Rock Classics', sub: '28 ' + (s.lang === 'es' ? 'canciones' : 'songs'), grad: G.puppets, on: this.go('playlist') },
+        { title: 'Late Night', sub: '16 ' + (s.lang === 'es' ? 'canciones' : 'songs'), grad: G.night, on: this.go('playlist') }
+      ],
+      showMini: !!s.playing && !s.playerOpen && ['splash', 'server', 'login'].indexOf(s.screen) < 0,
+      showNav: s.screen !== 'splash' && s.screen !== 'server' && s.screen !== 'login',
+      navItems: [['home', 'Home', 'Inicio', '6px', ''], ['search', 'Search', 'Buscar', '50%', ''], ['library', 'Library', 'Biblioteca', '4px', ''], ['downloads', 'Downloads', 'Descargas', '6px', liveJobs ? String(liveJobs) : ''], ['profile', 'Profile', 'Perfil', '50%', '']].map(([k, en, es, radius, dot]) => ({
+        label: s.lang === 'es' ? es : en, radius, dot,
+        color: s.screen === k ? '#F3F4FA' : '#6F748F',
+        fill: s.screen === k ? 'linear-gradient(135deg,#2E7BFF,#FF2D87)' : 'transparent',
+        on: this.go(k)
+      })),
+      playerOpen: s.playerOpen, openPlayer: () => this.setState({ playerOpen: true }), closePlayer: () => this.setState({ playerOpen: false }),
+      openQueue: () => this.setState({ queueOpen: true, playerOpen: false }),
+      queueOpen: s.queueOpen,
+      closeQueue: () => this.setState({ queueOpen: false }),
+      queueRows: s.queue.filter(id => id !== s.playing).map(id => ({ row: this.row(id, { showAlbum: true }), onRemove: () => this.setState({ queue: s.queue.filter(q => q !== id) }) })),
+      queueEmpty: s.queue.filter(id => id !== s.playing).length === 0,
+      queueMeta: s.queue.filter(id => id !== s.playing).length + ' · ' + (s.lang === 'es' ? 'Rock Classics' : 'Rock Classics'),
+      onClearQueue: () => { this.setState({ queue: [] }); this.say(s.lang === 'es' ? 'Cola vaciada' : 'Queue cleared'); },
+      goPlaylist: this.go('playlist'),
+      openAddToPlaylist: () => this.setState({ sheet: 'playlist' }),
+      onTogglePlay: () => this.setState({ isPlaying: !s.isPlaying }),
+      playGlyph: s.isPlaying ? '❙❙' : '▶',
+      onFavNp: this.toggleFav(np.id),
+      favGlyph: s.fav.indexOf(np.id) >= 0 ? '♥' : '♡',
+      favColor: s.fav.indexOf(np.id) >= 0 ? '#FF2D87' : '#B7BBD0',
+      progPct: Math.min(100, (s.prog / np.secs) * 100),
+      elapsed: Math.floor(s.prog / 60) + ':' + String(Math.floor(s.prog % 60)).padStart(2, '0'),
+      onPrev: () => this.setState({ prog: 0 }), onNext: () => this.setState({ prog: 0 }),
+      onShuffle: () => this.setState({ shuffle: !s.shuffle }), onRepeat: () => this.setState({ repeat: !s.repeat }),
+      shuffleColor: s.shuffle ? '#7FB0FF' : '#6F748F', repeatColor: s.repeat ? '#7FB0FF' : '#6F748F',
+      sheet: s.sheet, closeSheet: () => this.setState({ sheet: null }),
+      sheetTitle: sheets ? sheets.title : '', sheetSub: sheets ? sheets.sub : '',
+      sheetRows: sheets ? sheets.rows.map((r, i) => ({ ...r, bg: 'rgba(255,255,255,.035)', bd: 'rgba(255,255,255,.07)', on: s.sheet === 'matching' ? this.chooseVersion(i) : () => { this.setState({ sheet: null }); this.say(s.lang === 'es' ? 'Añadida a ' + r.title : 'Added to ' + r.title); } })) : [],
+      toast: s.toast,
+      langs: [['en', 'English'], ['es', 'Español']].map(([k, label]) => ({ label, ...chip(() => this.setState({ lang: k }), s.lang === k) })),
+      isSearch: s.screen === 'search', isDownloads: s.screen === 'downloads', isDetail: isDetailScreen,
+      isLibrary: s.screen === 'library', isList: isListScreen, isProfile: s.screen === 'profile',
+      isSettings: s.screen === 'settings', isLastfm: s.screen === 'lastfm',
+      isSub: s.screen === 'sub' && !!subViews[s.sub],
+      sub: subViews[s.sub] || {},
+      closeSub: () => this.setState({ screen: 'profile', sub: null }),
+      searched: s.searched, searchIdle: !s.searched,
+      searchText: s.searched ? t.searchQuery : t.searchPlaceholder,
+      searchColor: s.searched ? '#F3F4FA' : '#6F748F',
+      onSearchTap: () => this.setState({ searched: true }),
+      onSearchClear: () => this.setState({ searched: false }),
+      searchChips: [['all', s.lang === 'es' ? 'Todo' : 'All'], ['songs', s.lang === 'es' ? 'Canciones' : 'Songs'], ['artists', s.lang === 'es' ? 'Artistas' : 'Artists'], ['albums', t.albums]].map(([k, label], i) => ({ label, ...chip(() => {}, i === 0) })),
+      recentSearches: ['thunderstruck', 'metallica', 'appetite for destruction'].map(q => ({ label: q, on: () => this.setState({ searched: true }) })),
+      browseTiles: [['Rock', G.thunder], ['Metal', G.puppets], ['Classics', G.zep], ['Live', G.night], ['Acoustic', G.gnr], ['Your mix', G.mix]].map(([label, grad]) => ({ label, grad, on: this.go('playlist') })),
+      resultsLocal: ['black', 'highway'].map(id => this.row(id, { showAlbum: true })),
+      resultsExternal: ['thunder', 'welcome', 'rhapsody'].map((id, i) => this.row(id, { pos: i + 1 })),
+      dlEmpty: Object.keys(s.st).filter(id => ['DOWNLOADING', 'QUEUED', 'FAILED'].indexOf(s.st[id]) >= 0).length === 0,
+      dlGroups: [dlGroup('DOWNLOADING', t.stDownloading, '#7FB0FF'), dlGroup('QUEUED', t.stQueued, '#FFB238'), dlGroup('FAILED', t.stFailed, '#FF4D5E')].filter(g => g.count > 0),
+      goSearch: this.go('search'), goHome: this.go('home'), goBack: this.go('home'),
+      detail: detailData, list: listData,
+      libRows: [
+        { icon: '♥', label: t.favorites, sub: s.fav.length + ' ' + t.songs, grad: G.gnr, on: this.go('favorites') },
+        { icon: '↺', label: t.history, sub: s.lang === 'es' ? 'Últimos 30 días' : 'Last 30 days', grad: G.mix, on: this.go('history') },
+        { icon: '≡', label: t.yourPlaylists, sub: '3 ' + (s.lang === 'es' ? 'playlists' : 'playlists'), grad: G.puppets, on: this.go('playlist') },
+        { icon: '◎', label: t.albums, sub: '186 ' + t.albums.toLowerCase(), grad: G.zep, on: this.go('album') },
+        { icon: '☺', label: s.lang === 'es' ? 'Artistas' : 'Artists', sub: '92 ' + (s.lang === 'es' ? 'artistas' : 'artists'), grad: G.night, on: this.go('artist') }
+      ],
+      libGrid: [this.card('black', 'AC/DC'), this.card('puppets', 'Metallica'), this.card('sweet', "Guns N' Roses"), this.card('kashmir', 'Led Zeppelin')],
+      serverStats: [{ value: '12,480', label: s.lang === 'es' ? 'pistas' : 'tracks' }, { value: '186', label: t.albums.toLowerCase() }, { value: '1.2 TB', label: s.lang === 'es' ? 'en disco' : 'on disk' }],
+      isAdmin: this.props.isAdmin ?? true,
+      adminRows: [
+        { icon: '☺', label: t.admUsers, sub: t.admUsersSub, key: 'admUsers' },
+        { icon: '⤓', label: t.admQueue, sub: liveJobs === 0 ? t.queueIdle : (s.lang === 'es' ? 'Todos los usuarios · ' : 'All users · ') + liveJobs + ' ' + (liveJobs === 1 ? t.job : t.jobs), key: 'admQueue' },
+        { icon: '◎', label: t.admLibrary, sub: t.admLibrarySub, key: 'admLibrary' },
+        { icon: '▤', label: t.admStorage, sub: t.admStorageSub, key: 'admStorage' },
+        { icon: '⇄', label: t.admSources, sub: t.admSourcesSub, key: 'admSources' }
+      ].map(r => ({ ...r, on: () => this.setState({ screen: 'sub', sub: r.key }) })),
+      profileRows: [
+        { icon: '✎', label: t.editProfile, value: '', color: '#F3F4FA', iconBg: 'rgba(46,123,255,.14)', iconFg: '#7FB0FF', on: () => this.setState({ screen: 'sub', sub: 'editProfile' }) },
+        { icon: '☖', label: t.accountSec, value: '', color: '#F3F4FA', iconBg: 'rgba(53,214,164,.14)', iconFg: '#35D6A4', on: () => this.setState({ screen: 'sub', sub: 'account' }) },
+        { icon: '◐', label: t.appearance, value: s.lang === 'es' ? 'Oscuro' : 'Dark', color: '#F3F4FA', iconBg: 'rgba(139,61,255,.14)', iconFg: '#C08BFF', on: () => this.setState({ screen: 'sub', sub: 'appearance' }) },
+        { icon: '◔', label: t.notifs, value: '', color: '#F3F4FA', iconBg: 'rgba(255,178,56,.14)', iconFg: '#FFC46B', on: () => this.setState({ screen: 'sub', sub: 'notifs' }) },
+        { icon: '⊘', label: t.privacy, value: '', color: '#F3F4FA', iconBg: 'rgba(255,45,135,.14)', iconFg: '#FF7FB8', on: () => this.setState({ screen: 'sub', sub: 'privacy' }) },
+        { icon: '▤', label: t.device, value: '1.4 GB', color: '#F3F4FA', iconBg: 'rgba(255,255,255,.07)', iconFg: '#B7BBD0', on: () => this.setState({ screen: 'sub', sub: 'device' }) },
+        { icon: 'fm', label: 'Last.fm', value: s.lastfmOn ? (s.lang === 'es' ? 'Conectado' : 'Connected') : (s.lang === 'es' ? 'Desconectado' : 'Not connected'), color: '#F3F4FA', iconBg: 'rgba(255,77,94,.14)', iconFg: '#FF8A95', on: this.go('lastfm') },
+        { icon: '⚙', label: t.settings, value: '', color: '#F3F4FA', iconBg: 'rgba(255,255,255,.07)', iconFg: '#B7BBD0', on: this.go('settings') },
+        { icon: '⇄', label: t.serverLabel, value: 'music.melora.io', color: '#F3F4FA', iconBg: 'rgba(53,214,164,.14)', iconFg: '#35D6A4', on: this.go('server') },
+        { icon: '?', label: t.helpAbout, value: '', color: '#F3F4FA', iconBg: 'rgba(255,255,255,.07)', iconFg: '#B7BBD0', on: () => this.setState({ screen: 'sub', sub: 'help' }) }
+      ],
+      settingsGroups: [
+        { label: s.lang === 'es' ? 'Reproducción' : 'Playback', rows: [optRow('hifi', s.lang === 'es' ? 'Calidad máxima' : 'Highest quality', s.lang === 'es' ? 'FLAC cuando esté disponible' : 'FLAC when available'), optRow('gapless', s.lang === 'es' ? 'Sin pausas' : 'Gapless playback', ''), { label: s.lang === 'es' ? 'Ecualizador' : 'Equalizer', sub: '', isToggle: false, value: s.lang === 'es' ? 'Plano' : 'Flat', on: () => {} }] },
+        { label: t.downloads, rows: [optRow('autoDl', s.lang === 'es' ? 'Descargar favoritos' : 'Auto-download liked songs', s.lang === 'es' ? 'Se guardan en tu servidor' : 'Saved to your server'), { label: s.lang === 'es' ? 'Calidad de descarga' : 'Download quality', sub: s.lang === 'es' ? 'La mejor que encuentre el servidor' : 'Best the server can find', isToggle: false, value: 'FLAC / 320', on: () => {} }, { label: s.lang === 'es' ? 'Descargas simultáneas' : 'Simultaneous downloads', sub: '', isToggle: false, value: '2', on: () => {} }] },
+        { label: s.lang === 'es' ? 'General' : 'General', rows: [optRow('notify', s.lang === 'es' ? 'Avisos de descarga' : 'Download notifications', ''), { label: s.lang === 'es' ? 'Idioma' : 'Language', sub: '', isToggle: false, value: s.lang === 'es' ? 'Español' : 'English', on: () => this.setState({ lang: s.lang === 'es' ? 'en' : 'es' }) }] }
+      ],
+      onSignOut: this.go('login'),
+      lastfm: {
+        on: s.lastfmOn,
+        title: s.lastfmOn ? (s.lang === 'es' ? 'Conectado como joel_rocks' : 'Connected as joel_rocks') : (s.lang === 'es' ? 'Conecta tu Last.fm' : 'Connect your Last.fm'),
+        sub: s.lastfmOn ? (s.lang === 'es' ? 'Melora envía cada escucha a tu perfil.' : 'Melora sends every play to your profile.') : (s.lang === 'es' ? 'Registra lo que escuchas y recibe recomendaciones mejores.' : 'Scrobble what you play and get sharper recommendations.'),
+        perks: [
+          s.lang === 'es' ? 'Scrobbling automático' : 'Automatic scrobbling',
+          s.lang === 'es' ? 'Recomendaciones en Home' : 'Recommendations on Home',
+          s.lang === 'es' ? 'Tus favoritos sincronizados' : 'Your loved tracks in sync'
+        ].map(label => ({ label, color: s.lastfmOn ? '#35D6A4' : '#8E93AE', dotBg: s.lastfmOn ? 'rgba(53,214,164,.9)' : 'rgba(255,255,255,.14)' })),
+        btn: s.lastfmOn ? (s.lang === 'es' ? 'Desconectar' : 'Disconnect') : (s.lang === 'es' ? 'Conectar Last.fm' : 'Connect Last.fm'),
+        btnBg: s.lastfmOn ? 'rgba(255,77,94,.9)' : 'linear-gradient(100deg,#00C2FF,#8B3DFF 55%,#FF2D87)',
+        rows: ['black', 'puppets', 'highway'].map(id => this.row(id, { showAlbum: true }))
+      },
+      onToggleLastfm: () => { this.setState({ lastfmOn: !s.lastfmOn, recoUnlocked: true }); this.say(s.lastfmOn ? (s.lang === 'es' ? 'Last.fm desconectado' : 'Last.fm disconnected') : (s.lang === 'es' ? 'Last.fm conectado' : 'Last.fm connected')); },
+      jumpItems: screens.map(([k, label], i) => ({ n: String(i + 1).padStart(2, '0'), label, ...chip(this.go(k), s.screen === k) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
