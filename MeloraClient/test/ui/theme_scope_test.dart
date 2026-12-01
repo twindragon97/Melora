@@ -110,7 +110,13 @@ void main() {
     expect(_probeColor(tester), AppPalette.dark.page);
   });
 
-  test('la paleta clara de A2a es una copia exacta de la oscura', () {
-    expect(identical(AppPalette.light, AppPalette.dark), isTrue);
+  test('la paleta clara ya no es una copia de la oscura (M30 A2b)', () {
+    expect(identical(AppPalette.light, AppPalette.dark), isFalse);
+    expect(AppPalette.light.brightness, Brightness.light);
+    expect(AppPalette.dark.brightness, Brightness.dark);
+    // Lo que de verdad hay que sostener: el fondo se aclara y el texto se
+    // oscurece. Si alguien copia la oscura por descuido, esto lo caza.
+    expect(AppPalette.light.page.computeLuminance(), greaterThan(0.7));
+    expect(AppPalette.light.textPrimary.computeLuminance(), lessThan(0.1));
   });
 }

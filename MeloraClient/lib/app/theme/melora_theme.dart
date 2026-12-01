@@ -23,10 +23,8 @@ abstract final class MeloraTheme {
   static ThemeData _build(MeloraShell shell, AppPalette palette) {
     final ColorScheme colorScheme = _colorScheme(palette);
 
-    // `brightness` sigue siendo oscuro en las dos paletas mientras la clara sea
-    // una copia de la oscura (M30 A2a); pasará a la de la paleta con A2b.
     return ThemeData(
-      brightness: Brightness.dark,
+      brightness: palette.brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: palette.app,
       canvasColor: palette.surface,
@@ -103,16 +101,18 @@ abstract final class MeloraTheme {
   }
 
   static ColorScheme _colorScheme(AppPalette palette) {
-    return ColorScheme.dark(
-      brightness: Brightness.dark,
+    // `onAccent` y no `textPrimary`: en claro el acento se oscurece para ganar
+    // contraste con el fondo, así que encima va blanco (M30 A2b).
+    return ColorScheme(
+      brightness: palette.brightness,
       primary: palette.blue,
-      onPrimary: palette.textPrimary,
+      onPrimary: palette.onAccent,
       secondary: palette.violet,
-      onSecondary: palette.textPrimary,
+      onSecondary: palette.onAccent,
       tertiary: palette.pink,
-      onTertiary: palette.textPrimary,
+      onTertiary: palette.onAccent,
       error: palette.error,
-      onError: palette.textPrimary,
+      onError: palette.onAccent,
       surface: palette.surface,
       onSurface: palette.textPrimary,
     );

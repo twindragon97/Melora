@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 @immutable
 class AppPalette {
   const AppPalette({
+    this.brightness = Brightness.dark,
+    this.onAccent = const Color(0xFFF3F4FA),
     this.page = const Color(0xFF07080F),
     this.app = const Color(0xFF0A0B14),
     this.desktopChrome = const Color(0xFF0C0E1A),
@@ -78,9 +80,98 @@ class AppPalette {
   /// La paleta de hoy.
   static const AppPalette dark = AppPalette();
 
-  /// Copia exacta de [dark] hasta que se apruebe la paleta clara real
-  /// (M30 A2b): el mecanismo aterriza sin cambio visual.
-  static const AppPalette light = AppPalette();
+  /// Propuesta de paleta clara (M30, D-408.3) — **pendiente de aprobación**.
+  ///
+  /// Derivada de [dark] conservando los papeles y la identidad: el degradado
+  /// azul→magenta no cambia de tono, sólo se oscurecen los acentos lo justo
+  /// para que el texto sobre fondo claro mantenga contraste AA. Las veladuras
+  /// blancas (`0x..FFFFFF`) pasan a negras, porque sobre claro una veladura
+  /// blanca no se ve.
+  ///
+  /// Dos decisiones que se ven y conviene que el owner juzgue:
+  /// - **Las carátulas se siguen velando en oscuro**, porque encima va texto
+  ///   blanco y la imagen no cambia con el tema.
+  /// - **El aviso de deshacer sigue siendo oscuro**, como la bandeja de
+  ///   Material: un recuadro oscuro sobre fondo claro se lee mejor que otro
+  ///   claro más.
+  static const AppPalette light = AppPalette(
+    brightness: Brightness.light,
+    onAccent: Color(0xFFFFFFFF),
+    page: Color(0xFFF6F7FB),
+    app: Color(0xFFFFFFFF),
+    desktopChrome: Color(0xFFF0F2F8),
+    surface: Color(0xFFFFFFFF),
+    surfaceRaised: Color(0xFFFFFFFF),
+    surfaceSunken: Color(0xFFEDEFF6),
+    textPrimary: Color(0xFF10121C),
+    textStrong: Color(0xFF1B1E2B),
+    textSecondary: Color(0xFF4A5068),
+    textMuted: Color(0xFF666C85),
+    textFaint: Color(0xFF7C8299),
+    textDisabled: Color(0xFFA3A8BC),
+    blue: Color(0xFF1B5FE0),
+    blueLight: Color(0xFF4A86F0),
+    blueNote: Color(0xFF2C6FE8),
+    violet: Color(0xFF6D28D9),
+    violetLight: Color(0xFF8B5CF6),
+    pink: Color(0xFFD6186C),
+    pinkLight: Color(0xFFE8559A),
+    cyan: Color(0xFF0284A8),
+    success: Color(0xFF0E8F63),
+    warning: Color(0xFFA66A00),
+    warningLight: Color(0xFFC98A1F),
+    error: Color(0xFFD32030),
+    errorLight: Color(0xFFE85560),
+    errorSoft: Color(0xFFDE3B4A),
+    cardBorder: Color(0x14000000),
+    rowDivider: Color(0x0F000000),
+    ghostFill: Color(0x0A000000),
+    ghostFillStrong: Color(0x0F000000),
+    ghostBorder: Color(0x1F000000),
+    progressTrack: Color(0x1A000000),
+    toggleOff: Color(0x29000000),
+    coverDim: Color(0x8A0A0B14),
+    coverNowPlaying: Color(0x7A0A0B14),
+    retryFill: Color(0xE6D32030),
+    destructiveFill: Color(0x14D32030),
+    destructiveBorder: Color(0x4DD32030),
+    dangerFill: Color(0xFFC62436),
+    deleteBullet: Color(0xFFD32F45),
+    deleteLabel: Color(0xFFB22A3C),
+    failedLight: Color(0xFFB22A3C),
+    modalBorder: Color(0x1A000000),
+    modalShadow: Color(0x33000000),
+    keepGreen: Color(0xFF11914F),
+    sheetScrim: Color(0x66000000),
+    chromeDivider: Color(0x0F000000),
+    sidebarSectionDivider: Color(0x12000000),
+    playbackBarDivider: Color(0x12000000),
+    playingFromCardBorder: Color(0x12000000),
+    interactiveFillFaint: Color(0x08000000),
+    interactiveFillSubtle: Color(0x06000000),
+    interactiveFillHighlight: Color(0x0F000000),
+    interactiveFillHover: Color(0x14000000),
+    interactiveFillIntense: Color(0x1F000000),
+    desktopProgressTrack: Color(0x1F000000),
+    factCardFill: Color(0x06000000),
+    panelCardFill: Color(0x05000000),
+    rowMenuSurface: Color(0xFFFFFFFF),
+    undoToastSurface: Color(0xFF2A2E47),
+    panelCardBorder: Color(0x1F000000),
+    toastBorder: Color(0x14FFFFFF),
+    elevationShadow: Color(0x29000000),
+    overlayShadow: Color(0x1F000000),
+    playButtonGlow: Color(0x666D28D9),
+  );
+
+  /// Claro u oscuro, para que `ThemeData` y `ColorScheme` lo hereden de la
+  /// paleta en vez de estar fijados (M30 A2b).
+  final Brightness brightness;
+
+  /// Lo que se escribe **encima** de un acento (botón azul, relleno violeta).
+  /// En oscuro es el texto normal; en claro tiene que ser blanco, porque el
+  /// acento se oscurece para ganar contraste con el fondo.
+  final Color onAccent;
 
   final Color page;
   final Color app;
