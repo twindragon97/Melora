@@ -166,7 +166,37 @@ biblioteca**.
 No lo llamo defecto —enlazar sería frágil frente a una restauración— pero es una consecuencia operativa real, y es
 justo el caso para el que existe `MELORA_BACKUP_HOST_PATH`: mandar `/backups` a un disco externo.
 
-**Lo que sigue sin probar:** la sección de copias en la app, que estoy recorriendo en el emulador ahora.
+### El recorrido en el emulador, hecho (2026-12-01)
+
+App nueva compilada e instalada en el emulador, contra tu servidor ya migrado. **Sin un solo defecto.**
+
+- **Entrar y Home:** mixes de Last.fm, carátulas y mosaicos, todo correcto tras las trece migraciones.
+- **El bloque de copias coincide con lo que mide la API:** «Last backup 17 min ago» y «1 of 7 backups kept».
+- **La fila nocturna es de sólo lectura**, `On · 03:00 UTC`, con el texto exacto de D-400
+  («Changed in the server environment, not here.»).
+- **«Back up now» se negó correctamente** porque la copia del arranque era de hace 15 minutos: marca **persistente**,
+  motivo, **hora concreta** a la que se podrá (09:29) y acción «Try again». Es D-397 funcionando.
+- **Provoqué el aviso de carpeta que no cuenta**, creando una carpeta incompleta en `/backups`. Sale en **singular**
+  («1 folder doesn't count as a backup»), con el nombre y el motivo en lenguaje llano («its manifest can't be read»,
+  traducido de `manifest_unreadable`). **Carpeta retirada después.**
+
+**Un defecto que estuve a punto de inventarme.** La pantalla no reaccionaba a mi deslizamiento, y antes de
+reportarlo miré el código: **no existe gesto de refresco** en Almacenamiento. Se actualiza al entrar, tras una acción
+y con «Try again», y el sondeo periódico sólo corre **mientras una copia está en marcha**, razonado en
+`admin_backup_block.dart:162-176`. Diseño deliberado, no fallo.
+
+**Alcance honesto del recorrido:** lo verificado contra tu servidor real es el **móvil**. El escritorio no lo he
+recorrido contra el servidor; lo que sí está medido es que **las 38 pruebas del bloque corren en las dos shells**
+(`for (final MeloraShell shell in MeloraShell.values)`), con el tamaño físico y el tema de cada una.
+
+**Un apunte de auditoría que verás y que no es de M25.** A las 08:40 aparece `security.refresh_reuse_detected` sobre
+tu usuario, con actor `system`. **Lo provoqué yo** matando y relanzando emuladores que tenían dentro la app vieja: al
+volver, reutilizó un token de refresco ya usado. Lo que demuestra es que la detección de M29 funciona sobre datos
+reales. La causa la doy como **inferida**; lo medido es el apunte y la coincidencia temporal.
+
+**Lo único que queda sin probar:** una copia manual **con éxito**, bloqueada por el intervalo mínimo de una hora. El
+camino de éxito en sí ya está probado por la copia del arranque, que es el mismo motor; lo que falta de ese botón es
+la ruta HTTP y su apunte de auditoría con el actor.
 
 ## Revisión y auditoría
 
