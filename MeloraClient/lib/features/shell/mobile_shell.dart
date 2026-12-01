@@ -144,10 +144,10 @@ class _NavBar extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: <Color>[const Color(0xBF0A0B14), AppColors.app],
+              colors: <Color>[AppColors.app.withAlpha(0xBF), AppColors.app],
               stops: <double>[0, 0.45],
             ),
-            border: const Border(top: BorderSide(color: Color(0x0FFFFFFF))),
+            border: Border(top: BorderSide(color: AppColors.veil(0x0F))),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,12 +300,12 @@ class _MiniPlayer extends ConsumerWidget {
         decoration: BoxDecoration(
           color: AppColors.surfaceRaised,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0x0FFFFFFF)),
-          boxShadow: const <BoxShadow>[
+          border: Border.all(color: AppColors.veil(0x0F)),
+          boxShadow: <BoxShadow>[
             BoxShadow(
-              color: Color(0xF2000000),
+              color: AppColors.elevationShadow,
               blurRadius: 40,
-              offset: Offset(0, 18),
+              offset: const Offset(0, 18),
               spreadRadius: -18,
             ),
           ],

@@ -278,7 +278,7 @@ class _PersonalizationCard extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: AppGradients.lastFmCard,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0x14FFFFFF)),
+          border: Border.all(color: AppColors.veil(0x14)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

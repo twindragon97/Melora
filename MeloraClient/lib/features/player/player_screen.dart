@@ -401,7 +401,7 @@ class _ProgressBar extends StatelessWidget {
                     Container(
                       height: 6,
                       decoration: BoxDecoration(
-                        color: const Color(0x1AFFFFFF),
+                        color: AppColors.veil(0x1A),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
@@ -585,7 +585,7 @@ class _FooterButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.ghostFill,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0x17FFFFFF)),
+          border: Border.all(color: AppColors.veil(0x17)),
         ),
         child: Text(label, style: AppTypography.button.copyWith(fontSize: 13)),
       ),

@@ -157,7 +157,7 @@ class TrackRow extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(14),
-        hoverColor: const Color(0x0BFFFFFF),
+        hoverColor: AppColors.veil(0x0B),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 62),
           child: Padding(

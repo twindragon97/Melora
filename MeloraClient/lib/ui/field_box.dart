@@ -114,7 +114,7 @@ class _FieldBoxState extends State<FieldBox> {
         ? const Color(0x73FF4D5E)
         : _focus.hasFocus
         ? const Color(0x732E7BFF)
-        : const Color(0x17FFFFFF);
+        : AppColors.veil(0x17);
 
     return Container(
       constraints: const BoxConstraints(minHeight: 54),

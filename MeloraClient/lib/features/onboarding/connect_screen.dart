@@ -298,8 +298,8 @@ class _OrDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Widget line = Expanded(
-      child: Divider(height: 1, thickness: 1, color: Color(0x17FFFFFF)),
+    final Widget line = Expanded(
+      child: Divider(height: 1, thickness: 1, color: AppColors.veil(0x17)),
     );
     return Row(
       children: <Widget>[

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import 'reduced_motion.dart';
 
@@ -23,7 +24,7 @@ class ProgressStrip extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(height),
         child: ColoredBox(
-          color: const Color(0x14FFFFFF),
+          color: AppColors.veil(0x14),
           child: FractionallySizedBox(
             alignment: Alignment.centerLeft,
             widthFactor: fraction.clamp(0.0, 1.0),
@@ -99,7 +100,7 @@ class _IndeterminateProgressStripState extends State<IndeterminateProgressStrip>
       child: ClipRRect(
         borderRadius: BorderRadius.circular(widget.height),
         child: ColoredBox(
-          color: const Color(0x14FFFFFF),
+          color: AppColors.veil(0x14),
           child: reduceMotion
               ? FractionallySizedBox(
                   alignment: Alignment.centerLeft,

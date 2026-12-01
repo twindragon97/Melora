@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 class AppPalette {
   const AppPalette({
     this.brightness = Brightness.dark,
+    this.ink = const Color(0xFFFFFFFF),
     this.onAccent = const Color(0xFFF3F4FA),
     this.page = const Color(0xFF07080F),
     this.app = const Color(0xFF0A0B14),
@@ -80,93 +81,99 @@ class AppPalette {
   /// La paleta de hoy.
   static const AppPalette dark = AppPalette();
 
-  /// Propuesta de paleta clara (M30, D-408.3) — **pendiente de aprobación**.
+  /// La paleta clara oficial (M30 A2c), generada por el owner en su proyecto de
+  /// diseño: `docs/design/melora-claude-design/tema-claro/extraido/Melora App.dc.html`,
+  /// líneas 17-24 (`.mel-root.mel-light`).
   ///
-  /// Derivada de [dark] conservando los papeles y la identidad: el degradado
-  /// azul→magenta no cambia de tono, sólo se oscurecen los acentos lo justo
-  /// para que el texto sobre fondo claro mantenga contraste AA. Las veladuras
-  /// blancas (`0x..FFFFFF`) pasan a negras, porque sobre claro una veladura
-  /// blanca no se ve.
+  /// Lo que viene **del diseño**: fondos (`--page`, `--bg`, `--surf`), los cinco
+  /// textos (`--tx1..5`), los acentos legibles (`--blue`, `--violet`, `--green`,
+  /// `--amber`, `--red`, `--pink`...), el velo de hoja (`--scrim`), las sombras
+  /// (`--sh90`, `--sh95`) y la tinta de las veladuras (`--ink`).
   ///
-  /// Dos decisiones que se ven y conviene que el owner juzgue:
-  /// - **Las carátulas se siguen velando en oscuro**, porque encima va texto
-  ///   blanco y la imagen no cambia con el tema.
-  /// - **El aviso de deshacer sigue siendo oscuro**, como la bandeja de
-  ///   Material: un recuadro oscuro sobre fondo claro se lee mejor que otro
-  ///   claro más.
+  /// **El azul, el violeta, el rosa y el cian de marca NO cambian con el tema**:
+  /// con ellos se construyen todos los degradados (`AppGradients`), y el diseño
+  /// no los toca: su `--blue` oscuro es `#7FB0FF`, que aquí es `blueLight`, no
+  /// `blue`. Lo que se oscurece para leerse sobre claro es `blueLight`,
+  /// `violetLight`, `pinkLight`, etc.
+  ///
+  /// Lo que el diseño **no da** y se conserva de la propuesta anterior (hay que
+  /// juzgarlo a ojo): `desktopChrome`, `surfaceSunken`, `textStrong`,
+  /// `errorSoft`, `dangerFill`, `deleteBullet`, `deleteLabel`, `failedLight`,
+  /// `keepGreen`, `blueNote`.
+  ///
+  /// Dos decisiones que se ven: las carátulas se siguen velando en oscuro (la
+  /// imagen no cambia con el tema) y el aviso de deshacer sigue siendo oscuro.
   static const AppPalette light = AppPalette(
     brightness: Brightness.light,
+    ink: Color(0xFF161832),
     onAccent: Color(0xFFFFFFFF),
-    page: Color(0xFFF6F7FB),
-    app: Color(0xFFFFFFFF),
+    page: Color(0xFFE7EAF3),
+    app: Color(0xFFF6F7FB),
     desktopChrome: Color(0xFFF0F2F8),
     surface: Color(0xFFFFFFFF),
     surfaceRaised: Color(0xFFFFFFFF),
     surfaceSunken: Color(0xFFEDEFF6),
-    textPrimary: Color(0xFF10121C),
+    textPrimary: Color(0xFF12142A),
     textStrong: Color(0xFF1B1E2B),
-    textSecondary: Color(0xFF4A5068),
-    textMuted: Color(0xFF666C85),
-    textFaint: Color(0xFF7C8299),
-    textDisabled: Color(0xFFA3A8BC),
-    blue: Color(0xFF1B5FE0),
-    blueLight: Color(0xFF4A86F0),
-    blueNote: Color(0xFF2C6FE8),
-    violet: Color(0xFF6D28D9),
-    violetLight: Color(0xFF8B5CF6),
-    pink: Color(0xFFD6186C),
-    pinkLight: Color(0xFFE8559A),
-    cyan: Color(0xFF0284A8),
-    success: Color(0xFF0E8F63),
-    warning: Color(0xFFA66A00),
-    warningLight: Color(0xFFC98A1F),
-    error: Color(0xFFD32030),
-    errorLight: Color(0xFFE85560),
+    textSecondary: Color(0xFF383D5C),
+    textMuted: Color(0xFF525774),
+    textFaint: Color(0xFF5F647D),
+    textDisabled: Color(0xFF7C8199),
+    blueLight: Color(0xFF1C5DD6),
+    blueNote: Color(0xFF1C5DD6),
+    violetLight: Color(0xFF7131D6),
+    pinkLight: Color(0xFFBD115C),
+    success: Color(0xFF0A7F5D),
+    warning: Color(0xFF975600),
+    warningLight: Color(0xFF955800),
+    error: Color(0xFFCC2436),
+    errorLight: Color(0xFFBF2334),
     errorSoft: Color(0xFFDE3B4A),
-    cardBorder: Color(0x14000000),
-    rowDivider: Color(0x0F000000),
-    ghostFill: Color(0x0A000000),
-    ghostFillStrong: Color(0x0F000000),
-    ghostBorder: Color(0x1F000000),
-    progressTrack: Color(0x1A000000),
-    toggleOff: Color(0x29000000),
-    coverDim: Color(0x8A0A0B14),
-    coverNowPlaying: Color(0x7A0A0B14),
-    retryFill: Color(0xE6D32030),
-    destructiveFill: Color(0x14D32030),
-    destructiveBorder: Color(0x4DD32030),
+    cardBorder: Color(0x12161832),
+    rowDivider: Color(0x0D161832),
+    ghostFill: Color(0x0F161832),
+    ghostFillStrong: Color(0x12161832),
+    ghostBorder: Color(0x1A161832),
+    progressTrack: Color(0x17161832),
+    toggleOff: Color(0x24161832),
+    retryFill: Color(0xE6CC2436),
+    destructiveFill: Color(0x1ACC2436),
+    destructiveBorder: Color(0x40CC2436),
     dangerFill: Color(0xFFC62436),
     deleteBullet: Color(0xFFD32F45),
     deleteLabel: Color(0xFFB22A3C),
     failedLight: Color(0xFFB22A3C),
-    modalBorder: Color(0x1A000000),
-    modalShadow: Color(0x33000000),
+    modalBorder: Color(0x17161832),
+    modalShadow: Color(0x52262A58),
     keepGreen: Color(0xFF11914F),
-    sheetScrim: Color(0x66000000),
-    chromeDivider: Color(0x0F000000),
-    sidebarSectionDivider: Color(0x12000000),
-    playbackBarDivider: Color(0x12000000),
-    playingFromCardBorder: Color(0x12000000),
-    interactiveFillFaint: Color(0x08000000),
-    interactiveFillSubtle: Color(0x06000000),
-    interactiveFillHighlight: Color(0x0F000000),
-    interactiveFillHover: Color(0x14000000),
-    interactiveFillIntense: Color(0x1F000000),
-    desktopProgressTrack: Color(0x1F000000),
-    factCardFill: Color(0x06000000),
-    panelCardFill: Color(0x05000000),
+    sheetScrim: Color(0x6B121428),
+    chromeDivider: Color(0x0D161832),
+    sidebarSectionDivider: Color(0x0F161832),
+    playbackBarDivider: Color(0x0F161832),
+    playingFromCardBorder: Color(0x0F161832),
+    interactiveFillFaint: Color(0x0D161832),
+    interactiveFillSubtle: Color(0x0A161832),
+    interactiveFillHighlight: Color(0x14161832),
+    interactiveFillHover: Color(0x1A161832),
+    interactiveFillIntense: Color(0x24161832),
+    desktopProgressTrack: Color(0x1A161832),
+    factCardFill: Color(0x0A161832),
+    panelCardFill: Color(0x08161832),
     rowMenuSurface: Color(0xFFFFFFFF),
-    undoToastSurface: Color(0xFF2A2E47),
-    panelCardBorder: Color(0x1F000000),
-    toastBorder: Color(0x14FFFFFF),
-    elevationShadow: Color(0x29000000),
-    overlayShadow: Color(0x1F000000),
-    playButtonGlow: Color(0x666D28D9),
+    panelCardBorder: Color(0x1F161832),
+    toastBorder: Color(0x14161832),
+    elevationShadow: Color(0x52262A58),
+    overlayShadow: Color(0x47262A58),
+    playButtonGlow: Color(0x668B3DFF),
   );
 
   /// Claro u oscuro, para que `ThemeData` y `ColorScheme` lo hereden de la
   /// paleta en vez de estar fijados (M30 A2b).
   final Brightness brightness;
+
+  /// Tinta con la que se construyen las veladuras por alfa (`--ink` del
+  /// diseño): blanco en oscuro, azul noche en claro. Solo importa su RGB.
+  final Color ink;
 
   /// Lo que se escribe **encima** de un acento (botón azul, relleno violeta).
   /// En oscuro es el texto normal; en claro tiene que ser blanco, porque el

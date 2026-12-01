@@ -86,7 +86,7 @@ class _GhostButtonState extends State<GhostButton> {
                 ? null
                 : Border.all(
                     color: widget.size == ButtonSize.large
-                        ? const Color(0x24FFFFFF)
+                        ? AppColors.veil(0x24)
                         : AppColors.ghostBorder,
                   ),
             borderRadius: BorderRadius.circular(widget.size.radius),

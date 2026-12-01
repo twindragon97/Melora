@@ -141,8 +141,8 @@ class PauseAllButton extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 15),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppColors.tint(Colors.white, 0.06),
-            border: Border.all(color: AppColors.tint(Colors.white, 0.1)),
+            color: AppColors.veil(0x0F),
+            border: Border.all(color: AppColors.veil(0x1A)),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text(

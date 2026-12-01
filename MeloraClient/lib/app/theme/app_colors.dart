@@ -164,6 +164,12 @@ abstract final class AppColors {
   /// Fondo del overlay de una hoja inferior: `rgba(4,5,10,.68)`.
   static Color get sheetScrim => _active.sheetScrim;
 
+  /// Veladura de la tinta de la paleta (`rgba(var(--ink), alpha)` del diseño):
+  /// blanca en oscuro, azul noche en claro. [alpha] es el canal 0-255 tal como
+  /// se escribe en `0x14FFFFFF`, para pasar de un literal a esto sin cambiar el
+  /// valor en oscuro.
+  static Color veil(int alpha) => _active.ink.withAlpha(alpha);
+
   /// Fondo translúcido de un chip de estado, a partir de su color.
   static Color tint(Color color, double opacity) =>
       color.withValues(alpha: opacity);

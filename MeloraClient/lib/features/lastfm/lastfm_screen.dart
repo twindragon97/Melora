@@ -539,7 +539,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       decoration: BoxDecoration(
         gradient: AppGradients.lastFmCard,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0x14FFFFFF)),
+        border: Border.all(color: AppColors.veil(0x14)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1092,12 +1092,12 @@ class _Perk extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isActive
                     ? _activeColor.withValues(alpha: 0.9)
-                    : const Color(0x24FFFFFF),
+                    : AppColors.veil(0x24),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.check_rounded,
                 size: 11,
-                color: Colors.white,
+                color: isActive ? Colors.white : AppColors.veil(0xFF),
               ),
             ),
             const SizedBox(width: 10),
@@ -1440,15 +1440,15 @@ class _LovedSyncButton extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
+                  color: AppColors.veil(0x14),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.14),
-                  ),
+                  border: Border.all(color: AppColors.veil(0x24)),
                 ),
                 child: Text(
                   label,
-                  style: AppTypography.chip.copyWith(color: Colors.white),
+                  style: AppTypography.chip.copyWith(
+                    color: AppColors.veil(0xFF),
+                  ),
                 ),
               ),
             ),
@@ -1632,9 +1632,9 @@ class _CardButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(15),
       ),
       _ButtonStyle.ghost => BoxDecoration(
-        color: const Color(0x14FFFFFF),
+        color: AppColors.veil(0x14),
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0x24FFFFFF)),
+        border: Border.all(color: AppColors.veil(0x24)),
       ),
     };
     return Semantics(
@@ -1655,7 +1655,9 @@ class _CardButton extends StatelessWidget {
               label,
               style: AppTypography.button.copyWith(
                 fontSize: 14.5,
-                color: Colors.white,
+                color: style == _ButtonStyle.ghost
+                    ? AppColors.veil(0xFF)
+                    : Colors.white,
               ),
             ),
           ),

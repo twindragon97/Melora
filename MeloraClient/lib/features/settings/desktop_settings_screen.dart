@@ -42,6 +42,7 @@ import '../profile/profile_screen.dart'
         canAdministerInstance,
         queueEntrySubtitle,
         serverHost,
+        themeModeLabel,
         usersAccessSubtitle;
 import '../profile/server_figures.dart';
 
@@ -97,7 +98,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
             SettingsRow.navigable(
               label: AppStrings.profileAppearance,
               subtitle: AppStrings.appearanceLead,
-              value: AppStrings.appearanceThemeDark,
+              value: themeModeLabel(ref.watch(themeModeProvider)),
               onTap: () => context.go(Routes.settingsSection('appearance')),
             ),
             SettingsRow.navigable(

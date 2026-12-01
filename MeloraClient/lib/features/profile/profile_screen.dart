@@ -35,6 +35,7 @@ import '../../state/admin_duplicates.dart';
 import '../../state/admin_users.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
+import '../../state/preferences_controller.dart';
 import '../../data/api/server_settings_repository.dart';
 import '../../state/server_settings_providers.dart';
 import '../../state/server_stats_provider.dart';
@@ -49,6 +50,14 @@ import '../common/page_layout.dart';
 import '../common/unsent_listens_warning.dart';
 import 'server_figures.dart';
 import 'sub_page.dart';
+
+/// Texto del modo de tema para filas y selector: una sola fuente, para que la
+/// fila de Apariencia nunca diga un tema distinto del activo.
+String themeModeLabel(AppThemeMode mode) => switch (mode) {
+  AppThemeMode.dark => AppStrings.appearanceThemeDark,
+  AppThemeMode.light => AppStrings.appearanceThemeLight,
+  AppThemeMode.system => AppStrings.appearanceThemeSystem,
+};
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -133,7 +142,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               icon: Icons.contrast_rounded,
               color: AppColors.violetLight,
               label: AppStrings.profileAppearance,
-              value: AppStrings.appearanceThemeDark,
+              value: themeModeLabel(ref.watch(themeModeProvider)),
               onTap: () => context.push(Routes.settingsSection('appearance')),
             ),
             _ProfileRow(

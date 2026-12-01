@@ -1380,6 +1380,8 @@ abstract final class AppStrings {
   static const String appearanceLead = 'Theme, motion and language.';
   static const String appearanceTheme = 'Theme';
   static const String appearanceThemeDark = 'Dark';
+  static const String appearanceThemeLight = 'Light';
+  static const String appearanceThemeSystem = 'Auto';
   static const String appearanceReducedMotion = 'Reduced motion';
   static const String appearanceReducedMotionSub =
       'Tones down movement in the app: spinners, fades and sliding panels '

@@ -556,7 +556,7 @@ class _EmptyNext extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x1FFFFFFF)),
+        border: Border.all(color: AppColors.veil(0x1F)),
       ),
       child: Column(
         children: <Widget>[

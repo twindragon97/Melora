@@ -48,7 +48,7 @@ class StateChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: availability == Availability.notAvailable
-            ? const Color(0x0FFFFFFF)
+            ? AppColors.veil(0x0F)
             : AppColors.tint(color, 0.14),
         borderRadius: BorderRadius.circular(99),
       ),

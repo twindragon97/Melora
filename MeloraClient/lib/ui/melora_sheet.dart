@@ -63,7 +63,7 @@ Future<T?> showMeloraSheet<T>({
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(26),
             ),
-            border: const Border(top: BorderSide(color: Color(0x14FFFFFF))),
+            border: Border(top: BorderSide(color: AppColors.veil(0x14))),
           ),
           child: SafeArea(
             top: false,
@@ -78,7 +78,7 @@ Future<T?> showMeloraSheet<T>({
                       width: 42,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0x2EFFFFFF),
+                        color: AppColors.veil(0x2E),
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),
@@ -144,7 +144,7 @@ Future<T?> _showDesktopModal<T>({
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0x17FFFFFF)),
+                  border: Border.all(color: AppColors.veil(0x17)),
                   boxShadow: const <BoxShadow>[
                     BoxShadow(
                       color: Color(0xF2000000),
@@ -191,9 +191,9 @@ Future<T?> _showDesktopModal<T>({
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: hovered ? const Color(0x0FFFFFFF) : null,
+                            color: hovered ? AppColors.veil(0x0F) : null,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0x1FFFFFFF)),
+                            border: Border.all(color: AppColors.veil(0x1F)),
                           ),
                           child: Text(
                             AppStrings.cancel,
@@ -253,7 +253,7 @@ class SheetRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: const Color(0x09FFFFFF),
+        color: AppColors.veil(0x09),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: AppColors.cardBorder),

@@ -295,7 +295,7 @@ class _DownloadRow extends ConsumerWidget {
             ? () => rotateDownloadRow(context, row)
             : null,
         borderRadius: BorderRadius.circular(14),
-        hoverColor: const Color(0x0BFFFFFF),
+        hoverColor: AppColors.veil(0x0B),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 62),
           child: Padding(
@@ -373,7 +373,7 @@ class _DownloadRow extends ConsumerWidget {
                         DownloadProgressBar(
                           fraction: determinateProgress(row),
                           height: 4,
-                          trackColor: Colors.white.withValues(alpha: 0.09),
+                          trackColor: AppColors.veil(0x17),
                           gradient: AppGradients.progressCyan,
                         ),
                       ],

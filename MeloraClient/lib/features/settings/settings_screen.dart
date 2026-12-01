@@ -35,11 +35,13 @@ import '../../state/private_session_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
+import '../../ui/filter_chips.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/user_avatar.dart';
 import '../common/unsent_listens_warning.dart';
 import '../onboarding/onboarding_widgets.dart';
+import '../profile/profile_screen.dart' show themeModeLabel;
 import '../profile/sub_page.dart';
 import 'change_email.dart';
 import 'change_password.dart';
@@ -691,13 +693,11 @@ class _AppearanceView extends ConsumerWidget {
       title: AppStrings.profileAppearance,
       lead: AppStrings.appearanceLead,
       children: <Widget>[
+        const _ThemeModePicker(),
+        const SizedBox(height: 16),
         SettingsGroup(
           shell: MeloraShell.mobile,
           rows: <SettingsRow>[
-            const SettingsRow.value(
-              label: AppStrings.appearanceTheme,
-              value: AppStrings.appearanceThemeDark,
-            ),
             // Único selector de idioma de la app, visible pero deshabilitado:
             // M0 entrega solo inglés y el catálogo de textos está preparado
             // para añadir idiomas después (§9.3 y §13.2).
@@ -716,6 +716,39 @@ class _AppearanceView extends ConsumerWidget {
                   .toggle(Preference.reducedMotion),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Selector de tema de tres opciones (D-408.1). El modo cambia en el mismo
+/// fotograma que el toque: la chip activa y toda la app se repintan a la vez,
+/// sin esperar al guardado.
+class _ThemeModePicker extends ConsumerWidget {
+  const _ThemeModePicker();
+
+  static const List<AppThemeMode> _modes = <AppThemeMode>[
+    AppThemeMode.dark,
+    AppThemeMode.light,
+    AppThemeMode.system,
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppThemeMode mode = ref.watch(themeModeProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(AppStrings.appearanceTheme, style: AppTypography.rowTitle),
+        const SizedBox(height: 10),
+        FilterChips(
+          shell: ref.watch(meloraShellProvider),
+          labels: <String>[for (final AppThemeMode m in _modes) themeModeLabel(m)],
+          selectedIndex: _modes.indexOf(mode),
+          onSelected: (int index) => ref
+              .read(preferencesControllerProvider.notifier)
+              .setThemeMode(_modes[index]),
         ),
       ],
     );

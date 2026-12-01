@@ -391,7 +391,7 @@ class _RememberCheckbox extends StatelessWidget {
                   borderRadius: BorderRadius.circular(7),
                   border: value
                       ? null
-                      : Border.all(color: const Color(0x33FFFFFF)),
+                      : Border.all(color: AppColors.veil(0x33)),
                 ),
                 child: value
                     ? Icon(

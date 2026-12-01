@@ -93,7 +93,7 @@ class _Toast extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceRaised,
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0x14FFFFFF)),
+        border: Border.all(color: AppColors.veil(0x14)),
         boxShadow: const <BoxShadow>[
           BoxShadow(
             color: Color(0xF2000000),

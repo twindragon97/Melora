@@ -72,7 +72,7 @@ class _Chip extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? AppColors.tint(AppColors.blue, 0.16)
-                : const Color(0x08FFFFFF),
+                : AppColors.veil(0x08),
             borderRadius: BorderRadius.circular(99),
             border: Border.all(
               color: selected
