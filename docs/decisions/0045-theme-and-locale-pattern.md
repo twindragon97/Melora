@@ -1,0 +1,119 @@
+# ADR-0045: Patrón de tema e idioma en el cliente (M30)
+
+- Status: **Proposed (2026-12-01)**. Decisiones de producto que lo enmarcan y que **no** se reabren aquí:
+  **D-408** (tres opciones de tema con «Automático»; español de España con tuteo; la paleta la propone Claude y la
+  aprueba el owner; el idioma sigue al del sistema) y **D-409** (las preferencias se guardan por usuario en el
+  aparato, no en el servidor).
+- Date: 2026-12-01
+- Origen: `docs/specifications/m30-appearance.md`.
+- Enmienda: ninguna. Es el primer ADR que fija cómo se resuelven colores y textos en `MeloraClient`.
+- Marcas: **[DECISIÓN]** es firme; **[RIESGO]** es un coste aceptado con su disparador de revisión.
+
+## Context
+
+M30 añade un tema claro y el español. Lo que hace que esto sea un ADR y no un ajuste son seis números, todos
+**medidos** el 2026-12-01 sobre `47b41db5` y verificados por mí, no estimados:
+
+| hecho | número |
+|---|---|
+| usos de `AppColors.` | **1530** en **117** ficheros |
+| usos de `Theme.of(context)` | **0** |
+| usos de `AppStrings.` | **2243** en **124** ficheros |
+| cadenas declaradas | **1498** |
+| infraestructura i18n (`flutter_localizations`, `intl`) | **ninguna**, ni transitiva |
+| líneas `const` que usan `AppColors.` / `AppStrings.` | **38** / **85** |
+
+**El hecho central: la app pinta y escribe con constantes resueltas en compilación, y no consulta el tema ni una sola
+vez.** Hoy no existe el punto por donde cambiar ninguna de las dos cosas.
+
+**La asimetría que decide el ADR, y que no se ve sin contar:** de esos 1530 y 2243 usos, sólo **38 y 85** están
+dentro de una expresión `const`. O sea que **el mecanismo se puede cambiar sin tocar los call sites**, salvo ese ~3%.
+
+Y dos medidas más que abaratan la decisión, tomadas antes de elegir:
+
+- **0 pruebas *golden*.** No hay capturas de referencia que rehacer, que era el coste grande de cambiar colores.
+- **201 de 457 ficheros de prueba construyen el tema por la fábrica `MeloraTheme`**, y sólo **8** tocan `AppColors`
+  directamente. Si la fábrica sin argumentos sigue significando «oscuro», esas 201 no se enteran.
+
+### El precedente que ya existe en el árbol
+
+`ReducedMotionScope` (M30 A1b-1, `ae6f732d`) resolvió el mismo problema para el movimiento reducido: un
+`ConsumerWidget` colocado **una vez** en el `builder` de `MaterialApp.router` observa la preferencia y la propaga por
+herencia, sin tocar los 30 sitios que la consumen. **Está probado y en producción.** Este ADR generaliza ese patrón.
+
+## Decision
+
+### [DECISIÓN] 1. Los tokens siguen escribiéndose igual; lo que cambia es cómo se resuelven
+
+`AppColors.page` y `AppStrings.actionPlay` **se siguen escribiendo así** en los 124 ficheros. Dejan de ser
+`static const` y pasan a resolverse contra la **paleta activa** y el **idioma activo**.
+
+Quien fija esos dos valores es un `ConsumerWidget` colocado **una sola vez** sobre el navegador, igual que
+`ReducedMotionScope`: observa la preferencia, y el cambio provoca la reconstrucción normal de Flutter. **El
+repintado no es un problema abierto: es el mecanismo que ya funciona en el árbol.**
+
+**Coste exacto y acotado:** quitar `const` en las **~123** líneas medidas. Una a una, con Edit, mirando cada una
+—nunca con una sustitución masiva (`agent-boundaries.md`)—.
+
+### [DECISIÓN] 2. Se descarta `Theme.of(context)` en los call sites, y queda dicho por qué
+
+La alternativa idiomática de Flutter —`Theme.of(context)` y `AppLocalizations.of(context)`— se **considera y se
+descarta**: obliga a tocar **1530 + 2243** sitios en 117 y 124 ficheros, y a tener `BuildContext` donde hoy no lo
+hay (funciones libres, `State` sin contexto a mano).
+
+No se descarta por ser peor diseño —es mejor— sino porque el cambio mecánico es **veinte veces** el del patrón
+elegido y no compra nada que M30 necesite. **Queda abierta como migración progresiva**: `Theme.of` sigue disponible
+y es lo que debe usar el código nuevo que lo tenga fácil.
+
+### [DECISIÓN] 3. Se añade `flutter_localizations` (SDK), y **no** se generan clases ARB
+
+Hace falta `flutter_localizations` —que es del **SDK de Flutter**, no un paquete de terceros— para que los widgets
+del propio framework (fechas, menús, selección de texto, `MaterialLocalizations`) hablen español y para resolver el
+idioma del sistema.
+
+**Lo que NO se adopta es el flujo de ARB con clases generadas** (`gen-l10n`), porque sustituiría `AppStrings` por
+`AppLocalizations.of(context)` en los 2243 sitios, que es justamente lo que la decisión 2 descarta. El catálogo
+sigue siendo `AppStrings`, con una tabla por idioma detrás.
+
+### [DECISIÓN] 4. Por omisión, las pruebas corren en oscuro y en inglés
+
+`MeloraTheme.mobile()` sin argumentos **sigue significando oscuro**, así que los 201 ficheros que la usan no cambian.
+Para probar el tema claro o el español habrá un ayudante explícito. **Una prueba que no diga nada sobre tema o idioma
+debe seguir viendo exactamente lo de hoy.**
+
+## Consequences
+
+### [RIESGO] El estado activo es global, y eso tiene un precio real
+
+La paleta y el idioma activos viven en estado global de la clase, fijado por el ámbito raíz. Consecuencias que se
+aceptan **dichas en claro**:
+
+1. **No se pueden pintar dos temas a la vez** en el mismo árbol. Nadie lo necesita hoy —no hay vista previa lado a
+   lado— pero si M30 quiere enseñar una muestra de la paleta clara **dentro** de la app en tema oscuro, este patrón
+   no la da y habría que resolver esa pantalla con `Theme.of`.
+2. **Una prueba que cambie el valor global y no lo reponga contamina a las siguientes.** Mitigación obligatoria: el
+   ayudante de pruebas lo repone siempre, y el valor por omisión es el de hoy.
+3. **Sólo el ámbito raíz escribe ese estado.** Si aparece un segundo escritor, la decisión se rompe en silencio.
+
+**Disparador de revisión:** si hace falta pintar dos temas simultáneos, o si aparece una contaminación entre pruebas
+que cueste más de una tarde, se reabre este ADR a favor de la decisión 2.
+
+### [RIESGO] El español ocupa más y va a desbordar
+
+No es una hipótesis: es el motivo por el que el owner pidió revisarlo en el emulador. Los botones estrechos y las
+filas con valor a la derecha son los primeros sospechosos. **La revisión de desbordes es una pieza propia**, no un
+remate de la traducción.
+
+### Lo que este ADR NO decide
+
+- **La paleta clara concreta.** La propone Claude y la aprueba el owner sobre pantallas reales (D-408.3).
+- **El tono de las 1498 traducciones** más allá de «España, tuteo» (D-408.2).
+- **Sincronizar preferencias por cuenta en el servidor**: D-409 lo deja fuera, para más adelante.
+
+## Validation / revisit trigger
+
+1. **Antes de extender la paleta a toda la app**, enseñarla en el emulador sobre pantallas reales (D-408.3).
+2. **Medir que el cambio de tema no parpadea** en el aparato, igual que se midió la persistencia de A2-0. Si parpadea,
+   el ámbito raíz está mal colocado.
+3. **Comprobar que las 201 pruebas que construyen el tema siguen verdes sin tocarlas.** Si hay que editarlas, la
+   decisión 4 no se cumplió.
