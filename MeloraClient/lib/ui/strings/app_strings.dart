@@ -5,6 +5,7 @@ import '../../data/api/mixes_repository.dart' show MixKind;
 import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/admin_providers_provider.dart' show ProviderChip;
+import 'app_catalog.dart';
 
 /// Catálogo único de textos de UI de Melora.
 ///
@@ -1439,10 +1440,13 @@ abstract final class AppStrings {
   static const String demoReset = 'Reset all demo states';
   static const String settingsDownloads = 'Downloads';
   static const String settingsGeneral = 'General';
-  static const String settingsLanguage = 'Language';
-  static const String settingsLanguageEnglish = 'English';
-  static const String settingsLanguageDisabledHint =
-      'Coming soon: more languages once M0 ships English-only text';
+  // Primeras cadenas resueltas contra el idioma activo (ADR-0045). El resto
+  // del catálogo sigue siendo `const` hasta la pieza de traducciones.
+  static String get settingsLanguage => AppCatalog.of('Language');
+  static String get settingsLanguageEnglish => AppCatalog.of('English');
+  static String get settingsLanguageDisabledHint => AppCatalog.of(
+    'The app follows your device language. Only English text is available for now.',
+  );
   static const String settingsDemoStates = 'M0 demo states';
   static const String settingsDemoStatesHint =
       'Development tool for M0: forces states that have no real backend yet. '

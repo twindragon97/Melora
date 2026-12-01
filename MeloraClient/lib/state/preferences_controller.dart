@@ -47,17 +47,46 @@ enum AppThemeMode { dark, light, system }
 /// Oscuro: es lo que ve hoy todo el mundo (ADR-0045, decisión 4).
 const AppThemeMode defaultThemeMode = AppThemeMode.dark;
 
-/// Los interruptores y el modo de tema, en el JSON de una sola clave.
+/// Idioma forzado por el usuario (M30, ADR-0045). `system` sigue al del
+/// aparato (D-408.4) y es lo que ve quien no ha elegido nada.
+enum AppLanguage { system, english, spanish }
+
+const AppLanguage defaultLanguage = AppLanguage.system;
+
+/// Los interruptores, el modo de tema y el idioma, en el JSON de una sola clave.
 String encodePreferences(
   Map<Preference, bool> preferences, {
   AppThemeMode themeMode = defaultThemeMode,
+  AppLanguage language = defaultLanguage,
 }) => jsonEncode(<String, Object>{
   for (final MapEntry<Preference, bool> entry in preferences.entries)
     entry.key.name: entry.value,
   _themeModeKey: themeMode.name,
+  _languageKey: language.name,
 });
 
 const String _themeModeKey = 'themeMode';
+const String _languageKey = 'language';
+
+/// Un valor ausente, mal tipado o desconocido vale el de omisión.
+AppLanguage decodeLanguage(String raw) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } on FormatException {
+    return defaultLanguage;
+  }
+  if (decoded is! Map<String, Object?>) {
+    return defaultLanguage;
+  }
+  final Object? stored = decoded[_languageKey];
+  for (final AppLanguage language in AppLanguage.values) {
+    if (language.name == stored) {
+      return language;
+    }
+  }
+  return defaultLanguage;
+}
 
 /// Un valor ausente, mal tipado o desconocido vale el de omisión.
 AppThemeMode decodeThemeMode(String raw) {
@@ -110,6 +139,7 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
   /// Cambio de modo hecho mientras la lectura sigue en vuelo; gana sobre lo
   /// leído, igual que [_changedBeforeLoad].
   AppThemeMode? _themeModeChangedBeforeLoad;
+  AppLanguage? _languageChangedBeforeLoad;
 
   /// Usuario cuya copia se leyó con éxito; `null` mientras no hay lectura
   /// válida, que es cuando no se escribe (se sobrescribiría lo guardado con
@@ -133,6 +163,7 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       _stateUserId = null;
       _changedBeforeLoad.clear();
       _themeModeChangedBeforeLoad = null;
+      _languageChangedBeforeLoad = null;
     });
     ref.listen<SessionState>(sessionControllerProvider, (
       SessionState? previous,
@@ -164,6 +195,14 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     unawaited(_persist());
   }
 
+  void setLanguage(AppLanguage language) {
+    ref.read(languageProvider.notifier)._set(language);
+    if (!_isLoaded) {
+      _languageChangedBeforeLoad = language;
+    }
+    unawaited(_persist());
+  }
+
   String? get _userId => ref.read(sessionControllerProvider).user?.id;
 
   Future<void> _load() async {
@@ -175,7 +214,9 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       state = defaultPreferences;
       _changedBeforeLoad.clear();
       _themeModeChangedBeforeLoad = null;
+      _languageChangedBeforeLoad = null;
       ref.read(themeModeProvider.notifier)._set(defaultThemeMode);
+      ref.read(languageProvider.notifier)._set(defaultLanguage);
     }
     _stateUserId = userId;
     try {
@@ -195,9 +236,18 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       ref
           .read(themeModeProvider.notifier)
           ._set(_themeModeChangedBeforeLoad ?? storedMode);
-      if (_changedBeforeLoad.isNotEmpty || _themeModeChangedBeforeLoad != null) {
+      final AppLanguage storedLanguage = raw == null
+          ? defaultLanguage
+          : decodeLanguage(raw);
+      ref
+          .read(languageProvider.notifier)
+          ._set(_languageChangedBeforeLoad ?? storedLanguage);
+      if (_changedBeforeLoad.isNotEmpty ||
+          _themeModeChangedBeforeLoad != null ||
+          _languageChangedBeforeLoad != null) {
         _changedBeforeLoad.clear();
         _themeModeChangedBeforeLoad = null;
+        _languageChangedBeforeLoad = null;
         unawaited(_persist());
       }
     } on Object catch (error) {
@@ -216,6 +266,7 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     final String json = encodePreferences(
       state,
       themeMode: ref.read(themeModeProvider),
+      language: ref.read(languageProvider),
     );
     final PreferencesStore store = ref.read(preferencesStoreProvider);
     return _writeChain = _writeChain.then((_) async {
@@ -242,6 +293,17 @@ final NotifierProvider<ThemeModeController, AppThemeMode> themeModeProvider =
     NotifierProvider<ThemeModeController, AppThemeMode>(
       ThemeModeController.new,
     );
+
+/// Solo lo escribe [PreferencesController], igual que el modo de tema.
+class LanguageController extends Notifier<AppLanguage> {
+  @override
+  AppLanguage build() => defaultLanguage;
+
+  void _set(AppLanguage language) => state = language;
+}
+
+final NotifierProvider<LanguageController, AppLanguage> languageProvider =
+    NotifierProvider<LanguageController, AppLanguage>(LanguageController.new);
 
 final NotifierProvider<PreferencesController, Map<Preference, bool>>
 preferencesControllerProvider =

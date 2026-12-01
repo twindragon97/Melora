@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_palette.dart';
 import '../state/preferences_controller.dart';
+import 'mark_descendants_dirty.dart';
 
 /// Paleta que corresponde a [mode] cuando el sistema está en [systemBrightness].
 AppPalette resolvePalette(
@@ -66,15 +67,8 @@ class _ThemeScopeState extends ConsumerState<ThemeScope> {
     );
     if (!identical(palette, AppColors.active)) {
       AppColors.activate(palette);
-      _markDescendantsDirty(context as Element);
+      markDescendantsDirty(context as Element);
     }
     return widget.child;
-  }
-
-  void _markDescendantsDirty(Element element) {
-    element.visitChildren((Element child) {
-      child.markNeedsBuild();
-      _markDescendantsDirty(child);
-    });
   }
 }

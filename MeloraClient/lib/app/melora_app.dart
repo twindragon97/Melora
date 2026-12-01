@@ -5,6 +5,7 @@ library;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -19,6 +20,7 @@ import '../state/real_audio_playback_provider.dart';
 import '../state/session_controller.dart';
 import '../ui/artwork_shimmer.dart';
 import '../state/preferences_controller.dart';
+import '../ui/locale_scope.dart';
 import '../ui/reduced_motion.dart';
 import '../ui/theme_scope.dart';
 import 'layout_resolver.dart';
@@ -130,17 +132,28 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
         AppThemeMode.light => ThemeMode.light,
         AppThemeMode.system => ThemeMode.system,
       },
+      // `null` sigue al idioma del sistema (D-408.4); si el usuario fuerza uno,
+      // se resuelve ese.
+      locale: switch (ref.watch(languageProvider)) {
+        AppLanguage.system => null,
+        AppLanguage.english => const Locale('en'),
+        AppLanguage.spanish => const Locale('es'),
+      },
+      supportedLocales: supportedAppLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: router,
       // El toast móvil vive por encima del `Navigator`: las rutas fuera del
       // shell (editor de playlist, reproductor, cola) lo taparían si lo
       // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
       // Un solo reloj de brillo para todas las listas (C6).
-      builder: (BuildContext context, Widget? navigator) => ThemeScope(
-        child: ReducedMotionScope(
-          child: ShimmerScope(
-            child: isMobile
-                ? MobileToastHost(child: navigator!)
-                : navigator!,
+      builder: (BuildContext context, Widget? navigator) => LocaleScope(
+        child: ThemeScope(
+          child: ReducedMotionScope(
+            child: ShimmerScope(
+              child: isMobile
+                  ? MobileToastHost(child: navigator!)
+                  : navigator!,
+            ),
           ),
         ),
       ),
