@@ -296,7 +296,11 @@ class _SidebarEntry extends StatelessWidget {
       ),
       child: Text(
         '$count',
-        style: AppTypography.badge.copyWith(fontSize: 10, letterSpacing: 0),
+        style: AppTypography.badge.copyWith(
+          fontSize: 10,
+          letterSpacing: 0,
+          color: AppColors.onAccent,
+        ),
       ),
     );
 
