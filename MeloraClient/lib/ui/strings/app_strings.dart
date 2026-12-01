@@ -1372,6 +1372,9 @@ abstract final class AppStrings {
   static const String appearanceTheme = 'Theme';
   static const String appearanceThemeDark = 'Dark';
   static const String appearanceReducedMotion = 'Reduced motion';
+  static const String appearanceReducedMotionSub =
+      'Tones down movement in the app: spinners, fades and sliding panels '
+      'become still or appear instantly.';
   static const String notificationsLead = 'Downloads and server alerts.';
   static const String notificationsDownloadFinished = 'Download finished';
   static const String notificationsDownloadFinishedSub =

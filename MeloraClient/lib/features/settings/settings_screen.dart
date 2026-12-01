@@ -709,6 +709,7 @@ class _AppearanceView extends ConsumerWidget {
             ),
             SettingsRow.toggle(
               label: AppStrings.appearanceReducedMotion,
+              subtitle: AppStrings.appearanceReducedMotionSub,
               toggleValue: prefs[Preference.reducedMotion]!,
               onToggleChanged: (_) => ref
                   .read(preferencesControllerProvider.notifier)

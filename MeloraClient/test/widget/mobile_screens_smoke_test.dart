@@ -298,6 +298,18 @@ void main() {
     });
   }
 
+  testWidgets('Appearance explica qué hace Reduced motion', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      await _signedIn(),
+      const SettingsSectionScreen(section: 'appearance'),
+    );
+    expect(find.text(AppStrings.appearanceReducedMotion), findsOneWidget);
+    expect(find.text(AppStrings.appearanceReducedMotionSub), findsOneWidget);
+  });
+
   testWidgets('Profile de un Owner pide el recuento de duplicados al abrirse', (
     WidgetTester tester,
   ) async {
