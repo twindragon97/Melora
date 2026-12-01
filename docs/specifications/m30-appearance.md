@@ -146,7 +146,9 @@ porque **es visible para el usuario hoy**.
 | **A1b-1** | `ReducedMotionScope` · **HECHA** (`ae6f732d`) | el interruptor ya hace algo |
 | **A1b-2** | Sustituir los 29 comprobantes por `isReducedMotion` | **limpieza**, sin cambio de comportamiento. No bloquea |
 | **A2-0** | **Persistir las preferencias por usuario** (D-409) · **HECHA** (`b857bde4`) | verificada en el emulador: encendida, app matada, sigue encendida |
-| **A2** | El mecanismo: provider de tema + idioma, raíz que reconstruye, los ~123 `const` retirados | sin paleta ni traducción todavía: sólo que **se pueda** cambiar |
+| **A2a** | El mecanismo del **tema**, con paleta clara = copia de la oscura · **HECHA** (`71e4526b`) | cero cambio visual, verificado en el emulador |
+| **A2a-fix** | «Tardó» deja de significar «no hay credencial» · **HECHA** (`b31aa597`, `0d5a77bb`) | **no era de M30**: defecto viejo que el recorrido destapó |
+| **A2b** | El mecanismo del **idioma** | mismo patrón, con la cifra de `const` **medida con el analizador**, no con `grep` |
 | **A3** | La paleta clara y el selector de tres opciones, con contraste AA | se le enseña al owner **antes** de extenderla |
 | **A4** | `flutter_localizations` + catálogo de dos idiomas, **sin traducir** | el español entra con las cadenas en inglés y se ve que nada se rompe |
 | **A5** | Las **1498** traducciones | la pieza larga, y la única puramente mecánica |
