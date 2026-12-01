@@ -405,7 +405,7 @@ class _LikeHeart extends ConsumerWidget {
           child: Icon(
             isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             size: 15,
-            color: isLiked ? AppColors.pink : AppColors.textFaint,
+            color: isLiked ? AppColors.pinkLight : AppColors.textFaint,
           ),
         ),
       ),

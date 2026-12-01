@@ -251,7 +251,7 @@ class PlayerScreen extends ConsumerWidget {
                                   ? Icons.favorite_rounded
                                   : Icons.favorite_border_rounded,
                               iconColor: isLiked
-                                  ? AppColors.pink
+                                  ? AppColors.pinkLight
                                   : AppColors.textSecondary,
                               onTap: () {
                                 final LibrarySavesController saves = ref.read(

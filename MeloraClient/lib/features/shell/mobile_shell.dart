@@ -384,7 +384,7 @@ class _MiniPlayer extends ConsumerWidget {
                         isLiked ? Icons.favorite : Icons.favorite_border,
                         size: 20,
                         color: isLiked
-                            ? AppColors.pink
+                            ? AppColors.pinkLight
                             : AppColors.textSecondary,
                       ),
                     ),
