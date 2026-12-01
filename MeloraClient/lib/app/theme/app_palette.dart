@@ -75,6 +75,7 @@ class AppPalette {
     this.toastBorder = const Color(0x14FFFFFF),
     this.elevationShadow = const Color(0xF2000000),
     this.overlayShadow = const Color(0xB3000000),
+    this.heavyShadow = const Color(0xE6000000),
     this.playButtonGlow = const Color(0xE68B3DFF),
     this.splash = const Color(0xFF120A22),
   });
@@ -165,6 +166,7 @@ class AppPalette {
     toastBorder: Color(0x14161832),
     elevationShadow: Color(0x52262A58),
     overlayShadow: Color(0x47262A58),
+    heavyShadow: Color(0x47262A58),
     playButtonGlow: Color(0x668B3DFF),
     splash: Color(0xFFEEE5FF),
   );
@@ -245,7 +247,15 @@ class AppPalette {
   final Color panelCardBorder;
   final Color toastBorder;
   final Color elevationShadow;
+
+  /// Velo del panel flotante: negro al 70% en oscuro. El diseño no define un
+  /// `--sh70`; en claro se usa la sombra más suave que sí define (`--sh90`),
+  /// que mantiene el orden 70% < 90% < 95% entre las tres.
   final Color overlayShadow;
+
+  /// `--sh90` del diseño: negro al 90% en oscuro, `rgba(38,42,88,.28)` en claro.
+  /// Sombra de las portadas de tarjeta (álbum, lista) y de la ficha de inicio.
+  final Color heavyShadow;
   final Color playButtonGlow;
 
   /// `--splash` del diseño: el tono medio del degradado de la pantalla de

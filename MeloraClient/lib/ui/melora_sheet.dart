@@ -145,11 +145,11 @@ Future<T?> _showDesktopModal<T>({
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: AppColors.veil(0x17)),
-                  boxShadow: const <BoxShadow>[
+                  boxShadow: <BoxShadow>[
                     BoxShadow(
-                      color: Color(0xF2000000),
+                      color: AppColors.modalShadow,
                       blurRadius: 80,
-                      offset: Offset(0, 40),
+                      offset: const Offset(0, 40),
                       spreadRadius: -30,
                     ),
                   ],

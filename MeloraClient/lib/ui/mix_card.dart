@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../data/api/mixes_repository.dart' show MixKind, MixSummary;
@@ -68,11 +69,11 @@ class MixCard extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: AppGradients.cover(gradientKey),
           borderRadius: BorderRadius.circular(radius),
-          boxShadow: const <BoxShadow>[
+          boxShadow: <BoxShadow>[
             BoxShadow(
-              color: Color(0xF2000000),
+              color: AppColors.elevationShadow,
               blurRadius: 44,
-              offset: Offset(0, 22),
+              offset: const Offset(0, 22),
               spreadRadius: -24,
             ),
           ],

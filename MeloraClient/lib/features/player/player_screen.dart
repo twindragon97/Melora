@@ -180,12 +180,12 @@ class PlayerScreen extends ConsumerWidget {
                                   ),
                                 );
                                 return DecoratedBox(
-                                  decoration: const BoxDecoration(
+                                  decoration: BoxDecoration(
                                     boxShadow: <BoxShadow>[
                                       BoxShadow(
-                                        color: Color(0xF2000000),
+                                        color: AppColors.elevationShadow,
                                         blurRadius: 70,
-                                        offset: Offset(0, 40),
+                                        offset: const Offset(0, 40),
                                         spreadRadius: -30,
                                       ),
                                     ],

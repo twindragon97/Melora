@@ -786,11 +786,11 @@ class _RecentTile extends StatelessWidget {
                 DecoratedBox(
                   decoration: BoxDecoration(
                     shape: isArtist ? BoxShape.circle : BoxShape.rectangle,
-                    boxShadow: const <BoxShadow>[
+                    boxShadow: <BoxShadow>[
                       BoxShadow(
-                        color: Color(0xE6000000),
+                        color: AppColors.heavyShadow,
                         blurRadius: 30,
-                        offset: Offset(0, 16),
+                        offset: const Offset(0, 16),
                         spreadRadius: -20,
                       ),
                     ],

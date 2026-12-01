@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import '../domain/artwork.dart';
 import 'artwork_image.dart';
@@ -73,10 +74,10 @@ class AlbumCard extends StatelessWidget {
             boxShadow: <BoxShadow>[
               if (ring)
                 const BoxShadow(color: Color(0x59FF2D87), spreadRadius: 1),
-              const BoxShadow(
-                color: Color(0xE6000000),
+              BoxShadow(
+                color: AppColors.heavyShadow,
                 blurRadius: 30,
-                offset: Offset(0, 16),
+                offset: const Offset(0, 16),
                 spreadRadius: -18,
               ),
             ],

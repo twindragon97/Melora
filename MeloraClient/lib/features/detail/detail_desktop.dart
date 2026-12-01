@@ -431,12 +431,12 @@ class _Hero extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: <Widget>[
             DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 boxShadow: <BoxShadow>[
                   BoxShadow(
-                    color: Color(0xF2000000),
+                    color: AppColors.elevationShadow,
                     blurRadius: 60,
-                    offset: Offset(0, 34),
+                    offset: const Offset(0, 34),
                     spreadRadius: -26,
                   ),
                 ],

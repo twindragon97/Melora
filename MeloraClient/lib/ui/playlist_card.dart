@@ -69,11 +69,11 @@ class PlaylistCard extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: AppGradients.cover(gradientKey),
                 borderRadius: BorderRadius.circular(18),
-                boxShadow: const <BoxShadow>[
+                boxShadow: <BoxShadow>[
                   BoxShadow(
-                    color: Color(0xE6000000),
+                    color: AppColors.heavyShadow,
                     blurRadius: 34,
-                    offset: Offset(0, 18),
+                    offset: const Offset(0, 18),
                     spreadRadius: -20,
                   ),
                 ],

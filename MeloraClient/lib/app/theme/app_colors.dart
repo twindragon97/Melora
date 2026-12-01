@@ -257,6 +257,9 @@ abstract final class AppColors {
   /// compartir la fila con él (densidad `compact`/`medium`): `rgba(0,0,0,.7)`.
   static Color get overlayShadow => _active.overlayShadow;
 
+  /// `--sh90`: sombra de las portadas de tarjeta, `rgba(0,0,0,.9)` en oscuro.
+  static Color get heavyShadow => _active.heavyShadow;
+
   /// Resplandor violeta del botón de play grande de escritorio (D:L776):
   /// violeta al 90%, `rgba(139,61,255,.9)`.
   static Color get playButtonGlow => _active.playButtonGlow;
