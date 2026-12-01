@@ -5,6 +5,8 @@
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/theme/app_colors.dart';
+import 'package:melora_client/app/theme/app_palette.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
@@ -47,7 +49,46 @@ void _expectOnlyThreeTiles(WidgetTester tester) {
   expect(tester.takeException(), isNull);
 }
 
+/// M30 B9: el título de la baldosa va sobre el degradado de marca, así que su
+/// color es `onAccent` y no el `textPrimary` que `mixTitle` lleva dentro.
+Color? _tileTitleColor(WidgetTester tester) =>
+    tester.widget<Text>(find.text('Rock')).style?.color;
+
 void main() {
+  tearDown(() => AppColors.activate(AppPalette.dark));
+
+  for (final AppPalette palette in <AppPalette>[
+    AppPalette.light,
+    AppPalette.dark,
+  ]) {
+    final String name = palette == AppPalette.light ? 'claro' : 'oscuro';
+    testWidgets('móvil, $name: el título de la baldosa usa onAccent', (
+      tester,
+    ) async {
+      AppColors.activate(palette);
+      await _pumpIdle(
+        tester,
+        size: const Size(412, 4000),
+        theme: MeloraTheme.mobile(),
+        screen: const SearchScreen(),
+      );
+      expect(_tileTitleColor(tester), palette.onAccent);
+    });
+
+    testWidgets('escritorio, $name: el título de la baldosa usa onAccent', (
+      tester,
+    ) async {
+      AppColors.activate(palette);
+      await _pumpIdle(
+        tester,
+        size: const Size(1440, 4000),
+        theme: MeloraTheme.desktop(),
+        screen: const DesktopSearchScreen(),
+      );
+      expect(_tileTitleColor(tester), palette.onAccent);
+    });
+  }
+
   testWidgets('móvil: Browse muestra solo Rock, Metal y Classics', (
     tester,
   ) async {

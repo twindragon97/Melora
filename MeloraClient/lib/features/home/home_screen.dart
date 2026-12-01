@@ -230,6 +230,7 @@ class _Greeting extends ConsumerWidget {
                 child: Text(
                   name.isEmpty ? '' : name.substring(0, 1).toUpperCase(),
                   style: AppTypography.button.copyWith(
+                    color: AppColors.onAccent,
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
                   ),

@@ -132,7 +132,9 @@ class MixCard extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTypography.mixTitle,
+                    style: AppTypography.mixTitle.copyWith(
+                      color: AppColors.onAccent,
+                    ),
                   ),
                   const SizedBox(height: 7),
                   Text(

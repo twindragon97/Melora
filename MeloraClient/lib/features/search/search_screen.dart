@@ -366,6 +366,7 @@ class _BrowseTile extends StatelessWidget {
         child: Text(
           tile.title,
           style: AppTypography.mixTitle.copyWith(
+            color: AppColors.onAccent,
             fontSize: 15,
             letterSpacing: -0.3,
           ),

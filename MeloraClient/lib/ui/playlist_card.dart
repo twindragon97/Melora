@@ -105,6 +105,7 @@ class PlaylistCard extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.mixTitle.copyWith(
+                          color: AppColors.onAccent,
                           fontSize: 17,
                           letterSpacing: -0.5,
                         ),
