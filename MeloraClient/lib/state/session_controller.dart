@@ -1403,6 +1403,8 @@ class SessionController extends Notifier<SessionState>
               .forgetStored(userId),
           'playlist view': () =>
               ref.read(playlistViewSortStoreProvider).delete(userId),
+          'preferences': () =>
+              ref.read(preferencesStoreProvider).delete(userId),
           'liked view': () =>
               ref.read(likedViewSortStoreProvider).delete(userId),
           'albums view': () =>

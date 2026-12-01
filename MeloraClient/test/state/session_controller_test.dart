@@ -328,6 +328,7 @@ ProviderContainer _containerWith(
       // resuelve dentro de `testWidgets` (reloj falso) y el cierre no termina.
       listenOutboxStoreProvider.overrideWithValue(_InertListenOutboxStore()),
       playlistViewSortStoreProvider.overrideWithValue(_InertPlaylistViewStore()),
+      preferencesStoreProvider.overrideWithValue(_InertPreferencesStore()),
       likedViewSortStoreProvider.overrideWithValue(_InertLikedViewStore()),
       savedAlbumsViewStoreProvider.overrideWithValue(_InertAlbumsViewStore()),
       followedArtistsViewStoreProvider.overrideWithValue(
@@ -350,6 +351,17 @@ class _InertListenOutboxStore extends ListenOutboxStore {
 }
 
 class _InertPlaylistViewStore extends PlaylistViewSortStore {
+  @override
+  Future<void> delete(String userId) async {}
+}
+
+class _InertPreferencesStore extends PreferencesStore {
+  @override
+  Future<String?> read(String? userId) async => null;
+
+  @override
+  Future<void> write(String? userId, String json) async {}
+
   @override
   Future<void> delete(String userId) async {}
 }

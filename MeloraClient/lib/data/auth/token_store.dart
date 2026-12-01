@@ -413,6 +413,55 @@ class PlaylistViewSortStore {
 final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
     Provider<PlaylistViewSortStore>((Ref ref) => PlaylistViewSortStore());
 
+/// Clave de las preferencias de un usuario (D-409). Con `userId == null` es la
+/// clave **del aparato**, sin usuario: la que usa la pantalla de inicio antes de
+/// entrar. Misma validación que [listenOutboxKey]; el sufijo `.device` no puede
+/// chocar con un `userId` porque este patrón no admite el punto.
+String preferencesStoreKey(String? userId) {
+  if (userId == null) {
+    return 'melora.preferences.device';
+  }
+  if (!_safeUserIdPattern.hasMatch(userId)) {
+    throw ArgumentError.value(userId, 'userId', 'identificador no válido');
+  }
+  return 'melora.preferences.$userId';
+}
+
+/// Almacén de las preferencias (D-409), en el aparato y **por usuario**, con una
+/// sola clave por usuario que guarda el mapa serializado. No es dato sensible,
+/// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero
+/// (ADR-0017). Mismo plazo por operación que [ListenOutboxStore]; quien llama
+/// decide qué hacer con el error.
+class PreferencesStore {
+  PreferencesStore([FlutterSecureStorage? storage, Duration? operationTimeout])
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _operationTimeout =
+          operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+
+  final FlutterSecureStorage _storage;
+  final Duration _operationTimeout;
+
+  /// Sin plazo, a diferencia de [write] y [delete]: nada espera en serie a esta
+  /// lectura (el controlador pinta con los valores por omisión y aplica lo
+  /// leído si llega), así que un almacén que no contesta deja los valores por
+  /// omisión igual que lo haría un plazo agotado. Y el plazo costaría un
+  /// `Timer` de 5 s en cada arranque, que las pruebas de pantalla no pueden
+  /// dejar pendiente.
+  Future<String?> read(String? userId) =>
+      _storage.read(key: preferencesStoreKey(userId));
+
+  Future<void> write(String? userId, String json) => _storage
+      .write(key: preferencesStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+
+  Future<void> delete(String userId) => _storage
+      .delete(key: preferencesStoreKey(userId))
+      .timeout(_operationTimeout);
+}
+
+final Provider<PreferencesStore> preferencesStoreProvider =
+    Provider<PreferencesStore>((Ref ref) => PreferencesStore());
+
 /// Clave de la vista de Liked Songs de un usuario (M10 C6). Misma validación
 /// que [playlistViewSortStoreKey].
 String likedViewSortStoreKey(String userId) {
