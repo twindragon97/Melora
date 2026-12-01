@@ -138,15 +138,35 @@ void main() {
     container
         .read(preferencesControllerProvider.notifier)
         .toggle(Preference.reducedMotion);
+    container
+        .read(preferencesControllerProvider.notifier)
+        .toggle(Preference.gaplessPlayback);
     await _settle();
     expect(_reduced(container), isTrue);
 
     session.becomeUser('user-b');
     await _settle();
 
-    expect(_reduced(container), isFalse);
+    // B se estrena y hereda lo que el aparato mostraba (movimiento reducido,
+    // que está en la copia del aparato), pero no lo que es de la cuenta A.
+    expect(_reduced(container), isTrue);
+    expect(
+      container.read(preferencesControllerProvider)[Preference.gaplessPlayback],
+      defaultPreferences[Preference.gaplessPlayback],
+    );
     expect(decodePreferences(store.records['user-a']!)[Preference.reducedMotion], isTrue);
-    expect(store.records.containsKey('user-b'), isFalse);
+    expect(
+      decodePreferences(store.records['user-a']!)[Preference.gaplessPlayback],
+      isFalse,
+    );
+    final Map<Preference, bool> storedForB = decodePreferences(
+      store.records['user-b']!,
+    );
+    expect(storedForB[Preference.reducedMotion], isTrue);
+    expect(
+      storedForB[Preference.gaplessPlayback],
+      defaultPreferences[Preference.gaplessPlayback],
+    );
   });
 
   test('sin usuario solo sobrevive el movimiento reducido: el resto vuelve a omisión', () async {
@@ -175,6 +195,109 @@ void main() {
       container.read(preferencesControllerProvider)[Preference.gaplessPlayback],
       defaultPreferences[Preference.gaplessPlayback],
     );
+  });
+
+  test('cerrar sesion borra la clave de la cuenta y al volver a entrar hereda el aparato', () async {
+    final _MemoryStore store = _MemoryStore();
+    final ProviderContainer container = _container(store);
+    final _SwitchableSession session =
+        container.read(sessionControllerProvider.notifier)
+            as _SwitchableSession;
+    session.becomeUser('user-a');
+    container.read(preferencesControllerProvider);
+    await _settle();
+    final PreferencesController controller = container.read(
+      preferencesControllerProvider.notifier,
+    );
+    controller.setThemeMode(AppThemeMode.light);
+    controller.setLanguage(AppLanguage.spanish);
+    controller.toggle(Preference.reducedMotion);
+    await _settle();
+
+    session.becomeUser(null);
+    await _settle();
+    // Lo que hace `_forgetUserDeviceData` (D-301): la clave de la cuenta se va;
+    // la copia del aparato se queda.
+    store.records.remove('user-a');
+
+    session.becomeUser('user-a');
+    await _settle();
+
+    expect(container.read(themeModeProvider), AppThemeMode.light);
+    expect(container.read(languageProvider), AppLanguage.spanish);
+    expect(_reduced(container), isTrue);
+    final String persisted = store.records['user-a']!;
+    expect(decodeThemeMode(persisted), AppThemeMode.light);
+    expect(decodeLanguage(persisted), AppLanguage.spanish);
+    expect(decodePreferences(persisted)[Preference.reducedMotion], isTrue);
+    final String device = store.records[null]!;
+    expect(decodeThemeMode(device), AppThemeMode.light);
+    expect(decodePreferences(device)[Preference.reducedMotion], isTrue);
+  });
+
+  test('una cuenta nueva hereda del aparato solo tema, idioma y movimiento reducido', () async {
+    final _MemoryStore store = _MemoryStore();
+    // Copia escrita antes de D-410: trae los valores reales del ultimo usuario.
+    store.records[null] = encodePreferences(
+      <Preference, bool>{
+        Preference.gaplessPlayback: !defaultPreferences[Preference.gaplessPlayback]!,
+        Preference.reducedMotion: true,
+        Preference.notifyDownloadFinished:
+            !defaultPreferences[Preference.notifyDownloadFinished]!,
+        Preference.notifyServerProblems:
+            !defaultPreferences[Preference.notifyServerProblems]!,
+      },
+      themeMode: AppThemeMode.light,
+      language: AppLanguage.spanish,
+    );
+    final ProviderContainer container = _container(store);
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-new');
+    container.read(preferencesControllerProvider);
+    await _settle();
+
+    expect(container.read(themeModeProvider), AppThemeMode.light);
+    expect(container.read(languageProvider), AppLanguage.spanish);
+    final Map<Preference, bool> expected = <Preference, bool>{
+      ...defaultPreferences,
+      Preference.reducedMotion: true,
+    };
+    expect(container.read(preferencesControllerProvider), expected);
+    expect(decodePreferences(store.records['user-new']!), expected);
+  });
+
+  test('si falla la lectura de la copia del aparato no se escribe nada encima', () async {
+    final _MemoryStore store = _MemoryStore();
+    final String original = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.light,
+      language: AppLanguage.spanish,
+    );
+    store.records[null] = original;
+    store.readError = StateError('almacen no disponible');
+    final ProviderContainer container = _container(store);
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-new');
+    container.read(preferencesControllerProvider);
+    await _settle();
+
+    expect(store.writeAttempts, 0);
+    expect(store.records[null], original);
+    expect(store.records.containsKey('user-new'), isFalse);
+  });
+
+  test('con la copia del aparato vacia una cuenta nueva acaba en el valor de omision', () async {
+    final _MemoryStore store = _MemoryStore();
+    final ProviderContainer container = _container(store);
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-new');
+    container.read(preferencesControllerProvider);
+    await _settle();
+
+    expect(container.read(themeModeProvider), AppThemeMode.system);
+    expect(container.read(languageProvider), AppLanguage.system);
+    expect(container.read(preferencesControllerProvider), defaultPreferences);
+    expect(decodeThemeMode(store.records['user-new']!), AppThemeMode.system);
   });
 
   test('el arranque no espera al almacén y lo leído se aplica al llegar', () async {

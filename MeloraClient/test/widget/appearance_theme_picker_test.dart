@@ -49,7 +49,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(container.read(themeModeProvider), AppThemeMode.dark);
+    expect(container.read(themeModeProvider), defaultThemeMode);
     expect(find.text(AppStrings.appearanceThemeLight), findsOneWidget);
     expect(find.text(AppStrings.appearanceThemeSystem), findsOneWidget);
 

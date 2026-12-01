@@ -4596,6 +4596,57 @@ ADR-0017; no se cambia el código, porque un almacén lento lo es igual en mitad
 **D. La reanudación puede seguir tardando hasta 30 s.** Ahora la espera **se ve** (el control lo dice), pero no se
 acorta. Acortarla es otra decisión, y pasa por preguntarse cuánto tiene sentido esperar a un almacén colgado.
 
+## 116. El RE-CIERRE de M30: lo que encontró la segunda vuelta y se deja abierto (2026-12-01)
+
+Re-revisión **BLOCK** y re-auditoría **PASS** sobre `70f30558..HEAD`. El bloqueante lo decidió el owner y está
+arreglado (**D-411**). Esto es lo demás, que **no** bloquea:
+
+**A. `reducedMotion` se apaga un instante al CERRAR SESIÓN.** `_clearUserScopedState` invalida
+`preferencesControllerProvider`, y su `build()` arranca en `defaultPreferences`, o sea apagado, hasta que llega la
+lectura de la copia del aparato. `themeModeProvider` y `languageProvider` **no** se invalidan, así que el tema no
+parpadea y el movimiento reducido **sí**. Contradice en ese tramo el motivo de D-410.
+**Por qué no ahora:** medido que la pantalla de inicio de sesión **no tiene animación propia**, así que lo único
+que podría animarse es la transición de ruta. **Lo que haría falta:** que `build()` arranque con el valor vigente,
+y una prueba que invalide el controlador como lo hace la sesión de verdad (el doble actual no lo hace, así que la
+prueba mide el resultado y no el camino).
+
+**B. La barra de estado del sistema sólo se ajusta en la pantalla de arranque.** Es el **único**
+`AnnotatedRegion<SystemUiOverlayStyle>` de `lib`. En las pantallas **sin `AppBar`**, si el tema cambia después
+desde Ajustes, los iconos pueden quedarse del color de la paleta anterior. **Inferido leyendo, no medido en el
+emulador.** **Lo que haría falta:** una región en la raíz, en `ThemeScope`, que siga a la paleta activa.
+
+**C. Las claves viejas `melora.preferences.<id>` quedan huérfanas** tras el cambio de prefijo: el borrado al
+cerrar sesión ya no las alcanza. Sólo afecta a instalaciones de **desarrollo**, porque la clave nació en
+`b857bde4`, dentro de este mismo milestone.
+
+**D. Tres pruebas nuevas son más débiles de lo que parecen,** y conviene saberlo antes de confiar en ellas:
+- `melora_theme_palette_test` sólo comprueba que `textPrimary` difiere entre paletas; si `textMuted` coincidiera
+  en las dos, sus cinco aserciones de `textMuted` serían **vacuas**. Falta `expect(light.textMuted, isNot(dark.textMuted))`.
+- `painters_repaint_on_theme_change_test` construye los pintores a mano, así que seguiría verde aunque
+  `NavIcon.build` pasara un color fijo.
+- `connect_screen_unreadable_store_test` localiza el botón por **orden** (`.first`), lo que daría una roja
+  engañosa si se reordena la pantalla.
+
+**E. Los cambios hechos mientras falla la lectura de preferencias se pierden en silencio**, sin reintento ni
+aviso. Es anterior a M30 y choca con `ui-feedback.md` §3.
+
+**F. El PRIMER fotograma de Flutter sale con el tema por omisión**, antes de que se haya leído la preferencia del
+aparato. **Medido en el emulador sobre el árbol ya arreglado:** tras ~10 s de pantalla nativa de Android, dos
+fotogramas de Melora en oscuro (brillo 19.3 y 19.6) y luego el claro (230.9).
+
+Es una ventana **distinta** de la que arregla `_load`, y por eso sobrevivió a ese arreglo: aquélla era el reinicio
+**al reanudar la sesión**, y ésta es **antes de la primera lectura**. Desde D-411 el valor de omisión es
+«Automático», así que sólo se nota cuando el tema elegido **difiere** del tema del sistema.
+
+**Por qué no ahora:** la lectura del almacén seguro tarda 10-12 s en su primera llamada en este emulador, así que
+acortar la ventana no es un ajuste sino una decisión de arquitectura — sacar el tema a un almacén más rápido,
+o retener la pantalla nativa de Android hasta que la preferencia esté leída. **Las dos tocan ADR-0017 y el
+arranque, que es lo más delicado que tiene el cliente.**
+
+**Lo que esta entrada enseña, y por eso está escrita así:** la etiqueté mal la primera vez por fiarme del brillo
+medio sin abrir los fotogramas, y la conclusión falsa llegó a un mensaje de commit y a un documento antes de que
+la comprobara. El brillo **detecta** un cambio; **no identifica** la pantalla.
+
 ## 114. Séptima ronda: PASS las dos, y los tres que quedan ABIERTOS por la regla de parada (2026-11-30)
 
 Revisión **PASS** y auditoría **PASS** sobre `d77a82b0`. Puse la **regla de parada por delante del encargo**: *un

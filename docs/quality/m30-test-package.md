@@ -79,21 +79,38 @@ encontré y que ya están arregladas**, las dos abajo.
 16 capturas del arranque y calculando el **brillo medio** de cada una:
 
 ```
-f01    81.4   arranque nativo
-f02-f11 254.1  pantalla de arranque CLARA (~10 s)
-f12    19.3   <-- la pantalla de arranque entera en OSCURO
-f13-f15 230.9  inicio, claro otra vez
+254.1 x10   pantalla NATIVA de Android (fondo blanco con el logo de Flutter), ~10 s
+ 19.3       <-- primer fotograma de Melora, en OSCURO
+230.9 x3    Melora en claro
 ```
 
-Ese `19.3` entre dos tiras de 254 es un **fogonazo oscuro a pantalla completa** justo antes de entrar.
+Ese `19.3` es un **fogonazo oscuro a pantalla completa**.
 
-**Lo que esa tira mide y lo que no, para que no parezca más de lo que es:** está tomada **antes** de los arreglos,
-sobre el APK de ese momento. Demuestra que **el defecto existía**. La comprobación de que **ya no está** va más
-abajo, con su propia medición sobre el árbol final.
+**Y aquí me equivoqué yo, así que lo cuento:** al principio leí esa tira como «pantalla de arranque clara → oscura
+→ clara», porque **no abrí ni un fotograma: me fié de los números**. Al abrirlos, el 254.1 resultó ser la pantalla
+**de Android**, no la nuestra; la nuestra en claro mide 231. Medir el brillo sirve para **detectar** un cambio,
+pero **no para saber qué pantalla es**.
 
-**Una cosa que notarás la primera vez y no es un fallo:** al arreglar la clave de preferencias, las que tenías
-guardadas en el emulador quedan huérfanas. La primera vez que abras la app volverá a **Oscuro** y tendrás que
-elegir Claro otra vez. Sólo esa vez.
+Consecuencia práctica, y es la buena noticia y la mala: el reinicio de tema que arreglé **sí** estaba y **sí**
+está arreglado (lo demuestra una prueba que escucha todas las emisiones), pero **ese fotograma oscuro concreto es
+otra ventana** —el primer fotograma, antes de leerse la preferencia— y **sigue ahí**. Está anotado en
+`improvements.md` §116.
+
+### Y dos decisiones tuyas que salieron de ahí
+
+Las dos las tomaste hoy, y conviene que las reconozcas al probar:
+
+- **D-411 · el tema por omisión es ahora «Automático».** Quien no ha elegido nada sigue al tema del sistema
+  (Android, Windows…), igual que ya hacía el idioma. Lo propusiste tú cuando yo te ofrecía tres parches al
+  síntoma; **tu respuesta atacaba la causa**, que era que el valor por omisión fuera una elección arbitraria.
+- **D-412 · una cuenta sin tema guardado hereda el que el aparato ya está mostrando.** Hacía falta porque cerrar
+  sesión **borra** las preferencias de tu cuenta (es la regla D-301 que tú pusiste), así que al volver a entrar
+  tu cuenta no tiene nada guardado — y sin esto **perdías el tema y se te apagaba «Reduced motion» cada vez que
+  cerrabas sesión y volvías**.
+
+**Una cosa que notarás la primera vez y no es un fallo:** las preferencias que tu cuenta tenía guardadas en el
+emulador quedaron huérfanas al arreglar la clave. La copia del aparato sí se conserva, así que el **tema no se
+pierde**; lo que vuelve a su valor de omisión una vez son los otros interruptores (sin cortes y los dos avisos).
 
 ## Revisión y auditoría, pasadas ANTES de este paquete
 

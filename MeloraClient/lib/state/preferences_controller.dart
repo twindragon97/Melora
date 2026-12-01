@@ -14,6 +14,14 @@
 /// sobreviven a cerrar sesión**. La copia refleja el último cambio hecho en
 /// cualquier cuenta, y eso es precisamente lo que D-410 acepta.
 ///
+/// **Y la jerarquía al cargar (D-412), porque cerrar sesión borra la clave de
+/// la cuenta (D-301) y entonces la cuenta vuelve a no tener valor:**
+/// 1. ¿La cuenta tiene valor guardado? Se usa.
+/// 2. Si no, se **hereda** de la copia del aparato —sólo tema, idioma y
+///    `reducedMotion`— y se persiste como valor de la cuenta.
+/// 3. Si la copia del aparato tampoco tiene, manda el valor de omisión, que
+///    desde D-411 es `system` para tema e idioma.
+///
 /// Solo existen las preferencias que tienen función en v1. Las que el
 /// prototipo enseñaba sin función real —copias offline (`D-04`), avisos de
 /// lanzamientos (`D-12`), perfil público y compartir escuchas (`D-46`)— no
@@ -51,8 +59,9 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
 /// consumen los ajustes y sus pruebas.
 enum AppThemeMode { dark, light, system }
 
-/// Oscuro: es lo que ve hoy todo el mundo (ADR-0045, decisión 4).
-const AppThemeMode defaultThemeMode = AppThemeMode.dark;
+/// Automático: quien no ha elegido nada sigue al tema del sistema anfitrión,
+/// igual que el idioma (D-408.4). Decisión del owner, 2026-12-01.
+const AppThemeMode defaultThemeMode = AppThemeMode.system;
 
 /// Idioma forzado por el usuario (M30, ADR-0045). `system` sigue al del
 /// aparato (D-408.4) y es lo que ve quien no ha elegido nada.
@@ -223,8 +232,8 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       // reinicia lo que solo tiene sentido dentro de una cuenta. Reiniciar lo
       // primero pintaba un fogonazo oscuro (o animaba) al reanudar la sesión,
       // y la primera lectura del almacén seguro tarda varios segundos. Si el
-      // usuario nuevo no tiene valor guardado, la lectura de abajo deja los
-      // tres en el de omisión.
+      // usuario nuevo no tiene valor guardado, la lectura de abajo **hereda**
+      // los tres de la copia del aparato (D-412), no los deja en el de omisión.
       state = <Preference, bool>{
         ...defaultPreferences,
         Preference.reducedMotion: state[Preference.reducedMotion] ?? false,
@@ -235,13 +244,29 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     }
     _stateUserId = userId;
     try {
-      final String? raw = await ref.read(preferencesStoreProvider).read(userId);
+      final PreferencesStore store = ref.read(preferencesStoreProvider);
+      final String? accountRaw = await store.read(userId);
+      // Una cuenta sin valor guardado hereda lo que el aparato ya muestra
+      // (cerrar sesión borra la clave de la cuenta, no la copia del aparato).
+      // Sin usuario, `accountRaw` ya es la copia del aparato.
+      final bool isFirstLoadOfAccount = accountRaw == null && userId != null;
+      final String? raw = isFirstLoadOfAccount
+          ? await store.read(null)
+          : accountRaw;
       if (!ref.mounted || generation != _generation) {
         return;
       }
-      final Map<Preference, bool> stored = raw == null
+      final Map<Preference, bool> decoded = raw == null
           ? defaultPreferences
           : decodePreferences(raw);
+      // Las copias anteriores a D-410 guardan los valores reales del último
+      // usuario: de la copia del aparato solo se toma lo que es del aparato.
+      final Map<Preference, bool> stored = isFirstLoadOfAccount
+          ? <Preference, bool>{
+              ...defaultPreferences,
+              Preference.reducedMotion: decoded[Preference.reducedMotion]!,
+            }
+          : decoded;
       _loadedUserId = userId;
       _isLoaded = true;
       state = <Preference, bool>{...stored, ..._changedBeforeLoad};
@@ -257,7 +282,10 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       ref
           .read(languageProvider.notifier)
           ._set(_languageChangedBeforeLoad ?? storedLanguage);
-      if (_changedBeforeLoad.isNotEmpty ||
+      // Una cuenta sin valor propio persiste lo resuelto como suyo: así su
+      // copia y la del aparato coinciden y el siguiente arranque no salta.
+      if (isFirstLoadOfAccount ||
+          _changedBeforeLoad.isNotEmpty ||
           _themeModeChangedBeforeLoad != null ||
           _languageChangedBeforeLoad != null) {
         _changedBeforeLoad.clear();

@@ -55,15 +55,22 @@ void _setMode(ProviderContainer container, AppThemeMode mode) {
 }
 
 void main() {
-  testWidgets('sin preferencia pinta oscuro', (tester) async {
+  testWidgets('sin preferencia pinta como el sistema', (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await _pump(tester);
-
     expect(_probeColor(tester), AppPalette.dark.page);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pump();
+    expect(_probeColor(tester), _lightPage);
   });
 
   testWidgets('cambiar a claro repinta un subárbol const ya construido', (
     tester,
   ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     final ProviderContainer container = await _pump(tester);
     expect(_probeColor(tester), AppPalette.dark.page);
 

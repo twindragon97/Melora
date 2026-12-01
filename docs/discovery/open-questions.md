@@ -4699,6 +4699,75 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-412 · Una cuenta sin valor guardado hereda lo que el aparato ya muestra (2026-12-01, decidida)
+
+**El defecto, que es la consecuencia de D-301 que nadie había mirado.** Cerrar sesión **borra** la clave de
+preferencias de la cuenta (`_forgetUserDeviceData`, D-301). Así que **al volver a entrar, la cuenta nunca tiene
+valor guardado** — no es un caso raro, es lo que pasa **siempre** después de cerrar sesión. Con D-411 recién
+implementada, eso significaba caer al valor de omisión y **escribirlo encima de la copia del aparato**: tema
+elegido perdido y **«Reduced motion» apagado, cada vez**.
+
+Lo cual contradice de frente la opción que el owner había elegido en D-410, cuyo texto decía que el ajuste *«sigue
+puesto tras cerrar sesión»*.
+
+**Decisión del owner: heredar.** La jerarquía completa queda así, y es la que hay que citar:
+
+1. ¿La **cuenta** tiene valor guardado? Se usa.
+2. Si no, ¿la **copia del aparato** tiene valor? **Se hereda y se persiste** como valor de la cuenta.
+3. Si tampoco, manda el **valor de omisión**, que desde D-411 es «Automático» para tema e idioma.
+
+**Se hereda exactamente lo que D-410 pone en la copia del aparato: tema, idioma y `reducedMotion`.** Los otros
+tres interruptores (`gaplessPlayback` y los dos avisos) **no**, ni siquiera si una copia antigua del aparato trae
+un valor para ellos.
+
+**El precio que el owner acepta, dicho sin adornos — y es MÁS ANCHO que el que le conté al preguntar.** Al
+preguntarle nombré sólo el caso evidente: una cuenta nueva en un aparato ajeno hereda su tema. Pero la regla
+dice «cuenta **sin valor guardado**», y por D-301 **toda** cuenta queda sin valor cada vez que cierra sesión. Así
+que también se hereda en este caso:
+
+> El owner cierra sesión. Otra persona entra en el mismo aparato y cambia el tema, o **apaga el movimiento
+> reducido**. Cuando el owner vuelve a entrar, **hereda eso**, porque su propia clave ya no existe.
+
+Se deja así, sin volver a preguntar, porque **es lo que D-409 y D-410 ya decían**: estas tres son preferencias
+**del aparato**, no de la cuenta, y el aparato es compartido por definición. Lo que no sería aceptable es que el
+owner lo descubriera usándolo, así que está escrito aquí y en su paquete de prueba.
+
+**Lo que enseña:** las tres decisiones de hoy —D-409, D-410 y D-411— eran correctas por separado y **juntas
+producían un defecto**, porque ninguna miraba el camino de **cerrar sesión**. Las pruebas no lo vieron porque
+simulaban un salto directo de la cuenta A a la B, que **en producción no existe**: siempre se pasa por «sin
+usuario». Lo encontró la re-revisión preguntando por el camino real.
+
+### D-411 · El tema por omisión pasa a ser «Automático» (2026-12-01, decidida)
+
+**El defecto que lo provoca, encontrado DOS VECES por caminos independientes el mismo día.** Yo midiéndolo en el
+emulador y la re-revisión leyendo el código, sin saber una de otra:
+
+Si una cuenta **no tiene tema guardado**, la app pinta la pantalla de arranque con la copia **del aparato** —que
+sí tiene uno— y **salta al de omisión** al entrar, porque la rama `raw == null` de `_load` cae al valor por
+defecto. Medido: **230.9 (claro) → 19.7 (oscuro)**. Y **se repite en cada arranque** mientras la cuenta no tenga
+valor, porque esa rama tampoco persiste nada, así que las dos copias nunca llegan a coincidir.
+
+Le ofrecí al owner tres salidas —heredar lo que ya se ve, volver a oscuro una sola vez, o dejarlo— y **eligió una
+cuarta, mejor que las tres**:
+
+> *«por defecto en automático cogiendo el tema del sistema anfitrión Android, windows, etc…»*
+
+**Decisión: `defaultThemeMode` pasa de `dark` a `system`.** Quien no ha elegido nada sigue al tema del sistema,
+exactamente igual que ya hacía el idioma por D-408.4. Las dos preferencias de presentación quedan por fin con la
+misma regla, que es lo que hace que esto no sea un parche.
+
+**Y el valor resuelto se persiste** cuando se carga una cuenta sin valor guardado, para que las dos copias dejen
+de divergir y el salto no se repita. Sin esta segunda mitad, cambiar el valor por omisión no arregla el defecto:
+sólo cambia el color al que se salta.
+
+**Sustituye a la decisión 4 de ADR-0045** («oscuro: es lo que ve hoy todo el mundo»), que era cierta cuando no
+había tema claro.
+
+**Lo que enseña, y por eso está escrito aquí:** las tres opciones que yo preparé atacaban **el síntoma** —qué
+hacer en el salto—. La suya ataca **la causa**: que el valor por omisión fuera una elección arbitraria en vez de
+«lo que el sistema dice». Es otro caso de la regla de mirar cómo lo hacen los demás antes de inventar: ningún
+sistema operativo moderno impone un tema a quien no ha elegido.
+
 ### D-410 · «Reduced motion» vive en el aparato, no sólo en la cuenta (2026-12-01, decidida)
 
 **De dónde sale la pregunta.** Cerrando M30, la auditoría señaló que la copia **del aparato** de las preferencias
@@ -4728,8 +4797,24 @@ movimiento reducido. No es un secreto y es el precio de que la accesibilidad fun
 gobiernan la presentación antes de haber sesión, que es donde la alternativa es «no funciona».
 
 **Dos defectos que salieron de aquí y están arreglados**, los dos del mismo tipo —un valor que se reinicia a su
-omisión mientras llega el del usuario—: el **fogonazo oscuro** del arranque (medido: brillo medio 19.3 entre dos
-tiras de 254) y el mismo parpadeo en `reducedMotion`, que animaba justo en el hueco en que no debía.
+omisión mientras llega el del usuario—: el reinicio de tema e idioma al reanudar la sesión, y el mismo parpadeo en
+`reducedMotion`, que animaba justo en el hueco en que no debía. Los dos están demostrados por pruebas que
+**escuchan todas las emisiones** del provider y afirman que el valor contrario **nunca** aparece.
+
+**CORRECCIÓN sobre cómo medí esto, porque la primera versión de este párrafo etiquetaba mal la medición.**
+Escribí que una tira de capturas mostraba «la pantalla de arranque clara (254.1) → oscura (19.3) → clara». Al
+abrir las capturas en vez de fiarme de los números:
+
+- **254.1 es la pantalla nativa de Android** (fondo blanco con el logotipo de Flutter), no la nuestra. Dura ~10 s
+  en una compilación de depuración sobre el emulador.
+- **La nuestra en claro mide 231**, no 254. Lo supe comparando con una captura cuya identidad sí había abierto.
+- Así que el fotograma oscuro era **el primer fotograma de Flutter**, antes de leerse la preferencia — una ventana
+  distinta de la que arregla `_load`, y que sigue existiendo (anotada en `improvements.md` §116).
+
+**La lección, que vale más que el dato:** medir el brillo medio sirve para **detectar** un cambio, pero **no para
+identificar qué pantalla es**. Etiquetar una tira sin abrir ni un fotograma convierte una medición buena en una
+conclusión falsa, y esa conclusión se me propagó a un mensaje de commit, a un documento y a mi memoria antes de
+que la comprobara.
 
 **Y una premisa mía que resultó FALSA, dicha aquí porque la decisión se tomó con ella encima.** Al plantear la
 pregunta di por hecho que, teniendo el valor disponible antes de entrar, la pantalla de arranque ya lo respetaría.

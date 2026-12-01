@@ -104,6 +104,12 @@ sigue siendo `AppStrings`, con una tabla por idioma detrás.
 
 ### [DECISIÓN] 4. Por omisión, las pruebas corren en oscuro y en inglés
 
+> **SUPERADA EN PARTE (2026-12-01, D-411).** Lo de **las pruebas** sigue vigente: `MeloraTheme.mobile()` sin
+> argumentos sigue significando oscuro, y por eso los 201 ficheros que la usan no cambiaron. Lo que **ya no** es
+> cierto es la parte de producto: **el tema por omisión de la app pasó de `dark` a `system`**, así que quien no ha
+> elegido nada sigue al tema del sistema anfitrión. Ver **D-411** y **D-412**.
+
+
 `MeloraTheme.mobile()` sin argumentos **sigue significando oscuro**, así que los 201 ficheros que la usan no cambian.
 Para probar el tema claro o el español habrá un ayudante explícito. **Una prueba que no diga nada sobre tema o idioma
 debe seguir viendo exactamente lo de hoy.**

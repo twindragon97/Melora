@@ -56,7 +56,7 @@ Future<void> _expectRowFollowsMode(
     tester.element(find.byType(MaterialApp)),
   );
 
-  expect(find.text(AppStrings.appearanceThemeDark), findsOneWidget);
+  expect(find.text(AppStrings.appearanceThemeSystem), findsOneWidget);
 
   for (final (AppThemeMode mode, String label) in <(AppThemeMode, String)>[
     (AppThemeMode.light, AppStrings.appearanceThemeLight),

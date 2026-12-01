@@ -74,7 +74,7 @@ Future<void> _settle() async {
 }
 
 void main() {
-  test('sin nada guardado el modo es oscuro', () async {
+  test('sin nada guardado el modo es el de omisión, que es automático', () async {
     final ProviderContainer container = _container(
       _MemoryStore(),
       user: 'user-a',
@@ -82,7 +82,38 @@ void main() {
     container.read(preferencesControllerProvider);
     await _settle();
 
-    expect(container.read(themeModeProvider), AppThemeMode.dark);
+    expect(container.read(themeModeProvider), defaultThemeMode);
+    expect(defaultThemeMode, AppThemeMode.system);
+  });
+
+  test('una cuenta sin valor guardado hereda el aparato, lo escribe y no salta al reiniciar', () async {
+    final _MemoryStore store = _MemoryStore();
+    store.records[null] = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.light,
+    );
+    final ProviderContainer first = _container(store, user: 'user-a');
+    first.read(preferencesControllerProvider);
+    await _settle();
+
+    expect(first.read(themeModeProvider), AppThemeMode.light);
+    expect(decodeThemeMode(store.records['user-a']!), AppThemeMode.light);
+    expect(decodeThemeMode(store.records[null]!), AppThemeMode.light);
+
+    final ProviderContainer restarted = _container(store);
+    final List<AppThemeMode> seen = <AppThemeMode>[];
+    restarted.listen<AppThemeMode>(
+      themeModeProvider,
+      (AppThemeMode? _, AppThemeMode next) => seen.add(next),
+    );
+    restarted.read(preferencesControllerProvider);
+    await _settle();
+    (restarted.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-a');
+    await _settle();
+
+    expect(restarted.read(themeModeProvider), AppThemeMode.light);
+    expect(seen, isNot(contains(AppThemeMode.system)));
   });
 
   test('el modo se guarda y un reinicio lo relee', () async {
@@ -159,7 +190,7 @@ void main() {
     expect(decodeThemeMode(store.records['user-a']!), AppThemeMode.system);
   });
 
-  test('la cuenta B no hereda el modo de la A', () async {
+  test('la cuenta B, sin valor propio, hereda el modo que el aparato mostraba (el de A) y lo escribe como suyo', () async {
     final _MemoryStore store = _MemoryStore();
     final ProviderContainer container = _container(store, user: 'user-a');
     container.read(preferencesControllerProvider);
@@ -173,9 +204,9 @@ void main() {
         .becomeUser('user-b');
     await _settle();
 
-    expect(container.read(themeModeProvider), AppThemeMode.dark);
+    expect(container.read(themeModeProvider), AppThemeMode.light);
     expect(decodeThemeMode(store.records['user-a']!), AppThemeMode.light);
-    expect(store.records.containsKey('user-b'), isFalse);
+    expect(decodeThemeMode(store.records['user-b']!), AppThemeMode.light);
   });
 
   test('al reanudar la sesión con tema claro el tema nunca vale oscuro', () async {
@@ -207,7 +238,7 @@ void main() {
     expect(seen, isNot(contains(AppThemeMode.dark)));
   });
 
-  test('el usuario nuevo sin valor guardado acaba en el tema por omisión', () async {
+  test('el usuario nuevo sin valor guardado hereda el tema del aparato', () async {
     final _MemoryStore store = _MemoryStore();
     final ProviderContainer container = _container(store, user: 'user-a');
     container.read(preferencesControllerProvider);
@@ -221,7 +252,7 @@ void main() {
         .becomeUser('user-b');
     await _settle();
 
-    expect(container.read(themeModeProvider), AppThemeMode.dark);
+    expect(container.read(themeModeProvider), AppThemeMode.light);
   });
 
   test('al reanudar la sesión con movimiento reducido encendido nunca vale apagado', () async {
@@ -258,7 +289,7 @@ void main() {
     expect(seen, isNot(contains(false)));
   });
 
-  test('el usuario nuevo sin valor guardado acaba con movimiento reducido apagado', () async {
+  test('el usuario nuevo sin valor guardado hereda el movimiento reducido del aparato', () async {
     final _MemoryStore store = _MemoryStore();
     final ProviderContainer container = _container(store, user: 'user-a');
     container.read(preferencesControllerProvider);
@@ -274,7 +305,7 @@ void main() {
 
     expect(
       container.read(preferencesControllerProvider)[Preference.reducedMotion],
-      isFalse,
+      isTrue,
     );
   });
 
@@ -317,10 +348,10 @@ void main() {
     }
   });
 
-  test('un valor guardado desconocido o ilegible vale oscuro', () {
-    expect(decodeThemeMode('{"themeMode":"sepia"}'), AppThemeMode.dark);
-    expect(decodeThemeMode('{"themeMode":3}'), AppThemeMode.dark);
-    expect(decodeThemeMode('no es json'), AppThemeMode.dark);
-    expect(decodeThemeMode('{}'), AppThemeMode.dark);
+  test('un valor guardado desconocido o ilegible vale el de omisión', () {
+    expect(decodeThemeMode('{"themeMode":"sepia"}'), defaultThemeMode);
+    expect(decodeThemeMode('{"themeMode":3}'), defaultThemeMode);
+    expect(decodeThemeMode('no es json'), defaultThemeMode);
+    expect(decodeThemeMode('{}'), defaultThemeMode);
   });
 }
