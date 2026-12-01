@@ -194,9 +194,25 @@ tu usuario, con actor `system`. **Lo provoqué yo** matando y relanzando emulado
 volver, reutilizó un token de refresco ya usado. Lo que demuestra es que la detección de M29 funciona sobre datos
 reales. La causa la doy como **inferida**; lo medido es el apunte y la coincidencia temporal.
 
-**Lo único que queda sin probar:** una copia manual **con éxito**, bloqueada por el intervalo mínimo de una hora. El
-camino de éxito en sí ya está probado por la copia del arranque, que es el mismo motor; lo que falta de ese botón es
-la ruta HTTP y su apunte de auditoría con el actor.
+### La copia manual con éxito, probada bajando el intervalo un rato (2026-12-01)
+
+El intervalo mínimo de una hora impedía probar el botón sin esperar. A petición tuya —y porque esto es desarrollo—
+lo bajé a **1 minuto**, lo probé y **lo devolví a una hora**.
+
+- **Respuesta inmediata en el propio control:** el botón pasa a **«Starting…»** con indicador, sin esperar al
+  servidor. Es la regla de `ui-feedback.md` cumplida donde debe, no en un aviso aparte.
+- **La copia se hizo**, y la pantalla pasó **sola** a «Last backup just now · **2 of 7** backups kept» por el sondeo
+  de `in_progress`. No hubo que refrescar nada a mano.
+- **D-397 cumplido al completo**, comprobado en la base y no en pantalla: `backup.manual.requested`, `succeeded`,
+  `actor_kind=user`, `actor_display_name=joel`, `actor_role_at_time=owner`.
+
+**Cómo consta que la mutación no quedó puesta**, porque es la regla que más me importa de todas:
+
+1. El código revertido, con `git status` **limpio** (idéntico a `HEAD`) y la línea leída del fichero.
+2. **La imagen rehorneada**, que es lo que de verdad corre: el fichero revertido no basta, porque el contenedor
+   llevaba el minuto **dentro**. Leída la constante **dentro del contenedor vivo**: `timedelta(hours=1)`.
+3. **Y comprobado por comportamiento**, que es la única prueba que no depende de leer nada: al volver a pulsar, se
+   niega otra vez y dice «again at **09:54**» — exactamente una hora después de la copia de las 08:54.
 
 ## Revisión y auditoría
 
