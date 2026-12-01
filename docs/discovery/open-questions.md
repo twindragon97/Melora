@@ -4699,6 +4699,38 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-407 · M25 (copias de seguridad) APROBADO (2026-12-01, decidida)
+
+**Decisión del owner: APROBADO**, con el fleco de §114 anotado para después en vez de arreglado antes.
+
+**Sobre qué árbol.** `47b41db5`. Comprobado antes de pedir el APROBADO, porque `milestone-gates.md` exige que lo
+aprobado sea lo revisado: **desde `33860acd` —el árbol que pasaron las dos puertas— no ha cambiado ni una línea de
+código**, sólo dos documentos (`git diff --stat 33860acd..HEAD -- MeloraServer/src MeloraClient/lib … ` vacío).
+
+**Lo que respalda la decisión, todo medido con su línea de resumen leída:**
+
+- Servidor **9196 passed / 30 skipped**; integración **corrida sola** **3396 passed / 1 skipped**; app **+5292**
+  y análisis limpio.
+- **Séptima y última ronda de puertas: PASS las dos**, sólo hallazgos no bloqueantes.
+- **Su instancia real migrada y funcionando:** `0074` → `0087` en una tanda, cero errores, worker vivo, volcado de
+  seguro previo.
+- **Recorrido en el emulador sin defectos**, incluidas la negativa del botón por intervalo mínimo, el aviso de
+  carpeta que no cuenta (provocado y retirado) y la **copia manual con éxito** con su apunte de auditoría
+  (`backup.manual.requested`, actor `joel`, rol `owner`).
+
+**Lo que queda abierto, dicho antes del APROBADO y no después:**
+
+1. **§114 — `rebuild.py:464`**, un tipo que falta en una tupla que su gemela sí tiene. Es **un fleco de M25**, no de
+   otro milestone, y se cierra con una palabra más su prueba. El owner eligió anotarlo.
+2. **El escritorio no se recorrió contra el servidor real.** Lo medido es que las 38 pruebas del bloque corren en las
+   dos shells, que **no es lo mismo**.
+3. **§110 y §112 B-E**, pendientes de decisión y fuera del alcance de M25.
+
+**Y una corrección que consta aquí porque llegó a estar en el paquete como dato firme:** afirmé que cada copia
+duplica la biblioteca (~6,2 GB con siete). **Es falso**: las copias se enlazan entre sí (segunda copia 14 MB, mismo
+inodo). La medición que me engañó era correcta y se tomó en el único estado —una sola copia— en que no podía
+distinguir nada.
+
 ### D-406 · La cola del diario que nadie firma: medir antes de decidir (2026-11-30, decidida)
 
 **El caso.** ADR-0044 decisión 8(b) dejó abierto que se pueden anexar al diario líneas forjadas **por encima** de la
