@@ -4,8 +4,15 @@
 /// Son **privadas del usuario**, como todo lo que no es catálogo compartido.
 /// Se guardan **en el aparato y por usuario** (D-409); la sincronización por
 /// cuenta queda para más adelante. Antes de entrar no hay usuario: la pantalla
-/// de inicio usa la copia **del aparato** (clave sin usuario), que se actualiza
-/// con el último cambio hecho en cualquier cuenta.
+/// de inicio usa la copia **del aparato** (clave sin usuario).
+///
+/// **Qué va en esa copia (D-410): sólo lo que tiene efecto cuando todavía no
+/// hay usuario** — tema, idioma y `reducedMotion`, este último porque
+/// `ReducedMotionScope` gobierna la app entera desde antes de identificarse y
+/// no animar es una necesidad de quien sostiene el aparato, no de una cuenta.
+/// `gaplessPlayback` y los dos avisos **no** se copian, así que **no
+/// sobreviven a cerrar sesión**. La copia refleja el último cambio hecho en
+/// cualquier cuenta, y eso es precisamente lo que D-410 acepta.
 ///
 /// Solo existen las preferencias que tienen función en v1. Las que el
 /// prototipo enseñaba sin función real —copias offline (`D-04`), avisos de

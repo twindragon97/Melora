@@ -4707,9 +4707,12 @@ interruptores del último usuario, `reducedMotion` entre ellos, y que eso sobrev
 invariante de `CLAUDE.md`: *«user-private state is never shared: … preferences are scoped to a user»*.
 
 Al sacarlos todos, apareció la otra cara, **y ésa la introduje yo**: `ReducedMotionScope` envuelve la app entera
-desde `melora_app.dart`, así que gobierna la **pantalla de arranque** y la de **inicio de sesión**, las dos
-**antes** de que haya usuario. Sin copia en el aparato, quien tenga el ajuste encendido vuelve a ver animarse las
-dos. Es una regresión de accesibilidad.
+desde `melora_app.dart`, así que gobierna también lo que se ve **antes** de que haya usuario. Sin copia en el
+aparato, quien tenga el ajuste encendido vuelve a ver animarse la pantalla de arranque. Es una regresión de
+accesibilidad.
+
+(**Medido, porque lo dije mal al principio:** de las siete pantallas de `features/onboarding/` **sólo la de
+arranque anima**. La de inicio de sesión no tiene ninguna animación propia, así que ahí no había nada que parar.)
 
 **Decisión del owner: del aparato.** Le planteé las tres opciones con su precio —del aparato, sólo del usuario, o
 del aparato borrándose al salir— y eligió la primera.
@@ -4727,6 +4730,18 @@ gobiernan la presentación antes de haber sesión, que es donde la alternativa e
 **Dos defectos que salieron de aquí y están arreglados**, los dos del mismo tipo —un valor que se reinicia a su
 omisión mientras llega el del usuario—: el **fogonazo oscuro** del arranque (medido: brillo medio 19.3 entre dos
 tiras de 254) y el mismo parpadeo en `reducedMotion`, que animaba justo en el hueco en que no debía.
+
+**Y una premisa mía que resultó FALSA, dicha aquí porque la decisión se tomó con ella encima.** Al plantear la
+pregunta di por hecho que, teniendo el valor disponible antes de entrar, la pantalla de arranque ya lo respetaría.
+No: `ReducedMotionScope` funciona poniendo `MediaQuery.disableAnimations`, que sólo para a los widgets del
+framework que lo miran o al código que llama a `isReducedMotion(context)`, y el `AnimationController` del `glow`
+de la pantalla de arranque **no consultaba nada**. O sea que la copia en el aparato es **necesaria pero no
+suficiente**: hace falta además que cada animación pregunte.
+
+Se arregla la del arranque, por ser la primera que se ve y la que da sentido a esta decisión. **El alcance general
+no cambia:** sigue vigente lo de A1b-1 —no se convierten los ~30 sitios de animación—, así que seguirá habiendo
+animaciones que no consulten el ajuste. No es lo mismo «el interruptor existe y está disponible» que «toda la app
+lo respeta», y conviene no volver a confundirlo.
 
 ### D-409 · Las preferencias se guardan en el aparato, y el servidor más adelante (2026-12-01, decidida)
 

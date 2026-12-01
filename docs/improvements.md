@@ -4566,6 +4566,36 @@ las recorre.
 También sigue **sin medir** el código de salida real con Uvicorn arrancado y la compuerta cerrada: está razonado
 (`server.started` en falso ⇒ `STARTUP_FAILURE`, R13-M1) y probado por unidad, pero no visto en un contenedor.
 
+## 115. Lo que las dos puertas de M30 encontraron y se decide NO arreglar ahora (2026-12-01)
+
+Las puertas de cierre de M30 (tema claro) devolvieron **BLOCK** la revisión y **PASS** la auditoría. Todo lo que
+bloqueaba se arregló dentro del milestone. Esto es lo que **queda abierto a propósito**, con el motivo.
+
+**A. El borrado de preferencias no va por la misma cola que las escrituras.**
+`PreferencesStore.write` va encadenado en `_writeChain` del controlador; `PreferencesStore.delete`, que llama
+`_forgetUserDeviceData` al cerrar sesión, **no** comparte esa cadena ni la cola `_enqueue` de `SecureTokenStore`.
+Con el almacén lento, alguien que cambia un interruptor y cierra sesión acto seguido puede dejar la escritura
+aterrizando **después** del borrado, y las preferencias de ese usuario se quedan en el aparato en contra de D-301.
+
+**Por qué no ahora:** lo que sobrevive son tema, idioma e interruptores —ningún secreto—, la ventana es de
+milisegundos y el arreglo toca la cola de un almacén que M30 ya ha tocado bastante. **Lo que haría falta:** que el
+borrado pase por la misma cadena que las escrituras, con una prueba que retenga la escritura en un `Completer`.
+
+**B. En un aparato en español la app sale en dos idiomas.** `supportedLocales` incluye `es` y están los
+`GlobalMaterialLocalizations.delegates`, pero la tabla española está vacía. O sea: los textos del **framework**
+(selección de texto, tooltips de Material) en español y los de **la app** en inglés.
+
+**Por qué no ahora:** es consecuencia directa de que el owner aparcara las 1498 cadenas
+(*«esperate, vamos primero a terminar con el tema del diseño del tema claro»*), y desaparece sola cuando se
+traduzcan. **Queda dicho porque matiza una afirmación mía:** dije que el mecanismo del idioma iba «sin cambio
+visible», y en un aparato en español **sí** lo hay. Medido leyendo el código, **no** visto en pantalla.
+
+**C. Las tres ventanas de lectura valen para toda la app, no sólo para el arranque.** Corregido ya en el texto de
+ADR-0017; no se cambia el código, porque un almacén lento lo es igual en mitad de la sesión que al arrancar.
+
+**D. La reanudación puede seguir tardando hasta 30 s.** Ahora la espera **se ve** (el control lo dice), pero no se
+acorta. Acortarla es otra decisión, y pasa por preguntarse cuánto tiene sentido esperar a un almacén colgado.
+
 ## 114. Séptima ronda: PASS las dos, y los tres que quedan ABIERTOS por la regla de parada (2026-11-30)
 
 Revisión **PASS** y auditoría **PASS** sobre `d77a82b0`. Puse la **regla de parada por delante del encargo**: *un

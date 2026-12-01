@@ -18,6 +18,7 @@ import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/session.dart';
 import '../../state/session_controller.dart';
+import '../../ui/reduced_motion.dart';
 import '../../ui/strings/app_strings.dart';
 import 'onboarding_widgets.dart';
 
@@ -33,15 +34,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   Timer? _advanceTimer;
 
   /// Animación `glow` del prototipo: opacidad 0,5 → 0,95 → 0,5 en 1,6 s.
+  /// No arranca aquí: [didChangeDependencies] decide si respira o se queda
+  /// quieta según «Reduced motion».
   late final AnimationController _glow = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1600),
-  )..repeat(reverse: true);
+  );
 
   @override
   void initState() {
     super.initState();
     _advanceTimer = Timer(AppSpacing.splashDuration, _advance);
+  }
+
+  /// Un `AnimationController` crudo no mira `disableAnimations`, así que se
+  /// consulta aquí; también se llama cuando el ajuste cambia con la pantalla
+  /// puesta. Quieto, el resplandor se queda en el valor alto (0,95) para que
+  /// las barras se lean, no en el extremo apagado.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (isReducedMotion(context)) {
+      _glow.stop();
+      _glow.value = 1;
+    } else if (!_glow.isAnimating) {
+      _glow.repeat(reverse: true);
+    }
   }
 
   /// `docs/specifications/m4-sessions.md` §8.4: si hay una credencial
