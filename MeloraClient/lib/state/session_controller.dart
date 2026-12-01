@@ -92,6 +92,7 @@ class SessionState {
     required this.activeSessions,
     this.tokens,
     this.forgetFailed = false,
+    this.storedSessionUnreadable = false,
   });
 
   /// Estado inicial: sin servidor, sin usuario, sin sesiones activas.
@@ -106,7 +107,8 @@ class SessionState {
       noticeMessage = null,
       activeSessions = const <Session>[],
       tokens = null,
-      forgetFailed = false;
+      forgetFailed = false,
+      storedSessionUnreadable = false;
 
   final ConnectionPhase phase;
   final ServerInfo? server;
@@ -133,6 +135,13 @@ class SessionState {
   /// `copyWith` no lo conserva a propósito: desaparece en el siguiente estado
   /// que no lo pida expresamente (connect o login).
   final bool forgetFailed;
+
+  /// Al arrancar, el almacén seguro no contestó en todos los plazos: **no se
+  /// sabe** si hay sesión guardada, y no se ha borrado nada. La pantalla de
+  /// conexión lo dice y ofrece reintentar, en vez de presentarse como si el
+  /// usuario no hubiera entrado nunca. Como [forgetFailed], `copyWith` no lo
+  /// conserva: desaparece con el siguiente estado que no lo pida.
+  final bool storedSessionUnreadable;
 
   /// Copia con reemplazo parcial. Como `phase`, `permissions`,
   /// `rememberDevice` y `activeSessions` no son nulos, `??` basta. Para
@@ -1862,6 +1871,7 @@ class SessionController extends Notifier<SessionState>
   /// | Resultado | Fase final |
   /// |---|---|
   /// | Sin credencial guardada | Sin cambios: quien llama decide (login) |
+  /// | El almacén **no contesta** en todos los plazos | `storedSessionUnreadable`: no se borra nada y la pantalla de conexión lo dice |
   /// | *Handshake* falla | El de [connect] (`serverError`/`incompatible`/`disconnected`) |
   /// | Refresh `200` | `authenticated`, con las sesiones y el usuario reales |
   /// | Refresh `401` (de cualquier clase) | `authRequired`, **sin** mensaje: es lo normal tras 90 días |
@@ -1896,14 +1906,35 @@ class SessionController extends Notifier<SessionState>
     final int entryEpoch = _sessionEpoch;
     final int entryAttempt = _connectAttempt;
     final TokenStore tokenStore = ref.read(tokenStoreProvider);
-    final String? refreshToken = await tokenStore.readRefreshToken();
-    final SessionResumeInfo? resumeInfo = await tokenStore.readResumeInfo();
+    final StoredSessionRead stored = await tokenStore.readStoredSession();
     if (_sessionEpoch != entryEpoch || _connectAttempt != entryAttempt) {
       return;
     }
-    if (refreshToken == null || resumeInfo == null) {
+    if (stored is StoredSessionUnreadable) {
+      // No es una ausencia: el almacén no contestó. Nada se borra, y la
+      // pantalla de conexión lo dice y deja reintentar.
+      state = SessionState(
+        phase: state.phase,
+        server: state.server,
+        user: state.user,
+        permissions: state.permissions,
+        security: state.security,
+        rememberDevice: false,
+        activeSessions: state.activeSessions,
+        storedSessionUnreadable: true,
+      );
       return;
     }
+    if (stored is! StoredSessionFound) {
+      if (state.storedSessionUnreadable) {
+        // Un reintento que ya obtiene respuesta: no hay sesión, y la marca
+        // (que `copyWith` no conserva) deja de decir lo contrario.
+        state = state.copyWith();
+      }
+      return;
+    }
+    final String refreshToken = stored.refreshToken;
+    final SessionResumeInfo resumeInfo = stored.resumeInfo;
 
     final int? handshakeEpoch = await _runConnect(resumeInfo.serverUrl);
     if (handshakeEpoch == null) {

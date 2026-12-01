@@ -230,6 +230,14 @@ abstract final class AppStrings {
   static const String connectNetworkErrorSub =
       'Check your connection or try again.';
 
+  /// Texto propio: al arrancar, el almacén seguro del sistema no contestó a
+  /// tiempo, así que no se sabe si hay sesión guardada (no se ha borrado nada).
+  static const String connectStoredSessionUnreadable =
+      "Couldn't check your saved sign-in";
+  static const String connectStoredSessionUnreadableSub =
+      "Your device's secure storage didn't respond. Your session hasn't been "
+      'removed. Try again.';
+
   /// `D-48`: HTTP solo se admite en red local, y avisando.
   static const String connectInsecureLocalNetworkWarning =
       'This connection is not encrypted';

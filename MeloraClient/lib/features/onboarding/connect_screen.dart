@@ -78,7 +78,11 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     super.dispose();
   }
 
-  bool _canSubmit(ConnectionPhase phase) {
+  bool _canSubmit(SessionState state) {
+    final ConnectionPhase phase = state.phase;
+    if (state.storedSessionUnreadable) {
+      return true;
+    }
     if (phase == ConnectionPhase.checking) {
       return false;
     }
@@ -89,8 +93,33 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     return _urlController.text.trim().isNotEmpty;
   }
 
-  void _onPrimaryPressed(ConnectionPhase phase) {
-    switch (phase) {
+  /// Repite la reanudación del arranque y va donde habría ido el splash. Si el
+  /// almacén sigue sin contestar, la marca de estado se queda y el aviso también.
+  Future<void> _retryResume() async {
+    await ref.read(sessionControllerProvider.notifier).resume();
+    if (!mounted) {
+      return;
+    }
+    switch (ref.read(sessionControllerProvider).phase) {
+      case ConnectionPhase.authenticated:
+        context.go(Routes.home);
+      case ConnectionPhase.authRequired:
+      case ConnectionPhase.serverOk:
+        context.go(Routes.login);
+      case ConnectionPhase.disconnected:
+      case ConnectionPhase.checking:
+      case ConnectionPhase.serverError:
+      case ConnectionPhase.incompatible:
+        break;
+    }
+  }
+
+  void _onPrimaryPressed(SessionState state) {
+    if (state.storedSessionUnreadable) {
+      _retryResume();
+      return;
+    }
+    switch (state.phase) {
       case ConnectionPhase.disconnected:
       case ConnectionPhase.incompatible:
       case ConnectionPhase.serverError:
@@ -124,6 +153,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         color: AppColors.error,
         title: AppStrings.connectRemoteHttpRejected,
         message: AppStrings.connectRemoteHttpRejectedSub,
+      );
+    }
+    if (state.storedSessionUnreadable) {
+      return StatusBanner(
+        color: AppColors.warning,
+        title: AppStrings.connectStoredSessionUnreadable,
+        message: AppStrings.connectStoredSessionUnreadableSub,
       );
     }
     return switch (phase) {
@@ -228,11 +264,13 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                 ],
                 const SizedBox(height: 26),
                 PrimaryButton(
-                  label: _buttonLabel(phase),
+                  label: state.storedSessionUnreadable
+                      ? AppStrings.connectTryAgainButton
+                      : _buttonLabel(phase),
                   size: ButtonSize.large,
                   shell: shell,
-                  onPressed: _canSubmit(phase)
-                      ? () => _onPrimaryPressed(phase)
+                  onPressed: _canSubmit(state)
+                      ? () => _onPrimaryPressed(state)
                       : null,
                 ),
                 const SizedBox(height: 26),

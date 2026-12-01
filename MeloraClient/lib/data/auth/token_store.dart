@@ -10,6 +10,7 @@
 /// aquí.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +43,37 @@ enum TokenStoreClearResult {
 
   /// Quedan los dos: `resume` puede entrar con ellos.
   retained,
+}
+
+/// Lo que había guardado al arrancar, **distinguiendo «no hay» de «no
+/// contestó»**. Con un `null` para las dos cosas, un almacén lento (medido el
+/// 2026-12-01: la primera llamada en Android tardó 10-12 s) cerraba la sesión
+/// en silencio porque el arranque lo tomaba por «nunca hubo sesión».
+sealed class StoredSessionRead {
+  const StoredSessionRead();
+}
+
+/// Hay credencial y la información para reanudar con ella.
+class StoredSessionFound extends StoredSessionRead {
+  const StoredSessionFound({
+    required this.refreshToken,
+    required this.resumeInfo,
+  });
+
+  final String refreshToken;
+  final SessionResumeInfo resumeInfo;
+}
+
+/// El almacén contestó y no hay sesión que reanudar (o lo guardado no es
+/// utilizable). Es el caso normal de quien nunca entró o salió.
+class StoredSessionAbsent extends StoredSessionRead {
+  const StoredSessionAbsent();
+}
+
+/// El almacén **no contestó** en todos los plazos: se ignora si hay sesión.
+/// Quien llama no debe tratarlo como ausencia ni borrar nada.
+class StoredSessionUnreadable extends StoredSessionRead {
+  const StoredSessionUnreadable();
 }
 
 const String _refreshTokenKey = 'melora.refresh_token';
@@ -123,6 +155,12 @@ abstract class TokenStore {
   /// interpretar. Nunca lanza.
   Future<SessionResumeInfo?> readResumeInfo();
 
+  /// Lo que necesita el arranque para reanudar: refresh token e información de
+  /// reanudación, leídos juntos. A diferencia de [readRefreshToken], un almacén
+  /// que no contesta devuelve [StoredSessionUnreadable] y no una ausencia.
+  /// Nunca lanza.
+  Future<StoredSessionRead> readStoredSession();
+
   // -------------------------------------------------------------------
   // Lo que sigue **no son secretos**, y viven aquí por una razón que
   // conviene dejar escrita (M5 §6.3 y §7).
@@ -187,24 +225,29 @@ class SecureTokenStore implements TokenStore {
   /// Cinco segundos es holgado para una escritura local. Agotarlo se trata
   /// como "el almacén no está disponible", que es exactamente lo que decidió
   /// el owner en P4 y recoge ADR-0017 punto 4: no se persiste y se avisa,
-  /// nunca se escribe la credencial en un sitio peor. El punto 5 del mismo
-  /// ADR dice que la ausencia se detecta al usarlo; colgarse es una forma de
-  /// ausencia.
+  /// nunca se escribe la credencial en un sitio peor.
+  ///
+  /// **Esto vale para escribir y borrar, no para la lectura de arranque**
+  /// (enmienda de ADR-0017 punto 5, 2026-12-01). Ahí «colgarse» dejó de ser
+  /// una forma de ausencia: la primera llamada al almacén de Android tardó
+  /// 10-12 s medidos, y tratarla como ausencia sacaba la sesión en silencio
+  /// con la credencial intacta en disco. Ver [_readWindows].
   static const Duration _defaultOperationTimeout = Duration(seconds: 5);
 
   final FlutterSecureStorage _storage;
   final Duration _operationTimeout;
 
-  /// Las lecturas de la sesión esperan más que las escrituras.
+  /// Ventanas de espera de una lectura, cada una de [_operationTimeout].
   ///
   /// Medido el 2026-12-01 en el emulador: la **primera** llamada al almacén
-  /// seguro de Android tardó 10-12 s (inicialización del cifrado) y la lectura
-  /// del refresh token, con 5 s, agotó el plazo y devolvió `null`: la app
-  /// arrancó en «Connect to your server» con la sesión intacta en disco. Una
-  /// lectura lenta no es una credencial ausente, y perder la sesión en
-  /// silencio es mucho peor que esperar en el splash. El plazo sigue siendo
-  /// finito (ADR-0017): un almacén que no contesta acaba en `null`.
-  Duration get _readTimeout => _operationTimeout * 4;
+  /// seguro de Android tardó 10-12 s (inicialización del cifrado). Una sola
+  /// ventana de 5 s la tomaba por ausente y la app arrancaba en «Connect to
+  /// your server» con la sesión intacta en disco. Tres ventanas cortas cubren
+  /// ese caso (15 s) sin un plazo único largo, y la espera sigue siendo
+  /// finita (ADR-0017). Se espera la **misma** llamada en cada ventana en vez
+  /// de lanzar otra: una segunda llamada nativa se pondría en cola detrás de
+  /// la lenta y expiraría igual.
+  static const int _readWindows = 3;
 
   /// Cola de operaciones (M29 §3.5): cada una espera a que termine la
   /// anterior, así que «escritura ya lanzada y luego borrado» llega al plugin
@@ -289,12 +332,29 @@ class SecureTokenStore implements TokenStore {
   // Sin detalle del motivo a propósito: describir el fallo del backend nativo
   // es el primer paso hacia registrar, sin querer, algo que se acerque al
   // secreto o a quién lo tiene (ADR-0017 punto 7).
-  Future<String?> _readKey(String key) => _enqueue(() async {
+  Future<String?> _readKey(String key) async =>
+      (await _readKeyOutcome(key)).value;
+
+  /// Lee [key] esperando hasta [_readWindows] ventanas. `timedOut` solo es
+  /// `true` si **ninguna** contestó; un fallo del almacén (excepción) sí cuenta
+  /// como respuesta vacía, porque es «no disponible», no «no ha contestado».
+  Future<_KeyRead> _readKeyOutcome(String key) => _enqueue(() async {
+    final Future<String?> pending;
     try {
-      return await _storage.read(key: key).timeout(_readTimeout);
+      pending = _storage.read(key: key);
     } catch (_) {
-      return null;
+      return const _KeyRead(null);
     }
+    for (int window = 0; window < _readWindows; window++) {
+      try {
+        return _KeyRead(await pending.timeout(_operationTimeout));
+      } on TimeoutException {
+        continue;
+      } catch (_) {
+        return const _KeyRead(null);
+      }
+    }
+    return const _KeyRead.timedOut();
   });
 
   Future<TokenStoreWriteResult> _writeKey(String key, String value) => _enqueue(
@@ -310,7 +370,28 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<SessionResumeInfo?> readResumeInfo() async {
-    final String? raw = await _readKey(_resumeInfoKey);
+    return _parseResumeInfo(await _readKey(_resumeInfoKey));
+  }
+
+  @override
+  Future<StoredSessionRead> readStoredSession() async {
+    final _KeyRead refreshToken = await _readKeyOutcome(_refreshTokenKey);
+    if (refreshToken.timedOut) {
+      return const StoredSessionUnreadable();
+    }
+    final _KeyRead resumeInfoRaw = await _readKeyOutcome(_resumeInfoKey);
+    if (resumeInfoRaw.timedOut) {
+      return const StoredSessionUnreadable();
+    }
+    final String? token = refreshToken.value;
+    final SessionResumeInfo? info = _parseResumeInfo(resumeInfoRaw.value);
+    if (token == null || info == null) {
+      return const StoredSessionAbsent();
+    }
+    return StoredSessionFound(refreshToken: token, resumeInfo: info);
+  }
+
+  SessionResumeInfo? _parseResumeInfo(String? raw) {
     if (raw == null) {
       return null;
     }
@@ -325,6 +406,15 @@ class SecureTokenStore implements TokenStore {
       return null;
     }
   }
+}
+
+/// Resultado de una lectura: el valor, o que el almacén no contestó a tiempo.
+class _KeyRead {
+  const _KeyRead(this.value) : timedOut = false;
+  const _KeyRead.timedOut() : value = null, timedOut = true;
+
+  final String? value;
+  final bool timedOut;
 }
 
 /// Una única instancia para toda la app, igual que `authRepositoryProvider`.

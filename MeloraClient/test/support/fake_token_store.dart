@@ -82,6 +82,25 @@ class FakeTokenStore implements TokenStore {
   @override
   Future<SessionResumeInfo?> readResumeInfo() async => _resumeInfo;
 
+  /// Si es `true`, el almacén «no contesta»: `readStoredSession` devuelve
+  /// `StoredSessionUnreadable`.
+  bool unresponsive = false;
+
+  @override
+  Future<StoredSessionRead> readStoredSession() async {
+    if (unresponsive) {
+      return const StoredSessionUnreadable();
+    }
+    // Pasa por las lecturas públicas para que los dobles que las sobrescriben
+    // (esperas, fallos) sigan mandando en el arranque.
+    final String? token = await readRefreshToken();
+    final SessionResumeInfo? info = await readResumeInfo();
+    if (token == null || info == null) {
+      return const StoredSessionAbsent();
+    }
+    return StoredSessionFound(refreshToken: token, resumeInfo: info);
+  }
+
   // D-96 y D-97: no son credenciales, y **no** los borra `clear()`.
   String? _deviceId;
   String? _lastServerUrl;

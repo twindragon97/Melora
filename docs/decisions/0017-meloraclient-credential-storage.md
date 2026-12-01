@@ -78,6 +78,36 @@ escritorio, que se abre y se cierra a diario.
    esperan: el botón de login, la pantalla de arranque y, a través del refresco de un solo vuelo,
    **toda** petición posterior. Cada operación de `token_store.dart` tiene ahora un plazo máximo
    de 5 s, y agotarlo se trata exactamente igual que un fallo: no se persiste y se avisa.
+
+   **ENMIENDA (2026-12-01, M30): para la LECTURA DE ARRANQUE, colgarse ya NO es una ausencia.**
+   La precisión de arriba sigue valiendo **tal cual para escribir y borrar**, que mantienen su plazo
+   de 5 s. Lo que cambia es sólo la lectura con la que la app decide si tiene sesión.
+
+   **El caso medido que obliga a enmendarlo.** El 2026-12-01, en el emulador, la **primera** llamada
+   al almacén seguro de Android tardó **10-12 s** (inicialización del cifrado). Con el plazo de 5 s,
+   la lectura del refresh token devolvía `null`, `resume()` lo leía como «no hay credencial» y la app
+   arrancaba en **«Connect to your server»** —el estado *desconectado*, ni siquiera el login— **con la
+   sesión intacta en disco**. O sea que la regla «colgarse es una ausencia», que se escribió para que
+   un almacén colgado no bloqueara la app, aquí producía justo el daño que el punto 4 quiere evitar:
+   **una degradación deshonesta**, porque le decía al usuario que no tenía sesión cuando sí la tenía.
+   El defecto **no era de M30**: se reprodujo en el commit anterior.
+
+   **Lo que se decide (el owner, 2026-12-01):** «tardó» y «no hay» dejan de ser el mismo resultado.
+   La lectura de arranque devuelve un tipo con **tres** casos —encontrada, ausente, **ilegible**— y:
+
+   - **ilegible no borra nada** y lleva a un aviso persistente con «Try again», no al estado
+     desconectado;
+   - **ausente sigue llevando al login sin esperar**, para que un usuario sin sesión no quede
+     atrapado esperando a un almacén que no le importa;
+   - una **excepción** del almacén sigue siendo «no disponible», es decir, el punto 4 sin cambios.
+
+   **El plazo no se alarga, se reparte:** tres ventanas de los mismos 5 s sobre **la misma** llamada
+   —no tres llamadas, que se encolarían detrás de la lenta—, o sea 15 s **sólo** si el almacén está
+   lento. Un almacén sano contesta al instante y no espera nada.
+
+   **Lo que esta enmienda acepta:** un almacén realmente colgado retiene la cola de lecturas hasta
+   15 s. Es peor que fallar rápido y mejor que perder la sesión en silencio, que es el intercambio que
+   el owner eligió.
 6. **Borrado en el cierre de sesión y en la revocación.** Cerrar sesión, que el servidor revoque la
    sesión, o detectar reutilización, borran el token del almacén. Un refresh token que sobrevive a
    su propia revocación no sirve para entrar, pero sí para confundir un diagnóstico.

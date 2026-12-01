@@ -69,23 +69,24 @@ void main() {
           'melora.session_resume_info':
               '{"server_url":"http://s","user_id":"u","username":"a","display_name":"A"}',
         },
-        // Más que el plazo, menos que el plazo de lectura ampliado.
-        const Duration(milliseconds: 120),
+        // Más que una ventana (50 ms), menos que las tres juntas.
+        const Duration(milliseconds: 90),
       );
       final SecureTokenStore store = SecureTokenStore(
         const FlutterSecureStorage(),
         timeout,
       );
 
-      final String? refreshToken = await store.readRefreshToken();
-      final SessionResumeInfo? info = await store.readResumeInfo();
+      final StoredSessionRead stored = await store.readStoredSession();
 
-      expect(refreshToken, 'token-guardado');
-      expect(info?.userId, 'u');
+      expect(stored, isA<StoredSessionFound>());
+      final StoredSessionFound found = stored as StoredSessionFound;
+      expect(found.refreshToken, 'token-guardado');
+      expect(found.resumeInfo.userId, 'u');
     },
   );
 
-  test('un almacén que no contesta nunca sigue acabando en null', () async {
+  test('un almacén que no contesta nunca es ilegible, no una ausencia', () async {
     FlutterSecureStoragePlatform.instance = _SlowFirstCallPlatform(
       <String, String>{'melora.refresh_token': 'x'},
       const Duration(hours: 1),
@@ -95,6 +96,22 @@ void main() {
       timeout,
     );
 
+    expect(await store.readStoredSession(), isA<StoredSessionUnreadable>());
+    // La lectura suelta sigue acabando en null (nunca lanza).
     expect(await store.readRefreshToken(), isNull);
+  });
+
+  test('una credencial realmente ausente es una ausencia y no espera', () async {
+    FlutterSecureStoragePlatform.instance = _SlowFirstCallPlatform(
+      <String, String>{},
+      Duration.zero,
+    );
+    final SecureTokenStore store = SecureTokenStore(
+      const FlutterSecureStorage(),
+      // Si esperara ventanas enteras, 10 s harían fallar la prueba por tiempo.
+      const Duration(seconds: 10),
+    );
+
+    expect(await store.readStoredSession(), isA<StoredSessionAbsent>());
   });
 }
