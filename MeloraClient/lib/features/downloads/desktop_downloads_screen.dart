@@ -394,7 +394,7 @@ class _Group extends StatelessWidget {
         Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: const Color(0xFF0F111E),
+            color: AppColors.surfaceSunken,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.veil(0x0F)),
           ),
@@ -673,7 +673,7 @@ class _Empty extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(50),
         decoration: BoxDecoration(
-          color: const Color(0xFF0F111E),
+          color: AppColors.surfaceSunken,
           borderRadius: BorderRadius.circular(18),
         ),
         child: Column(

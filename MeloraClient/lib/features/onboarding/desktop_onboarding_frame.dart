@@ -24,7 +24,7 @@ class DesktopOnboardingFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(color: Color(0xFF07080F)),
+      decoration: BoxDecoration(color: AppColors.page),
       child: Stack(
         children: <Widget>[
           const Positioned.fill(

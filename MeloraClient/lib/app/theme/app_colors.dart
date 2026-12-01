@@ -260,4 +260,8 @@ abstract final class AppColors {
   /// Resplandor violeta del botón de play grande de escritorio (D:L776):
   /// violeta al 90%, `rgba(139,61,255,.9)`.
   static Color get playButtonGlow => _active.playButtonGlow;
+
+  /// `--splash` del diseño: tono medio del degradado de la pantalla de
+  /// arranque (`#120A22` en oscuro, `#EEE5FF` en claro).
+  static Color get splash => _active.splash;
 }

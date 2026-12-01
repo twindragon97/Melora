@@ -771,13 +771,13 @@ class _OutlineButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(icon, size: 15, color: const Color(0xFFE6E8F2)),
+            Icon(icon, size: 15, color: AppColors.textStrong),
             const SizedBox(width: 7),
             Text(
               label,
               style: AppTypography.buttonSmall.copyWith(
                 fontSize: 12.5,
-                color: const Color(0xFFE6E8F2),
+                color: AppColors.textStrong,
               ),
             ),
           ],

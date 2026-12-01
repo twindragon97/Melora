@@ -76,6 +76,7 @@ class AppPalette {
     this.elevationShadow = const Color(0xF2000000),
     this.overlayShadow = const Color(0xB3000000),
     this.playButtonGlow = const Color(0xE68B3DFF),
+    this.splash = const Color(0xFF120A22),
   });
 
   /// La paleta de hoy.
@@ -165,6 +166,7 @@ class AppPalette {
     elevationShadow: Color(0x52262A58),
     overlayShadow: Color(0x47262A58),
     playButtonGlow: Color(0x668B3DFF),
+    splash: Color(0xFFEEE5FF),
   );
 
   /// Claro u oscuro, para que `ThemeData` y `ColorScheme` lo hereden de la
@@ -245,4 +247,8 @@ class AppPalette {
   final Color elevationShadow;
   final Color overlayShadow;
   final Color playButtonGlow;
+
+  /// `--splash` del diseño: el tono medio del degradado de la pantalla de
+  /// arranque.
+  final Color splash;
 }

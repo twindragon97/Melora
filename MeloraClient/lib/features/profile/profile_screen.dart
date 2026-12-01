@@ -774,10 +774,10 @@ class _ProfileRow extends StatelessWidget {
                   ),
                 ),
               const SizedBox(width: 8),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
-                color: Color(0xFF4E5372),
+                color: AppColors.textDisabled,
               ),
             ],
           ),

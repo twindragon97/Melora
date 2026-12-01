@@ -666,7 +666,7 @@ class _GripLine extends StatelessWidget {
       width: 12,
       height: 2,
       decoration: BoxDecoration(
-        color: const Color(0xFF4E5372),
+        color: AppColors.textDisabled,
         borderRadius: BorderRadius.circular(2),
       ),
     );
