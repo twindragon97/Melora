@@ -4699,6 +4699,35 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-410 · «Reduced motion» vive en el aparato, no sólo en la cuenta (2026-12-01, decidida)
+
+**De dónde sale la pregunta.** Cerrando M30, la auditoría señaló que la copia **del aparato** de las preferencias
+—la que existe por D-409 para que la pantalla de inicio tenga tema e idioma— guardaba también **todos** los
+interruptores del último usuario, `reducedMotion` entre ellos, y que eso sobrevive a cerrar sesión. Choca con el
+invariante de `CLAUDE.md`: *«user-private state is never shared: … preferences are scoped to a user»*.
+
+Al sacarlos todos, apareció la otra cara, **y ésa la introduje yo**: `ReducedMotionScope` envuelve la app entera
+desde `melora_app.dart`, así que gobierna la **pantalla de arranque** y la de **inicio de sesión**, las dos
+**antes** de que haya usuario. Sin copia en el aparato, quien tenga el ajuste encendido vuelve a ver animarse las
+dos. Es una regresión de accesibilidad.
+
+**Decisión del owner: del aparato.** Le planteé las tres opciones con su precio —del aparato, sólo del usuario, o
+del aparato borrándose al salir— y eligió la primera.
+
+**El criterio que queda, y que es lo reutilizable:** en la copia del aparato va **lo que tiene efecto cuando
+todavía no hay usuario** —tema, idioma y movimiento reducido—; los demás interruptores (`gaplessPlayback` y los
+dos avisos) sólo tienen sentido dentro de una cuenta y **no** se copian, así que no sobreviven a cerrar sesión.
+
+**Lo que se acepta a cambio:** otra persona que use el mismo aparato puede deducir que alguien activó el
+movimiento reducido. No es un secreto y es el precio de que la accesibilidad funcione antes de identificarse.
+
+**Alcance preciso del invariante:** no se relaja para las preferencias en general. Se acota a las **tres** que
+gobiernan la presentación antes de haber sesión, que es donde la alternativa es «no funciona».
+
+**Dos defectos que salieron de aquí y están arreglados**, los dos del mismo tipo —un valor que se reinicia a su
+omisión mientras llega el del usuario—: el **fogonazo oscuro** del arranque (medido: brillo medio 19.3 entre dos
+tiras de 254) y el mismo parpadeo en `reducedMotion`, que animaba justo en el hueco en que no debía.
+
 ### D-409 · Las preferencias se guardan en el aparato, y el servidor más adelante (2026-12-01, decidida)
 
 **El caso, medido en el emulador y no supuesto.** Al cablear «Reduced motion» (M30 A1b-1) comprobé el ciclo

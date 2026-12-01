@@ -45,10 +45,14 @@ class _GatedStore extends _MemoryStore {
 
 class _SwitchableSession extends SessionController {
   void becomeUser(String? id) {
+    if (id == null) {
+      // `copyWith(user: null)` conserva el usuario; cerrar sesión de verdad
+      // es volver al estado inicial.
+      state = const SessionState.initial();
+      return;
+    }
     state = state.copyWith(
-      user: id == null
-          ? null
-          : User(
+      user: User(
               id: id,
               username: id,
               displayName: id,
@@ -145,7 +149,7 @@ void main() {
     expect(store.records.containsKey('user-b'), isFalse);
   });
 
-  test('sin usuario vale la copia del aparato, que sigue al último cambio', () async {
+  test('sin usuario solo sobrevive el movimiento reducido: el resto vuelve a omisión', () async {
     final _MemoryStore store = _MemoryStore();
     final ProviderContainer container = _container(store);
     final _SwitchableSession session =
@@ -157,12 +161,20 @@ void main() {
     container
         .read(preferencesControllerProvider.notifier)
         .toggle(Preference.reducedMotion);
+    container
+        .read(preferencesControllerProvider.notifier)
+        .toggle(Preference.gaplessPlayback);
     await _settle();
 
     session.becomeUser(null);
     await _settle();
 
+    // El movimiento reducido gobierna el arranque y el inicio de sesión.
     expect(_reduced(container), isTrue);
+    expect(
+      container.read(preferencesControllerProvider)[Preference.gaplessPlayback],
+      defaultPreferences[Preference.gaplessPlayback],
+    );
   });
 
   test('el arranque no espera al almacén y lo leído se aplica al llegar', () async {

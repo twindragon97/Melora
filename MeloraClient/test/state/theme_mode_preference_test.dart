@@ -178,6 +178,145 @@ void main() {
     expect(store.records.containsKey('user-b'), isFalse);
   });
 
+  test('al reanudar la sesión con tema claro el tema nunca vale oscuro', () async {
+    final _MemoryStore store = _MemoryStore();
+    store.records[null] = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.light,
+    );
+    store.records['user-a'] = encodePreferences(
+      defaultPreferences,
+      themeMode: AppThemeMode.light,
+    );
+    final ProviderContainer container = _container(store);
+    final List<AppThemeMode> seen = <AppThemeMode>[];
+    container.listen<AppThemeMode>(
+      themeModeProvider,
+      (AppThemeMode? _, AppThemeMode next) => seen.add(next),
+    );
+    container.read(preferencesControllerProvider);
+    await _settle();
+    expect(container.read(themeModeProvider), AppThemeMode.light);
+    seen.clear();
+
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-a');
+    await _settle();
+
+    expect(container.read(themeModeProvider), AppThemeMode.light);
+    expect(seen, isNot(contains(AppThemeMode.dark)));
+  });
+
+  test('el usuario nuevo sin valor guardado acaba en el tema por omisión', () async {
+    final _MemoryStore store = _MemoryStore();
+    final ProviderContainer container = _container(store, user: 'user-a');
+    container.read(preferencesControllerProvider);
+    await _settle();
+    container
+        .read(preferencesControllerProvider.notifier)
+        .setThemeMode(AppThemeMode.light);
+    await _settle();
+
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-b');
+    await _settle();
+
+    expect(container.read(themeModeProvider), AppThemeMode.dark);
+  });
+
+  test('al reanudar la sesión con movimiento reducido encendido nunca vale apagado', () async {
+    final _MemoryStore store = _MemoryStore();
+    final String reduced = encodePreferences(<Preference, bool>{
+      ...defaultPreferences,
+      Preference.reducedMotion: true,
+    });
+    store.records[null] = reduced;
+    store.records['user-a'] = reduced;
+    final ProviderContainer container = _container(store);
+    final List<bool> seen = <bool>[];
+    container.listen<Map<Preference, bool>>(
+      preferencesControllerProvider,
+      (Map<Preference, bool>? _, Map<Preference, bool> next) =>
+          seen.add(next[Preference.reducedMotion]!),
+    );
+    container.read(preferencesControllerProvider);
+    await _settle();
+    expect(
+      container.read(preferencesControllerProvider)[Preference.reducedMotion],
+      isTrue,
+    );
+    seen.clear();
+
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-a');
+    await _settle();
+
+    expect(
+      container.read(preferencesControllerProvider)[Preference.reducedMotion],
+      isTrue,
+    );
+    expect(seen, isNot(contains(false)));
+  });
+
+  test('el usuario nuevo sin valor guardado acaba con movimiento reducido apagado', () async {
+    final _MemoryStore store = _MemoryStore();
+    final ProviderContainer container = _container(store, user: 'user-a');
+    container.read(preferencesControllerProvider);
+    await _settle();
+    container
+        .read(preferencesControllerProvider.notifier)
+        .toggle(Preference.reducedMotion);
+    await _settle();
+
+    (container.read(sessionControllerProvider.notifier) as _SwitchableSession)
+        .becomeUser('user-b');
+    await _settle();
+
+    expect(
+      container.read(preferencesControllerProvider)[Preference.reducedMotion],
+      isFalse,
+    );
+  });
+
+  test('la copia del aparato guarda tema, idioma y movimiento reducido, no el resto', () async {
+    final _MemoryStore store = _MemoryStore();
+    final ProviderContainer container = _container(store, user: 'user-a');
+    container.read(preferencesControllerProvider);
+    await _settle();
+    final PreferencesController controller = container.read(
+      preferencesControllerProvider.notifier,
+    );
+    const List<Preference> userOnly = <Preference>[
+      Preference.gaplessPlayback,
+      Preference.notifyDownloadFinished,
+      Preference.notifyServerProblems,
+    ];
+    controller.toggle(Preference.reducedMotion);
+    for (final Preference preference in userOnly) {
+      controller.toggle(preference);
+    }
+    controller.setThemeMode(AppThemeMode.light);
+    controller.setLanguage(AppLanguage.spanish);
+    await _settle();
+
+    final String device = store.records[null]!;
+    expect(decodeThemeMode(device), AppThemeMode.light);
+    expect(decodeLanguage(device), AppLanguage.spanish);
+    final Map<Preference, bool> devicePrefs = decodePreferences(device);
+    expect(devicePrefs[Preference.reducedMotion], isTrue);
+    for (final Preference preference in userOnly) {
+      expect(devicePrefs[preference], defaultPreferences[preference]);
+    }
+    // La clave del usuario sigue guardando todos.
+    final Map<Preference, bool> userPrefs = decodePreferences(
+      store.records['user-a']!,
+    );
+    expect(userPrefs[Preference.reducedMotion], isTrue);
+    for (final Preference preference in userOnly) {
+      expect(userPrefs[preference], !defaultPreferences[preference]!);
+    }
+  });
+
   test('un valor guardado desconocido o ilegible vale oscuro', () {
     expect(decodeThemeMode('{"themeMode":"sepia"}'), AppThemeMode.dark);
     expect(decodeThemeMode('{"themeMode":3}'), AppThemeMode.dark);

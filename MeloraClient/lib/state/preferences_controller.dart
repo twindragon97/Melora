@@ -211,12 +211,20 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
     _isLoaded = false;
     _loadedUserId = null;
     if (_stateUserId != userId) {
-      state = defaultPreferences;
+      // Criterio: se mantiene lo que ya se estaba aplicando sin usuario (tema,
+      // idioma y movimiento reducido, que vienen de la copia del aparato) y se
+      // reinicia lo que solo tiene sentido dentro de una cuenta. Reiniciar lo
+      // primero pintaba un fogonazo oscuro (o animaba) al reanudar la sesión,
+      // y la primera lectura del almacén seguro tarda varios segundos. Si el
+      // usuario nuevo no tiene valor guardado, la lectura de abajo deja los
+      // tres en el de omisión.
+      state = <Preference, bool>{
+        ...defaultPreferences,
+        Preference.reducedMotion: state[Preference.reducedMotion] ?? false,
+      };
       _changedBeforeLoad.clear();
       _themeModeChangedBeforeLoad = null;
       _languageChangedBeforeLoad = null;
-      ref.read(themeModeProvider.notifier)._set(defaultThemeMode);
-      ref.read(languageProvider.notifier)._set(defaultLanguage);
     }
     _stateUserId = userId;
     try {
@@ -268,11 +276,24 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       themeMode: ref.read(themeModeProvider),
       language: ref.read(languageProvider),
     );
+    // En la copia del aparato va lo que tiene efecto cuando todavía no hay
+    // usuario (arranque e inicio de sesión): tema, idioma y movimiento
+    // reducido, que envuelve toda la app. El resto de interruptores son del
+    // usuario, no hacen nada antes de entrar y no deben sobrevivir al cierre
+    // de sesión.
+    final String deviceJson = encodePreferences(
+      <Preference, bool>{
+        ...defaultPreferences,
+        Preference.reducedMotion: state[Preference.reducedMotion] ?? false,
+      },
+      themeMode: ref.read(themeModeProvider),
+      language: ref.read(languageProvider),
+    );
     final PreferencesStore store = ref.read(preferencesStoreProvider);
     return _writeChain = _writeChain.then((_) async {
       for (final String? key in <String?>{userId, null}) {
         try {
-          await store.write(key, json);
+          await store.write(key, key == null ? deviceJson : json);
         } on Object catch (error) {
           debugPrint('Preferencias: no se pudieron guardar: ${error.runtimeType}');
         }

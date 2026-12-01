@@ -516,8 +516,9 @@ final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
 
 /// Clave de las preferencias de un usuario (D-409). Con `userId == null` es la
 /// clave **del aparato**, sin usuario: la que usa la pantalla de inicio antes de
-/// entrar. Misma validación que [listenOutboxKey]; el sufijo `.device` no puede
-/// chocar con un `userId` porque este patrón no admite el punto.
+/// entrar. Misma validación que [listenOutboxKey]. Las claves de usuario llevan
+/// el prefijo `user.`, que el patrón del `userId` no puede producir (no admite el
+/// punto): así ningún `userId`, ni siquiera `device`, coincide con la del aparato.
 String preferencesStoreKey(String? userId) {
   if (userId == null) {
     return 'melora.preferences.device';
@@ -525,7 +526,7 @@ String preferencesStoreKey(String? userId) {
   if (!_safeUserIdPattern.hasMatch(userId)) {
     throw ArgumentError.value(userId, 'userId', 'identificador no válido');
   }
-  return 'melora.preferences.$userId';
+  return 'melora.preferences.user.$userId';
 }
 
 /// Almacén de las preferencias (D-409), en el aparato y **por usuario**, con una

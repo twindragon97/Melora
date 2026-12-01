@@ -102,12 +102,28 @@ escritorio, que se abre y se cierra a diario.
    - una **excepción** del almacén sigue siendo «no disponible», es decir, el punto 4 sin cambios.
 
    **El plazo no se alarga, se reparte:** tres ventanas de los mismos 5 s sobre **la misma** llamada
-   —no tres llamadas, que se encolarían detrás de la lenta—, o sea 15 s **sólo** si el almacén está
-   lento. Un almacén sano contesta al instante y no espera nada.
+   —no tres llamadas, que se encolarían detrás de la lenta—, o sea 15 s por clave **sólo** si el
+   almacén está lento. Un almacén sano contesta al instante y no espera nada.
 
    **Lo que esta enmienda acepta:** un almacén realmente colgado retiene la cola de lecturas hasta
    15 s. Es peor que fallar rápido y mejor que perder la sesión en silencio, que es el intercambio que
    el owner eligió.
+
+   **CORRECCIÓN (2026-12-01, medida en la revisión y en la auditoría de cierre de M30).** Los dos
+   párrafos de arriba decían dos cosas que no son ciertas tal como quedó el código, y las dos las
+   escribí yo:
+
+   - **No son 15 s, son hasta 30 s.** `readStoredSession` lee **dos** claves **en serie** (el refresh
+     token y la información de reanudación), y cada una tiene sus tres ventanas. El peor caso en el
+     que llegan a leerse las dos es 15 s + 15 s.
+   - **No afecta sólo a «la lectura de arranque».** Las tres ventanas viven en `_readKeyOutcome`, del
+     que cuelga **`_readKey`**, así que valen también para `readRefreshToken`, `readResumeInfo`,
+     `readDeviceId` y `readLastServerUrl`, **durante toda la vida de la app**. Una lectura colgada en
+     plena sesión retiene la cola `_enqueue` hasta 15 s y las escrituras esperan detrás.
+
+   Se deja así **a propósito**: el defecto que la enmienda arregla era exactamente un almacén
+   **lento**, y un almacén lento lo es igual en mitad de la sesión que al arrancar. Lo que no era
+   aceptable es que el documento dijera otra cosa.
 6. **Borrado en el cierre de sesión y en la revocación.** Cerrar sesión, que el servidor revoque la
    sesión, o detectar reutilización, borran el token del almacén. Un refresh token que sobrevive a
    su propia revocación no sirve para entrar, pero sí para confundir un diagnóstico.
