@@ -397,7 +397,7 @@ class _RememberCheckbox extends StatelessWidget {
                     ? Icon(
                         Icons.check_rounded,
                         size: 15,
-                        color: AppColors.textPrimary,
+                        color: AppColors.onAccent,
                       )
                     : null,
               ),

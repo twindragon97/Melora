@@ -1063,7 +1063,7 @@ class _ProviderRow extends ConsumerWidget {
         style: AppTypography.chip.copyWith(
           fontSize: 12,
           fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+          color: AppColors.onAccent,
         ),
       ),
     );

@@ -382,7 +382,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: AppColors.textPrimary,
+                      color: AppColors.onAccent,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -392,7 +392,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
                       ? AppStrings.editProfileSaving
                       : AppStrings.editProfileSave,
                   style: AppTypography.button.copyWith(
-                    color: AppColors.textPrimary,
+                    color: AppColors.onAccent,
                   ),
                 ),
               ],

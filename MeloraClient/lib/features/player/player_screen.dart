@@ -504,7 +504,7 @@ class _Transport extends StatelessWidget {
               child: Icon(
                 isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 size: 36,
-                color: AppColors.textPrimary,
+                color: AppColors.onAccent,
               ),
             ),
           ),

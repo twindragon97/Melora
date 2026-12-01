@@ -372,7 +372,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
                 fontFamily: AppTypography.fontFamily,
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+                color: AppColors.onAccent,
               ),
             ),
           ),

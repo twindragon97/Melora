@@ -217,7 +217,7 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: AppColors.textPrimary,
+                    color: AppColors.onAccent,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -225,7 +225,7 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
               Text(
                 label,
                 style: AppTypography.button.copyWith(
-                  color: AppColors.textPrimary,
+                  color: AppColors.onAccent,
                 ),
               ),
             ],

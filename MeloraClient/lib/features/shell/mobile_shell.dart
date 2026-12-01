@@ -399,7 +399,7 @@ class _MiniPlayer extends ConsumerWidget {
                           ? Icons.pause_rounded
                           : Icons.play_arrow_rounded,
                       size: 22,
-                      color: AppColors.textPrimary,
+                      color: AppColors.onAccent,
                     ),
                   ),
                 ],

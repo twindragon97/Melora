@@ -305,7 +305,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.textPrimary,
+                  color: AppColors.onAccent,
                 ),
               ),
               const SizedBox(width: 10),
@@ -315,7 +315,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
                   ? AppStrings.changeEmailSaving
                   : AppStrings.changeEmailSave,
               style: AppTypography.button.copyWith(
-                color: AppColors.textPrimary,
+                color: AppColors.onAccent,
               ),
             ),
           ],

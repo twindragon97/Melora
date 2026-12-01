@@ -299,7 +299,7 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
                 height: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: AppColors.textPrimary,
+                  color: AppColors.onAccent,
                 ),
               ),
               const SizedBox(width: 10),
@@ -309,7 +309,7 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
                   ? AppStrings.changePasswordSaving
                   : AppStrings.changePasswordSave,
               style: AppTypography.button.copyWith(
-                color: AppColors.textPrimary,
+                color: AppColors.onAccent,
               ),
             ),
           ],

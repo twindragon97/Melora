@@ -35,6 +35,10 @@ abstract final class AppColors {
   // Texto.
   static Color get textPrimary => _active.textPrimary;
   static Color get textStrong => _active.textStrong;
+
+  /// Texto o icono pintado sobre un degradado de marca o un acento sólido.
+  static Color get onAccent => _active.onAccent;
+
   static Color get textSecondary => _active.textSecondary;
   static Color get textMuted => _active.textMuted;
   static Color get textFaint => _active.textFaint;

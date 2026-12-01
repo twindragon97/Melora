@@ -172,7 +172,7 @@ class ArtworkImage extends StatelessWidget {
         // (`TrackRow.dc.html`).
         if (!nowPlaying && icon != null && blurhash == null)
           Center(
-            child: Icon(icon, size: size * 0.42, color: AppColors.textPrimary),
+            child: Icon(icon, size: size * 0.42, color: AppColors.onAccent),
           )
         else if (!nowPlaying && showInitials && blurhash == null)
           Center(

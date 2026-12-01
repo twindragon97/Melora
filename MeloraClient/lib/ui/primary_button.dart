@@ -103,7 +103,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                   height: AppSpacing.buttonLoadingIndicatorSize,
                   child: CircularProgressIndicator(
                     strokeWidth: AppSpacing.loadingIndicatorStrokeWidth,
-                    color: AppColors.textPrimary,
+                    color: AppColors.onAccent,
                   ),
                 )
               : Text(
@@ -111,7 +111,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                   style: widget.size.textStyle.copyWith(
                     color: _isDisabled
                         ? AppColors.textDisabled
-                        : AppColors.textPrimary,
+                        : AppColors.onAccent,
                   ),
                 ),
         ),

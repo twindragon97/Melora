@@ -752,7 +752,7 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
                         height: 16,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.textPrimary,
+                          color: AppColors.onAccent,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -760,7 +760,7 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
                     Text(
                       label,
                       style: AppTypography.button.copyWith(
-                        color: AppColors.textPrimary,
+                        color: AppColors.onAccent,
                       ),
                     ),
                   ],

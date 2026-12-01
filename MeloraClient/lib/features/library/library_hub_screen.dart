@@ -277,7 +277,7 @@ class _LibraryRow extends StatelessWidget {
                       gradient: AppGradients.cover(gradientKey),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Icon(icon, size: 20, color: AppColors.textPrimary),
+                    child: Icon(icon, size: 20, color: AppColors.onAccent),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
