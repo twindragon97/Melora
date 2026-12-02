@@ -146,6 +146,31 @@ Las dos las tomaste hoy, y conviene que las reconozcas al probar:
 emulador quedaron huérfanas al arreglar la clave. La copia del aparato sí se conserva, así que el **tema no se
 pierde**; lo que vuelve a su valor de omisión una vez son los otros interruptores (sin cortes y los dos avisos).
 
+### D-412 probado de punta a punta en el aparato (2026-12-02)
+
+Es el camino que **nunca se había ejecutado en un aparato de verdad**, sólo en pruebas. Lo recorrí entero:
+
+1. Puse **tema Claro** y **«Reduced motion» encendido** — los dos **distintos** del valor por omisión, para que la
+   prueba midiera algo. (Con Automático y apagado no habría medido nada: son los valores de omisión.)
+2. **Cerré sesión.** La pantalla de entrada sale **en claro**, así que la copia del aparato aguantó.
+3. **Volví a entrar.** Brillo medio **169.9**, idéntico al de inicio en claro antes de cerrar sesión: **el tema
+   sobrevivió**. Y «Reduced motion» **seguía encendido**, comprobado ampliando el interruptor.
+
+**Y de paso, la pantalla de entrada en claro, que nadie había visto:** el **recuadro de la contraseña se ve
+perfectamente**, con su caja blanca y su borde. Era tu primera queja con la paleta que rechazaste — *«no se ve el
+recuadro del textbox de la contraseña, se fusiona con el fondo»*—, y aquí ya no pasa.
+
+**Lo que SÍ intenté medir y NO conseguí, dicho como tal:** que con «Reduced motion» la pantalla de arranque deje
+de palpitar. Medí el brillo de la zona del halo en cuatro fotogramas del arranque y salieron **idénticos**… pero
+los fotogramas de antes, **sin** el ajuste puesto, dan **exactamente el mismo valor**. O sea que **mi región de
+medida no distingue animado de quieto**, así que la medición **no demuestra nada** en ninguno de los dos sentidos.
+Lo que sí hay es una **prueba de widget** que comprueba que el controlador de la animación queda parado y que
+reacciona a encender y apagar el ajuste en caliente, vista en rojo antes del arreglo. **Si al probarlo te parece
+que sigue palpitando, dímelo: ahí no tengo medición mía que oponer.**
+
+Es el mismo error que ya cometí hoy con otra tira de capturas, y por eso lo escribo en vez de callarlo: **un número
+estable sólo significa algo si he comprobado que ese número se mueve cuando debe moverse.**
+
 ## Revisión y auditoría: CUATRO vueltas, no una
 
 Es la regla —nada de paquete sin revisar lo que se entrega— y esta vez se cumplió **cuatro veces seguidas**,
@@ -218,4 +243,14 @@ Lo que de verdad encontraron, por si te interesa la forma y no la lista:
   no te gusta, dímelo y lo cambiamos — pero entonces es un cambio **al diseño**, no un arreglo.
 - **Posible texto sobre imagen sin degradado** en sitios fuera del barrido que hice. Es la clase de defecto que
   encuentras tú mirando, no yo midiendo.
+- **El escritorio en claro: NADIE lo ha mirado, y conviene que lo sepas antes de abrirlo.** Compilé la shell de
+  Windows con este árbol y **construye** (`melora_client.exe`, con el `VCToolsVersion` de siempre), y el
+  `ThemeData` de escritorio tiene su propia prueba de paleta. Pero **ver** el escritorio en claro necesita mirar tu
+  pantalla, así que esa parte es tuya. Y con D-411 importa: **en un Windows en modo claro, la app se abrirá en
+  claro por defecto**. Si algo chirría ahí, lo más probable es el **velo de los diálogos**, que en escritorio sigue
+  fijo al 70 % mientras que en móvil baja al 42 % en claro (`improvements.md` §116 H, con el motivo de por qué no
+  lo toqué por mi cuenta).
 - `improvements.md` §110, §112 B-E y §114 siguen abiertos y no son de este milestone.
+- **Un aviso que te debo:** mientras recorría el emulador dejé una pista sonando **18 minutos** en tu cuenta
+  contra tu servidor, con Last.fm vinculado. **Puede haber salido un scrobble** que tú no pediste. No lo he
+  comprobado en Last.fm porque es tu cuenta.
