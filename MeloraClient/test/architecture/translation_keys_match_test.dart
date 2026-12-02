@@ -1,0 +1,193 @@
+// ADR-0045: la clave del catálogo es la cadena inglesa de `AppCatalog.of('…')`
+// y debe coincidir carácter a carácter con la de `spanishTable`. Si no, no
+// falla nada: se ve el inglés, en silencio y para siempre (un `—` por un `-`,
+// un `…` por tres puntos). Esta prueba recorre las fuentes y compara las dos
+// listas en las dos direcciones.
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/ui/strings/spanish.dart';
+
+/// Una clave encontrada en el código, con su sitio para el mensaje de error.
+class _CodeKey {
+  const _CodeKey(this.text, this.site);
+
+  final String text;
+  final String site;
+}
+
+/// Claves que se quedan en inglés a propósito y por eso no tienen entrada.
+/// Los títulos de los mixes son nombres de marca (D-416); «English» es el
+/// nombre del idioma en su propio idioma, como «Español».
+const Set<String> _intentionallyEnglish = <String>{
+  'Daily Mix {slot}',
+  'Discovery Mix',
+  'Deep Cuts',
+  'Artist Mix',
+  'Genre Mix',
+  'English',
+};
+
+final RegExp _catalogCall = RegExp(r'AppCatalog\.of\(\s*');
+
+const Map<String, String> _simpleEscapes = <String, String>{
+  'n': '\n',
+  't': '\t',
+  'r': '\r',
+  '\\': '\\',
+  "'": "'",
+  '"': '"',
+  r'$': r'$',
+};
+
+/// Lee un literal de cadena Dart ('…' o "…", con o sin `r`) que empieza en
+/// [start] y devuelve su valor y el índice siguiente. Las cadenas partidas por
+/// el formateador en literales adyacentes (`'a' 'b'`) se concatenan. Devuelve
+/// null si en [start] no hay un literal (p. ej. una variable).
+({String value, int end})? _readLiteral(String source, int start) {
+  final StringBuffer value = StringBuffer();
+  int index = start;
+  bool readAny = false;
+  while (index < source.length) {
+    bool isRaw = false;
+    if (source[index] == 'r' &&
+        index + 1 < source.length &&
+        (source[index + 1] == "'" || source[index + 1] == '"')) {
+      isRaw = true;
+      index++;
+    }
+    if (index >= source.length ||
+        (source[index] != "'" && source[index] != '"')) {
+      break;
+    }
+    final String quote = source[index];
+    index++;
+    while (index < source.length && source[index] != quote) {
+      if (!isRaw && source[index] == '\\' && index + 1 < source.length) {
+        final String next = source[index + 1];
+        value.write(_simpleEscapes[next] ?? '\\$next');
+        index += 2;
+      } else {
+        value.write(source[index]);
+        index++;
+      }
+    }
+    index++; // la comilla de cierre
+    readAny = true;
+    while (index < source.length && ' \t\r\n'.contains(source[index])) {
+      index++;
+    }
+  }
+  return readAny ? (value: value.toString(), end: index) : null;
+}
+
+int _lineOf(String source, int offset) =>
+    '\n'.allMatches(source.substring(0, offset)).length + 1;
+
+List<_CodeKey> _keysInCode(List<String> nonLiteralCalls) {
+  final List<_CodeKey> keys = <_CodeKey>[];
+  for (final FileSystemEntity entity in Directory(
+    'lib',
+  ).listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) {
+      continue;
+    }
+    final String path = entity.path.replaceAll('\\', '/');
+    final String source = entity.readAsStringSync();
+    for (final RegExpMatch call in _catalogCall.allMatches(source)) {
+      final String site = '$path:${_lineOf(source, call.start)}';
+      // La definición `static String of(String english)` no casa con la
+      // llamada; un comentario `[AppCatalog.of]` tampoco lleva paréntesis.
+      final ({String value, int end})? literal = _readLiteral(source, call.end);
+      if (literal == null) {
+        nonLiteralCalls.add(site);
+      } else {
+        keys.add(_CodeKey(literal.value, site));
+      }
+    }
+  }
+  return keys;
+}
+
+void main() {
+  final List<String> nonLiteralCalls = <String>[];
+  final List<_CodeKey> codeKeys = _keysInCode(nonLiteralCalls);
+
+  test('las claves de AppCatalog.of se leen todas como literal', () {
+    expect(
+      nonLiteralCalls,
+      isEmpty,
+      reason:
+          'AppCatalog.of recibe algo que no es un literal de cadena: la '
+          'prueba no puede comprobar su traducción. Usa el literal inglés.',
+    );
+    expect(
+      codeKeys,
+      isNotEmpty,
+      reason: 'La prueba no encontró ninguna clave.',
+    );
+  });
+
+  test('toda clave de AppCatalog.of en lib/ tiene entrada en spanishTable', () {
+    final List<String> missing = <String>[
+      for (final _CodeKey key in codeKeys)
+        if (!spanishTable.containsKey(key.text) &&
+            !_intentionallyEnglish.contains(key.text))
+          '${key.site}  sin entrada en spanishTable: "${key.text}"',
+    ];
+    expect(
+      missing,
+      isEmpty,
+      reason:
+          'Clave inglesa sin traducción exacta en lib/ui/strings/spanish.dart. '
+          'Compara carácter a carácter (guiones largos, puntos suspensivos, '
+          'comas, apóstrofos).',
+    );
+  });
+
+  test('la lista de claves en inglés a propósito no está obsoleta', () {
+    final Set<String> usedInCode = <String>{
+      for (final _CodeKey key in codeKeys) key.text,
+    };
+    final List<String> stale = <String>[
+      for (final String key in _intentionallyEnglish)
+        if (!usedInCode.contains(key))
+          '"$key": ya no está en el código, quítala de _intentionallyEnglish'
+        else if (spanishTable.containsKey(key))
+          '"$key": ya tiene traducción, quítala de _intentionallyEnglish',
+    ];
+    expect(stale, isEmpty);
+  });
+
+  test('toda clave de spanishTable aparece en un AppCatalog.of de lib/', () {
+    final Set<String> usedInCode = <String>{
+      for (final _CodeKey key in codeKeys) key.text,
+    };
+    final List<String> spanishSource = File(
+      'lib/ui/strings/spanish.dart',
+    ).readAsLinesSync();
+    final List<String> orphans = <String>[];
+    for (final String key in spanishTable.keys) {
+      if (usedInCode.contains(key)) {
+        continue;
+      }
+      final String probe = key.length > 30 ? key.substring(0, 30) : key;
+      final int lineIndex = spanishSource.indexWhere(
+        (String line) => line.contains(probe),
+      );
+      final String where = lineIndex == -1
+          ? 'lib/ui/strings/spanish.dart'
+          : 'lib/ui/strings/spanish.dart:${lineIndex + 1}';
+      orphans.add('$where  ningún AppCatalog.of la usa: "$key"');
+    }
+    expect(
+      orphans,
+      isEmpty,
+      reason:
+          'Entrada de spanishTable sin cadena inglesa que la use: quedó '
+          'colgada al renombrar o quitar una cadena, o su clave no coincide '
+          'con la del código.',
+    );
+  });
+}

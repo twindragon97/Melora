@@ -187,3 +187,70 @@ Cuatro de ellos (`blueNote`, `keepGreen`) salen directamente del diseño, así q
 4. **Las pruebas fijan cadenas literales en inglés.** Convertir `AppStrings` en getters no las rompe, pero cambiar
    el idioma activo en una prueba sí. Hay que decidir el idioma por omisión **en las pruebas** y dejarlo fijo.
 5. **El tema afecta a las capturas de las pruebas de widget**, que hoy construyen con `MeloraTheme.mobile()`.
+
+## 6. El plan del idioma, escrito para que sobreviva a un corte de sesión (2026-12-02)
+
+El 2026-12-01 la sesión se cortó por el límite de 5 horas y se llevó por delante varios agentes. **Este plan vivía
+sólo en la conversación**, así que queda aquí para que cada encargo lo cite en vez de re-derivarlo.
+
+### 6.1 El patrón, fijado por el primer tramo (Inicio)
+
+- **La clave es la cadena inglesa**, no un identificador: `static String get x => AppCatalog.of('…')`. Si no hay
+  entrada en la tabla, **se ve el inglés**, nunca un hueco.
+- **Las cadenas con valores dentro llevan marcadores en la clave** —`'Ready when you are, {name}'`,
+  `'{count} songs'`— y se rellenan después con `replaceAll`. **El inglés que se ve no cambia.**
+- **Las funciones de cada sección se convierten DENTRO de su tramo**, no en un tramo aparte al final. Si se dejan
+  para después, cada pantalla queda con islas en inglés.
+- **Quitar `const` en los sitios de llamada es obligatorio y mi estimación se quedó corta:** dije 40 en toda la
+  app y **sólo Inicio pidió 11 en 4 ficheros**, porque `grep` no ve un `const` que envuelve varias líneas. **40 es
+  un suelo.** El compilador los señala todos, así que no es una trampa silenciosa, pero sí trabajo.
+
+### 6.2 El orden de los tramos (D-414: las pantallas del owner primero)
+
+1. ~~Inicio~~ + la infraestructura. **Hecho.**
+2. **La estructura compartida**, que es lo siguiente **y no una pantalla**: las **líneas 27-196** — estados de
+   disponibilidad, acciones de pista, confianza de coincidencia, primitivas del *design system*, filas y tarjetas,
+   y la **navegación**. Sin esto Inicio se sigue viendo a medias, y lo digo **medido sobre la captura**, no a ojo:
+   «Only yours» es `sectionOnlyYours` (línea **105**) y las etiquetas de la barra inferior son `navSearch`,
+   `navLibrary`, `navDownloads` y `navProfile` (**188-191**), todas dentro de ese rango.
+
+   **Corrección a una versión anterior de este plan:** decía «y lo que va después de la 2865». Eso son unas **660
+   líneas** y es un tramo propio, no la cola de éste. Y «Powered by Last.fm» no está ahí: es `lastFmPoweredBy`,
+   línea **1607**, o sea que cae en el tramo de Last.fm. **Definir un tramo por un número recordado en vez de
+   medido es como se cuelan los tramos imposibles.**
+3. Búsqueda, Biblioteca y sus índices. 4. Álbum, Artista, Lista. 5. Reproductor y Cola. 6. Descargas.
+7. Perfil y Ajustes. 8. Favoritos, Historial, Crear/Editar lista. 9. Arranque, Conectar, Entrar.
+10. Last.fm y la importación de Spotify. 11. **Administración al final**: son ~1090 líneas, la sección más grande
+    con diferencia, y la que el owner menos mira.
+
+**Los tramos van EN SECUENCIA, nunca en paralelo:** todos editan `app_strings.dart` y `spanish.dart`.
+
+### 6.3 Glosario y lo que NO se traduce
+
+- **La voz la fija el diseño del owner** (bloque `es`, líneas 982-1046 del export móvil): **de tú**, cercana y
+  directa. **Si una cadena existe en su diccionario, se usa su palabra literal**, no una propia.
+- **Se quedan en inglés:** los **títulos de los mixes** (D-416), y los nombres propios del producto que ya
+  conviven en castellano — «Playlist», «Scrobbles», «Last.fm».
+- **Ojo con el par que se parece:** las **etiquetas del tipo** de mix sí se traducen («MIX DIARIO»); los
+  **títulos** no. Ver D-416.
+
+### 6.4 Lo que falta por cerrar del propio mecanismo
+
+- ~~No hay prueba de cobertura de claves.~~ **Hecha** (`test/architecture/translation_keys_match_test.dart`), y es
+  la pieza que más va a rentar en los diez tramos que quedan. Comprueba las **dos** direcciones: ninguna clave del
+  código sin entrada en la tabla, y ninguna entrada de la tabla sin usar. Vista en rojo en las dos.
+
+  **Tres detalles suyos que conviene conocer antes de confiar en ella:**
+  - **No lee línea a línea.** Lee cada fichero entero y parsea el literal carácter a carácter, aceptando comilla
+    simple y doble, el prefijo `r`, los escapes y los literales adyacentes que el formateador parte en dos. Eso es
+    deliberado: **un `grep` de una línea no ve una clave multilínea**, y en este proyecto esa clase de medición ya
+    ha fallado dos veces.
+  - **Un `AppCatalog.of(` cuyo argumento no sea un literal la hace fallar**, para que nadie meta una clave dinámica
+    sin que se note.
+  - **Hay una lista explícita de «inglés a propósito»** —los cinco títulos de mix de D-416 y `English`, el nombre
+    del idioma— **con una cuarta prueba que falla si esa lista se queda obsoleta**: si una de ellas desaparece del
+    código o recibe traducción, salta. Se mantuvo la lista en vez de sacar esas cadenas de `AppCatalog.of` porque
+    así la decisión queda **escrita donde alguien la va a leer**, y revertir D-416 es añadir una entrada y quitar
+    una línea.
+- **Los números:** `'1 song'` / `'{count} songs'` resuelve el singular, pero nadie ha mirado el **cero** ni la
+  concordancia en español más allá de eso.
