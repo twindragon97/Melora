@@ -721,15 +721,7 @@ class _Hero extends StatelessWidget {
 
 /// Botón atrás redondo de 40 px (M:L327, L432).
 class RoundBackButton extends StatelessWidget {
-  const RoundBackButton({
-    this.background,
-    this.onPressed,
-    this.overHero = false,
-    super.key,
-  });
-
-  /// `null` vale el relleno fantasma de la paleta activa (ADR-0045).
-  final Color? background;
+  const RoundBackButton({this.onPressed, this.overHero = false, super.key});
 
   /// Sobre el degradado de una cabecera de detalle se usa el fondo de la app
   /// al 50 % (`rgba(var(--bgrgb), .5)` del diseño, Melora App.dc.html L336):
@@ -759,11 +751,9 @@ class RoundBackButton extends StatelessWidget {
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color:
-                background ??
-                (overHero
-                    ? AppColors.app.withAlpha(0x80)
-                    : AppColors.ghostFill),
+            color: overHero
+                ? AppColors.app.withAlpha(0x80)
+                : AppColors.ghostFill,
             shape: BoxShape.circle,
           ),
           child: Icon(

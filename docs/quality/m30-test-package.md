@@ -1,8 +1,7 @@
 # M30 · Paquete de prueba: apariencia (tema claro)
 
-Árbol: `4133a820`. Base del milestone: `a3942bc6`.
-Diff de cliente: **131 ficheros, 3735 añadidas, 761 borradas**. **El servidor no cambia** en este milestone, así que
-no hace falta reconstruir la imagen ni migrar nada.
+Base del milestone: `a3942bc6`. Diff de cliente: **141 ficheros, 4912 añadidas, 793 borradas**, en **30 commits**.
+**El servidor no cambia** en este milestone, así que no hace falta reconstruir la imagen ni migrar nada.
 
 ## Lo que M30 es, y lo que NO es todavía
 
@@ -64,7 +63,8 @@ cambia todos sus usos de golpe y no hay que ir pantalla por pantalla.
 ## Medido por mí, sobre este árbol exacto
 
 - `flutter analyze`: **sin avisos**.
-- Batería: **`+5360: All tests passed!`** — con línea de resumen leída, no un código de salida.
+- Batería: **`+5394: All tests passed!`** — con la línea de resumen leída, no un código de salida. Son **+41
+  pruebas** respecto al inicio del milestone, y cada una la vi en rojo antes de darla por buena.
 - **Dos pruebas de arquitectura nuevas** prohíben que vuelvan los colores escritos a mano fuera de
   `lib/app/theme/`. Valen más que las sustituciones: inventariar por clases dejó fuera una clase **cinco veces**.
 - La prueba de los **17 degradados** vista en rojo a propósito.
@@ -146,14 +146,31 @@ Las dos las tomaste hoy, y conviene que las reconozcas al probar:
 emulador quedaron huérfanas al arreglar la clave. La copia del aparato sí se conserva, así que el **tema no se
 pierde**; lo que vuelve a su valor de omisión una vez son los otros interruptores (sin cortes y los dos avisos).
 
-## Revisión y auditoría, pasadas ANTES de este paquete
+## Revisión y auditoría: CUATRO vueltas, no una
 
-Es la regla, y esta vez se cumplió en el orden correcto. Las dos sobre el diff comitado.
+Es la regla —nada de paquete sin revisar lo que se entrega— y esta vez se cumplió **cuatro veces seguidas**,
+porque cada vuelta revisaba el código escrito para arreglar la anterior:
 
-- **Revisión: BLOCK.** Cinco hallazgos. Con un alcance que conviene decir en vez de esconder: leyó el diff
-  completo de los ficheros del mecanismo y **muestreó el resto con `grep`**, así que no es una lectura línea a
-  línea de los 130 ficheros.
-- **Auditoría: PASS.** Tres hallazgos, ninguno bloqueante, ningún secreto ni credencial en el diff.
+| vuelta | revisión | auditoría | qué encontró |
+|---|---|---|---|
+| 1 | **BLOCK** | PASS | El atrapamiento en la pantalla de conexión y el `ThemeData` con los colores congelados |
+| 2 | **BLOCK** | PASS | El salto de tema al entrar sin valor guardado → **D-411** |
+| 3 | **BLOCK** | PASS | La copia del aparato que no se refrescaba, vía una **tabla de transiciones** |
+| 4 | **PASS** | PASS | Sólo severidad baja → **regla de parada**, cerrado |
+
+**Lo que esto enseña y es más útil que la lista:** las tres primeras vueltas encontraron, cada una, **una
+transición que nadie había recorrido** — reanudar, arrancar sin valor de cuenta, cerrar sesión y volver. Al ver el
+patrón, en la cuarta dejé de pedir «otra lectura del diff» y pedí **una tabla**: filas los caminos (arrancar,
+reanudar, entrar, cerrar sesión, perder la sesión, segunda cuenta), columnas el estado de partida, y cada celda
+contrastada contra tus decisiones. Esa tabla confirmó la celda que yo sospechaba, y **la cuarta vuelta ya no
+encontró nada estructural**.
+
+**Y un límite que digo yo, no las puertas:** la revisión leyó línea a línea los ficheros del mecanismo y
+**muestreó el resto con `grep`**. No es una lectura completa de los 141 ficheros, y la mayoría de esos ficheros
+son sustituciones de color mecánicas.
+
+**Verifiqué yo mismo, midiendo, cada hallazgo antes de mandar arreglarlo. Todos resultaron ciertos.** Lo que no se
+arregla está en `improvements.md` §115 y §116, cada cosa con su motivo.
 
 **Verifiqué yo los ocho midiendo, antes de mandar arreglar nada. Los ocho eran ciertos.** Siete se arreglaron; el
 octavo —una carrera de milisegundos entre guardar y borrar preferencias, sin ningún secreto de por medio— está en

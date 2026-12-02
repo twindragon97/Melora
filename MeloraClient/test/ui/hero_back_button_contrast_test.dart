@@ -37,7 +37,15 @@ Future<(Color, Color)> _circleAndChevron(
               .decoration!
           as BoxDecoration;
   final Color chevron = tester.widget<Icon>(find.byType(Icon)).color!;
-  // El círculo es translúcido: se mide sobre el fondo de la app.
+  // El círculo es translúcido, así que se compone sobre el fondo de la app.
+  //
+  // Alcance exacto, porque es menor de lo que parece: en la pantalla real
+  // debajo hay además el tinte del degradado de la cabecera, que esto NO
+  // modela. Como el relleno es `app` al 50 % sobre `app`, aquí el resultado es
+  // `app` y en la práctica se mide `textPrimary` contra `app`. Sirve igual
+  // como regresión —un círculo oscuro fijo da 4,64 y no llega a 7— pero no
+  // demuestra el contraste sobre el degradado. El peor caso estimado a mano
+  // (tinte casi negro al 45 %) sigue dando ~9, así que el margen aguanta.
   final Color circle = Color.alphaBlend(decoration.color!, AppColors.app);
   return (circle, chevron);
 }

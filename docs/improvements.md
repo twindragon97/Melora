@@ -4577,9 +4577,28 @@ bloqueaba se arregló dentro del milestone. Esto es lo que **queda abierto a pro
 Con el almacén lento, alguien que cambia un interruptor y cierra sesión acto seguido puede dejar la escritura
 aterrizando **después** del borrado, y las preferencias de ese usuario se quedan en el aparato en contra de D-301.
 
-**Por qué no ahora:** lo que sobrevive son tema, idioma e interruptores —ningún secreto—, la ventana es de
-milisegundos y el arreglo toca la cola de un almacén que M30 ya ha tocado bastante. **Lo que haría falta:** que el
-borrado pase por la misma cadena que las escrituras, con una prueba que retenga la escritura en un `Completer`.
+**Por qué no ahora:** lo que sobrevive son tema, idioma e interruptores —ningún secreto— y el arreglo toca la cola
+de un almacén que M30 ya ha tocado bastante. **Lo que haría falta:** que el borrado pase por la misma cadena que
+las escrituras —como ya hace M29 §3.5 con `_enqueue` para las credenciales—, con una prueba que retenga la
+escritura en un `Completer`.
+
+**CORRECCIÓN (2026-12-02): la premisa de «la ventana es de milisegundos» dejó de ser cierta con C5, y la redacción
+anterior la daba por buena.** Al hacer que **toda** carga con usuario persista, cada inicio de sesión y cada
+reanudación dejan **dos** escrituras en `_writeChain`, cada una con hasta 5 s de plazo. Así que la ventana pasa de
+«casi nada» a **hasta ~10 s con el almacén lento**. Lo midió la auditoría, y rectifico el texto en vez de dejar un
+motivo que ya no se sostiene.
+
+**Lo que la auditoría también estableció y conviene no perder, porque acota el riesgo:**
+
+- **La escritura automática por sí sola NO recrea la clave.** `_persist` sale en la misma microtarea al final de
+  `_load`, y el `delete` de `_forgetUserDeviceData` va detrás de varios `await` (el `logout` HTTP y el borrado de
+  credenciales). Y el plugin atiende **en orden de llegada** en Android (un solo `HandlerThread`) y en Darwin (una
+  cola en serie). **Sigue haciendo falta que el usuario toque un ajuste** en esa ventana.
+- **Sin verificar:** los plugins de **Windows** y **Linux**. Si alguno no respetara el orden de llegada, en esa
+  plataforma la escritura automática sí podría adelantar al borrado.
+- **Qué quedaría escrito si se recrea:** el mapa **completo** más tema e idioma, no sólo los tres del aparato. No
+  hay secretos ni actividad, y la clave va por `userId`, así que **otra cuenta nunca la lee**: sólo la recupera la
+  propia cuenta si vuelve a entrar. Incumple D-301 sin exponer nada entre usuarios.
 
 **B. En un aparato en español la app sale en dos idiomas.** `supportedLocales` incluye `es` y están los
 `GlobalMaterialLocalizations.delegates`, pero la tabla española está vacía. O sea: los textos del **framework**
