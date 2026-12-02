@@ -139,7 +139,7 @@ Future<void> openLastFmSite(BuildContext context, WidgetRef ref) async {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
+        SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
       );
   }
 }

@@ -51,7 +51,8 @@ void main() {
 
     expect(container.read(themeModeProvider), defaultThemeMode);
     expect(find.text(AppStrings.appearanceThemeLight), findsOneWidget);
-    expect(find.text(AppStrings.appearanceThemeSystem), findsOneWidget);
+    // «Auto» también es una opción del selector de idioma; el de tema va antes.
+    expect(find.text(AppStrings.appearanceThemeSystem), findsNWidgets(2));
 
     await tester.tap(find.text(AppStrings.appearanceThemeLight));
     await tester.pump();
@@ -59,7 +60,7 @@ void main() {
     expect(container.read(themeModeProvider), AppThemeMode.light);
     expect(decodeThemeMode(store.records[null]!), AppThemeMode.light);
 
-    await tester.tap(find.text(AppStrings.appearanceThemeSystem));
+    await tester.tap(find.text(AppStrings.appearanceThemeSystem).first);
     await tester.pump();
 
     expect(container.read(themeModeProvider), AppThemeMode.system);

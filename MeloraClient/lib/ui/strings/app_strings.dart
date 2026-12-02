@@ -420,69 +420,79 @@ abstract final class AppStrings {
   // 4. Home.
   // ---------------------------------------------------------------------
 
-  static const String homeTitle = 'Home';
-  static const String homeLinkLastFmPrompt =
-      'Link Last.fm to get recommendations built from what you actually listen to';
-  static const String homeLastFmWarmingUp =
-      'Still learning your taste — recommendations will improve as you listen';
-  static const String homeLoadError = 'This section could not be loaded';
-  static const String homeEmpty = 'Nothing to show here yet';
-  static const String homeGreetingMorning = 'Good morning';
-  static const String homeGreetingAfternoon = 'Good afternoon';
-  static const String homeGreetingEvening = 'Good evening';
-  static const String homeRecentlyPlayed = 'Recently played';
-  static const String homeMadeForYou = 'Made for you';
-  static const String homeArtistMixes = 'Artist mixes';
-  static const String homeGenreMixes = 'Genre mixes';
-  static const String homeRecommendedRadios = 'Recommended radios';
-  static const String homeQuickPicks = 'Quick picks';
-  static const String homeYourPlaylists = 'Your playlists';
-  static const String homeLinkLastFmButton = 'Connect Last.fm';
-  static const String homeFromYourLibrary = 'From your library';
+  static String get homeTitle => AppCatalog.of('Home');
+  static String get homeLinkLastFmPrompt => AppCatalog.of(
+    'Link Last.fm to get recommendations built from what you actually listen to',
+  );
+  static String get homeLastFmWarmingUp => AppCatalog.of(
+    'Still learning your taste — recommendations will improve as you listen',
+  );
+  static String get homeLoadError =>
+      AppCatalog.of('This section could not be loaded');
+  static String get homeEmpty => AppCatalog.of('Nothing to show here yet');
+  static String get homeGreetingMorning => AppCatalog.of('Good morning');
+  static String get homeGreetingAfternoon => AppCatalog.of('Good afternoon');
+  static String get homeGreetingEvening => AppCatalog.of('Good evening');
+  static String get homeRecentlyPlayed => AppCatalog.of('Recently played');
+  static String get homeMadeForYou => AppCatalog.of('Made for you');
+  static String get homeArtistMixes => AppCatalog.of('Artist mixes');
+  static String get homeGenreMixes => AppCatalog.of('Genre mixes');
+  static String get homeRecommendedRadios =>
+      AppCatalog.of('Recommended radios');
+  static String get homeQuickPicks => AppCatalog.of('Quick picks');
+  static String get homeYourPlaylists => AppCatalog.of('Your playlists');
+  static String get homeLinkLastFmButton => AppCatalog.of('Connect Last.fm');
+  static String get homeFromYourLibrary => AppCatalog.of('From your library');
 
   /// Segunda línea del saludo (M:L134, "Ready when you are, Joel").
-  static String homeGreetingTitle(String name) => 'Ready when you are, $name';
+  /// Las cadenas con valores se buscan con un marcador `{nombre}` y se
+  /// rellenan después, para que la clave no dependa del valor.
+  static String homeGreetingTitle(String name) =>
+      AppCatalog.of('Ready when you are, {name}').replaceAll('{name}', name);
   static String homeBecauseYouPlayed(String artist) =>
-      'Because you played $artist';
-  static const String homeNewBadge = 'New';
-  static const String homeResume = 'Resume';
+      AppCatalog.of('Because you played {artist}').replaceAll('{artist}', artist);
+  static String get homeNewBadge => AppCatalog.of('New');
+  static String get homeResume => AppCatalog.of('Resume');
 
   /// Aviso de `D-14`: sin Last.fm, Melora no genera recomendaciones.
-  static const String homePersonalizeTitle = 'Personalise your Home';
+  static String get homePersonalizeTitle =>
+      AppCatalog.of('Personalise your Home');
 
   /// Aviso de `D-49`: vinculado, pero todavía sin datos suficientes.
-  static const String homeWarmingTitle = 'Personalization warming up';
+  static String get homeWarmingTitle =>
+      AppCatalog.of('Personalization warming up');
 
   /// Insignia de una tarjeta de mix según su estrategia (M:L1393-1394).
   static String mixBadge(MixKind kind) => switch (kind) {
-    MixKind.daily => 'Daily mix',
-    MixKind.discovery => 'Discovery',
-    MixKind.deepCuts => 'Deep cuts',
-    MixKind.artist => 'Artist mix',
-    MixKind.genre => 'Genre mix',
-    MixKind.radio => 'Radio',
+    MixKind.daily => AppCatalog.of('Daily mix'),
+    MixKind.discovery => AppCatalog.of('Discovery'),
+    MixKind.deepCuts => AppCatalog.of('Deep cuts'),
+    MixKind.artist => AppCatalog.of('Artist mix'),
+    MixKind.genre => AppCatalog.of('Genre mix'),
+    MixKind.radio => AppCatalog.of('Radio'),
   };
 
   /// Título de una tarjeta de mix (DM-47): el servidor sólo manda `kind` y
   /// `slot`; el texto lo pone el cliente.
   static String mixCardTitle(MixKind kind, int slot) => switch (kind) {
-    MixKind.daily => 'Daily Mix $slot',
-    MixKind.discovery => 'Discovery Mix',
-    MixKind.deepCuts => 'Deep Cuts',
+    MixKind.daily => AppCatalog.of('Daily Mix {slot}').replaceAll('{slot}', '$slot'),
+    MixKind.discovery => AppCatalog.of('Discovery Mix'),
+    MixKind.deepCuts => AppCatalog.of('Deep Cuts'),
     // Reserva si `title` viene null.
-    MixKind.artist => 'Artist Mix',
-    MixKind.genre => 'Genre Mix',
-    MixKind.radio => 'Radio',
+    MixKind.artist => AppCatalog.of('Artist Mix'),
+    MixKind.genre => AppCatalog.of('Genre Mix'),
+    MixKind.radio => AppCatalog.of('Radio'),
   };
 
   /// Aviso cuando el enlace de la atribución de Last.fm no se pudo abrir.
-  static const String homeLastFmLinkNotOpened =
-      "Couldn't open Last.fm. Try again in a moment.";
+  static String get homeLastFmLinkNotOpened =>
+      AppCatalog.of("Couldn't open Last.fm. Try again in a moment.");
 
   /// Subtítulo de una tarjeta de playlist con su número de pistas
   /// (bloque B6b, sección `Your playlists` de Home).
   static String playlistTrackCountLabel(int count) {
-    return count == 1 ? '1 song' : '$count songs';
+    if (count == 1) return AppCatalog.of('1 song');
+    return AppCatalog.of('{count} songs').replaceAll('{count}', '$count');
   }
 
   // ---------------------------------------------------------------------
@@ -1446,8 +1456,11 @@ abstract final class AppStrings {
   // del catálogo sigue siendo `const` hasta la pieza de traducciones.
   static String get settingsLanguage => AppCatalog.of('Language');
   static String get settingsLanguageEnglish => AppCatalog.of('English');
-  static String get settingsLanguageDisabledHint => AppCatalog.of(
-    'The app follows your device language. Only English text is available for now.',
+  static const String settingsLanguageSpanish = 'Español';
+  /// No nombra pantallas a propósito: la traducción va por tramos y un texto
+  /// que diga «sólo Inicio» caduca con el tramo siguiente.
+  static String get settingsLanguageHint => AppCatalog.of(
+    'Auto follows your device language. The Spanish translation is still in progress, so some text is still in English.',
   );
   static const String settingsDemoStates = 'M0 demo states';
   static const String settingsDemoStatesHint =

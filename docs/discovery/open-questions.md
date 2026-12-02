@@ -4699,6 +4699,79 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-415 · Al abrir por primera vez, el idioma del sistema si está en la lista; si no, inglés (2026-12-02, decidida)
+
+**Aclaración del owner, con sus palabras:** *«por defecto la primera vez que abres la app que coja el idioma del
+sistema y si no esta en la lista que lo ponga en ingles […] si el idioma del sistema esta en la lista de idiomas de
+la app que se ponga, solo en caso de que no este en la lista que se ponga en ingles»*.
+
+**Es lo que el mecanismo ya hacía, pero no lo afirmé: lo mandé demostrar.** El motivo es que el mismo día me había
+equivocado dos veces dando por bueno un «esto ya funciona» sin medirlo (la tira de capturas mal etiquetada y la
+premisa de D-410). **Medido con la resolución real de Flutter** —`platformDispatcher.localesTestValue` sobre una
+`MaterialApp` con `locale: null`, no un atajo—:
+
+| idioma del sistema | resultado |
+|---|---|
+| `es` | **español** |
+| `es-MX` | **español** |
+| `fr` | inglés |
+| `de-DE` | inglés |
+| `en-US` | inglés |
+
+Los cinco verdes a la primera, así que **no hizo falta tocar nada**.
+
+**Y la prueba no es vacua, comprobado con dos mutaciones:** romper `appLocaleFor` pone en rojo los dos casos
+españoles. La tercera mutación enseñó algo que conviene saber: **`es-MX` lo resuelve Flutter a `Locale('es')`
+contra la lista antes de llegar a nuestro código**, así que ese caso lo cubre el framework y no nuestra función.
+
+### D-414 · El tema claro, ACEPTADO; y el español va por pantallas, las del owner primero (2026-12-02, decidida)
+
+**El tema claro, aceptado con sus palabras:** *«vale, el nuevo tema esta perfecto»*. Eso cierra la mitad de M30
+—tema claro, selector, Reduced motion cableado y explicado— pero **no es el APROBADO de M30 entero**: él mismo lo
+acota a continuación, *«solo te faltaria el tema del idioma»*.
+
+**El español, medido antes de preguntar nada:**
+
+- **1268** `static const String` + **233** textos con parámetros, de los cuales **sólo 3 están conectados** al
+  catálogo (son la prueba de concepto de A2b).
+- El export del owner trae **156** traducciones en móvil (líneas 982-1046, emparejables con el inglés de 917-981)
+  y otras tantas en escritorio.
+- **La voz la fija su diseño y por eso no se la pregunté:** de **tú**, cercana y directa — «tu servidor», «Toca el
+  corazón en cualquier pista», «Busca una pista y Melora la traerá». Nada de «usted».
+
+**Decisión del owner: por pantallas, empezando por las que usa a diario.** El motivo que le di y que aceptó:
+así **puede corregir la voz sobre pantallas reales antes de que yo traduzca mil cadenas** con un tono que no le
+guste. El precio aceptado es que durante un tiempo la app estará medio en español y se nota.
+
+**Dos hechos del mecanismo que conviene tener a mano al repartir los tramos:**
+
+1. **La conversión obliga a quitar `const` en los sitios de llamada, y mi primera cifra se quedó corta OTRA VEZ.**
+   Dije **40** en toda la app, medido con un `grep` de una línea. En el primer tramo —**sólo Inicio**— hicieron
+   falta **11 ediciones en 4 ficheros**: las 5 que yo preveía más otras 6 que mi `grep` no veía, porque estaban
+   **partidas en varias líneas** o **dentro de listas `const`**. Es exactamente el mismo error que cometí con el
+   tema (dije 38, eran 393) y por el mismo motivo: **`grep` no ve un `const` que envuelve varias líneas.** Así que
+   **40 es un suelo, no un total**, y cada tramo debe contar los suyos.
+2. **La clave es la cadena inglesa, así que dos textos iguales en inglés comparten traducción.** Medido: **89**
+   valores duplicados. En español casi todos colapsan bien («Cancel» → «Cancelar»), pero los que son **nombre en un
+   sitio y verbo en otro** —«Download», «Play», «Change»— podrían necesitar dos. **No se cambia el mecanismo por
+   eso:** cuando aparezca uno, se decide caso a caso. (En el primer tramo no apareció ninguno: `Home` y
+   `Your playlists` se comparten con la navegación y con el escritorio, y admiten la misma traducción.)
+
+3. **Las cadenas con valores dentro necesitaban un patrón, y lo fija el primer tramo.** `'Ready when you are,
+   $name'` no puede ser clave, porque la clave tiene que ser una cadena fija. La solución adoptada: **la clave
+   lleva marcadores** —`'Ready when you are, {name}'`, `'{count} songs'`— y el valor se rellena después con
+   `replaceAll`. **El inglés que se ve no cambia.** Es el patrón que siguen todos los tramos.
+
+4. **El selector de idioma estaba DESHABILITADO** (`onTap: () {}` con un motivo de deshabilitado), y su texto decía
+   *«Only English text is available for now»*. Las dos cosas eran ciertas hasta hoy. Se habilita con el primer
+   tramo, porque si no **el owner no puede ver nada de lo traducido** — y él pidió probarlo pronto precisamente
+   para corregir la voz.
+
+5. **El saludo lo decidí yo, y digo por qué.** El diseño del owner trae **un solo** saludo
+   (`Good evening` → «Buenas tardes»), así que no cubre los tres que tiene la app. Dejar «Buenas tardes» en
+   *afternoon* y *evening* deja «Buenas noches» sin usar, que en español no se sostiene. Puestos los tres
+   naturales: días / tardes / noches. **No es una desviación del diseño: es un hueco que el diseño no cubre.**
+
 ### D-413 · El icono de los estados vacíos invierte con el tema, desviándose del diseño (2026-12-01, decidida)
 
 **El caso, encontrado MIRANDO el emulador y no midiendo el código.** En los estados vacío, de error y

@@ -678,8 +678,7 @@ class _AccountHero extends StatelessWidget {
   }
 }
 
-/// Appearance (M:L1230-1238). El tema oscuro es el único que existe y el
-/// idioma sigue deshabilitado (§9.3).
+/// Appearance (M:L1230-1238): tema, idioma y movimiento reducido.
 class _AppearanceView extends ConsumerWidget {
   const _AppearanceView();
 
@@ -695,18 +694,11 @@ class _AppearanceView extends ConsumerWidget {
       children: <Widget>[
         const _ThemeModePicker(),
         const SizedBox(height: 16),
+        const _LanguagePicker(),
+        const SizedBox(height: 16),
         SettingsGroup(
           shell: MeloraShell.mobile,
           rows: <SettingsRow>[
-            // Único selector de idioma de la app, visible pero deshabilitado:
-            // M0 entrega solo inglés y el catálogo de textos está preparado
-            // para añadir idiomas después (§9.3 y §13.2).
-            SettingsRow.navigable(
-              label: AppStrings.settingsLanguage,
-              value: AppStrings.settingsLanguageEnglish,
-              onTap: () {},
-              disabledReason: AppStrings.settingsLanguageDisabledHint,
-            ),
             SettingsRow.toggle(
               label: AppStrings.appearanceReducedMotion,
               subtitle: AppStrings.appearanceReducedMotionSub,
@@ -750,6 +742,46 @@ class _ThemeModePicker extends ConsumerWidget {
               .read(preferencesControllerProvider.notifier)
               .setThemeMode(_modes[index]),
         ),
+      ],
+    );
+  }
+}
+
+/// Selector de idioma, con el mismo patrón que el de tema. El hint dice que la
+/// traducción al español está a medias, porque es verdad.
+class _LanguagePicker extends ConsumerWidget {
+  const _LanguagePicker();
+
+  static const List<AppLanguage> _languages = <AppLanguage>[
+    AppLanguage.system,
+    AppLanguage.english,
+    AppLanguage.spanish,
+  ];
+
+  static String _label(AppLanguage language) => switch (language) {
+    AppLanguage.system => AppStrings.appearanceThemeSystem,
+    AppLanguage.english => AppStrings.settingsLanguageEnglish,
+    AppLanguage.spanish => AppStrings.settingsLanguageSpanish,
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLanguage language = ref.watch(languageProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(AppStrings.settingsLanguage, style: AppTypography.rowTitle),
+        const SizedBox(height: 10),
+        FilterChips(
+          shell: ref.watch(meloraShellProvider),
+          labels: <String>[for (final AppLanguage l in _languages) _label(l)],
+          selectedIndex: _languages.indexOf(language),
+          onSelected: (int index) => ref
+              .read(preferencesControllerProvider.notifier)
+              .setLanguage(_languages[index]),
+        ),
+        const SizedBox(height: 8),
+        Text(AppStrings.settingsLanguageHint, style: AppTypography.caption),
       ],
     );
   }

@@ -140,14 +140,14 @@ class _HomeContent extends ConsumerWidget {
           // «Calentando» es no tener todavía ningún mix publicado (D-49).
           (mixes.isNotEmpty || isLoadingMixes)
               ? const <Widget>[]
-              : const <Widget>[
+              : <Widget>[
                   _PersonalizationCard(
                     title: AppStrings.homeWarmingTitle,
                     message: AppStrings.homeLastFmWarmingUp,
                     showConnect: false,
                   ),
                 ],
-        _ => const <Widget>[
+        _ => <Widget>[
           _PersonalizationCard(
             title: AppStrings.homePersonalizeTitle,
             message: AppStrings.homeLinkLastFmPrompt,
@@ -408,7 +408,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
     }
 
     return _RailSection(
-      header: const SectionHeader(title: AppStrings.homeRecentlyPlayed),
+      header: SectionHeader(title: AppStrings.homeRecentlyPlayed),
       children: <Widget>[
         for (final RecentContext item in items)
           if (item.kind == RecentContextKind.playlist)
@@ -561,7 +561,7 @@ class _QuickPicks extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const SectionHeader(
+            SectionHeader(
               title: AppStrings.homeQuickPicks,
               isPrivateToUser: true,
             ),
@@ -640,7 +640,7 @@ class _YourPlaylists extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return _RailSection(
-      header: const SectionHeader(title: AppStrings.homeYourPlaylists),
+      header: SectionHeader(title: AppStrings.homeYourPlaylists),
       children: <Widget>[
         for (final PlaylistSummary playlist in playlists)
           PlaylistCard(

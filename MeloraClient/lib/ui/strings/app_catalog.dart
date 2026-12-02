@@ -10,14 +10,14 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'spanish.dart';
+
 enum AppLocale { english, spanish }
 
 abstract final class AppCatalog {
   static AppLocale _active = AppLocale.english;
 
-  /// De momento vacía: el catálogo español es el inglés hasta la pieza de
-  /// traducciones (M30 A2b-traducción).
-  static Map<String, String> _spanish = const <String, String>{};
+  static Map<String, String> _spanish = spanishTable;
 
   static AppLocale get active => _active;
 

@@ -24,11 +24,12 @@ const List<MixKind> _madeForYouKinds = <MixKind>[
 ];
 
 /// Orden fijo de las familias de Home (§7 de la especificación).
-const List<_MixFamily> _mixFamilies = <_MixFamily>[
+/// Un `get` y no una constante: el título depende del idioma activo.
+List<_MixFamily> get _mixFamilies => <_MixFamily>[
   _MixFamily(AppStrings.homeMadeForYou, _madeForYouKinds),
-  _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
-  _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
-  _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
+  _MixFamily(AppStrings.homeArtistMixes, const <MixKind>[MixKind.artist]),
+  _MixFamily(AppStrings.homeGenreMixes, const <MixKind>[MixKind.genre]),
+  _MixFamily(AppStrings.homeRecommendedRadios, const <MixKind>[MixKind.radio]),
 ];
 
 /// Los mixes que Home puede mostrar, en cualquier familia. Las radios pedidas
