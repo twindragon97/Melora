@@ -128,4 +128,74 @@ const Map<String, String> spanishTable = <String, String>{
       'No se pudo abrir Last.fm. Inténtalo de nuevo en un momento.',
   '1 song': '1 canción',
   '{count} songs': '{count} canciones',
+  // 5. Search. «D» = diccionario del owner (literal), «M» = mía.
+  'Songs, artists, albums': 'Canciones, artistas, álbumes', // D searchPlaceholder
+  'Recent searches': 'Búsquedas recientes', // D recentSearches
+  'Clear': 'Vaciar', // D clearQueue (mismo inglés)
+  'Remove "{query}" from recent searches':
+      'Quitar «{query}» de las búsquedas recientes', // M
+  'Browse': 'Explorar', // D browse
+  'No results found': 'No se encontró nada', // M
+  'Search failed. Try again': 'La búsqueda falló. Inténtalo de nuevo', // M
+  'About': 'Acerca de', // M
+  'More': 'Más', // M
+  'Less': 'Menos', // M
+  'Not on your server yet': 'Aún no está en tu servidor', // D notOnServer
+  'Melora found these elsewhere. Download one and it lands on your server for good.':
+      'Melora las encontró fuera. Descarga una y queda en tu servidor para siempre.', // D notOnServerSub
+  'Import playlist': 'Importar playlist', // M
+  // D, no M: el tramo 3 las dio por propias, pero el owner las escribió él en su
+  // diseño, fuera del diccionario (`searchChips`). Coinciden palabra por
+  // palabra — acertó, pero por casualidad. Ver
+  // `docs/design/melora-claude-design/traducciones-del-owner.md`.
+  'All': 'Todo',
+  'Songs': 'Canciones',
+  'Artists': 'Artistas',
+  'Albums': 'Álbumes', // D albums
+  'Results for “{query}”': 'Resultados para “{query}”', // M
+  'Cover of {playlistName}': 'Portada de {playlistName}', // M
+  'Search outside your server is unavailable right now. What is already on your server is shown above.':
+      'La búsqueda fuera de tu servidor no está disponible ahora mismo. Lo que ya está en tu servidor aparece arriba.', // M
+  'Too many searches outside your server. Try again in a moment.':
+      'Demasiadas búsquedas fuera de tu servidor. Inténtalo de nuevo en un momento.', // M
+  'That search is too long.': 'Esa búsqueda es demasiado larga.', // M
+  // 9. Library (hub), 9b y 10-12.
+  'Your library': 'Tu biblioteca', // D yourLibrary
+  'Last 30 days': 'Últimos 30 días', // M
+  '1 playlist': '1 playlist', // M
+  '{count} playlists': '{count} playlists', // M
+  '1 artist': '1 artista', // M
+  '{count} artists': '{count} artistas', // M
+  'Your library is empty': 'Tu biblioteca está vacía', // M
+  'Like songs, save albums and follow artists, and they land here.':
+      'Marca canciones como favoritas, guarda álbumes y sigue a artistas, y aparecerán aquí.', // M
+  'Discover music': 'Descubrir música', // D discover
+  'Liked songs': 'Favoritos', // D favorites (mismo inglés)
+  'History': 'Historial', // M (D traduce «Listening history» → «Historial»)
+  'Playlists': 'Playlists', // M
+  'Recently added': 'Añadido hace poco', // D recentlyAdded
+  'The server is unavailable right now. Try again later':
+      'El servidor no está disponible ahora mismo. Inténtalo más tarde', // M
+  'Coming soon: downloads from the real catalogue':
+      'Próximamente: descargas del catálogo real', // M
+  'Recent': 'Recientes', // M
+  'A–Z': 'A–Z', // M (símbolo, no cambia)
+  'By artist': 'Por artista', // M
+  'Sort': 'Ordenar', // M
+  'Sort this playlist': 'Ordenar esta playlist', // M
+  'Only changes how you see it, not the saved order.':
+      'Solo cambia cómo la ves, no el orden guardado.', // M
+  'Custom order': 'Orden personalizado', // M
+  'Date added': 'Fecha de añadido', // M
+  'Duration': 'Duración', // M
+  'Reverse order': 'Invertir orden', // M
+  'Create playlist': 'Crear playlist', // M
+  'New playlist': 'Nueva playlist', // M
+  'You have no playlists yet': 'Aún no tienes playlists', // M
+  'You have no saved albums yet': 'Aún no tienes álbumes guardados', // M
+  "Couldn't load your saved albums":
+      'No se pudieron cargar tus álbumes guardados', // M
+  'You have no followed artists yet': 'Aún no sigues a ningún artista', // M
+  "Couldn't load your followed artists":
+      'No se pudieron cargar los artistas que sigues', // M
 };

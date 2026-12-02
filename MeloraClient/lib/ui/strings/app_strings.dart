@@ -513,42 +513,48 @@ abstract final class AppStrings {
   // 5. Search.
   // ---------------------------------------------------------------------
 
-  static const String searchTitle = 'Search';
-  static const String searchHint = 'Songs, artists, albums';
-  static const String searchRecent = 'Recent searches';
-  static const String searchRecentClear = 'Clear';
+  static String get searchTitle => AppCatalog.of('Search');
+  static String get searchHint => AppCatalog.of('Songs, artists, albums');
+  static String get searchRecent => AppCatalog.of('Recent searches');
+  static String get searchRecentClear => AppCatalog.of('Clear');
   static String searchRecentRemove(String query) =>
-      'Remove "$query" from recent searches';
-  static const String searchBrowse = 'Browse';
-  static const String searchNoResults = 'No results found';
-  static const String searchError = 'Search failed. Try again';
-  static const String searchOnYourServer = 'On your server';
+      AppCatalog.of('Remove "{query}" from recent searches')
+          .replaceAll('{query}', query);
+  static String get searchBrowse => AppCatalog.of('Browse');
+  static String get searchNoResults => AppCatalog.of('No results found');
+  static String get searchError => AppCatalog.of('Search failed. Try again');
+  static String get searchOnYourServer => AppCatalog.of('On your server');
 
   /// Bloque de descripción de la página externa de artista (M10 v2 C6).
-  static const String artistAbout = 'About';
-  static const String artistAboutMore = 'More';
-  static const String artistAboutLess = 'Less';
-  static const String searchNotOnYourServerYet = 'Not on your server yet';
-  static const String searchNotOnServerSub =
-      'Melora found these elsewhere. Download one and it lands on your server '
-      'for good.';
-  static const String importSpotifyAction = 'Import playlist';
-  static const String searchFilterAll = 'All';
-  static const String searchFilterSongs = 'Songs';
-  static const String searchFilterArtists = 'Artists';
-  static const String searchFilterAlbums = 'Albums';
-  static const String searchArtists = 'Artists';
-  static const String searchAlbums = 'Albums';
-  static String searchResultsFor(String query) => 'Results for “$query”';
+  static String get artistAbout => AppCatalog.of('About');
+  static String get artistAboutMore => AppCatalog.of('More');
+  static String get artistAboutLess => AppCatalog.of('Less');
+  static String get searchNotOnYourServerYet =>
+      AppCatalog.of('Not on your server yet');
+  static String get searchNotOnServerSub => AppCatalog.of(
+    'Melora found these elsewhere. Download one and it lands on your server for good.',
+  );
+  static String get importSpotifyAction => AppCatalog.of('Import playlist');
+  static String get searchFilterAll => AppCatalog.of('All');
+  static String get searchFilterSongs => AppCatalog.of('Songs');
+  static String get searchFilterArtists => AppCatalog.of('Artists');
+  static String get searchFilterAlbums => AppCatalog.of('Albums');
+  static String get searchArtists => AppCatalog.of('Artists');
+  static String get searchAlbums => AppCatalog.of('Albums');
+  static String searchResultsFor(String query) =>
+      AppCatalog.of('Results for “{query}”').replaceAll('{query}', query);
   static String playlistCoverLabel(String playlistName) =>
-      'Cover of $playlistName';
-  static const String searchExternalUnavailable =
-      'Search outside your server is unavailable right now. What is already on '
-      'your server is shown above.';
-  static const String searchExternalRateLimited =
-      'Too many searches outside your server. Try again in a moment.';
-  static const String searchQueryTooLong = 'That search is too long.';
-  static const String searchSongs = 'Songs';
+      AppCatalog.of('Cover of {playlistName}')
+          .replaceAll('{playlistName}', playlistName);
+  static String get searchExternalUnavailable => AppCatalog.of(
+    'Search outside your server is unavailable right now. What is already on your server is shown above.',
+  );
+  static String get searchExternalRateLimited => AppCatalog.of(
+    'Too many searches outside your server. Try again in a moment.',
+  );
+  static String get searchQueryTooLong =>
+      AppCatalog.of('That search is too long.');
+  static String get searchSongs => AppCatalog.of('Songs');
 
   // ---------------------------------------------------------------------
   // 6. Album.
@@ -704,25 +710,32 @@ abstract final class AppStrings {
   // 9. Library (hub).
   // ---------------------------------------------------------------------
 
-  static const String libraryTitle = 'Your library';
-  static const String libraryHistorySub = 'Last 30 days';
-  static String libraryPlaylistCount(int count) =>
-      count == 1 ? '1 playlist' : '$count playlists';
-  static String libraryArtistCount(int count) =>
-      count == 1 ? '1 artist' : '$count artists';
-  static const String libraryEmptyTitle = 'Your library is empty';
-  static const String libraryEmptySub =
-      'Like songs, save albums and follow artists, and they land here.';
+  static String get libraryTitle => AppCatalog.of('Your library');
+  static String get libraryHistorySub => AppCatalog.of('Last 30 days');
+  static String libraryPlaylistCount(int count) {
+    if (count == 1) return AppCatalog.of('1 playlist');
+    return AppCatalog.of('{count} playlists').replaceAll('{count}', '$count');
+  }
+
+  static String libraryArtistCount(int count) {
+    if (count == 1) return AppCatalog.of('1 artist');
+    return AppCatalog.of('{count} artists').replaceAll('{count}', '$count');
+  }
+
+  static String get libraryEmptyTitle => AppCatalog.of('Your library is empty');
+  static String get libraryEmptySub => AppCatalog.of(
+    'Like songs, save albums and follow artists, and they land here.',
+  );
 
   /// Llamada a la acción de un estado vacío de biblioteca (M:L444).
-  static const String libraryDiscover = 'Discover music';
-  static const String libraryLikedSongs = 'Liked songs';
-  static const String libraryHistory = 'History';
-  static const String libraryPlaylists = 'Playlists';
-  static const String libraryAlbums = 'Albums';
-  static const String libraryArtists = 'Artists';
-  static const String libraryRecentlyAdded = 'Recently added';
-  static const String libraryCountPending = '—';
+  static String get libraryDiscover => AppCatalog.of('Discover music');
+  static String get libraryLikedSongs => AppCatalog.of('Liked songs');
+  static String get libraryHistory => AppCatalog.of('History');
+  static String get libraryPlaylists => AppCatalog.of('Playlists');
+  static String get libraryAlbums => AppCatalog.of('Albums');
+  static String get libraryArtists => AppCatalog.of('Artists');
+  static String get libraryRecentlyAdded => AppCatalog.of('Recently added');
+  static String get libraryCountPending => AppCatalog.of('—');
 
   // ---------------------------------------------------------------------
   // 9b. Catálogo del servidor (M6, `docs/specifications/m6-catalog.md` §6).
@@ -731,41 +744,46 @@ abstract final class AppStrings {
   /// `503 unavailable` (M6 §4): la base de datos del servidor no responde.
   /// Distinta a propósito de "no encontrado" -- una es transitoria y se
   /// puede reintentar, la otra no.
-  static const String catalogServerUnavailable =
-      'The server is unavailable right now. Try again later';
+  static String get catalogServerUnavailable =>
+      AppCatalog.of('The server is unavailable right now. Try again later');
 
   /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
   /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este
   /// servidor no sirve la acción todavía" (se enseña apagada).
-  static const String catalogDownloadDisabledHint =
-      'Coming soon: downloads from the real catalogue';
+  static String get catalogDownloadDisabledHint =>
+      AppCatalog.of('Coming soon: downloads from the real catalogue');
 
   // ---------------------------------------------------------------------
   // 10-12. Índices de Playlists / Albums / Artists.
   // ---------------------------------------------------------------------
 
-  static const String sortRecent = 'Recent';
-  static const String sortAlphabetical = 'A–Z';
-  static const String sortByArtist = 'By artist';
-  static const String sortRecentlyAdded = 'Recently added';
-  static const String playlistSortLabel = 'Sort';
-  static const String playlistSortTitle = 'Sort this playlist';
-  static const String playlistSortSubtitle =
-      'Only changes how you see it, not the saved order.';
-  static const String playlistSortCustom = 'Custom order';
-  static const String playlistSortByTitle = 'Title';
-  static const String playlistSortByAlbum = 'Album';
-  static const String playlistSortByAddedAt = 'Date added';
-  static const String playlistSortByDuration = 'Duration';
-  static const String playlistSortReverse = 'Reverse order';
-  static const String createPlaylist = 'Create playlist';
-  static const String importPlaylist = 'Import playlist';
-  static const String playlistCreate = 'New playlist';
-  static const String playlistsEmpty = 'You have no playlists yet';
-  static const String albumsEmpty = 'You have no saved albums yet';
-  static const String albumsLoadFailed = "Couldn't load your saved albums";
-  static const String artistsEmpty = 'You have no followed artists yet';
-  static const String artistsLoadFailed = "Couldn't load your followed artists";
+  static String get sortRecent => AppCatalog.of('Recent');
+  static String get sortAlphabetical => AppCatalog.of('A–Z');
+  static String get sortByArtist => AppCatalog.of('By artist');
+  static String get sortRecentlyAdded => AppCatalog.of('Recently added');
+  static String get playlistSortLabel => AppCatalog.of('Sort');
+  static String get playlistSortTitle => AppCatalog.of('Sort this playlist');
+  static String get playlistSortSubtitle =>
+      AppCatalog.of('Only changes how you see it, not the saved order.');
+  static String get playlistSortCustom => AppCatalog.of('Custom order');
+  static String get playlistSortByTitle => AppCatalog.of('Title');
+  static String get playlistSortByAlbum => AppCatalog.of('Album');
+  static String get playlistSortByAddedAt => AppCatalog.of('Date added');
+  static String get playlistSortByDuration => AppCatalog.of('Duration');
+  static String get playlistSortReverse => AppCatalog.of('Reverse order');
+  static String get createPlaylist => AppCatalog.of('Create playlist');
+  static String get importPlaylist => AppCatalog.of('Import playlist');
+  static String get playlistCreate => AppCatalog.of('New playlist');
+  static String get playlistsEmpty =>
+      AppCatalog.of('You have no playlists yet');
+  static String get albumsEmpty =>
+      AppCatalog.of('You have no saved albums yet');
+  static String get albumsLoadFailed =>
+      AppCatalog.of("Couldn't load your saved albums");
+  static String get artistsEmpty =>
+      AppCatalog.of('You have no followed artists yet');
+  static String get artistsLoadFailed =>
+      AppCatalog.of("Couldn't load your followed artists");
 
   // ---------------------------------------------------------------------
   // 13. Liked songs.

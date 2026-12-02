@@ -47,7 +47,8 @@ import '../detail/detail_scaffold.dart' show handleTrackAction;
 import '../downloads/download_row_overlay.dart';
 import 'external_track_item.dart';
 
-const List<String> _filterLabels = <String>[
+// Getter y no `const`: una constante no seguiría un cambio de idioma.
+List<String> get _filterLabels => <String>[
   AppStrings.searchFilterAll,
   AppStrings.searchFilterSongs,
   AppStrings.searchFilterArtists,
@@ -161,7 +162,7 @@ class _Idle extends ConsumerWidget {
         if (recent.isNotEmpty) ...<Widget>[
           Row(
             children: <Widget>[
-              const Expanded(child: _SmallHeading(AppStrings.searchRecent)),
+              Expanded(child: _SmallHeading(AppStrings.searchRecent)),
               Hoverable(
                 onTap: recentController.clear,
                 builder: (bool hovered) => Text(
@@ -186,7 +187,7 @@ class _Idle extends ConsumerWidget {
             ),
           const SizedBox(height: 26),
         ],
-        const _SmallHeading(AppStrings.searchBrowse),
+        _SmallHeading(AppStrings.searchBrowse),
         const SizedBox(height: 12),
         DesktopGrid(
           // Los mosaicos en una sola fila, repartiéndose el ancho: ni se
@@ -354,7 +355,7 @@ class _Results extends ConsumerWidget {
     final SearchResponse? response = search.response;
 
     if (search.isQueryTooLong) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.search_off_rounded,
         title: AppStrings.searchQueryTooLong,
         shell: MeloraShell.desktop,
@@ -478,7 +479,7 @@ class _Results extends ConsumerWidget {
           ],
         ),
       if (!hasShownRows)
-        const EmptyState(
+        EmptyState(
           icon: Icons.search_off_rounded,
           title: AppStrings.searchNoResults,
           shell: MeloraShell.desktop,

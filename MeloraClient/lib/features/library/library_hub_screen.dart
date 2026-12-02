@@ -185,7 +185,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
           ),
           route: Routes.libraryLiked,
         ),
-        const _LibraryRow(
+        _LibraryRow(
           icon: Icons.history_rounded,
           gradientKey: 'mix',
           label: AppStrings.libraryHistory,
@@ -227,7 +227,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
             onRetry: _reload,
           )
         else if (!isStillLoading)
-          const EmptyState(
+          EmptyState(
             icon: Icons.library_add_outlined,
             title: AppStrings.libraryEmptyTitle,
             message: AppStrings.libraryEmptySub,

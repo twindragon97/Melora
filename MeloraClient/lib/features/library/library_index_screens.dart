@@ -62,7 +62,8 @@ import 'liked_songs_view.dart';
 /// mover los índices de los selectores de dos chips.
 enum LibrarySort { recent, alphabetical, recentlyAdded }
 
-const Map<LibrarySort, String> _sortLabels = <LibrarySort, String>{
+// Getters y no `const`: una constante no seguiría un cambio de idioma.
+Map<LibrarySort, String> get _sortLabels => <LibrarySort, String>{
   LibrarySort.recent: AppStrings.sortRecent,
   LibrarySort.alphabetical: AppStrings.sortAlphabetical,
   LibrarySort.recentlyAdded: AppStrings.sortRecentlyAdded,
@@ -276,7 +277,7 @@ class _LibraryPlaylistsScreenState
           ];
         }
         if (playlists.isEmpty) {
-          return const <Widget>[
+          return <Widget>[
             _IndexEmpty(
               icon: Icons.queue_music_outlined,
               title: AppStrings.playlistsEmpty,
@@ -354,7 +355,7 @@ Widget _artistCard(BuildContext context, LibraryArtistItem item) {
 }
 
 /// Etiquetas de la vista local de Albums, en el orden de [SavedAlbumsView].
-const List<String> savedAlbumsViewLabels = <String>[
+List<String> get savedAlbumsViewLabels => <String>[
   AppStrings.sortRecent,
   AppStrings.sortAlphabetical,
   AppStrings.sortByArtist,
@@ -423,7 +424,7 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
           else
             const LoadingState()
         else if (visible.isEmpty)
-          const _IndexEmpty(
+          _IndexEmpty(
             icon: Icons.album_outlined,
             title: AppStrings.albumsEmpty,
           )
@@ -456,7 +457,7 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
 }
 
 /// Etiquetas de la vista local de Artists, en el orden de [FollowedArtistsView].
-const List<String> followedArtistsViewLabels = <String>[
+List<String> get followedArtistsViewLabels => <String>[
   AppStrings.sortRecent,
   AppStrings.sortAlphabetical,
 ];
@@ -528,7 +529,7 @@ class _LibraryArtistsScreenState extends ConsumerState<LibraryArtistsScreen> {
           else
             const LoadingState()
         else if (visible.isEmpty)
-          const _IndexEmpty(
+          _IndexEmpty(
             icon: Icons.person_outline,
             title: AppStrings.artistsEmpty,
           )

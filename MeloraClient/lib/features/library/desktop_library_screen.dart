@@ -65,8 +65,10 @@ import 'library_index_screens.dart'
 
 enum DesktopLibraryTab { playlists, albums, artists, liked, history }
 
-const Map<DesktopLibraryTab, (String, String)>
-_tabs = <DesktopLibraryTab, (String, String)>{
+// Getter y no `const`: una constante se evalúa una vez y no seguiría un cambio
+// de idioma con la app abierta.
+Map<DesktopLibraryTab, (String, String)> get _tabs =>
+    <DesktopLibraryTab, (String, String)>{
   DesktopLibraryTab.playlists: (
     AppStrings.libraryPlaylists,
     Routes.libraryPlaylists,
@@ -128,7 +130,7 @@ class _DesktopLibraryScreenState extends State<DesktopLibraryScreen> {
               SizedBox(
                 width: 142,
                 child: FilterChips(
-                  labels: const <String>[
+                  labels: <String>[
                     AppStrings.sortRecent,
                     AppStrings.sortAlphabetical,
                   ],
@@ -299,7 +301,7 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
                 )
               : const LoadingState(lineCount: 7)
         else if (playlists.isEmpty)
-          const _Empty(
+          _Empty(
             icon: Icons.queue_music_outlined,
             title: AppStrings.playlistsEmpty,
           )
@@ -449,7 +451,7 @@ class _AlbumsState extends ConsumerState<_Albums> {
           : const LoadingState(lineCount: 7);
     }
     if (visible.isEmpty) {
-      return const _Empty(
+      return _Empty(
         icon: Icons.album_outlined,
         title: AppStrings.albumsEmpty,
       );
@@ -552,7 +554,7 @@ class _ArtistsState extends ConsumerState<_Artists> {
           : const LoadingState(lineCount: 7);
     }
     if (visible.isEmpty) {
-      return const _Empty(
+      return _Empty(
         icon: Icons.person_outline,
         title: AppStrings.artistsEmpty,
       );

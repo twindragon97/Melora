@@ -95,7 +95,7 @@ class _ExternalArtistAboutState extends ConsumerState<ExternalArtistAbout> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.artistAbout),
+          DesktopSectionTitle(title: AppStrings.artistAbout),
           const SizedBox(height: 10),
           body,
         ],
@@ -106,7 +106,7 @@ class _ExternalArtistAboutState extends ConsumerState<ExternalArtistAbout> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SectionHeader(title: AppStrings.artistAbout),
+          SectionHeader(title: AppStrings.artistAbout),
           const SizedBox(height: 10),
           body,
         ],

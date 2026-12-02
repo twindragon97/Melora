@@ -50,7 +50,8 @@ import '../detail/detail_scaffold.dart';
 import '../downloads/download_row_overlay.dart';
 import 'external_track_item.dart';
 
-const List<String> _filterLabels = <String>[
+// Getter y no `const`: una constante no seguiría un cambio de idioma.
+List<String> get _filterLabels => <String>[
   AppStrings.searchFilterAll,
   AppStrings.searchFilterSongs,
   AppStrings.searchFilterArtists,
@@ -318,7 +319,7 @@ class _Idle extends ConsumerWidget {
               ),
             const SizedBox(height: 22),
           ],
-          const SectionHeader(title: AppStrings.searchBrowse, small: true),
+          SectionHeader(title: AppStrings.searchBrowse, small: true),
           const SizedBox(height: 12),
           GridView.count(
             crossAxisCount: 2,
@@ -392,7 +393,7 @@ class _Results extends ConsumerWidget {
     final SearchResponse? response = search.response;
 
     if (search.isQueryTooLong) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.search_off_rounded,
         title: AppStrings.searchQueryTooLong,
         shell: MeloraShell.mobile,
@@ -443,7 +444,7 @@ class _Results extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           if (!hasShownRows)
-            const EmptyState(
+            EmptyState(
               icon: Icons.search_off_rounded,
               title: AppStrings.searchNoResults,
               shell: MeloraShell.mobile,

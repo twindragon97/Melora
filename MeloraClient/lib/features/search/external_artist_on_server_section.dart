@@ -65,7 +65,7 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.searchOnYourServer),
+          DesktopSectionTitle(title: AppStrings.searchOnYourServer),
           const SizedBox(height: 14),
           for (final (int i, TrackListItem item) in items.indexed)
             Padding(
@@ -105,8 +105,8 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: pageSideGap),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
           child: SectionHeader(title: AppStrings.searchOnYourServer),
         ),
         const SizedBox(height: 13),

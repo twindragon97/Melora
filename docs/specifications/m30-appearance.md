@@ -225,6 +225,12 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
 
 **Los tramos van EN SECUENCIA, nunca en paralelo:** todos editan `app_strings.dart` y `spanish.dart`.
 
+**Cuántos tramos son de verdad, medido en vez de estimado (2026-12-02).** Los tres primeros convirtieron **127**
+constantes de 1268, y quedan **1141**. A ese ritmo **no son ocho tramos: son del orden de veinte y pico**. Los
+números que lo explican: el tramo 3 gastó **62 llamadas** para ~110 líneas, y **Administración sola tiene ~1090
+líneas**, con Perfil en ~310. O sea que los tramos grandes **hay que partirlos por líneas medidas**, no por
+pantalla, o se quedarán sin turnos — que es exactamente lo que `agent-boundaries.md` lleva avisando desde M13.
+
 ### 6.3 Glosario y lo que NO se traduce
 
 - **La voz la fija el diseño del owner** (bloque `es`, líneas 982-1046 del export móvil): **de tú**, cercana y
@@ -233,6 +239,40 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
   conviven en castellano — «Playlist», «Scrobbles», «Last.fm».
 - **Ojo con el par que se parece:** las **etiquetas del tipo** de mix sí se traducen («MIX DIARIO»); los
   **títulos** no. Ver D-416.
+
+**Términos fijados, para que diez tramos no los traduzcan de diez maneras.** La voz de los tramos 1 y 2 **está
+aprobada por el owner** (2026-12-02) y es la referencia:
+
+| inglés | español | nota |
+|---|---|---|
+| Home / Search / Library / Downloads / Profile | Inicio / Buscar / Biblioteca / Descargas / Perfil | la barra inferior |
+| Queue | cola | |
+| Liked songs | Favoritos | coherente con M22b |
+| Playlist | playlist | **no** «lista de reproducción» |
+| Settings | Ajustes | |
+| Mix | mix | el **tipo** se traduce, el **título** no (D-416) |
+| Only yours | Solo tuyo | **mía**, no del diseño; aprobada |
+| ETA | Quedan | **mía**; aprobada |
+| Clear | Vaciar | vale para vaciar búsquedas **y** la cola; el tramo 5 **reutiliza** esta entrada |
+| Good evening | Buenas noches | **mía**: su diseño sólo trae un saludo y la app tiene tres |
+
+**Se quedan en inglés, literalmente sin traducir:** los **títulos de mix** (D-416), «Scrobbles», «Last.fm» y
+«English» (el nombre del idioma). **«Playlist» NO está en esta lista:** se usa tal cual *porque en español ya se
+dice así*, igual que en el diccionario del owner («Tus playlists»), no porque se deje sin traducir. La diferencia
+importa: «Playlist» sí tiene entrada en la tabla, los títulos de mix no.
+
+### 6.3.ter Dónde está el español del owner: en TRES sitios, no en uno
+
+Los tramos 1, 2 y 3 citaban **sólo el diccionario de móvil**. Hay dos fuentes más, y el inventario completo está
+extraído en **`docs/design/melora-claude-design/traducciones-del-owner.md`** — **cítalo en cada encargo**:
+
+1. El diccionario de **móvil** (`Melora App.dc.html`, `es` en 982-1046).
+2. El diccionario de **escritorio** (`Melora App Desktop.dc.html`, `es` desde 888).
+3. **110 parejas EN LÍNEA**, fuera de los diccionarios (`s.lang === 'es' ? … : …`), que es la fuente que faltaba y
+   cubre ajustes, Last.fm, perfil, historial y la cola — justo los tramos que quedan.
+
+**Lo que costó no tenerlo:** el tramo 3 tradujo «All», «Songs» y «Artists» como propias. **Acertó palabra por
+palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atribución en `spanish.dart`.
 
 ### 6.3.bis Trampas que descubrió el tramo 2, para los ocho que quedan
 

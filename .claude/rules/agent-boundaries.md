@@ -308,3 +308,24 @@ tiene motivo para confesar algo que salió bien**, y el orquestador no se entera
 Corolario medido: tras un encargo que confiese un heredoc, **comprobar que el fichero parsea** antes de creerse la
 batería. Un `cat >>` puede dejar un fichero sintácticamente válido y semánticamente cortado. En el caso de hoy
 parseaba y las pruebas eran correctas; la comprobación cuesta un comando.
+
+### Van CINCO, y la quinta la hice YO (2026-12-02, M30)
+
+Dos más el mismo día:
+
+4. Un agente del tramo de colores **creó** un fichero de prueba nuevo con `cat > … <<EOF` y lo confesó. Su lectura
+   era razonable —«es un fichero nuevo mío, no una redirección sobre uno existente»— y por eso el encargo pasó a
+   decir **«ni heredocs redirigidos, tampoco para crear ficheros nuevos»**. La regla era por el **efecto**, pero
+   los encargos no lo decían con esa claridad.
+5. **Yo, el orquestador**, escribiendo `docs/design/melora-claude-design/traducciones-del-owner.md` con
+   `{ cat <<'HEAD' …; } > fichero`. **La misma media hora en la que había puesto esa prohibición en tres encargos
+   seguidos.**
+
+**Lo que la quinta enseña y las cuatro anteriores no:** la regla también me obliga a mí, y precisamente yo soy
+quien no tiene a nadie que le revise el encargo. Lo que me salvó no fue acordarme, fue **leer el fichero entero
+antes de comitarlo** — y al leerlo encontré **dos filas que no eran traducciones** sino el conmutador de idioma de
+la maqueta (`English → Español`), que habrían hecho traducir «English» como «Español».
+
+Así que el corolario de arriba —comprobar el fichero tras un heredoc— **no es sólo para los agentes**: vale igual
+cuando el heredoc es mío. Y para ficheros de **documentación**, donde no hay compilador ni batería que avise,
+**leerlo entero es la única comprobación que existe**.
