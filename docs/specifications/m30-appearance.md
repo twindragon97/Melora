@@ -280,6 +280,17 @@ aprobada por el owner** (2026-12-02) y es la referencia:
 | ETA | Quedan | **mía**; aprobada |
 | Clear | Vaciar | vale para vaciar búsquedas **y** la cola; el tramo 5 **reutiliza** esta entrada |
 | Good evening | Buenas noches | **mía**: su diseño sólo trae un saludo y la app tiene tres |
+| Single | Sencillo | **nuestra**, aprobada 2026-12-02 |
+| Follow / Following | Seguir / Siguiendo | **nuestra**, aprobada; el estado, como Spotify |
+| Saved | Guardado | **nuestra**, aprobada |
+| Needs your pick (recuento) | por elegir | **nuestra**, aprobada |
+| Failed (recuento) | fallidas | **nuestra**, aprobada |
+| Mon, Oct 5 | lun, 5 oct | **nuestra**: abreviado para que quepa igual que el inglés |
+
+**Las cinco de «nuestra, aprobada» las confirmó el owner el 2026-12-02**, y con un matiz que conviene no repetir:
+se las pregunté diciendo «con las capturas delante» y **esas capturas no se las había mandado** — decidió con mi
+descripción. Se las envié después, con la oferta de revertir cualquiera. **Antes de pedirle que apruebe algo
+visual, comprobar que lo ha visto.**
 
 **Se quedan en inglés, literalmente sin traducir:** los **títulos de mix** (D-416), «Scrobbles», «Last.fm» y
 «English» (el nombre del idioma). **«Playlist» NO está en esta lista:** se usa tal cual *porque en español ya se
@@ -347,6 +358,25 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
    difiere, **se propone la palabra del owner y se dice que el inglés no coincide** — no se descarta en silencio.
 6. **Medir DESPUÉS del último cambio.** El tramo 2 entregó una medición tomada antes de su última edición. No
    rompió nada, pero una medición que no cubre el árbol que se entrega no es una medición.
+
+### 6.3.quater El orden de las palabras se traduce con la PLANTILLA (T5, 2026-12-02)
+
+El tramo 5 resolvió las fechas de una forma que conviene reutilizar, porque el problema no era traducir palabras
+sino **reordenarlas**: en inglés «Mon, Oct 5» y en español «lun, 5 oct».
+
+**Cómo:** la clave es la plantilla inglesa `'{weekday}, {month} {day}'` y **el valor español reordena los
+marcadores**: `'{weekday}, {day} {month}'`. Los nombres de día y mes son sus propias claves (`'Mon'`, `'Oct'`…).
+
+**Y funciona con la red de seguridad puesta** porque la prueba de marcadores compara **conjuntos, no orden** — una
+decisión que su autor justificó en su día y que aquí demuestra para qué servía.
+
+**Lo que esto generaliza:** cuando el español cambie el **orden** de una frase, no hay que partirla ni concatenar
+a mano: **se reordenan los marcadores en el valor**. Vale igual para «Encontradas {count} canciones» frente a
+«{count} songs found».
+
+**Decisión de forma, por si el owner la quiere otra:** se eligió el formato **abreviado** («lun, 5 oct») y no
+«lunes, 5 de octubre», porque ocupa lo mismo que el inglés en una cabecera de móvil. **Cambiarlo es tocar sólo el
+español**, no el código.
 
 ### 6.4 Lo que falta por cerrar del propio mecanismo
 

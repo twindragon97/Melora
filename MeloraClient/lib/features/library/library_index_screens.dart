@@ -706,8 +706,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         else if (isFirstLoad)
           const LoadingState(lineCount: 7)
         else if (groups.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 36),
+          Padding(
+            padding: const EdgeInsets.only(top: 36),
             child: EmptyState(
               icon: Icons.history_rounded,
               title: AppStrings.historyEmpty,

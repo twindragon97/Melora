@@ -193,7 +193,7 @@ class _PlaylistFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const FieldLabel(AppStrings.playlistNameLabel),
+        FieldLabel(AppStrings.playlistNameLabel),
         const SizedBox(height: 9),
         FieldBox(
           controller: name,
@@ -203,7 +203,7 @@ class _PlaylistFields extends StatelessWidget {
         ),
         if (nameError != null) _error(nameError!),
         const SizedBox(height: 16),
-        const FieldLabel(AppStrings.playlistDescriptionLabel),
+        FieldLabel(AppStrings.playlistDescriptionLabel),
         const SizedBox(height: 9),
         FieldBox(
           controller: description,

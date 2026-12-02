@@ -642,7 +642,7 @@ class _Liked extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return LikedSongsView(
       shell: MeloraShell.desktop,
-      empty: const _Empty(
+      empty: _Empty(
         icon: Icons.favorite_border_rounded,
         title: AppStrings.likedSongsEmpty,
         message: AppStrings.likedSongsEmptySub,
@@ -695,7 +695,7 @@ class _HistoryState extends ConsumerState<_History> {
       now: DateTime.now(),
     );
     if (groups.isEmpty) {
-      return const _Empty(
+      return _Empty(
         icon: Icons.history_rounded,
         title: AppStrings.historyEmpty,
       );

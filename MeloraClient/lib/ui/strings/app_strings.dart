@@ -858,55 +858,64 @@ abstract final class AppStrings {
   // 13. Liked songs.
   // ---------------------------------------------------------------------
 
-  static const String likedSongsPrivateBadge = 'Only you can see this';
-  static const String likedSongsEmpty = 'No liked songs yet';
-  static const String likedSongsEmptySub =
-      'Tap the heart on any track and it lands here.';
-  static const String likedSongsLoadError = "Couldn't load your liked songs";
-  static const String likedSortTitle = 'Sort Liked Songs';
-  static const String likedSortByDateLiked = 'Date liked';
-  static const String likedSortByTitle = 'Title';
-  static const String likedSortByArtist = 'Artist';
-  static const String likedSortByAlbum = 'Album';
+  static String get likedSongsPrivateBadge =>
+      AppCatalog.of('Only you can see this');
+  static String get likedSongsEmpty => AppCatalog.of('No liked songs yet');
+  static String get likedSongsEmptySub =>
+      AppCatalog.of('Tap the heart on any track and it lands here.');
+  static String get likedSongsLoadError =>
+      AppCatalog.of("Couldn't load your liked songs");
+  static String get likedSortTitle => AppCatalog.of('Sort Liked Songs');
+  static String get likedSortByDateLiked => AppCatalog.of('Date liked');
+  static String get likedSortByTitle => AppCatalog.of('Title');
+  static String get likedSortByArtist => AppCatalog.of('Artist');
+  static String get likedSortByAlbum => AppCatalog.of('Album');
 
   // ---------------------------------------------------------------------
   // 14. History.
   // ---------------------------------------------------------------------
 
-  static const String historyEmpty = 'Your listening history will show up here';
-  static const String historyToday = 'Today';
-  static const String historyYesterday = 'Yesterday';
-  static const String historyEarlier = 'Earlier this week';
-  static const String historyLoadMore = 'Load more';
-  static const String historyLoadError = "Couldn't load your history";
+  static String get historyEmpty =>
+      AppCatalog.of('Your listening history will show up here');
+  static String get historyToday => AppCatalog.of('Today');
+  static String get historyYesterday => AppCatalog.of('Yesterday');
+  static String get historyEarlier => AppCatalog.of('Earlier this week');
+  static String get historyLoadMore => AppCatalog.of('Load more');
+  static String get historyLoadError =>
+      AppCatalog.of("Couldn't load your history");
 
-  /// Cabecera de un día concreto del historial, p. ej. «Mon, Oct 5». La
-  /// ventana es de 30 días, así que el año nunca hace falta.
+  /// Cabecera de un día concreto del historial, p. ej. «Mon, Oct 5» o, en
+  /// español, «lun, 5 oct». La ventana es de 30 días, así que el año nunca
+  /// hace falta. El orden de las piezas es parte de la traducción (el español
+  /// pone el día antes que el mes), por eso la plantilla es una clave propia.
   static String historyDateLabel(DateTime day) {
-    const List<String> weekdays = <String>[
-      'Mon',
-      'Tue',
-      'Wed',
-      'Thu',
-      'Fri',
-      'Sat',
-      'Sun',
+    final List<String> weekdays = <String>[
+      AppCatalog.of('Mon'),
+      AppCatalog.of('Tue'),
+      AppCatalog.of('Wed'),
+      AppCatalog.of('Thu'),
+      AppCatalog.of('Fri'),
+      AppCatalog.of('Sat'),
+      AppCatalog.of('Sun'),
     ];
-    const List<String> months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
+    final List<String> months = <String>[
+      AppCatalog.of('Jan'),
+      AppCatalog.of('Feb'),
+      AppCatalog.of('Mar'),
+      AppCatalog.of('Apr'),
+      AppCatalog.of('May'),
+      AppCatalog.of('Jun'),
+      AppCatalog.of('Jul'),
+      AppCatalog.of('Aug'),
+      AppCatalog.of('Sep'),
+      AppCatalog.of('Oct'),
+      AppCatalog.of('Nov'),
+      AppCatalog.of('Dec'),
     ];
-    return '${weekdays[day.weekday - 1]}, ${months[day.month - 1]} ${day.day}';
+    return AppCatalog.of('{weekday}, {month} {day}')
+        .replaceAll('{weekday}', weekdays[day.weekday - 1])
+        .replaceAll('{month}', months[day.month - 1])
+        .replaceAll('{day}', '${day.day}');
   }
 
   // ---------------------------------------------------------------------
@@ -916,43 +925,53 @@ abstract final class AppStrings {
   // Límites de `playlist.name` y `playlist.description` (m9-playlists §2.1).
   static const int playlistNameMaxLength = 100;
   static const int playlistDescriptionMaxLength = 300;
-  static const String playlistNameLabel = 'Name';
-  static const String playlistDescriptionLabel = 'Description';
-  static const String playlistNameRequired = 'Give your playlist a name';
-  static const String playlistNameTooLong =
-      'Names can be up to $playlistNameMaxLength characters';
-  static const String playlistDescriptionTooLong =
-      'Descriptions can be up to $playlistDescriptionMaxLength characters';
-  static const String playlistCreateFailed =
-      "Couldn't create the playlist. Try again";
-  static const String playlistLimitReached =
-      "You've reached the playlist limit";
-  static const String playlistSaveFailed =
-      "Couldn't save the playlist. Try again";
-  static const String playlistActionFailed =
-      "That change couldn't be saved. Try again";
-  static const String playlistDeleteFailed =
-      "Couldn't delete the playlist. Try again";
-  static const String playlistChangedElsewhere =
-      'This playlist changed somewhere else. It has been reloaded';
+  static String get playlistNameLabel => AppCatalog.of('Name');
+  static String get playlistDescriptionLabel => AppCatalog.of('Description');
+  static String get playlistNameRequired =>
+      AppCatalog.of('Give your playlist a name');
+  static String get playlistNameTooLong =>
+      AppCatalog.of(
+        'Names can be up to {max} characters',
+      ).replaceAll('{max}', '$playlistNameMaxLength');
+  static String get playlistDescriptionTooLong =>
+      AppCatalog.of(
+        'Descriptions can be up to {max} characters',
+      ).replaceAll('{max}', '$playlistDescriptionMaxLength');
+  static String get playlistCreateFailed =>
+      AppCatalog.of("Couldn't create the playlist. Try again");
+  static String get playlistLimitReached =>
+      AppCatalog.of("You've reached the playlist limit");
+  static String get playlistSaveFailed =>
+      AppCatalog.of("Couldn't save the playlist. Try again");
+  static String get playlistActionFailed =>
+      AppCatalog.of("That change couldn't be saved. Try again");
+  static String get playlistDeleteFailed =>
+      AppCatalog.of("Couldn't delete the playlist. Try again");
+  static String get playlistChangedElsewhere => AppCatalog.of(
+    'This playlist changed somewhere else. It has been reloaded',
+  );
   // M10 C2: texto propio (no está en el prototipo) y revisable. Un solo aviso
   // para cualquier cambio de la biblioteca que se revierte (m10-saves.md §2.4).
-  static const String libraryUpdateFailed =
-      "Couldn't update your library. Try again.";
-  static const String albumImportCapReached =
-      "You've reached today's limit for adding albums.";
-  static const String albumNotImportable = "This album can't be added.";
-  static const String playlistCreated = 'Playlist created';
-  static const String playlistSaved = 'Playlist saved';
-  static const String playlistDeleted = 'Playlist deleted';
-  static const String playlistDelete = 'Delete playlist';
-  static const String playlistDeleteConfirmTitle = 'Delete this playlist?';
+  static String get libraryUpdateFailed =>
+      AppCatalog.of("Couldn't update your library. Try again.");
+  static String get albumImportCapReached =>
+      AppCatalog.of("You've reached today's limit for adding albums.");
+  static String get albumNotImportable =>
+      AppCatalog.of("This album can't be added.");
+  static String get playlistCreated => AppCatalog.of('Playlist created');
+  static String get playlistSaved => AppCatalog.of('Playlist saved');
+  static String get playlistDeleted => AppCatalog.of('Playlist deleted');
+  static String get playlistDelete => AppCatalog.of('Delete playlist');
+  static String get playlistDeleteConfirmTitle =>
+      AppCatalog.of('Delete this playlist?');
   static String playlistDeleteConfirmBody(String name) =>
-      '“$name” will be removed from your library. This cannot be undone.';
+      AppCatalog.of(
+        '“{name}” will be removed from your library. This cannot be undone.',
+      ).replaceAll('{name}', name);
 
   /// `D-10`: reordenar a mano entra en v1. El asa arrastra de verdad.
-  static const String playlistReorderHint = 'Drag to reorder';
-  static const String save = 'Save';
+  static String get playlistReorderHint => AppCatalog.of('Drag to reorder');
+  static String get save => AppCatalog.of('Save');
 
   // ---------------------------------------------------------------------
   // 17. Downloads.

@@ -314,4 +314,72 @@ const Map<String, String> spanishTable = <String, String>{
   "Couldn't confirm the save. Check your Library":
       'No se pudo confirmar el guardado. Revisa tu biblioteca', // M
   "You've reached the playlist limit": 'Has llegado al límite de playlists', // M
+  // 13. Favoritos, 14. Historial y 15-16. Crear/Editar playlist (tramo 5).
+  'Only you can see this': 'Solo tú ves esto', // D onlyYou
+  'No liked songs yet': 'Aún no tienes favoritos', // M
+  'Tap the heart on any track and it lands here.':
+      'Toca el corazón en cualquier pista y aparecerá aquí.', // M
+  "Couldn't load your liked songs":
+      'No se pudieron cargar tus favoritos', // M
+  'Sort Liked Songs': 'Ordenar favoritos', // M
+  'Date liked': 'Fecha de favorito', // M
+  'Your listening history will show up here':
+      'Tu historial de escucha aparecerá aquí', // M
+  'Today': 'Hoy', // D
+  'Yesterday': 'Ayer', // D
+  'Earlier this week': 'Esta semana', // D
+  'Load more': 'Cargar más', // M
+  "Couldn't load your history": 'No se pudo cargar tu historial', // M
+  // Fecha de un día del historial. El español pone el día antes que el mes
+  // y abrevia sin mayúscula ni punto: «lun, 5 oct».
+  '{weekday}, {month} {day}': '{weekday}, {day} {month}', // M
+  'Mon': 'lun', // M
+  'Tue': 'mar', // M
+  'Wed': 'mié', // M
+  'Thu': 'jue', // M
+  'Fri': 'vie', // M
+  'Sat': 'sáb', // M
+  'Sun': 'dom', // M
+  'Jan': 'ene', // M
+  'Feb': 'feb', // M
+  'Mar': 'mar', // M
+  'Apr': 'abr', // M
+  'May': 'may', // M
+  'Jun': 'jun', // M
+  'Jul': 'jul', // M
+  'Aug': 'ago', // M
+  'Sep': 'sep', // M
+  'Oct': 'oct', // M
+  'Nov': 'nov', // M
+  'Dec': 'dic', // M
+  'Name': 'Nombre', // M
+  'Description': 'Descripción', // M
+  'Give your playlist a name': 'Ponle un nombre a tu playlist', // M
+  'Names can be up to {max} characters':
+      'Los nombres pueden tener hasta {max} caracteres', // M
+  'Descriptions can be up to {max} characters':
+      'Las descripciones pueden tener hasta {max} caracteres', // M
+  "Couldn't create the playlist. Try again":
+      'No se pudo crear la playlist. Inténtalo de nuevo', // M
+  "Couldn't save the playlist. Try again":
+      'No se pudo guardar la playlist. Inténtalo de nuevo', // M
+  "That change couldn't be saved. Try again":
+      'No se pudo guardar ese cambio. Inténtalo de nuevo', // M
+  "Couldn't delete the playlist. Try again":
+      'No se pudo eliminar la playlist. Inténtalo de nuevo', // M
+  'This playlist changed somewhere else. It has been reloaded':
+      'Esta playlist cambió en otro sitio. Se ha vuelto a cargar', // M
+  "Couldn't update your library. Try again.":
+      'No se pudo actualizar tu biblioteca. Inténtalo de nuevo.', // M
+  "You've reached today's limit for adding albums.":
+      'Has llegado al límite de hoy para añadir álbumes.', // M
+  "This album can't be added.": 'Este álbum no se puede añadir.', // M
+  'Playlist created': 'Playlist creada', // M
+  'Playlist saved': 'Playlist guardada', // M
+  'Playlist deleted': 'Playlist eliminada', // M
+  'Delete playlist': 'Eliminar playlist', // M
+  'Delete this playlist?': '¿Eliminar esta playlist?', // M
+  '“{name}” will be removed from your library. This cannot be undone.':
+      '«{name}» se quitará de tu biblioteca. No se puede deshacer.', // M
+  'Drag to reorder': 'Arrastra para reordenar', // M
 };
