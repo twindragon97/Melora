@@ -96,6 +96,33 @@ está arreglado (lo demuestra una prueba que escucha todas las emisiones), pero 
 otra ventana** —el primer fotograma, antes de leerse la preferencia— y **sigue ahí**. Está anotado en
 `improvements.md` §116.
 
+### El recorrido por pantallas, en claro (2026-12-01)
+
+Recorrí **búsqueda, reproducción, reproductor completo, cola, lista de artistas y página de artista**, además de
+inicio, biblioteca, descargas, perfil y administración. **Legibles**, salvo **dos cosas que encontré mirando** y
+que no había visto ninguna medición ni ninguna de las tres revisiones:
+
+**1. El botón de volver de la cabecera de artista es ilegible en claro.** Círculo gris-morado **oscuro** con el
+chevron **casi negro** encima. Lo comparé con el mismo botón en la pantalla de **Cola**, donde sí se ve
+(círculo lavanda claro, chevron oscuro), así que el problema no es el icono: **es el fondo del círculo**, que en
+una pantalla invierte con el tema y en la otra no. **Arreglado.**
+
+**2. El icono de los estados vacíos casi no se ve.** En «Tu cola está vacía», el icono es blanco al 55 % sobre un
+círculo rosa **translúcido**. En oscuro ese círculo queda oscuro y el icono blanco se lee; en claro queda rosa
+pálido y el icono **desaparece**. Vale igual para los estados de **error** y **restringido**, que pasan por la
+misma línea.
+
+**Lo comprobé antes de tocar nada, y el resultado te afecta: tu propio diseño en claro lo pinta igual**
+(`rgba(255,255,255,.55)`, línea 450 del export). O sea que **no es un fallo de nuestra traducción, es del
+diseño**. Como tu regla es 1:1, te lo pregunté en vez de decidirlo yo, y **elegiste que invierta** (D-413): mismo
+55 %, pero sobre la tinta del tema. **Es la primera desviación consciente del diseño en M30** y está anotada como
+tal. Si al verlo prefieres volver a lo literal, se deshace en una línea.
+
+**Lo que esto enseña, y por eso te lo cuento en vez de sólo arreglarlo:** los barridos de color que hice buscaban
+**colores escritos a mano**. Estos dos no lo son — son **parejas icono+fondo donde sólo una mitad invierte**, y
+sólo se ven **mirando la pantalla**. Van ya **siete** clases de este defecto encontradas de una en una, y **tres
+de ellas aparecieron mirando, no midiendo**.
+
 ### Y dos decisiones tuyas que salieron de ahí
 
 Las dos las tomaste hoy, y conviene que las reconozcas al probar:

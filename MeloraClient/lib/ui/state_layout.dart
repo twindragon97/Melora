@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 import 'button_size.dart';
@@ -47,7 +48,11 @@ class StateLayout extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: tileGradient,
               ),
-              child: Icon(icon, size: 38, color: const Color(0x8CFFFFFF)),
+              // Desviación consciente del prototipo (decidida por el owner): el
+              // prototipo lo pinta blanco fijo, pero los degradados son
+              // translúcidos y en claro el icono desaparecía. Mismo alfa sobre
+              // la tinta del tema: 0x8CFFFFFF en oscuro, tinta oscura en claro.
+              child: Icon(icon, size: 38, color: AppColors.veil(0x8C)),
             ),
             const SizedBox(height: 13),
             Text(

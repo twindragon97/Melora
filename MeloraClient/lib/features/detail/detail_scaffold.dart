@@ -662,7 +662,7 @@ class _Hero extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const RoundBackButton(background: Color(0x800A0B14)),
+            const RoundBackButton(overHero: true),
             const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -724,11 +724,17 @@ class RoundBackButton extends StatelessWidget {
   const RoundBackButton({
     this.background,
     this.onPressed,
+    this.overHero = false,
     super.key,
   });
 
   /// `null` vale el relleno fantasma de la paleta activa (ADR-0045).
   final Color? background;
+
+  /// Sobre el degradado de una cabecera de detalle se usa el fondo de la app
+  /// al 50 % (`rgba(var(--bgrgb), .5)` del diseño, Melora App.dc.html L336):
+  /// se mueve con el tema igual que el chevron.
+  final bool overHero;
 
   /// Por defecto vuelve atrás en la pila; si no hay nada detrás, a Home.
   final VoidCallback? onPressed;
@@ -753,7 +759,11 @@ class RoundBackButton extends StatelessWidget {
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: background ?? AppColors.ghostFill,
+            color:
+                background ??
+                (overHero
+                    ? AppColors.app.withAlpha(0x80)
+                    : AppColors.ghostFill),
             shape: BoxShape.circle,
           ),
           child: Icon(

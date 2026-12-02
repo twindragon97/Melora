@@ -127,6 +127,11 @@ Future<T?> _showDesktopModal<T>({
   return showDialog<T>(
     context: context,
     useRootNavigator: true,
+    // El velo de los diálogos de ESCRITORIO se queda fijo a propósito. Lo
+    // cambié por `AppColors.sheetScrim` y lo revertí: habría movido el oscuro
+    // del 70 % al 68 % sin respaldo del diseño, porque el export de escritorio
+    // no define `--scrim` (el que sí lo define es el de móvil, y es para el
+    // fondo de una hoja, no para este diálogo). Anotado en improvements §116 H.
     barrierColor: const Color(0xB304050A),
     builder: (BuildContext dialogContext) {
       return Center(

@@ -4630,6 +4630,31 @@ cerrar sesión ya no las alcanza. Sólo afecta a instalaciones de **desarrollo**
 **E. Los cambios hechos mientras falla la lectura de preferencias se pierden en silencio**, sin reintento ni
 aviso. Es anterior a M30 y choca con `ui-feedback.md` §3.
 
+**H. El velo de los diálogos de ESCRITORIO no sigue al tema, y los de móvil sí.** Las hojas de móvil usan
+`AppColors.sheetScrim` (68 % en oscuro, **42 %** en claro, que es lo que dice `--scrim` del export de móvil); el
+diálogo de escritorio (`melora_sheet.dart`, `_showDesktopModal`) lleva un literal fijo al **70 %** en los dos
+temas. O sea que en claro el escritorio atenúa mucho más que el móvil.
+
+**Por qué no se arregla ahora, y es una lección más que una tarea:** lo cambié, y lo revertí. Dos motivos, los
+dos míos:
+
+1. **El export de escritorio no define `--scrim`.** Comprobé la variable en el export de **móvil**, donde existe
+   pero es para el fondo de una **hoja**, no para este diálogo. Cambiar el escritorio con esa evidencia es
+   **diseñar**, que es exactamente lo que el owner me ha corregido tres veces en este milestone.
+2. **Habría movido el tema oscuro** del 70 % al 68 % sin prueba que lo cubriera — justo lo que yo acababa de
+   exigirle a un agente media hora antes, eligiendo `withAlpha(0x80)` precisamente para que el oscuro quedara
+   byte a byte igual.
+
+**Lo que haría falta:** mirar el escritorio en claro (nadie lo ha visto todavía) y, si chirría, decidirlo con el
+owner como desviación o pedirle el valor a su diseño.
+
+**I. La prueba de arquitectura sigue sin cubrir los NEUTROS OSCUROS con alfa.** La extensión de hoy prohíbe los
+blancos translúcidos (`Color(0xNNFFFFFF)`), pero **no** los RGB neutros de la paleta con alfa —`0A0B14`,
+`04050A`, `161832`, `121428`—. Y ésa es precisamente la forma del defecto que me mordió: el botón de volver del
+hero llevaba `Color(0x800A0B14)`, que **no era ni opaco ni blanco**, y por eso **ninguna** de las pruebas lo vio.
+Hoy quedan dos sitios de esa forma, los dos justificados (`mix_card.dart:112`, una píldora sobre portada, y el
+velo de la H). **Lo que haría falta:** una tercera regla con esos dos como excepción comentada.
+
 **G. Una prueba que pasa por el motivo equivocado, encontrada por la auditoría.** «Si falla la lectura de la copia
 del aparato no se escribe nada encima» (`test/state/preferences_controller_test.dart`) usa un doble cuyo `read`
 lanza en **todas** las lecturas, así que falla la **primera** —la de la cuenta— y **nunca llega** a la del

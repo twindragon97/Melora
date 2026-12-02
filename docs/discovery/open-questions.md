@@ -4699,6 +4699,31 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-413 · El icono de los estados vacíos invierte con el tema, desviándose del diseño (2026-12-01, decidida)
+
+**El caso, encontrado MIRANDO el emulador y no midiendo el código.** En los estados vacío, de error y
+restringido, el icono es **blanco al 55 %** sobre un círculo de 100 px pintado con un degradado **translúcido**
+(alfas `0x3D` y `0x29`). Como el círculo deja ver el fondo: en oscuro queda oscuro y el icono blanco se lee; en
+claro queda rosa pálido y **el icono desaparece**.
+
+**Lo decisivo, y por eso esto es una decisión y no un arreglo:** antes de tocar nada comprobé el export del owner,
+y **su propio diseño en claro lo pinta igual** (`rgba(255,255,255,.55)`, línea 450). O sea que **no es un fallo de
+nuestra traducción: es del diseño**. Y la regla del proyecto es **1:1 con el diseño**, así que no me correspondía
+decidirlo.
+
+**Decisión del owner: que invierta.** Mismo alfa sobre la **tinta del tema** (`AppColors.veil(0x8C)`): blanco en
+oscuro —idéntico a hoy— y tinta oscura en claro.
+
+**Es una desviación consciente del diseño**, la primera de M30, y queda anotada como tal. Argumento que la
+sostiene: el propio diseño **ya usa esa técnica** —tinta con alfa, `rgba(var(--ink), …)`— en otros sitios, como el
+recuadro discontinuo de Descargas. O sea que es coherente con su sistema aunque no sea literal.
+
+**Lo que enseña, y conecta con lo demás de M30:** los barridos de color buscaban **colores escritos a mano**.
+Éste lo está, pero el problema no era el valor: era que **sólo la mitad de una pareja icono+fondo invierte**. Esa
+clase no la ve ningún `grep` y no la vieron las tres revisiones —la primera incluso dio por bueno
+`state_layout.dart:50` tras comprobarlo contra el diseño, lo cual era cierto *para el tema oscuro*—. **Sólo se ve
+mirando la pantalla.**
+
 ### D-412 · Una cuenta sin valor guardado hereda lo que el aparato ya muestra (2026-12-01, decidida)
 
 **El defecto, que es la consecuencia de D-301 que nadie había mirado.** Cerrar sesión **borra** la clave de
