@@ -4699,6 +4699,34 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-416 · Los títulos de los mixes se quedan en inglés: son nombres propios (2026-12-02, decidida)
+
+**El hallazgo, encontrado MIRANDO Inicio en español y no leyendo código.** Con el primer tramo traducido, la
+pantalla se ve así: «Buenos días», «Cuando quieras, joel», «Hecho para ti», «Mixes de artistas» — y en medio,
+**«Daily Mix 1»** y **«AC/DC Mix»** en inglés.
+
+**La causa, medida:** ese título **lo construye el servidor**
+(`MeloraServer/src/melora/personalization/mix_publisher_store.py:170`, `default_title`), y el cliente pinta lo que
+le llega (`mix_card.dart:28`, `mix.title ?? AppStrings.mixCardTitle(...)`). O sea que **la traducción del cliente
+no lo toca**, por mucho que se traduzca.
+
+**Y el cliente SÍ podría hacerlo**, comprobado: recibe `kind`, `slot` y la semilla con su nombre
+(`mixes_repository.dart`), y **ya tiene esos mismos textos escritos** — el propio comentario del servidor dice que
+los duplica. Así que las tres salidas eran reales y se las planteé con su precio.
+
+**Decisión del owner: dejarlos en inglés.** Son nombres propios, como «Playlist» o «Scrobbles». Acepta
+explícitamente la mezcla que ya se ve en su pantalla.
+
+**Lo que esto obliga a afinar, y es la parte que no es obvia:** hay que distinguir **dos** grupos que se parecen.
+
+- Las **etiquetas del tipo** —«Daily mix», «Artist mix», en minúscula— son **descriptores del cliente** y **sí se
+  traducen**: son las insignias «MIX DIARIO» y «MIX DE ARTISTA» de las tarjetas.
+- Los **títulos** —«Daily Mix {slot}», «Discovery Mix», «Deep Cuts»…, en mayúscula— son `mixCardTitle`, la
+  **reserva** de cuando el servidor no manda título, y **se quedan en inglés**. Traducir la reserva daría un
+  título en español rodeado de títulos en inglés, que es **peor** que no traducir.
+
+El primer tramo los había traducido los cinco; quitados, con el motivo escrito en `spanish.dart`.
+
 ### D-415 · Al abrir por primera vez, el idioma del sistema si está en la lista; si no, inglés (2026-12-02, decidida)
 
 **Aclaración del owner, con sus palabras:** *«por defecto la primera vez que abres la app que coja el idioma del

@@ -46,11 +46,15 @@ const Map<String, String> spanishTable = <String, String>{
   'Artist mix': 'Mix de artista',
   'Genre mix': 'Mix de género',
   'Radio': 'Radio',
-  'Daily Mix {slot}': 'Mix diario {slot}',
-  'Discovery Mix': 'Mix de descubrimiento',
-  'Deep Cuts': 'Joyas ocultas',
-  'Artist Mix': 'Mix de artista',
-  'Genre Mix': 'Mix de género',
+  // Los TÍTULOS de los mixes («Daily Mix 1», «AC/DC Mix») se quedan en inglés
+  // por decisión del owner (D-416): son nombres propios. Y hay un motivo de
+  // coherencia además del de estilo: el título que se ve lo construye el
+  // SERVIDOR (`mix_publisher_store.py:170`), y `mixCardTitle` es sólo la
+  // reserva de cuando no llega ninguno. Traducir la reserva daría un título en
+  // español donde el resto están en inglés, que es peor que no traducir.
+  //
+  // Las etiquetas del TIPO —«Daily mix», «Artist mix», en minúscula— sí se
+  // traducen arriba: ésas son descriptores del cliente, no nombres.
   "Couldn't open Last.fm. Try again in a moment.":
       'No se pudo abrir Last.fm. Inténtalo de nuevo en un momento.',
   '1 song': '1 canción',
