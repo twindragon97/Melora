@@ -11,6 +11,75 @@ const Map<String, String> spanishTable = <String, String>{
   'Language': 'Idioma',
   'Auto follows your device language. The Spanish translation is still in progress, so some text is still in English.':
       'Auto sigue el idioma de tu dispositivo. La traducción al español está en curso, así que parte del texto se ve todavía en inglés.',
+  // Estructura compartida (tramo 2). «D» = diccionario del owner, «M» = mía.
+  // Disponibilidad de pista.
+  'On your server': 'En tu servidor', // D stAvailable
+  'On server': 'En el servidor', // M (variante desktop de la anterior)
+  'Downloading': 'Descargando', // D
+  'Queued': 'En cola', // D
+  'Matching…': 'Buscando coincidencia…', // M
+  'Needs your pick': 'Elige una versión', // D stAwaiting
+  'Failed': 'Falló', // D
+  'Not on your server': 'No está en tu servidor', // D stUnavailable
+  'Not on server': 'No está en el servidor', // M
+  'No longer available': 'Ya no está disponible', // M
+  'Saved to your server, not your phone':
+      'Se guardan en tu servidor, no en el móvil', // D toYourServer
+  'Saved to your server, not this computer':
+      'Se guardan en tu servidor, no en este ordenador', // M
+  // Acciones de pista.
+  'Play': 'Reproducir', // D
+  'Play next': 'Reproducir a continuación', // M
+  'Add to queue': 'Añadir a la cola', // M
+  'Add to playlist': 'Añadir a playlist', // D
+  'Like': 'Añadir a favoritos', // M (vocabulario de favAdded)
+  'Unlike': 'Quitar de favoritos', // M (vocabulario de favRemoved)
+  'Go to album': 'Ir al álbum', // M
+  'Go to artist': 'Ir al artista', // M
+  'Go to radio': 'Ir a la radio', // M
+  'Download': 'Descargar', // D
+  'Cancel download': 'Cancelar descarga', // M
+  'Try again': 'Reintentar', // D retry
+  'Choose version': 'Elegir versión', // M
+  'Move up in queue': 'Subir en la cola', // M
+  'Choose': 'Elegir', // D
+  // Confianza de coincidencia.
+  'High': 'Alta', // M
+  'Medium': 'Media', // M
+  'Low': 'Baja', // M
+  // Primitivas del design system.
+  // NO sale del diseño, aunque el tramo 2 lo anotó como tal: su diccionario
+  // traduce «Only you can see this» → «Solo tú ves esto», que es OTRA cadena.
+  // Ésta es nuestra, por analogía con esa, y el owner puede corregirla.
+  'Only yours': 'Solo tuyo',
+  'Restricted': 'Restringido', // M
+  "You don't have permission to view this section":
+      'No tienes permiso para ver esta sección', // M
+  'MB': 'MB', // M (símbolo, no cambia)
+  'MB/s': 'MB/s', // M (símbolo, no cambia)
+  '/': '/', // M (símbolo, no cambia)
+  ' · ': ' · ', // M (símbolo, no cambia)
+  '—': '—', // M (símbolo, no cambia)
+  'ETA —': 'Quedan —', // M
+  'ETA {seconds}s': 'Quedan {seconds}s', // M
+  'ETA {minutes}m {seconds}s': 'Quedan {minutes}m {seconds}s', // M
+  'Speed': 'Velocidad', // M
+  'Server free space': 'Espacio libre en el servidor', // M
+  // Filas y tarjetas.
+  'Mix': 'Mix', // M (como «Mix diario»)
+  '#': '#', // M (símbolo, no cambia)
+  'Title': 'Título', // M
+  'Album': 'Álbum', // D albumOf
+  'State': 'Estado', // M
+  'Time': 'Duración', // M
+  'Cancelled': 'Cancelada', // M (en la línea de «Falló»)
+  // Navegación.
+  'Search': 'Buscar', // D searchTitle
+  'Library': 'Biblioteca', // M (D dice «Tu biblioteca» para otra cosa)
+  'Downloads': 'Descargas', // D
+  'Profile': 'Perfil', // M
+  'Settings': 'Ajustes', // D
+  'Administration': 'Administración', // M
   // 4. Home.
   'Home': 'Inicio',
   'Link Last.fm to get recommendations built from what you actually listen to':

@@ -27,7 +27,8 @@ import '../profile/profile_screen.dart' show serverHost;
 import 'desktop_shell.dart' show activeDesktopDownloadsCount;
 
 /// Entradas del sidebar y la ruta raíz que las marca como activas.
-const List<(NavGlyph, String, String)> _sidebarEntries =
+/// Getter y no `const`: la etiqueta depende del idioma activo en cada lectura.
+List<(NavGlyph, String, String)> get _sidebarEntries =>
     <(NavGlyph, String, String)>[
       (NavGlyph.home, AppStrings.navHome, Routes.home),
       (NavGlyph.search, AppStrings.navSearch, Routes.search),

@@ -50,7 +50,9 @@ class MobileShell extends ConsumerWidget {
   /// geométrico (M:L1406); aquí se sustituyeron por iconos reconocibles a
   /// petición del owner, conservando lo que sí comunica la selección: contorno
   /// blanco, y relleno de degradado en la pestaña activa.
-  static const List<_MobileTab> _tabs = <_MobileTab>[
+  ///
+  /// Getter y no `const`: la etiqueta depende del idioma activo en cada lectura.
+  static List<_MobileTab> get _tabs => <_MobileTab>[
     _MobileTab(AppStrings.navHome, NavGlyph.home),
     _MobileTab(AppStrings.navSearch, NavGlyph.search),
     _MobileTab(AppStrings.navLibrary, NavGlyph.library),

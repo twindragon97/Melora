@@ -30,7 +30,8 @@ const Map<Availability, TrackAction> _primaryActionByAvailability =
       Availability.notAvailable: TrackAction.download,
     };
 
-const Map<TrackAction, String> _primaryActionLabels = <TrackAction, String>{
+/// Getter y no `const`: la etiqueta depende del idioma activo en cada lectura.
+Map<TrackAction, String> get _primaryActionLabels => <TrackAction, String>{
   TrackAction.play: AppStrings.actionPlay,
   TrackAction.retryDownload: AppStrings.actionRetryDownload,
   TrackAction.choosePick: AppStrings.actionChoosePick,

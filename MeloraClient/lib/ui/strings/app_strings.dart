@@ -35,33 +35,38 @@ abstract final class AppStrings {
     final bool isMobile = shell == MeloraShell.mobile;
     switch (availability) {
       case Availability.available:
-        return isMobile ? 'On your server' : 'On server';
+        return isMobile
+            ? AppCatalog.of('On your server')
+            : AppCatalog.of('On server');
       case Availability.downloading:
-        return 'Downloading';
+        return AppCatalog.of('Downloading');
       case Availability.queued:
-        return 'Queued';
+        return AppCatalog.of('Queued');
       case Availability.matching:
-        return 'Matching…';
+        return AppCatalog.of('Matching…');
       case Availability.needsPick:
-        return 'Needs your pick';
+        return AppCatalog.of('Needs your pick');
       case Availability.failed:
-        return 'Failed';
+        return AppCatalog.of('Failed');
       case Availability.notAvailable:
-        return isMobile ? 'Not on your server' : 'Not on server';
+        return isMobile
+            ? AppCatalog.of('Not on your server')
+            : AppCatalog.of('Not on server');
     }
   }
 
   /// Etiqueta de una fila que el proveedor ya no tiene (D-258). Texto
   /// revisable; es la señal que no depende del color.
-  static const String trackNoLongerAvailable = 'No longer available';
+  static String get trackNoLongerAvailable =>
+      AppCatalog.of('No longer available');
 
   /// Aviso de que el audio descargado vive en el servidor, no en el
   /// dispositivo del usuario. Diverge entre móvil ("phone") y desktop
   /// ("this computer").
   static String savedToServerNotYourDevice(MeloraShell shell) {
     return shell == MeloraShell.mobile
-        ? 'Saved to your server, not your phone'
-        : 'Saved to your server, not this computer';
+        ? AppCatalog.of('Saved to your server, not your phone')
+        : AppCatalog.of('Saved to your server, not this computer');
   }
 
   // ---------------------------------------------------------------------
@@ -69,32 +74,32 @@ abstract final class AppStrings {
   // contextual de desktop.
   // ---------------------------------------------------------------------
 
-  static const String actionPlay = 'Play';
-  static const String actionPlayNext = 'Play next';
-  static const String actionAddToQueue = 'Add to queue';
-  static const String actionAddToPlaylist = 'Add to playlist';
-  static const String actionLike = 'Like';
-  static const String actionUnlike = 'Unlike';
-  static const String actionGoToAlbum = 'Go to album';
-  static const String actionGoToArtist = 'Go to artist';
-  static const String actionGoToRadio = 'Go to radio';
-  static const String actionDownload = 'Download';
-  static const String actionCancelDownload = 'Cancel download';
-  static const String actionRetryDownload = 'Try again';
-  static const String actionChoosePick = 'Choose version';
-  static const String actionReprioritise = 'Move up in queue';
+  static String get actionPlay => AppCatalog.of('Play');
+  static String get actionPlayNext => AppCatalog.of('Play next');
+  static String get actionAddToQueue => AppCatalog.of('Add to queue');
+  static String get actionAddToPlaylist => AppCatalog.of('Add to playlist');
+  static String get actionLike => AppCatalog.of('Like');
+  static String get actionUnlike => AppCatalog.of('Unlike');
+  static String get actionGoToAlbum => AppCatalog.of('Go to album');
+  static String get actionGoToArtist => AppCatalog.of('Go to artist');
+  static String get actionGoToRadio => AppCatalog.of('Go to radio');
+  static String get actionDownload => AppCatalog.of('Download');
+  static String get actionCancelDownload => AppCatalog.of('Cancel download');
+  static String get actionRetryDownload => AppCatalog.of('Try again');
+  static String get actionChoosePick => AppCatalog.of('Choose version');
+  static String get actionReprioritise => AppCatalog.of('Move up in queue');
 
   /// Píldora corta de `needsPick` dentro de una fila ("Choose" en el
   /// prototipo). El menú y la hoja usan el texto largo, [actionChoosePick].
-  static const String rowActionChoose = 'Choose';
+  static String get rowActionChoose => AppCatalog.of('Choose');
 
   // ---------------------------------------------------------------------
   // Confianza de coincidencia (`D-33`): nunca un porcentaje.
   // ---------------------------------------------------------------------
 
-  static const String matchConfidenceHigh = 'High';
-  static const String matchConfidenceMedium = 'Medium';
-  static const String matchConfidenceLow = 'Low';
+  static String get matchConfidenceHigh => AppCatalog.of('High');
+  static String get matchConfidenceMedium => AppCatalog.of('Medium');
+  static String get matchConfidenceLow => AppCatalog.of('Low');
 
   // ---------------------------------------------------------------------
   // Bloque B4a: primitivas del design system.
@@ -102,27 +107,31 @@ abstract final class AppStrings {
 
   /// Etiqueta que marca una sección como privada del usuario actual
   /// (`section_header.dart`).
-  static const String sectionOnlyYours = 'Only yours';
+  static String get sectionOnlyYours => AppCatalog.of('Only yours');
 
   /// Título y mensaje genéricos de `RestrictedState`: explican que faltan
   /// permisos sin revelar qué contiene la sección restringida.
-  static const String restrictedStateTitle = 'Restricted';
-  static const String restrictedStateMessage =
-      "You don't have permission to view this section";
+  static String get restrictedStateTitle => AppCatalog.of('Restricted');
+  static String get restrictedStateMessage =>
+      AppCatalog.of("You don't have permission to view this section");
 
   // Línea de datos de `download_bar.dart`. Solo se usan los campos que
   // `DownloadProgress` realmente trae: el widget nunca inventa un dato.
-  static const String downloadBarSizeUnit = 'MB';
-  static const String downloadBarSpeedUnit = 'MB/s';
-  static const String downloadBarOf = '/';
-  static const String downloadBarSegmentSeparator = ' · ';
+  // Las unidades y los separadores no cambian de idioma, pero pasan por el
+  // catálogo igualmente, para poder cambiarlos (p. ej. a MiB) en un sólo
+  // sitio.
+  static String get downloadBarSizeUnit => AppCatalog.of('MB');
+  static String get downloadBarSpeedUnit => AppCatalog.of('MB/s');
+  static String get downloadBarOf => AppCatalog.of('/');
+  static String get downloadBarSegmentSeparator => AppCatalog.of(' · ');
   // D-272: una descarga con bytes medibles cuya velocidad caducó (o aún no
   // llegó) enseña guion, no calla el segmento.
-  static const String downloadBarSpeedUnknown = '—';
-  static const String downloadBarEtaUnknown = 'ETA —';
-  static const String downloadsSpeedLabel = 'Speed';
-  static const String downloadsSpeedNone = '—';
-  static const String downloadsServerFreeSpaceLabel = 'Server free space';
+  static String get downloadBarSpeedUnknown => AppCatalog.of('—');
+  static String get downloadBarEtaUnknown => AppCatalog.of('ETA —');
+  static String get downloadsSpeedLabel => AppCatalog.of('Speed');
+  static String get downloadsSpeedNone => AppCatalog.of('—');
+  static String get downloadsServerFreeSpaceLabel =>
+      AppCatalog.of('Server free space');
 
   static String downloadBarSizeLabel({
     required int downloadedBytes,
@@ -143,11 +152,15 @@ abstract final class AppStrings {
   /// "ETA 3m 05s".
   static String downloadBarEtaLabel(int etaSeconds) {
     if (etaSeconds < 60) {
-      return 'ETA ${etaSeconds}s';
+      return AppCatalog.of(
+        'ETA {seconds}s',
+      ).replaceAll('{seconds}', '$etaSeconds');
     }
     final int minutes = etaSeconds ~/ 60;
     final String seconds = (etaSeconds % 60).toString().padLeft(2, '0');
-    return 'ETA ${minutes}m ${seconds}s';
+    return AppCatalog.of(
+      'ETA {minutes}m {seconds}s',
+    ).replaceAll('{minutes}', '$minutes').replaceAll('{seconds}', seconds);
   }
 
   // ---------------------------------------------------------------------
@@ -155,15 +168,15 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   /// Insignia de `MixCard`.
-  static const String mixBadgeLabel = 'Mix';
+  static String get mixBadgeLabel => AppCatalog.of('Mix');
 
   // Cabecera de `TrackTableRow` (desktop). Las columnas de acción, ♥ y ✕
   // no llevan texto de cabecera, solo espacio reservado.
-  static const String trackTableColumnIndex = '#';
-  static const String trackTableColumnTitle = 'Title';
-  static const String trackTableColumnAlbum = 'Album';
-  static const String trackTableColumnState = 'State';
-  static const String trackTableColumnDuration = 'Time';
+  static String get trackTableColumnIndex => AppCatalog.of('#');
+  static String get trackTableColumnTitle => AppCatalog.of('Title');
+  static String get trackTableColumnAlbum => AppCatalog.of('Album');
+  static String get trackTableColumnState => AppCatalog.of('State');
+  static String get trackTableColumnDuration => AppCatalog.of('Time');
 
   /// Duración de una pista en `m:ss`, para la columna Time de la tabla y la
   /// fila compacta de móvil.
@@ -178,19 +191,20 @@ abstract final class AppStrings {
   /// (`hero_header.dart`). `Availability` no tiene un estado "cancelled"
   /// propio (ver `domain/track_list.dart`), así que no sale de
   /// `availabilityLabel`.
-  static const String downloadSummaryCancelledLabel = 'Cancelled';
+  static String get downloadSummaryCancelledLabel =>
+      AppCatalog.of('Cancelled');
 
   // ---------------------------------------------------------------------
   // Navegación (pestañas móviles y entradas de sidebar de desktop).
   // ---------------------------------------------------------------------
 
-  static const String navHome = 'Home';
-  static const String navSearch = 'Search';
-  static const String navLibrary = 'Library';
-  static const String navDownloads = 'Downloads';
-  static const String navProfile = 'Profile';
-  static const String navSettings = 'Settings';
-  static const String navAdmin = 'Administration';
+  static String get navHome => AppCatalog.of('Home');
+  static String get navSearch => AppCatalog.of('Search');
+  static String get navLibrary => AppCatalog.of('Library');
+  static String get navDownloads => AppCatalog.of('Downloads');
+  static String get navProfile => AppCatalog.of('Profile');
+  static String get navSettings => AppCatalog.of('Settings');
+  static String get navAdmin => AppCatalog.of('Administration');
 
   // ---------------------------------------------------------------------
   // 1. Splash. Textos del prototipo (`STR.en`, M:L904).
@@ -1076,7 +1090,7 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String playerQueue = 'Queue';
-  static const String playerAddToPlaylist = actionAddToPlaylist;
+  static String get playerAddToPlaylist => actionAddToPlaylist;
   static const String playerNowPlaying = 'Now playing';
   static const String playerPrevious = 'Previous';
   static const String playerNext = 'Next';
@@ -2910,7 +2924,7 @@ abstract final class AppStrings {
   static String retryConfirmMessage(String title) =>
       '“$title” failed to download before. Melora will try to download it '
       'again.';
-  static const String retryConfirmAction = actionRetryDownload;
+  static String get retryConfirmAction => actionRetryDownload;
   static const String downloadRequested = 'Added to your downloads';
 
   /// Toast al pedir una descarga, con el formato del prototipo

@@ -234,6 +234,27 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
 - **Ojo con el par que se parece:** las **etiquetas del tipo** de mix sí se traducen («MIX DIARIO»); los
   **títulos** no. Ver D-416.
 
+### 6.3.bis Trampas que descubrió el tramo 2, para los ocho que quedan
+
+1. **La prueba de claves exige un LITERAL dentro de `AppCatalog.of(`.** Un ternario dentro
+   (`AppCatalog.of(c ? 'a' : 'b')`) la pone roja a propósito. El ternario va **fuera**:
+   `c ? AppCatalog.of('a') : AppCatalog.of('b')`.
+2. **`spanishTable` es un `const Map`, así que una clave repetida es un ERROR DE COMPILACIÓN.** A partir del tramo
+   3 hay que **comprobar si la clave ya existe** y reutilizar la entrada en vez de añadirla: «Download», «Search»,
+   «Settings», «Library», «Play» y «Album» ya están puestas.
+3. **Un `const` que se quita no es sólo para que compile.** Varias listas (`_sidebarEntries`, `_tabs`,
+   `_primaryActionLabels`) se evaluaban **una sola vez**, así que **no se actualizarían al cambiar de idioma con la
+   app abierta**. Convertirlas en getters arregla un defecto, no sólo un error del compilador.
+4. **Un valor por omisión de parámetro no puede ser dinámico.** El patrón que funcionó (`restricted_state.dart`):
+   el parámetro pasa a `String?` y se resuelve con `?? AppStrings.…` dentro del `build`, dejando el constructor
+   `const`.
+5. **Verificar las atribuciones «del diseño», no creerlas.** El tramo 2 marcó «Only yours» → «Solo tuyo» como
+   sacada del diccionario del owner, y **no lo es**: su diccionario traduce *«Only you can see this»*, que es otra
+   cadena. Comprobé las demás y **cuatro de cuatro eran correctas**, así que fue un caso aislado — pero «viene de
+   su diccionario» es justamente la afirmación que me permite no revisar la voz, así que **se comprueba**.
+6. **Medir DESPUÉS del último cambio.** El tramo 2 entregó una medición tomada antes de su última edición. No
+   rompió nada, pero una medición que no cubre el árbol que se entrega no es una medición.
+
 ### 6.4 Lo que falta por cerrar del propio mecanismo
 
 - ~~No hay prueba de cobertura de claves.~~ **Hecha** (`test/architecture/translation_keys_match_test.dart`), y es

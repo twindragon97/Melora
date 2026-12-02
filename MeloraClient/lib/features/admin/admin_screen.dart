@@ -86,9 +86,9 @@ class AdminScreen extends ConsumerWidget {
       // sección restringida.
       return Scaffold(
         backgroundColor: AppColors.app,
-        body: const SafeArea(
+        body: SafeArea(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
               pageSideGap,
               pageTopGap,
               pageSideGap,
@@ -97,7 +97,7 @@ class AdminScreen extends ConsumerWidget {
             child: Column(
               children: <Widget>[
                 PageHeader(title: AppStrings.navAdmin, small: true),
-                Expanded(
+                const Expanded(
                   child: Center(
                     child: RestrictedState(shell: MeloraShell.mobile),
                   ),

@@ -11,8 +11,8 @@ class RestrictedState extends StatelessWidget {
   const RestrictedState({
     required this.shell,
     this.icon = Icons.lock_outline,
-    this.title = AppStrings.restrictedStateTitle,
-    this.message = AppStrings.restrictedStateMessage,
+    this.title,
+    this.message,
     this.actionLabel,
     this.onActionTap,
     super.key,
@@ -20,8 +20,10 @@ class RestrictedState extends StatelessWidget {
 
   final MeloraShell shell;
   final IconData icon;
-  final String title;
-  final String message;
+  /// Si es null se usa el texto genérico en el idioma activo; un valor por
+  /// defecto no puede ser `const` porque el texto depende del idioma.
+  final String? title;
+  final String? message;
   final String? actionLabel;
   final VoidCallback? onActionTap;
 
@@ -29,8 +31,8 @@ class RestrictedState extends StatelessWidget {
   Widget build(BuildContext context) {
     return StateLayout(
       icon: icon,
-      title: title,
-      message: message,
+      title: title ?? AppStrings.restrictedStateTitle,
+      message: message ?? AppStrings.restrictedStateMessage,
       actionLabel: actionLabel,
       onActionTap: onActionTap,
       tileGradient: StateGradients.restricted,
