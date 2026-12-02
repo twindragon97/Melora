@@ -105,22 +105,22 @@ class HeroHeader extends StatelessWidget {
   }
 
   /// Une, en el orden de `TrackListDownloadSummary`, los contadores
-  /// distintos de cero con su etiqueta de disponibilidad. `cancelled` no
-  /// tiene una `Availability` propia, así que usa su propia etiqueta.
+  /// distintos de cero con su frase de recuento. `cancelled` no tiene una
+  /// `Availability` propia, así que usa su propia frase.
   String? _summaryLine(TrackListDownloadSummary summary) {
+    String count(Availability availability, int number) =>
+        AppStrings.availabilityCountLabel(availability, number, shell);
     final List<String> segments = <String>[
       if (summary.available != 0)
-        '${summary.available} ${AppStrings.availabilityLabel(Availability.available, shell)}',
+        count(Availability.available, summary.available),
       if (summary.downloading != 0)
-        '${summary.downloading} ${AppStrings.availabilityLabel(Availability.downloading, shell)}',
-      if (summary.queued != 0)
-        '${summary.queued} ${AppStrings.availabilityLabel(Availability.queued, shell)}',
+        count(Availability.downloading, summary.downloading),
+      if (summary.queued != 0) count(Availability.queued, summary.queued),
       if (summary.needsPick != 0)
-        '${summary.needsPick} ${AppStrings.availabilityLabel(Availability.needsPick, shell)}',
-      if (summary.failed != 0)
-        '${summary.failed} ${AppStrings.availabilityLabel(Availability.failed, shell)}',
+        count(Availability.needsPick, summary.needsPick),
+      if (summary.failed != 0) count(Availability.failed, summary.failed),
       if (summary.cancelled != 0)
-        '${summary.cancelled} ${AppStrings.downloadSummaryCancelledLabel}',
+        AppStrings.cancelledCountLabel(summary.cancelled),
     ];
     if (segments.isEmpty) {
       return null;

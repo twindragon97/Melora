@@ -199,6 +199,26 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
   entrada en la tabla, **se ve el inglés**, nunca un hueco.
 - **Las cadenas con valores dentro llevan marcadores en la clave** —`'Ready when you are, {name}'`,
   `'{count} songs'`— y se rellenan después con `replaceAll`. **El inglés que se ve no cambia.**
+
+  **Y esa regla ya ha costado una vuelta, así que va con una advertencia práctica:** al dar cadena propia a los
+  recuentos (§6.3.bis 2.bis), el primer intento cambió el inglés de **«1 Queued»** a **«1 queued»** y de
+  **«1 Needs your pick»** a **«1 to pick»** — una mejora de redacción, pero un cambio— y **tumbó 29 pruebas** que
+  fijaban el texto antiguo en toda la batería. Se revirtió el inglés, se quedó el español, y las 29 volvieron a
+  verde solas.
+
+  **Dos cosas que hay que llevar a cada encargo a partir de aquí:**
+  - **El agente ejecutó sólo sus ficheros y no vio ninguna de las 29.** Para una cadena que **ya se mostraba**, la
+    batería entera es la única medición que vale, y la ejecuto yo.
+  - **Antes de recomponer un texto visible, buscar el literal antiguo en `test/`.** Eso habría enseñado las 29
+    antes de tocar nada.
+
+  **Y de paso se destapó una prueba tautológica:** la que cubría esa línea construía lo esperado **con la misma
+  función que medía** (`'4 ${AppStrings.availabilityLabel(...)}'`), así que habría pasado con cualquier
+  concatenación, rota incluida. La nueva fija el texto literal. Van varias pruebas vacuas encontradas en este
+  proyecto y **todas tenían esta forma: la expectativa calculada con el código bajo prueba**.
+
+  **Fleco anotado aquí para que no se pierda:** «4 On your server» es inglés raro, con mayúscula a mitad de frase.
+  **Se queda como está** porque el encargo del owner es el español; arreglarlo es una mejora aparte.
 - **Las funciones de cada sección se convierten DENTRO de su tramo**, no en un tramo aparte al final. Si se dejan
   para después, cada pantalla queda con islas en inglés.
 - **Quitar `const` en los sitios de llamada es obligatorio y mi estimación se quedó corta:** dije 40 en toda la
@@ -207,8 +227,8 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
 
 ### 6.2 El orden de los tramos (D-414: las pantallas del owner primero)
 
-1. ~~Inicio~~ + la infraestructura. **Hecho.**
-2. **La estructura compartida**, que es lo siguiente **y no una pantalla**: las **líneas 27-196** — estados de
+1. ~~Inicio~~ + la infraestructura. **HECHO** (T1, con el selector de idioma, que estaba muerto).
+2. **HECHO (T2). La estructura compartida**, que no es una pantalla: las **líneas 27-196** — estados de
    disponibilidad, acciones de pista, confianza de coincidencia, primitivas del *design system*, filas y tarjetas,
    y la **navegación**. Sin esto Inicio se sigue viendo a medias, y lo digo **medido sobre la captura**, no a ojo:
    «Only yours» es `sectionOnlyYours` (línea **105**) y las etiquetas de la barra inferior son `navSearch`,
@@ -218,7 +238,12 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
    líneas** y es un tramo propio, no la cola de éste. Y «Powered by Last.fm» no está ahí: es `lastFmPoweredBy`,
    línea **1607**, o sea que cae en el tramo de Last.fm. **Definir un tramo por un número recordado en vez de
    medido es como se cuelan los tramos imposibles.**
-3. Búsqueda, Biblioteca y sus índices. 4. Álbum, Artista, Lista. 5. Reproductor y Cola. 6. Descargas.
+3. **HECHO (T3).** Búsqueda, Biblioteca y sus índices. 4. **HECHO (T4).** Álbum, Artista, Lista.
+
+**Lo que queda, y el orden recomendado tras lo aprendido:** 5. **Historial antes que el Reproductor**, porque
+arregla el «Actualizado Mon, Oct 5» de una pantalla ya dada por hecha y porque las palabras del owner para las
+fechas (Hoy, Ayer, Esta semana, hace 3 días) están en la tabla de referencia. 6. Reproductor y Cola — ojo a
+§117 C: **guardar el tipo y resolver el texto al pintar**. 7. Descargas.
 7. Perfil y Ajustes. 8. Favoritos, Historial, Crear/Editar lista. 9. Arranque, Conectar, Entrar.
 10. Last.fm y la importación de Spotify. 11. **Administración al final**: son ~1090 líneas, la sección más grande
     con diferencia, y la que el owner menos mira.
@@ -282,6 +307,23 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
 2. **`spanishTable` es un `const Map`, así que una clave repetida es un ERROR DE COMPILACIÓN.** A partir del tramo
    3 hay que **comprobar si la clave ya existe** y reutilizar la entrada en vez de añadirla: «Download», «Search»,
    «Settings», «Library», «Play» y «Album» ya están puestas.
+
+   **Pero reutilizar tiene un límite, y la revisión adelantada lo señaló antes de que doliera: una clave inglesa
+   admite UNA sola traducción, y el español tiene género y número.** «Saved» → «Guardado» funciona para un álbum y
+   **no** para una playlist; «Cancelled» → «Cancelada» para una descarga y no para un pedido. Hoy ninguna choca,
+   pero la regla de «reutiliza si existe» empuja justo hacia ese choque.
+
+   **La regla completa, entonces: reutilizar SÓLO si el español sirve igual en género y número.** Si no sirve,
+   **se para y se avisa**, no se fuerza ni se duplica la clave. Cuando aparezca el primer choque real se decidirá
+   el mecanismo de desambiguación —la revisión propone un parámetro de contexto en `AppCatalog.of` que la prueba de
+   claves sepa leer— **pero no se inventa antes de tener el caso**, que es como se añaden mecanismos que luego
+   nadie usa.
+
+2.bis. **Un recuento NO es una etiqueta de estado, aunque el inglés lo disimule.** `_summaryLine` pegaba un número
+   a la etiqueta de la fila y en español salía **«3 Falló»**, **«1 Elige una versión»**, **«2 Cancelada»**. En
+   inglés («3 Failed») se sostenía, y por eso llevaba ahí desde siempre sin molestar. **Los recuentos llevan cadena
+   propia con singular y plural**, como `artistAlbumCount`. Lo encontró la revisión adelantada, no una prueba:
+   **ninguna cubría la frase compuesta**.
 3. **Un `const` que se quita no es sólo para que compile.** Varias listas (`_sidebarEntries`, `_tabs`,
    `_primaryActionLabels`) se evaluaban **una sola vez**, así que **no se actualizarían al cambiar de idioma con la
    app abierta**. Convertirlas en getters arregla un defecto, no sólo un error del compilador.
@@ -332,10 +374,30 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
   «1,234,567 oyentes al mes» cuando el diseño del owner escribe «12.480». **Arreglado**, con el separador saliendo
   de `AppCatalog.active`.
 
-  **Y aquí me pasé afirmando, así que queda la corrección:** escribí que era «el único sitio» y que «la clase está
-  cerrada». **Es falso.** Es el único que agrupa **miles**, pero hay **al menos seis** que imprimen **decimales**
-  con `toStringAsFixed(1)` —tamaños de descarga, velocidad, «44.1 kHz», «1.2 TB»— y **en español el decimal es
-  coma**. O sea que la clase sigue **abierta** y es trabajo real pendiente.
+  **Y aquí me pasé afirmando DOS veces, así que quedan las dos correcciones:**
+
+  1. Escribí que era «el único sitio» y que «la clase está cerrada». **Falso.** Es el único que agrupa **miles**,
+     pero hay **al menos seis** que imprimen **decimales** con `toStringAsFixed(1)` —tamaños de descarga,
+     velocidad, «44.1 kHz», «1.2 TB»— y **en español el decimal es coma**. La clase sigue **abierta**.
+  2. **Peor: lo arreglé en código MUERTO y lo conté como un defecto visible resuelto.** `monthlyListenersLabel`
+     **no lo llama nadie en `lib/`** — sólo la prueba que escribió el propio tramo 4. Y no es un descuido
+     pendiente de cablear: **D-52/D-32 ya decidieron que el cliente no muestra ese dato** porque la fuente no es
+     fiable, y está escrito en la cabecera de `artist_screen.dart`.
+
+     El «436K» que **sí** se ve en pantalla viene de la ficha de artista **externo** —lo confirman sus dos
+     secciones, «Acerca de» y «En tu servidor», que son suyas y de ninguna otra— y el servidor lo manda **ya
+     formateado como texto** (`search_responses.dart:456`, `_optionalText`). O sea que es **la misma clase que los
+     títulos de mix (D-416)**: texto del servidor que ninguna traducción del cliente alcanza.
+
+     **Desenlace: la función se RETIRÓ.** No tiene sentido mantener un formateador de miles que nadie llama, así
+     que se fue junto con su entrada en la tabla y sus dos aserciones. O sea que **el separador de miles ya no está
+     «arreglado»: está fuera**, y el único formateo de números que queda en el cliente son los decimales, que
+     siguen abiertos.
+
+     **Lo que esto enseña, y es la parte útil:** antes de arreglar algo que un agente reporta como visible,
+     **comprobar que se ve**. Un `grep` de quién lo llama cuesta un comando. Yo lo arreglé, escribí la corrección
+     del separador en tres sitios y lo conté en un commit — y sólo lo descubrí **mirando la pantalla**, porque el
+     número que salía no era el que yo había arreglado.
 
   **Lo que enseña para los tramos que quedan:** traducir no es sólo cambiar cadenas. **Los formatos** —miles,
   decimales, fechas— también cambian de idioma, y **la prueba de claves no los ve**, porque no hay clave que

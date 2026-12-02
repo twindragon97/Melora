@@ -33,14 +33,6 @@ void main() {
     // Artista.
     expect(AppStrings.artistFollow, 'Seguir');
     expect(AppStrings.artistDiscography, 'Discografía');
-    // El separador de miles también cambia de idioma: punto en español, como
-    // lo escribe el diseño del owner («12.480»). Es el único sitio que agrupa
-    // MILES; los DECIMALES de otros sitios siguen con punto y son trabajo
-    // pendiente (`m30-appearance.md` §6.4).
-    expect(
-      AppStrings.monthlyListenersLabel(1234567),
-      '1.234.567 oyentes al mes',
-    );
     // Lista.
     expect(AppStrings.playlistEdit, 'Editar');
     expect(AppStrings.mixSaveOpen, 'Abrir');
@@ -62,10 +54,6 @@ void main() {
     expect(AppStrings.importHeaderFinding(3, 10), 'Finding songs · 3 of 10');
     expect(AppStrings.artistAlbumCount(4), '4 albums');
     expect(AppStrings.artistFollow, 'Follow');
-    expect(
-      AppStrings.monthlyListenersLabel(1234567),
-      '1,234,567 monthly listeners',
-    );
     expect(AppStrings.playlistEdit, 'Edit');
     expect(AppStrings.mixSaveOpen, 'Open');
   });

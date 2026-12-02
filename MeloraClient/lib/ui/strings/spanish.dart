@@ -23,6 +23,21 @@ const Map<String, String> spanishTable = <String, String>{
   'Not on your server': 'No está en tu servidor', // D stUnavailable
   'Not on server': 'No está en el servidor', // M
   'No longer available': 'Ya no está disponible', // M
+  // Recuentos de pistas por estado: concuerdan con el número, no con la fila.
+  '{count} On your server': '{count} en tu servidor', // M
+  '{count} On server': '{count} en el servidor', // M
+  '{count} Downloading': '{count} descargando', // M
+  '{count} Queued': '{count} en cola', // M
+  '{count} Matching…': '{count} buscando coincidencia', // M
+  '{count} Needs your pick': '{count} por elegir', // M
+  '1 Failed': '1 fallida', // M
+  '{count} Failed': '{count} fallidas', // M
+  '1 Cancelled': '1 cancelada', // M
+  '{count} Cancelled': '{count} canceladas', // M
+  '1 Not on your server': '1 no está en tu servidor', // M
+  '{count} Not on your server': '{count} no están en tu servidor', // M
+  '1 Not on server': '1 no está en el servidor', // M
+  '{count} Not on server': '{count} no están en el servidor', // M
   'Saved to your server, not your phone':
       'Se guardan en tu servidor, no en el móvil', // D toYourServer
   'Saved to your server, not this computer':
@@ -72,7 +87,6 @@ const Map<String, String> spanishTable = <String, String>{
   'Album': 'Álbum', // D albumOf
   'State': 'Estado', // M
   'Time': 'Duración', // M
-  'Cancelled': 'Cancelada', // M (en la línea de «Falló»)
   // Navegación.
   'Search': 'Buscar', // D searchTitle
   'Library': 'Biblioteca', // M (D dice «Tu biblioteca» para otra cosa)
@@ -264,7 +278,6 @@ const Map<String, String> spanishTable = <String, String>{
   'This artist could not be found': 'No se encontró este artista', // M
   'This artist cannot be loaded from outside your server right now. Try again later':
       'Este artista no se puede cargar desde fuera de tu servidor ahora mismo. Inténtalo más tarde', // M
-  '{count} monthly listeners': '{count} oyentes al mes', // D M/E followers
   'Edit': 'Editar', // M
   'This mix could not be found': 'No se encontró este mix', // M
   "Couldn't load this mix": 'No se pudo cargar este mix', // M

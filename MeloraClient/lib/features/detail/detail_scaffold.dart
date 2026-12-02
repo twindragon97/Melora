@@ -865,7 +865,11 @@ class StateCountChip extends StatelessWidget {
           ),
           const SizedBox(width: 7),
           Text(
-            '$count ${AppStrings.availabilityLabel(availability, MeloraShell.mobile)}',
+            AppStrings.availabilityCountLabel(
+              availability,
+              count,
+              MeloraShell.mobile,
+            ),
             style: AppTypography.chip.copyWith(
               fontSize: 12,
               fontWeight: FontWeight.w700,

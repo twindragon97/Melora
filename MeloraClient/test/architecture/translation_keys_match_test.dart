@@ -160,6 +160,53 @@ void main() {
     expect(stale, isEmpty);
   });
 
+  test('cada traducción conserva los marcadores {…} de su clave', () {
+    // Marcador: cualquier cosa entre llaves, sin llaves dentro. Es amplio a
+    // propósito: `{ count }` o `{cuenta}` cuentan como marcadores distintos
+    // de `{count}` y se reportan, en vez de pasar por no casar con la regla.
+    // Se comparan conjuntos (el español reordena) y no cuántas veces aparece:
+    // `replaceAll` sustituye todas las apariciones, así que repetir un
+    // marcador en el valor no pierde ni cambia información.
+    final RegExp placeholder = RegExp(r'\{[^{}]*\}');
+    Set<String> placeholdersOf(String text) => <String>{
+      for (final RegExpMatch match in placeholder.allMatches(text))
+        match.group(0)!,
+    };
+
+    final List<String> mismatches = <String>[];
+    int keysWithPlaceholders = 0;
+    spanishTable.forEach((String key, String value) {
+      final Set<String> inKey = placeholdersOf(key);
+      final Set<String> inValue = placeholdersOf(value);
+      if (inKey.isNotEmpty) {
+        keysWithPlaceholders++;
+      }
+      final Set<String> missing = inKey.difference(inValue);
+      final Set<String> extra = inValue.difference(inKey);
+      if (missing.isNotEmpty || extra.isNotEmpty) {
+        mismatches.add(
+          'clave "$key" -> valor "$value"\n'
+          '    marcadores que faltan en el valor: $missing\n'
+          '    marcadores que sobran en el valor: $extra',
+        );
+      }
+    });
+
+    expect(
+      keysWithPlaceholders,
+      greaterThan(0),
+      reason: 'La prueba no encontró ninguna clave con marcadores.',
+    );
+    expect(
+      mismatches,
+      isEmpty,
+      reason:
+          'La traducción pierde o renombra un marcador de su clave: el '
+          'usuario vería el texto sin el valor. Hay que escribirlo igual '
+          'que en la clave inglesa.',
+    );
+  });
+
   test('toda clave de spanishTable aparece en un AppCatalog.of de lib/', () {
     final Set<String> usedInCode = <String>{
       for (final _CodeKey key in codeKeys) key.text,

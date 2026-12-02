@@ -4615,6 +4615,34 @@ ADR-0017; no se cambia el código, porque un almacén lento lo es igual en mitad
 **D. La reanudación puede seguir tardando hasta 30 s.** Ahora la espera **se ve** (el control lo dice), pero no se
 acorta. Acortarla es otra decisión, y pasa por preguntarse cuánto tiene sentido esperar a un almacén colgado.
 
+## 117. La revisión ADELANTADA del idioma: lo que deja abierto a propósito (2026-12-02)
+
+Pedí una revisión **a los cuatro tramos**, no al final, con un argumento de coste: quedan **veinte y pico** tramos
+que van a **copiar el patrón**, así que un defecto de patrón cuesta cuatro ficheros ahora y veinticinco después.
+**Valió la pena:** encontró un defecto medio que ninguna prueba cubría —los recuentos pegados a la etiqueta de
+estado, que en inglés se sostenían («3 Failed») y en español salían rotos («3 Falló»)—, ya arreglado. Esto es lo
+que **no** se arregla:
+
+**A. Una clave inglesa admite UNA traducción, y el español tiene género y número.** Hoy conviven «Saved» →
+«Guardado» y «Recently added» usada como sección y como criterio de orden, y **todas se leen bien**. El choque
+llegará cuando un tramo necesite «Saved» para una playlist (femenino) o «Cancelled» en plural. **No se inventa el
+mecanismo antes de tener el caso**; lo que sí está puesto es la regla: *reutilizar sólo si el español sirve igual
+en género y número, y si no, parar y avisar* (`m30-appearance.md` §6.3.bis).
+
+**B. Las FECHAS, como los decimales.** `'Updated {date}'` se rellena con `historyDateLabel`, que tiene los días y
+los meses en inglés fijo, así que con el español activo sale **«Actualizado Mon, Oct 5»** — y además el orden
+día/mes del español es otro. Lo arregla el tramo de Historial, que es donde vive esa función; conviene que sepa
+que **también la usa la cabecera de mix**.
+
+**C. Texto ya traducido guardado en el estado.** La cola guarda el texto resuelto de «Playing from», así que si se
+cambia de idioma **mientras suena algo**, ese texto se queda en el idioma anterior hasta la siguiente
+reproducción. No se guarda en disco. **Es una clase que crece en el tramo 5** (Reproductor y Cola): ahí hay que
+guardar **el tipo** y resolver el texto al pintar.
+
+**D. Coste de los getters: aceptable, con un matiz medido.** `AppCatalog.of` es una lectura de un mapa constante.
+El único getter de colección que se lee **por fila** es `_primaryActionLabels`, que monta un mapa de 5 entradas por
+fila de pista. Es barato; si algún día molesta, un `switch` lo elimina sin perder el idioma.
+
 ## 116. El RE-CIERRE de M30: lo que encontró la segunda vuelta y se deja abierto (2026-12-01)
 
 Re-revisión **BLOCK** y re-auditoría **PASS** sobre `70f30558..HEAD`. El bloqueante lo decidió el owner y está

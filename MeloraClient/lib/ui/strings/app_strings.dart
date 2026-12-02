@@ -55,6 +55,47 @@ abstract final class AppStrings {
     }
   }
 
+  /// Recuento de pistas en un estado («3 fallidas», «1 por elegir»). No
+  /// reutiliza [availabilityLabel]: esa es el estado de UNA fila («Falló») y
+  /// pegada a un número no concuerda en español. Sólo `available` y
+  /// `notAvailable` distinguen la shell, como las etiquetas de fila.
+  static String availabilityCountLabel(
+    Availability availability,
+    int count,
+    MeloraShell shell,
+  ) {
+    final bool isMobile = shell == MeloraShell.mobile;
+    final bool isSingular = count == 1;
+    final String template;
+    switch (availability) {
+      case Availability.available:
+        template = isMobile
+            ? AppCatalog.of('{count} On your server')
+            : AppCatalog.of('{count} On server');
+      case Availability.downloading:
+        template = AppCatalog.of('{count} Downloading');
+      case Availability.queued:
+        template = AppCatalog.of('{count} Queued');
+      case Availability.matching:
+        template = AppCatalog.of('{count} Matching…');
+      case Availability.needsPick:
+        template = AppCatalog.of('{count} Needs your pick');
+      case Availability.failed:
+        template = isSingular
+            ? AppCatalog.of('1 Failed')
+            : AppCatalog.of('{count} Failed');
+      case Availability.notAvailable:
+        template = isMobile
+            ? (isSingular
+                  ? AppCatalog.of('1 Not on your server')
+                  : AppCatalog.of('{count} Not on your server'))
+            : (isSingular
+                  ? AppCatalog.of('1 Not on server')
+                  : AppCatalog.of('{count} Not on server'));
+    }
+    return template.replaceAll('{count}', '$count');
+  }
+
   /// Etiqueta de una fila que el proveedor ya no tiene (D-258). Texto
   /// revisable; es la señal que no depende del color.
   static String get trackNoLongerAvailable =>
@@ -187,12 +228,13 @@ abstract final class AppStrings {
     return '$minutes:$paddedSeconds';
   }
 
-  /// Etiqueta del contador `cancelled` del resumen agregado de descargas
+  /// Contador `cancelled` del resumen agregado de descargas
   /// (`hero_header.dart`). `Availability` no tiene un estado "cancelled"
   /// propio (ver `domain/track_list.dart`), así que no sale de
-  /// `availabilityLabel`.
-  static String get downloadSummaryCancelledLabel =>
-      AppCatalog.of('Cancelled');
+  /// `availabilityCountLabel`.
+  static String cancelledCountLabel(int count) => count == 1
+      ? AppCatalog.of('1 Cancelled')
+      : AppCatalog.of('{count} Cancelled').replaceAll('{count}', '$count');
 
   // ---------------------------------------------------------------------
   // Navegación (pestañas móviles y entradas de sidebar de desktop).
@@ -680,35 +722,9 @@ abstract final class AppStrings {
     'Too many requests outside your server. Try again in a moment',
   );
 
-  /// Sin separador de miles con `intl` (no es una dependencia aprobada para
-  /// M0): agrupa a mano de 3 en 3 desde la derecha.
-  /// El separador de miles **no es el mismo en los dos idiomas**: en inglés es
-  /// la coma y en español el punto, tal como lo escribe el propio diseño del
-  /// owner («12.480»).
-  ///
-  /// **Alcance, porque primero lo dije más ancho de lo que es:** éste es el
-  /// único sitio que **agrupa miles**, pero **no** el único que formatea
-  /// números. Los decimales de `toStringAsFixed(1)` —tamaños, velocidad,
-  /// «44.1 kHz», «1.2 TB»— siguen usando el punto en los dos idiomas, y en
-  /// español el decimal es **coma**. Anotado en `m30-appearance.md` §6.4.
-  static String monthlyListenersLabel(int count) {
-    final String separator = switch (AppCatalog.active) {
-      AppLocale.english => ',',
-      AppLocale.spanish => '.',
-    };
-    final String raw = count.toString();
-    final StringBuffer buffer = StringBuffer();
-    for (int i = 0; i < raw.length; i++) {
-      final int remaining = raw.length - i;
-      if (i > 0 && remaining % 3 == 0) {
-        buffer.write(separator);
-      }
-      buffer.write(raw[i]);
-    }
-    return AppCatalog.of(
-      '{count} monthly listeners',
-    ).replaceAll('{count}', buffer.toString());
-  }
+  // `monthlyListenersLabel` se retiró aquí (2026-12-02): la ficha de artista de
+  // la biblioteca no muestra ese dato (D-52/D-32) y la de artista **externo**
+  // pinta el texto que manda el servidor, así que no lo llamaba nadie.
 
   // ---------------------------------------------------------------------
   // 8. Playlist.
