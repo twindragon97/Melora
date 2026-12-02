@@ -242,7 +242,7 @@ void main() {
       // dependen de una pista cargada; no hay nada que afirmar aquí sobre
       // ellos. `desktop_queue_panel.dart` necesita una cola no vacía, que
       // tampoco es el estado por defecto.
-      const Map<String, String> labelByShellFile = <String, String>{
+      final Map<String, String> labelByShellFile = <String, String>{
         'desktop_right_panel.dart (hide panel)': AppStrings.desktopHidePanel,
         'desktop_playback_bar.dart (shuffle)': AppStrings.albumShuffle,
         'desktop_playback_bar.dart (previous)': AppStrings.playerPrevious,

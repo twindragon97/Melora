@@ -292,6 +292,17 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
    sacada del diccionario del owner, y **no lo es**: su diccionario traduce *«Only you can see this»*, que es otra
    cadena. Comprobé las demás y **cuatro de cuatro eran correctas**, así que fue un caso aislado — pero «viene de
    su diccionario» es justamente la afirmación que me permite no revisar la voz, así que **se comprueba**.
+
+5.bis. **Y el reverso, que es un fallo MÍO y más caro: la regla no es que coincida el INGLÉS, es que sea el MISMO
+   ELEMENTO.** Mis encargos pedían el inglés «literal y para el mismo referente», y por eso el tramo 4 **descartó**
+   la palabra del owner para la sección de artistas similares: nuestra cadena dice «Fans also like» y la suya
+   «Similar artists», así que tradujo «A sus fans también les gusta». Pero es **la misma sección de la misma
+   pantalla** —el getter se llama `artistSimilarArtists` y el diseño titula esa sección con `similarArtists`—, así
+   que su palabra, «Artistas similares», es la que manda. Y de regalo es **más corta**, que en una cabecera
+   importa.
+
+   **Lo que va en los encargos a partir de ahora:** si el **elemento de pantalla** es el mismo pero el inglés
+   difiere, **se propone la palabra del owner y se dice que el inglés no coincide** — no se descarta en silencio.
 6. **Medir DESPUÉS del último cambio.** El tramo 2 entregó una medición tomada antes de su última edición. No
    rompió nada, pero una medición que no cubre el árbol que se entrega no es una medición.
 
@@ -315,3 +326,17 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
     una línea.
 - **Los números:** `'1 song'` / `'{count} songs'` resuelve el singular, pero nadie ha mirado el **cero** ni la
   concordancia en español más allá de eso.
+
+- **LOS FORMATOS NUMÉRICOS: un caso arreglado y una clase ABIERTA.** Lo encontró el tramo 4 y **no es una
+  cadena**: `monthlyListenersLabel` escribía la coma de los miles **a mano**, así que en español salía
+  «1,234,567 oyentes al mes» cuando el diseño del owner escribe «12.480». **Arreglado**, con el separador saliendo
+  de `AppCatalog.active`.
+
+  **Y aquí me pasé afirmando, así que queda la corrección:** escribí que era «el único sitio» y que «la clase está
+  cerrada». **Es falso.** Es el único que agrupa **miles**, pero hay **al menos seis** que imprimen **decimales**
+  con `toStringAsFixed(1)` —tamaños de descarga, velocidad, «44.1 kHz», «1.2 TB»— y **en español el decimal es
+  coma**. O sea que la clase sigue **abierta** y es trabajo real pendiente.
+
+  **Lo que enseña para los tramos que quedan:** traducir no es sólo cambiar cadenas. **Los formatos** —miles,
+  decimales, fechas— también cambian de idioma, y **la prueba de claves no los ve**, porque no hay clave que
+  descuadrar. Si un tramo toca algo que imprime un número o una fecha, **se mira aparte**.

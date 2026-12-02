@@ -560,151 +560,204 @@ abstract final class AppStrings {
   // 6. Album.
   // ---------------------------------------------------------------------
 
-  static const String albumPlay = 'Play';
-  static const String albumShuffle = 'Shuffle';
-  static const String albumDownloadAll = 'Download all';
-  static const String albumCancelDownload = 'Cancel download';
-  static const String albumSave = 'Save album';
+  static String get albumPlay => AppCatalog.of('Play');
+  static String get albumShuffle => AppCatalog.of('Shuffle');
+  static String get albumDownloadAll => AppCatalog.of('Download all');
+  static String get albumCancelDownload => AppCatalog.of('Cancel download');
+  static String get albumSave => AppCatalog.of('Save album');
 
   /// M10 C8: etiqueta del botón del álbum del catálogo real (desviación,
   /// `m10-saves.md` §6.2); "Saved" es [albumSavedState].
-  static const String albumSaveShort = 'Save';
-  static const String albumSavedState = 'Saved';
-  static const String albumNotFound = 'This album could not be found';
-  static const String externalAlbumUnavailable =
-      'This album cannot be loaded from outside your server right now. Try '
-      'again later';
-  static const String externalAlbumRateLimited =
-      'Too many requests outside your server. Try again in a moment';
-  static const String genreKicker = 'Genre';
-  static const String genreNotFound = 'This genre could not be found';
-  static const String genreEmpty = 'No songs found for this genre';
-  static const String genreUnavailable =
-      'This genre cannot be loaded from outside your server right now. Try '
-      'again later';
-  static const String genreRateLimited =
-      'Too many requests outside your server. Try again in a moment';
+  static String get albumSaveShort => AppCatalog.of('Save');
+  static String get albumSavedState => AppCatalog.of('Saved');
+  static String get albumNotFound =>
+      AppCatalog.of('This album could not be found');
+  static String get externalAlbumUnavailable => AppCatalog.of(
+    'This album cannot be loaded from outside your server right now. Try '
+    'again later',
+  );
+  static String get externalAlbumRateLimited => AppCatalog.of(
+    'Too many requests outside your server. Try again in a moment',
+  );
+  static String get genreKicker => AppCatalog.of('Genre');
+  static String get genreNotFound =>
+      AppCatalog.of('This genre could not be found');
+  static String get genreEmpty => AppCatalog.of('No songs found for this genre');
+  static String get genreUnavailable => AppCatalog.of(
+    'This genre cannot be loaded from outside your server right now. Try '
+    'again later',
+  );
+  static String get genreRateLimited => AppCatalog.of(
+    'Too many requests outside your server. Try again in a moment',
+  );
 
   /// Rótulos del hero de detalle (M:L931, `albumOf` / `artistOf` /
   /// `playlistOf`).
-  static const String detailKindArtist = 'Artist';
-  static const String detailKindPlaylist = 'Playlist';
+  static String get detailKindArtist => AppCatalog.of('Artist');
+  static String get detailKindPlaylist => AppCatalog.of('Playlist');
 
   /// "Playing from" de una cola con contexto Liked Songs (M10 D-196).
-  static const String playingFromLikedSongs = 'Liked Songs';
-  static const String detailKindImportedPlaylist = 'Imported playlist';
+  static String get playingFromLikedSongs => AppCatalog.of('Liked Songs');
+  static String get detailKindImportedPlaylist =>
+      AppCatalog.of('Imported playlist');
 
   /// M20 C4 (m20 §4.4): marca bajo el título de una playlist importada.
-  static const String playlistImportedFromSpotify = 'Imported from Spotify';
-  static String playlistSavedFromMix(String title) => 'Saved from $title';
-  static const String playlistOriginLinkCopied = 'Spotify link copied';
-  static String playlistPendingCount(int count) => '$count pending';
+  static String get playlistImportedFromSpotify =>
+      AppCatalog.of('Imported from Spotify');
+  static String playlistSavedFromMix(String title) =>
+      AppCatalog.of('Saved from {title}').replaceAll('{title}', title);
+  static String get playlistOriginLinkCopied =>
+      AppCatalog.of('Spotify link copied');
+  static String playlistPendingCount(int count) =>
+      AppCatalog.of('{count} pending').replaceAll('{count}', '$count');
 
   /// M20 CF4 (m20 §4.4): anuncio al resolverse filas sin pista.
-  static String importRowResolved(String title) => '$title found';
-  static String importRowsResolved(int count) => '$count songs found';
+  static String importRowResolved(String title) =>
+      AppCatalog.of('{title} found').replaceAll('{title}', title);
+  static String importRowsResolved(int count) =>
+      AppCatalog.of('{count} songs found').replaceAll('{count}', '$count');
 
   /// M20 C5 (m20 §4.2): avisos de una importación en segundo plano.
-  static String importFinishedToast(String name) =>
-      name.isEmpty ? 'Import finished' : 'Import finished · $name';
-  static String importFailedToast(String name) =>
-      name.isEmpty ? 'Import failed' : 'Import failed · $name';
-  static const String importOpenPlaylist = 'Open playlist';
-  static const String importTryAgain = 'Try again';
+  static String importFinishedToast(String name) => name.isEmpty
+      ? AppCatalog.of('Import finished')
+      : AppCatalog.of('Import finished · {name}').replaceAll('{name}', name);
+  static String importFailedToast(String name) => name.isEmpty
+      ? AppCatalog.of('Import failed')
+      : AppCatalog.of('Import failed · {name}').replaceAll('{name}', name);
+  static String get importOpenPlaylist => AppCatalog.of('Open playlist');
+  static String get importTryAgain => AppCatalog.of('Try again');
 
   /// Cabecera de la playlist mientras se importa (m20 §4.4).
-  static const String importHeaderReading = 'Reading from Spotify…';
+  static String get importHeaderReading =>
+      AppCatalog.of('Reading from Spotify…');
   static String importHeaderFinding(int done, int total) =>
-      'Finding songs · $done of $total';
-  static const String importHeaderFindingUnknown = 'Finding songs…';
-  static const String importCardFallbackName = 'Spotify playlist';
-  static const String unresolvedLookingForIt = 'Looking for it…';
-  static const String unresolvedNeedsPick = 'Needs your pick';
-  static const String unresolvedNotFound = 'Not found';
-  static const String unresolvedMenuTooltip = 'More';
-  static const String unresolvedRemoveFromPlaylist = 'Remove from playlist';
-  static String detailMinutes(int minutes) => '$minutes min';
-  static String artistAlbumCount(int count) =>
-      count == 1 ? '1 album' : '$count albums';
-  static String mixMadeFor(String name) => 'Made for $name';
+      AppCatalog.of(
+        'Finding songs · {done} of {total}',
+      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
+  static String get importHeaderFindingUnknown =>
+      AppCatalog.of('Finding songs…');
+  static String get importCardFallbackName => AppCatalog.of('Spotify playlist');
+  static String get unresolvedLookingForIt => AppCatalog.of('Looking for it…');
+  static String get unresolvedNeedsPick => AppCatalog.of('Needs your pick');
+  static String get unresolvedNotFound => AppCatalog.of('Not found');
+  static String get unresolvedMenuTooltip => AppCatalog.of('More');
+  static String get unresolvedRemoveFromPlaylist =>
+      AppCatalog.of('Remove from playlist');
+  static String detailMinutes(int minutes) =>
+      AppCatalog.of('{minutes} min').replaceAll('{minutes}', '$minutes');
+  static String artistAlbumCount(int count) => count == 1
+      ? AppCatalog.of('1 album')
+      : AppCatalog.of('{count} albums').replaceAll('{count}', '$count');
+  static String mixMadeFor(String name) =>
+      AppCatalog.of('Made for {name}').replaceAll('{name}', name);
 
   /// Un mix vacío no es una playlist vacía: lo rehace el servidor, no el usuario.
-  static const String mixEmpty = 'This mix has no tracks right now';
-  static String mixUpdated(DateTime generatedAt) =>
-      'Updated ${historyDateLabel(generatedAt.toLocal())}';
-  static const String albumEmpty = 'This album has no tracks';
-  static const String albumKindAlbum = 'Album';
-  static const String albumKindSingle = 'Single';
-  static const String albumKindEp = 'EP';
+  static String get mixEmpty =>
+      AppCatalog.of('This mix has no tracks right now');
+  static String mixUpdated(DateTime generatedAt) => AppCatalog.of(
+    'Updated {date}',
+  ).replaceAll('{date}', historyDateLabel(generatedAt.toLocal()));
+  static String get albumEmpty => AppCatalog.of('This album has no tracks');
+  static String get albumKindAlbum => AppCatalog.of('Album');
+  static String get albumKindSingle => AppCatalog.of('Single');
+  static String get albumKindEp => AppCatalog.of('EP');
 
   // ---------------------------------------------------------------------
   // 7. Artist.
   // ---------------------------------------------------------------------
 
-  static const String artistFollow = 'Follow';
-  static const String artistFollowingState = 'Following';
-  static const String artistDiscography = 'Discography';
-  static const String artistSimilarArtists = 'Fans also like';
-  static const String artistNotFound = 'This artist could not be found';
-  static const String externalArtistUnavailable =
-      'This artist cannot be loaded from outside your server right now. Try '
-      'again later';
-  static const String externalArtistRateLimited =
-      'Too many requests outside your server. Try again in a moment';
+  static String get artistFollow => AppCatalog.of('Follow');
+  static String get artistFollowingState => AppCatalog.of('Following');
+  static String get artistDiscography => AppCatalog.of('Discography');
+  static String get artistSimilarArtists => AppCatalog.of('Fans also like');
+  static String get artistNotFound =>
+      AppCatalog.of('This artist could not be found');
+  static String get externalArtistUnavailable => AppCatalog.of(
+    'This artist cannot be loaded from outside your server right now. Try '
+    'again later',
+  );
+  static String get externalArtistRateLimited => AppCatalog.of(
+    'Too many requests outside your server. Try again in a moment',
+  );
 
   /// Sin separador de miles con `intl` (no es una dependencia aprobada para
   /// M0): agrupa a mano de 3 en 3 desde la derecha.
+  /// El separador de miles **no es el mismo en los dos idiomas**: en inglés es
+  /// la coma y en español el punto, tal como lo escribe el propio diseño del
+  /// owner («12.480»).
+  ///
+  /// **Alcance, porque primero lo dije más ancho de lo que es:** éste es el
+  /// único sitio que **agrupa miles**, pero **no** el único que formatea
+  /// números. Los decimales de `toStringAsFixed(1)` —tamaños, velocidad,
+  /// «44.1 kHz», «1.2 TB»— siguen usando el punto en los dos idiomas, y en
+  /// español el decimal es **coma**. Anotado en `m30-appearance.md` §6.4.
   static String monthlyListenersLabel(int count) {
+    final String separator = switch (AppCatalog.active) {
+      AppLocale.english => ',',
+      AppLocale.spanish => '.',
+    };
     final String raw = count.toString();
     final StringBuffer buffer = StringBuffer();
     for (int i = 0; i < raw.length; i++) {
       final int remaining = raw.length - i;
       if (i > 0 && remaining % 3 == 0) {
-        buffer.write(',');
+        buffer.write(separator);
       }
       buffer.write(raw[i]);
     }
-    return '${buffer.toString()} monthly listeners';
+    return AppCatalog.of(
+      '{count} monthly listeners',
+    ).replaceAll('{count}', buffer.toString());
   }
 
   // ---------------------------------------------------------------------
   // 8. Playlist.
   // ---------------------------------------------------------------------
 
-  static const String playlistEdit = 'Edit';
-  static const String mixNotFound = 'This mix could not be found';
-  static const String mixLoadFailed = "Couldn't load this mix";
-  static const String radioBuilding = 'Building your radio…';
-  static const String radioNotEnoughMusic =
-      'Not enough music to build this radio yet';
-  static const String radioStarting = 'Starting radio…';
-  static const String radioReady = 'Your radio is ready';
-  static const String heroMoreOptions = 'More options';
-  static const String radioNeedsLastFm =
-      'Link your Last.fm account in Settings to start a radio';
-  static const String radioNotFound = "This radio can't be started";
-  static const String radioRateLimited =
-      'Too many radios requested. Try again in a moment';
-  static const String radioDailyLimit =
-      "You've started a lot of new radios today. Try again later, or open one you already have.";
-  static const String radioStartFailed = "Couldn't start the radio. Try again";
-  static const String playlistSaveAsPlaylist = 'Save as playlist';
-  static const String playlistEmpty = 'This playlist has no tracks yet';
-  static const String playlistNotFound = 'This playlist could not be found';
-  static const String playlistsLoadFailed = "Your playlists couldn't be loaded";
-  static const String playlistLoadFailed =
-      "This playlist couldn't be loaded. Try again";
-  static const String playlistSavedAsPlaylistConfirmation =
-      'Saved to Your Library';
-  static const String mixSaveOpen = 'Open';
-  static const String mixSaveRetry = 'Retry';
-  static const String mixSaveSaving = 'Saving playlist…';
-  static const String mixSaveFailed = "Couldn't save this mix as a playlist";
-  static const String mixSaveGenerationGone =
-      'This mix was refreshed. Review it and save again';
-  static const String mixSaveUnconfirmed =
-      "Couldn't confirm the save. Check your Library";
-  static const String mixSaveLimitReached = "You've reached the playlist limit";
+  static String get playlistEdit => AppCatalog.of('Edit');
+  static String get mixNotFound => AppCatalog.of('This mix could not be found');
+  static String get mixLoadFailed => AppCatalog.of("Couldn't load this mix");
+  static String get radioBuilding => AppCatalog.of('Building your radio…');
+  static String get radioNotEnoughMusic =>
+      AppCatalog.of('Not enough music to build this radio yet');
+  static String get radioStarting => AppCatalog.of('Starting radio…');
+  static String get radioReady => AppCatalog.of('Your radio is ready');
+  static String get heroMoreOptions => AppCatalog.of('More options');
+  static String get radioNeedsLastFm => AppCatalog.of(
+    'Link your Last.fm account in Settings to start a radio',
+  );
+  static String get radioNotFound =>
+      AppCatalog.of("This radio can't be started");
+  static String get radioRateLimited =>
+      AppCatalog.of('Too many radios requested. Try again in a moment');
+  static String get radioDailyLimit => AppCatalog.of(
+    "You've started a lot of new radios today. Try again later, or open one you already have.",
+  );
+  static String get radioStartFailed =>
+      AppCatalog.of("Couldn't start the radio. Try again");
+  static String get playlistSaveAsPlaylist =>
+      AppCatalog.of('Save as playlist');
+  static String get playlistEmpty =>
+      AppCatalog.of('This playlist has no tracks yet');
+  static String get playlistNotFound =>
+      AppCatalog.of('This playlist could not be found');
+  static String get playlistsLoadFailed =>
+      AppCatalog.of("Your playlists couldn't be loaded");
+  static String get playlistLoadFailed =>
+      AppCatalog.of("This playlist couldn't be loaded. Try again");
+  static String get playlistSavedAsPlaylistConfirmation =>
+      AppCatalog.of('Saved to Your Library');
+  static String get mixSaveOpen => AppCatalog.of('Open');
+  static String get mixSaveRetry => AppCatalog.of('Retry');
+  static String get mixSaveSaving => AppCatalog.of('Saving playlist…');
+  static String get mixSaveFailed =>
+      AppCatalog.of("Couldn't save this mix as a playlist");
+  static String get mixSaveGenerationGone =>
+      AppCatalog.of('This mix was refreshed. Review it and save again');
+  static String get mixSaveUnconfirmed =>
+      AppCatalog.of("Couldn't confirm the save. Check your Library");
+  static String get mixSaveLimitReached =>
+      AppCatalog.of("You've reached the playlist limit");
 
   // ---------------------------------------------------------------------
   // 9. Library (hub).

@@ -274,14 +274,14 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     }
 
     if (isDeleted || loaded?.error == PlaylistsErrorCode.notFound) {
-      return const _PlaylistMessage(
+      return _PlaylistMessage(
         icon: Icons.queue_music_outlined,
         message: AppStrings.playlistNotFound,
       );
     }
     if (detail == null) {
       if (loaded?.error != null) {
-        return const _PlaylistMessage(
+        return _PlaylistMessage(
           icon: Icons.cloud_off_outlined,
           message: AppStrings.playlistLoadFailed,
         );
@@ -536,14 +536,14 @@ class _MixScreenState extends ConsumerState<MixScreen> {
         failure is MixesLoadException &&
         failure.code == MixesErrorCode.notFound;
     if (isGone) {
-      return const _PlaylistMessage(
+      return _PlaylistMessage(
         icon: Icons.auto_awesome_outlined,
         message: AppStrings.mixNotFound,
       );
     }
     if (detail == null) {
       if (failure != null) {
-        return const _PlaylistMessage(
+        return _PlaylistMessage(
           icon: Icons.cloud_off_outlined,
           message: AppStrings.mixLoadFailed,
         );

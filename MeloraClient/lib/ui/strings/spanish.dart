@@ -198,4 +198,107 @@ const Map<String, String> spanishTable = <String, String>{
   'You have no followed artists yet': 'Aún no sigues a ningún artista', // M
   "Couldn't load your followed artists":
       'No se pudieron cargar los artistas que sigues', // M
+  // 6. Album, 7. Artist y 8. Playlist (tramo 4). «D» = diccionario del owner
+  // (M = móvil, E = escritorio), «T» = su tabla en línea, «M» = mía. Se
+  // reutilizan sin repetir: Play, Cancel download, Try again, Needs your pick,
+  // More y Album.
+  'Shuffle': 'Aleatorio', // D E shuffle
+  'Download all': 'Descargar todo', // D E downloadAll
+  'Save album': 'Guardar álbum', // M
+  'Save': 'Guardar', // M
+  'Saved': 'Guardado', // M
+  'This album could not be found': 'No se encontró este álbum', // M
+  'This album cannot be loaded from outside your server right now. Try again later':
+      'Este álbum no se puede cargar desde fuera de tu servidor ahora mismo. Inténtalo más tarde', // M
+  'Too many requests outside your server. Try again in a moment':
+      'Demasiadas solicitudes fuera de tu servidor. Inténtalo de nuevo en un momento', // M
+  'Genre': 'Género', // M
+  'This genre could not be found': 'No se encontró este género', // M
+  'No songs found for this genre':
+      'No se encontraron canciones de este género', // M
+  'This genre cannot be loaded from outside your server right now. Try again later':
+      'Este género no se puede cargar desde fuera de tu servidor ahora mismo. Inténtalo más tarde', // M
+  'Artist': 'Artista', // D M/E artistOf
+  'Playlist': 'Playlist', // D M/E playlistOf
+  'Liked Songs': 'Favoritos', // M (como «Liked songs»)
+  'Imported playlist': 'Playlist importada', // M
+  'Imported from Spotify': 'Importada de Spotify', // M
+  'Saved from {title}': 'Guardada desde {title}', // M
+  'Spotify link copied': 'Enlace de Spotify copiado', // M
+  '{count} pending': '{count} pendientes', // M
+  '{title} found': 'Se encontró {title}', // M
+  '{count} songs found': 'Se encontraron {count} canciones', // M
+  'Import finished': 'Importación terminada', // M
+  'Import finished · {name}': 'Importación terminada · {name}', // M
+  'Import failed': 'La importación falló', // M
+  'Import failed · {name}': 'La importación falló · {name}', // M
+  'Open playlist': 'Abrir playlist', // M (D M/E open: «Abrir»)
+  'Reading from Spotify…': 'Leyendo desde Spotify…', // M
+  'Finding songs · {done} of {total}':
+      'Buscando canciones · {done} de {total}', // M
+  'Finding songs…': 'Buscando canciones…', // M
+  'Spotify playlist': 'Playlist de Spotify', // M
+  'Looking for it…': 'Buscando…', // M
+  'Not found': 'No se encontró', // M
+  'Remove from playlist': 'Quitar de la playlist', // M
+  '{minutes} min': '{minutes} min', // M (abreviatura, no cambia)
+  '1 album': '1 álbum', // M
+  '{count} albums': '{count} álbumes', // M
+  'Made for {name}': 'Hecho para {name}', // M (D «Made for you» → «Hecho para ti»)
+  'This mix has no tracks right now':
+      'Este mix no tiene pistas ahora mismo', // M («pistas»: T Tracks)
+  'Updated {date}': 'Actualizado {date}', // M
+  'This album has no tracks': 'Este álbum no tiene pistas', // M
+  'Single': 'Sencillo', // M
+  'EP': 'EP', // M (sigla, no cambia)
+  'Follow': 'Seguir', // M
+  'Following': 'Siguiendo', // M
+  'Discography': 'Discografía', // M
+  // D, aunque el inglés NO coincida. El tramo 4 la descartó por eso y la regla
+  // que se lo hizo descartar era mía: pedía el inglés «literal». Pero es el
+  // MISMO ELEMENTO DE LA MISMA PANTALLA — el getter se llama
+  // `artistSimilarArtists` y el diseño titula esa sección con `similarArtists`
+  // (export, línea 391) —, así que manda su palabra. Y de paso es más corta,
+  // que en una cabecera importa.
+  'Fans also like': 'Artistas similares',
+  'This artist could not be found': 'No se encontró este artista', // M
+  'This artist cannot be loaded from outside your server right now. Try again later':
+      'Este artista no se puede cargar desde fuera de tu servidor ahora mismo. Inténtalo más tarde', // M
+  '{count} monthly listeners': '{count} oyentes al mes', // D M/E followers
+  'Edit': 'Editar', // M
+  'This mix could not be found': 'No se encontró este mix', // M
+  "Couldn't load this mix": 'No se pudo cargar este mix', // M
+  'Building your radio…': 'Creando tu radio…', // M
+  'Not enough music to build this radio yet':
+      'Aún no hay música suficiente para crear esta radio', // M
+  'Starting radio…': 'Iniciando radio…', // M
+  'Your radio is ready': 'Tu radio está lista', // M
+  'More options': 'Más opciones', // M
+  'Link your Last.fm account in Settings to start a radio':
+      'Vincula tu cuenta de Last.fm en Ajustes para iniciar una radio', // M
+  "This radio can't be started": 'Esta radio no se puede iniciar', // M
+  'Too many radios requested. Try again in a moment':
+      'Demasiadas radios solicitadas. Inténtalo de nuevo en un momento', // M
+  "You've started a lot of new radios today. Try again later, or open one you already have.":
+      'Hoy has iniciado muchas radios nuevas. Inténtalo más tarde o abre una que ya tengas.', // M
+  "Couldn't start the radio. Try again":
+      'No se pudo iniciar la radio. Inténtalo de nuevo', // M
+  'Save as playlist': 'Guardar como playlist', // M
+  'This playlist has no tracks yet': 'Esta playlist aún no tiene pistas', // M
+  'This playlist could not be found': 'No se encontró esta playlist', // M
+  "Your playlists couldn't be loaded":
+      'No se pudieron cargar tus playlists', // M
+  "This playlist couldn't be loaded. Try again":
+      'No se pudo cargar esta playlist. Inténtalo de nuevo', // M
+  'Saved to Your Library': 'Guardada en tu biblioteca', // M
+  'Open': 'Abrir', // D M/E open
+  'Retry': 'Reintentar', // D M retry
+  'Saving playlist…': 'Guardando playlist…', // M
+  "Couldn't save this mix as a playlist":
+      'No se pudo guardar este mix como playlist', // M
+  'This mix was refreshed. Review it and save again':
+      'Este mix se actualizó. Revísalo y vuelve a guardarlo', // M
+  "Couldn't confirm the save. Check your Library":
+      'No se pudo confirmar el guardado. Revisa tu biblioteca', // M
+  "You've reached the playlist limit": 'Has llegado al límite de playlists', // M
 };

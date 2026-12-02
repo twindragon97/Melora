@@ -225,7 +225,7 @@ class UnresolvedPlaylistRow extends StatelessWidget {
                           <PopupMenuEntry<void>>[
                             PopupMenuItem<void>(
                               onTap: onRemove,
-                              child: const Text(
+                              child: Text(
                                 AppStrings.unresolvedRemoveFromPlaylist,
                               ),
                             ),

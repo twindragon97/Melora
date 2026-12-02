@@ -403,7 +403,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     if (state.deletedIds.contains(widget.playlistId) ||
         loaded?.error == PlaylistsErrorCode.notFound ||
         (playlist == null && state.hasLoaded && loaded?.isLoading != true)) {
-      return const SubPage(
+      return SubPage(
         title: AppStrings.playlistEdit,
         largeTitle: true,
         children: <Widget>[
@@ -416,7 +416,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
       );
     }
     if (loaded?.detail == null && loaded?.error != null) {
-      return const SubPage(
+      return SubPage(
         title: AppStrings.playlistEdit,
         largeTitle: true,
         children: <Widget>[

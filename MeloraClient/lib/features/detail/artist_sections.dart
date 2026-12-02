@@ -50,7 +50,7 @@ class DiscographySection extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.artistDiscography),
+          DesktopSectionTitle(title: AppStrings.artistDiscography),
           const SizedBox(height: 14),
           DesktopGrid(
             minTileWidth: 160,
@@ -70,8 +70,8 @@ class DiscographySection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: pageSideGap),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
           child: SectionHeader(title: AppStrings.artistDiscography),
         ),
         const SizedBox(height: 13),
@@ -124,7 +124,7 @@ class SimilarArtistsSection extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const DesktopSectionTitle(title: AppStrings.artistSimilarArtists),
+          DesktopSectionTitle(title: AppStrings.artistSimilarArtists),
           const SizedBox(height: 14),
           Wrap(
             spacing: 18,
@@ -144,8 +144,8 @@ class SimilarArtistsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: pageSideGap),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
           child: SectionHeader(title: AppStrings.artistSimilarArtists),
         ),
         const SizedBox(height: 13),

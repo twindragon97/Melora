@@ -49,7 +49,7 @@ class ArtistScreen extends ConsumerWidget {
     if (artist == null) {
       return Scaffold(
         backgroundColor: AppColors.app,
-        body: const Center(
+        body: Center(
           child: EmptyState(
             icon: Icons.person_outline,
             title: AppStrings.artistNotFound,
