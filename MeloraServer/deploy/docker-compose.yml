@@ -1,0 +1,190 @@
+# Compose de DESPLIEGUE (ADR-0046 §4): usa las imágenes publicadas en GHCR en vez de construirlas.
+#
+# Es un fichero aparte del `docker-compose.yml` de desarrollo (que construye con `build:` y lo vigilan
+# `tests/architecture/test_compose_media_mounts.py`); los reparto de montajes, roles y volúmenes son
+# los mismos y los vigila la misma prueba parametrizada sobre los dos ficheros.
+#
+# Uso: copiar `.env.example` a `.env` en este directorio, rellenarlo y `docker compose up -d`.
+# Ver README.md de este directorio.
+#
+# Las variables de ajuste fino que en desarrollo se pasan vacías (umbrales, cuotas, intervalos…) NO se
+# repiten aquí: el código aplica su defecto. Las que sí se pasan son las que un despliegue necesita.
+
+name: melora
+
+x-casaos:
+  architectures:
+    - amd64
+  main: api
+  index: /
+  port_map: "8000"
+  scheme: http
+  title:
+    en_us: Melora
+    es_es: Melora
+  tagline:
+    en_us: Self-hosted multi-user music platform
+    es_es: Plataforma de música multiusuario autoalojada
+  description:
+    en_us: Melora is a self-hosted, multi-user music server. This app runs the API, the download worker and PostgreSQL.
+    es_es: Melora es un servidor de música autoalojado y multiusuario. Esta aplicación ejecuta la API, el worker de descargas y PostgreSQL.
+  icon: https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png
+  category: Media
+
+# Lo que comparten los dos procesos: dónde está la base y los NOMBRES de los cuatro roles (no son secretos).
+# Las contraseñas no se comparten: cada servicio recibe sólo la del rol que le toca (ADR-0004 §7.1).
+x-melora-database-env: &melora-database-env
+  MELORA_DB_HOST: postgres
+  MELORA_DB_PORT: "5432"
+  MELORA_DB_NAME: ${MELORA_DB_NAME:-melora}
+  MELORA_DB_OWNER_USER: ${MELORA_DB_OWNER_USER:-melora_owner}
+  MELORA_DB_APP_USER: ${MELORA_DB_APP_USER:-melora_app}
+  MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER:-melora_worker}
+  MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
+  # `production` por defecto, igual que en el código: no siembra datos de demostración.
+  MELORA_ENVIRONMENT: ${MELORA_ENVIRONMENT:-production}
+  MELORA_MIGRATION_LOCK_TIMEOUT_MS: ${MELORA_MIGRATION_LOCK_TIMEOUT_MS:-5000}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      <<: *melora-database-env
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${MELORA_DB_SUPERUSER_USER:-postgres}
+      POSTGRES_PASSWORD: ${MELORA_DB_SUPERUSER_PASSWORD:?define MELORA_DB_SUPERUSER_PASSWORD en .env}
+      # Las contraseñas de los cuatro roles viven sólo aquí (las necesita 01-init-roles.sh).
+      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
+      MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?define MELORA_DB_APP_PASSWORD en .env}
+      MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD:?define MELORA_DB_WORKER_PASSWORD en .env}
+      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD:?define MELORA_DB_BACKUP_PASSWORD en .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Script que crea los roles y la base la PRIMERA vez (volumen vacío). Es el mismo fichero del
+      # repositorio (`MeloraServer/docker/postgres-init`), no una copia. Por defecto se busca relativo
+      # a este directorio (clon del repositorio); en ZimaOS, ver README.md.
+      - ${MELORA_POSTGRES_INIT_DIR:-../docker/postgres-init}:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    image: ghcr.io/twindragon97/melora-api:${MELORA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      # `api` migra como melora_owner y sirve como melora_app. No recibe la contraseña de melora_worker.
+      # Recibe la de melora_backup (sólo lectura, ADR-0044) para las copias de seguridad.
+      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
+      MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?define MELORA_DB_APP_PASSWORD en .env}
+      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD:?define MELORA_DB_BACKUP_PASSWORD en .env}
+      MELORA_API_HOST: "0.0.0.0"
+      MELORA_API_PORT: "8000"
+      # Bootstrap del Owner (ADR-0006 §7): sólo se leen si no hay ya un Owner activo. Si faltan y no hay
+      # Owner, `api` falla al arrancar a propósito. Variantes `_FILE` para secretos montados.
+      MELORA_OWNER_USERNAME: ${MELORA_OWNER_USERNAME:-}
+      MELORA_OWNER_EMAIL: ${MELORA_OWNER_EMAIL:-}
+      MELORA_OWNER_PASSWORD: ${MELORA_OWNER_PASSWORD:-}
+      MELORA_OWNER_USERNAME_FILE: ${MELORA_OWNER_USERNAME_FILE:-}
+      MELORA_OWNER_EMAIL_FILE: ${MELORA_OWNER_EMAIL_FILE:-}
+      MELORA_OWNER_PASSWORD_FILE: ${MELORA_OWNER_PASSWORD_FILE:-}
+      MELORA_SERVER_NAME: ${MELORA_SERVER_NAME:-}
+      MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
+      MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
+      MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      MELORA_BACKUP_TIMEZONE: ${MELORA_BACKUP_TIMEZONE:-}
+      # Lleva `:-true` a propósito: en código la copia nocturna está APAGADA por omisión y esta línea es lo
+      # único que la enciende en un despliegue. No la uniformes a `:-`.
+      MELORA_NIGHTLY_BACKUP_ENABLED: ${MELORA_NIGHTLY_BACKUP_ENABLED:-true}
+      # Clave maestra (ADR-0006 §10). Sin ninguna, el primer arranque genera una en /keyring/secret.key.
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
+    ports:
+      - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
+    volumes:
+      - media:/data/media:ro
+      # `api` escribe carátulas en su propio volumen, FUERA de /data/media (D-253).
+      - artwork:/data/artwork
+      - cache:/data/cache
+      - instance:/data/instance
+      # El llavero vive en su propio volumen, FUERA de /data (D-91).
+      - keyring:/keyring
+      # Destino de las copias (ADR-0044): sólo `api`, con escritura, FUERA de /data. Vacía = volumen
+      # `backups`; con una ruta, un bind del anfitrión (p. ej. un disco externo).
+      - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+
+  # Restauración de una copia (ADR-0044). NUNCA arranca con `docker compose up`: el perfil `restore` la
+  # deja fuera. Se ejecuta a mano con `api` y `worker` parados:
+  #   docker compose run --rm restore /backups/<copia> --yes
+  # `api` monta `media` en sólo lectura y restaurar escribe, de ahí el servicio propio.
+  restore:
+    image: ghcr.io/twindragon97/melora-api:${MELORA_VERSION:-latest}
+    profiles: ["restore"]
+    entrypoint: ["melora", "restore"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
+    volumes:
+      - media:/data/media
+      - artwork:/data/artwork
+      - instance:/data/instance
+      - keyring:/keyring:ro
+      # Sólo lectura: una restauración no debe poder estropear la copia de la que lee.
+      - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups:ro
+
+  worker:
+    image: ghcr.io/twindragon97/melora-worker:${MELORA_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      <<: *melora-database-env
+      # El worker sólo recibe melora_worker: ni owner, ni app, ni backup.
+      MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD:?define MELORA_DB_WORKER_PASSWORD en .env}
+      MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
+      # D-349: 4 slots, el tope de `max_parallel_jobs`.
+      MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-4}
+      MELORA_YTDLP_AUTO_UPDATE: ${MELORA_YTDLP_AUTO_UPDATE:-}
+      MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
+      MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
+      MELORA_MUSICBRAINZ_CONTACT: ${MELORA_MUSICBRAINZ_CONTACT:-}
+      MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
+      MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
+    volumes:
+      - media:/data/media
+      - cache:/data/cache
+      - instance:/data/instance:ro
+      - toolchain:/data/toolchain
+      # Sólo lectura: quien genera la clave es `api`.
+      - keyring:/keyring:ro
+
+volumes:
+  pgdata:
+  media:
+  artwork:
+  cache:
+  instance:
+  keyring:
+  backups:
+  toolchain:
