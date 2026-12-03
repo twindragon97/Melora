@@ -34,7 +34,21 @@ const Set<String> _intentionallyEnglish = <String>{
   'English',
 };
 
-final RegExp _catalogCall = RegExp(r'AppCatalog\.of\(\s*');
+/// Lista cerrada de contextos permitidos (ADR-0045, adenda). Añadir un
+/// contexto exige decidirlo primero en el ADR-0045: esta lista se actualiza
+/// después, nunca antes, para que un contexto nuevo no entre por descuido.
+const Set<String> _allowedContexts = <String>{
+  'count',
+  'role',
+  'password',
+  'column',
+  'one',
+  'one one',
+  'one many',
+  'many one',
+};
+
+final RegExp _catalogCall =RegExp(r'AppCatalog\.of\(\s*');
 
 /// Lo que sigue al literal inglés cuando la llamada lleva contexto.
 final RegExp _contextArgument = RegExp(r',\s*context:\s*');
@@ -151,6 +165,37 @@ void main() {
       codeKeys,
       isNotEmpty,
       reason: 'La prueba no encontró ninguna clave.',
+    );
+  });
+
+  test('todo contexto usado en lib/ y en spanishTable está en la lista cerrada', () {
+    final List<String> outside = <String>[
+      for (final _CodeKey key in codeKeys)
+        if (key.context != null && !_allowedContexts.contains(key.context))
+          '${key.site}  contexto fuera de la lista cerrada: '
+              '"${key.context}" en "${key.english}"',
+      for (final String key in spanishTable.keys)
+        if (key.contains('@@') &&
+            !_allowedContexts.contains(key.split('@@').last))
+          'lib/ui/strings/spanish.dart  clave con contexto fuera de la lista '
+              'cerrada: "$key"',
+    ];
+    expect(
+      outside,
+      isEmpty,
+      reason:
+          'Contexto no previsto en el ADR-0045 (adenda). Decide el contexto '
+          'en el ADR primero y luego añádelo a _allowedContexts.',
+    );
+    expect(
+      codeKeys.where((_CodeKey key) => key.context != null),
+      isNotEmpty,
+      reason: 'La prueba no encontró ningún uso con contexto en lib/.',
+    );
+    expect(
+      spanishTable.keys.where((String key) => key.contains('@@')),
+      isNotEmpty,
+      reason: 'La prueba no encontró ninguna clave con contexto en spanishTable.',
     );
   });
 
