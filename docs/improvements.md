@@ -4699,6 +4699,12 @@ mismo).
 - los nombres propios: los títulos de los mixes (D-416), las marcas y el nombre del idioma;
 - la casilla de género «Classics» (D-420, decidido por el owner).
 
+Y tres que no son de la app, vistas en el recorrido completo del 2026-12-03: «Powered by Flutter» en Licencias, un
+literal fijo de la `LicensePage` de Flutter; las biografías de Last.fm; y los recuentos de oyentes («431K») que manda
+el servidor ya formateados. «Recomendaciones en Home» y «ADMIN» **no** son restos: son la traducción del owner
+(`traducciones-del-owner.md`). Lo que el recorrido sí encontró, el nombre de dispositivo por defecto, se arregla:
+D-421.
+
 Por eso el owner decidió el 2026-12-03 quitar del selector de idioma la frase «la traducción está en curso» (D-419):
 la app no avisa de ello. Para afirmar que no hay más casos no basta la prueba de claves, porque sólo ve las cadenas
 del catálogo; hizo falta un barrido de literales sueltos (D-420).

@@ -4699,6 +4699,19 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-421 · El nombre de dispositivo por defecto se traduce al iniciar sesión (2026-12-03, decidida)
+
+**Encontrado en el recorrido de todas las pantallas que el owner me pidió antes de su APROBADO.** En Perfil → Tu
+cuenta → Sesiones activas, los dispositivos salen «Android device» y «Windows PC» con la app en español. No vienen
+del servidor: los pone el cliente (`SessionController._defaultDeviceName`) como `device_name` al iniciar sesión o
+registrarse, y el servidor los guarda tal cual. **Decisión del owner: traducirlo** («Dispositivo Android», «PC con
+Windows», «iPhone o iPad», «Mac», «PC con Linux»), en el idioma activo al entrar. Las sesiones ya guardadas siguen
+con el nombre inglés hasta que se vuelva a entrar; se aceptó así frente a traducirlo al pintarlo.
+
+**Lo que corrige de D-420:** el barrido de literales miró `Text(`, `tooltip:`, `label:`, `title:`, `hintText:` y
+`message:`, y estos cinco son el `return` de una función de `lib/state/` que acaba en el servidor y vuelve como dato.
+Un barrido por la forma del widget no puede verlos; los encontró mirar la pantalla.
+
 ### D-420 · La casilla de género «Classics» se queda en inglés (2026-12-03, decidida)
 
 **Encontrado después de D-419, y la corrige.** En Buscar → Explorar, con la app en español, las casillas de género

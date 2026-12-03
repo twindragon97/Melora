@@ -2871,6 +2871,14 @@ abstract final class AppStrings {
       AppCatalog.of('Loading this account…');
   static String get adminAccountQueueLoadFailed =>
       AppCatalog.of('Could not load this account’s downloads.');
+
+  /// Nombre de dispositivo que el cliente manda al iniciar sesión o
+  /// registrarse; se ve en Perfil, Tu cuenta, Sesiones activas.
+  static String get defaultDeviceNameAndroid => AppCatalog.of('Android device');
+  static String get defaultDeviceNameIos => AppCatalog.of('iPhone or iPad');
+  static String get defaultDeviceNameWindows => AppCatalog.of('Windows PC');
+  static String get defaultDeviceNameMac => AppCatalog.of('Mac');
+  static String get defaultDeviceNameLinux => AppCatalog.of('Linux PC');
   static String get adminAccountQueueNotFound =>
       AppCatalog.of('This account no longer exists.');
   static String get adminAccountQueueBack =>

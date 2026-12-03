@@ -20,6 +20,11 @@ const Map<String, String> spanishTable = <String, String>{
   'Matching…': 'Buscando coincidencia…', // M
   'Needs your pick': 'Elige una versión', // D stAwaiting
   'Failed': 'Falló', // D
+  'Android device': 'Dispositivo Android', // M
+  'iPhone or iPad': 'iPhone o iPad', // M
+  'Windows PC': 'PC con Windows', // M
+  'Mac': 'Mac', // M
+  'Linux PC': 'PC con Linux', // M
   'Not on your server': 'No está en tu servidor', // D stUnavailable
   'Not on server': 'No está en el servidor', // M
   'No longer available': 'Ya no está disponible', // M

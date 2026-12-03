@@ -1172,18 +1172,21 @@ class SessionController extends Notifier<SessionState>
   /// dependencia nueva fuera de este alcance, así que ofrece una etiqueta
   /// legible por plataforma en vez de nada; el servidor ya sabe guardar
   /// `"Unknown device"` cuando `device_name` falta o llega vacío.
+  ///
+  /// El nombre sale en el idioma activo en el momento de entrar; los ya
+  /// guardados en el servidor no se tocan.
   String? _defaultDeviceName(String platformName) {
     switch (platformName) {
       case 'android':
-        return 'Android device';
+        return AppStrings.defaultDeviceNameAndroid;
       case 'ios':
-        return 'iPhone or iPad';
+        return AppStrings.defaultDeviceNameIos;
       case 'windows':
-        return 'Windows PC';
+        return AppStrings.defaultDeviceNameWindows;
       case 'macos':
-        return 'Mac';
+        return AppStrings.defaultDeviceNameMac;
       case 'linux':
-        return 'Linux PC';
+        return AppStrings.defaultDeviceNameLinux;
       default:
         return null;
     }

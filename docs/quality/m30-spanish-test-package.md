@@ -55,13 +55,49 @@ En español: Inicio, un mix, el reproductor, la cola, Perfil, Apariencia, y en l
 copias de seguridad, Proveedores, Ajustes del servidor, Registro de auditoría, Usuarios, la ficha de una cuenta,
 Duplicados y Comparar. **Todo cabe.** Para ver el reproductor y la cola **reproduje una pista**, con tu permiso:
 «Power Train», pausada en **1:27 de 4:04**, por debajo de la mitad. Por la regla de Last.fm (la mitad o 4 minutos)
-**no debería haber scrobble**, pero no lo he comprobado en tu cuenta de Last.fm. Lo que **sí puede** haberse
-registrado es la escucha en tu historial de Melora. Para comparar con el inglés cambié el idioma de tu cuenta a
+**no debería haber scrobble**, pero no lo he comprobado en tu cuenta de Last.fm. En tu historial de Melora
+**no aparece**: lo miré después en Biblioteca → Historial. Para comparar con el inglés cambié el idioma de tu cuenta a
 English un momento, y está **devuelto a Español**: lo comprobé en pantalla.
 
 Este recorrido se hizo con el cliente de **antes** de D-419, así que en el aparato vi el aviso viejo. El nuevo lo
 cubren dos pruebas, una de ellas de widget sobre la pantalla de Apariencia, pero **no lo he visto en un aparato**.
 Después también miré Buscar → Explorar, y de ahí salió D-420.
+
+### Segundo recorrido: todas las pantallas del móvil, con el cliente de `93124b3f` (2026-12-03)
+
+Me pediste recorrer todas las pantallas antes de tu APROBADO. Unas cincuenta capturas, **todas en español**:
+
+- **Inicio**, un álbum y su menú, el menú de una pista y «Añadir a playlist».
+- **Buscar**: resultados, un álbum y un artista de fuera del servidor con su menú, el filtro de artistas y la página
+  del género Rock.
+- **Biblioteca**: Favoritos con su orden, Historial, Playlists, Álbumes, Artistas, un artista, una playlist con su
+  orden y su editor, Crear playlist e Importar de Spotify.
+- **Descargas** y el selector de versiones.
+- **Perfil**: Editar perfil, Tu cuenta, Apariencia, Notificaciones, Privacidad, Last.fm, Ajustes, Servidor, Ayuda y
+  Licencias.
+- **Administración**: Usuarios y accesos, la cola de descargas del servidor y el registro de auditoría.
+
+**En Apariencia ya se ve el aviso corto en el aparato:** «Auto sigue el idioma de tu dispositivo.»
+
+Para no reproducir nada en tu cuenta, las filas de pista **sólo las mantuve pulsadas**, nunca las toqué. Tampoco
+pulsé nada que borre, guarde, descargue o elija.
+
+Lo que sigue en inglés, y por qué:
+
+| texto | dónde | por qué se queda |
+|---|---|---|
+| biografías de artista | artista de fuera | vienen de Last.fm |
+| «431K», «184K» | artista de fuera | texto del servidor, pintado tal cual |
+| «Classics», títulos de mixes | Explorar, Inicio | D-420, D-416 |
+| `catalog.album_import.refreshed`, «objetivo track» | auditoría | códigos crudos del servidor (§118 F) |
+| «Recomendaciones en Home» | Last.fm | es **tu** traducción del diseño |
+| «ADMIN» | administración | también tuya |
+| «Powered by Flutter» | Licencias | literal fijo del propio Flutter |
+| **«Android device», «Windows PC»** | Tu cuenta → Sesiones activas | **no se queda: D-421** |
+
+**Lo que encontré y no estaba aceptado: el nombre de dispositivo.** Lo pone el propio cliente al iniciar sesión,
+no el servidor. Decidiste traducirlo (D-421). Las sesiones que ya existen **seguirán en inglés hasta que vuelvas a
+entrar** en ese dispositivo.
 
 **Lo único que encontré cortado, y no es del idioma:** en las filas de un mix con botón de descarga, el estado sale
 «No está en tu …». **Lo medí también en inglés** y sale «Not on your s…»: es el diseño de la fila, que ya lo cortaba

@@ -59,7 +59,9 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/session_ending.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
+import 'package:melora_client/ui/strings/app_catalog.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+import 'package:melora_client/ui/strings/spanish.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_external_download_repository.dart';
@@ -1200,6 +1202,68 @@ void main() {
       });
     },
   );
+
+  group('signIn: el nombre de dispositivo sale en el idioma activo', () {
+    // Plataforma real del anfitrión de la prueba -> nombre en inglés y en
+    // español; el controlador la lee de `LayoutResolver.platformName()`.
+    const Map<String, List<String>> namesByPlatform = {
+      'android': ['Android device', 'Dispositivo Android'],
+      'windows': ['Windows PC', 'PC con Windows'],
+      'linux': ['Linux PC', 'PC con Linux'],
+      'macos': ['Mac', 'Mac'],
+    };
+
+    tearDown(() {
+      AppCatalog.activate(AppLocale.english);
+      AppCatalog.replaceSpanish(spanishTable);
+    });
+
+    Future<({String? deviceName, String? platform})> signInAndCapture() async {
+      String? sentName;
+      String? sentPlatform;
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        loginHandler:
+            ({
+              required String baseUrl,
+              required String username,
+              required String password,
+              required bool rememberDevice,
+              String? deviceName,
+              String? platform,
+              String? deviceId,
+            }) async {
+              sentName = deviceName;
+              sentPlatform = platform;
+              return LoginSuccess(buildLoginResponse());
+            },
+      );
+      addTearDown(c.dispose);
+      final SessionController controller = c.read(
+        sessionControllerProvider.notifier,
+      );
+      await controller.connect(_serverUrl);
+      await controller.signIn(
+        username: _username,
+        password: _password,
+        rememberDevice: false,
+      );
+      return (deviceName: sentName, platform: sentPlatform);
+    }
+
+    test('en inglés manda el literal de siempre', () async {
+      AppCatalog.activate(AppLocale.english);
+      final sent = await signInAndCapture();
+      expect(sent.deviceName, namesByPlatform[sent.platform]![0]);
+    });
+
+    test('en español manda el nombre traducido', () async {
+      AppCatalog.replaceSpanish(spanishTable);
+      AppCatalog.activate(AppLocale.spanish);
+      final sent = await signInAndCapture();
+      expect(sent.deviceName, namesByPlatform[sent.platform]![1]);
+    });
+  });
 
   group('signIn: la contraseña nunca queda expuesta', () {
     test('ni AuthTokens.toString ni SessionState.toString mencionan la '
