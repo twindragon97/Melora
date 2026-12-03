@@ -235,7 +235,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
             onSubmit: _submit,
           ),
         ],
-        SpotifyImportPhase.fetching => const <Widget>[
+        SpotifyImportPhase.fetching => <Widget>[
           _WaitingBlock(label: AppStrings.spotifyImportReading),
         ],
         SpotifyImportPhase.preview ||
@@ -243,16 +243,16 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         SpotifyImportPhase.importing => _importing(state, shell),
         SpotifyImportPhase.done => _done(state, shell),
         SpotifyImportPhase.failed => _failed(state, shell),
-        SpotifyImportPhase.findingTrack => const <Widget>[
+        SpotifyImportPhase.findingTrack => <Widget>[
           _WaitingBlock(label: AppStrings.spotifyImportFindingTrack),
         ],
         SpotifyImportPhase.trackFound => _trackFound(state, shell),
         SpotifyImportPhase.pickTrack => _pickTrack(shell),
-        SpotifyImportPhase.findingAlbum => const <Widget>[
+        SpotifyImportPhase.findingAlbum => <Widget>[
           _WaitingBlock(label: AppStrings.spotifyImportFindingAlbum),
         ],
         SpotifyImportPhase.chooseAlbum => _chooseAlbum(state, shell),
-        SpotifyImportPhase.albumSaved => const <Widget>[
+        SpotifyImportPhase.albumSaved => <Widget>[
           _WaitingBlock(label: AppStrings.spotifyImportAlbumSaved),
         ],
       },
@@ -672,7 +672,7 @@ class _UrlForm extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const FieldLabel(AppStrings.spotifyImportUrlLabel),
+        FieldLabel(AppStrings.spotifyImportUrlLabel),
         const SizedBox(height: 9),
         FieldBox(
           controller: controller,

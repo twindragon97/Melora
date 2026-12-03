@@ -638,4 +638,112 @@ const Map<String, String> spanishTable = <String, String>{
   '1 scrobble queued to retry': '1 scrobble en cola para reintentar', // M
   '{count} scrobbles queued to retry':
       '{count} scrobbles en cola para reintentar', // M
+  // 25. Importar de Spotify (tramo 8). Reutilizadas de antes: «Try again»,
+  // «Import playlist», «Import finished», «Open playlist», «Needs your pick»,
+  // «Not found», «Failed», «Import failed», «Reading from Spotify…»,
+  // «Finding songs · {done} of {total}» y «Something went wrong. Try again.».
+  'Import from Spotify': 'Importar de Spotify', // M
+  'Spotify link': 'Enlace de Spotify', // M
+  'That does not look like a Spotify link':
+      'Eso no parece un enlace de Spotify', // M
+  'Melora copies the playlist into your library and fetches any songs that are not on your server yet. It is a one-off copy, not a sync.':
+      'Melora copia la playlist en tu biblioteca y descarga las canciones que aún no están en tu servidor. Es una copia única, no una sincronización.', // M
+  'Download missing songs': 'Descargar las canciones que faltan', // M
+  'Your account cannot download songs. The playlist will still be imported.':
+      'Tu cuenta no puede descargar canciones. La playlist se importará igualmente.', // M
+  'Look up playlist': 'Buscar playlist', // M
+  'Starting…': 'Empezando…', // M
+  'Continue in background': 'Continuar en segundo plano', // M
+  'The import keeps running on your server if you leave.':
+      'La importación sigue en tu servidor si sales.', // M
+  'Review 1 pick': 'Revisar 1 elección', // M
+  'Review {count} picks': 'Revisar {count} elecciones', // M
+  'Lost contact with your server. The import keeps running there.':
+      'Se perdió el contacto con tu servidor. La importación sigue allí.', // M
+  'Check again': 'Comprobar de nuevo', // M
+  'by': 'de', // M
+  'Personalized mix': 'Mix personalizado', // M
+  "Spotify makes this mix for each listener. You'll get the generic version, not yours.":
+      'Spotify crea este mix para cada oyente. Recibirás la versión genérica, no la tuya.', // M
+  'Name or description cut': 'Nombre o descripción recortados', // M
+  'Long names and descriptions are shortened when imported.':
+      'Los nombres y las descripciones largos se acortan al importar.', // M
+  'Some items are skipped': 'Se omiten algunos elementos', // M
+  "Local files and podcast episodes aren't imported.":
+      'Los archivos locales y los episodios de pódcast no se importan.', // M
+  'At least 1 local file and 1 episode will be left out.':
+      'Quedarán fuera, como mínimo, 1 archivo local y 1 episodio.', // M
+  'At least 1 local file and {episodes} episodes will be left out.':
+      'Quedarán fuera, como mínimo, 1 archivo local y {episodes} episodios.', // M
+  'At least {local} local files and 1 episode will be left out.':
+      'Quedarán fuera, como mínimo, {local} archivos locales y 1 episodio.', // M
+  'At least {local} local files and {episodes} episodes will be left out.':
+      'Quedarán fuera, como mínimo, {local} archivos locales y {episodes} episodios.', // M
+  'At least 1 local file will be left out.':
+      'Quedará fuera, como mínimo, 1 archivo local.', // M
+  'At least {local} local files will be left out.':
+      'Quedarán fuera, como mínimo, {local} archivos locales.', // M
+  'At least 1 episode will be left out.':
+      'Quedará fuera, como mínimo, 1 episodio.', // M
+  'At least {episodes} episodes will be left out.':
+      'Quedarán fuera, como mínimo, {episodes} episodios.', // M
+  'You already imported this': 'Ya importaste esta playlist', // M
+  'Pick what to do when you import.': 'Elige qué hacer al importar.', // M
+  'Already imported': 'Ya importada', // M
+  'This Spotify playlist is already in your library.':
+      'Esta playlist de Spotify ya está en tu biblioteca.', // M
+  'Open it': 'Abrir', // M (D M/E open: «Abrir»)
+  'Import another copy': 'Importar otra copia', // M
+  'Looking for the song…': 'Buscando la canción…', // M
+  'Found it': 'Encontrada', // M
+  "Nothing was downloaded. Use the song's actions below when you want to.":
+      'No se descargó nada. Usa las acciones de la canción, abajo, cuando quieras.', // M
+  'Which version is it?': '¿Qué versión es?', // M
+  'We found more than one match. Choose the right version to open the song.':
+      'Encontramos más de una coincidencia. Elige la versión correcta para abrir la canción.', // M
+  'Choose a version': 'Elegir una versión', // M
+  "We couldn't find that song on YouTube Music.":
+      'No encontramos esa canción en YouTube Music.', // M
+  'Looking for the album…': 'Buscando el álbum…', // M
+  'Saved to your library': 'Guardado en tu biblioteca', // M
+  'Which album is it?': '¿Qué álbum es?', // M
+  "We couldn't tell for sure. Pick the right one to save it to your library.":
+      'No lo tenemos claro. Elige el correcto para guardarlo en tu biblioteca.', // M
+  'Saving…': 'Guardando…', // M
+  "We couldn't find that album on YouTube Music.":
+      'No encontramos ese álbum en YouTube Music.', // M
+  'YouTube Music is busy right now. Try again in a moment.':
+      'YouTube Music está saturado ahora mismo. Inténtalo de nuevo en un momento.', // M
+  "YouTube Music isn't answering. Try again in a moment.":
+      'YouTube Music no responde. Inténtalo de nuevo en un momento.', // M
+  'Found': 'Encontradas', // M
+  'Downloaded': 'Descargadas', // M
+  'Already on your server': 'Ya en tu servidor', // M
+  'Pending': 'Pendientes', // M
+  "We couldn't find that playlist, or it isn't public.":
+      'No encontramos esa playlist, o no es pública.', // M
+  'Importing from Spotify is temporarily unavailable.':
+      'Importar de Spotify no está disponible por ahora.', // M
+  'Spotify stopped answering halfway. Nothing was imported — try again.':
+      'Spotify dejó de responder a medias. No se importó nada: inténtalo de nuevo.', // M
+  'Spotify is limiting requests. Try again in a few minutes.':
+      'Spotify está limitando las peticiones. Inténtalo de nuevo en unos minutos.', // M
+  "Spotify isn't responding. Try again.":
+      'Spotify no responde. Inténtalo de nuevo.', // M
+  'This playlist has more than 10,000 songs.':
+      'Esta playlist tiene más de 10.000 canciones.', // M
+  'The import was interrupted. Try again.':
+      'La importación se interrumpió. Inténtalo de nuevo.', // M
+  'Too many requests. Wait a moment and try again.':
+      'Demasiadas peticiones. Espera un momento e inténtalo de nuevo.', // M
+  'You already have imports running. Wait for one to finish.':
+      'Ya tienes importaciones en marcha. Espera a que termine una.', // M
+  'Daily limit reached. Try again tomorrow.':
+      'Has llegado al límite diario. Inténtalo de nuevo mañana.', // M
+  'Your account cannot download songs. Turn off the download option and try again.':
+      'Tu cuenta no puede descargar canciones. Desactiva la opción de descarga e inténtalo de nuevo.', // M
+  'You have reached the maximum number of playlists.':
+      'Has llegado al número máximo de playlists.', // M
+  "Couldn't reach your Melora server. Check the connection and try again.":
+      'No se pudo conectar con tu servidor de Melora. Revisa la conexión e inténtalo de nuevo.', // M
 };

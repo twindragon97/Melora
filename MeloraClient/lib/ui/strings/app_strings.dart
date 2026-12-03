@@ -1892,134 +1892,202 @@ abstract final class AppStrings {
   // 25. Spotify import.
   // ---------------------------------------------------------------------
 
-  static const String spotifyImportTitle = 'Import from Spotify';
-  static const String spotifyImportUrlLabel = 'Spotify link';
+  static String get spotifyImportTitle => AppCatalog.of('Import from Spotify');
+  static String get spotifyImportUrlLabel => AppCatalog.of('Spotify link');
+  // Ejemplo de URL: no es texto traducible.
   static const String spotifyImportUrlHint = 'open.spotify.com/playlist/…';
-  static const String spotifyImportUrlInvalid =
-      'That does not look like a Spotify link';
-  static const String spotifyImportLead =
-      'Melora copies the playlist into your library and fetches any songs '
-      'that are not on your server yet. It is a one-off copy, not a sync.';
-  static const String spotifyImportDownloadMissing = 'Download missing songs';
-  static const String spotifyImportDownloadForbidden =
-      'Your account cannot download songs. The playlist will still be '
-      'imported.';
-  static const String spotifyImportFetch = 'Look up playlist';
-  static const String spotifyImportConfirm = 'Import playlist';
-  static const String spotifyImportStarting = 'Starting…';
-  static const String spotifyImportTryAgain = 'Try again';
-  static const String spotifyImportReading = 'Reading from Spotify…';
+  static String get spotifyImportUrlInvalid =>
+      AppCatalog.of('That does not look like a Spotify link');
+  static String get spotifyImportLead => AppCatalog.of(
+    'Melora copies the playlist into your library and fetches any songs '
+    'that are not on your server yet. It is a one-off copy, not a sync.',
+  );
+  static String get spotifyImportDownloadMissing =>
+      AppCatalog.of('Download missing songs');
+  static String get spotifyImportDownloadForbidden => AppCatalog.of(
+    'Your account cannot download songs. The playlist will still be '
+    'imported.',
+  );
+  static String get spotifyImportFetch => AppCatalog.of('Look up playlist');
+  static String get spotifyImportConfirm => AppCatalog.of('Import playlist');
+  static String get spotifyImportStarting => AppCatalog.of('Starting…');
+  static String get spotifyImportTryAgain => AppCatalog.of('Try again');
+  static String get spotifyImportReading =>
+      AppCatalog.of('Reading from Spotify…');
   static String spotifyImportFindingSongs(int done, int total) =>
-      'Finding songs · $done of $total';
-  static const String spotifyImportContinueInBackground =
-      'Continue in background';
-  static const String spotifyImportBackgroundHint =
-      'The import keeps running on your server if you leave.';
-  static const String spotifyImportOpenPlaylist = 'Open playlist';
-  static String spotifyImportReviewPicks(int count) =>
-      count == 1 ? 'Review 1 pick' : 'Review $count picks';
-  static const String spotifyImportDone = 'Import finished';
-  static const String spotifyImportConnectionLost =
-      'Lost contact with your server. The import keeps running there.';
-  static const String spotifyImportCheckAgain = 'Check again';
-  static const String spotifyImportByOwner = 'by';
+      AppCatalog.of(
+        'Finding songs · {done} of {total}',
+      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
+  static String get spotifyImportContinueInBackground =>
+      AppCatalog.of('Continue in background');
+  static String get spotifyImportBackgroundHint =>
+      AppCatalog.of('The import keeps running on your server if you leave.');
+  static String get spotifyImportOpenPlaylist =>
+      AppCatalog.of('Open playlist');
+  static String spotifyImportReviewPicks(int count) => count == 1
+      ? AppCatalog.of('Review 1 pick')
+      : AppCatalog.of('Review {count} picks').replaceAll('{count}', '$count');
+  static String get spotifyImportDone => AppCatalog.of('Import finished');
+  static String get spotifyImportConnectionLost => AppCatalog.of(
+    'Lost contact with your server. The import keeps running there.',
+  );
+  static String get spotifyImportCheckAgain => AppCatalog.of('Check again');
+  static String get spotifyImportByOwner => AppCatalog.of('by');
 
   // Avisos de la vista previa (§4.2).
-  static const String spotifyImportMixTitle = 'Personalized mix';
-  static const String spotifyImportMixMessage =
-      'Spotify makes this mix for each listener. You\'ll get the generic '
-      'version, not yours.';
-  static const String spotifyImportTruncatedTitle = 'Name or description cut';
-  static const String spotifyImportTruncatedMessage =
-      'Long names and descriptions are shortened when imported.';
-  static const String spotifyImportSkippedTitle = 'Some items are skipped';
-  static const String spotifyImportSkippedMessage =
-      'Local files and podcast episodes aren\'t imported.';
+  static String get spotifyImportMixTitle => AppCatalog.of('Personalized mix');
+  static String get spotifyImportMixMessage => AppCatalog.of(
+    'Spotify makes this mix for each listener. You\'ll get the generic '
+    'version, not yours.',
+  );
+  static String get spotifyImportTruncatedTitle =>
+      AppCatalog.of('Name or description cut');
+  static String get spotifyImportTruncatedMessage => AppCatalog.of(
+    'Long names and descriptions are shortened when imported.',
+  );
+  static String get spotifyImportSkippedTitle =>
+      AppCatalog.of('Some items are skipped');
+  static String get spotifyImportSkippedMessage =>
+      AppCatalog.of('Local files and podcast episodes aren\'t imported.');
+
+  /// Una frase entera por caso: el español concuerda el verbo con lo que se
+  /// omite, así que no se pegan trozos.
   static String spotifyImportSkippedCounts(int local, int episodes) {
-    final List<String> parts = <String>[
-      if (local > 0) (local == 1 ? '1 local file' : '$local local files'),
-      if (episodes > 0) (episodes == 1 ? '1 episode' : '$episodes episodes'),
-    ];
-    return 'At least ${parts.join(' and ')} will be left out.';
+    final String localCount = '$local';
+    final String episodeCount = '$episodes';
+    if (local > 0 && episodes > 0) {
+      if (local == 1) {
+        return episodes == 1
+            ? AppCatalog.of(
+                'At least 1 local file and 1 episode will be left out.',
+              )
+            : AppCatalog.of(
+                'At least 1 local file and {episodes} episodes will be left out.',
+              ).replaceAll('{episodes}', episodeCount);
+      }
+      return episodes == 1
+          ? AppCatalog.of(
+              'At least {local} local files and 1 episode will be left out.',
+            ).replaceAll('{local}', localCount)
+          : AppCatalog.of(
+              'At least {local} local files and {episodes} episodes will be left out.',
+            ).replaceAll('{local}', localCount).replaceAll(
+              '{episodes}',
+              episodeCount,
+            );
+    }
+    if (local > 0) {
+      return local == 1
+          ? AppCatalog.of('At least 1 local file will be left out.')
+          : AppCatalog.of(
+              'At least {local} local files will be left out.',
+            ).replaceAll('{local}', localCount);
+    }
+    // La pantalla sólo lo muestra si se omite algo, así que aquí hay episodios.
+    return episodes == 1
+        ? AppCatalog.of('At least 1 episode will be left out.')
+        : AppCatalog.of(
+            'At least {episodes} episodes will be left out.',
+          ).replaceAll('{episodes}', episodeCount);
   }
 
-  static const String spotifyImportAlreadyTitle = 'You already imported this';
-  static const String spotifyImportAlreadyMessage =
-      'Pick what to do when you import.';
-  static const String spotifyImportAlreadySheetTitle = 'Already imported';
-  static const String spotifyImportAlreadySheetSubtitle =
-      'This Spotify playlist is already in your library.';
-  static const String spotifyImportOpenIt = 'Open it';
-  static const String spotifyImportAnotherCopy = 'Import another copy';
+  static String get spotifyImportAlreadyTitle =>
+      AppCatalog.of('You already imported this');
+  static String get spotifyImportAlreadyMessage =>
+      AppCatalog.of('Pick what to do when you import.');
+  static String get spotifyImportAlreadySheetTitle =>
+      AppCatalog.of('Already imported');
+  static String get spotifyImportAlreadySheetSubtitle =>
+      AppCatalog.of('This Spotify playlist is already in your library.');
+  static String get spotifyImportOpenIt => AppCatalog.of('Open it');
+  static String get spotifyImportAnotherCopy =>
+      AppCatalog.of('Import another copy');
 
   // Enlace de canción (§4.5).
-  static const String spotifyImportFindingTrack = 'Looking for the song…';
-  static const String spotifyImportTrackFoundTitle = 'Found it';
-  static const String spotifyImportTrackFoundMessage =
-      'Nothing was downloaded. Use the song\'s actions below when you want to.';
-  static const String spotifyImportPickTrackTitle = 'Which version is it?';
-  static const String spotifyImportPickTrackMessage =
-      'We found more than one match. Choose the right version to open the '
-      'song.';
-  static const String spotifyImportChooseVersion = 'Choose a version';
-  static const String spotifyImportTrackNotFound =
-      'We couldn\'t find that song on YouTube Music.';
+  static String get spotifyImportFindingTrack =>
+      AppCatalog.of('Looking for the song…');
+  static String get spotifyImportTrackFoundTitle => AppCatalog.of('Found it');
+  static String get spotifyImportTrackFoundMessage => AppCatalog.of(
+    'Nothing was downloaded. Use the song\'s actions below when you want to.',
+  );
+  static String get spotifyImportPickTrackTitle =>
+      AppCatalog.of('Which version is it?');
+  static String get spotifyImportPickTrackMessage => AppCatalog.of(
+    'We found more than one match. Choose the right version to open the '
+    'song.',
+  );
+  static String get spotifyImportChooseVersion =>
+      AppCatalog.of('Choose a version');
+  static String get spotifyImportTrackNotFound =>
+      AppCatalog.of('We couldn\'t find that song on YouTube Music.');
 
   // Enlace de álbum (§4.5).
-  static const String spotifyImportFindingAlbum = 'Looking for the album…';
-  static const String spotifyImportAlbumSaved = 'Saved to your library';
-  static const String spotifyImportChooseAlbumTitle = 'Which album is it?';
-  static const String spotifyImportChooseAlbumMessage =
-      'We couldn\'t tell for sure. Pick the right one to save it to your '
-      'library.';
-  static const String spotifyImportSavingAlbum = 'Saving…';
-  static const String spotifyImportAlbumNotFound =
-      'We couldn\'t find that album on YouTube Music.';
-  static const String spotifyImportProviderRateLimited =
-      'YouTube Music is busy right now. Try again in a moment.';
-  static const String spotifyImportProviderUnavailable =
-      'YouTube Music isn\'t answering. Try again in a moment.';
+  static String get spotifyImportFindingAlbum =>
+      AppCatalog.of('Looking for the album…');
+  static String get spotifyImportAlbumSaved =>
+      AppCatalog.of('Saved to your library');
+  static String get spotifyImportChooseAlbumTitle =>
+      AppCatalog.of('Which album is it?');
+  static String get spotifyImportChooseAlbumMessage => AppCatalog.of(
+    'We couldn\'t tell for sure. Pick the right one to save it to your '
+    'library.',
+  );
+  static String get spotifyImportSavingAlbum => AppCatalog.of('Saving…');
+  static String get spotifyImportAlbumNotFound =>
+      AppCatalog.of('We couldn\'t find that album on YouTube Music.');
+  static String get spotifyImportProviderRateLimited => AppCatalog.of(
+    'YouTube Music is busy right now. Try again in a moment.',
+  );
+  static String get spotifyImportProviderUnavailable => AppCatalog.of(
+    'YouTube Music isn\'t answering. Try again in a moment.',
+  );
 
   // Resumen (D-30).
-  static const String spotifyImportFound = 'Found';
-  static const String spotifyImportDownloaded = 'Downloaded';
-  static const String spotifyImportAlreadyPresent = 'Already on your server';
-  static const String spotifyImportPending = 'Pending';
-  static const String spotifyImportNeedsPick = 'Needs your pick';
-  static const String spotifyImportNotFound = 'Not found';
-  static const String spotifyImportFailed = 'Failed';
+  static String get spotifyImportFound => AppCatalog.of('Found');
+  static String get spotifyImportDownloaded => AppCatalog.of('Downloaded');
+  static String get spotifyImportAlreadyPresent =>
+      AppCatalog.of('Already on your server');
+  static String get spotifyImportPending => AppCatalog.of('Pending');
+  static String get spotifyImportNeedsPick => AppCatalog.of('Needs your pick');
+  static String get spotifyImportNotFound => AppCatalog.of('Not found');
+  static String get spotifyImportFailed => AppCatalog.of('Failed');
 
   // Errores (§1.4 y §1.8).
-  static const String spotifyImportErrorTitle = 'Import failed';
-  static const String spotifyImportNotFoundMessage =
-      'We couldn\'t find that playlist, or it isn\'t public.';
-  static const String spotifyImportUnavailable =
-      'Importing from Spotify is temporarily unavailable.';
-  static const String spotifyImportIncomplete =
-      'Spotify stopped answering halfway. Nothing was imported — try again.';
-  static const String spotifyImportRateLimited =
-      'Spotify is limiting requests. Try again in a few minutes.';
-  static const String spotifyImportUpstreamTimeout =
-      'Spotify isn\'t responding. Try again.';
-  static const String spotifyImportTooLarge =
-      'This playlist has more than 10,000 songs.';
-  static const String spotifyImportInterrupted =
-      'The import was interrupted. Try again.';
-  static const String spotifyImportTooManyRequests =
-      'Too many requests. Wait a moment and try again.';
-  static const String spotifyImportTooManyActive =
-      'You already have imports running. Wait for one to finish.';
-  static const String spotifyImportDailyLimit =
-      'Daily limit reached. Try again tomorrow.';
-  static const String spotifyImportForbidden =
-      'Your account cannot download songs. Turn off the download option '
-      'and try again.';
-  static const String spotifyImportPlaylistLimit =
-      'You have reached the maximum number of playlists.';
-  static const String spotifyImportNetwork =
-      'Couldn\'t reach your Melora server. Check the connection and try again.';
-  static const String spotifyImportUnexpected =
-      'Something went wrong. Try again.';
+  static String get spotifyImportErrorTitle => AppCatalog.of('Import failed');
+  static String get spotifyImportNotFoundMessage =>
+      AppCatalog.of('We couldn\'t find that playlist, or it isn\'t public.');
+  static String get spotifyImportUnavailable =>
+      AppCatalog.of('Importing from Spotify is temporarily unavailable.');
+  static String get spotifyImportIncomplete => AppCatalog.of(
+    'Spotify stopped answering halfway. Nothing was imported — try again.',
+  );
+  static String get spotifyImportRateLimited => AppCatalog.of(
+    'Spotify is limiting requests. Try again in a few minutes.',
+  );
+  static String get spotifyImportUpstreamTimeout =>
+      AppCatalog.of('Spotify isn\'t responding. Try again.');
+  static String get spotifyImportTooLarge =>
+      AppCatalog.of('This playlist has more than 10,000 songs.');
+  static String get spotifyImportInterrupted =>
+      AppCatalog.of('The import was interrupted. Try again.');
+  static String get spotifyImportTooManyRequests =>
+      AppCatalog.of('Too many requests. Wait a moment and try again.');
+  static String get spotifyImportTooManyActive => AppCatalog.of(
+    'You already have imports running. Wait for one to finish.',
+  );
+  static String get spotifyImportDailyLimit =>
+      AppCatalog.of('Daily limit reached. Try again tomorrow.');
+  static String get spotifyImportForbidden => AppCatalog.of(
+    'Your account cannot download songs. Turn off the download option '
+    'and try again.',
+  );
+  static String get spotifyImportPlaylistLimit =>
+      AppCatalog.of('You have reached the maximum number of playlists.');
+  static String get spotifyImportNetwork => AppCatalog.of(
+    'Couldn\'t reach your Melora server. Check the connection and try again.',
+  );
+  static String get spotifyImportUnexpected =>
+      AppCatalog.of('Something went wrong. Try again.');
 
   // ---------------------------------------------------------------------
   // 26. Administración.
