@@ -62,8 +62,7 @@ void main() {
     );
     expect(AppStrings.queueMeta(3, 'Rock Classics'), '3 · Rock Classics');
     expect(AppStrings.queueMeta(3, null), '3');
-    // El decimal de los kHz sigue con punto en los dos idiomas (clase abierta,
-    // plan §6.4): sólo se traduce el texto.
+    // El decimal de los kHz lleva coma en español (M30, números).
     expect(
       AppStrings.playerFormatInfoLine(
         codec: 'mp3',
@@ -72,7 +71,7 @@ void main() {
         channels: 2,
         container: 'mp3',
       ),
-      'MP3 · 320 kbps · 44.1 kHz · Estéreo · MP3',
+      'MP3 · 320 kbps · 44,1 kHz · Estéreo · MP3',
     );
     expect(
       AppStrings.playerFormatInfoLine(
@@ -82,7 +81,7 @@ void main() {
         channels: 6,
         container: 'flac',
       ),
-      'FLAC · 900 kbps · 48.0 kHz · 6 can. · FLAC',
+      'FLAC · 900 kbps · 48,0 kHz · 6 can. · FLAC',
     );
   });
 

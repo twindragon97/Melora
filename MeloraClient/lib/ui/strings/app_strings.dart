@@ -7,6 +7,7 @@ import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/admin_providers_provider.dart' show ProviderChip;
 import 'app_catalog.dart';
+import 'number_format.dart';
 
 /// Catálogo único de textos de UI de Melora.
 ///
@@ -183,13 +184,13 @@ abstract final class AppStrings {
   }) {
     final double downloadedMb = downloadedBytes / (1000 * 1000);
     final double totalMb = totalBytes / (1000 * 1000);
-    return '${downloadedMb.toStringAsFixed(1)} $downloadBarSizeUnit '
-        '$downloadBarOf ${totalMb.toStringAsFixed(1)} $downloadBarSizeUnit';
+    return '${formatDecimal(downloadedMb)} $downloadBarSizeUnit '
+        '$downloadBarOf ${formatDecimal(totalMb)} $downloadBarSizeUnit';
   }
 
   static String downloadBarSpeedLabel(double bytesPerSecond) {
     final double megabytesPerSecond = bytesPerSecond / (1000 * 1000);
-    return '${megabytesPerSecond.toStringAsFixed(1)} $downloadBarSpeedUnit';
+    return '${formatDecimal(megabytesPerSecond)} $downloadBarSpeedUnit';
   }
 
   /// "ETA 4s", como en el prototipo (M:L1135). Por encima del minuto,
@@ -1326,7 +1327,7 @@ abstract final class AppStrings {
     required int channels,
     required String container,
   }) {
-    final String kHz = (sampleRateHz / 1000).toStringAsFixed(1);
+    final String kHz = formatDecimal(sampleRateHz / 1000);
     final String channelLabel = channels == 2
         ? AppCatalog.of('Stereo')
         : AppCatalog.of('{count} ch').replaceAll('{count}', '$channels');
@@ -1440,8 +1441,7 @@ abstract final class AppStrings {
     const int gigabyte = 1000 * megabyte;
     const int terabyte = 1000 * gigabyte;
     if (bytes >= terabyte) {
-      final String terabytes = (bytes / terabyte).toStringAsFixed(1);
-      return '${terabytes.endsWith('.0') ? terabytes.substring(0, terabytes.length - 2) : terabytes} TB';
+      return '${formatDecimal(bytes / terabyte, trimZero: true)} TB';
     }
     if (bytes >= gigabyte) {
       return '${(bytes / gigabyte).round()} GB';
@@ -1469,18 +1469,8 @@ abstract final class AppStrings {
   static String get profileAdminSub =>
       AppCatalog.of('These controls affect every account on your server.');
 
-  /// "12480" → "12,480", como escribe las cifras el prototipo.
-  static String compactCount(int value) {
-    final String digits = '$value';
-    final StringBuffer buffer = StringBuffer();
-    for (int i = 0; i < digits.length; i++) {
-      if (i != 0 && (digits.length - i) % 3 == 0) {
-        buffer.write(',');
-      }
-      buffer.write(digits[i]);
-    }
-    return buffer.toString();
-  }
+  /// "12480" → "12,480" en inglés y «12.480» en español.
+  static String compactCount(int value) => formatGroupedInt(value);
 
   // Subvistas de perfil (M:L1209-1260).
   static String get editProfileLead =>
@@ -3392,10 +3382,8 @@ abstract final class AppStrings {
     return '$bytes B';
   }
 
-  static String _trimmedDecimal(double value) {
-    final String text = value.toStringAsFixed(1);
-    return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
-  }
+  static String _trimmedDecimal(double value) =>
+      formatDecimal(value, trimZero: true);
 
   static String storageCacheCleanup(int thresholdBytes) => AppCatalog.of(
     'Old entries are removed from {size}',
@@ -3677,7 +3665,7 @@ abstract final class AppStrings {
   static String adminStorageBytes(int bytes) {
     final double gigabytes = bytes / (1000 * 1000 * 1000);
     if (gigabytes >= 1000) {
-      return '${(gigabytes / 1000).toStringAsFixed(1)} TB';
+      return '${formatDecimal(gigabytes / 1000)} TB';
     }
     return '${gigabytes.round()} GB';
   }
@@ -4063,8 +4051,8 @@ abstract final class AppStrings {
     if (downloaded == null || total == null) {
       return percentLabel;
     }
-    final String done = (downloaded / 1000000).toStringAsFixed(1);
-    final String all = (total / 1000000).toStringAsFixed(1);
+    final String done = formatDecimal(downloaded / 1000000);
+    final String all = formatDecimal(total / 1000000);
     return fraction == null
         ? '$done / $all MB'
         : '$done / $all MB · $percentLabel';

@@ -15,6 +15,7 @@ import '../../state/playback_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/strings/number_format.dart';
 import 'desktop_playback_bar.dart' show DesktopLikeButton;
 
 class DesktopNowPlayingPanel extends ConsumerWidget {
@@ -133,7 +134,7 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
                   label: AppStrings.desktopFactQuality,
                   value:
                       '${format.bitrateKbps} kbps · '
-                      '${(format.sampleRateHz / 1000).toStringAsFixed(1)} kHz',
+                      '${formatDecimal(format.sampleRateHz / 1000)} kHz',
                 ),
               ],
             ],
