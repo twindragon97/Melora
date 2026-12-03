@@ -30,6 +30,25 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_secure_storage_platform_interface: ^2.0.1
   mocktail: ^1.0.5
+  flutter_launcher_icons: ^0.14.4
+
+# Icono de la app (ADR-0046 §6). Fuente única fuera de MeloraClient; el fondo
+# adaptativo es `AppPalette.app` del tema oscuro.
+flutter_launcher_icons:
+  image_path: "../branding/melora-logo.png"
+  android: "launcher_icon"
+  ios: false
+  web:
+    generate: false
+  macos:
+    generate: false
+  windows:
+    generate: true
+    image_path: "../branding/melora-logo.png"
+    icon_size: 256
+  adaptive_icon_background: "#0A0B14"
+  adaptive_icon_foreground: "../branding/melora-logo.png"
+  adaptive_icon_foreground_inset: 20
 
 flutter:
   uses-material-design: true
