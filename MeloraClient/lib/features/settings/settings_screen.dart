@@ -74,7 +74,7 @@ class SettingsScreen extends ConsumerWidget {
               onToggleChanged: (_) =>
                   preferences.toggle(Preference.gaplessPlayback),
             ),
-            const SettingsRow.value(
+            SettingsRow.value(
               label: AppStrings.settingsStreamingQuality,
               value: AppStrings.settingsStreamingQualityAuto,
             ),
@@ -900,7 +900,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
                 label: AppStrings.privacyUseHistoryRetry,
                 onTap: _retry,
               ),
-            const SettingsRow.label(
+            SettingsRow.label(
               label: AppStrings.privacyAdminNotice,
               subtitle: AppStrings.profilePrivacyAttributionNotice,
             ),

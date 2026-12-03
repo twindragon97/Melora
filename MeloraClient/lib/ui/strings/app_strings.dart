@@ -1310,21 +1310,26 @@ abstract final class AppStrings {
   // 21-22. Profile.
   // ---------------------------------------------------------------------
 
-  static const String profileTitle = 'Profile';
-  static const String profileServerCardTitle = 'Your server';
-  static String profileServerVersion(String version) => 'Version $version';
-  static const String profileEditProfile = 'Edit profile';
-  static const String profileAccount = 'Your account';
-  static const String profileAppearance = 'Appearance';
-  static const String profileNotifications = 'Notifications';
-  static const String profilePrivacy = 'Privacy';
-  static const String profilePrivacyAttributionNotice =
-      'Your listening data may be sent to Last.fm if you link your account';
-  static const String profileDevices = 'Devices';
-  static const String profileDevicesSignOutOne = 'Sign out of this device';
-  static const String profileDevicesSignOutOthers = 'Sign out of other devices';
-  static const String profileDevicesSignOutAll = 'Sign out of all devices';
-  static const String profileHelp = 'Help and about';
+  static String get profileTitle => AppCatalog.of('Profile');
+  static String get profileServerCardTitle => AppCatalog.of('Your server');
+  static String profileServerVersion(String version) =>
+      AppCatalog.of('Version {version}').replaceAll('{version}', version);
+  static String get profileEditProfile => AppCatalog.of('Edit profile');
+  static String get profileAccount => AppCatalog.of('Your account');
+  static String get profileAppearance => AppCatalog.of('Appearance');
+  static String get profileNotifications => AppCatalog.of('Notifications');
+  static String get profilePrivacy => AppCatalog.of('Privacy');
+  static String get profilePrivacyAttributionNotice => AppCatalog.of(
+    'Your listening data may be sent to Last.fm if you link your account',
+  );
+  static String get profileDevices => AppCatalog.of('Devices');
+  static String get profileDevicesSignOutOne =>
+      AppCatalog.of('Sign out of this device');
+  static String get profileDevicesSignOutOthers =>
+      AppCatalog.of('Sign out of other devices');
+  static String get profileDevicesSignOutAll =>
+      AppCatalog.of('Sign out of all devices');
+  static String get profileHelp => AppCatalog.of('Help and about');
 
   /// Línea bajo el nombre (M:L466). Cuenta lo **del usuario** (`D-03`), no
   /// las pistas de la instancia.
@@ -1340,28 +1345,42 @@ abstract final class AppStrings {
   /// "Member" no colisiona con ningún rol del catálogo y dice lo mismo que el
   /// diseño quería decir. Es una palabra, no un rediseño: la fila, su sitio y
   /// su forma no cambian.
-  static String profileMeta(int year, int? likedCount) => likedCount == null
-      ? 'Member since $year'
-      : 'Member since $year · '
-            '${likedCount == 1 ? '1 liked song' : '$likedCount liked songs'}';
-  static const String profileOnline = 'Online';
-  static const String profileStatTracks = 'tracks';
-  static const String profileStatAlbums = 'albums';
-  static const String profileStatOnDisk = 'on disk';
-  static const String serverCardNoMusic = 'No music yet';
-  static const String serverCardNoMusicMobileHint = '0 tracks · 0 albums';
-  static const String serverCardNoMusicDesktopHint =
-      'search for something to download';
-  static const String serverCardFailedMobile =
-      "Couldn't load the server figures";
-  static const String serverCardRetryMobile = 'Tap to retry';
-  static const String serverCardFailedDesktop = "Couldn't load server details";
-  static const String serverCardRetryDesktop = 'Try again';
-  static const String serverCardLoading = 'Loading server figures';
+  static String profileMeta(int year, int? likedCount) {
+    if (likedCount == null) {
+      return AppCatalog.of('Member since {year}').replaceAll('{year}', '$year');
+    }
+    if (likedCount == 1) {
+      return AppCatalog.of(
+        'Member since {year} · 1 liked song',
+      ).replaceAll('{year}', '$year');
+    }
+    return AppCatalog.of(
+      'Member since {year} · {count} liked songs',
+    ).replaceAll('{year}', '$year').replaceAll('{count}', '$likedCount');
+  }
+
+  static String get profileOnline => AppCatalog.of('Online');
+  static String get profileStatTracks => AppCatalog.of('tracks');
+  static String get profileStatAlbums => AppCatalog.of('albums');
+  static String get profileStatOnDisk => AppCatalog.of('on disk');
+  static String get serverCardNoMusic => AppCatalog.of('No music yet');
+  static String get serverCardNoMusicMobileHint =>
+      AppCatalog.of('0 tracks · 0 albums');
+  static String get serverCardNoMusicDesktopHint =>
+      AppCatalog.of('search for something to download');
+  static String get serverCardFailedMobile =>
+      AppCatalog.of("Couldn't load the server figures");
+  static String get serverCardRetryMobile => AppCatalog.of('Tap to retry');
+  static String get serverCardFailedDesktop =>
+      AppCatalog.of("Couldn't load server details");
+  static String get serverCardRetryDesktop => AppCatalog.of('Try again');
+  static String get serverCardLoading =>
+      AppCatalog.of('Loading server figures');
   static const String serverCardUnknown = '—';
   static String serverCardVersion(String version) =>
       version.startsWith('v') ? version : 'v$version';
-  static String serverCardUsedOf(String total) => 'used of $total';
+  static String serverCardUsedOf(String total) =>
+      AppCatalog.of('used of {total}').replaceAll('{total}', total);
 
   /// Tamaño de disco para la tarjeta: «1.2 TB», «48 GB» o «512 MB», sin el
   /// «.0» sobrante («2 TB»).
@@ -1378,22 +1397,26 @@ abstract final class AppStrings {
     }
     return '${(bytes / megabyte).round()} MB';
   }
-  static const String profileServer = 'Server';
-  static const String profileChangeServer = 'Change server';
-  static const String profileChangingServer =
-      'Signing out and changing server…';
-  static const String settingsSigningOut = 'Signing out…';
-  static const String accountSigningOutAll = 'Signing out everywhere…';
-  static const String accountSignOutAllFailed =
-      "Couldn't sign out everywhere. Your other devices are still signed in. "
-      'Try again.';
-  static const String profileChangeServerSub =
-      'Signs you out of this server on this device.';
-  static const String profileLastFmConnected = 'Connected';
-  static const String profileLastFmNotConnected = 'Not connected';
-  static const String profileAdminTitle = 'Server administration';
-  static const String profileAdminSub =
-      'These controls affect every account on your server.';
+  static String get profileServer => AppCatalog.of('Server');
+  static String get profileChangeServer => AppCatalog.of('Change server');
+  static String get profileChangingServer =>
+      AppCatalog.of('Signing out and changing server…');
+  static String get settingsSigningOut => AppCatalog.of('Signing out…');
+  static String get accountSigningOutAll =>
+      AppCatalog.of('Signing out everywhere…');
+  static String get accountSignOutAllFailed => AppCatalog.of(
+    "Couldn't sign out everywhere. Your other devices are still signed in. "
+    'Try again.',
+  );
+  static String get profileChangeServerSub =>
+      AppCatalog.of('Signs you out of this server on this device.');
+  static String get profileLastFmConnected => AppCatalog.of('Connected');
+  static String get profileLastFmNotConnected =>
+      AppCatalog.of('Not connected');
+  static String get profileAdminTitle =>
+      AppCatalog.of('Server administration');
+  static String get profileAdminSub =>
+      AppCatalog.of('These controls affect every account on your server.');
 
   /// "12480" → "12,480", como escribe las cifras el prototipo.
   static String compactCount(int value) {
@@ -1620,24 +1643,27 @@ abstract final class AppStrings {
   // 23. Settings.
   // ---------------------------------------------------------------------
 
-  static const String settingsPlayback = 'Playback';
-  static const String settingsStreamingQuality = 'Streaming quality';
-  static const String settingsStreamingQualityAuto = 'Automatic';
-  static const String settingsGaplessPlayback = 'Gapless playback';
-  static const String settingsSectionPlaceholderBody =
-      'This section will be completed alongside the feature it configures.';
-  static const String devicesCurrentDevice = 'This device';
+  static String get settingsPlayback => AppCatalog.of('Playback');
+  static String get settingsStreamingQuality =>
+      AppCatalog.of('Streaming quality');
+  static String get settingsStreamingQualityAuto => AppCatalog.of('Automatic');
+  static String get settingsGaplessPlayback =>
+      AppCatalog.of('Gapless playback');
+  static String get settingsSectionPlaceholderBody => AppCatalog.of(
+    'This section will be completed alongside the feature it configures.',
+  );
+  static String get devicesCurrentDevice => AppCatalog.of('This device');
 
   // Panel de demostración de M0. Es andamiaje y se retira con el backend
   // real (`m0-client-architecture.md` §8).
-  static const String demoRoleTitle = 'Force effective role';
-  static const String demoHomeTitle = 'Force Home state';
-  static const String demoSearchTitle = 'Force Search state';
-  static const String demoLibraryTitle = 'Force Library state';
-  static const String demoActive = 'Active';
-  static const String demoReset = 'Reset all demo states';
-  static const String settingsDownloads = 'Downloads';
-  static const String settingsGeneral = 'General';
+  static String get demoRoleTitle => AppCatalog.of('Force effective role');
+  static String get demoHomeTitle => AppCatalog.of('Force Home state');
+  static String get demoSearchTitle => AppCatalog.of('Force Search state');
+  static String get demoLibraryTitle => AppCatalog.of('Force Library state');
+  static String get demoActive => AppCatalog.of('Active');
+  static String get demoReset => AppCatalog.of('Reset all demo states');
+  static String get settingsDownloads => AppCatalog.of('Downloads');
+  static String get settingsGeneral => AppCatalog.of('General');
   // Primeras cadenas resueltas contra el idioma activo (ADR-0045). El resto
   // del catálogo sigue siendo `const` hasta la pieza de traducciones.
   static String get settingsLanguage => AppCatalog.of('Language');
@@ -1648,22 +1674,28 @@ abstract final class AppStrings {
   static String get settingsLanguageHint => AppCatalog.of(
     'Auto follows your device language. The Spanish translation is still in progress, so some text is still in English.',
   );
-  static const String settingsDemoStates = 'M0 demo states';
-  static const String settingsDemoStatesHint =
-      'Development tool for M0: forces states that have no real backend yet. '
-      'Removed once real data is available';
-  static const String settingsSignOut = 'Sign out';
+  static String get settingsDemoStates => AppCatalog.of('M0 demo states');
+  static String get settingsDemoStatesHint => AppCatalog.of(
+    'Development tool for M0: forces states that have no real backend yet. '
+    'Removed once real data is available',
+  );
+  static String get settingsSignOut => AppCatalog.of('Sign out');
 
   // Aviso previo a borrar las escuchas sin enviar (M29 P12b, D-301).
-  static const String unsentListensSignOutTitle = 'Sign out?';
-  static const String unsentListensSignOutEverywhereTitle =
-      'Sign out everywhere?';
-  static const String unsentListensChangeServerTitle = 'Change server?';
-  static const String unsentListensSignOutAnyway = 'Sign out anyway';
-  static const String unsentListensChangeServerAnyway = 'Change server anyway';
+  static String get unsentListensSignOutTitle => AppCatalog.of('Sign out?');
+  static String get unsentListensSignOutEverywhereTitle =>
+      AppCatalog.of('Sign out everywhere?');
+  static String get unsentListensChangeServerTitle =>
+      AppCatalog.of('Change server?');
+  static String get unsentListensSignOutAnyway =>
+      AppCatalog.of('Sign out anyway');
+  static String get unsentListensChangeServerAnyway =>
+      AppCatalog.of('Change server anyway');
   static String unsentListensBody(int count) => count == 1
-      ? '1 listen not sent yet will be deleted.'
-      : '$count listens not sent yet will be deleted.';
+      ? AppCatalog.of('1 listen not sent yet will be deleted.')
+      : AppCatalog.of(
+          '{count} listens not sent yet will be deleted.',
+        ).replaceAll('{count}', '$count');
 
   // ---------------------------------------------------------------------
   // 24. Linked accounts → Last.fm.

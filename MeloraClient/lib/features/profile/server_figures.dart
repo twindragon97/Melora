@@ -83,12 +83,12 @@ ServerCardView buildServerCardView(
       phase: ServerCardPhase.failed,
       versionLabel: isDesktop ? null : AppStrings.serverCardVersion(dash),
       figures: <ServerFigure>[
-        const ServerFigure(
+        ServerFigure(
           value: dash,
           label: AppStrings.profileStatTracks,
           isMuted: true,
         ),
-        const ServerFigure(
+        ServerFigure(
           value: dash,
           label: AppStrings.profileStatAlbums,
           isMuted: true,

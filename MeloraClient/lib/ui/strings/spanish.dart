@@ -750,4 +750,82 @@ const Map<String, String> spanishTable = <String, String>{
       'Has llegado al número máximo de playlists.', // M
   "Couldn't reach your Melora server. Check the connection and try again.":
       'No se pudo conectar con tu servidor de Melora. Revisa la conexión e inténtalo de nuevo.', // M
+  // 21-23. Perfil (primer trozo) y Ajustes (tramo 9).
+  'Your server': 'Tu servidor', // M
+  'Version {version}': 'Versión {version}', // M (el owner: «Versión 1.6»)
+  'Edit profile': 'Editar perfil', // T editProfile
+  'Your account': 'Tu cuenta', // M (el owner: «Cuenta y seguridad», otra fila)
+  'Appearance': 'Apariencia', // T appearance
+  'Notifications': 'Notificaciones', // T notifs
+  'Privacy': 'Privacidad', // T privacy
+  'Your listening data may be sent to Last.fm if you link your account':
+      'Tus datos de escucha pueden enviarse a Last.fm si vinculas tu cuenta', // M
+  'Devices': 'Dispositivos', // M
+  'Sign out of this device': 'Cerrar sesión en este dispositivo', // M
+  'Sign out of other devices': 'Cerrar sesión en los demás dispositivos', // M
+  'Sign out of all devices': 'Cerrar sesión en todos los dispositivos', // M
+  'Help and about': 'Ayuda y acerca de', // T helpAbout
+  // Su profileMeta dice «Oyente desde 2023 · 12.480 pistas»: mismo elemento,
+  // su palabra; el recuento es de favoritos en el nuestro, no de pistas.
+  'Member since {year}': 'Oyente desde {year}', // T adaptada (profileMeta)
+  'Member since {year} · 1 liked song': 'Oyente desde {year} · 1 favorito', // T adaptada
+  'Member since {year} · {count} liked songs':
+      'Oyente desde {year} · {count} favoritos', // T adaptada
+  'Online': 'En línea', // T (online)
+  'tracks': 'pistas', // T
+  'albums': 'álbumes', // M
+  'on disk': 'en disco', // T
+  'No music yet': 'Aún no hay música', // M
+  '0 tracks · 0 albums': '0 pistas · 0 álbumes', // M
+  'search for something to download': 'busca algo para descargar', // M
+  "Couldn't load the server figures":
+      'No se pudieron cargar las cifras del servidor', // M
+  'Tap to retry': 'Toca para reintentar', // M
+  "Couldn't load server details":
+      'No se pudieron cargar los datos del servidor', // M
+  'Loading server figures': 'Cargando las cifras del servidor', // M
+  'used of {total}': 'usado de {total}', // M
+  'Server': 'Servidor', // T
+  'Change server': 'Cambiar de servidor', // M
+  'Signing out and changing server…':
+      'Cerrando sesión y cambiando de servidor…', // M
+  'Signing out…': 'Cerrando sesión…', // M
+  'Signing out everywhere…':
+      'Cerrando sesión en todos los dispositivos…', // M
+  "Couldn't sign out everywhere. Your other devices are still signed in. Try again.":
+      'No se pudo cerrar sesión en todos los dispositivos. Tus otros dispositivos siguen con la sesión iniciada. Inténtalo de nuevo.', // M
+  'Signs you out of this server on this device.':
+      'Cierra tu sesión en este servidor, en este dispositivo.', // M
+  'Connected': 'Conectado', // T
+  'Not connected': 'Desconectado', // T
+  'Server administration': 'Administración del servidor', // M
+  'These controls affect every account on your server.':
+      'Estos controles afectan a todas las cuentas de tu servidor.', // M (el owner: «Afecta a todas las cuentas»)
+  'Playback': 'Reproducción', // T
+  'Streaming quality': 'Calidad de reproducción', // T streamQuality
+  'Automatic': 'Automática', // M
+  'Gapless playback': 'Sin pausas', // T
+  'This section will be completed alongside the feature it configures.':
+      'Esta sección se completará junto con la función que configura.', // M
+  'This device': 'Este dispositivo', // T device
+  'Force effective role': 'Forzar el rol efectivo', // M
+  'Force Home state': 'Forzar el estado de Inicio', // M
+  'Force Search state': 'Forzar el estado de Búsqueda', // M
+  'Force Library state': 'Forzar el estado de Biblioteca', // M
+  'Active': 'Activo', // M (el owner: «activo»)
+  'Reset all demo states': 'Restablecer todos los estados de demostración', // M
+  'General': 'General', // T
+  'M0 demo states': 'Estados de demostración de M0', // M
+  'Development tool for M0: forces states that have no real backend yet. Removed once real data is available':
+      'Herramienta de desarrollo de M0: fuerza estados que aún no tienen servidor real. Se retira cuando haya datos reales', // M
+  'Sign out': 'Cerrar sesión', // T signOut
+  'Sign out?': '¿Cerrar sesión?', // M
+  'Sign out everywhere?': '¿Cerrar sesión en todos los dispositivos?', // M
+  'Change server?': '¿Cambiar de servidor?', // M
+  'Sign out anyway': 'Cerrar sesión de todos modos', // M
+  'Change server anyway': 'Cambiar de servidor de todos modos', // M
+  '1 listen not sent yet will be deleted.':
+      'Se borrará 1 escucha que aún no se ha enviado.', // M
+  '{count} listens not sent yet will be deleted.':
+      'Se borrarán {count} escuchas que aún no se han enviado.', // M
 };

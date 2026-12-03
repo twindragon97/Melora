@@ -138,7 +138,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
               onToggleChanged: (_) =>
                   preferences.toggle(Preference.gaplessPlayback),
             ),
-            const SettingsRow.value(
+            SettingsRow.value(
               label: AppStrings.settingsStreamingQuality,
               value: AppStrings.settingsStreamingQualityAuto,
             ),

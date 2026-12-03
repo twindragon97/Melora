@@ -261,7 +261,8 @@ Quedan **977** constantes; la única `const` en 17-20 es un código del protocol
 | 23. Ajustes | 1554-1603 | 23 | T9, con el primer trozo de Perfil |
 | 24. Last.fm | 1603-1775 | 70 | **HECHO (T7, 2026-12-03)** — 69; `Last.fm` se queda `const` (marca). Quedan 908 |
 | 25. Importar de Spotify | 1775-1908 | 68 | **HECHO (T8, 2026-12-03)** — quedan 841. **Primer choque real de §6.3.bis 2**: la cuadrícula de recuentos (número y rótulo debajo, en líneas separadas) reutilizaba «Failed»/«Needs your pick»/«Not found», que ya son estados de fila («Falló»…), y bajo un número hace falta plural. **Arreglado** con contexto `'count'` (ADR-0045, adenda): Encontradas, Descargadas, Ya en tu servidor, Pendientes, Por elegir, Sin encontrar (nuestra, por aprobar), Fallidas |
-| 21-22. Perfil | 1244-1554 | 143 | **dos** encargos |
+| 21-22. Perfil | 1244-1554 | 143 | **dos** encargos. **Primer trozo HECHO (T9, con Ajustes, 2026-12-03)**: 58 convertidas, quedan 783. «Oyente desde» y «En línea» son suyas (`profileMeta`, `online`). Queda de `// Subvistas de perfil` en adelante (~106) |
+| 23. Ajustes | — | 23 | **HECHO (T9)** |
 | 27-28 y el resto | 2998-3656 | 216 | **tres** encargos |
 | 26. Administración | 1908-2998 | 366 | **seis** encargos |
 
@@ -474,6 +475,11 @@ español**, no el código.
      que se fue junto con su entrada en la tabla y sus dos aserciones. O sea que **el separador de miles ya no está
      «arreglado»: está fuera**, y el único formateo de números que queda en el cliente son los decimales, que
      siguen abiertos.
+
+     **CORRECCIÓN (2026-12-03, tramo 9): esa última frase era falsa.** `AppStrings.compactCount` (Perfil, cifras
+     del servidor) **sí** agrupa miles con coma — «12,480», donde el español pide «12.480», como en el propio
+     diccionario del owner. Lo encontró el agente del tramo 9 y lo dejó sin tocar, a propósito. O sea que la clase
+     abierta es **formato numérico** (miles y decimales), no sólo decimales; se resuelve en un encargo propio.
 
      **Lo que esto enseña, y es la parte útil:** antes de arreglar algo que un agente reporta como visible,
      **comprobar que se ve**. Un `grep` de quién lo llama cuesta un comando. Yo lo arreglé, escribí la corrección

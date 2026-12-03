@@ -384,7 +384,7 @@ class _ServerCard extends ConsumerWidget {
                     color: AppColors.textSecondary,
                   ),
                   children: <InlineSpan>[
-                    const TextSpan(text: '${AppStrings.serverCardFailedMobile} · '),
+                    TextSpan(text: '${AppStrings.serverCardFailedMobile} · '),
                     TextSpan(
                       text: AppStrings.serverCardRetryMobile,
                       style: AppTypography.caption.copyWith(
