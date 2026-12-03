@@ -1189,4 +1189,79 @@ const Map<String, String> spanishTable = <String, String>{
       'Melora no pudo reproducir esta pista. Inténtalo de nuevo en un momento.', // M
   'Confirm': 'Confirmar', // M
   'Close': 'Cerrar', // M
+  // 27-28. Shells, navegación y listas de duplicados (tramo 14).
+  // Reutilizadas de antes: «Your playlists», «Administration», «Album»,
+  // «Artist», «Playlist», «Mix», «Queue», «Go to artist», «Artists»,
+  // «Try again».
+  'Back (Alt+Left)': 'Atrás (Alt+Izquierda)', // M
+  'Forward (Alt+Right)': 'Adelante (Alt+Derecha)', // M
+  'Search songs, artists, albums':
+      'Busca canciones, artistas, álbumes', // T adaptada (searchPlaceholder, sin «…»)
+  'Clear search': 'Borrar búsqueda', // M
+  '{count} · downloads': '{count} · descargas', // M
+  'Download queue': 'Cola de descargas', // M
+  'Library, downloads and history live on your server.':
+      'Biblioteca, descargas e historial viven en tu servidor.', // T (serverSideline)
+  'Hide panel': 'Ocultar panel', // M
+  'Length': 'Duración', // T adaptada (colTime)
+  'Format': 'Formato', // T (factFormat)
+  'Quality': 'Calidad', // M
+  'Mute': 'Silenciar', // M
+  'Account': 'Cuenta', // M
+  'Player': 'Reproductor', // M
+  'Edit playlist': 'Editar playlist', // M
+  'M0 scaffold screen — replaced by the real UI in a later block':
+      'Pantalla provisional de M0: la sustituye la interfaz real en un bloque posterior', // M
+  'Duplicates': 'Duplicados', // M
+  'No duplicates found': 'No se han encontrado duplicados', // M
+  '1 possible duplicate': '1 posible duplicado', // M
+  '{count} possible duplicates': '{count} posibles duplicados', // M
+  'Melora proposes pairs that look like the same track or artist. Nothing is merged unless you confirm it.':
+      'Melora propone pares que parecen la misma pista o el mismo artista. No se fusiona nada si no lo confirmas.', // M
+  'Tracks': 'Pistas', // T
+  'Merge history': 'Historial de fusiones', // M
+  'Compare': 'Comparar', // M
+  'Not a duplicate': 'No es un duplicado', // M
+  'More actions': 'Más acciones', // M
+  'No possible duplicates': 'No hay posibles duplicados', // M
+  'Melora proposes pairs with the same title, artist and a similar length.':
+      'Melora propone pares con el mismo título, el mismo artista y una duración parecida.', // M
+  "Couldn't load the list.": 'No se pudo cargar la lista.', // M
+  ' Check your connection and try again. Nothing was changed.':
+      ' Comprueba tu conexión e inténtalo de nuevo. No se ha cambiado nada.', // M
+  'Loading possible duplicates': 'Cargando posibles duplicados', // M
+  'Marked as not a duplicate': 'Marcado como no duplicado', // M
+  'Undo': 'Deshacer', // M
+  'This pair changed.': 'Este par ha cambiado.', // M
+  ' Refresh the list.': ' Actualiza la lista.', // M
+  'Refresh': 'Actualizar', // M
+  "Couldn't mark this pair as not a duplicate. Nothing was changed.":
+      'No se pudo marcar este par como no duplicado. No se ha cambiado nada.', // M
+  "Couldn't undo. This pair is still marked as not a duplicate.":
+      'No se pudo deshacer. Este par sigue marcado como no duplicado.', // M
+  'Pair no longer available': 'Este par ya no está disponible', // M
+  'Refresh the list': 'Actualiza la lista', // M
+  'Track A': 'Pista A', // M
+  'Track B': 'Pista B', // M
+  'Why proposed': 'Por qué se propone', // M
+  'Pairs': 'Pares', // M
+  "Couldn't load duplicates": 'No se pudieron cargar los duplicados', // M
+  'leaving the list…': 'saliendo de la lista…', // M
+  'Same title · same artist · Δ {delta}':
+      'Mismo título · mismo artista · Δ {delta}', // M
+  '2 artists': '2 artistas', // T (artists)
+  'Artist A': 'Artista A', // M
+  'Artist B': 'Artista B', // M
+  '1 track': '1 pista', // T (tracks)
+  '{count} tracks': '{count} pistas', // T (tracks)
+  'Melora proposes artists with the same name or the same MusicBrainz ID.':
+      'Melora propone artistas con el mismo nombre o el mismo MusicBrainz ID.', // M
+  "You don't have permission to correct the catalog.":
+      'No tienes permiso para corregir el catálogo.', // M
+  ' Ask the Owner to give you access.':
+      ' Pídele al Owner que te dé acceso.', // M
+  'Same name · same MusicBrainz ID':
+      'Mismo nombre · mismo MusicBrainz ID', // M
+  'Same name': 'Mismo nombre', // M
+  'Same MusicBrainz ID': 'Mismo MusicBrainz ID', // M
 };

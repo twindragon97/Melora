@@ -265,6 +265,7 @@ Quedan **977** constantes; la única `const` en 17-20 es un código del protocol
 | 23. Ajustes | — | 23 | **HECHO (T9)** |
 | 1-3. Arranque, Conectar, Entrar, Aceptar invitación | 255-395 | 71 | **HECHO (T12, 2026-12-03)**: 70, quedan 607; el ejemplo de URL sigue `const`. Casi todo literal suyo. El rol no administrador es **«Oyente»** (su `listener`), con contexto `'role'`. Contexto nuevo: `'password'` para Ver/Ocultar. Queda «Reset password sin sesión» (20) |
 | Reset password + 27-28 hasta «Bloque B5» | 430-512, 3300-3518 | 73 | **HECHO (T13, 2026-12-03)**: quedan 534. Suyas «Añadida a tus favoritos», «Quitada de favoritos» (su escritorio), «Tus playlists son privadas…». Contextos de número (`'one'`…) fijados en ADR-0045. Queda de «Bloque B5» en adelante (~162) y Administración (366) |
+| 27-28 desde «Bloque B5» hasta «M24d 03» | 3611-3790 | 64 | **HECHO (T14, 2026-12-03)**: 61, quedan 473 (`appName`, el atajo `Ctrl K` y `—` siguen `const`). Suyas: Pistas, Formato, Duración, «Busca canciones, artistas, álbumes», `serverSideline`. `'Compare'` ya existe: el tramo siguiente la **reutiliza** |
 | 27-28 y el resto | 2998-3656 | 216 | **tres** encargos |
 | 26. Administración | 1908-2998 | 366 | **seis** encargos |
 

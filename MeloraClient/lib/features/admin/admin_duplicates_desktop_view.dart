@@ -234,7 +234,7 @@ class _AdminDuplicatesDesktopViewState
     };
     return <Widget>[
       if (phase == DuplicatesPhase.list && state.pairChanged)
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesPairChangedTitle,
           body: AppStrings.duplicatesPairChangedBody,
         ),
@@ -264,13 +264,13 @@ class _AdminDuplicatesDesktopViewState
     final DuplicateArtistPair? open = _openArtistPair(state);
     final Widget body = switch (phase) {
       DuplicatesPhase.loading => const _Skeleton(isArtist: true),
-      DuplicatesPhase.failed when state.isForbidden => const _Note(
+      DuplicatesPhase.failed when state.isForbidden => _Note(
         title: AppStrings.duplicatesForbiddenTitle,
         body: AppStrings.duplicatesForbiddenBody,
         isError: true,
       ),
       DuplicatesPhase.failed => _LoadFailed(onTryAgain: controller.refresh),
-      DuplicatesPhase.empty => const _EmptyCard(
+      DuplicatesPhase.empty => _EmptyCard(
         hint: AppStrings.duplicatesEmptyHintArtists,
       ),
       DuplicatesPhase.list =>
@@ -290,7 +290,7 @@ class _AdminDuplicatesDesktopViewState
     };
     return <Widget>[
       if (phase == DuplicatesPhase.list && state.pairChanged)
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesPairChangedTitle,
           body: AppStrings.duplicatesPairChangedBody,
         ),
@@ -707,12 +707,13 @@ class _LoadFailed extends StatelessWidget {
 }
 
 class _EmptyCard extends StatelessWidget {
-  const _EmptyCard({this.hint = AppStrings.duplicatesEmptyHint});
+  const _EmptyCard({this.hint});
 
-  final String hint;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
+    final String hint = this.hint ?? AppStrings.duplicatesEmptyHint;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
       decoration: BoxDecoration(
@@ -815,7 +816,7 @@ class _Skeleton extends StatelessWidget {
           children: <Widget>[
             if (rows > 1)
               isArtist
-                  ? const _TableHeader(
+                  ? _TableHeader(
                       sideA: AppStrings.duplicatesColumnArtistA,
                       sideB: AppStrings.duplicatesColumnArtistB,
                     )
@@ -857,16 +858,15 @@ class _Skeleton extends StatelessWidget {
 }
 
 class _TableHeader extends StatelessWidget {
-  const _TableHeader({
-    this.sideA = AppStrings.duplicatesColumnTrackA,
-    this.sideB = AppStrings.duplicatesColumnTrackB,
-  });
+  const _TableHeader({this.sideA, this.sideB});
 
-  final String sideA;
-  final String sideB;
+  final String? sideA;
+  final String? sideB;
 
   @override
   Widget build(BuildContext context) {
+    final String sideA = this.sideA ?? AppStrings.duplicatesColumnTrackA;
+    final String sideB = this.sideB ?? AppStrings.duplicatesColumnTrackB;
     return Container(
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -879,7 +879,7 @@ class _TableHeader extends StatelessWidget {
           const SizedBox(width: _columnGap),
           Expanded(child: _HeaderCell(sideB)),
           const SizedBox(width: _columnGap),
-          const SizedBox(
+          SizedBox(
             width: _signalColumnWidth,
             child: _HeaderCell(AppStrings.duplicatesColumnWhy),
           ),
@@ -1243,7 +1243,7 @@ class _Split extends StatelessWidget {
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
                 ),
-                child: const _HeaderCell(AppStrings.duplicatesColumnPairs),
+                child: _HeaderCell(AppStrings.duplicatesColumnPairs),
               ),
               for (final DuplicatePair pair in state.pairs)
                 _CompactRow(
@@ -1377,7 +1377,7 @@ class _ArtistTable extends StatelessWidget {
   Widget build(BuildContext context) {
     return _Card(
       children: <Widget>[
-        const _TableHeader(
+        _TableHeader(
           sideA: AppStrings.duplicatesColumnArtistA,
           sideB: AppStrings.duplicatesColumnArtistB,
         ),
@@ -1574,7 +1574,7 @@ class _ArtistSplit extends StatelessWidget {
                     bottom: BorderSide(color: AppColors.rowDivider),
                   ),
                 ),
-                child: const _HeaderCell(AppStrings.duplicatesColumnPairs),
+                child: _HeaderCell(AppStrings.duplicatesColumnPairs),
               ),
               for (final DuplicateArtistPair pair in state.pairs)
                 _ArtistCompactRow(
@@ -1728,7 +1728,7 @@ class _PairUnavailablePanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        const _Note(
+        _Note(
           title: AppStrings.duplicatesPairChangedTitle,
           body: AppStrings.duplicatesPairChangedBody,
         ),

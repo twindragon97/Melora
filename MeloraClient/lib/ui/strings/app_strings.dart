@@ -3619,24 +3619,28 @@ abstract final class AppStrings {
   // Shell de escritorio (D:L28-117, D:L665-797).
   // ---------------------------------------------------------------------
 
-  static const String desktopBack = 'Back (Alt+Left)';
-  static const String desktopForward = 'Forward (Alt+Right)';
-  static const String desktopSearchHint = 'Search songs, artists, albums';
-  static const String desktopClearSearch = 'Clear search';
+  static String get desktopBack => AppCatalog.of('Back (Alt+Left)');
+  static String get desktopForward => AppCatalog.of('Forward (Alt+Right)');
+  static String get desktopSearchHint =>
+      AppCatalog.of('Search songs, artists, albums');
+  static String get desktopClearSearch => AppCatalog.of('Clear search');
   static const String desktopSearchShortcut = 'Ctrl K';
-  static String desktopDownloadsChip(int count) => '$count · downloads';
-  static const String desktopYourPlaylists = 'Your playlists';
-  static const String desktopSidebarAdministration = 'Administration';
-  static const String desktopSidebarDownloadQueue = 'Download queue';
-  static const String desktopServerSideline =
-      'Library, downloads and history live on your server.';
-  static const String desktopHidePanel = 'Hide panel';
-  static const String desktopFactAlbum = 'Album';
-  static const String desktopFactLength = 'Length';
-  static const String desktopFactFormat = 'Format';
-  static const String desktopFactQuality = 'Quality';
-  static const String desktopMute = 'Mute';
-  static const String desktopSettingsAccount = 'Account';
+  static String desktopDownloadsChip(int count) =>
+      AppCatalog.of('{count} · downloads').replaceAll('{count}', '$count');
+  static String get desktopYourPlaylists => AppCatalog.of('Your playlists');
+  static String get desktopSidebarAdministration =>
+      AppCatalog.of('Administration');
+  static String get desktopSidebarDownloadQueue =>
+      AppCatalog.of('Download queue');
+  static String get desktopServerSideline =>
+      AppCatalog.of('Library, downloads and history live on your server.');
+  static String get desktopHidePanel => AppCatalog.of('Hide panel');
+  static String get desktopFactAlbum => AppCatalog.of('Album');
+  static String get desktopFactLength => AppCatalog.of('Length');
+  static String get desktopFactFormat => AppCatalog.of('Format');
+  static String get desktopFactQuality => AppCatalog.of('Quality');
+  static String get desktopMute => AppCatalog.of('Mute');
+  static String get desktopSettingsAccount => AppCatalog.of('Account');
 
   /// Línea bajo la barra de la pantalla de descargas: tamaño, velocidad y
   /// ETA, solo los que traiga el progreso; si no hay ninguno, el porcentaje, y
@@ -3688,104 +3692,129 @@ abstract final class AppStrings {
         : '$done / $all MB · $percentLabel';
   }
 
-  static const String screenTitleAlbum = 'Album';
-  static const String screenTitleArtist = 'Artist';
-  static const String screenTitlePlaylist = 'Playlist';
-  static const String screenTitleMix = 'Mix';
-  static const String screenTitlePlayer = 'Player';
-  static const String screenTitleQueue = 'Queue';
-  static const String screenTitleEditPlaylist = 'Edit playlist';
+  static String get screenTitleAlbum => AppCatalog.of('Album');
+  static String get screenTitleArtist => AppCatalog.of('Artist');
+  static String get screenTitlePlaylist => AppCatalog.of('Playlist');
+  static String get screenTitleMix => AppCatalog.of('Mix');
+  static String get screenTitlePlayer => AppCatalog.of('Player');
+  static String get screenTitleQueue => AppCatalog.of('Queue');
+  static String get screenTitleEditPlaylist => AppCatalog.of('Edit playlist');
 
   /// Aviso visible en cada pantalla de relleno del bloque B5, para que
   /// quede claro que es andamiaje temporal y no la UI final.
-  static const String scaffoldPlaceholderNotice =
-      'M0 scaffold screen — replaced by the real UI in a later block';
+  static String get scaffoldPlaceholderNotice => AppCatalog.of(
+    'M0 scaffold screen — replaced by the real UI in a later block',
+  );
 
   /// Enlace del panel "Now playing" de escritorio hacia la página del
   /// artista de la pista actual.
-  static const String nowPlayingGoToArtist = 'Go to artist';
+  static String get nowPlayingGoToArtist => AppCatalog.of('Go to artist');
 
   // ---- M24d C1: Duplicates (maqueta m24d-mobile.html 01 y 02) ----
-  static const String duplicatesTitle = 'Duplicates';
-  static const String duplicatesEntryNone = 'No duplicates found';
+  static String get duplicatesTitle => AppCatalog.of('Duplicates');
+  static String get duplicatesEntryNone =>
+      AppCatalog.of('No duplicates found');
   static const String duplicatesEntryUnknown = '—';
   static String duplicatesEntrySub(int count) => count == 1
-      ? '1 possible duplicate'
-      : '$count possible duplicates';
+      ? AppCatalog.of('1 possible duplicate')
+      : AppCatalog.of(
+          '{count} possible duplicates',
+        ).replaceAll('{count}', '$count');
   static String duplicatesCount(int count) => duplicatesEntrySub(count);
-  static const String duplicatesLead =
-      'Melora proposes pairs that look like the same track or artist. '
-      'Nothing is merged unless you confirm it.';
-  static const String duplicatesTabTracks = 'Tracks';
-  static const String duplicatesTabArtists = 'Artists';
-  static const String duplicatesMergeHistory = 'Merge history';
-  static const String duplicatesCompare = 'Compare';
-  static const String duplicatesNotDuplicate = 'Not a duplicate';
-  static const String duplicatesMoreActions = 'More actions';
-  static const String duplicatesEmptyTitle = 'No possible duplicates';
-  static const String duplicatesEmptyHint =
-      'Melora proposes pairs with the same title, artist and a similar length.';
-  static const String duplicatesLoadFailedTitle = "Couldn't load the list.";
-  static const String duplicatesLoadFailedBody =
-      ' Check your connection and try again. Nothing was changed.';
-  static const String duplicatesTryAgain = 'Try again';
-  static const String duplicatesLoading = 'Loading possible duplicates';
-  static const String duplicatesDismissedToast = 'Marked as not a duplicate';
-  static const String duplicatesUndo = 'Undo';
-  static const String duplicatesPairChangedTitle = 'This pair changed.';
-  static const String duplicatesPairChangedBody = ' Refresh the list.';
-  static const String duplicatesRefresh = 'Refresh';
-  static const String duplicatesDismissFailed =
-      "Couldn't mark this pair as not a duplicate. Nothing was changed.";
-  static const String duplicatesUndoFailed =
-      "Couldn't undo. This pair is still marked as not a duplicate.";
-  static const String duplicatesPairChangedRow = 'This pair changed.';
+  static String get duplicatesLead => AppCatalog.of(
+    'Melora proposes pairs that look like the same track or artist. '
+    'Nothing is merged unless you confirm it.',
+  );
+  static String get duplicatesTabTracks => AppCatalog.of('Tracks');
+  static String get duplicatesTabArtists => AppCatalog.of('Artists');
+  static String get duplicatesMergeHistory => AppCatalog.of('Merge history');
+  static String get duplicatesCompare => AppCatalog.of('Compare');
+  static String get duplicatesNotDuplicate => AppCatalog.of('Not a duplicate');
+  static String get duplicatesMoreActions => AppCatalog.of('More actions');
+  static String get duplicatesEmptyTitle =>
+      AppCatalog.of('No possible duplicates');
+  static String get duplicatesEmptyHint => AppCatalog.of(
+    'Melora proposes pairs with the same title, artist and a similar length.',
+  );
+  static String get duplicatesLoadFailedTitle =>
+      AppCatalog.of("Couldn't load the list.");
+  static String get duplicatesLoadFailedBody => AppCatalog.of(
+    ' Check your connection and try again. Nothing was changed.',
+  );
+  static String get duplicatesTryAgain => AppCatalog.of('Try again');
+  static String get duplicatesLoading =>
+      AppCatalog.of('Loading possible duplicates');
+  static String get duplicatesDismissedToast =>
+      AppCatalog.of('Marked as not a duplicate');
+  static String get duplicatesUndo => AppCatalog.of('Undo');
+  static String get duplicatesPairChangedTitle =>
+      AppCatalog.of('This pair changed.');
+  static String get duplicatesPairChangedBody =>
+      AppCatalog.of(' Refresh the list.');
+  static String get duplicatesRefresh => AppCatalog.of('Refresh');
+  static String get duplicatesDismissFailed => AppCatalog.of(
+    "Couldn't mark this pair as not a duplicate. Nothing was changed.",
+  );
+  static String get duplicatesUndoFailed => AppCatalog.of(
+    "Couldn't undo. This pair is still marked as not a duplicate.",
+  );
+  static String get duplicatesPairChangedRow =>
+      AppCatalog.of('This pair changed.');
   // Escritorio (maqueta m24d-desktop.html, D02a-f).
-  static const String duplicatesPairUnavailable = 'Pair no longer available';
-  static const String duplicatesRefreshTheList = 'Refresh the list';
-  static const String duplicatesColumnTrackA = 'Track A';
-  static const String duplicatesColumnTrackB = 'Track B';
-  static const String duplicatesColumnWhy = 'Why proposed';
-  static const String duplicatesColumnPairs = 'Pairs';
-  static const String duplicatesLoadFailedDesktop =
-      "Couldn't load duplicates";
-  static const String duplicatesLeaving = 'leaving the list…';
+  static String get duplicatesPairUnavailable =>
+      AppCatalog.of('Pair no longer available');
+  static String get duplicatesRefreshTheList =>
+      AppCatalog.of('Refresh the list');
+  static String get duplicatesColumnTrackA => AppCatalog.of('Track A');
+  static String get duplicatesColumnTrackB => AppCatalog.of('Track B');
+  static String get duplicatesColumnWhy => AppCatalog.of('Why proposed');
+  static String get duplicatesColumnPairs => AppCatalog.of('Pairs');
+  static String get duplicatesLoadFailedDesktop =>
+      AppCatalog.of("Couldn't load duplicates");
+  static String get duplicatesLeaving => AppCatalog.of('leaving the list…');
   static String duplicatesSignal(int deltaMs) {
     final int seconds = (deltaMs.abs() / 1000).round();
-    return 'Same title · same artist · Δ ${seconds ~/ 60}:'
-        '${(seconds % 60).toString().padLeft(2, '0')}';
+    final String duration =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    return AppCatalog.of(
+      'Same title · same artist · Δ {delta}',
+    ).replaceAll('{delta}', duration);
   }
 
   // Pestaña Artists (M24d-2, maqueta 02i).
-  static const String duplicatesArtistsSubtitle = '2 artists';
+  static String get duplicatesArtistsSubtitle => AppCatalog.of('2 artists');
   // Escritorio (maqueta D02h): columnas y el recuento de cada lado.
-  static const String duplicatesColumnArtistA = 'Artist A';
-  static const String duplicatesColumnArtistB = 'Artist B';
-  static String duplicatesArtistTrackCount(int count) =>
-      count == 1 ? '1 track' : '$count tracks';
-  static const String duplicatesEmptyHintArtists =
-      'Melora proposes artists with the same name or the same MusicBrainz ID.';
+  static String get duplicatesColumnArtistA => AppCatalog.of('Artist A');
+  static String get duplicatesColumnArtistB => AppCatalog.of('Artist B');
+  static String duplicatesArtistTrackCount(int count) => count == 1
+      ? AppCatalog.of('1 track')
+      : AppCatalog.of('{count} tracks').replaceAll('{count}', '$count');
+  static String get duplicatesEmptyHintArtists => AppCatalog.of(
+    'Melora proposes artists with the same name or the same MusicBrainz ID.',
+  );
   // Maqueta 06e, literal.
-  static const String duplicatesForbiddenTitle =
-      "You don't have permission to correct the catalog.";
-  static const String duplicatesForbiddenBody =
-      ' Ask the Owner to give you access.';
+  static String get duplicatesForbiddenTitle =>
+      AppCatalog.of("You don't have permission to correct the catalog.");
+  static String get duplicatesForbiddenBody =>
+      AppCatalog.of(' Ask the Owner to give you access.');
 
   /// «Same name», «Same MusicBrainz ID» o las dos con « · », como la señal de
   /// pistas. Sin ninguna señal conocida devuelve vacío y no se pinta la píldora.
+  /// Un caso por clave: el español no puede componerse capitalizando.
   static String duplicatesArtistSignal({
     required bool hasSameName,
     required bool hasSameMbid,
   }) {
-    final List<String> parts = <String>[
-      if (hasSameName) 'same name',
-      if (hasSameMbid) 'same MusicBrainz ID',
-    ];
-    if (parts.isEmpty) {
-      return '';
+    if (hasSameName && hasSameMbid) {
+      return AppCatalog.of('Same name · same MusicBrainz ID');
     }
-    final String joined = parts.join(' · ');
-    return '${joined[0].toUpperCase()}${joined.substring(1)}';
+    if (hasSameName) {
+      return AppCatalog.of('Same name');
+    }
+    if (hasSameMbid) {
+      return AppCatalog.of('Same MusicBrainz ID');
+    }
+    return '';
   }
 
   // M24d 03 · comparar, 04 · confirmar, 06 · errores del merge.
