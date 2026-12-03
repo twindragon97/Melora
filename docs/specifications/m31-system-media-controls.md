@@ -99,6 +99,21 @@ P0.1 decide la urgencia, no el alcance: el servicio en primer plano entra igual 
 - Lectura de su código nativo y su `CMakeLists.txt` en la versión fijada: qué descarga durante el build, qué hilos
   crea, qué hace con las rutas de fichero y cadenas que recibe.
 - **Criterio de salida:** sin hallazgos bloqueantes, o camino B.
+- **HECHO 2026-12-03: sin hallazgos bloqueantes.**
+  - **Licencia y contenido:** MIT, sin binarios.
+  - **Build:** sólo descarga googletest, y sólo en las pruebas del propio plugin.
+  - **Ejecución:** no crea hilos propios. Las llamadas WinRT van envueltas en `Guarded`.
+  - **Huella en el sistema:** no deja *hooks*, registro ni cambios de AUMID.
+  - **Restricciones de uso**, que obligan a P3 y P6:
+    - **(A)** `artUri` siempre `file://` o null, construido desde nuestra caché con un nombre nuestro. Nunca
+      http(s) (Windows lo descargaría) ni UNC (conexión SMB y fuga NTLM). Se comprueba que la ruta resuelta está
+      dentro de la caché.
+    - **(B)** nunca `artCacheFile` en `MediaItem.extras`.
+    - **(C)** acotar el `seek` a [0, duración].
+    - **(D)** sin datos del usuario en las cadenas de `AudioServiceConfig`; `androidNotificationChannelId` se ve en
+      Windows como `AppMediaId`.
+  - **Antes de subir la versión:** fijar `0.1.0` exacta y re-auditar el diff de la nueva.
+  - **Cierre de sesión:** el nativo no se desmonta; `stopService` sólo envía `clear`. P8 debe contar con ello.
 - **Agente:** `security-auditor`. Puede solaparse con P2-P5.
 
 ### P2 — `play()` y `pause()` idempotentes en `PlaybackController`
