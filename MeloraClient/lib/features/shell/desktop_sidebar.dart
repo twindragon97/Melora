@@ -51,8 +51,9 @@ class _AdminEntry {
 }
 
 /// Orden de la maqueta (m24c-desktop, m24b-desktop D02): usuarios, cola,
-/// auditoría, servidor.
-final List<_AdminEntry> _adminEntries = <_AdminEntry>[
+/// auditoría, servidor. Getter y no variable global: una global congelaría los
+/// rótulos en el idioma de la primera lectura.
+List<_AdminEntry> get _adminEntries => <_AdminEntry>[
   _AdminEntry(
     <Permission>{Permission.usersRead},
     AppStrings.adminUsersTitle,

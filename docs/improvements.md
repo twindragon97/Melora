@@ -4615,6 +4615,23 @@ ADR-0017; no se cambia el código, porque un almacén lento lo es igual en mitad
 **D. La reanudación puede seguir tardando hasta 30 s.** Ahora la espera **se ve** (el control lo dice), pero no se
 acorta. Acortarla es otra decisión, y pasa por preguntarse cuánto tiene sentido esperar a un almacén colgado.
 
+## 119. Lo que la revisión del mecanismo del idioma deja abierto (2026-12-03)
+
+Revisión del grupo 1 (mecanismo, `422f8d6f..HEAD`): un bloqueante (la barra lateral de escritorio congelaba sus
+rótulos de administración; arreglado) y dos medios de pruebas (lista cerrada de contextos, caída al inglés;
+arreglados). Queda abierto a propósito:
+
+**A. Entradas que sobreviven a su getter.** La prueba de claves sólo exige que el literal aparezca en algún
+`AppCatalog.of` de `lib/`, no que alguien lea el getter que lo envuelve. El revisor midió unos 55 miembros de
+`AppStrings` sin lectores en `lib/`. Por ejemplo, `adminUsersChangeRole` / `'Change role'` y `albumSave`, que sólo
+leen las pruebas. **Es código muerto anterior al idioma**: la traducción no lo crea, sólo lo hace visible. Limpiarlo
+es un encargo propio.
+
+**B. Texto ya guardado en estado conserva el idioma anterior** hasta que ese estado se reescribe. Son las notas de
+`admin_merge_history.dart`, el mensaje de sesión terminada de `account_events_sync.dart` y los avisos en pantalla.
+Es texto que ya está en pantalla o pendiente de mostrarse, y se regenera en su siguiente uso, así que no se trata
+como defecto. (El revisor dijo que Spotify hace lo mismo; **no está comprobado**, así que no se cita como motivo.)
+
 ## 118. Defectos del INGLÉS que la traducción destapa y no arregla (2026-12-03)
 
 La migración al catálogo no cambia el inglés visible, a propósito. Pero al escribir el español aparecen defectos
