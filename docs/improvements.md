@@ -4644,6 +4644,26 @@ En la misma clase están los avisos de `lastfm_screen.dart` (`_setNotice`), que 
 - **Defensa en profundidad:** el servidor podría rechazar `{` y `}` en los nombres visibles
   (`account_rules.py:81`). **No sustituye** al relleno en una pasada (ADR-0045, última adenda), porque títulos y
   motivos siguen siendo texto libre.
+- **La prueba de encadenados protege la forma que existía, no la clase entera** (auditoría de re-cierre). No ve:
+  - `fill(...).replaceAll('{x}', …)`;
+  - una variable intermedia;
+  - un `switch` sin paréntesis seguido de `.replaceAll`;
+  - `replaceFirst`;
+  - una interpolación externa dentro de la plantilla.
+
+  Hoy no se da ninguna en `lib/`. La garantía estructural sería exigir `fill` siempre, incluso con un solo
+  marcador.
+- **Dos definiciones de «marcador».** La prueba de claves usa `\{[^{}]*\}` y `fill` usa `\{(\w+)\}`. Un
+  `{start-date}` futuro pasaría la prueba y saldría literal en pantalla. Hoy no hay ninguno; la solución es unificar
+  el regex.
+- **Suplantación por texto plano, anterior a M30.** Un nombre visible como «Joel disabled account Luis ·» sigue
+  pudiendo engañar en la frase del registro de auditoría. Tres remedios posibles:
+  - marcar actor y destino visualmente;
+  - normalizar los caracteres de control al mostrarlos;
+  - validarlos en el servidor.
+- **El registro de auditoría muestra en crudo los eventos que el cliente no conoce.** Ejemplos:
+  `backup.manual.requested`, `catalog.mix_candidate.created` y el tipo de destino `track`. Pasa igual en inglés,
+  así que **no es de la traducción**. Darles frase es trabajo de producto.
 
 ## 118. Defectos del INGLÉS que la traducción destapa y no arregla (2026-12-03)
 
