@@ -1579,4 +1579,119 @@ const Map<String, String> spanishTable = <String, String>{
       'Esta cuenta se cambió en otro sitio. Mostrando su estado actual.', // M
   'Could not complete that. Try again.':
       'No se pudo completar. Inténtalo de nuevo.', // M
+
+  // 26. Administración: invitaciones pendientes, crear invitación y cola (tramo 18).
+  'Pending invites': 'Invitaciones pendientes', // M
+  'User invite': 'Invitación de Oyente', // M
+  'Admin invite': 'Invitación de Admin', // M
+  'Invite@@column': 'Invitación', // M
+  'Created by / expires': 'Creada por / caduca', // M
+  'Could not load the pending invites.':
+      'No se pudieron cargar las invitaciones pendientes.', // M
+  'You no longer have permission to see invites.':
+      'Ya no tienes permiso para ver las invitaciones.', // M
+  'Created by {createdBy} · expires {expiresIn}':
+      'Creada por {createdBy} · caduca {expiresIn}', // M
+  '{createdBy} · expires {expiresIn}':
+      '{createdBy} · caduca {expiresIn}', // M
+  'Pending invite': 'Invitación pendiente', // M
+  'Created by': 'Creada por', // M
+  'Created': 'Creada', // M
+  'Expires': 'Caduca', // M
+  'For security the link cannot be shown again. If it was lost, revoke this invite and create a new one.':
+      'Por seguridad, el enlace no se puede volver a mostrar. Si se perdió, revoca esta invitación y crea una nueva.', // M
+  'Revoke invite': 'Revocar invitación', // M
+  'Revoking…': 'Revocando…', // M
+  'Revoke this invite?': '¿Revocar esta invitación?', // M
+  'The link stops working right away. This cannot be undone.':
+      'El enlace deja de funcionar de inmediato. Esto no se puede deshacer.', // M
+  'Invite revoked': 'Invitación revocada', // M
+  'This invite is no longer pending, or it is not yours to revoke. The list has been refreshed.':
+      'Esta invitación ya no está pendiente, o no te corresponde revocarla. Se ha actualizado la lista.', // M
+  'Could not revoke the invite. Try again.':
+      'No se pudo revocar la invitación. Inténtalo de nuevo.', // M
+  'Invite a user': 'Invitar usuario', // T adaptada (inviteUser)
+  'Creates a single-use link. The person picks their own username and password.':
+      'Crea un enlace de un solo uso. La persona elige su propio nombre de usuario y contraseña.', // M
+  'Users can listen, build a library and request downloads.':
+      'Los oyentes pueden escuchar, crear una biblioteca y pedir descargas.', // M
+  'Admins can also manage users and invites.':
+      'Los admins también pueden gestionar usuarios e invitaciones.', // M
+  'Link expires after': 'El enlace caduca después de', // M
+  '24 hours': '24 horas', // M
+  '7 days': '7 días', // M
+  '30 days': '30 días', // M
+  'Create invite': 'Crear invitación', // M
+  'Creating…': 'Creando…', // M
+  'Invite created': 'Invitación creada', // M
+  'This link is shown only once. Copy it now: you will not be able to see it again.':
+      'Este enlace se muestra una sola vez. Cópialo ahora: no podrás volver a verlo.', // M
+  'Code': 'Código', // M
+  'Copy code': 'Copiar código', // M
+  'Copy': 'Copiar', // M
+  'Share': 'Compartir', // M
+  'Could not open the share sheet. The link is still here: copy it instead.':
+      'No se pudo abrir el menú de compartir. El enlace sigue aquí: cópialo en su lugar.', // M
+  'Done': 'Listo', // M
+  'Code copied': 'Código copiado', // M
+  'You can revoke the invite at any time from Pending invites.':
+      'Puedes revocar la invitación cuando quieras desde Invitaciones pendientes.', // M
+  'Link uses this server address: {address}':
+      'El enlace usa esta dirección del servidor: {address}', // M
+  'in 24 h · single use': 'en 24 h · de un solo uso', // M
+  'in {days} days · single use': 'en {days} días · de un solo uso', // M
+  'The server address is not valid for invite links, so no invite was created. Check the server address and try again.':
+      'La dirección del servidor no es válida para los enlaces de invitación, así que no se creó ninguna invitación. Revisa la dirección del servidor e inténtalo de nuevo.', // M
+  'You cannot invite someone with that role. No invite was created.':
+      'No puedes invitar a alguien con ese rol. No se creó ninguna invitación.', // M
+  'The server cannot record invites right now, so no invite was created. Try again in a moment.':
+      'El servidor no puede registrar invitaciones ahora mismo, así que no se creó ninguna invitación. Inténtalo de nuevo en un momento.', // M
+  'Could not create the invite. Try again.':
+      'No se pudo crear la invitación. Inténtalo de nuevo.', // M
+  'in under a minute': 'en menos de un minuto', // M
+  'in {minutes} min': 'en {minutes} min', // M
+  'in {hours} h': 'en {hours} h', // M
+  'in 1 day': 'en 1 día', // M
+  'in {days} days': 'en {days} días', // M
+  'Request downloads': 'Pedir descargas', // M
+  "That's you": 'Eres tú', // M
+  "The owner can't be changed": 'No se puede cambiar al propietario', // M
+  'Only the owner can change another admin':
+      'Solo el propietario puede cambiar a otro admin', // M
+  "That role can't be assigned here": 'Ese rol no se puede asignar aquí', // M
+  "That permission can't be revoked": 'Ese permiso no se puede revocar', // M
+  "This person doesn't have that permission":
+      'Esta persona no tiene ese permiso', // M
+  'This account is disabled': 'Esta cuenta está desactivada', // M
+  'This account is already active': 'Esta cuenta ya está activa', // M
+  "You don't have permission to do this":
+      'No tienes permiso para hacer esto', // M
+  'The audit log is unavailable, so nothing was changed. Try again in a moment.':
+      'El registro de auditoría no está disponible, así que no se ha cambiado nada. Inténtalo de nuevo en un momento.', // M
+  "This server's address can't be used in a reset link. Ask the owner to set the server's public address.":
+      'La dirección de este servidor no se puede usar en un enlace de restablecimiento. Pide al propietario que fije la dirección pública del servidor.', // M
+  'last seen {when}': 'visto por última vez {when}', // M
+  'Invited': 'Invitado', // T (invited)
+  'Invitation created': 'Invitación creada', // M
+  'Server download queue': 'Cola de descargas del servidor', // T
+  'Every job the server is working on, across all accounts.':
+      'Todos los trabajos del servidor, de todas las cuentas.', // T adaptada (admQueueLead)
+  'The server queue is empty': 'La cola del servidor está vacía', // T
+  'Nothing is downloading for any account right now.':
+      'Ahora mismo no se descarga nada para ninguna cuenta.', // T
+  'All users · 1 job': 'Todos los usuarios · 1 trabajo', // T adaptada (All users · )
+  'All users · {jobs} jobs':
+      'Todos los usuarios · {jobs} trabajos', // T adaptada (All users · )
+  'Jobs by account': 'Trabajos por cuenta', // T
+  'Jobs': 'Trabajos', // M
+  '1 job': '1 trabajo', // M
+  '{jobs} jobs': '{jobs} trabajos', // M
+  'active': 'activo', // T
+  'queued': 'en cola', // T adaptada (queued)
+  'Queue settings': 'Ajustes de la cola', // T
+  'Pause the whole queue': 'Pausar toda la cola', // T adaptada (pauseQueue)
+  'Affects every account': 'Afecta a todas las cuentas', // T
+  'Affects every account · paused by {name} at {time}':
+      'Afecta a todas las cuentas · en pausa por {name} desde las {time}', // M
+  'a deleted account': 'una cuenta eliminada', // M
 };

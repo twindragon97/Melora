@@ -2575,109 +2575,131 @@ abstract final class AppStrings {
       AppCatalog.of('Could not complete that. Try again.');
 
   // Invitaciones pendientes (M24a-3 C1; marcos 01 / 03 y D01 / D03).
-  static const String adminPendingInvites = 'Pending invites';
-  static const String adminInviteTitleUser = 'User invite';
-  static const String adminInviteTitleAdmin = 'Admin invite';
+  static String get adminPendingInvites => AppCatalog.of('Pending invites');
+  static String get adminInviteTitleUser => AppCatalog.of('User invite');
+  static String get adminInviteTitleAdmin => AppCatalog.of('Admin invite');
   // El marco enseña «User» para `listener`; el resto de la app dice «Listener».
-  static const String adminInviteTagUser = 'User';
-  static const String adminInviteTagAdmin = 'Admin';
-  static const String adminInviteColumnInvite = 'Invite';
-  static const String adminInviteColumnRole = 'Role';
-  static const String adminInviteColumnCreatedBy = 'Created by / expires';
-  static const String adminInviteLoadFailed =
-      'Could not load the pending invites.';
-  static const String adminInviteForbidden =
-      'You no longer have permission to see invites.';
+  static String get adminInviteTagUser =>
+      AppCatalog.of('User', context: 'role');
+  static String get adminInviteTagAdmin => AppCatalog.of('Admin');
+  static String get adminInviteColumnInvite =>
+      AppCatalog.of('Invite', context: 'column');
+  static String get adminInviteColumnRole => AppCatalog.of('Role');
+  static String get adminInviteColumnCreatedBy =>
+      AppCatalog.of('Created by / expires');
+  static String get adminInviteLoadFailed =>
+      AppCatalog.of('Could not load the pending invites.');
+  static String get adminInviteForbidden =>
+      AppCatalog.of('You no longer have permission to see invites.');
   static String adminInviteSubtitle(String createdBy, String expiresIn) =>
-      'Created by $createdBy · expires $expiresIn';
+      AppCatalog.of(
+        'Created by {createdBy} · expires {expiresIn}',
+      ).replaceAll('{createdBy}', createdBy).replaceAll('{expiresIn}', expiresIn);
   static String adminInviteTableDetail(String createdBy, String expiresIn) =>
-      '$createdBy · expires $expiresIn';
-  static const String adminInviteDetailTitle = 'Pending invite';
-  static const String adminInviteCreatedBy = 'Created by';
-  static const String adminInviteCreatedRow = 'Created';
-  static const String adminInviteExpires = 'Expires';
-  static const String adminInviteLinkNote =
-      'For security the link cannot be shown again. If it was lost, revoke '
-      'this invite and create a new one.';
-  static const String adminInviteRevoke = 'Revoke invite';
-  static const String adminInviteRevoking = 'Revoking…';
-  static const String adminInviteRevokeConfirmTitle = 'Revoke this invite?';
-  static const String adminInviteRevokeConfirmBody =
-      'The link stops working right away. This cannot be undone.';
-  static const String adminInviteRevokedToast = 'Invite revoked';
-  static const String adminInviteGone =
-      'This invite is no longer pending, or it is not yours to revoke. '
-      'The list has been refreshed.';
-  static const String adminInviteRevokeFailed =
-      'Could not revoke the invite. Try again.';
+      AppCatalog.of(
+        '{createdBy} · expires {expiresIn}',
+      ).replaceAll('{createdBy}', createdBy).replaceAll('{expiresIn}', expiresIn);
+  static String get adminInviteDetailTitle => AppCatalog.of('Pending invite');
+  static String get adminInviteCreatedBy => AppCatalog.of('Created by');
+  static String get adminInviteCreatedRow => AppCatalog.of('Created');
+  static String get adminInviteExpires => AppCatalog.of('Expires');
+  static String get adminInviteLinkNote => AppCatalog.of(
+    'For security the link cannot be shown again. If it was lost, revoke this invite and create a new one.',
+  );
+  static String get adminInviteRevoke => AppCatalog.of('Revoke invite');
+  static String get adminInviteRevoking => AppCatalog.of('Revoking…');
+  static String get adminInviteRevokeConfirmTitle =>
+      AppCatalog.of('Revoke this invite?');
+  static String get adminInviteRevokeConfirmBody => AppCatalog.of(
+    'The link stops working right away. This cannot be undone.',
+  );
+  static String get adminInviteRevokedToast => AppCatalog.of('Invite revoked');
+  static String get adminInviteGone => AppCatalog.of(
+    'This invite is no longer pending, or it is not yours to revoke. The list has been refreshed.',
+  );
+  static String get adminInviteRevokeFailed =>
+      AppCatalog.of('Could not revoke the invite. Try again.');
 
   // Crear una invitación (M24a-3 C2; marcos 02 / 02b y D02 / D02b / D02c).
-  static const String inviteCreateButton = 'Invite a user';
-  static const String inviteFormLead =
-      'Creates a single-use link. The person picks their own username and '
-      'password.';
-  static const String inviteRoleLabel = 'Role';
-  static const String inviteRoleUser = 'User';
-  static const String inviteRoleAdmin = 'Admin';
-  static const String inviteRoleUserHint =
-      'Users can listen, build a library and request downloads.';
+  static String get inviteCreateButton => AppCatalog.of('Invite a user');
+  static String get inviteFormLead => AppCatalog.of(
+    'Creates a single-use link. The person picks their own username and password.',
+  );
+  static String get inviteRoleLabel => AppCatalog.of('Role');
+  static String get inviteRoleUser => AppCatalog.of('User', context: 'role');
+  static String get inviteRoleAdmin => AppCatalog.of('Admin');
+  static String get inviteRoleUserHint => AppCatalog.of(
+    'Users can listen, build a library and request downloads.',
+  );
   // Propia: el marco no tiene estado con «Admin» elegido.
-  static const String inviteRoleAdminHint =
-      'Admins can also manage users and invites.';
-  static const String inviteExpiryLabel = 'Link expires after';
-  static const String inviteExpiry24Hours = '24 hours';
-  static const String inviteExpiry7Days = '7 days';
-  static const String inviteExpiry30Days = '30 days';
-  static const String inviteSubmit = 'Create invite';
-  static const String inviteSubmitting = 'Creating…';
-  static const String inviteCancel = 'Cancel';
-  static const String inviteCreatedTitle = 'Invite created';
-  static const String inviteShownOnce =
-      'This link is shown only once. Copy it now: you will not be able to see '
-      'it again.';
-  static const String inviteCodeLabel = 'Code';
-  static const String inviteCopyCode = 'Copy code';
-  static const String inviteCopyLink = 'Copy link';
-  static const String inviteCopyShort = 'Copy';
-  static const String inviteShare = 'Share';
-  static const String inviteShareFailed =
-      'Could not open the share sheet. The link is still here: copy it instead.';
-  static const String inviteDone = 'Done';
-  static const String inviteLinkCopied = 'Link copied';
-  static const String inviteCodeCopied = 'Code copied';
-  static const String inviteRevokeHint =
-      'You can revoke the invite at any time from Pending invites.';
+  static String get inviteRoleAdminHint =>
+      AppCatalog.of('Admins can also manage users and invites.');
+  static String get inviteExpiryLabel => AppCatalog.of('Link expires after');
+  static String get inviteExpiry24Hours => AppCatalog.of('24 hours');
+  static String get inviteExpiry7Days => AppCatalog.of('7 days');
+  static String get inviteExpiry30Days => AppCatalog.of('30 days');
+  static String get inviteSubmit => AppCatalog.of('Create invite');
+  static String get inviteSubmitting => AppCatalog.of('Creating…');
+  static String get inviteCancel => AppCatalog.of('Cancel');
+  static String get inviteCreatedTitle => AppCatalog.of('Invite created');
+  static String get inviteShownOnce => AppCatalog.of(
+    'This link is shown only once. Copy it now: you will not be able to see it again.',
+  );
+  static String get inviteCodeLabel => AppCatalog.of('Code');
+  static String get inviteCopyCode => AppCatalog.of('Copy code');
+  static String get inviteCopyLink => AppCatalog.of('Copy link');
+  static String get inviteCopyShort => AppCatalog.of('Copy');
+  static String get inviteShare => AppCatalog.of('Share');
+  static String get inviteShareFailed => AppCatalog.of(
+    'Could not open the share sheet. The link is still here: copy it instead.',
+  );
+  static String get inviteDone => AppCatalog.of('Done');
+  static String get inviteLinkCopied => AppCatalog.of('Link copied');
+  static String get inviteCodeCopied => AppCatalog.of('Code copied');
+  static String get inviteRevokeHint => AppCatalog.of(
+    'You can revoke the invite at any time from Pending invites.',
+  );
   static String inviteLocalAddressHint(String address) =>
-      'Link uses this server address: $address';
+      AppCatalog.of('Link uses this server address: {address}')
+          .replaceAll('{address}', address);
   // Sale de la opción elegida y no de `expires_at`: contar lo que falta desde
   // ahora redondearía una caducidad de 7 días a «in 6 days».
-  static String inviteExpiresSingleUse(int days) =>
-      '${days == 1 ? 'in 24 h' : 'in $days days'} · single use';
-  static const String inviteErrorBaseUrl =
-      'The server address is not valid for invite links, so no invite was '
-      'created. Check the server address and try again.';
-  static const String inviteErrorRoleNotOfferable =
-      'You cannot invite someone with that role. No invite was created.';
-  static const String inviteErrorUnavailable =
-      'The server cannot record invites right now, so no invite was created. '
-      'Try again in a moment.';
-  static const String inviteErrorFailed =
-      'Could not create the invite. Try again.';
+  static String inviteExpiresSingleUse(int days) => days == 1
+      ? AppCatalog.of('in 24 h · single use')
+      : AppCatalog.of('in {days} days · single use')
+            .replaceAll('{days}', '$days');
+  static String get inviteErrorBaseUrl => AppCatalog.of(
+    'The server address is not valid for invite links, so no invite was created. Check the server address and try again.',
+  );
+  static String get inviteErrorRoleNotOfferable => AppCatalog.of(
+    'You cannot invite someone with that role. No invite was created.',
+  );
+  static String get inviteErrorUnavailable => AppCatalog.of(
+    'The server cannot record invites right now, so no invite was created. Try again in a moment.',
+  );
+  static String get inviteErrorFailed =>
+      AppCatalog.of('Could not create the invite. Try again.');
 
   /// «in 6 days» / «in 23 h» / «in 12 min»: lo que falta hasta [expiresAt].
   /// Por debajo de un minuto, o con el reloj adelantado, «in under a minute».
   static String adminInviteExpiresIn(DateTime expiresAt, DateTime now) {
     final Duration left = expiresAt.difference(now);
     if (left.inMinutes < 1) {
-      return 'in under a minute';
+      return AppCatalog.of('in under a minute');
     }
     if (left.inHours < 1) {
-      return 'in ${left.inMinutes} min';
+      return AppCatalog.of(
+        'in {minutes} min',
+      ).replaceAll('{minutes}', '${left.inMinutes}');
     }
     if (left.inDays < 1) {
-      return 'in ${left.inHours} h';
+      return AppCatalog.of(
+        'in {hours} h',
+      ).replaceAll('{hours}', '${left.inHours}');
     }
-    return left.inDays == 1 ? 'in 1 day' : 'in ${left.inDays} days';
+    return left.inDays == 1
+        ? AppCatalog.of('in 1 day')
+        : AppCatalog.of('in {days} days').replaceAll('{days}', '${left.inDays}');
   }
 
   /// «Nov 4, 18:12», en hora local.
@@ -2705,66 +2727,89 @@ abstract final class AppStrings {
   /// Etiqueta legible de un permiso revocable; uno desconocido se enseña tal
   /// cual para no esconderlo.
   static String adminPermissionLabel(String code) => switch (code) {
-    'downloads.request' => 'Request downloads',
+    'downloads.request' => AppCatalog.of('Request downloads'),
     _ => code,
   };
 
   /// Texto en inglés de un código de motivo o de error del servidor
   /// (D-328.2: «disabled with reason»).
   static String adminUserReason(String? code) => switch (code) {
-    'users.target_is_self' => "That's you",
-    'users.target_is_owner' => "The owner can't be changed",
-    'users.target_is_peer_admin' => 'Only the owner can change another admin',
-    'users.role_not_assignable' => "That role can't be assigned here",
-    'users.permission_not_revocable' => "That permission can't be revoked",
-    'users.permission_not_held' => "This person doesn't have that permission",
-    'users.target_disabled' => 'This account is disabled',
-    'users.target_not_disabled' => 'This account is already active',
+    'users.target_is_self' => AppCatalog.of("That's you"),
+    'users.target_is_owner' => AppCatalog.of("The owner can't be changed"),
+    'users.target_is_peer_admin' => AppCatalog.of(
+      'Only the owner can change another admin',
+    ),
+    'users.role_not_assignable' => AppCatalog.of(
+      "That role can't be assigned here",
+    ),
+    'users.permission_not_revocable' => AppCatalog.of(
+      "That permission can't be revoked",
+    ),
+    'users.permission_not_held' => AppCatalog.of(
+      "This person doesn't have that permission",
+    ),
+    'users.target_disabled' => AppCatalog.of('This account is disabled'),
+    'users.target_not_disabled' => AppCatalog.of(
+      'This account is already active',
+    ),
     'users.not_available_yet' => adminUserNotAvailableYet,
     'users.target_not_active_admin' => makeOwnerNotActiveAdmin,
-    'auth.permission_denied' => "You don't have permission to do this",
+    'auth.permission_denied' => AppCatalog.of(
+      "You don't have permission to do this",
+    ),
     'users.not_found' => adminUserNotFound,
-    'journal.unavailable' =>
-      'The audit log is unavailable, so nothing was changed. Try again in a '
-          'moment.',
+    'journal.unavailable' => AppCatalog.of(
+      'The audit log is unavailable, so nothing was changed. Try again in a moment.',
+    ),
     'unavailable' => adminUsersUnavailable,
     'credential_reset.base_url_invalid' => adminResetBaseUrlInvalid,
     _ => adminUserActionFailed,
   };
   // Reintentar no arregla nada: la dirección la fija el dueño del servidor.
-  static const String adminResetBaseUrlInvalid =
-      "This server's address can't be used in a reset link. Ask the owner to "
-      "set the server's public address.";
-  static String adminUsersLastSeen(Duration since) =>
-      'last seen ${accountSessionWhen(since)}';
-  static const String adminAccounts = 'Accounts';
-  static const String adminInvited = 'Invited';
+  static String get adminResetBaseUrlInvalid => AppCatalog.of(
+    "This server's address can't be used in a reset link. Ask the owner to set the server's public address.",
+  );
+  static String adminUsersLastSeen(Duration since) => AppCatalog.of(
+    'last seen {when}',
+  ).replaceAll('{when}', accountSessionWhen(since));
+  static String get adminAccounts => AppCatalog.of('Accounts');
+  static String get adminInvited => AppCatalog.of('Invited');
   static String adminInviteSub(String email, String state) => '$email · $state';
-  static const String adminInviteCreated = 'Invitation created';
-  static const String adminQueueTitle = 'Server download queue';
-  static const String adminQueueLead =
-      'Every job the server is working on, across all accounts.';
-  static const String adminQueueIdle = 'The server queue is empty';
-  static const String adminQueueIdleSub =
-      'Nothing is downloading for any account right now.';
-  static String adminQueueSub(int jobs) =>
-      'All users · ${jobs == 1 ? '1 job' : '$jobs jobs'}';
-  static const String adminJobsByAccount = 'Jobs by account';
-  static const String adminQueueColumnAccount = 'Account';
-  static const String adminQueueColumnJobs = 'Jobs';
-  static const String adminQueueColumnState = 'State';
-  static String adminJobCount(int jobs) => jobs == 1 ? '1 job' : '$jobs jobs';
-  static const String adminJobActive = 'active';
-  static const String adminJobQueued = 'queued';
-  static const String adminQueueSettings = 'Queue settings';
-  static const String adminPauseQueue = 'Pause the whole queue';
-  static const String adminPauseQueueSub = 'Affects every account';
+  static String get adminInviteCreated => AppCatalog.of('Invitation created');
+  static String get adminQueueTitle =>
+      AppCatalog.of('Server download queue');
+  static String get adminQueueLead => AppCatalog.of(
+    'Every job the server is working on, across all accounts.',
+  );
+  static String get adminQueueIdle => AppCatalog.of('The server queue is empty');
+  static String get adminQueueIdleSub => AppCatalog.of(
+    'Nothing is downloading for any account right now.',
+  );
+  static String adminQueueSub(int jobs) => jobs == 1
+      ? AppCatalog.of('All users · 1 job')
+      : AppCatalog.of('All users · {jobs} jobs').replaceAll('{jobs}', '$jobs');
+  static String get adminJobsByAccount => AppCatalog.of('Jobs by account');
+  static String get adminQueueColumnAccount => AppCatalog.of('Account');
+  static String get adminQueueColumnJobs => AppCatalog.of('Jobs');
+  static String get adminQueueColumnState => AppCatalog.of('State');
+  static String adminJobCount(int jobs) => jobs == 1
+      ? AppCatalog.of('1 job')
+      : AppCatalog.of('{jobs} jobs').replaceAll('{jobs}', '$jobs');
+  static String get adminJobActive => AppCatalog.of('active');
+  static String get adminJobQueued => AppCatalog.of('queued');
+  static String get adminQueueSettings => AppCatalog.of('Queue settings');
+  static String get adminPauseQueue => AppCatalog.of('Pause the whole queue');
+  static String get adminPauseQueueSub => AppCatalog.of('Affects every account');
 
   /// Marco 04 de M24c. [time] ya va en hora local; [authorName] es `null`
   /// cuando no se conoce a quien pausó.
   static String adminPauseQueueSubPausedBy(String time, String? authorName) =>
-      '$adminPauseQueueSub · paused by ${authorName ?? 'a deleted account'} '
-      'at $time';
+      AppCatalog.of('Affects every account · paused by {name} at {time}')
+          .replaceAll(
+            '{name}',
+            authorName ?? AppCatalog.of('a deleted account'),
+          )
+          .replaceAll('{time}', time);
   // Texto propio (no está en las maquetas): pausa anterior a la 0067, sin
   // autor registrado.
   static String adminPauseQueueSubPausedAt(String time) =>

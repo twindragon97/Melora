@@ -84,7 +84,7 @@ class _AdminInvitationDetailScreenState
             },
           )
         else if (result is PendingInvitationsForbidden)
-          const _LoadError(message: AppStrings.adminInviteForbidden)
+          _LoadError(message: AppStrings.adminInviteForbidden)
         else if (result is PendingInvitationsFailure ||
             result is PendingInvitationsUnavailable ||
             async.hasError)
