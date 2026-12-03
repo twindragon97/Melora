@@ -66,6 +66,11 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     // que llega después de que el motor nativo ya se destruyó.
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: () async {
+        // ADR-0047 §9.2: la sesión del sistema se vacía ANTES de liberar el
+        // motor; el plugin de Windows no desmonta su lado nativo al parar el
+        // servicio, y un comando del sistema que llegase con el motor ya
+        // destruido tocaría un reproductor muerto.
+        ref.read(mediaSessionHandlerProvider).tearDown();
         await ref.read(realAudioPlaybackProvider).dispose();
         return AppExitResponse.exit;
       },
