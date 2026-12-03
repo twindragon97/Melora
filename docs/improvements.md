@@ -4685,6 +4685,19 @@ que A.
 `storageCacheBytes`, `adminStorageBytes` y `serverFreeSpaceBytes`, escribe el punto decimal en los dos idiomas. Es
 la misma clase que B y va al encargo de formato.
 
+**E. El estado de la fila de pista se corta en los mixes, en los dos idiomas (medido en el emulador, 2026-12-03).**
+En Daily Mix 1, las filas con botón «Download» muestran «Not on your s…» en inglés y «No está en tu …» en español:
+el estado no se lee. El corte es **por diseño** —artista y estado son `Flexible` con elipsis
+(`lib/ui/track_row.dart`, `_texts`)—, pero el resultado es que el estado se pierde justo en las filas donde es la
+información útil. **No es de la traducción**: en inglés ya pasaba. En español se corta antes porque la etiqueta y
+«Descargar» son más largas. Remedios posibles, decisión de producto: abreviar la etiqueta en esa fila, dar
+prioridad al estado sobre el artista, o quitar el estado cuando la fila ya lleva el botón de descarga (que dice lo
+mismo).
+
+**F. Lo único que queda en inglés con la app en español es lo que viene del servidor.** Son sus mensajes de error y
+los códigos crudos de auditoría (§119 C). Por eso el owner decidió el 2026-12-03 quitar del selector de idioma la
+frase «la traducción está en curso»: la app no avisa de ello.
+
 ## 117. La revisión ADELANTADA del idioma: lo que deja abierto a propósito (2026-12-02)
 
 Pedí una revisión **a los cuatro tramos**, no al final, con un argumento de coste: quedan **veinte y pico** tramos

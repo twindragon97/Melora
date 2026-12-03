@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-419 · El aviso del selector de idioma ya no dice «la traducción está en curso» (2026-12-03, decidida)
+
+Bajo el selector de idioma de Apariencia ponía «Auto sigue el idioma de tu dispositivo. La traducción al español
+está en curso, así que parte del texto se ve todavía en inglés». Ya no es cierto para el texto de la app: la prueba
+de claves exige entrada española para todo `AppCatalog.of`. Lo único que sigue en inglés viene del servidor (sus
+mensajes de error y los códigos crudos de auditoría, improvements §118 F). **Decisión del owner: quitar la segunda
+frase.** Queda «Auto sigue el idioma de tu dispositivo.», y lo del servidor se anota en improvements, sin aviso en la
+app.
+
 ### D-418 · Las palabras de los agentes en los tramos 20-21 y otras sueltas valen como están (2026-12-03, decidida)
 
 Son las que no salen de los diccionarios del owner: «Copias de seguridad», «Hacer copia ahora», «Copia nocturna»,
