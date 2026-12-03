@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-418 · Las palabras de los agentes en los tramos 20-21 y otras sueltas valen como están (2026-12-03, decidida)
+
+Son las que no salen de los diccionarios del owner: «Copias de seguridad», «Hacer copia ahora», «Copia nocturna»,
+«Ajustes del servidor», «Diario de seguridad», «Conservación del registro de auditoría», «Listas de éxitos»
+(*Charts*), «Probar» (*Test*), «Ralentizado», «Importación de Spotify» y «Cerrar sesión en todo» (*Sign out
+everywhere*). Le planteé la alternativa «en todos los dispositivos» para la última. **Decisión del owner: todas
+valen**, con las capturas de la administración en español delante.
+
+### D-417 · El separador de miles en español es el punto, desde 5 cifras (2026-12-03, decidida)
+
+La app pone «12.480», y con 4 cifras «1234» sin separador (`number_format.dart`). **Corrección mía antes de
+preguntar:** lo había atribuido a la RAE y no era cierto. La RAE ([DPD](https://www.rae.es/dpd/números)) pide no
+separar las 4 cifras, pero para 5 o más **recomienda un espacio fino** («12 480») y desaconseja el punto por ambiguo
+([DPD, punto](https://www.rae.es/dpd/punto)). **Decisión del owner: el punto**, por ser el uso común. Queda dicho como
+elección nuestra, no como norma.
+
 ### D-416 · Los títulos de los mixes se quedan en inglés: son nombres propios (2026-12-02, decidida)
 
 **El hallazgo, encontrado MIRANDO Inicio en español y no leyendo código.** Con el primer tramo traducido, la
