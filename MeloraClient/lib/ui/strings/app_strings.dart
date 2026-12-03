@@ -1521,66 +1521,74 @@ abstract final class AppStrings {
   static String reauthRateLimited(int seconds) =>
       AppCatalog.of('Too many attempts. Try again in {seconds} s.')
           .replaceAll('{seconds}', '$seconds');
-  static const String editProfileTitle = 'Edit profile';
-  static const String editProfileChangePhoto = 'Change photo';
-  static const String editProfileRemovePhoto = 'Remove photo';
-  static const String editProfileName = 'Display name';
-  static const String editProfileNameHint =
-      'Leave empty to use your username.';
-  static const String editProfileSave = 'Save';
-  static const String editProfileSaving = 'Saving…';
-  static const String editProfileDone = 'Profile updated';
-  static const String editProfilePhotoUpdated = 'Photo updated';
-  static const String editProfilePhotoRemoved = 'Photo removed';
-  static const String editProfileNameInvalid =
-      'Use 1 to 64 characters, without control or invisible characters.';
-  static const String editProfilePhotoTooLarge =
-      'That photo is too large. Choose one under 2 MB.';
-  static const String editProfilePhotoUnsupported =
-      'Only PNG and JPEG photos are supported.';
-  static const String editProfilePhotoTooManyPixels =
-      'That photo has too many pixels. Choose a smaller image.';
-  static const String editProfileRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String editProfileUnavailable =
-      'Not saved. The server is busy; try again in a moment.';
-  static const String editProfileFailed =
-      'Not saved. Check your connection and try again.';
+  static String get editProfileTitle => AppCatalog.of('Edit profile');
+  static String get editProfileChangePhoto => AppCatalog.of('Change photo');
+  static String get editProfileRemovePhoto => AppCatalog.of('Remove photo');
+  static String get editProfileName => AppCatalog.of('Display name');
+  static String get editProfileNameHint =>
+      AppCatalog.of('Leave empty to use your username.');
+  static String get editProfileSave => AppCatalog.of('Save');
+  static String get editProfileSaving => AppCatalog.of('Saving…');
+  static String get editProfileDone => AppCatalog.of('Profile updated');
+  static String get editProfilePhotoUpdated => AppCatalog.of('Photo updated');
+  static String get editProfilePhotoRemoved => AppCatalog.of('Photo removed');
+  static String get editProfileNameInvalid => AppCatalog.of(
+    'Use 1 to 64 characters, without control or invisible characters.',
+  );
+  static String get editProfilePhotoTooLarge =>
+      AppCatalog.of('That photo is too large. Choose one under 2 MB.');
+  static String get editProfilePhotoUnsupported =>
+      AppCatalog.of('Only PNG and JPEG photos are supported.');
+  static String get editProfilePhotoTooManyPixels => AppCatalog.of(
+    'That photo has too many pixels. Choose a smaller image.',
+  );
+  static String get editProfileRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get editProfileUnavailable => AppCatalog.of(
+    'Not saved. The server is busy; try again in a moment.',
+  );
+  static String get editProfileFailed =>
+      AppCatalog.of('Not saved. Check your connection and try again.');
   /// La foto se guardó pero el nombre no: «Not saved» a secas mentiría.
-  static const String editProfilePhotoSavedNameNot =
-      'Photo saved. Name not saved; try again.';
-  static const String accountSessions = 'Active sessions';
-  static const String accountCurrent = 'Current';
-  static const String accountSignOutAll = 'Sign out everywhere';
-  static const String accountSessionRevoked = 'Session signed out';
+  static String get editProfilePhotoSavedNameNot =>
+      AppCatalog.of('Photo saved. Name not saved; try again.');
+  static String get accountSessions => AppCatalog.of('Active sessions');
+  static String get accountCurrent => AppCatalog.of('Current');
+  static String get accountSignOutAll => AppCatalog.of('Sign out everywhere');
+  static String get accountSessionRevoked =>
+      AppCatalog.of('Session signed out');
 
   /// Cuando el servidor no confirma la revocación. Antes se anunciaba el
   /// éxito pasara lo que pasara, así que sin red la sesión desaparecía de la
   /// pantalla y seguía abierta de verdad.
-  static const String accountSessionRevokeFailed =
-      "Couldn't sign out that device. Check your connection and try again.";
+  static String get accountSessionRevokeFailed => AppCatalog.of(
+    "Couldn't sign out that device. Check your connection and try again.",
+  );
 
   /// M29 F4 (§3.3): al entrar no se pudo borrar de este aparato la credencial
   /// de otro usuario, que puede volver a entrar al reabrir la app.
-  static const String accountSavedSignInNotRemoved =
-      "Couldn't remove your saved sign-in from this device. Melora may sign "
-      'you back in the next time it opens.';
+  static String get accountSavedSignInNotRemoved => AppCatalog.of(
+    "Couldn't remove your saved sign-in from this device. Melora may sign "
+    'you back in the next time it opens.',
+  );
 
   /// ADR-0017 punto 4 (decisión del owner, `m4-sessions.md` §11 P4): el
   /// usuario marcó "Remember this device" pero el almacén seguro del
   /// sistema no estaba disponible al guardar el refresh token. Se muestra
   /// en el toast global -- el mismo hueco que `accountSessionRevoked` --,
   /// nunca una pantalla nueva.
-  static const String accountRememberDeviceUnavailable =
-      "This device couldn't be remembered: secure storage isn't available "
-      "here. You'll need to sign in again next time.";
+  static String get accountRememberDeviceUnavailable => AppCatalog.of(
+    "This device couldn't be remembered: secure storage isn't available "
+    "here. You'll need to sign in again next time.",
+  );
 
   /// Título de una sesión que no se identificó (`D-109`).
   ///
   /// Sustituye al `Unknown device` que guarda el servidor, que se lee como «un
   /// aparato cuyo nombre no sabemos» -- inofensivo -- cuando lo que significa
   /// es que quien entró no era la app.
-  static const String accountSessionUnidentified = 'Unidentified sign-in';
+  static String get accountSessionUnidentified =>
+      AppCatalog.of('Unidentified sign-in');
 
   /// Y por qué importa, en una línea, porque es la fila que hay que mirar.
   ///
@@ -1589,7 +1597,9 @@ abstract final class AppStrings {
   /// se pueden distinguir. Afirmar lo segundo sería mentir en un caso que
   /// todavía no existe.
   static String accountSessionUnidentifiedSub(Duration sinceLastSeen) =>
-      "Didn't say what it was · ${accountSessionWhen(sinceLastSeen)}";
+      AppCatalog.of(
+        "Didn't say what it was · {when}",
+      ).replaceAll('{when}', accountSessionWhen(sinceLastSeen));
 
   /// "Android · 4 min ago". `D-28`: plataforma y actividad, nunca ciudad ni IP.
   static String accountSessionSub(String platform, Duration sinceLastSeen) =>
@@ -1600,62 +1610,78 @@ abstract final class AppStrings {
   /// habría dejado dos formas de decir «ayer».
   static String accountSessionWhen(Duration sinceLastSeen) {
     if (sinceLastSeen.inMinutes < 1) {
-      return 'now';
+      return AppCatalog.of('now');
     }
     if (sinceLastSeen.inHours < 1) {
-      return '${sinceLastSeen.inMinutes} min ago';
+      return AppCatalog.of(
+        '{minutes} min ago',
+      ).replaceAll('{minutes}', '${sinceLastSeen.inMinutes}');
     }
     if (sinceLastSeen.inDays < 1) {
-      return '${sinceLastSeen.inHours} h ago';
+      return AppCatalog.of(
+        '{hours} h ago',
+      ).replaceAll('{hours}', '${sinceLastSeen.inHours}');
     }
     if (sinceLastSeen.inDays == 1) {
-      return 'yesterday';
+      return AppCatalog.of('yesterday');
     }
-    return '${sinceLastSeen.inDays} days ago';
+    return AppCatalog.of(
+      '{days} days ago',
+    ).replaceAll('{days}', '${sinceLastSeen.inDays}');
   }
 
-  static const String appearanceLead = 'Theme, motion and language.';
-  static const String appearanceTheme = 'Theme';
-  static const String appearanceThemeDark = 'Dark';
-  static const String appearanceThemeLight = 'Light';
-  static const String appearanceThemeSystem = 'Auto';
-  static const String appearanceReducedMotion = 'Reduced motion';
-  static const String appearanceReducedMotionSub =
-      'Tones down movement in the app: spinners, fades and sliding panels '
-      'become still or appear instantly.';
-  static const String notificationsLead = 'Downloads and server alerts.';
-  static const String notificationsDownloadFinished = 'Download finished';
-  static const String notificationsDownloadFinishedSub =
-      'When the server finishes a track';
-  static const String notificationsServerProblems = 'Server problems';
-  static const String notificationsServerProblemsSub =
-      'Server offline or disk full';
-  static const String privacyLead =
-      'What Melora keeps about your listening on this server.';
-  static const String privacyPrivateSession = 'Private session';
-  static const String privacyPrivateSessionOffSub =
-      'Hide what you play on this device for 6 hours';
-  static String privacyPrivateSessionOnSub(String time) => 'Ends at $time';
-  static const String privacyUseHistory = 'Use my history for recommendations';
-  static const String privacyUseHistorySaveFailed =
-      "Couldn't save that setting. It was put back.";
-  static const String privacyUseHistoryLoadFailed =
-      "Couldn't load this setting from the server.";
-  static const String privacyUseHistoryOutcomeUnknown =
-      "Couldn't confirm that setting was saved. Check it again later.";
-  static const String privacyUseHistoryLoading = 'Loading…';
-  static const String privacyUseHistoryRetry = 'Try again';
+  static String get appearanceLead =>
+      AppCatalog.of('Theme, motion and language.');
+  static String get appearanceTheme => AppCatalog.of('Theme');
+  static String get appearanceThemeDark => AppCatalog.of('Dark');
+  static String get appearanceThemeLight => AppCatalog.of('Light');
+  static String get appearanceThemeSystem => AppCatalog.of('Auto');
+  static String get appearanceReducedMotion => AppCatalog.of('Reduced motion');
+  static String get appearanceReducedMotionSub => AppCatalog.of(
+    'Tones down movement in the app: spinners, fades and sliding panels '
+    'become still or appear instantly.',
+  );
+  static String get notificationsLead =>
+      AppCatalog.of('Downloads and server alerts.');
+  static String get notificationsDownloadFinished =>
+      AppCatalog.of('Download finished');
+  static String get notificationsDownloadFinishedSub =>
+      AppCatalog.of('When the server finishes a track');
+  static String get notificationsServerProblems =>
+      AppCatalog.of('Server problems');
+  static String get notificationsServerProblemsSub =>
+      AppCatalog.of('Server offline or disk full');
+  static String get privacyLead =>
+      AppCatalog.of('What Melora keeps about your listening on this server.');
+  static String get privacyPrivateSession => AppCatalog.of('Private session');
+  static String get privacyPrivateSessionOffSub =>
+      AppCatalog.of('Hide what you play on this device for 6 hours');
+  static String privacyPrivateSessionOnSub(String time) =>
+      AppCatalog.of('Ends at {time}').replaceAll('{time}', time);
+  static String get privacyUseHistory =>
+      AppCatalog.of('Use my history for recommendations');
+  static String get privacyUseHistorySaveFailed =>
+      AppCatalog.of("Couldn't save that setting. It was put back.");
+  static String get privacyUseHistoryLoadFailed =>
+      AppCatalog.of("Couldn't load this setting from the server.");
+  static String get privacyUseHistoryOutcomeUnknown => AppCatalog.of(
+    "Couldn't confirm that setting was saved. Check it again later.",
+  );
+  static String get privacyUseHistoryLoading => AppCatalog.of('Loading…');
+  static String get privacyUseHistoryRetry => AppCatalog.of('Try again');
   static String privacyUseHistoryAnnouncement({required bool isOn}) =>
-      '$privacyUseHistory, ${isOn ? 'on' : 'off'}';
+      '$privacyUseHistory, ${isOn ? AppCatalog.of('on') : AppCatalog.of('off')}';
   static String privacyPrivateSessionAnnouncement({required bool isOn}) =>
-      '$privacyPrivateSession, ${isOn ? 'on' : 'off'}';
-  static const String accountSignOutAllSub =
-      'Ends your session on every device';
-  static const String privacyAdminNotice =
-      'Server administrators can see who requested each download.';
-  static const String helpLead = 'Version, guides and diagnostics.';
-  static const String helpServerVersion = 'Server version';
-  static const String helpLicenses = 'Open source licenses';
+      '$privacyPrivateSession, ${isOn ? AppCatalog.of('on') : AppCatalog.of('off')}';
+  static String get accountSignOutAllSub =>
+      AppCatalog.of('Ends your session on every device');
+  static String get privacyAdminNotice => AppCatalog.of(
+    'Server administrators can see who requested each download.',
+  );
+  static String get helpLead =>
+      AppCatalog.of('Version, guides and diagnostics.');
+  static String get helpServerVersion => AppCatalog.of('Server version');
+  static String get helpLicenses => AppCatalog.of('Open source licenses');
 
   // ---------------------------------------------------------------------
   // 23. Settings.

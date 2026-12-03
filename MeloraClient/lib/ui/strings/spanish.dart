@@ -888,4 +888,79 @@ const Map<String, String> spanishTable = <String, String>{
       'No se ha podido comprobar tu contraseña. Comprueba tu conexión e inténtalo de nuevo.', // M
   'Too many attempts. Try again in {seconds} s.':
       'Demasiados intentos. Inténtalo de nuevo en {seconds} s.', // M
+
+  // 21-22. Perfil, editar perfil (tramo 11).
+  'Change photo': 'Cambiar foto', // M
+  'Remove photo': 'Quitar foto', // M
+  'Leave empty to use your username.':
+      'Déjalo vacío para usar tu nombre de usuario.', // M
+  'Profile updated': 'Perfil actualizado', // M
+  'Photo updated': 'Foto actualizada', // M
+  'Photo removed': 'Foto quitada', // M
+  'Use 1 to 64 characters, without control or invisible characters.':
+      'Usa entre 1 y 64 caracteres, sin caracteres de control ni invisibles.', // M
+  'That photo is too large. Choose one under 2 MB.':
+      'Esa foto es demasiado grande. Elige una de menos de 2 MB.', // M
+  'Only PNG and JPEG photos are supported.':
+      'Solo se admiten fotos PNG y JPEG.', // M
+  'That photo has too many pixels. Choose a smaller image.':
+      'Esa foto tiene demasiados píxeles. Elige una imagen más pequeña.', // M
+  'Not saved. The server is busy; try again in a moment.':
+      'No se ha guardado. El servidor está ocupado; inténtalo de nuevo en un momento.', // M
+  'Not saved. Check your connection and try again.':
+      'No se ha guardado. Comprueba tu conexión e inténtalo de nuevo.', // M
+  'Photo saved. Name not saved; try again.':
+      'Foto guardada. El nombre no se ha guardado; inténtalo de nuevo.', // M
+  'Active sessions': 'Sesiones activas', // T sessions
+  'Current': 'Actual', // T
+  'Sign out everywhere': 'Cerrar sesión en todo', // T signOutAll
+  'Session signed out': 'Sesión cerrada', // T adaptada (Signed out)
+  "Couldn't sign out that device. Check your connection and try again.":
+      'No se ha podido cerrar la sesión en ese dispositivo. Comprueba tu conexión e inténtalo de nuevo.', // M
+  "Couldn't remove your saved sign-in from this device. Melora may sign you back in the next time it opens.":
+      'No se ha podido quitar tu acceso guardado de este dispositivo. Puede que Melora vuelva a iniciar tu sesión la próxima vez que se abra.', // M
+  "This device couldn't be remembered: secure storage isn't available here. You'll need to sign in again next time.":
+      'No se ha podido recordar este dispositivo: aquí no hay almacenamiento seguro disponible. Tendrás que iniciar sesión de nuevo la próxima vez.', // M
+  'Unidentified sign-in': 'Acceso sin identificar', // M
+  "Didn't say what it was · {when}": 'No dijo qué era · {when}', // M
+  'now': 'ahora', // T adaptada (Madrid · now)
+  '{minutes} min ago': 'hace {minutes} min', // T adaptada (Madrid · 2 h ago)
+  '{hours} h ago': 'hace {hours} h', // T adaptada (Madrid · 2 h ago)
+  'yesterday': 'ayer', // T adaptada (Madrid · yesterday)
+  '{days} days ago': 'hace {days} días', // T adaptada (3 days ago)
+  'Theme, motion and language.': 'Tema, movimiento e idioma.', // M
+  'Theme': 'Tema', // T theme
+  'Dark': 'Oscuro', // T
+  'Light': 'Claro', // T
+  'Auto': 'Automático', // M
+  'Reduced motion': 'Reducir movimiento', // T animations
+  'Tones down movement in the app: spinners, fades and sliding panels become still or appear instantly.':
+      'Reduce el movimiento de la app: los indicadores de carga, los fundidos y los paneles deslizantes se quedan quietos o aparecen al instante.', // M
+  'Downloads and server alerts.': 'Descargas y avisos del servidor.', // M
+  'Download finished': 'Descarga terminada', // T notifDl
+  'When the server finishes a track':
+      'Cuando el servidor termina una pista', // T
+  'Server problems': 'Problemas del servidor', // T notifServer
+  'Server offline or disk full': 'Servidor caído o disco lleno', // T
+  'What Melora keeps about your listening on this server.':
+      'Lo que Melora guarda de lo que escuchas en este servidor.', // M
+  'Private session': 'Sesión privada', // M
+  'Hide what you play on this device for 6 hours':
+      'Oculta lo que reproduces en este dispositivo durante 6 horas', // M
+  'Ends at {time}': 'Termina a las {time}', // M
+  'Use my history for recommendations':
+      'Usar mi historial para recomendaciones', // T privRecs
+  "Couldn't save that setting. It was put back.":
+      'No se ha podido guardar ese ajuste. Se ha dejado como estaba.', // M
+  "Couldn't load this setting from the server.":
+      'No se ha podido cargar este ajuste desde el servidor.', // M
+  "Couldn't confirm that setting was saved. Check it again later.":
+      'No se ha podido confirmar que el ajuste se guardara. Compruébalo más tarde.', // M
+  'Ends your session on every device':
+      'Cierra tu sesión en todos los dispositivos', // M
+  'Server administrators can see who requested each download.':
+      'Los administradores del servidor pueden ver quién ha pedido cada descarga.', // M
+  'Version, guides and diagnostics.': 'Versión, guías y diagnóstico.', // T adaptada (helpAboutSub)
+  'Server version': 'Versión del servidor', // M
+  'Open source licenses': 'Licencias de código abierto', // T licenses
 };
