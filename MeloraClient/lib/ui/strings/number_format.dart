@@ -2,8 +2,10 @@ import 'app_catalog.dart';
 
 /// Entero con separador de miles según el idioma activo.
 ///
-/// Inglés: coma desde 4 cifras («1,234»). Español: punto sólo desde 5 cifras
-/// («12.480») y sin separador con 4 («1234»), como fijan la RAE y CLDR.
+/// Inglés: coma desde 4 cifras («1,234»). Español: sin separador con 4 cifras
+/// («1234», como indica el DPD de la RAE) y punto desde 5 («12.480»). El punto
+/// es elección nuestra por ser el uso común: la RAE recomienda un espacio fino
+/// («12 480») y desaconseja el punto por ambiguo (m30-appearance.md §6).
 String formatGroupedInt(int value) {
   final bool isSpanish = AppCatalog.active == AppLocale.spanish;
   final String digits = '${value.abs()}';
