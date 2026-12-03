@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-422 · M30 APROBADO (2026-12-03, decidida)
+
+El owner da su **APROBADO** a M30 (tema claro y español) tras el recorrido de todas las pantallas del móvil en
+español, que hizo el orquestador en el emulador a petición suya (`docs/quality/m30-spanish-test-package.md`). El
+único texto propio que salió en inglés, el nombre de dispositivo por defecto, quedó traducido y re-cerrado antes
+(D-421, `0e3c7497`). **El escritorio en español no lo ha visto nadie**; el owner aprueba sabiéndolo. Siguen
+abiertos, sin bloquear: §118 A-E y §119 de `docs/improvements.md`. El siguiente milestone lo decide el owner.
+
 ### D-421 · El nombre de dispositivo por defecto se traduce al iniciar sesión (2026-12-03, decidida)
 
 **Encontrado en el recorrido de todas las pantallas que el owner me pidió antes de su APROBADO.** En Perfil → Tu
