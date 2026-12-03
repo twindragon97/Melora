@@ -194,3 +194,21 @@ tercera sin decidirlo aquí:
 
 Que el inglés diga «1 songs» es un defecto **anterior** a M30 y queda fuera: arreglarlo cambiaría el inglés visible,
 que esta migración no toca (`improvements.md`).
+
+## Adenda (2026-12-03): los marcadores se rellenan en UNA pasada
+
+**El defecto, encontrado por la auditoría de seguridad y verificado.** El patrón de los tramos era
+`AppCatalog.of('{actor} disabled account {target}').replaceAll('{actor}', actor).replaceAll('{target}', target)`.
+Antes de M30 esa frase era una interpolación (`'$actor disabled account $target'`), que no se puede reinyectar.
+Con `replaceAll` encadenados, **un valor insertado por el primero lo vuelve a examinar el segundo**. Un Admin cuyo
+nombre visible sea `{target}` aparece en el registro de auditoría con el nombre de su víctima en cada evento. Los
+nombres visibles admiten llaves, y pasa **en los dos idiomas**. Es una regresión de este milestone, no un riesgo
+teórico.
+
+**[DECISIÓN]** Una frase con **dos o más** marcadores se rellena con una función de **una sola pasada** del catálogo
+(una sustitución por expresión regular sobre un mapa de valores). El texto insertado no se vuelve a mirar nunca.
+Con un solo marcador, `replaceAll` sigue valiendo, porque no hay segunda pasada. Una prueba de arquitectura impide
+volver a encadenar dos `replaceAll('{…}')` sobre el mismo texto.
+
+Rechazar `{` y `}` en los nombres del servidor **no** sustituye a esto: títulos, motivos y metadatos del catálogo
+siguen siendo texto libre.
