@@ -154,7 +154,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           style: AppTypography.lead.copyWith(height: 1.5),
                         ),
                         const SizedBox(height: 24),
-                        const FieldLabel(AppStrings.loginUsernameLabel),
+                        FieldLabel(AppStrings.loginUsernameLabel),
                         const SizedBox(height: 8),
                         FieldBox(
                           controller: _usernameController,
@@ -162,7 +162,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           hasError: error != null,
                         ),
                         const SizedBox(height: 14),
-                        const FieldLabel(AppStrings.loginPasswordLabel),
+                        FieldLabel(AppStrings.loginPasswordLabel),
                         const SizedBox(height: 8),
                         FieldBox(
                           controller: _passwordController,

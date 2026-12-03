@@ -963,4 +963,90 @@ const Map<String, String> spanishTable = <String, String>{
   'Version, guides and diagnostics.': 'Versión, guías y diagnóstico.', // T adaptada (helpAboutSub)
   'Server version': 'Versión del servidor', // M
   'Open source licenses': 'Licencias de código abierto', // T licenses
+  // 1-3. Arranque, Conectar, Entrar e invitación (tramo 12).
+  'Your music, your way': 'Tu música, a tu manera', // T tagline
+  'Connect to your server': 'Conecta con tu servidor', // T welcome
+  'Melora streams from the library on your own machine. Point it at your server to begin.':
+      'Melora reproduce la biblioteca de tu propia máquina. Indica tu servidor para empezar.', // T welcomeSub
+  'Server URL': 'URL del servidor', // T serverUrl
+  'or': 'o', // T or
+  'Reaching your server': 'Contactando con tu servidor', // T srvConnecting
+  'Checking the address over your network.':
+      'Comprobando la dirección en tu red.', // T adaptada (srvConnectingSub: «Comprobando melora.io en tu red.»)
+  'Server found': 'Servidor encontrado', // T srvOk
+  'A Melora server is answering.': 'Un servidor Melora está respondiendo.', // M
+  'Authentication required': 'Se requiere autenticación', // T srvAuth
+  'This server asks every device to sign in.':
+      'Este servidor pide iniciar sesión en cada dispositivo.', // T srvAuthSub
+  'That address is not a Melora server':
+      'Esa dirección no es un servidor Melora', // T srvInvalid
+  'Melora expects a server running a compatible version.':
+      'Melora necesita un servidor con una versión compatible.', // T adaptada (srvInvalidSub: «…con la versión 1.4 o superior.»)
+  "Couldn't connect to your server":
+      'No se pudo conectar con tu servidor', // T srvOffline
+  'Check your connection or try again.':
+      'Revisa tu conexión o inténtalo de nuevo.', // T srvOfflineSub
+  "Couldn't check your saved sign-in":
+      'No se pudo comprobar tu acceso guardado', // M
+  "Your device's secure storage didn't respond. Your session hasn't been removed. Try again.":
+      'El almacenamiento seguro de tu dispositivo no ha respondido. Tu sesión no se ha borrado. Inténtalo de nuevo.', // M
+  'This connection is not encrypted': 'Esta conexión no está cifrada', // M
+  'Plain HTTP is only allowed on your local network. Use it only on a network you trust.':
+      'El HTTP sin cifrar solo se permite en tu red local. Úsalo solo en una red de confianza.', // M
+  'Remote servers need HTTPS': 'Los servidores remotos necesitan HTTPS', // M
+  'Melora only allows plain HTTP on your local network.':
+      'Melora solo permite HTTP sin cifrar en tu red local.', // M
+  'Scan QR code': 'Escanear código QR', // T scanQr
+  'Coming in a later milestone: scan a QR code from another signed-in device to fill in the address.':
+      'Llegará más adelante: escanea un código QR desde otro dispositivo con sesión para rellenar la dirección.', // M
+  'Welcome back': 'Bienvenido de nuevo', // T welcomeBack
+  'Sign in to your account on this server.':
+      'Entra con tu cuenta de este servidor.', // T loginSub
+  'Username': 'Usuario', // T username
+  'Password': 'Contraseña', // T password
+  'Remember this device': 'Recordar este dispositivo', // T remember
+  'Sign in': 'Entrar', // T signIn
+  'Incorrect username or password': 'Usuario o contraseña incorrectos', // M
+  'Enter your username': 'Escribe tu usuario', // M
+  'Enter your password': 'Escribe tu contraseña', // M
+  'Show@@password': 'Ver', // T show
+  'Hide@@password': 'Ocultar', // M
+  'Connected to': 'Conectado a', // T adaptada («Conectado a music.melora.io»)
+  'Accept invite': 'Aceptar invitación', // M
+  'Accept an invite': 'Aceptar una invitación', // M
+  'Paste the invite code or the whole invite link you were sent.':
+      'Pega el código de invitación o el enlace completo que te enviaron.', // M
+  'Invite code or link': 'Código o enlace de invitación', // M
+  'Back to sign in': 'Volver a entrar', // M
+  'Use a different code': 'Usar otro código', // M
+  "This invite code isn't valid": 'Este código de invitación no es válido', // M
+  'This invite has expired or was revoked':
+      'Esta invitación ha caducado o se ha revocado', // M
+  'This invite has already been used': 'Esta invitación ya se ha usado', // M
+  "Couldn't check the invite. Check your connection and try again.":
+      'No se pudo comprobar la invitación. Revisa tu conexión e inténtalo de nuevo.', // M
+  'Checking invite': 'Comprobando invitación', // M
+  'Join {server}': 'Unirte a {server}', // M
+  '{inviter} invited you as an ': '{inviter} te ha invitado como ', // M
+  '{inviter} invited you as a ': '{inviter} te ha invitado como ', // M
+  // El rol que no es administrador: su diseño lo llama «Listener / Oyente».
+  'User@@role': 'Oyente', // T adaptada (listener)
+  'Admin': 'Admin', // T admin
+  'Choose how you will sign in.': 'Elige cómo vas a entrar.', // M
+  'Letters, numbers, dots, dashes and underscores.':
+      'Letras, números, puntos, guiones y guiones bajos.', // M
+  'Use 1–64 letters, numbers, dots, dashes or underscores. Not only numbers.':
+      'Usa de 1 a 64 letras, números, puntos, guiones o guiones bajos. No solo números.', // M
+  'That username is taken': 'Ese usuario ya está en uso', // M
+  'Creating account…': 'Creando cuenta…', // M
+  'This invite is no longer valid': 'Esta invitación ya no es válida', // M
+  "The server can't create accounts right now. Try again later.":
+      'El servidor no puede crear cuentas ahora mismo. Inténtalo más tarde.', // M
+  "Couldn't create the account. Check your connection and try again.":
+      'No se pudo crear la cuenta. Revisa tu conexión e inténtalo de nuevo.', // M
+  "Your account was created, but we couldn't sign you in. Go back to sign in.":
+      'Tu cuenta se ha creado, pero no hemos podido iniciar tu sesión. Vuelve a entrar.', // M
+  'Confirm password': 'Confirmar contraseña', // M
+  'Passwords do not match.': 'Las contraseñas no coinciden.', // M
+  'Create account': 'Crear cuenta', // M
 };

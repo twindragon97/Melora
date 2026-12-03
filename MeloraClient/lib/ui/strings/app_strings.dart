@@ -255,143 +255,177 @@ abstract final class AppStrings {
   // 1. Splash. Textos del prototipo (`STR.en`, M:L904).
   // ---------------------------------------------------------------------
 
-  static const String splashTagline = 'Your music, your way';
+  static String get splashTagline => AppCatalog.of('Your music, your way');
 
   // ---------------------------------------------------------------------
   // 2. Connect to your server.
   // ---------------------------------------------------------------------
 
-  static const String connectTitle = 'Connect to your server';
-  static const String connectSubtitle =
-      'Melora streams from the library on your own machine. Point it at your '
-      'server to begin.';
-  static const String connectServerUrlLabel = 'Server URL';
+  static String get connectTitle => AppCatalog.of('Connect to your server');
+  static String get connectSubtitle => AppCatalog.of(
+    'Melora streams from the library on your own machine. Point it at your '
+    'server to begin.',
+  );
+  static String get connectServerUrlLabel => AppCatalog.of('Server URL');
   static const String connectServerUrlHint = 'https://music.melora.io';
-  static const String connectOr = 'or';
+  static String get connectOr => AppCatalog.of('or');
 
   // Banner de estado: título y explicación de cada fase (M:L915-919).
-  static const String connectCheckingConnection = 'Reaching your server';
-  static const String connectCheckingConnectionSub =
-      'Checking the address over your network.';
-  static const String connectServerOk = 'Server found';
+  static String get connectCheckingConnection =>
+      AppCatalog.of('Reaching your server');
+  static String get connectCheckingConnectionSub =>
+      AppCatalog.of('Checking the address over your network.');
+  static String get connectServerOk => AppCatalog.of('Server found');
 
   /// `D-23`: sin sesión el servidor no expone estadísticas. El prototipo
   /// enseñaba aquí "12,480 tracks · version 1.6"; se sustituye por algo que
   /// el handshake público sí puede decir.
-  static const String connectServerOkSub = 'A Melora server is answering.';
-  static const String connectAuthRequired = 'Authentication required';
-  static const String connectAuthRequiredSub =
-      'This server asks every device to sign in.';
-  static const String connectIncompatibleServer =
-      'That address is not a Melora server';
-  static const String connectIncompatibleServerSub =
-      'Melora expects a server running a compatible version.';
-  static const String connectNetworkError = "Couldn't connect to your server";
-  static const String connectNetworkErrorSub =
-      'Check your connection or try again.';
+  static String get connectServerOkSub =>
+      AppCatalog.of('A Melora server is answering.');
+  static String get connectAuthRequired =>
+      AppCatalog.of('Authentication required');
+  static String get connectAuthRequiredSub =>
+      AppCatalog.of('This server asks every device to sign in.');
+  static String get connectIncompatibleServer =>
+      AppCatalog.of('That address is not a Melora server');
+  static String get connectIncompatibleServerSub =>
+      AppCatalog.of('Melora expects a server running a compatible version.');
+  static String get connectNetworkError =>
+      AppCatalog.of("Couldn't connect to your server");
+  static String get connectNetworkErrorSub =>
+      AppCatalog.of('Check your connection or try again.');
 
   /// Texto propio: al arrancar, el almacén seguro del sistema no contestó a
   /// tiempo, así que no se sabe si hay sesión guardada (no se ha borrado nada).
-  static const String connectStoredSessionUnreadable =
-      "Couldn't check your saved sign-in";
-  static const String connectStoredSessionUnreadableSub =
-      "Your device's secure storage didn't respond. Your session hasn't been "
-      'removed. Try again.';
+  static String get connectStoredSessionUnreadable =>
+      AppCatalog.of("Couldn't check your saved sign-in");
+  static String get connectStoredSessionUnreadableSub => AppCatalog.of(
+    "Your device's secure storage didn't respond. Your session hasn't been "
+    'removed. Try again.',
+  );
 
   /// `D-48`: HTTP solo se admite en red local, y avisando.
-  static const String connectInsecureLocalNetworkWarning =
-      'This connection is not encrypted';
-  static const String connectInsecureLocalNetworkWarningSub =
-      'Plain HTTP is only allowed on your local network. Use it only on a '
-      'network you trust.';
+  static String get connectInsecureLocalNetworkWarning =>
+      AppCatalog.of('This connection is not encrypted');
+  static String get connectInsecureLocalNetworkWarningSub => AppCatalog.of(
+    'Plain HTTP is only allowed on your local network. Use it only on a '
+    'network you trust.',
+  );
 
   /// `D-48`: HTTP hacia una dirección remota se rechaza, sin opción de
   /// continuar igualmente.
-  static const String connectRemoteHttpRejected = 'Remote servers need HTTPS';
-  static const String connectRemoteHttpRejectedSub =
-      'Melora only allows plain HTTP on your local network.';
-  static const String connectScanQrCode = 'Scan QR code';
-  static const String connectScanQrCodeDisabledHint =
-      'Coming in a later milestone: scan a QR code from another signed-in '
-      'device to fill in the address.';
+  static String get connectRemoteHttpRejected =>
+      AppCatalog.of('Remote servers need HTTPS');
+  static String get connectRemoteHttpRejectedSub =>
+      AppCatalog.of('Melora only allows plain HTTP on your local network.');
+  static String get connectScanQrCode => AppCatalog.of('Scan QR code');
+  static String get connectScanQrCodeDisabledHint => AppCatalog.of(
+    'Coming in a later milestone: scan a QR code from another signed-in '
+    'device to fill in the address.',
+  );
 
-  static const String connectConnectButton = 'Connect';
-  static const String connectConnectingButton = 'Connecting…';
-  static const String connectContinueButton = 'Continue';
-  static const String connectTryAgainButton = 'Try again';
+  static String get connectConnectButton => AppCatalog.of('Connect');
+  static String get connectConnectingButton => AppCatalog.of('Connecting…');
+  static String get connectContinueButton => AppCatalog.of('Continue');
+  static String get connectTryAgainButton => AppCatalog.of('Try again');
 
   // ---------------------------------------------------------------------
   // 3. Login.
   // ---------------------------------------------------------------------
 
-  static const String loginTitle = 'Welcome back';
-  static const String loginSubtitle = 'Sign in to your account on this server.';
-  static const String loginOnline = 'Online';
-  static const String loginUsernameLabel = 'Username';
-  static const String loginPasswordLabel = 'Password';
-  static const String loginRememberDevice = 'Remember this device';
-  static const String loginServerLabel = 'Server';
-  static const String loginChangeServer = 'Change';
-  static const String loginSubmit = 'Sign in';
-  static const String loginInvalidCredentials =
-      'Incorrect username or password';
-  static const String loginUsernameRequired = 'Enter your username';
-  static const String loginPasswordRequired = 'Enter your password';
-  static const String loginShowPassword = 'Show';
-  static const String loginHidePassword = 'Hide';
-  static const String loginConnectedToLabel = 'Connected to';
+  static String get loginTitle => AppCatalog.of('Welcome back');
+  static String get loginSubtitle =>
+      AppCatalog.of('Sign in to your account on this server.');
+  static String get loginOnline => AppCatalog.of('Online');
+  static String get loginUsernameLabel => AppCatalog.of('Username');
+  static String get loginPasswordLabel => AppCatalog.of('Password');
+  static String get loginRememberDevice =>
+      AppCatalog.of('Remember this device');
+  static String get loginServerLabel => AppCatalog.of('Server');
+  static String get loginChangeServer => AppCatalog.of('Change');
+  static String get loginSubmit => AppCatalog.of('Sign in');
+  static String get loginInvalidCredentials =>
+      AppCatalog.of('Incorrect username or password');
+  static String get loginUsernameRequired =>
+      AppCatalog.of('Enter your username');
+  static String get loginPasswordRequired =>
+      AppCatalog.of('Enter your password');
+  static String get loginShowPassword =>
+      AppCatalog.of('Show', context: 'password');
+  static String get loginHidePassword =>
+      AppCatalog.of('Hide', context: 'password');
+  static String get loginConnectedToLabel => AppCatalog.of('Connected to');
 
   // Aceptar invitación (M24a-3 C3; marco 04 de m24a-mobile.html).
-  static const String acceptInviteEntry = 'Accept invite';
-  static const String acceptInvitePasteTitle = 'Accept an invite';
-  static const String acceptInvitePasteLead =
-      'Paste the invite code or the whole invite link you were sent.';
-  static const String acceptInviteCodeLabel = 'Invite code or link';
-  static const String acceptInviteContinue = 'Continue';
-  static const String acceptInviteBackToSignIn = 'Back to sign in';
-  static const String acceptInviteUseAnotherCode = 'Use a different code';
-  static const String acceptInviteInvalidCode = "This invite code isn't valid";
-  static const String acceptInviteExpiredOrRevoked =
-      'This invite has expired or was revoked';
-  static const String acceptInviteAlreadyUsed =
-      'This invite has already been used';
-  static const String acceptInviteRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String acceptInviteUnreachable =
-      "Couldn't check the invite. Check your connection and try again.";
-  static const String acceptInviteChecking = 'Checking invite';
+  static String get acceptInviteEntry => AppCatalog.of('Accept invite');
+  static String get acceptInvitePasteTitle => AppCatalog.of('Accept an invite');
+  static String get acceptInvitePasteLead => AppCatalog.of(
+    'Paste the invite code or the whole invite link you were sent.',
+  );
+  static String get acceptInviteCodeLabel =>
+      AppCatalog.of('Invite code or link');
+  static String get acceptInviteContinue => AppCatalog.of('Continue');
+  static String get acceptInviteBackToSignIn =>
+      AppCatalog.of('Back to sign in');
+  static String get acceptInviteUseAnotherCode =>
+      AppCatalog.of('Use a different code');
+  static String get acceptInviteInvalidCode =>
+      AppCatalog.of("This invite code isn't valid");
+  static String get acceptInviteExpiredOrRevoked =>
+      AppCatalog.of('This invite has expired or was revoked');
+  static String get acceptInviteAlreadyUsed =>
+      AppCatalog.of('This invite has already been used');
+  static String get acceptInviteRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get acceptInviteUnreachable => AppCatalog.of(
+    "Couldn't check the invite. Check your connection and try again.",
+  );
+  static String get acceptInviteChecking => AppCatalog.of('Checking invite');
   static String acceptInviteJoinTitle(String serverName) =>
-      'Join $serverName';
+      AppCatalog.of('Join {server}').replaceAll('{server}', serverName);
+
   /// Va seguido del rol en negrita y de [acceptInviteChooseSignIn].
   static String acceptInviteInvitedYouAs(
     String inviter, {
     required bool isAdmin,
-  }) => '$inviter invited you as ${isAdmin ? 'an' : 'a'} ';
-  static const String acceptInviteRoleUser = 'User';
-  static const String acceptInviteRoleAdmin = 'Admin';
-  static const String acceptInviteChooseSignIn =
-      'Choose how you will sign in.';
+  }) => (isAdmin
+          ? AppCatalog.of('{inviter} invited you as an ')
+          : AppCatalog.of('{inviter} invited you as a '))
+      .replaceAll('{inviter}', inviter);
+  static String get acceptInviteRoleUser =>
+      AppCatalog.of('User', context: 'role');
+  static String get acceptInviteRoleAdmin => AppCatalog.of('Admin');
+  static String get acceptInviteChooseSignIn =>
+      AppCatalog.of('Choose how you will sign in.');
   // Desviación del marco 04 (que dice «Letters, numbers and underscores.»):
   // el servidor también admite `.` y `-`.
-  static const String acceptInviteUsernameHint =
-      'Letters, numbers, dots, dashes and underscores.';
-  static const String acceptInviteUsernameInvalid =
-      'Use 1–64 letters, numbers, dots, dashes or underscores. Not only numbers.';
-  static const String acceptInviteUsernameTaken = 'That username is taken';
-  static const String acceptInviteCreatingAccount = 'Creating account…';
-  static const String acceptInviteNoLongerValid =
-      'This invite is no longer valid';
-  static const String acceptInviteRegisterUnavailable =
-      "The server can't create accounts right now. Try again later.";
-  static const String acceptInviteRegisterFailed =
-      "Couldn't create the account. Check your connection and try again.";
-  static const String acceptInviteSessionNotEstablished =
-      "Your account was created, but we couldn't sign you in. Go back to sign in.";
-  static const String acceptInvitePasswordLabel = 'Password';
-  static const String acceptInviteConfirmLabel = 'Confirm password';
-  static const String acceptInvitePasswordsDoNotMatch =
-      'Passwords do not match.';
-  static const String acceptInviteCreateAccount = 'Create account';
+  static String get acceptInviteUsernameHint =>
+      AppCatalog.of('Letters, numbers, dots, dashes and underscores.');
+  static String get acceptInviteUsernameInvalid => AppCatalog.of(
+    'Use 1–64 letters, numbers, dots, dashes or underscores. Not only numbers.',
+  );
+  static String get acceptInviteUsernameTaken =>
+      AppCatalog.of('That username is taken');
+  static String get acceptInviteCreatingAccount =>
+      AppCatalog.of('Creating account…');
+  static String get acceptInviteNoLongerValid =>
+      AppCatalog.of('This invite is no longer valid');
+  static String get acceptInviteRegisterUnavailable => AppCatalog.of(
+    "The server can't create accounts right now. Try again later.",
+  );
+  static String get acceptInviteRegisterFailed => AppCatalog.of(
+    "Couldn't create the account. Check your connection and try again.",
+  );
+  static String get acceptInviteSessionNotEstablished => AppCatalog.of(
+    "Your account was created, but we couldn't sign you in. Go back to sign in.",
+  );
+  static String get acceptInvitePasswordLabel => AppCatalog.of('Password');
+  static String get acceptInviteConfirmLabel =>
+      AppCatalog.of('Confirm password');
+  static String get acceptInvitePasswordsDoNotMatch =>
+      AppCatalog.of('Passwords do not match.');
+  static String get acceptInviteCreateAccount =>
+      AppCatalog.of('Create account');
 
   // Reset password sin sesión (M24a-4 C2). Textos propios: los marcos no
   // dibujan esta pantalla.

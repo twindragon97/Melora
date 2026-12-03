@@ -274,7 +274,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
           style: AppTypography.lead.copyWith(height: 1.5),
         ),
         const SizedBox(height: 24),
-        const FieldLabel(AppStrings.acceptInviteCodeLabel),
+        FieldLabel(AppStrings.acceptInviteCodeLabel),
         const SizedBox(height: 8),
         FieldBox(
           controller: _codeController,
@@ -400,12 +400,12 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const TextSpan(text: '. ${AppStrings.acceptInviteChooseSignIn}'),
+              TextSpan(text: '. ${AppStrings.acceptInviteChooseSignIn}'),
             ],
           ),
         ),
         const SizedBox(height: 22),
-        const FieldLabel(AppStrings.loginUsernameLabel),
+        FieldLabel(AppStrings.loginUsernameLabel),
         const SizedBox(height: 7),
         FieldBox(
           controller: _usernameController,
@@ -422,7 +422,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
             style: AppTypography.caption,
           ),
         const SizedBox(height: 14),
-        const FieldLabel(AppStrings.acceptInvitePasswordLabel),
+        FieldLabel(AppStrings.acceptInvitePasswordLabel),
         const SizedBox(height: 7),
         FieldBox(
           controller: _passwordController,
@@ -435,7 +435,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
           _InlineError(_passwordError!),
         ],
         const SizedBox(height: 14),
-        const FieldLabel(AppStrings.acceptInviteConfirmLabel),
+        FieldLabel(AppStrings.acceptInviteConfirmLabel),
         const SizedBox(height: 7),
         FieldBox(
           controller: _confirmController,

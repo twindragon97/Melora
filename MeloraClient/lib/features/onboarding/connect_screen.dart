@@ -238,7 +238,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   ),
                 ),
                 const SizedBox(height: 26),
-                const FieldLabel(AppStrings.connectServerUrlLabel),
+                FieldLabel(AppStrings.connectServerUrlLabel),
                 const SizedBox(height: 9),
                 FieldBox(
                   controller: _urlController,
