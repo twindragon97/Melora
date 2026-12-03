@@ -46,4 +46,17 @@ abstract final class AppCatalog {
       _spanish[context == null ? english : '$english$contextSeparator$context'] ??
           english,
   };
+
+  static final RegExp _placeholder = RegExp(r'\{(\w+)\}');
+
+  /// Rellena los marcadores `{nombre}` de [template] en UNA sola pasada
+  /// (ADR-0045, adenda). Encadenar `replaceAll` reexamina el texto ya
+  /// insertado: un nombre visible que valga `{target}` se reescribiría con el
+  /// siguiente valor. Un marcador sin entrada en [values] queda literal y el
+  /// texto insertado no se vuelve a examinar.
+  static String fill(String template, Map<String, String> values) =>
+      template.replaceAllMapped(
+        _placeholder,
+        (match) => values[match.group(1)] ?? match.group(0)!,
+      );
 }

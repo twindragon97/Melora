@@ -203,9 +203,10 @@ abstract final class AppStrings {
     }
     final int minutes = etaSeconds ~/ 60;
     final String seconds = (etaSeconds % 60).toString().padLeft(2, '0');
-    return AppCatalog.of(
-      'ETA {minutes}m {seconds}s',
-    ).replaceAll('{minutes}', '$minutes').replaceAll('{seconds}', seconds);
+    return AppCatalog.fill(AppCatalog.of('ETA {minutes}m {seconds}s'), {
+      'minutes': '$minutes',
+      'seconds': seconds,
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -727,10 +728,10 @@ abstract final class AppStrings {
   /// Cabecera de la playlist mientras se importa (m20 §4.4).
   static String get importHeaderReading =>
       AppCatalog.of('Reading from Spotify…');
-  static String importHeaderFinding(int done, int total) =>
-      AppCatalog.of(
-        'Finding songs · {done} of {total}',
-      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
+  static String importHeaderFinding(int done, int total) => AppCatalog.fill(
+    AppCatalog.of('Finding songs · {done} of {total}'),
+    {'done': '$done', 'total': '$total'},
+  );
   static String get importHeaderFindingUnknown =>
       AppCatalog.of('Finding songs…');
   static String get importCardFallbackName => AppCatalog.of('Spotify playlist');
@@ -953,10 +954,11 @@ abstract final class AppStrings {
       AppCatalog.of('Sat'),
       AppCatalog.of('Sun'),
     ];
-    return AppCatalog.of('{weekday}, {month} {day}')
-        .replaceAll('{weekday}', weekdays[day.weekday - 1])
-        .replaceAll('{month}', shortMonth(day))
-        .replaceAll('{day}', '${day.day}');
+    return AppCatalog.fill(AppCatalog.of('{weekday}, {month} {day}'), {
+      'weekday': weekdays[day.weekday - 1],
+      'month': shortMonth(day),
+      'day': '${day.day}',
+    });
   }
 
   /// Mes abreviado en el idioma activo («Nov» / «nov»). Única fuente de meses
@@ -982,10 +984,11 @@ abstract final class AppStrings {
     final String template = withYear
         ? AppCatalog.of('{month} {day}, {year}')
         : AppCatalog.of('{month} {day}');
-    return template
-        .replaceAll('{month}', shortMonth(local))
-        .replaceAll('{day}', '${local.day}')
-        .replaceAll('{year}', '${local.year}');
+    return AppCatalog.fill(template, {
+      'month': shortMonth(local),
+      'day': '${local.day}',
+      'year': '${local.year}',
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -1369,9 +1372,10 @@ abstract final class AppStrings {
   /// el número, que no es texto y no pasa por el catálogo.
   static String queueMeta(int count, String? source) => source == null
       ? '$count'
-      : AppCatalog.of(
-          '{count} · {source}',
-        ).replaceAll('{count}', '$count').replaceAll('{source}', source);
+      : AppCatalog.fill(AppCatalog.of('{count} · {source}'), {
+          'count': '$count',
+          'source': source,
+        });
 
   // ---------------------------------------------------------------------
   // 21-22. Profile.
@@ -1421,9 +1425,10 @@ abstract final class AppStrings {
         'Member since {year} · 1 liked song',
       ).replaceAll('{year}', '$year');
     }
-    return AppCatalog.of(
-      'Member since {year} · {count} liked songs',
-    ).replaceAll('{year}', '$year').replaceAll('{count}', '$likedCount');
+    return AppCatalog.fill(
+      AppCatalog.of('Member since {year} · {count} liked songs'),
+      {'year': '$year', 'count': '$likedCount'},
+    );
   }
 
   static String get profileOnline => AppCatalog.of('Online');
@@ -1963,9 +1968,10 @@ abstract final class AppStrings {
     'Paused · Last.fm sent an incomplete list, retrying',
   );
   static String lastFmLovedImporting(int done, int total) =>
-      AppCatalog.of(
-        'Importing your loved tracks · {done} of {total}',
-      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
+      AppCatalog.fill(
+        AppCatalog.of('Importing your loved tracks · {done} of {total}'),
+        {'done': '$done', 'total': '$total'},
+      );
   static String lastFmLovedUpToDate(int total) => total == 1
       ? AppCatalog.of('Up to date · 1 loved track')
       : AppCatalog.of(
@@ -2047,9 +2053,10 @@ abstract final class AppStrings {
   static String get spotifyImportReading =>
       AppCatalog.of('Reading from Spotify…');
   static String spotifyImportFindingSongs(int done, int total) =>
-      AppCatalog.of(
-        'Finding songs · {done} of {total}',
-      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
+      AppCatalog.fill(AppCatalog.of('Finding songs · {done} of {total}'), {
+        'done': '$done',
+        'total': '$total',
+      });
   static String get spotifyImportContinueInBackground =>
       AppCatalog.of('Continue in background');
   static String get spotifyImportBackgroundHint =>
@@ -2101,11 +2108,11 @@ abstract final class AppStrings {
           ? AppCatalog.of(
               'At least {local} local files and 1 episode will be left out.',
             ).replaceAll('{local}', localCount)
-          : AppCatalog.of(
-              'At least {local} local files and {episodes} episodes will be left out.',
-            ).replaceAll('{local}', localCount).replaceAll(
-              '{episodes}',
-              episodeCount,
+          : AppCatalog.fill(
+              AppCatalog.of(
+                'At least {local} local files and {episodes} episodes will be left out.',
+              ),
+              {'local': localCount, 'episodes': episodeCount},
             );
     }
     if (local > 0) {
@@ -2326,44 +2333,58 @@ abstract final class AppStrings {
     AppCatalog.of('Dec'),
   ];
   static String auditDisabled(String actor, String target) =>
-      AppCatalog.of('{actor} disabled account {target}')
-          .replaceAll('{actor}', actor)
-          .replaceAll('{target}', target);
+      AppCatalog.fill(AppCatalog.of('{actor} disabled account {target}'), {
+        'actor': actor,
+        'target': target,
+      });
   static String auditEnabled(String actor, String target) =>
-      AppCatalog.of('{actor} enabled account {target}')
-          .replaceAll('{actor}', actor)
-          .replaceAll('{target}', target);
+      AppCatalog.fill(AppCatalog.of('{actor} enabled account {target}'), {
+        'actor': actor,
+        'target': target,
+      });
   static String auditRoleChanged(
     String actor,
     String target,
     String? before,
     String? after,
   ) => before != null && after != null
-      ? AppCatalog.of('{actor} changed the role of {target} from {before} to {after}')
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target)
-            .replaceAll('{before}', before)
-            .replaceAll('{after}', after)
-      : AppCatalog.of('{actor} changed the role of {target}')
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target);
+      ? AppCatalog.fill(
+          AppCatalog.of(
+            '{actor} changed the role of {target} from {before} to {after}',
+          ),
+          {
+            'actor': actor,
+            'target': target,
+            'before': before,
+            'after': after,
+          },
+        )
+      : AppCatalog.fill(AppCatalog.of('{actor} changed the role of {target}'), {
+          'actor': actor,
+          'target': target,
+        });
   static String auditPermissionsChanged(
     String actor,
     String target,
     int? revoked,
     int? restored,
   ) => revoked != null && restored != null
-      ? AppCatalog.of(
-              '{actor} changed the permissions of {target} '
-              '({revoked} removed, {restored} restored)',
-            )
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target)
-            .replaceAll('{revoked}', '$revoked')
-            .replaceAll('{restored}', '$restored')
-      : AppCatalog.of('{actor} changed the permissions of {target}')
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target);
+      ? AppCatalog.fill(
+          AppCatalog.of(
+            '{actor} changed the permissions of {target} '
+            '({revoked} removed, {restored} restored)',
+          ),
+          {
+            'actor': actor,
+            'target': target,
+            'revoked': '$revoked',
+            'restored': '$restored',
+          },
+        )
+      : AppCatalog.fill(
+          AppCatalog.of('{actor} changed the permissions of {target}'),
+          {'actor': actor, 'target': target},
+        );
   // `what` es uno de los `auditOwn…` de abajo: códigos internos, no texto
   // mostrado. Cada frase completa lleva su propia clave porque en español el
   // posesivo y el sustantivo no se pueden pegar trozo a trozo.
@@ -2384,22 +2405,22 @@ abstract final class AppStrings {
   static const String auditOwnProfile = 'profile';
   static String auditCreated(String actor, String? target) => target == null
       ? AppCatalog.of('{actor} created an account').replaceAll('{actor}', actor)
-      : AppCatalog.of('{actor} created account {target}')
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target);
+      : AppCatalog.fill(AppCatalog.of('{actor} created account {target}'), {
+          'actor': actor,
+          'target': target,
+        });
   static String auditDeleted(String actor, String? target) => target == null
       ? AppCatalog.of('{actor} deleted an account').replaceAll('{actor}', actor)
-      : AppCatalog.of('{actor} deleted account {target}')
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target);
+      : AppCatalog.fill(AppCatalog.of('{actor} deleted account {target}'), {
+          'actor': actor,
+          'target': target,
+        });
   static String auditSessionsRevoked(String actor, int? count) =>
-      (switch (count) {
+      AppCatalog.fill(switch (count) {
         null => AppCatalog.of('{actor} had a session revoked'),
         1 => AppCatalog.of('{actor} signed out 1 session'),
-        _ => AppCatalog.of(
-          '{actor} signed out {count} sessions',
-        ).replaceAll('{count}', '$count'),
-      }).replaceAll('{actor}', actor);
+        _ => AppCatalog.of('{actor} signed out {count} sessions'),
+      }, {'actor': actor, 'count': '$count'});
   // Invitaciones (M24a-3 C5). `listener` se muestra como «User», como en el
   // marco 11; sin rol conocido no se inventa uno. Una clave por frase completa
   // (rol × caso): el sustantivo inglés lleva «a»/«an» y el español no se arma
@@ -2447,13 +2468,14 @@ abstract final class AppStrings {
       '$actor · $action';
   static String auditSubtitle(String when, String actor, String? target) =>
       target == null
-      ? AppCatalog.of('{when} · actor {actor}')
-            .replaceAll('{when}', when)
-            .replaceAll('{actor}', actor)
-      : AppCatalog.of('{when} · actor {actor} · target {target}')
-            .replaceAll('{when}', when)
-            .replaceAll('{actor}', actor)
-            .replaceAll('{target}', target);
+      ? AppCatalog.fill(AppCatalog.of('{when} · actor {actor}'), {
+          'when': when,
+          'actor': actor,
+        })
+      : AppCatalog.fill(
+          AppCatalog.of('{when} · actor {actor} · target {target}'),
+          {'when': when, 'actor': actor, 'target': target},
+        );
 
   // Detalle de cuenta (M24a-2 C2).
   static String get adminUserRole => AppCatalog.of('Role');
@@ -2479,12 +2501,13 @@ abstract final class AppStrings {
         : AppCatalog.of(
             '{days} days',
           ).replaceAll('{days}', '${(hours / 24).round()}');
-    return AppCatalog.of(
-          'Single use. It expires in {span}. Send it to {name} over a channel '
-          'you trust.',
-        )
-        .replaceAll('{span}', span)
-        .replaceAll('{name}', name);
+    return AppCatalog.fill(
+      AppCatalog.of(
+        'Single use. It expires in {span}. Send it to {name} over a channel '
+        'you trust.',
+      ),
+      {'span': span, 'name': name},
+    );
   }
 
   static String get adminUserMakeOwner => AppCatalog.of('Make owner');
@@ -2597,13 +2620,15 @@ abstract final class AppStrings {
   static String get adminInviteForbidden =>
       AppCatalog.of('You no longer have permission to see invites.');
   static String adminInviteSubtitle(String createdBy, String expiresIn) =>
-      AppCatalog.of(
-        'Created by {createdBy} · expires {expiresIn}',
-      ).replaceAll('{createdBy}', createdBy).replaceAll('{expiresIn}', expiresIn);
+      AppCatalog.fill(AppCatalog.of('Created by {createdBy} · expires {expiresIn}'), {
+        'createdBy': createdBy,
+        'expiresIn': expiresIn,
+      });
   static String adminInviteTableDetail(String createdBy, String expiresIn) =>
-      AppCatalog.of(
-        '{createdBy} · expires {expiresIn}',
-      ).replaceAll('{createdBy}', createdBy).replaceAll('{expiresIn}', expiresIn);
+      AppCatalog.fill(AppCatalog.of('{createdBy} · expires {expiresIn}'), {
+        'createdBy': createdBy,
+        'expiresIn': expiresIn,
+      });
   static String get adminInviteDetailTitle => AppCatalog.of('Pending invite');
   static String get adminInviteCreatedBy => AppCatalog.of('Created by');
   static String get adminInviteCreatedRow => AppCatalog.of('Created');
@@ -2958,12 +2983,12 @@ abstract final class AppStrings {
 
   /// Marco 02 de M24c. [time] ya va en hora local; [reason] puede faltar.
   static String adminQueueSlowedDown(String time, String? reason) =>
-      (reason == null
-              ? AppCatalog.of('Slowed down until {time}')
-              : AppCatalog.of(
-                  'Slowed down until {time} — {reason}',
-                ).replaceAll('{reason}', reason))
-          .replaceAll('{time}', time);
+      AppCatalog.fill(
+        reason == null
+            ? AppCatalog.of('Slowed down until {time}')
+            : AppCatalog.of('Slowed down until {time} — {reason}'),
+        {'time': time, 'reason': reason ?? ''},
+      );
   static String get adminQueueSlowedDownSub => AppCatalog.of(
     'The server did this on its own and will resume by itself.',
   );
@@ -3046,9 +3071,10 @@ abstract final class AppStrings {
       AppCatalog.of('Last backup {ago}').replaceAll('{ago}', backupAgo(age));
   static String backupRetained(int count, int? limit) {
     if (limit != null) {
-      return AppCatalog.of('{count} of {limit} backups kept')
-          .replaceAll('{count}', '$count')
-          .replaceAll('{limit}', '$limit');
+      return AppCatalog.fill(AppCatalog.of('{count} of {limit} backups kept'), {
+        'count': '$count',
+        'limit': '$limit',
+      });
     }
     return count == 1
         ? AppCatalog.of('1 backup kept')
@@ -3078,9 +3104,10 @@ abstract final class AppStrings {
   static String backupNightlyOn(int? hour, String? timezone) =>
       hour == null || timezone == null
       ? AppCatalog.of('On')
-      : AppCatalog.of('On · {time} {timezone}')
-            .replaceAll('{time}', '${hour.toString().padLeft(2, '0')}:00')
-            .replaceAll('{timezone}', timezone);
+      : AppCatalog.fill(AppCatalog.of('On · {time} {timezone}'), {
+          'time': '${hour.toString().padLeft(2, '0')}:00',
+          'timezone': timezone,
+        });
 
   static String get backupPurgePendingTitle =>
       AppCatalog.of('Last.fm data deletion pending');
@@ -3301,9 +3328,12 @@ abstract final class AppStrings {
       ? AppCatalog.of(
           'Needs attention: {lines} lines pending',
         ).replaceAll('{lines}', '$lines')
-      : AppCatalog.of(
-          'Needs attention: {lines} lines pending, oldest {oldest}',
-        ).replaceAll('{lines}', '$lines').replaceAll('{oldest}', oldest);
+      : AppCatalog.fill(
+          AppCatalog.of(
+            'Needs attention: {lines} lines pending, oldest {oldest}',
+          ),
+          {'lines': '$lines', 'oldest': oldest},
+        );
   static String settingsAge(int seconds) {
     if (seconds < 3600) {
       return '${seconds < 60 ? 1 : seconds ~/ 60} min';
@@ -3393,9 +3423,10 @@ abstract final class AppStrings {
     'of {size}',
   ).replaceAll('{size}', storageCacheBytes(quotaBytes));
   static String storageCacheShare(int bytes, int quotaBytes) =>
-      AppCatalog.of('{size} of {quota}')
-          .replaceAll('{size}', storageCacheBytes(bytes))
-          .replaceAll('{quota}', storageCacheBytes(quotaBytes));
+      AppCatalog.fill(AppCatalog.of('{size} of {quota}'), {
+        'size': storageCacheBytes(bytes),
+        'quota': storageCacheBytes(quotaBytes),
+      });
 
   /// Las categorías compartidas conocidas tienen nombre de producto; una
   /// nueva se enseña tal cual llega en vez de esconderla.
@@ -3493,9 +3524,10 @@ abstract final class AppStrings {
       ? AppCatalog.of(
           'Last problem: {problem}',
         ).replaceAll('{problem}', problem)
-      : AppCatalog.of(
-          'Last problem: {problem} · {ago}',
-        ).replaceAll('{problem}', problem).replaceAll('{ago}', ago);
+      : AppCatalog.fill(AppCatalog.of('Last problem: {problem} · {ago}'), {
+          'problem': problem,
+          'ago': ago,
+        });
   static String providersReconnect(int count) => count == 1
       ? AppCatalog.of('1 account needs to reconnect Last.fm')
       : AppCatalog.of(
@@ -3894,9 +3926,10 @@ abstract final class AppStrings {
         'automatically as your daily limit frees up.',
       ),
     };
-    return text
-        .replaceAll('{fitsToday}', '$fitsToday')
-        .replaceAll('{later}', '$later');
+    return AppCatalog.fill(text, {
+      'fitsToday': '$fitsToday',
+      'later': '$later',
+    });
   }
   static String get bulkDeferralConfirm => AppCatalog.of('Download');
 
@@ -3941,10 +3974,10 @@ abstract final class AppStrings {
 
   /// Lote con fallos: «2 of 3 on your server · ‹lista›» (propuesta propia).
   static String toastBatchPartial(int available, int total, String subject) =>
-      AppCatalog.of('{available} of {total} on your server · {subject}')
-          .replaceAll('{available}', '$available')
-          .replaceAll('{total}', '$total')
-          .replaceAll('{subject}', subject);
+      AppCatalog.fill(
+        AppCatalog.of('{available} of {total} on your server · {subject}'),
+        {'available': '$available', 'total': '$total', 'subject': subject},
+      );
 
   /// Nombre de reserva de un lote cuya lista no está cargada.
   static String toastSongsCount(int count) =>
@@ -4352,9 +4385,10 @@ abstract final class AppStrings {
         local.day == today.day;
     return isToday
         ? AppCatalog.of('Undone today')
-        : AppCatalog.of('Undone {day} {month}')
-              .replaceAll('{day}', '${local.day}')
-              .replaceAll('{month}', shortMonth(local));
+        : AppCatalog.fill(AppCatalog.of('Undone {day} {month}'), {
+            'day': '${local.day}',
+            'month': shortMonth(local),
+          });
   }
 
   static String _historyDate(DateTime date) {
@@ -4447,10 +4481,11 @@ abstract final class AppStrings {
   static String get mergeDesktopCheckRecording =>
       AppCatalog.of(' — check it is the same recording before merging.');
   static String mergeDialogSide(String title, String added, String audio) =>
-      AppCatalog.of('«{title}» (added {added}, {audio})')
-          .replaceAll('{title}', title)
-          .replaceAll('{added}', added)
-          .replaceAll('{audio}', audio);
+      AppCatalog.fill(AppCatalog.of('«{title}» (added {added}, {audio})'), {
+        'title': title,
+        'added': added,
+        'audio': audio,
+      });
   static String get mergeDialogWillBeMergedInto =>
       AppCatalog.of(' will be merged into ');
   static String get mergeDesktopDownloadCancelled => AppCatalog.of(
