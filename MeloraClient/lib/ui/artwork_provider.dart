@@ -93,6 +93,14 @@ class ArtworkDiskCache {
     }
   }
 
+  /// Ruta del fichero cacheado, o `null` si no está. Sólo lectura: no lo marca
+  /// como usado ni lo crea. La usa la sesión multimedia del sistema para
+  /// publicar `file://` en vez de la URL firmada (ADR-0047 §6).
+  Future<String?> cachedFilePath(String artworkId, String profile) async {
+    final File file = _fileFor(artworkId, profile);
+    return await file.exists() ? file.path : null;
+  }
+
   /// Escritura atómica: fichero temporal y renombrado, de modo que un cierre
   /// a mitad no deja una imagen truncada con el nombre definitivo.
   ///

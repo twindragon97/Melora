@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/shell/mobile_toast_host.dart';
+import '../playback/media_session/media_session_providers.dart';
 import '../state/artwork_realtime_sync.dart';
 import '../state/import_sync.dart';
 import '../state/lastfm_sync.dart';
@@ -118,6 +119,8 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     ref.watch(personalizationSyncProvider);
     // M24a-2 C3: permisos, desactivación y revocación por tiempo real.
     ref.watch(accountEventsSyncProvider);
+    // M31: controles de reproducción del sistema (ADR-0047).
+    ref.watch(mediaSessionBridgeProvider);
 
     final AppThemeMode themeMode = ref.watch(themeModeProvider);
     final bool isMobile = shell == MeloraShell.mobile;
