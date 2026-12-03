@@ -514,4 +514,128 @@ const Map<String, String> spanishTable = <String, String>{
       'Usa «Añadir a la cola» en cualquier canción para ponerla aquí.', // M
   'Remove': 'Quitar', // M
   '{count} · {source}': '{count} · {source}', // M (símbolo, no cambia)
+  // 24. Last.fm (tramo 7).
+  'Connect your Last.fm': 'Conecta tu Last.fm', // T
+  'Scrobble what you play and get personalised mixes and recommendations. Melora does not generate them without it.':
+      'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas. Melora no las genera sin él.', // M
+  "Last.fm isn't set up on this server":
+      'Last.fm no está configurado en este servidor', // M
+  'Ask your server admin to add a Last.fm API key.':
+      'Pide al administrador de tu servidor que añada una clave de API de Last.fm.', // M
+  'Set {settings} on the server, then restart it.':
+      'Configura {settings} en el servidor y reinícialo.', // M
+  'Waiting for you to authorize Melora on Last.fm…':
+      'Esperando a que autorices Melora en Last.fm…', // M
+  "Authorize Melora in your browser, then come back and tap I've authorized.":
+      'Autoriza Melora en tu navegador, vuelve y toca «Ya autoricé».', // M
+  'Expires at {time}': 'Caduca a las {time}', // M
+  'Connected as {username}': 'Conectado como {username}', // T
+  'Melora sends every play to your profile.':
+      'Melora envía cada escucha a tu perfil.', // T
+  'Last.fm access was revoked or expired':
+      'El acceso a Last.fm se revocó o caducó', // M
+  'Reconnect to keep using your Last.fm account with Melora.':
+      'Vuelve a conectar para seguir usando tu cuenta de Last.fm con Melora.', // M
+  'Loading your Last.fm status…': 'Cargando el estado de tu Last.fm…', // M
+  "Couldn't load your Last.fm status":
+      'No se pudo cargar el estado de tu Last.fm', // M
+  'Check your connection and try again.':
+      'Revisa tu conexión e inténtalo de nuevo.', // M
+  'Connect': 'Conectar', // T
+  'Connecting…': 'Conectando…', // M
+  "I've authorized": 'Ya autoricé', // M
+  'Checking…': 'Comprobando…', // M
+  'Open again': 'Abrir de nuevo', // M
+  'Opening…': 'Abriendo…', // M
+  'Cancelling…': 'Cancelando…', // M
+  'Reconnect': 'Volver a conectar', // M
+  'Disconnect': 'Desconectar', // T
+  'Disconnecting…': 'Desconectando…', // M
+  'OK': 'Aceptar', // M
+  'Loading…': 'Cargando…', // M
+  "Not authorized yet on Last.fm. Finish authorizing Melora there, then tap I've authorized again.":
+      'Aún no está autorizado en Last.fm. Termina de autorizar Melora allí y vuelve a tocar «Ya autoricé».', // M
+  'The link expired. Try again.': 'El enlace caducó. Inténtalo de nuevo.', // M
+  'That Last.fm account is already linked to another user on this server.':
+      'Esa cuenta de Last.fm ya está vinculada a otro usuario de este servidor.', // M
+  "Last.fm didn't authorize Melora.": 'Last.fm no autorizó Melora.', // M
+  "Last.fm couldn't be reached.": 'No se pudo conectar con Last.fm.', // M
+  "Last.fm couldn't link your account. Try again.":
+      'Last.fm no pudo vincular tu cuenta. Inténtalo de nuevo.', // M
+  "Melora didn't open that link because it isn't a Last.fm address.":
+      'Melora no abrió ese enlace porque no es una dirección de Last.fm.', // M
+  "Couldn't open your browser. Copy the link and open it yourself.":
+      'No se pudo abrir tu navegador. Copia el enlace y ábrelo tú.', // M
+  'Copy link': 'Copiar enlace', // M
+  'Link copied': 'Enlace copiado', // M
+  'Last.fm disconnected. To revoke Melora on Last.fm too, manage your apps there.':
+      'Last.fm desconectado. Para revocar también Melora en Last.fm, gestiona tus apps allí.', // M
+  'Manage apps on Last.fm': 'Gestionar apps en Last.fm', // M
+  "Last.fm isn't set up on this server.":
+      'Last.fm no está configurado en este servidor.', // M
+  'A Last.fm account is already linked.':
+      'Ya hay una cuenta de Last.fm vinculada.', // M
+  'That authorization is no longer pending. Try connecting again.':
+      'Esa autorización ya no está pendiente. Prueba a conectar de nuevo.', // M
+  "Last.fm couldn't be reached. Try again in a moment.":
+      'No se pudo conectar con Last.fm. Inténtalo de nuevo en un momento.', // M
+  "Last.fm rejected this server's API key.":
+      'Last.fm rechazó la clave de API de este servidor.', // M
+  'Too many attempts. Wait a moment and try again.':
+      'Demasiados intentos. Espera un momento e inténtalo de nuevo.', // M
+  "Couldn't reach the server. Check your connection.":
+      'No se pudo conectar con el servidor. Revisa tu conexión.', // M
+  'Something went wrong. Try again.':
+      'Algo salió mal. Inténtalo de nuevo.', // M
+  'Disconnect Last.fm from Melora?': '¿Desconectar Last.fm de Melora?', // M
+  "Melora will delete its copy of your Last.fm access. To revoke Melora's access on Last.fm too, manage your apps there.":
+      'Melora borrará su copia de tu acceso a Last.fm. Para revocar también el acceso de Melora en Last.fm, gestiona tus apps allí.', // M
+  'Any scrobbles not yet confirmed by Last.fm will be discarded.':
+      'Los scrobbles que Last.fm aún no haya confirmado se descartarán.', // M
+  '1 scrobble not yet confirmed by Last.fm will be discarded.':
+      '1 scrobble que Last.fm aún no ha confirmado se descartará.', // M
+  '{count} scrobbles not yet confirmed by Last.fm will be discarded.':
+      '{count} scrobbles que Last.fm aún no ha confirmado se descartarán.', // M
+  'Automatic scrobbling': 'Scrobbling automático', // T
+  'Recommendations on Home': 'Recomendaciones en Home', // T
+  'Your loved tracks in sync': 'Tus favoritos sincronizados', // T
+  'Coming soon': 'Próximamente', // M
+  'on': 'activado', // M
+  'off': 'desactivado', // M
+  'Powered by Last.fm': 'Con tecnología de Last.fm', // M
+  'Importing your loved tracks': 'Importando tus favoritos', // M
+  'Syncing…': 'Sincronizando…', // M
+  'Paused': 'En pausa', // M
+  "Paused · Last.fm isn't responding": 'En pausa · Last.fm no responde', // M
+  'Paused · Last.fm sent an incomplete list, retrying':
+      'En pausa · Last.fm envió una lista incompleta, reintentando', // M
+  'Importing your loved tracks · {done} of {total}':
+      'Importando tus favoritos · {done} de {total}', // M
+  'Up to date · 1 loved track': 'Al día · 1 favorito', // M
+  'Up to date · {total} loved tracks': 'Al día · {total} favoritos', // M
+  '1 needs your pick': '1 necesita que elijas', // M
+  '{count} need your pick': '{count} necesitan que elijas', // M
+  "{count} couldn't be added": '{count} no se pudieron añadir', // M
+  'Sync now': 'Sincronizar ahora', // M
+  "Couldn't start the sync. Try again.":
+      'No se pudo iniciar la sincronización. Inténtalo de nuevo.', // M
+  'Available in {minutes} min': 'Disponible en {minutes} min', // M
+  '1 scrobble unconfirmed': '1 scrobble sin confirmar', // M
+  '{count} scrobbles unconfirmed': '{count} scrobbles sin confirmar', // M
+  '{count} discarded': '{count} descartados', // M
+  '1 scrobble discarded': '1 scrobble descartado', // M
+  '{count} scrobbles discarded': '{count} scrobbles descartados', // M
+  'Retrying…': 'Reintentando…', // M
+  'Retry 1 scrobble?': '¿Reintentar 1 scrobble?', // M
+  'Retry {count} scrobbles?': '¿Reintentar {count} scrobbles?', // M
+  "They may already be on Last.fm. Retrying could duplicate them, and Melora can't remove duplicates.":
+      'Puede que ya estén en Last.fm. Reintentar podría duplicarlos, y Melora no puede eliminar duplicados.', // M
+  'Retry anyway': 'Reintentar igualmente', // M
+  'Recently scrobbled': 'Scrobbles recientes', // T
+  "Couldn't retry. Try again.": 'No se pudo reintentar. Inténtalo de nuevo.', // M
+  "Couldn't load scrobbling status":
+      'No se pudo cargar el estado del scrobbling', // M
+  '1 scrobble queued to retry': '1 scrobble en cola para reintentar', // M
+  '{count} scrobbles queued to retry':
+      '{count} scrobbles en cola para reintentar', // M
 };

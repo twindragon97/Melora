@@ -1672,96 +1672,116 @@ abstract final class AppStrings {
   static const String lastFmTitle = 'Last.fm';
 
   // Estados de la tarjeta (m21-lastfm-link.md §4.2).
-  static const String lastFmConnectTitle = 'Connect your Last.fm';
-  static const String lastFmConnectSub =
-      'Scrobble what you play and get personalised mixes and recommendations. '
-      'Melora does not generate them without it.';
-  static const String lastFmNotConfiguredTitle =
-      "Last.fm isn't set up on this server";
-  static const String lastFmNotConfiguredUserSub =
-      'Ask your server admin to add a Last.fm API key.';
-  static String lastFmNotConfiguredAdminSub(String settings) =>
-      'Set $settings on the server, then restart it.';
-  static const String lastFmWaitingTitle =
-      'Waiting for you to authorize Melora on Last.fm…';
-  static const String lastFmWaitingSub =
-      "Authorize Melora in your browser, then come back and tap I've "
-      'authorized.';
-  static String lastFmExpiresAt(String time) => 'Expires at $time';
-  static String lastFmConnectedAs(String username) => 'Connected as $username';
-  static const String lastFmConnectedSub =
-      'Melora sends every play to your profile.';
-  static const String lastFmAuthErrorTitle =
-      'Last.fm access was revoked or expired';
-  static const String lastFmAuthErrorSub =
-      'Reconnect to keep using your Last.fm account with Melora.';
-  static const String lastFmLoadingTitle = 'Loading your Last.fm status…';
-  static const String lastFmUnknownTitle = "Couldn't load your Last.fm status";
-  static const String lastFmUnknownSub = 'Check your connection and try again.';
+  static String get lastFmConnectTitle =>
+      AppCatalog.of('Connect your Last.fm');
+  static String get lastFmConnectSub => AppCatalog.of(
+    'Scrobble what you play and get personalised mixes and recommendations. '
+    'Melora does not generate them without it.',
+  );
+  static String get lastFmNotConfiguredTitle =>
+      AppCatalog.of("Last.fm isn't set up on this server");
+  static String get lastFmNotConfiguredUserSub =>
+      AppCatalog.of('Ask your server admin to add a Last.fm API key.');
+  static String lastFmNotConfiguredAdminSub(String settings) => AppCatalog.of(
+    'Set {settings} on the server, then restart it.',
+  ).replaceAll('{settings}', settings);
+  static String get lastFmWaitingTitle =>
+      AppCatalog.of('Waiting for you to authorize Melora on Last.fm…');
+  static String get lastFmWaitingSub => AppCatalog.of(
+    "Authorize Melora in your browser, then come back and tap I've "
+    'authorized.',
+  );
+  static String lastFmExpiresAt(String time) =>
+      AppCatalog.of('Expires at {time}').replaceAll('{time}', time);
+  static String lastFmConnectedAs(String username) =>
+      AppCatalog.of('Connected as {username}').replaceAll('{username}', username);
+  static String get lastFmConnectedSub =>
+      AppCatalog.of('Melora sends every play to your profile.');
+  static String get lastFmAuthErrorTitle =>
+      AppCatalog.of('Last.fm access was revoked or expired');
+  static String get lastFmAuthErrorSub => AppCatalog.of(
+    'Reconnect to keep using your Last.fm account with Melora.',
+  );
+  static String get lastFmLoadingTitle =>
+      AppCatalog.of('Loading your Last.fm status…');
+  static String get lastFmUnknownTitle =>
+      AppCatalog.of("Couldn't load your Last.fm status");
+  static String get lastFmUnknownSub =>
+      AppCatalog.of('Check your connection and try again.');
 
   // Botones, con su forma «en curso».
-  static const String lastFmConnect = 'Connect';
-  static const String lastFmConnecting = 'Connecting…';
-  static const String lastFmIAuthorized = "I've authorized";
-  static const String lastFmChecking = 'Checking…';
-  static const String lastFmOpenAgain = 'Open again';
-  static const String lastFmOpening = 'Opening…';
-  static const String lastFmCancelLink = 'Cancel';
-  static const String lastFmCancelling = 'Cancelling…';
-  static const String lastFmReconnect = 'Reconnect';
-  static const String lastFmDisconnect = 'Disconnect';
-  static const String lastFmDisconnecting = 'Disconnecting…';
-  static const String lastFmDismiss = 'OK';
-  static const String lastFmTryAgain = 'Try again';
-  static const String lastFmLoading = 'Loading…';
+  static String get lastFmConnect => AppCatalog.of('Connect');
+  static String get lastFmConnecting => AppCatalog.of('Connecting…');
+  static String get lastFmIAuthorized => AppCatalog.of("I've authorized");
+  static String get lastFmChecking => AppCatalog.of('Checking…');
+  static String get lastFmOpenAgain => AppCatalog.of('Open again');
+  static String get lastFmOpening => AppCatalog.of('Opening…');
+  static String get lastFmCancelLink => AppCatalog.of('Cancel');
+  static String get lastFmCancelling => AppCatalog.of('Cancelling…');
+  static String get lastFmReconnect => AppCatalog.of('Reconnect');
+  static String get lastFmDisconnect => AppCatalog.of('Disconnect');
+  static String get lastFmDisconnecting => AppCatalog.of('Disconnecting…');
+  static String get lastFmDismiss => AppCatalog.of('OK');
+  static String get lastFmTryAgain => AppCatalog.of('Try again');
+  static String get lastFmLoading => AppCatalog.of('Loading…');
 
   // Avisos persistentes en la tarjeta.
-  static const String lastFmNotAuthorizedYet =
-      'Not authorized yet on Last.fm. Finish authorizing Melora there, then '
-      "tap I've authorized again.";
-  static const String lastFmFailureExpired = 'The link expired. Try again.';
-  static const String lastFmFailureAlreadyLinked =
-      'That Last.fm account is already linked to another user on this server.';
-  static const String lastFmFailureRejected =
-      "Last.fm didn't authorize Melora.";
-  static const String lastFmFailureProvider = "Last.fm couldn't be reached.";
-  static const String lastFmFailureUnknown =
-      "Last.fm couldn't link your account. Try again.";
-  static const String lastFmUrlRejected =
-      "Melora didn't open that link because it isn't a Last.fm address.";
-  static const String lastFmNotOpened =
-      "Couldn't open your browser. Copy the link and open it yourself.";
-  static const String lastFmCopyLink = 'Copy link';
-  static const String lastFmLinkCopied = 'Link copied';
-  static const String lastFmDisconnectedNotice =
-      'Last.fm disconnected. To revoke Melora on Last.fm too, manage your '
-      'apps there.';
-  static const String lastFmManageApps = 'Manage apps on Last.fm';
+  static String get lastFmNotAuthorizedYet => AppCatalog.of(
+    'Not authorized yet on Last.fm. Finish authorizing Melora there, then '
+    "tap I've authorized again.",
+  );
+  static String get lastFmFailureExpired =>
+      AppCatalog.of('The link expired. Try again.');
+  static String get lastFmFailureAlreadyLinked => AppCatalog.of(
+    'That Last.fm account is already linked to another user on this server.',
+  );
+  static String get lastFmFailureRejected =>
+      AppCatalog.of("Last.fm didn't authorize Melora.");
+  static String get lastFmFailureProvider =>
+      AppCatalog.of("Last.fm couldn't be reached.");
+  static String get lastFmFailureUnknown =>
+      AppCatalog.of("Last.fm couldn't link your account. Try again.");
+  static String get lastFmUrlRejected => AppCatalog.of(
+    "Melora didn't open that link because it isn't a Last.fm address.",
+  );
+  static String get lastFmNotOpened => AppCatalog.of(
+    "Couldn't open your browser. Copy the link and open it yourself.",
+  );
+  static String get lastFmCopyLink => AppCatalog.of('Copy link');
+  static String get lastFmLinkCopied => AppCatalog.of('Link copied');
+  static String get lastFmDisconnectedNotice => AppCatalog.of(
+    'Last.fm disconnected. To revoke Melora on Last.fm too, manage your '
+    'apps there.',
+  );
+  static String get lastFmManageApps =>
+      AppCatalog.of('Manage apps on Last.fm');
 
   // Errores de las acciones, por código del servidor.
-  static const String lastFmErrorNotConfigured =
-      "Last.fm isn't set up on this server.";
-  static const String lastFmErrorAlreadyLinked =
-      'A Last.fm account is already linked.';
-  static const String lastFmErrorNoPending =
-      'That authorization is no longer pending. Try connecting again.';
-  static const String lastFmErrorUnavailable =
-      "Last.fm couldn't be reached. Try again in a moment.";
-  static const String lastFmErrorInstanceRejected =
-      "Last.fm rejected this server's API key.";
-  static const String lastFmErrorRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String lastFmErrorNetwork =
-      "Couldn't reach the server. Check your connection.";
-  static const String lastFmErrorUnexpected =
-      'Something went wrong. Try again.';
+  static String get lastFmErrorNotConfigured =>
+      AppCatalog.of("Last.fm isn't set up on this server.");
+  static String get lastFmErrorAlreadyLinked =>
+      AppCatalog.of('A Last.fm account is already linked.');
+  static String get lastFmErrorNoPending => AppCatalog.of(
+    'That authorization is no longer pending. Try connecting again.',
+  );
+  static String get lastFmErrorUnavailable =>
+      AppCatalog.of("Last.fm couldn't be reached. Try again in a moment.");
+  static String get lastFmErrorInstanceRejected =>
+      AppCatalog.of("Last.fm rejected this server's API key.");
+  static String get lastFmErrorRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get lastFmErrorNetwork =>
+      AppCatalog.of("Couldn't reach the server. Check your connection.");
+  static String get lastFmErrorUnexpected =>
+      AppCatalog.of('Something went wrong. Try again.');
 
   // Desvincular (D-66).
-  static const String lastFmDisconnectConfirmTitle =
-      'Disconnect Last.fm from Melora?';
-  static const String lastFmDisconnectConfirmBody =
-      "Melora will delete its copy of your Last.fm access. To revoke Melora's "
-      'access on Last.fm too, manage your apps there.';
+  static String get lastFmDisconnectConfirmTitle =>
+      AppCatalog.of('Disconnect Last.fm from Melora?');
+  static String get lastFmDisconnectConfirmBody => AppCatalog.of(
+    "Melora will delete its copy of your Last.fm access. To revoke Melora's "
+    'access on Last.fm too, manage your apps there.',
+  );
 
   /// M22 §9.4: el texto de D-66 y, sólo con escuchas sin confirmar, una frase
   /// más. `null` es «no sé cuántas» (lectura caída y sin valor previo): se
@@ -1771,71 +1791,102 @@ abstract final class AppStrings {
     if (undelivered == 0) {
       return lastFmDisconnectConfirmBody;
     }
-    final String lost = switch (undelivered) {
-      null => 'Any scrobbles',
-      1 => '1 scrobble',
-      _ => '$undelivered scrobbles',
+    final String discarded = switch (undelivered) {
+      null => AppCatalog.of(
+        'Any scrobbles not yet confirmed by Last.fm will be discarded.',
+      ),
+      1 => AppCatalog.of(
+        '1 scrobble not yet confirmed by Last.fm will be discarded.',
+      ),
+      _ => AppCatalog.of(
+        '{count} scrobbles not yet confirmed by Last.fm will be discarded.',
+      ).replaceAll('{count}', '$undelivered'),
     };
-    return '$lastFmDisconnectConfirmBody $lost not yet confirmed by Last.fm '
-        'will be discarded.';
+    return '$lastFmDisconnectConfirmBody $discarded';
   }
 
   // Ventajas, atenuadas hasta M22 (D-288.2).
-  static const String lastFmPerkScrobbling = 'Automatic scrobbling';
-  static const String lastFmPerkRecommendations = 'Recommendations on Home';
-  static const String lastFmPerkLovedTracks = 'Your loved tracks in sync';
-  static const String lastFmComingSoon = 'Coming soon';
+  static String get lastFmPerkScrobbling =>
+      AppCatalog.of('Automatic scrobbling');
+  static String get lastFmPerkRecommendations =>
+      AppCatalog.of('Recommendations on Home');
+  static String get lastFmPerkLovedTracks =>
+      AppCatalog.of('Your loved tracks in sync');
+  static String get lastFmComingSoon => AppCatalog.of('Coming soon');
   // Sólo para lectores de pantalla: el estado de una ventaja no se dice con el
   // color únicamente.
-  static const String lastFmPerkOn = 'on';
-  static const String lastFmPerkOff = 'off';
+  static String get lastFmPerkOn => AppCatalog.of('on');
+  static String get lastFmPerkOff => AppCatalog.of('off');
 
-  static const String lastFmPoweredBy = 'Powered by Last.fm';
+  static String get lastFmPoweredBy => AppCatalog.of('Powered by Last.fm');
 
   // Fila «Your loved tracks in sync» (M22b §5). Textos propios, revisables.
-  static const String lastFmLovedImportingUnknownTotal =
-      'Importing your loved tracks';
-  static const String lastFmLovedSyncing = 'Syncing…';
-  static const String lastFmLovedPaused = 'Paused';
-  static const String lastFmLovedPausedUnreachable =
-      "Paused · Last.fm isn't responding";
-  static const String lastFmLovedPausedIncomplete =
-      'Paused · Last.fm sent an incomplete list, retrying';
+  static String get lastFmLovedImportingUnknownTotal =>
+      AppCatalog.of('Importing your loved tracks');
+  static String get lastFmLovedSyncing => AppCatalog.of('Syncing…');
+  static String get lastFmLovedPaused => AppCatalog.of('Paused');
+  static String get lastFmLovedPausedUnreachable =>
+      AppCatalog.of("Paused · Last.fm isn't responding");
+  static String get lastFmLovedPausedIncomplete => AppCatalog.of(
+    'Paused · Last.fm sent an incomplete list, retrying',
+  );
   static String lastFmLovedImporting(int done, int total) =>
-      'Importing your loved tracks · $done of $total';
+      AppCatalog.of(
+        'Importing your loved tracks · {done} of {total}',
+      ).replaceAll('{done}', '$done').replaceAll('{total}', '$total');
   static String lastFmLovedUpToDate(int total) => total == 1
-      ? 'Up to date · 1 loved track'
-      : 'Up to date · $total loved tracks';
-  static String lastFmLovedNeedPick(int count) =>
-      count == 1 ? '1 needs your pick' : '$count need your pick';
-  static String lastFmLovedNotAdded(int count) => "$count couldn't be added";
-  static const String lastFmLovedSyncNow = 'Sync now';
-  static const String lastFmLovedSyncFailed =
-      "Couldn't start the sync. Try again.";
-  static String lastFmLovedSyncAvailableIn(int minutes) =>
-      'Available in $minutes min';
+      ? AppCatalog.of('Up to date · 1 loved track')
+      : AppCatalog.of(
+          'Up to date · {total} loved tracks',
+        ).replaceAll('{total}', '$total');
+  static String lastFmLovedNeedPick(int count) => count == 1
+      ? AppCatalog.of('1 needs your pick')
+      : AppCatalog.of('{count} need your pick').replaceAll('{count}', '$count');
+  static String lastFmLovedNotAdded(int count) => AppCatalog.of(
+    "{count} couldn't be added",
+  ).replaceAll('{count}', '$count');
+  static String get lastFmLovedSyncNow => AppCatalog.of('Sync now');
+  static String get lastFmLovedSyncFailed =>
+      AppCatalog.of("Couldn't start the sync. Try again.");
+  static String lastFmLovedSyncAvailableIn(int minutes) => AppCatalog.of(
+    'Available in {minutes} min',
+  ).replaceAll('{minutes}', '$minutes');
 
   // Línea de estado de scrobbling y reintento (M22 §9.2, §9.3, §9.7).
-  static String lastFmUnconfirmed(int count) =>
-      count == 1 ? '1 scrobble unconfirmed' : '$count scrobbles unconfirmed';
-  static String lastFmDiscarded(int count) => '$count discarded';
-  static String lastFmDiscardedLabel(int count) =>
-      count == 1 ? '1 scrobble discarded' : '$count scrobbles discarded';
-  static const String lastFmRetry = 'Retry';
-  static const String lastFmRetrying = 'Retrying…';
-  static String lastFmRetryTitle(int count) =>
-      count == 1 ? 'Retry 1 scrobble?' : 'Retry $count scrobbles?';
-  static const String lastFmRetryBody =
-      'They may already be on Last.fm. Retrying could duplicate them, and '
-      "Melora can't remove duplicates.";
-  static const String lastFmRetryAnyway = 'Retry anyway';
-  static const String lastFmRecentTitle = 'Recently scrobbled';
-  static const String lastFmRetryFailed = "Couldn't retry. Try again.";
-  static const String lastFmStatusReadFailed =
-      "Couldn't load scrobbling status";
+  static String lastFmUnconfirmed(int count) => count == 1
+      ? AppCatalog.of('1 scrobble unconfirmed')
+      : AppCatalog.of(
+          '{count} scrobbles unconfirmed',
+        ).replaceAll('{count}', '$count');
+  static String lastFmDiscarded(int count) =>
+      AppCatalog.of('{count} discarded').replaceAll('{count}', '$count');
+  static String lastFmDiscardedLabel(int count) => count == 1
+      ? AppCatalog.of('1 scrobble discarded')
+      : AppCatalog.of(
+          '{count} scrobbles discarded',
+        ).replaceAll('{count}', '$count');
+  static String get lastFmRetry => AppCatalog.of('Retry');
+  static String get lastFmRetrying => AppCatalog.of('Retrying…');
+  static String lastFmRetryTitle(int count) => count == 1
+      ? AppCatalog.of('Retry 1 scrobble?')
+      : AppCatalog.of(
+          'Retry {count} scrobbles?',
+        ).replaceAll('{count}', '$count');
+  static String get lastFmRetryBody => AppCatalog.of(
+    'They may already be on Last.fm. Retrying could duplicate them, and '
+    "Melora can't remove duplicates.",
+  );
+  static String get lastFmRetryAnyway => AppCatalog.of('Retry anyway');
+  static String get lastFmRecentTitle => AppCatalog.of('Recently scrobbled');
+  static String get lastFmRetryFailed =>
+      AppCatalog.of("Couldn't retry. Try again.");
+  static String get lastFmStatusReadFailed =>
+      AppCatalog.of("Couldn't load scrobbling status");
   static String lastFmRetryQueued(int count) => count == 1
-      ? '1 scrobble queued to retry'
-      : '$count scrobbles queued to retry';
+      ? AppCatalog.of('1 scrobble queued to retry')
+      : AppCatalog.of(
+          '{count} scrobbles queued to retry',
+        ).replaceAll('{count}', '$count');
 
   // ---------------------------------------------------------------------
   // 25. Spotify import.

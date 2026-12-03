@@ -287,7 +287,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         }
         return _Notice(_errorText(result.errorCode), isError: true);
       case LastFmActionOutcome.urlRejected:
-        return const _Notice(AppStrings.lastFmUrlRejected, isError: true);
+        return _Notice(AppStrings.lastFmUrlRejected, isError: true);
       case LastFmActionOutcome.notOpened:
         final String? url = result.failedUrl;
         return _Notice(
@@ -297,7 +297,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           onAction: url == null ? null : () => _copyLink(url),
         );
       case LastFmActionOutcome.notAuthorizedYet:
-        return const _Notice(AppStrings.lastFmNotAuthorizedYet);
+        return _Notice(AppStrings.lastFmNotAuthorizedYet);
       case LastFmActionOutcome.done:
       case LastFmActionOutcome.discarded:
         return null;
@@ -312,7 +312,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
   Future<void> _copyLink(String url) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) {
-      setState(() => _setNotice(const _Notice(AppStrings.lastFmLinkCopied)));
+      setState(() => _setNotice(_Notice(AppStrings.lastFmLinkCopied)));
     }
   }
 
@@ -445,7 +445,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         if (result.outcome != LastFmActionOutcome.failed || isStale) {
           return null;
         }
-        return const _Notice(AppStrings.lastFmRetryFailed, isError: true);
+        return _Notice(AppStrings.lastFmRetryFailed, isError: true);
       },
     );
   }
@@ -675,7 +675,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     final List<Widget> buttons = switch (status.linkState) {
       _ when isLoading => <Widget>[],
       LastFmLinkState.notConfigured => <Widget>[
-        const _CardButton(label: AppStrings.lastFmConnect, onPressed: null),
+        _CardButton(label: AppStrings.lastFmConnect, onPressed: null),
       ],
       LastFmLinkState.notLinked => <Widget>[
         _CardButton(
@@ -1324,7 +1324,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
   Widget build(BuildContext context) {
     final LastFmLovedSync? sync = widget.sync;
     if (sync == null) {
-      return const _Perk(
+      return _Perk(
         label: AppStrings.lastFmPerkLovedTracks,
         isAvailable: true,
         isActive: false,
@@ -1347,7 +1347,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _Perk(
+        _Perk(
           label: AppStrings.lastFmPerkLovedTracks,
           isAvailable: true,
           isActive: true,

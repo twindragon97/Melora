@@ -259,7 +259,7 @@ queued»). Y una adaptada: su `serverNoteSub` nombra «music.melora.io» y el nu
 frase con «tu servidor». **El encargo de T6 no citaba las líneas de su diccionario; los siguientes las citan.**
 Quedan **977** constantes; la única `const` en 17-20 es un código del protocolo, no texto.
 | 23. Ajustes | 1554-1603 | 23 | T9, con el primer trozo de Perfil |
-| 24. Last.fm | 1603-1775 | 70 | T7 |
+| 24. Last.fm | 1603-1775 | 70 | **HECHO (T7, 2026-12-03)** — 69; `Last.fm` se queda `const` (marca). Quedan 908 |
 | 25. Importar de Spotify | 1775-1908 | 68 | T8 |
 | 21-22. Perfil | 1244-1554 | 143 | **dos** encargos |
 | 27-28 y el resto | 2998-3656 | 216 | **tres** encargos |
