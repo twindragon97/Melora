@@ -2001,7 +2001,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Needs attention': 'Necesita atención', // M
   'days': 'días', // M
   'How long the server keeps the record of sign-ins and admin actions. Older entries are deleted.':
-      'Cuánto tiempo conserva el servidor el registro de inicios de sesión y acciones de administración. Las entradas más antiguas se eliminan.', // M
+      'Cuánto tiempo conserva el servidor el registro de accesos y acciones de administración. Las entradas más antiguas se eliminan.', // M («acceso»: palabra del owner para sign-in)
   'Days': 'Días', // M
   'Enter a number of days.': 'Introduce un número de días.', // M
   'Keep it for at least 180 days.': 'Consérvalo al menos 180 días.', // M
