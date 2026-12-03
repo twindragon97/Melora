@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-430 · M31: el «Me gusta» sale de la notificación (2026-12-03, decidida)
+
+La auditoría de seguridad de M31 encontró que `audio_service` 0.18.19 responde a cualquier app que se conecte como
+navegador multimedia, porque `onGetRoot` no filtra quién llama. Así, cualquier app instalada podría lanzar la acción
+`like` y marcar o desmarcar la pista que suena en la cuenta del usuario. Se ofrecieron tres opciones: aceptarlo
+documentado (la recomendada), una lista de apps permitidas, o quitar el corazón.
+
+El owner elige **quitar el corazón de la notificación y de la pantalla de bloqueo**. Sustituye a D-428.1: quedan
+**anterior, play/pausa, siguiente y barra de progreso**. Desde fuera de la app ya no se puede escribir nada en el
+servidor. Los controles de transporte siguen alcanzables por otras apps, como en cualquier reproductor.
+
 ### D-429 · M31: plan aprobado (2026-12-03, decidida)
 
 El owner aprueba `docs/specifications/m31-system-media-controls.md` y ADR-0047, que pasa a Accepted, con el orden de
