@@ -156,7 +156,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
         label: AppStrings.settingsRetention,
         subtitle: isDesktop
             ? const _Help(AppStrings.settingsRetentionHelp)
-            : const _Help(AppStrings.storageMeasuring),
+            : _Help(AppStrings.storageMeasuring),
         trailing: isDesktop
             ? Text(AppStrings.storageMeasuring, style: _mutedStyle)
             : null,

@@ -37,13 +37,13 @@ class AdminStorageView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final bool isDesktop =
         ref.watch(meloraShellProvider) == MeloraShell.desktop;
-    const Widget disk = _Group(
+    final Widget disk = _Group(
       label: AppStrings.storageDiskLabel,
-      child: _DiskBlock(),
+      child: const _DiskBlock(),
     );
-    const Widget library = _Group(
+    final Widget library = _Group(
       label: AppStrings.storageLibraryLabel,
-      child: _LibraryBlock(),
+      child: const _LibraryBlock(),
     );
     final Widget cache = _Group(
       label: AppStrings.storageLastfmLabel,
@@ -60,9 +60,9 @@ class AdminStorageView extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Expanded(
+              Expanded(
                 child: Column(
-                  children: <Widget>[disk, SizedBox(height: 12), library],
+                  children: <Widget>[disk, const SizedBox(height: 12), library],
                 ),
               ),
               const SizedBox(width: 20),
@@ -306,7 +306,7 @@ class _MeasuringBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _Card(children: <Widget>[_Hint(AppStrings.storageMeasuring)]);
+    return _Card(children: <Widget>[_Hint(AppStrings.storageMeasuring)]);
   }
 }
 
@@ -345,7 +345,7 @@ class _DiskBlock extends ConsumerWidget {
           _UsageBar(fraction: (total - reading.freeBytes) / total),
         ],
         const SizedBox(height: 8),
-        const _Hint(AppStrings.storageDiskHint),
+        _Hint(AppStrings.storageDiskHint),
       ],
     );
   }
@@ -443,7 +443,7 @@ class _CacheBlock extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  const _Hint(AppStrings.storageCacheNotMeasuredHint),
+                  _Hint(AppStrings.storageCacheNotMeasuredHint),
                 ],
               )
             : _CacheUsageCard(usage: usage, isDesktop: isDesktop),
@@ -458,7 +458,7 @@ class _CacheBlock extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 6),
-          const _Hint(AppStrings.storageCacheNotConfiguredHint),
+          _Hint(AppStrings.storageCacheNotConfiguredHint),
         ],
       ),
       _ => _FailedBlock(

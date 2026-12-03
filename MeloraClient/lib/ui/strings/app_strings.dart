@@ -3002,204 +3002,281 @@ abstract final class AppStrings {
       AppCatalog.of('Disk usage on the machine running Melora.');
 
   // Pantalla Storage (M24b C2, marcos 03/D03). Tres bloques independientes.
-  static const String storageDiskLabel = 'Disk';
-  static const String storageLibraryLabel = 'Library';
-  static const String storageLastfmLabel = 'Last.fm cache';
-  static const String storageMeasuring = 'Measuring…';
-  static const String storageTryAgain = 'Try again';
+  static String get storageDiskLabel => AppCatalog.of('Disk');
+  static String get storageLibraryLabel => AppCatalog.of('Library');
+  static String get storageLastfmLabel => AppCatalog.of('Last.fm cache');
+  static String get storageMeasuring => AppCatalog.of('Measuring…');
+  static String get storageTryAgain => AppCatalog.of('Try again');
 
   // Bloque de copias de seguridad de Storage (M25 P8 C2, solo lectura).
-  static const String backupGroupLabel = 'Backups';
-  static const String backupLoadFailed = "Couldn't load the backup status";
-  static const String backupLoadUnavailable =
-      "The server couldn't read its backups folder";
-  static const String backupNotConfiguredTitle = 'Backups are off';
-  static const String backupNotConfiguredDetail =
-      'No backup password is set, so nothing has run and nothing can. It is '
-      'set in the server environment.';
-  static const String backupNeverRunTitle = 'No backup yet';
-  static const String backupNeverRunDetail =
-      'Backups are set up, but none has finished.';
-  static const String backupInProgressTitle = 'Backing up…';
-  static const String backupInProgressDetail = 'A backup is running now.';
-  static const String backupFailedTitle = 'The last backup failed';
-  static const String backupFailedDetail =
-      'The last attempt did not finish and left no new backup.';
-  static const String backupUnreadableTitle = 'Backup status unknown';
-  static const String backupUnreadableDetail =
-      "The server can't read when the last attempt ran. The next backup "
-      'fixes that.';
-  static const String backupInFutureTitle = 'Backup status unclear';
-  static const String backupInFutureDetail =
-      "The server's record of the last attempt is dated in the future, so "
-      "it can't tell whether it worked. The next backup fixes that.";
-  static const String backupUnknownDetail =
-      "This server reports a backup state this app doesn't know. Updating the "
-      'app should fix it.';
-  static const String backupLastGoodUnknownTime = 'Last backup: time unknown';
+  static String get backupGroupLabel => AppCatalog.of('Backups');
+  static String get backupLoadFailed =>
+      AppCatalog.of("Couldn't load the backup status");
+  static String get backupLoadUnavailable =>
+      AppCatalog.of("The server couldn't read its backups folder");
+  static String get backupNotConfiguredTitle =>
+      AppCatalog.of('Backups are off');
+  static String get backupNotConfiguredDetail => AppCatalog.of(
+    'No backup password is set, so nothing has run and nothing can. It is '
+    'set in the server environment.',
+  );
+  static String get backupNeverRunTitle => AppCatalog.of('No backup yet');
+  static String get backupNeverRunDetail =>
+      AppCatalog.of('Backups are set up, but none has finished.');
+  static String get backupInProgressTitle => AppCatalog.of('Backing up…');
+  static String get backupInProgressDetail =>
+      AppCatalog.of('A backup is running now.');
+  static String get backupFailedTitle =>
+      AppCatalog.of('The last backup failed');
+  static String get backupFailedDetail => AppCatalog.of(
+    'The last attempt did not finish and left no new backup.',
+  );
+  static String get backupUnreadableTitle =>
+      AppCatalog.of('Backup status unknown');
+  static String get backupUnreadableDetail => AppCatalog.of(
+    "The server can't read when the last attempt ran. The next backup "
+    'fixes that.',
+  );
+  static String get backupInFutureTitle =>
+      AppCatalog.of('Backup status unclear');
+  static String get backupInFutureDetail => AppCatalog.of(
+    "The server's record of the last attempt is dated in the future, so "
+    "it can't tell whether it worked. The next backup fixes that.",
+  );
+  static String get backupUnknownDetail => AppCatalog.of(
+    "This server reports a backup state this app doesn't know. Updating the "
+    'app should fix it.',
+  );
+  static String get backupLastGoodUnknownTime =>
+      AppCatalog.of('Last backup: time unknown');
   static String backupUnknownTitle(String rawState) =>
-      'Backup status: $rawState';
-  static String backupLastGood(Duration age) => 'Last backup ${backupAgo(age)}';
+      AppCatalog.of('Backup status: {state}').replaceAll('{state}', rawState);
+  static String backupLastGood(Duration age) =>
+      AppCatalog.of('Last backup {ago}').replaceAll('{ago}', backupAgo(age));
   static String backupRetained(int count, int? limit) {
     if (limit != null) {
-      return '$count of $limit backups kept';
+      return AppCatalog.of('{count} of {limit} backups kept')
+          .replaceAll('{count}', '$count')
+          .replaceAll('{limit}', '$limit');
     }
-    return count == 1 ? '1 backup kept' : '$count backups kept';
+    return count == 1
+        ? AppCatalog.of('1 backup kept')
+        : AppCatalog.of('{count} backups kept').replaceAll('{count}', '$count');
   }
   static String backupAgo(Duration age) {
     if (age.inMinutes < 1) {
-      return 'just now';
+      return AppCatalog.of('just now');
     }
     if (age.inHours < 1) {
-      return '${age.inMinutes} min ago';
+      return AppCatalog.of(
+        '{minutes} min ago',
+      ).replaceAll('{minutes}', '${age.inMinutes}');
     }
     if (age.inDays < 1) {
-      return '${age.inHours} h ago';
+      return AppCatalog.of(
+        '{hours} h ago',
+      ).replaceAll('{hours}', '${age.inHours}');
     }
-    return '${age.inDays} d ago';
+    return AppCatalog.of('{days} d ago').replaceAll('{days}', '${age.inDays}');
   }
 
-  static const String backupNightlyLabel = 'Nightly backup';
-  static const String backupNightlyHint =
-      'Changed in the server environment, not here.';
-  static const String backupNightlyOff = 'Off';
+  static String get backupNightlyLabel => AppCatalog.of('Nightly backup');
+  static String get backupNightlyHint =>
+      AppCatalog.of('Changed in the server environment, not here.');
+  static String get backupNightlyOff => AppCatalog.of('Off');
   static String backupNightlyOn(int? hour, String? timezone) =>
       hour == null || timezone == null
-      ? 'On'
-      : 'On · ${hour.toString().padLeft(2, '0')}:00 $timezone';
+      ? AppCatalog.of('On')
+      : AppCatalog.of('On · {time} {timezone}')
+            .replaceAll('{time}', '${hour.toString().padLeft(2, '0')}:00')
+            .replaceAll('{timezone}', timezone);
 
-  static const String backupPurgePendingTitle = 'Last.fm data deletion pending';
-  static const String backupPurgePendingDetail =
-      "Last.fm's terms require some of the Last.fm data Melora keeps to be "
-      'deleted. That deletion is still pending.';
-  static const String backupPurgeUnverifiableTitle =
-      "Couldn't check for a pending Last.fm deletion";
-  static const String backupPurgeUnverifiableDetail =
-      "Last.fm's terms can require deleting some of its data. The server "
-      "couldn't tell whether a deletion is pending, so it is not confirmed "
-      'either way.';
+  static String get backupPurgePendingTitle =>
+      AppCatalog.of('Last.fm data deletion pending');
+  static String get backupPurgePendingDetail => AppCatalog.of(
+    "Last.fm's terms require some of the Last.fm data Melora keeps to be "
+    'deleted. That deletion is still pending.',
+  );
+  static String get backupPurgeUnverifiableTitle =>
+      AppCatalog.of("Couldn't check for a pending Last.fm deletion");
+  static String get backupPurgeUnverifiableDetail => AppCatalog.of(
+    "Last.fm's terms can require deleting some of its data. The server "
+    "couldn't tell whether a deletion is pending, so it is not confirmed "
+    'either way.',
+  );
   static String backupNotCountedTitle(int total) => total == 1
-      ? "1 folder doesn't count as a backup"
-      : "$total folders don't count as backups";
-  static const String backupNotCountedDetail =
-      'These folders in the backups location are not counted as a good '
-      'backup. Until they are fixed or removed, old backups may not be '
-      'cleaned up.';
-  static String backupNotCountedMore(int hidden) => 'and $hidden more';
-  static const String backupNowLabel = 'Back up now';
-  static const String backupNowStarting = 'Starting…';
-  static const String backupRefusedBusyTitle = 'Another backup is running';
-  static const String backupRefusedBusyDetail =
-      'Only one backup can run at a time. Try again when it finishes.';
-  static const String backupRefusedRestorePendingTitle =
-      'A restore is waiting to run';
-  static const String backupRefusedRestorePendingDetail =
-      'Backups are held back until the restore is done. Try again after that.';
-  static const String backupRefusedNotConfiguredTitle =
-      "Backups can't start: no backup password";
-  static const String backupRefusedNotConfiguredDetail =
-      'Waiting will not fix this. The server owner has to set the backup '
-      'password in the server environment.';
-  static const String backupRefusedTooRecentTitle = 'A backup ran too recently';
-  static const String backupRefusedTooRecentDetail =
-      'Backups are spaced at least an hour apart. The last attempt may not '
-      'have left a backup.';
+      ? AppCatalog.of("1 folder doesn't count as a backup")
+      : AppCatalog.of(
+          "{total} folders don't count as backups",
+        ).replaceAll('{total}', '$total');
+  static String get backupNotCountedDetail => AppCatalog.of(
+    'These folders in the backups location are not counted as a good '
+    'backup. Until they are fixed or removed, old backups may not be '
+    'cleaned up.',
+  );
+  static String backupNotCountedMore(int hidden) =>
+      AppCatalog.of('and {hidden} more').replaceAll('{hidden}', '$hidden');
+  static String get backupNowLabel => AppCatalog.of('Back up now');
+  static String get backupNowStarting => AppCatalog.of('Starting…');
+  static String get backupRefusedBusyTitle =>
+      AppCatalog.of('Another backup is running');
+  static String get backupRefusedBusyDetail => AppCatalog.of(
+    'Only one backup can run at a time. Try again when it finishes.',
+  );
+  static String get backupRefusedRestorePendingTitle =>
+      AppCatalog.of('A restore is waiting to run');
+  static String get backupRefusedRestorePendingDetail => AppCatalog.of(
+    'Backups are held back until the restore is done. Try again after that.',
+  );
+  static String get backupRefusedNotConfiguredTitle =>
+      AppCatalog.of("Backups can't start: no backup password");
+  static String get backupRefusedNotConfiguredDetail => AppCatalog.of(
+    'Waiting will not fix this. The server owner has to set the backup '
+    'password in the server environment.',
+  );
+  static String get backupRefusedTooRecentTitle =>
+      AppCatalog.of('A backup ran too recently');
+  static String get backupRefusedTooRecentDetail => AppCatalog.of(
+    'Backups are spaced at least an hour apart. The last attempt may not '
+    'have left a backup.',
+  );
   static String backupRefusedTooRecentWhen(DateTime? allowedAt, int? seconds) {
     if (allowedAt != null) {
       final DateTime local = allowedAt.toLocal();
       final String hh = local.hour.toString().padLeft(2, '0');
       final String mm = local.minute.toString().padLeft(2, '0');
-      return 'You can back up again at $hh:$mm.';
+      return AppCatalog.of(
+        'You can back up again at {time}.',
+      ).replaceAll('{time}', '$hh:$mm');
     }
     if (seconds != null) {
       final int minutes = (seconds / 60).ceil();
-      return 'You can back up again in $minutes min.';
+      return AppCatalog.of(
+        'You can back up again in {minutes} min.',
+      ).replaceAll('{minutes}', '$minutes');
     }
-    return 'Try again later.';
+    return AppCatalog.of('Try again later.');
   }
 
-  static const String backupRefusedRestoreUnverifiableTitle =
-      "Can't check for a pending restore";
-  static const String backupRefusedRestoreUnverifiableDetail =
-      "The server couldn't read its restore marker. Its storage has to be "
-      'fixed; trying again will not help.';
-  static const String backupRefusedIntervalUnverifiableTitle =
-      "Can't check when the last backup ran";
-  static const String backupRefusedIntervalUnverifiableDetail =
-      "The server couldn't read its backup records. Its storage has to be "
-      'fixed; trying again will not help.';
-  static const String backupRefusedAttemptMarkUnwritableTitle =
-      "Can't record the backup attempt";
-  static const String backupRefusedAttemptMarkUnwritableDetail =
-      "The server's instance storage doesn't accept writes. It has to be "
-      'fixed before a backup can start.';
-  static const String backupRefusedUnavailableTitle =
-      "The server couldn't start the backup";
-  static const String backupRefusedUnavailableDetail =
-      'It is temporarily unavailable. Try again in a moment.';
-  static const String backupRefusedFailedTitle = 'The backup failed';
-  static const String backupRefusedFailedDetail =
-      'It started but did not finish. Find out why before backing up again.';
+  static String get backupRefusedRestoreUnverifiableTitle =>
+      AppCatalog.of("Can't check for a pending restore");
+  static String get backupRefusedRestoreUnverifiableDetail => AppCatalog.of(
+    "The server couldn't read its restore marker. Its storage has to be "
+    'fixed; trying again will not help.',
+  );
+  static String get backupRefusedIntervalUnverifiableTitle =>
+      AppCatalog.of("Can't check when the last backup ran");
+  static String get backupRefusedIntervalUnverifiableDetail => AppCatalog.of(
+    "The server couldn't read its backup records. Its storage has to be "
+    'fixed; trying again will not help.',
+  );
+  static String get backupRefusedAttemptMarkUnwritableTitle =>
+      AppCatalog.of("Can't record the backup attempt");
+  static String get backupRefusedAttemptMarkUnwritableDetail => AppCatalog.of(
+    "The server's instance storage doesn't accept writes. It has to be "
+    'fixed before a backup can start.',
+  );
+  static String get backupRefusedUnavailableTitle =>
+      AppCatalog.of("The server couldn't start the backup");
+  static String get backupRefusedUnavailableDetail => AppCatalog.of(
+    'It is temporarily unavailable. Try again in a moment.',
+  );
+  static String get backupRefusedFailedTitle =>
+      AppCatalog.of('The backup failed');
+  static String get backupRefusedFailedDetail => AppCatalog.of(
+    'It started but did not finish. Find out why before backing up again.',
+  );
   // Resultado de la pasada manual que ya había respondido 202 (D-402): se
   // intentó y no se hizo. Los motivos son los de las negativas de arriba.
-  static const String backupPassSkippedTitle = "The backup didn't run";
-  static const String backupPassSkippedLockBusyDetail =
-      'Another backup was running, so this one was skipped. Try again when it '
-      'finishes.';
-  static const String backupPassSkippedRestorePendingDetail =
-      'A restore is waiting to run and backups are held back until it is '
-      'done. Try again after that.';
-  static const String backupPassSkippedRestoreUnverifiableDetail =
-      "The server couldn't read its restore marker. Its storage has to be "
-      'fixed; trying again will not help.';
-  static const String backupPassSkippedAttemptMarkUnwritableDetail =
-      "The server's instance storage doesn't accept writes, so the attempt "
-      "couldn't be recorded. It has to be fixed before a backup can run.";
-  static const String backupPassUnknownTitle = 'Backup result not recognised';
-  static String backupPassUnknownDetail(String rawStatus) =>
-      'The server reported a result this app does not know: $rawStatus.';
+  static String get backupPassSkippedTitle =>
+      AppCatalog.of("The backup didn't run");
+  static String get backupPassSkippedLockBusyDetail => AppCatalog.of(
+    'Another backup was running, so this one was skipped. Try again when it '
+    'finishes.',
+  );
+  static String get backupPassSkippedRestorePendingDetail => AppCatalog.of(
+    'A restore is waiting to run and backups are held back until it is '
+    'done. Try again after that.',
+  );
+  static String get backupPassSkippedRestoreUnverifiableDetail =>
+      AppCatalog.of(
+        "The server couldn't read its restore marker. Its storage has to be "
+        'fixed; trying again will not help.',
+      );
+  static String get backupPassSkippedAttemptMarkUnwritableDetail =>
+      AppCatalog.of(
+        "The server's instance storage doesn't accept writes, so the attempt "
+        "couldn't be recorded. It has to be fixed before a backup can run.",
+      );
+  static String get backupPassUnknownTitle =>
+      AppCatalog.of('Backup result not recognised');
+  static String backupPassUnknownDetail(String rawStatus) => AppCatalog.of(
+    'The server reported a result this app does not know: {status}.',
+  ).replaceAll('{status}', rawStatus);
   static String backupPassTechnicalDetail(String errors) =>
-      'Technical detail: $errors';
-  static const String backupStartNoConnectionTitle =
-      "Couldn't reach the server";
-  static const String backupStartNoConnectionDetail =
-      'The backup was not started.';
-  static const String backupStartUnknownTitle = "The backup didn't start";
+      AppCatalog.of('Technical detail: {errors}').replaceAll('{errors}', errors);
+  static String get backupStartNoConnectionTitle =>
+      AppCatalog.of("Couldn't reach the server");
+  static String get backupStartNoConnectionDetail =>
+      AppCatalog.of('The backup was not started.');
+  static String get backupStartUnknownTitle =>
+      AppCatalog.of("The backup didn't start");
   static String backupStartUnknownDetail(int? statusCode, String? rawCode) {
     final String status = statusCode == null ? '' : 'HTTP $statusCode';
     final String code = rawCode == null ? '' : ' ($rawCode)';
-    return 'The server answered something this app does not know: '
-        '$status$code.';
+    return AppCatalog.of(
+      'The server answered something this app does not know: {detail}.',
+    ).replaceAll('{detail}', '$status$code');
   }
   static String backupNotCountedReason(String label, String rawReason) =>
       switch (label) {
-        'unreadable' => "can't be read",
-        'future_name' => 'is dated in the future',
-        'manifest_unreadable' => "its manifest can't be read",
-        'manifest_instant_format' => 'its manifest has a bad date',
-        'instance_id_mismatch' => 'belongs to another Melora instance',
-        'started_at_not_name' => "its manifest doesn't match its name",
-        'dump_missing_or_wrong_size' =>
+        'unreadable' => AppCatalog.of("can't be read"),
+        'future_name' => AppCatalog.of('is dated in the future'),
+        'manifest_unreadable' => AppCatalog.of("its manifest can't be read"),
+        'manifest_instant_format' => AppCatalog.of(
+          'its manifest has a bad date',
+        ),
+        'instance_id_mismatch' => AppCatalog.of(
+          'belongs to another Melora instance',
+        ),
+        'started_at_not_name' => AppCatalog.of(
+          "its manifest doesn't match its name",
+        ),
+        'dump_missing_or_wrong_size' => AppCatalog.of(
           'its database dump is missing or the wrong size',
-        'finished_at_incoherent' => "its manifest times don't add up",
-        _ => 'unrecognised reason: $rawReason',
+        ),
+        'finished_at_incoherent' => AppCatalog.of(
+          "its manifest times don't add up",
+        ),
+        _ => AppCatalog.of(
+          'unrecognised reason: {reason}',
+        ).replaceAll('{reason}', rawReason),
       };
-  static const String storageDiskHint = 'Whole disk, including other files';
-  static const String storageDiskFailed = "Couldn't measure the disk";
-  static const String storageLibraryFailed = "Couldn't load the library counts";
-  static const String storageCacheFailed = "Couldn't load the Last.fm cache";
-  static const String storageCacheNotMeasured = 'Not measured yet';
-  static const String storageCacheNotMeasuredHint =
-      'The server measures it every hour.';
-  static const String storageCacheNotConfigured = "Last.fm isn't configured";
-  static const String storageCacheNotConfiguredHint =
-      'There is nothing to cache until it is.';
-  static const String storageCacheFrozen = 'Frozen';
-  static const String storageCachePersonal = 'Personal data (all users)';
-  static String storageDiskFree(int freeBytes) =>
-      '${serverFreeSpaceBytes(freeBytes)} free';
-  static String storageDiskOf(int totalBytes) =>
-      'of ${storageDiskTotal(totalBytes)}';
+  static String get storageDiskHint =>
+      AppCatalog.of('Whole disk, including other files');
+  static String get storageDiskFailed =>
+      AppCatalog.of("Couldn't measure the disk");
+  static String get storageLibraryFailed =>
+      AppCatalog.of("Couldn't load the library counts");
+  static String get storageCacheFailed =>
+      AppCatalog.of("Couldn't load the Last.fm cache");
+  static String get storageCacheNotMeasured =>
+      AppCatalog.of('Not measured yet');
+  static String get storageCacheNotMeasuredHint =>
+      AppCatalog.of('The server measures it every hour.');
+  static String get storageCacheNotConfigured =>
+      AppCatalog.of("Last.fm isn't configured");
+  static String get storageCacheNotConfiguredHint =>
+      AppCatalog.of('There is nothing to cache until it is.');
+  static String get storageCacheFrozen => AppCatalog.of('Frozen');
+  static String get storageCachePersonal =>
+      AppCatalog.of('Personal data (all users)');
+  static String storageDiskFree(int freeBytes) => AppCatalog.of(
+    '{size} free',
+  ).replaceAll('{size}', serverFreeSpaceBytes(freeBytes));
+  static String storageDiskOf(int totalBytes) => AppCatalog.of(
+    'of {size}',
+  ).replaceAll('{size}', storageDiskTotal(totalBytes));
 
   /// Subtítulo de la fila «Storage» de los hubs de administración. `—` cuando
   /// el disco no se pudo medir; la fila sigue siendo pulsable.
@@ -3208,7 +3285,7 @@ abstract final class AppStrings {
       ? storageDiskFree(freeBytes)
       : '${storageDiskFree(freeBytes)} ${storageDiskOf(totalBytes)}';
   static const String adminStorageSubUnknown = '—';
-  static const String adminStorageSubLoading = 'Measuring…';
+  static String get adminStorageSubLoading => AppCatalog.of('Measuring…');
 
   // Pantalla Server settings (M24b C5, marcos 06/07 y D06/D07).
   static const String settingsTitle = 'Server settings';

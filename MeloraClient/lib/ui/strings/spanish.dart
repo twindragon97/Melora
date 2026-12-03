@@ -1809,4 +1809,164 @@ const Map<String, String> spanishTable = <String, String>{
       'Disco, proveedores de música y ajustes de este servidor Melora.', // M
   'Disk usage on the machine running Melora.':
       'Uso de disco en la máquina que ejecuta Melora.', // T (admStorageLead)
+  // 26. Administración: almacenamiento y copias de seguridad (tramo 20).
+  'Disk': 'Disco', // M
+  'Last.fm cache': 'Caché de Last.fm', // M
+  'Measuring…': 'Midiendo…', // M
+  'Backups': 'Copias de seguridad', // M (el owner: «Copias» en la leyenda de disco)
+  "Couldn't load the backup status":
+      'No se pudo cargar el estado de las copias de seguridad', // M
+  "The server couldn't read its backups folder":
+      'El servidor no pudo leer su carpeta de copias de seguridad', // M
+  'Backups are off': 'Las copias de seguridad están desactivadas', // M
+  'No backup password is set, so nothing has run and nothing can. It is '
+          'set in the server environment.':
+      'No hay contraseña de copias de seguridad, así que no se ha ejecutado ninguna ni se puede ejecutar. Se configura en el entorno del servidor.', // M
+  'No backup yet': 'Aún no hay ninguna copia', // M
+  'Backups are set up, but none has finished.':
+      'Las copias de seguridad están configuradas, pero ninguna ha terminado.', // M
+  'Backing up…': 'Haciendo copia de seguridad…', // M
+  'A backup is running now.': 'Hay una copia de seguridad en curso.', // M
+  'The last backup failed': 'La última copia falló', // M
+  'The last attempt did not finish and left no new backup.':
+      'El último intento no terminó y no dejó ninguna copia nueva.', // M
+  'Backup status unknown': 'Estado de la copia desconocido', // M
+  "The server can't read when the last attempt ran. The next backup "
+          'fixes that.':
+      'El servidor no puede leer cuándo se hizo el último intento. La próxima copia lo arregla.', // M
+  'Backup status unclear': 'Estado de la copia poco claro', // M
+  "The server's record of the last attempt is dated in the future, so "
+          "it can't tell whether it worked. The next backup fixes that.":
+      'El registro del último intento del servidor tiene fecha futura, así que no puede saber si funcionó. La próxima copia lo arregla.', // M
+  "This server reports a backup state this app doesn't know. Updating the "
+          'app should fix it.':
+      'Este servidor informa de un estado de copia que esta app no conoce. Actualizar la app debería arreglarlo.', // M
+  'Last backup: time unknown':
+      'Última copia: hora desconocida', // T adaptada (Last backup)
+  'Backup status: {state}': 'Estado de la copia: {state}', // M
+  'Last backup {ago}': 'Última copia {ago}', // T adaptada (Last backup)
+  '{count} of {limit} backups kept':
+      '{count} de {limit} copias guardadas', // M
+  '1 backup kept': '1 copia guardada', // M
+  '{count} backups kept': '{count} copias guardadas', // M
+  'just now': 'ahora mismo', // M
+  '{days} d ago': 'hace {days} d', // T adaptada (Madrid · hace 2 h)
+  'Nightly backup': 'Copia nocturna', // M
+  'Changed in the server environment, not here.':
+      'Se cambia en el entorno del servidor, no aquí.', // M
+  'Off': 'Desactivada', // T (Off, femenino: la copia)
+  'On': 'Activada', // M
+  'On · {time} {timezone}': 'Activada · {time} {timezone}', // M
+  'Last.fm data deletion pending':
+      'Eliminación de datos de Last.fm pendiente', // M
+  "Last.fm's terms require some of the Last.fm data Melora keeps to be "
+          'deleted. That deletion is still pending.':
+      'Las condiciones de Last.fm exigen eliminar parte de los datos de Last.fm que guarda Melora. Esa eliminación sigue pendiente.', // M
+  "Couldn't check for a pending Last.fm deletion":
+      'No se pudo comprobar si hay una eliminación de Last.fm pendiente', // M
+  "Last.fm's terms can require deleting some of its data. The server "
+          "couldn't tell whether a deletion is pending, so it is not confirmed "
+          'either way.':
+      'Las condiciones de Last.fm pueden exigir eliminar parte de sus datos. El servidor no pudo saber si hay una eliminación pendiente, así que no se confirma ni una cosa ni la otra.', // M
+  "1 folder doesn't count as a backup":
+      '1 carpeta no cuenta como copia de seguridad', // M
+  "{total} folders don't count as backups":
+      '{total} carpetas no cuentan como copias de seguridad', // M
+  'These folders in the backups location are not counted as a good '
+          'backup. Until they are fixed or removed, old backups may not be '
+          'cleaned up.':
+      'Estas carpetas de la ubicación de copias no se cuentan como una copia válida. Hasta que se arreglen o se eliminen, puede que no se limpien las copias antiguas.', // M
+  'and {hidden} more': 'y {hidden} más', // M
+  'Back up now': 'Hacer copia ahora', // M
+  'Another backup is running': 'Hay otra copia en curso', // M
+  'Only one backup can run at a time. Try again when it finishes.':
+      'Solo se puede hacer una copia a la vez. Inténtalo de nuevo cuando termine.', // M
+  'A restore is waiting to run':
+      'Hay una restauración esperando para ejecutarse', // M
+  'Backups are held back until the restore is done. Try again after that.':
+      'Las copias se retienen hasta que termine la restauración. Inténtalo de nuevo después.', // M
+  "Backups can't start: no backup password":
+      'No se pueden iniciar las copias: falta la contraseña de copias', // M
+  'Waiting will not fix this. The server owner has to set the backup '
+          'password in the server environment.':
+      'Esperar no lo arreglará. El propietario del servidor tiene que configurar la contraseña de copias en el entorno del servidor.', // M
+  'A backup ran too recently': 'Se hizo una copia hace muy poco', // M
+  'Backups are spaced at least an hour apart. The last attempt may not '
+          'have left a backup.':
+      'Las copias se espacian al menos una hora. Puede que el último intento no dejara ninguna copia.', // M
+  'You can back up again at {time}.':
+      'Puedes volver a hacer una copia a las {time}.', // M
+  'You can back up again in {minutes} min.':
+      'Puedes volver a hacer una copia en {minutes} min.', // M
+  'Try again later.': 'Inténtalo de nuevo más tarde.', // M
+  "Can't check for a pending restore":
+      'No se puede comprobar si hay una restauración pendiente', // M
+  "The server couldn't read its restore marker. Its storage has to be "
+          'fixed; trying again will not help.':
+      'El servidor no pudo leer su marca de restauración. Hay que arreglar su almacenamiento; volver a intentarlo no servirá.', // M
+  "Can't check when the last backup ran":
+      'No se puede comprobar cuándo se hizo la última copia', // M
+  "The server couldn't read its backup records. Its storage has to be "
+          'fixed; trying again will not help.':
+      'El servidor no pudo leer sus registros de copias. Hay que arreglar su almacenamiento; volver a intentarlo no servirá.', // M
+  "Can't record the backup attempt":
+      'No se puede registrar el intento de copia', // M
+  "The server's instance storage doesn't accept writes. It has to be "
+          'fixed before a backup can start.':
+      'El almacenamiento de instancia del servidor no acepta escrituras. Hay que arreglarlo antes de poder iniciar una copia.', // M
+  "The server couldn't start the backup":
+      'El servidor no pudo iniciar la copia', // M
+  'It is temporarily unavailable. Try again in a moment.':
+      'No está disponible temporalmente. Inténtalo de nuevo en un momento.', // M
+  'The backup failed': 'La copia falló', // M
+  'It started but did not finish. Find out why before backing up again.':
+      'Empezó pero no terminó. Averigua por qué antes de hacer otra copia.', // M
+  "The backup didn't run": 'La copia no se ejecutó', // M
+  'Another backup was running, so this one was skipped. Try again when it '
+          'finishes.':
+      'Había otra copia en curso, así que esta se omitió. Inténtalo de nuevo cuando termine.', // M
+  'A restore is waiting to run and backups are held back until it is '
+          'done. Try again after that.':
+      'Hay una restauración esperando para ejecutarse y las copias se retienen hasta que termine. Inténtalo de nuevo después.', // M
+  "The server's instance storage doesn't accept writes, so the attempt "
+          "couldn't be recorded. It has to be fixed before a backup can run.":
+      'El almacenamiento de instancia del servidor no acepta escrituras, así que no se pudo registrar el intento. Hay que arreglarlo antes de poder hacer una copia.', // M
+  'Backup result not recognised': 'Resultado de la copia no reconocido', // M
+  'The server reported a result this app does not know: {status}.':
+      'El servidor informó de un resultado que esta app no conoce: {status}.', // M
+  'Technical detail: {errors}': 'Detalle técnico: {errors}', // M
+  "Couldn't reach the server": 'No se pudo conectar con el servidor', // M
+  'The backup was not started.': 'No se inició la copia.', // M
+  "The backup didn't start": 'La copia no se inició', // M
+  'The server answered something this app does not know: {detail}.':
+      'El servidor respondió algo que esta app no conoce: {detail}.', // M
+  "can't be read": 'no se puede leer', // M
+  'is dated in the future': 'tiene fecha futura', // M
+  "its manifest can't be read": 'no se puede leer su manifiesto', // M
+  'its manifest has a bad date':
+      'su manifiesto tiene una fecha incorrecta', // M
+  'belongs to another Melora instance':
+      'pertenece a otra instancia de Melora', // M
+  "its manifest doesn't match its name":
+      'su manifiesto no coincide con su nombre', // M
+  'its database dump is missing or the wrong size':
+      'falta su volcado de base de datos o tiene un tamaño incorrecto', // M
+  "its manifest times don't add up":
+      'las horas de su manifiesto no cuadran', // M
+  'unrecognised reason: {reason}': 'motivo no reconocido: {reason}', // M
+  'Whole disk, including other files':
+      'Todo el disco, incluidos otros archivos', // M
+  "Couldn't measure the disk": 'No se pudo medir el disco', // M
+  "Couldn't load the library counts":
+      'No se pudieron cargar los recuentos de la biblioteca', // M
+  "Couldn't load the Last.fm cache": 'No se pudo cargar la caché de Last.fm', // M
+  'Not measured yet': 'Aún sin medir', // M
+  'The server measures it every hour.': 'El servidor lo mide cada hora.', // M
+  "Last.fm isn't configured": 'Last.fm no está configurado', // M
+  'There is nothing to cache until it is.':
+      'No hay nada que guardar en caché hasta entonces.', // M
+  'Frozen': 'Congelada', // M
+  'Personal data (all users)': 'Datos personales (todos los usuarios)', // M
+  '{size} free': '{size} libres', // M
+  'of {size}': 'de {size}', // M
 };
