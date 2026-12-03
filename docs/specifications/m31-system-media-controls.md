@@ -11,8 +11,8 @@
 
 **Dentro:**
 
-- Android: notificación con carátula, título, artista, anterior / play-pausa / siguiente, barra arrastrable y
-  corazón; los mismos controles en la pantalla de bloqueo y el centro de control; botones de auriculares y Bluetooth;
+- Android: notificación con carátula, título, artista, anterior / play-pausa / siguiente y barra arrastrable
+  (**sin corazón**, D-430); los mismos controles en la pantalla de bloqueo y el centro de control; botones de auriculares y Bluetooth;
   servicio en primer plano `mediaPlayback`; ciclo de vida del patrón de la plataforma (D-428.3).
 - Windows: panel de medios del sistema (SMTC) siempre activo con anterior / play-pausa / siguiente, carátula, título,
   artista y línea de tiempo; teclas multimedia con y sin foco.
@@ -22,8 +22,9 @@
 **Fuera de M31:**
 
 - Aleatorio, repetir, stop o cualquier otro botón no listado en D-428.1.
-- «Me gusta» a la playlist actual (como Spotify); D-428.2 fija siempre Liked.
-- Corazón en Windows (SMTC no lo tiene).
+- **«Me gusta» en la sesión del sistema, en cualquier plataforma (D-430).** Sustituye a D-428.1 y D-428.2. Motivo,
+  de la auditoría de P2-P6: `onGetRoot` de `audio_service` 0.18.19 acepta a cualquier cliente, así que cualquier app
+  instalada podría lanzar la acción. Quitado en P8b; `customAction` es inerte para cualquier nombre.
 - Publicar la cola al sistema (`queue`), navegación de cola, Android Auto, Wear OS, `MediaBrowserService` navegable.
 - Linux (MPRIS), macOS, iOS.
 - Ajuste para ocultar el panel de Windows (D-428.4) u ocultar metadatos en bloqueo (D-428.5).
@@ -230,12 +231,13 @@ worktree) puede ir a la vez que P2-P3; P1s, P9 adelantada y P0.1/P0.3 se solapan
 
 **Android (su móvil, APK release):**
 
-- A1. Al reproducir aparece la notificación con carátula, título, artista, barra de progreso, anterior, play/pausa,
-  siguiente y corazón.
+- A1. Al reproducir aparece la notificación con carátula, título, artista, barra de progreso, anterior, play/pausa y
+  siguiente. Sin corazón (D-430).
 - A2. Con la pantalla bloqueada se ven los mismos controles y metadatos, y la música **no se corta** en 15 min.
 - A3. Pausa, siguiente, anterior y arrastrar la barra desde la notificación hacen lo mismo que en la app, y la app lo
   refleja al volver.
-- A4. El corazón añade a / quita de «Canciones que te gustan»; el icono cambia; la app lo muestra igual.
+- A4. ~~El corazón añade a / quita de «Canciones que te gustan»~~ **Retirado por D-430**: no hay corazón en la
+  notificación.
 - A5. Auriculares con cable o Bluetooth: play/pausa y siguiente funcionan con la pantalla apagada.
 - A6. En pausa, la notificación se puede descartar deslizándola.
 - A7. Quitar Melora de recientes **sonando**: sigue sonando con la notificación. **En pausa**: se cierra todo.
@@ -262,7 +264,7 @@ worktree) puede ir a la vez que P2-P3; P1s, P9 adelantada y P0.1/P0.3 se solapan
    **[PROPIO]**? (P5; si hace falta, se consulta al owner)
 3. ¿Reanudar tras pausa larga choca con las restricciones de arranque en primer plano en target 36? (P5)
 4. ¿Se espacia el `Timer` con la pantalla bloqueada y el servicio activo, perdiendo escuchas? (P5 → P2b)
-5. ¿Llega el cambio de pista a `LibrarySavesController` sin pantalla de reproductor montada, para que el corazón del
-   sistema tenga estado real? (P3, prueba unitaria; P5, emulador)
+5. ~~¿Llega el cambio de pista a `LibrarySavesController`…?~~ Sin objeto tras D-430: el corazón del sistema ya no
+   existe.
 6. ¿`AudioServiceActivity` cambia algo en los enlaces profundos o el arranque en frío? (P5)
 7. ¿`ArtworkLoader` expone la ruta del fichero o hay que añadir un acceso de sólo lectura? (P3)

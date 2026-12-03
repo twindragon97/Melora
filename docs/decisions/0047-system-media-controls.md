@@ -126,7 +126,26 @@ mayor que dos ticks. Si Android espacia el `Timer` con la pantalla bloqueada, la
 se pierde, entra una pieza propia (P2b del plan) porque un *scrobble* perdido con la pantalla bloqueada es un defecto
 visible para el owner.
 
-### [DECISIÓN] 5. Botones y corazón (D-428.1/2)
+### [DECISIÓN] 5. Botones y corazón (D-428.1/2) — **corazón retirado por D-430**
+
+> **Enmienda (2026-12-03, D-430).** La auditoría de seguridad de P2-P6 midió que `audio_service` 0.18.19 hace que
+> `onGetRoot` devuelva una raíz a **cualquier** cliente (`AudioService.java:817-821`, con la comprobación del que
+> llama comentada). Cualquier app instalada podía conectarse como navegador multimedia y lanzar
+> `customAction('like')`, una escritura en el servidor que no iniciaba ninguna interfaz de confianza.
+>
+> El owner eligió **quitar el corazón** en vez de aceptar el riesgo o mantener una lista de apps permitidas. Quedan
+> `controls = [skipToPrevious, play|pause, skipToNext]` más `systemActions {seek}`. `customAction` es inerte para
+> cualquier nombre. Los iconos del corazón y sus entradas en `keep.xml` se retiraron en P8b.
+>
+> El texto de abajo queda como historia de lo que se decidió primero.
+>
+> **Lo que sigue alcanzable desde fuera, y se acepta como en cualquier reproductor:**
+> - transporte (play, pausa, anterior, siguiente y salto) y los metadatos de la pista que suena;
+> - la notificación es `VISIBILITY_PUBLIC`, así que la pista se ve en la pantalla de bloqueo (D-428.5);
+> - en Windows, cualquier proceso de la sesión de escritorio lee SMTC y envía transporte.
+>
+> **Restricción (B), reformulada:** la app **nunca** pone `artCacheFile`. Sin embargo, `audio_service` lo añade él
+> mismo con el valor del `artUri` ya validado (`audio_service.dart:1046-1059`), así que no salta la comprobación.
 
 - **Android:** `controls = [skipToPrevious, play|pause, skipToNext, like]` + `systemActions {seek}`;
   `androidCompactActionIndices = [0, 1, 2]`. El corazón es `MediaControl.custom(name: 'like', …)` con dos iconos
