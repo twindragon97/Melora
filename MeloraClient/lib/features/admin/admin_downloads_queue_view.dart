@@ -1258,7 +1258,12 @@ class _QueueLoading extends StatelessWidget {
               ),
               const SizedBox(width: 12),
             ],
-            Text(AppStrings.adminQueueLoading, style: AppTypography.body),
+            Expanded(
+              child: Text(
+                AppStrings.adminQueueLoading,
+                style: AppTypography.body,
+              ),
+            ),
           ],
         ),
       ),

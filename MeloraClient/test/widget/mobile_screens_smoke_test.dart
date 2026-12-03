@@ -42,7 +42,9 @@ import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_catalog.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+import 'package:melora_client/ui/strings/spanish.dart';
 
 import '../support/admin_queue_fixtures.dart' show QueueChannelController;
 import '../support/fake_auth_repository.dart';
@@ -297,6 +299,26 @@ void main() {
       expect(find.text(entry.value.$2), findsWidgets);
     });
   }
+
+  // M30 idioma: misma pasada en español para medir desbordes de diseño. Los
+  // textos esperados están resueltos en inglés, así que aquí solo se exige
+  // que monte sin excepciones (un RenderFlex desbordado lanza).
+  group('en español', () {
+    setUp(() => AppCatalog.activate(AppLocale.spanish));
+    tearDown(() {
+      AppCatalog.activate(AppLocale.english);
+      AppCatalog.replaceSpanish(spanishTable);
+    });
+
+    for (final MapEntry<String, (Widget, String)> entry in screens.entries) {
+      testWidgets('${entry.key} se construye sin errores', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, await _signedIn(), entry.value.$1);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 
   testWidgets('Appearance explica qué hace Reduced motion', (
     WidgetTester tester,

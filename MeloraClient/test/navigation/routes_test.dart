@@ -33,7 +33,9 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_catalog.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+import 'package:melora_client/ui/strings/spanish.dart';
 
 import 'package:melora_client/data/api/playlists_repository.dart';
 import '../support/album_page_json.dart';
@@ -246,12 +248,21 @@ void main() {
     expect(Routes.albumPage('al-1'), '/albums/al-1');
   });
 
+  // M30 idioma: la pasada en español mide los desbordes de diseño (el español
+  // ocupa más). La batería corre en inglés por omisión (ADR-0045, decisión 4).
+  for (final AppLocale locale in AppLocale.values) {
   for (final MeloraShell shell in MeloraShell.values) {
     final List<String> routes = <String>[
       ..._sharedRoutes,
       if (shell == MeloraShell.mobile) ..._mobileOnlyRoutes,
     ];
-    group('${shell.name}: todas las rutas construyen su pantalla', () {
+    group('${shell.name} (${locale.name}): todas las rutas construyen su '
+        'pantalla', () {
+      setUp(() => AppCatalog.activate(locale));
+      tearDown(() {
+        AppCatalog.activate(AppLocale.english);
+        AppCatalog.replaceSpanish(spanishTable);
+      });
       for (final String location in routes) {
         testWidgets(location, (WidgetTester tester) async {
           final GoRouter router = await _pumpRoute(tester, shell, location);
@@ -278,6 +289,7 @@ void main() {
         });
       }
     });
+  }
   }
 
   testWidgets('escritorio: /profile no existe (D-20)', (
