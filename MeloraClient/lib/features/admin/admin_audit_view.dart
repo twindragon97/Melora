@@ -145,8 +145,11 @@ String auditWhen(DateTime occurredAt, DateTime now) {
   if (daysAgo == 1) {
     return '${AppStrings.historyYesterday}, $time';
   }
-  final String date = '${AppStrings.auditMonths[when.month - 1]} ${when.day}';
-  return when.year == now.year ? '$date, $time' : '$date, ${when.year}, $time';
+  final String date = AppStrings.shortDayMonth(
+    when,
+    withYear: when.year != now.year,
+  );
+  return '$date, $time';
 }
 
 class AdminAuditView extends ConsumerWidget {

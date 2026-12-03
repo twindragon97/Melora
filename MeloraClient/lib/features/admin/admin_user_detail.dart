@@ -57,25 +57,7 @@ LinearGradient adminAvatarGradient(String userId) {
   );
 }
 
-const List<String> _months = <String>[
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-String _dateOf(DateTime when) {
-  final DateTime local = when.toLocal();
-  return '${_months[local.month - 1]} ${local.day}';
-}
+String _dateOf(DateTime when) => AppStrings.shortDayMonth(when.toLocal());
 
 /// Pantalla móvil (05): ruta propia con «‹» y el nombre como título.
 class AdminUserDetailScreen extends ConsumerWidget {

@@ -953,24 +953,39 @@ abstract final class AppStrings {
       AppCatalog.of('Sat'),
       AppCatalog.of('Sun'),
     ];
-    final List<String> months = <String>[
-      AppCatalog.of('Jan'),
-      AppCatalog.of('Feb'),
-      AppCatalog.of('Mar'),
-      AppCatalog.of('Apr'),
-      AppCatalog.of('May'),
-      AppCatalog.of('Jun'),
-      AppCatalog.of('Jul'),
-      AppCatalog.of('Aug'),
-      AppCatalog.of('Sep'),
-      AppCatalog.of('Oct'),
-      AppCatalog.of('Nov'),
-      AppCatalog.of('Dec'),
-    ];
     return AppCatalog.of('{weekday}, {month} {day}')
         .replaceAll('{weekday}', weekdays[day.weekday - 1])
-        .replaceAll('{month}', months[day.month - 1])
+        .replaceAll('{month}', shortMonth(day))
         .replaceAll('{day}', '${day.day}');
+  }
+
+  /// Mes abreviado en el idioma activo («Nov» / «nov»). Única fuente de meses
+  /// cortos: las claves son las de [historyDateLabel].
+  static String shortMonth(DateTime date) => <String>[
+    AppCatalog.of('Jan'),
+    AppCatalog.of('Feb'),
+    AppCatalog.of('Mar'),
+    AppCatalog.of('Apr'),
+    AppCatalog.of('May'),
+    AppCatalog.of('Jun'),
+    AppCatalog.of('Jul'),
+    AppCatalog.of('Aug'),
+    AppCatalog.of('Sep'),
+    AppCatalog.of('Oct'),
+    AppCatalog.of('Nov'),
+    AppCatalog.of('Dec'),
+  ][date.month - 1];
+
+  /// «Nov 4» / «Nov 4, 2025» o, en español, «4 nov» / «4 nov 2025». El orden
+  /// de las piezas es parte de la traducción, por eso son claves de plantilla.
+  static String shortDayMonth(DateTime local, {bool withYear = false}) {
+    final String template = withYear
+        ? AppCatalog.of('{month} {day}, {year}')
+        : AppCatalog.of('{month} {day}');
+    return template
+        .replaceAll('{month}', shortMonth(local))
+        .replaceAll('{day}', '${local.day}')
+        .replaceAll('{year}', '${local.year}');
   }
 
   // ---------------------------------------------------------------------
@@ -2694,24 +2709,10 @@ abstract final class AppStrings {
 
   /// «Nov 4, 18:12», en hora local.
   static String adminInviteCreatedAt(DateTime createdAt) {
-    const List<String> months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
     final DateTime local = createdAt.toLocal();
     final String hour = local.hour.toString().padLeft(2, '0');
     final String minute = local.minute.toString().padLeft(2, '0');
-    return '${months[local.month - 1]} ${local.day}, $hour:$minute';
+    return '${shortDayMonth(local)}, $hour:$minute';
   }
 
   /// Etiqueta legible de un permiso revocable; uno desconocido se enseña tal
@@ -4245,7 +4246,7 @@ abstract final class AppStrings {
     return '${_trackCountPhrase(tracks)} · $albumsPhrase';
   }
   static String mergeArtistDate(DateTime at) =>
-      '${at.day} ${_month(at)} ${at.year}';
+      '${at.day} ${shortMonth(at)} ${at.year}';
 
   // M24d 04c · confirmar el merge de artistas.
   static String get mergeArtistSheetTitle =>
@@ -4353,31 +4354,14 @@ abstract final class AppStrings {
         ? AppCatalog.of('Undone today')
         : AppCatalog.of('Undone {day} {month}')
               .replaceAll('{day}', '${local.day}')
-              .replaceAll('{month}', _month(local));
+              .replaceAll('{month}', shortMonth(local));
   }
-
-  /// Misma abreviatura de mes que usa [historyDateLabel]: las claves son las
-  /// mismas, así que el español sale «ene», «feb»…
-  static String _month(DateTime date) => <String>[
-    AppCatalog.of('Jan'),
-    AppCatalog.of('Feb'),
-    AppCatalog.of('Mar'),
-    AppCatalog.of('Apr'),
-    AppCatalog.of('May'),
-    AppCatalog.of('Jun'),
-    AppCatalog.of('Jul'),
-    AppCatalog.of('Aug'),
-    AppCatalog.of('Sep'),
-    AppCatalog.of('Oct'),
-    AppCatalog.of('Nov'),
-    AppCatalog.of('Dec'),
-  ][date.month - 1];
 
   static String _historyDate(DateTime date) {
     final DateTime local = date.toLocal();
     final String hour = local.hour.toString().padLeft(2, '0');
     final String minute = local.minute.toString().padLeft(2, '0');
-    return '${local.day} ${_month(local)} ${local.year}, $hour:$minute';
+    return '${local.day} ${shortMonth(local)} ${local.year}, $hour:$minute';
   }
 
   /// La razón de un registro que ya no se puede deshacer, a partir de lo que
@@ -4444,7 +4428,7 @@ abstract final class AppStrings {
   // maqueta de escritorio dice otra cosa que la móvil, manda la de escritorio.
   static String mergeShortDate(DateTime date) {
     final DateTime local = date.toLocal();
-    return '${local.day} ${_month(local)} ${local.year}';
+    return '${local.day} ${shortMonth(local)} ${local.year}';
   }
 
   static String mergeHistoryWhen(DateTime date) => _historyDate(date);

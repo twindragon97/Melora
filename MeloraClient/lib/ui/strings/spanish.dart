@@ -330,6 +330,9 @@ const Map<String, String> spanishTable = <String, String>{
   // Fecha de un día del historial. El español pone el día antes que el mes
   // y abrevia sin mayúscula ni punto: «lun, 5 oct».
   '{weekday}, {month} {day}': '{weekday}, {day} {month}', // M
+  // Día y mes sueltos (auditoría, invitaciones, ficha de usuario): «4 nov».
+  '{month} {day}': '{day} {month}', // M
+  '{month} {day}, {year}': '{day} {month} {year}', // M
   'Mon': 'lun', // M
   'Tue': 'mar', // M
   'Wed': 'mié', // M

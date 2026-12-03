@@ -360,23 +360,8 @@ class _CompareColumn extends StatelessWidget {
     return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
-  static const List<String> _months = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
   static String _date(DateTime at) =>
-      '${at.day} ${_months[at.month - 1]} ${at.year}';
+      '${at.day} ${AppStrings.shortMonth(at)} ${at.year}';
 
   String _version() {
     final String type = detail.versionType.isEmpty
