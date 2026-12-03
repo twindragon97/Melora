@@ -125,7 +125,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
           rows: <Widget>[
             _Row(
               label: AppStrings.settingsServerName,
-              subtitle: const _Help(AppStrings.settingsServerNameHelp),
+              subtitle: _Help(AppStrings.settingsServerNameHelp),
               trailing: Text(
                 name,
                 style: _valueStyle.copyWith(color: AppColors.textSecondary),
@@ -155,7 +155,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
       return _Row(
         label: AppStrings.settingsRetention,
         subtitle: isDesktop
-            ? const _Help(AppStrings.settingsRetentionHelp)
+            ? _Help(AppStrings.settingsRetentionHelp)
             : _Help(AppStrings.storageMeasuring),
         trailing: isDesktop
             ? Text(AppStrings.storageMeasuring, style: _mutedStyle)
@@ -166,7 +166,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
     if (days == null) {
       return _Row(
         label: AppStrings.settingsRetention,
-        subtitle: const _FailedHint(AppStrings.settingsRetentionFailed),
+        subtitle: _FailedHint(AppStrings.settingsRetentionFailed),
         trailing: _Pill(
           label: AppStrings.settingsTryAgain,
           isBlue: true,
@@ -179,7 +179,7 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
       label: AppStrings.settingsRetention,
       isHighlighted: _isHighlighted,
       subtitle: isDesktop
-          ? const _Help(AppStrings.settingsRetentionHelp)
+          ? _Help(AppStrings.settingsRetentionHelp)
           : _Help(
               valueText,
               color: _isHighlighted ? AppColors.blueLight : null,
@@ -420,7 +420,7 @@ class _JournalRow extends ConsumerWidget {
     if (status == null) {
       return _Row(
         label: AppStrings.settingsJournal,
-        subtitle: const _FailedHint(AppStrings.settingsJournalFailed),
+        subtitle: _FailedHint(AppStrings.settingsJournalFailed),
         trailing: _Pill(
           label: AppStrings.settingsTryAgain,
           isBlue: true,

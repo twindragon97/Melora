@@ -4628,6 +4628,13 @@ y tocar las pruebas que fijan el texto viejo.
 con punto decimal; es la misma clase abierta que los decimales y los miles (`m30-appearance.md`, corrección del
 tramo 9).
 
+**C. Más plurales fijos (tramo 21).** En los ajustes del servidor, «1 lines pending» y «kept 1 days». La misma forma
+que A.
+
+**D. Decimales con punto en los tamaños (tramo 21).** `_trimmedDecimal`, junto a `storageDiskTotal`,
+`storageCacheBytes`, `adminStorageBytes` y `serverFreeSpaceBytes`, escribe el punto decimal en los dos idiomas. Es
+la misma clase que B y va al encargo de formato.
+
 ## 117. La revisión ADELANTADA del idioma: lo que deja abierto a propósito (2026-12-02)
 
 Pedí una revisión **a los cuatro tramos**, no al final, con un argumento de coste: quedan **veinte y pico** tramos

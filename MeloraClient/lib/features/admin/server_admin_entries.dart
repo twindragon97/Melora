@@ -75,7 +75,7 @@ List<ServerAdminEntry> get serverAdminEntries => <ServerAdminEntry>[
     permission: Permission.serverStatusRead,
     subtitle: providersEntrySubtitle,
   ),
-  const ServerAdminEntry(
+  ServerAdminEntry(
     section: 'settings',
     title: AppStrings.settingsTitle,
     icon: Icons.tune_rounded,

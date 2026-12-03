@@ -1969,4 +1969,176 @@ const Map<String, String> spanishTable = <String, String>{
   'Personal data (all users)': 'Datos personales (todos los usuarios)', // M
   '{size} free': '{size} libres', // M
   'of {size}': 'de {size}', // M
+
+  // 26. Administración: ajustes del servidor (tramo 21). Reutilizadas de
+  // antes: «Server», «Security», «Try again», «Change», «Save», «Saving…»,
+  // «Loading…», «Done», «Tracks», «Albums», «of {size}».
+  'Server settings': 'Ajustes del servidor', // M
+  'Server name': 'Nombre del servidor', // M
+  'Set MELORA_SERVER_NAME on the server to change it':
+      'Para cambiarlo, define MELORA_SERVER_NAME en el servidor', // M
+  'Audit log retention': 'Conservación del registro de auditoría', // M
+  "Couldn't load": 'No se pudo cargar', // M
+  'Security journal': 'Diario de seguridad', // M
+  'Healthy': 'En buen estado', // M
+  'Not writable': 'No se puede escribir', // M
+  '1 day': '1 día', // M
+  '{count} days': '{count} días', // M
+  'Needs attention: {lines} lines pending':
+      'Necesita atención: {lines} líneas pendientes', // M
+  'Needs attention: {lines} lines pending, oldest {oldest}':
+      'Necesita atención: {lines} líneas pendientes, la más antigua {oldest}', // M
+  'Audit log kept {days} days':
+      'Registro de auditoría conservado {days} días', // M
+  'Security journal needs attention':
+      'El diario de seguridad necesita atención', // M
+  'How long the server keeps the audit log':
+      'Cuánto tiempo conserva el servidor el registro de auditoría', // M
+  'Where the server writes security events before the audit log':
+      'Dónde escribe el servidor los eventos de seguridad antes de pasarlos al registro de auditoría', // M
+  "The server can't write security events":
+      'El servidor no puede escribir eventos de seguridad', // M
+  'Needs attention': 'Necesita atención', // M
+  'days': 'días', // M
+  'How long the server keeps the record of sign-ins and admin actions. Older entries are deleted.':
+      'Cuánto tiempo conserva el servidor el registro de inicios de sesión y acciones de administración. Las entradas más antiguas se eliminan.', // M
+  'Days': 'Días', // M
+  'Enter a number of days.': 'Introduce un número de días.', // M
+  'Keep it for at least 180 days.': 'Consérvalo al menos 180 días.', // M
+  'Keep it for at most 36,500 days.':
+      'Consérvalo como máximo 36.500 días.', // M
+  'Enter a whole number of days.': 'Introduce un número entero de días.', // M
+  "Your account can't change this setting. Nothing was changed.":
+      'Tu cuenta no puede cambiar este ajuste. No se cambió nada.', // M
+  'Melora had a problem saving this. Nothing was changed. Your value is still here.':
+      'Melora tuvo un problema al guardarlo. No se cambió nada. Tu valor sigue aquí.', // M
+  "Couldn't confirm the change. Check the value below.":
+      'No se pudo confirmar el cambio. Revisa el valor de abajo.', // M
+  "Couldn't reach Melora. Nothing was changed. Your value is still here.":
+      'No se pudo conectar con Melora. No se cambió nada. Tu valor sigue aquí.', // M
+  'Audit log retention is now {duration}.':
+      'La conservación del registro de auditoría ahora es de {duration}.', // M
+  'Old entries are removed from {size}':
+      'Las entradas antiguas se eliminan a partir de {size}', // M
+  '{size} of {quota}': '{size} de {quota}', // M
+  'Similar artists and tracks': 'Artistas y pistas similares', // M
+  'Charts': 'Listas de éxitos', // M
+  'Measured just now': 'Medido ahora mismo', // M
+  'Measured {minutes} min ago': 'Medido hace {minutes} min', // M
+  'Measured {hours} h ago': 'Medido hace {hours} h', // M
+  'Measured {days} d ago': 'Medido hace {days} d', // M
+  'Services the server relies on.':
+      'Servicios de los que depende el servidor.', // M
+  'The services this server uses to find and download music. Their settings live on the server.':
+      'Los servicios que usa este servidor para encontrar y descargar música. Su configuración está en el servidor.', // M
+  "Last.fm keys are set on the server and can't be changed here.":
+      'Las claves de Last.fm se definen en el servidor y no se pueden cambiar aquí.', // M
+  'All working': 'Todo funciona', // M
+  '⚠ 1 needs attention': '⚠ 1 necesita atención', // M
+  '⚠ {count} need attention': '⚠ {count} necesitan atención', // M
+  "Couldn't load the providers":
+      'No se pudieron cargar los proveedores', // M
+  'Check your connection to the server and try again.':
+      'Revisa tu conexión con el servidor e inténtalo de nuevo.', // M
+  "Couldn't refresh. Showing the last known state.":
+      'No se pudo actualizar. Se muestra el último estado conocido.', // M
+  'Test': 'Probar', // M
+  'No credentials needed': 'No necesita credenciales', // M
+  'Configured on the server': 'Configurado en el servidor', // M
+  'Not configured': 'Sin configurar', // M
+  'Set MELORA_LASTFM_API_KEY and MELORA_LASTFM_SHARED_SECRET on the server and restart it':
+      'Define MELORA_LASTFM_API_KEY y MELORA_LASTFM_SHARED_SECRET en el servidor y reinícialo', // M
+  'Check the key and secret, then restart the server':
+      'Revisa la clave y el secreto, y reinicia el servidor', // M
+  'Lifted only from the server console':
+      'Solo se levanta desde la consola del servidor', // M
+  'No problems recorded': 'Sin problemas registrados', // M
+  'Update the server to restore downloads.':
+      'Actualiza el servidor para recuperar las descargas.', // M
+  'Update the server to restore playlist imports.':
+      'Actualiza el servidor para recuperar la importación de playlists.', // M
+  "Can't test while slowed down":
+      'No se puede probar mientras está ralentizado', // M
+  "Can't test until it's configured":
+      'No se puede probar hasta que se configure', // M
+  "Can't test while suspended":
+      'No se puede probar mientras está suspendido', // M
+  "Can't test while rate limited":
+      'No se puede probar mientras hay un límite de peticiones', // M
+  "Can't test while downloads are slowed down":
+      'No se puede probar mientras las descargas están ralentizadas', // M
+  "⚠ Couldn't load the providers. Check your connection and try again.":
+      '⚠ No se pudieron cargar los proveedores. Revisa tu conexión e inténtalo de nuevo.', // M
+  'Rate limited until {time}': 'Con límite de peticiones hasta {time}', // M
+  'Downloads resume around {time}':
+      'Las descargas se reanudan hacia las {time}', // M
+  'Retrying soon': 'Reintentará en breve', // M
+  'Paused until {time}': 'En pausa hasta {time}', // M
+  'Last problem: {problem}': 'Último problema: {problem}', // M
+  'Last problem: {problem} · {ago}':
+      'Último problema: {problem} · {ago}', // M
+  '1 account needs to reconnect Last.fm':
+      '1 cuenta debe volver a conectar Last.fm', // M
+  '{count} accounts need to reconnect Last.fm':
+      '{count} cuentas deben volver a conectar Last.fm', // M
+  'Working': 'Funciona', // M
+  'Slowed down': 'Ralentizado', // M
+  'Requires update': 'Requiere actualización', // M
+  'Having problems': 'Con problemas', // M
+  'Auth error': 'Error de autenticación', // M
+  'Suspended': 'Suspendido', // M
+  'Rate limited': 'Con límite de peticiones', // M
+  'Configured': 'Configurado', // M
+  'YouTube changed something': 'YouTube cambió algo', // M
+  'YouTube refused the request': 'YouTube rechazó la petición', // M
+  'Spotify changed something': 'Spotify cambió algo', // M
+  'Connection timed out': 'Se agotó el tiempo de conexión', // M
+  'Service unavailable': 'Servicio no disponible', // M
+  'Unknown problem': 'Problema desconocido', // M
+  'Spotify rate limit': 'Límite de peticiones de Spotify', // M
+  'Last.fm rejected the key': 'Last.fm rechazó la clave', // M
+  'Last.fm rejected the signature': 'Last.fm rechazó la firma', // M
+  'Last.fm suspended this server': 'Last.fm suspendió este servidor', // M
+  'Last.fm stopped this server': 'Last.fm detuvo este servidor', // M
+  'Too many requests': 'Demasiadas peticiones', // M
+  '{seconds} s ago': 'hace {seconds} s', // M
+  '1 day ago': 'hace 1 día', // T adaptada (hace 3 días)
+  'Testing…': 'Probando…', // M
+  '✓ Working': '✓ Funciona', // M
+  '✓ Working · {latency} ms': '✓ Funciona · {latency} ms', // M
+  '✕ Failed: {reason}': '✕ Falló: {reason}', // M
+  '– Not run: {reason}': '– No se ejecutó: {reason}', // M
+  "{symbol} Couldn't reach Melora":
+      '{symbol} No se pudo conectar con Melora', // M
+  "{symbol} Your account can't run tests":
+      '{symbol} Tu cuenta no puede hacer pruebas', // M
+  'Last checked {ago}': 'Comprobado {ago}', // M
+  'tested at most once a minute for the whole server':
+      'se prueba como máximo una vez por minuto en todo el servidor', // M
+  'Test again in {time}': 'Vuelve a probar en {time}', // M
+  'Test again in {seconds} s': 'Vuelve a probar en {seconds} s', // M
+  '{name} rate limit': 'Límite de peticiones de {name}', // M
+  "{name} didn't answer in time": '{name} no respondió a tiempo', // M
+  "{name} couldn't be reached": 'No se pudo conectar con {name}', // M
+  '{name} changed its page': '{name} cambió su página', // M
+  '{name} sent an unexpected answer':
+      '{name} envió una respuesta inesperada', // M
+  "{name} isn't configured": '{name} no está configurado', // M
+  '{name} is stopped on this server':
+      '{name} está detenido en este servidor', // M
+  '{name} is paused for this server':
+      '{name} está en pausa en este servidor', // M
+  'downloads are slowed down': 'las descargas están ralentizadas', // M
+  '{name} is not available right now':
+      '{name} no está disponible ahora mismo', // M
+  'Disabled': 'Desactivado', // M
+  'You do not have permission to do that to this user':
+      'No tienes permiso para hacer eso con este usuario', // M
+  'An instance must always have exactly one active Owner':
+      'Una instancia debe tener siempre exactamente un Propietario activo', // M
+  'That user no longer exists': 'Ese usuario ya no existe', // M
+  'Valid': 'Válida', // M
+  'Used': 'Usada', // M
+  'Revoked': 'Revocada', // M
+  'Expired': 'Caducada', // M
 };

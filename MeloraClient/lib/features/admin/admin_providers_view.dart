@@ -101,7 +101,7 @@ List<ProviderLine> _configuredLines(
   DateTime now,
   bool isDesktop,
 ) {
-  const ProviderLine configured = ProviderLine(
+  final ProviderLine configured = ProviderLine(
     AppStrings.providersConfiguredOnServer,
   );
   // El disyuntor sigue abierto hasta que la sonda del servidor lo cierra
@@ -127,7 +127,7 @@ List<ProviderLine> _configuredLines(
     _ => null,
   };
   if (detail == null) {
-    return const <ProviderLine>[configured];
+    return <ProviderLine>[configured];
   }
   if (isDesktop) {
     return <ProviderLine>[ProviderLine(_joined(configured.text, detail.$1))];
@@ -169,9 +169,9 @@ ProviderRowContent describeProvider(
               ProviderLineTone.warn,
             )
           else
-            const ProviderLine(AppStrings.providersNoCredentials),
+            ProviderLine(AppStrings.providersNoCredentials),
           if (failure == null)
-            const ProviderLine(AppStrings.providersNoProblems)
+            ProviderLine(AppStrings.providersNoProblems)
           else
             _lastProblemLine(
               isYoutube
@@ -201,7 +201,7 @@ ProviderRowContent describeProvider(
           chip: ProviderChip.notConfigured,
           cantTestReason: AppStrings.providersCantTestNotConfigured,
           lines: <ProviderLine>[
-            const ProviderLine(AppStrings.providersNotConfigured),
+            ProviderLine(AppStrings.providersNotConfigured),
             ProviderLine(
               AppStrings.providersLastfmSetup,
               // D04g: en escritorio es una caja informativa, no una línea mono.
@@ -236,7 +236,7 @@ ProviderRowContent describeProvider(
               ProviderLineTone.normal,
             )
           else
-            const ProviderLine(AppStrings.providersNoProblems),
+            ProviderLine(AppStrings.providersNoProblems),
           if (report.linksNeedingReconnect > 0)
             ProviderLine(
               AppStrings.providersReconnect(report.linksNeedingReconnect),
@@ -475,8 +475,8 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
           ),
         body,
         if (!isWaiting && result is AdminProvidersApplied && !isDesktop)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
             child: _Hint(AppStrings.adminProvidersLastfmHint),
           ),
       ],
@@ -551,7 +551,7 @@ class _RefreshFailedNotice extends StatelessWidget {
               color: AppColors.warningLight,
             ),
             const SizedBox(width: 8),
-            const Expanded(child: _Hint(AppStrings.providersRefreshFailed)),
+            Expanded(child: _Hint(AppStrings.providersRefreshFailed)),
             Semantics(
               button: true,
               label: AppStrings.providersTryAgain,
@@ -615,7 +615,7 @@ class _FailedList extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              const _Hint(AppStrings.providersLoadFailedHint),
+              _Hint(AppStrings.providersLoadFailedHint),
               const SizedBox(height: 8),
               Semantics(
                 button: true,

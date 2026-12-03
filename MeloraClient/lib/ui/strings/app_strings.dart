@@ -3288,25 +3288,31 @@ abstract final class AppStrings {
   static String get adminStorageSubLoading => AppCatalog.of('Measuring…');
 
   // Pantalla Server settings (M24b C5, marcos 06/07 y D06/D07).
-  static const String settingsTitle = 'Server settings';
-  static const String settingsServerGroup = 'Server';
-  static const String settingsSecurityGroup = 'Security';
-  static const String settingsServerName = 'Server name';
-  static const String settingsServerNameHelp =
-      'Set MELORA_SERVER_NAME on the server to change it';
-  static const String settingsRetention = 'Audit log retention';
-  static const String settingsRetentionFailed = "Couldn't load";
-  static const String settingsTryAgain = 'Try again';
-  static const String settingsChange = 'Change';
-  static const String settingsJournal = 'Security journal';
-  static const String settingsJournalFailed = "Couldn't load";
-  static const String settingsJournalHealthy = 'Healthy';
-  static const String settingsJournalNotWritable = 'Not writable';
-  static String settingsDays(int days) => days == 1 ? '1 day' : '$days days';
+  static String get settingsTitle => AppCatalog.of('Server settings');
+  static String get settingsServerGroup => AppCatalog.of('Server');
+  static String get settingsSecurityGroup => AppCatalog.of('Security');
+  static String get settingsServerName => AppCatalog.of('Server name');
+  static String get settingsServerNameHelp =>
+      AppCatalog.of('Set MELORA_SERVER_NAME on the server to change it');
+  static String get settingsRetention => AppCatalog.of('Audit log retention');
+  static String get settingsRetentionFailed => AppCatalog.of("Couldn't load");
+  static String get settingsTryAgain => AppCatalog.of('Try again');
+  static String get settingsChange => AppCatalog.of('Change');
+  static String get settingsJournal => AppCatalog.of('Security journal');
+  static String get settingsJournalFailed => AppCatalog.of("Couldn't load");
+  static String get settingsJournalHealthy => AppCatalog.of('Healthy');
+  static String get settingsJournalNotWritable => AppCatalog.of('Not writable');
+  static String settingsDays(int days) => days == 1
+      ? AppCatalog.of('1 day')
+      : AppCatalog.of('{count} days').replaceAll('{count}', '$days');
   static String settingsJournalAttention(int lines, String? oldest) =>
       oldest == null
-      ? 'Needs attention: $lines lines pending'
-      : 'Needs attention: $lines lines pending, oldest $oldest';
+      ? AppCatalog.of(
+          'Needs attention: {lines} lines pending',
+        ).replaceAll('{lines}', '$lines')
+      : AppCatalog.of(
+          'Needs attention: {lines} lines pending, oldest {oldest}',
+        ).replaceAll('{lines}', '$lines').replaceAll('{oldest}', oldest);
   static String settingsAge(int seconds) {
     if (seconds < 3600) {
       return '${seconds < 60 ? 1 : seconds ~/ 60} min';
@@ -3315,44 +3321,54 @@ abstract final class AppStrings {
   }
 
   /// Subtítulo de la fila «Server settings» de los hubs.
-  static String settingsEntrySub(int days) => 'Audit log kept $days days';
-  static const String settingsEntrySubLoading = 'Loading…';
+  static String settingsEntrySub(int days) => AppCatalog.of(
+    'Audit log kept {days} days',
+  ).replaceAll('{days}', '$days');
+  static String get settingsEntrySubLoading => AppCatalog.of('Loading…');
   static const String settingsEntrySubUnknown = '—';
-  static const String settingsEntryAttention =
-      'Security journal needs attention';
+  static String get settingsEntryAttention =>
+      AppCatalog.of('Security journal needs attention');
 
   /// Textos de ayuda bajo la retención y el diario (D06a/D06c, escritorio).
-  static const String settingsRetentionHelp =
-      'How long the server keeps the audit log';
-  static const String settingsJournalHelp =
-      'Where the server writes security events before the audit log';
-  static const String settingsJournalNotWritableHelp =
-      "The server can't write security events";
-  static const String settingsJournalNeedsAttentionChip = 'Needs attention';
-  static const String retentionDaysSuffix = 'days';
-  static const String retentionSheetHint =
-      'How long the server keeps the record of sign-ins and admin actions. '
-      'Older entries are deleted.';
-  static const String retentionField = 'Days';
-  static const String retentionSave = 'Save';
-  static const String retentionSaving = 'Saving…';
-  static const String retentionRetry = 'Try again';
-  static const String retentionEmpty = 'Enter a number of days.';
-  static const String retentionBelowMinimum =
-      'Keep it for at least 180 days.';
-  static const String retentionAboveMaximum =
-      'Keep it for at most 36,500 days.';
-  static const String retentionInvalid = 'Enter a whole number of days.';
-  static const String retentionPermissionDenied =
-      "Your account can't change this setting. Nothing was changed.";
-  static const String retentionServerError =
-      'Melora had a problem saving this. Nothing was changed. Your value is still here.';
-  static const String retentionUnconfirmed =
-      "Couldn't confirm the change. Check the value below.";
-  static const String retentionNetworkError =
-      "Couldn't reach Melora. Nothing was changed. Your value is still here.";
-  static String retentionChanged(int days) =>
-      'Audit log retention is now ${settingsDays(days)}.';
+  static String get settingsRetentionHelp =>
+      AppCatalog.of('How long the server keeps the audit log');
+  static String get settingsJournalHelp => AppCatalog.of(
+    'Where the server writes security events before the audit log',
+  );
+  static String get settingsJournalNotWritableHelp =>
+      AppCatalog.of("The server can't write security events");
+  static String get settingsJournalNeedsAttentionChip =>
+      AppCatalog.of('Needs attention');
+  static String get retentionDaysSuffix => AppCatalog.of('days');
+  static String get retentionSheetHint => AppCatalog.of(
+    'How long the server keeps the record of sign-ins and admin actions. '
+    'Older entries are deleted.',
+  );
+  static String get retentionField => AppCatalog.of('Days');
+  static String get retentionSave => AppCatalog.of('Save');
+  static String get retentionSaving => AppCatalog.of('Saving…');
+  static String get retentionRetry => AppCatalog.of('Try again');
+  static String get retentionEmpty => AppCatalog.of('Enter a number of days.');
+  static String get retentionBelowMinimum =>
+      AppCatalog.of('Keep it for at least 180 days.');
+  static String get retentionAboveMaximum =>
+      AppCatalog.of('Keep it for at most 36,500 days.');
+  static String get retentionInvalid =>
+      AppCatalog.of('Enter a whole number of days.');
+  static String get retentionPermissionDenied => AppCatalog.of(
+    "Your account can't change this setting. Nothing was changed.",
+  );
+  static String get retentionServerError => AppCatalog.of(
+    'Melora had a problem saving this. Nothing was changed. Your value is still here.',
+  );
+  static String get retentionUnconfirmed =>
+      AppCatalog.of("Couldn't confirm the change. Check the value below.");
+  static String get retentionNetworkError => AppCatalog.of(
+    "Couldn't reach Melora. Nothing was changed. Your value is still here.",
+  );
+  static String retentionChanged(int days) => AppCatalog.of(
+    'Audit log retention is now {duration}.',
+  ).replaceAll('{duration}', settingsDays(days));
 
   static String storageDiskTotal(int bytes) {
     final double terabytes = bytes / (1000 * 1000 * 1000 * 1000);
@@ -3381,200 +3397,282 @@ abstract final class AppStrings {
     return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
   }
 
-  static String storageCacheCleanup(int thresholdBytes) =>
-      'Old entries are removed from ${storageCacheBytes(thresholdBytes)}';
-  static String storageCacheLimit(int quotaBytes) =>
-      'of ${storageCacheBytes(quotaBytes)}';
+  static String storageCacheCleanup(int thresholdBytes) => AppCatalog.of(
+    'Old entries are removed from {size}',
+  ).replaceAll('{size}', storageCacheBytes(thresholdBytes));
+  static String storageCacheLimit(int quotaBytes) => AppCatalog.of(
+    'of {size}',
+  ).replaceAll('{size}', storageCacheBytes(quotaBytes));
   static String storageCacheShare(int bytes, int quotaBytes) =>
-      '${storageCacheBytes(bytes)} of ${storageCacheBytes(quotaBytes)}';
+      AppCatalog.of('{size} of {quota}')
+          .replaceAll('{size}', storageCacheBytes(bytes))
+          .replaceAll('{quota}', storageCacheBytes(quotaBytes));
 
   /// Las categorías compartidas conocidas tienen nombre de producto; una
   /// nueva se enseña tal cual llega en vez de esconderla.
   static String storageCacheCategory(String category) => switch (category) {
-    'graph' => 'Similar artists and tracks',
-    'charts' => 'Charts',
+    'graph' => AppCatalog.of('Similar artists and tracks'),
+    'charts' => AppCatalog.of('Charts'),
     _ => category,
   };
 
   static String storageMeasuredAgo(Duration age) {
     if (age.inMinutes < 1) {
-      return 'Measured just now';
+      return AppCatalog.of('Measured just now');
     }
     if (age.inHours < 1) {
-      return 'Measured ${age.inMinutes} min ago';
+      return AppCatalog.of(
+        'Measured {minutes} min ago',
+      ).replaceAll('{minutes}', '${age.inMinutes}');
     }
     if (age.inDays < 1) {
-      return 'Measured ${age.inHours} h ago';
+      return AppCatalog.of(
+        'Measured {hours} h ago',
+      ).replaceAll('{hours}', '${age.inHours}');
     }
-    return 'Measured ${age.inDays} d ago';
+    return AppCatalog.of(
+      'Measured {days} d ago',
+    ).replaceAll('{days}', '${age.inDays}');
   }
-  static const String adminProvidersLead = 'Services the server relies on.';
-  static const String adminProvidersLeadDesktop =
-      'The services this server uses to find and download music. Their '
-      'settings live on the server.';
-  static const String adminProvidersLastfmHint =
-      "Last.fm keys are set on the server and can't be changed here.";
-  static const String providersAllWorking = 'All working';
+
+  static String get adminProvidersLead =>
+      AppCatalog.of('Services the server relies on.');
+  static String get adminProvidersLeadDesktop => AppCatalog.of(
+    'The services this server uses to find and download music. Their '
+    'settings live on the server.',
+  );
+  static String get adminProvidersLastfmHint => AppCatalog.of(
+    "Last.fm keys are set on the server and can't be changed here.",
+  );
+  static String get providersAllWorking => AppCatalog.of('All working');
   static const String providersUnknown = '—';
-  static String providersNeedAttention(int count) =>
-      count == 1 ? '⚠ 1 needs attention' : '⚠ $count need attention';
-  static const String providersLoadFailed = "Couldn't load the providers";
-  static const String providersLoadFailedHint =
-      'Check your connection to the server and try again.';
-  static const String providersRefreshFailed =
-      "Couldn't refresh. Showing the last known state.";
-  static const String providersTryAgain = 'Try again';
-  static const String providersTest = 'Test';
-  static const String providersNoCredentials = 'No credentials needed';
-  static const String providersConfiguredOnServer = 'Configured on the server';
-  static const String providersNotConfigured = 'Not configured';
-  static const String providersLastfmSetup =
-      'Set MELORA_LASTFM_API_KEY and MELORA_LASTFM_SHARED_SECRET on the '
-      'server and restart it';
-  static const String providersAuthErrorDetail =
-      'Check the key and secret, then restart the server';
-  static const String providersSuspendedDetail =
-      'Lifted only from the server console';
-  static const String providersNoProblems = 'No problems recorded';
-  static const String providersUpdateYoutube =
-      'Update the server to restore downloads.';
-  static const String providersUpdateSpotify =
-      'Update the server to restore playlist imports.';
-  static const String providersCantTestSlowed = "Can't test while slowed down";
-  static const String providersCantTestNotConfigured =
-      "Can't test until it's configured";
-  static const String providersCantTestSuspended = "Can't test while suspended";
-  static const String providersCantTestRateLimited =
-      "Can't test while rate limited";
-  static const String providersCantTestSlowedDesktop =
-      "Can't test while downloads are slowed down";
-  static const String providersLoadFailedDesktop =
-      "⚠ Couldn't load the providers. Check your connection and try again.";
-  static String providersRateLimitedUntil(String time) =>
-      'Rate limited until $time';
-  static String providersResumeAround(String time) =>
-      'Downloads resume around $time';
-  static const String providersRetryingSoon = 'Retrying soon';
-  static String providersPausedUntil(String time) => 'Paused until $time';
+  static String providersNeedAttention(int count) => count == 1
+      ? AppCatalog.of('⚠ 1 needs attention')
+      : AppCatalog.of(
+          '⚠ {count} need attention',
+        ).replaceAll('{count}', '$count');
+  static String get providersLoadFailed =>
+      AppCatalog.of("Couldn't load the providers");
+  static String get providersLoadFailedHint =>
+      AppCatalog.of('Check your connection to the server and try again.');
+  static String get providersRefreshFailed =>
+      AppCatalog.of("Couldn't refresh. Showing the last known state.");
+  static String get providersTryAgain => AppCatalog.of('Try again');
+  static String get providersTest => AppCatalog.of('Test');
+  static String get providersNoCredentials =>
+      AppCatalog.of('No credentials needed');
+  static String get providersConfiguredOnServer =>
+      AppCatalog.of('Configured on the server');
+  static String get providersNotConfigured => AppCatalog.of('Not configured');
+  static String get providersLastfmSetup => AppCatalog.of(
+    'Set MELORA_LASTFM_API_KEY and MELORA_LASTFM_SHARED_SECRET on the '
+    'server and restart it',
+  );
+  static String get providersAuthErrorDetail =>
+      AppCatalog.of('Check the key and secret, then restart the server');
+  static String get providersSuspendedDetail =>
+      AppCatalog.of('Lifted only from the server console');
+  static String get providersNoProblems => AppCatalog.of('No problems recorded');
+  static String get providersUpdateYoutube =>
+      AppCatalog.of('Update the server to restore downloads.');
+  static String get providersUpdateSpotify =>
+      AppCatalog.of('Update the server to restore playlist imports.');
+  static String get providersCantTestSlowed =>
+      AppCatalog.of("Can't test while slowed down");
+  static String get providersCantTestNotConfigured =>
+      AppCatalog.of("Can't test until it's configured");
+  static String get providersCantTestSuspended =>
+      AppCatalog.of("Can't test while suspended");
+  static String get providersCantTestRateLimited =>
+      AppCatalog.of("Can't test while rate limited");
+  static String get providersCantTestSlowedDesktop =>
+      AppCatalog.of("Can't test while downloads are slowed down");
+  static String get providersLoadFailedDesktop => AppCatalog.of(
+    "⚠ Couldn't load the providers. Check your connection and try again.",
+  );
+  static String providersRateLimitedUntil(String time) => AppCatalog.of(
+    'Rate limited until {time}',
+  ).replaceAll('{time}', time);
+  static String providersResumeAround(String time) => AppCatalog.of(
+    'Downloads resume around {time}',
+  ).replaceAll('{time}', time);
+  static String get providersRetryingSoon => AppCatalog.of('Retrying soon');
+  static String providersPausedUntil(String time) =>
+      AppCatalog.of('Paused until {time}').replaceAll('{time}', time);
   static String providersLastProblem(String problem, String? ago) =>
-      ago == null ? 'Last problem: $problem' : 'Last problem: $problem · $ago';
+      ago == null
+      ? AppCatalog.of(
+          'Last problem: {problem}',
+        ).replaceAll('{problem}', problem)
+      : AppCatalog.of(
+          'Last problem: {problem} · {ago}',
+        ).replaceAll('{problem}', problem).replaceAll('{ago}', ago);
   static String providersReconnect(int count) => count == 1
-      ? '1 account needs to reconnect Last.fm'
-      : '$count accounts need to reconnect Last.fm';
+      ? AppCatalog.of('1 account needs to reconnect Last.fm')
+      : AppCatalog.of(
+          '{count} accounts need to reconnect Last.fm',
+        ).replaceAll('{count}', '$count');
 
   static String providerChipLabel(ProviderChip chip) => switch (chip) {
-    ProviderChip.working => 'Working',
-    ProviderChip.slowedDown => 'Slowed down',
-    ProviderChip.requiresUpdate => 'Requires update',
-    ProviderChip.havingProblems => 'Having problems',
-    ProviderChip.notConfigured => 'Not configured',
-    ProviderChip.authError => 'Auth error',
-    ProviderChip.suspended => 'Suspended',
-    ProviderChip.rateLimited => 'Rate limited',
-    ProviderChip.configured => 'Configured',
+    ProviderChip.working => AppCatalog.of('Working'),
+    ProviderChip.slowedDown => AppCatalog.of('Slowed down'),
+    ProviderChip.requiresUpdate => AppCatalog.of('Requires update'),
+    ProviderChip.havingProblems => AppCatalog.of('Having problems'),
+    ProviderChip.notConfigured => AppCatalog.of('Not configured'),
+    ProviderChip.authError => AppCatalog.of('Auth error'),
+    ProviderChip.suspended => AppCatalog.of('Suspended'),
+    ProviderChip.rateLimited => AppCatalog.of('Rate limited'),
+    ProviderChip.configured => AppCatalog.of('Configured'),
   };
 
   /// Clase de fallo legible (maquetas 04). Las que la maqueta no enseña se
   /// redactan en el mismo tono.
   static String providerFailureClass(String failureClass) =>
       switch (failureClass) {
-        'rate_limited' => 'YouTube rate limit',
-        'upstream_changed' => 'YouTube changed something',
-        'forbidden' => 'YouTube refused the request',
-        'provider_changed' => 'Spotify changed something',
-        'upstream_timeout' => 'Connection timed out',
-        'unavailable' => 'Service unavailable',
-        _ => 'Unknown problem',
+        'rate_limited' => AppCatalog.of('YouTube rate limit'),
+        'upstream_changed' => AppCatalog.of('YouTube changed something'),
+        'forbidden' => AppCatalog.of('YouTube refused the request'),
+        'provider_changed' => AppCatalog.of('Spotify changed something'),
+        'upstream_timeout' => AppCatalog.of('Connection timed out'),
+        'unavailable' => AppCatalog.of('Service unavailable'),
+        _ => AppCatalog.of('Unknown problem'),
       };
 
   static String providerSpotifyFailureClass(String failureClass) =>
       switch (failureClass) {
-        'rate_limited' => 'Spotify rate limit',
+        'rate_limited' => AppCatalog.of('Spotify rate limit'),
         _ => providerFailureClass(failureClass),
       };
 
   static String lastfmStopProblem(String stopReason) => switch (stopReason) {
-    'invalid_key' => 'Last.fm rejected the key',
-    'bad_signature' => 'Last.fm rejected the signature',
-    'suspended' => 'Last.fm suspended this server',
-    _ => 'Last.fm stopped this server',
+    'invalid_key' => AppCatalog.of('Last.fm rejected the key'),
+    'bad_signature' => AppCatalog.of('Last.fm rejected the signature'),
+    'suspended' => AppCatalog.of('Last.fm suspended this server'),
+    _ => AppCatalog.of('Last.fm stopped this server'),
   };
-  static const String lastfmRateLimitedProblem = 'Too many requests';
+  static String get lastfmRateLimitedProblem =>
+      AppCatalog.of('Too many requests');
 
   static String providerAgo(Duration age) {
     if (age.inMinutes < 1) {
-      return age.inSeconds < 1 ? 'just now' : '${age.inSeconds} s ago';
+      return age.inSeconds < 1
+          ? AppCatalog.of('just now')
+          : AppCatalog.of(
+              '{seconds} s ago',
+            ).replaceAll('{seconds}', '${age.inSeconds}');
     }
     if (age.inHours < 1) {
-      return '${age.inMinutes} min ago';
+      return AppCatalog.of(
+        '{minutes} min ago',
+      ).replaceAll('{minutes}', '${age.inMinutes}');
     }
     if (age.inDays < 1) {
-      return '${age.inHours} h ago';
+      return AppCatalog.of(
+        '{hours} h ago',
+      ).replaceAll('{hours}', '${age.inHours}');
     }
-    return age.inDays == 1 ? '1 day ago' : '${age.inDays} days ago';
+    return age.inDays == 1
+        ? AppCatalog.of('1 day ago')
+        : AppCatalog.of(
+            '{days} days ago',
+          ).replaceAll('{days}', '${age.inDays}');
   }
 
   // M24b C4: botón «Test» (marcos 05 / D05).
-  static const String providersTesting = 'Testing…';
+  static String get providersTesting => AppCatalog.of('Testing…');
   static String providersTestWorking(int? latencyMs) => latencyMs == null
-      ? '✓ Working'
-      : '✓ Working · $latencyMs ms';
-  static String providersTestFailed(String reason) => '✕ Failed: $reason';
-  static String providersTestNotRun(String reason) => '– Not run: $reason';
+      ? AppCatalog.of('✓ Working')
+      : AppCatalog.of(
+          '✓ Working · {latency} ms',
+        ).replaceAll('{latency}', '$latencyMs');
+  static String providersTestFailed(String reason) =>
+      AppCatalog.of('✕ Failed: {reason}').replaceAll('{reason}', reason);
+  static String providersTestNotRun(String reason) =>
+      AppCatalog.of('– Not run: {reason}').replaceAll('{reason}', reason);
   static String providersTestUnreachable({required bool isDesktop}) =>
-      "${isDesktop ? '⚠' : '✕'} Couldn't reach Melora";
+      AppCatalog.of(
+        "{symbol} Couldn't reach Melora",
+      ).replaceAll('{symbol}', isDesktop ? '⚠' : '✕');
   static String providersTestForbidden({required bool isDesktop}) =>
-      "${isDesktop ? '⚠' : '✕'} Your account can't run tests";
-  static String providersLastChecked(String ago) => 'Last checked $ago';
-  static const String providersTestOncePerMinute =
-      'tested at most once a minute for the whole server';
-  static String providersTestAgainMobile(int seconds) =>
-      'Test again in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-  static String providersTestAgainDesktop(int seconds) =>
-      'Test again in $seconds s';
+      AppCatalog.of(
+        "{symbol} Your account can't run tests",
+      ).replaceAll('{symbol}', isDesktop ? '⚠' : '✕');
+  static String providersLastChecked(String ago) =>
+      AppCatalog.of('Last checked {ago}').replaceAll('{ago}', ago);
+  static String get providersTestOncePerMinute =>
+      AppCatalog.of('tested at most once a minute for the whole server');
+  static String providersTestAgainMobile(int seconds) => AppCatalog.of(
+    'Test again in {time}',
+  ).replaceAll(
+    '{time}',
+    '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+  );
+  static String providersTestAgainDesktop(int seconds) => AppCatalog.of(
+    'Test again in {seconds} s',
+  ).replaceAll('{seconds}', '$seconds');
 
   /// Motivo legible de un Test fallido (`reason` del servidor); `name` es el
   /// proveedor («Spotify», «YouTube», «Last.fm»).
   static String providerTestFailedReason(String? reason, String name) =>
       switch (reason) {
-        'invalid_key' => 'Last.fm rejected the key',
-        'bad_signature' => 'Last.fm rejected the signature',
-        'suspended' => 'Last.fm suspended this server',
-        'rate_limited' => '$name rate limit',
-        'timeout' => "$name didn't answer in time",
-        'unreachable' => "$name couldn't be reached",
-        'provider_changed' => '$name changed its page',
-        'unexpected_response' => '$name sent an unexpected answer',
-        _ => 'Unknown problem',
+        'invalid_key' => AppCatalog.of('Last.fm rejected the key'),
+        'bad_signature' => AppCatalog.of('Last.fm rejected the signature'),
+        'suspended' => AppCatalog.of('Last.fm suspended this server'),
+        'rate_limited' => AppCatalog.of(
+          '{name} rate limit',
+        ).replaceAll('{name}', name),
+        'timeout' => AppCatalog.of(
+          "{name} didn't answer in time",
+        ).replaceAll('{name}', name),
+        'unreachable' => AppCatalog.of(
+          "{name} couldn't be reached",
+        ).replaceAll('{name}', name),
+        'provider_changed' => AppCatalog.of(
+          '{name} changed its page',
+        ).replaceAll('{name}', name),
+        'unexpected_response' => AppCatalog.of(
+          '{name} sent an unexpected answer',
+        ).replaceAll('{name}', name),
+        _ => AppCatalog.of('Unknown problem'),
       };
 
   /// Motivo legible de un Test no ejecutado: el servidor no llamó al
   /// proveedor.
   static String providerTestNotRunReason(String? reason, String name) =>
       switch (reason) {
-        'not_configured' => "$name isn't configured",
-        'stopped' => '$name is stopped on this server',
-        'breaker_open' => '$name is paused for this server',
-        'brake_active' => 'downloads are slowed down',
-        _ => '$name is not available right now',
+        'not_configured' => AppCatalog.of(
+          "{name} isn't configured",
+        ).replaceAll('{name}', name),
+        'stopped' => AppCatalog.of(
+          '{name} is stopped on this server',
+        ).replaceAll('{name}', name),
+        'breaker_open' => AppCatalog.of(
+          '{name} is paused for this server',
+        ).replaceAll('{name}', name),
+        'brake_active' => AppCatalog.of('downloads are slowed down'),
+        _ => AppCatalog.of(
+          '{name} is not available right now',
+        ).replaceAll('{name}', name),
       };
 
-  static const String adminUserDisabled = 'Disabled';
-  static const String adminActionApplied = 'Done';
+  static String get adminUserDisabled => AppCatalog.of('Disabled');
+  static String get adminActionApplied => AppCatalog.of('Done');
 
   /// `D-24`: cuando una operación no está permitida, se dice por qué. No se
   /// aplica a medias ni se calla.
-  static const String adminActionForbidden =
-      'You do not have permission to do that to this user';
-  static const String adminActionNeedsOwner =
-      'An instance must always have exactly one active Owner';
-  static const String adminActionNotFound = 'That user no longer exists';
-  static const String adminInvitationValid = 'Valid';
-  static const String adminInvitationUsed = 'Used';
-  static const String adminInvitationRevoked = 'Revoked';
-  static const String adminInvitationExpired = 'Expired';
-  static const String adminStorageTracks = 'Tracks';
-  static const String adminStorageAlbums = 'Albums';
+  static String get adminActionForbidden => AppCatalog.of(
+    'You do not have permission to do that to this user',
+  );
+  static String get adminActionNeedsOwner =>
+      AppCatalog.of('An instance must always have exactly one active Owner');
+  static String get adminActionNotFound =>
+      AppCatalog.of('That user no longer exists');
+  static String get adminInvitationValid => AppCatalog.of('Valid');
+  static String get adminInvitationUsed => AppCatalog.of('Used');
+  static String get adminInvitationRevoked => AppCatalog.of('Revoked');
+  static String get adminInvitationExpired => AppCatalog.of('Expired');
+  static String get adminStorageTracks => AppCatalog.of('Tracks');
+  static String get adminStorageAlbums => AppCatalog.of('Albums');
 
   static String adminStorageBytes(int bytes) {
     final double gigabytes = bytes / (1000 * 1000 * 1000);
