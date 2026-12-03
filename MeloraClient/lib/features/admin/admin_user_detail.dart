@@ -361,7 +361,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
             ? _Message(AppStrings.adminUsersLoadFailed, onRetry: retry)
             : _Loading(reduceMotion: _reduceMotion),
       AdminUserDetailLoaded(:final AdminUserDetail detail) => _content(detail),
-      AdminUserDetailNotFound() => const _Message(AppStrings.adminUserNotFound),
+      AdminUserDetailNotFound() => _Message(AppStrings.adminUserNotFound),
       AdminUserDetailForbidden() => _Message(
         AppStrings.adminUsersForbidden,
       ),
@@ -518,7 +518,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         ],
         if (note != null) ...<Widget>[SizedBox(height: gap), _Note(note)],
         SizedBox(height: gap),
-        const _Label(AppStrings.adminUserRole),
+        _Label(AppStrings.adminUserRole),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -588,7 +588,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         ),
         if (detail.revocablePermissions.isNotEmpty) ...<Widget>[
           SizedBox(height: gap),
-          const _Label(AppStrings.adminUserPermissions),
+          _Label(AppStrings.adminUserPermissions),
           _Card(
             rows: <Widget>[
               for (final String permission in detail.revocablePermissions)
@@ -687,7 +687,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         .server
         ?.url;
     if (baseUrl == null) {
-      return const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
+      return MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
     }
     final TransferOwnershipResult result = await container
         .read(adminUsersRepositoryProvider)
@@ -732,23 +732,23 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         );
         return null;
       case TransferOwnershipWrongPassword():
-        return const MakeOwnerFailure.password(
+        return MakeOwnerFailure.password(
           AppStrings.makeOwnerWrongPassword,
         );
       case TransferOwnershipNotFound():
         container.invalidate(adminUsersProvider);
-        return const MakeOwnerFailure.banner(AppStrings.makeOwnerNotFound);
+        return MakeOwnerFailure.banner(AppStrings.makeOwnerNotFound);
       case TransferOwnershipConflict(:final String? code):
         container.invalidate(adminUserDetailProvider(user.userId));
         return MakeOwnerFailure.banner(AppStrings.adminUserReason(code));
       case TransferOwnershipDenied(:final String? code):
         return MakeOwnerFailure.banner(AppStrings.adminUserReason(code));
       case TransferOwnershipUnavailable():
-        return const MakeOwnerFailure.banner(AppStrings.makeOwnerUnavailable);
+        return MakeOwnerFailure.banner(AppStrings.makeOwnerUnavailable);
       case TransferOwnershipRateLimited():
-        return const MakeOwnerFailure.banner(AppStrings.makeOwnerRateLimited);
+        return MakeOwnerFailure.banner(AppStrings.makeOwnerRateLimited);
       case TransferOwnershipFailure():
-        return const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
+        return MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
     }
   }
 }

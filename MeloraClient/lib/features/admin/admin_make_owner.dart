@@ -187,7 +187,7 @@ class _MakeOwnerViewState extends ConsumerState<MakeOwnerView> {
           context: ErrorDescription('while transferring ownership'),
         ),
       );
-      failure = const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
+      failure = MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
     }
     if (!mounted) {
       return;

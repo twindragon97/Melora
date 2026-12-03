@@ -184,7 +184,7 @@ class AdminAuditView extends ConsumerWidget {
     MeloraShell shell,
   ) {
     if (audit.isLoading) {
-      return const <Widget>[_AuditLoading(label: AppStrings.auditLoading)];
+      return <Widget>[_AuditLoading(label: AppStrings.auditLoading)];
     }
     if (audit.events.isEmpty) {
       final AuditPageResult? failure = audit.failure;
@@ -220,10 +220,10 @@ class AdminAuditView extends ConsumerWidget {
           ],
         ),
       if (audit.isLoadingMore)
-        const _AuditLoading(label: AppStrings.auditLoadingMore)
+        _AuditLoading(label: AppStrings.auditLoadingMore)
       else ...<Widget>[
         if (audit.failure != null)
-          const _AuditError(message: AppStrings.auditLoadMoreFailed),
+          _AuditError(message: AppStrings.auditLoadMoreFailed),
         if (audit.hasMore)
           SubPageAction(
             label: AppStrings.auditLoadMore,

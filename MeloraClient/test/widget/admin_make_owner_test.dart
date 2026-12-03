@@ -237,7 +237,7 @@ void main() {
             onConfirm: (_, String password) async {
               passwords.add(password);
               return passwords.length == 1
-                  ? const MakeOwnerFailure.password(
+                  ? MakeOwnerFailure.password(
                       AppStrings.makeOwnerWrongPassword,
                     )
                   : null;

@@ -1431,4 +1431,152 @@ const Map<String, String> spanishTable = <String, String>{
   'In the catalogue': 'En el catálogo', // M
   'These artists have different MusicBrainz IDs, so they are different artists':
       'Estos artistas tienen MusicBrainz ID distintos, así que son artistas diferentes', // M
+
+  // 26. Administración: auditoría, invitaciones y detalle de cuenta (tramo 17).
+  'Audit log': 'Registro de auditoría', // M
+  'Who did what, and when': 'Quién hizo qué y cuándo', // M
+  'Who did what, and when. Read-only.':
+      'Quién hizo qué y cuándo. Solo lectura.', // M
+  'Invites': 'Invitaciones', // M
+  'Accounts': 'Cuentas', // M
+  'Sign-ins': 'Accesos', // T adaptada (Sign-in = Acceso)
+  'Last 7 days': 'Últimos 7 días', // T adaptada (Last 30 days = Últimos 30 días)
+  'Loading the audit log…': 'Cargando el registro de auditoría…', // M
+  'No events to show.': 'No hay eventos que mostrar.', // M
+  'Could not load the audit log.':
+      'No se pudo cargar el registro de auditoría.', // M
+  'You no longer have access to the audit log.':
+      'Ya no tienes acceso al registro de auditoría.', // M
+  'Loading more…': 'Cargando más…', // M
+  'Could not load more events.': 'No se pudieron cargar más eventos.', // M
+  'Event': 'Evento', // M
+  'Actor': 'Autor', // M
+  'Target': 'Objetivo', // M
+  'Unknown user': 'Usuario desconocido', // M
+  'The system': 'El sistema', // M
+  '{pseudonym} (pseudonymized)': '{pseudonym} (seudonimizado)', // M
+  '{actor} disabled account {target}':
+      '{actor} desactivó la cuenta {target}', // M
+  '{actor} enabled account {target}': '{actor} activó la cuenta {target}', // M
+  '{actor} changed the role of {target} from {before} to {after}':
+      '{actor} cambió el rol de {target} de {before} a {after}', // M
+  '{actor} changed the role of {target}':
+      '{actor} cambió el rol de {target}', // M
+  '{actor} changed the permissions of {target} ({revoked} removed, {restored} restored)':
+      '{actor} cambió los permisos de {target} (quitados: {revoked}, restaurados: {restored})', // M
+  '{actor} changed the permissions of {target}':
+      '{actor} cambió los permisos de {target}', // M
+  '{actor} changed their email': '{actor} cambió su correo', // M
+  '{actor} changed their password': '{actor} cambió su contraseña', // M
+  '{actor} changed their display name':
+      '{actor} cambió su nombre visible', // M
+  '{actor} changed their profile photo':
+      '{actor} cambió su foto de perfil', // M
+  '{actor} changed their profile': '{actor} cambió su perfil', // M
+  '{actor} created an account': '{actor} creó una cuenta', // M
+  '{actor} created account {target}': '{actor} creó la cuenta {target}', // M
+  '{actor} deleted an account': '{actor} eliminó una cuenta', // M
+  '{actor} deleted account {target}': '{actor} eliminó la cuenta {target}', // M
+  '{actor} had a session revoked': 'Se revocó una sesión de {actor}', // M
+  '{actor} signed out 1 session': '{actor} cerró 1 sesión', // M
+  '{actor} signed out {count} sessions':
+      '{actor} cerró {count} sesiones', // M
+  '{actor} created a User invite':
+      '{actor} creó una invitación de Oyente', // M
+  '{actor} created an Admin invite':
+      '{actor} creó una invitación de Admin', // M
+  '{actor} created an invite': '{actor} creó una invitación', // M
+  '{actor} revoked a User invite when its creator lost access':
+      '{actor} revocó una invitación de Oyente cuando su creador perdió el acceso', // M
+  '{actor} revoked an Admin invite when its creator lost access':
+      '{actor} revocó una invitación de Admin cuando su creador perdió el acceso', // M
+  '{actor} revoked an invite when its creator lost access':
+      '{actor} revocó una invitación cuando su creador perdió el acceso', // M
+  'A User invite was revoked after too many failed attempts':
+      'Se revocó una invitación de Oyente tras demasiados intentos fallidos', // M
+  'An Admin invite was revoked after too many failed attempts':
+      'Se revocó una invitación de Admin tras demasiados intentos fallidos', // M
+  'An invite was revoked after too many failed attempts':
+      'Se revocó una invitación tras demasiados intentos fallidos', // M
+  '{actor} revoked a User invite': '{actor} revocó una invitación de Oyente', // M
+  '{actor} revoked an Admin invite':
+      '{actor} revocó una invitación de Admin', // M
+  '{actor} revoked an invite': '{actor} revocó una invitación', // M
+  '{actor} accepted an invite': '{actor} aceptó una invitación', // M
+  '{when} · actor {actor}': '{when} · autor {actor}', // M
+  '{when} · actor {actor} · target {target}':
+      '{when} · autor {actor} · objetivo {target}', // M
+
+  // Detalle de cuenta.
+  'Account active': 'Cuenta activa', // M
+  'Disabled accounts cannot sign in':
+      'Las cuentas desactivadas no pueden entrar', // M
+  'Permissions': 'Permisos', // M
+  'Creates a one-time link': 'Crea un enlace de un solo uso', // M
+  "When {name} uses this link, they'll be signed out of every device. This link is shown only once.":
+      'Cuando {name} use este enlace, se cerrará su sesión en todos los dispositivos. Este enlace solo se muestra una vez.', // M
+  '1 hour': '1 hora', // M
+  '{hours} hours': '{hours} horas', // M
+  '{days} days': '{days} días', // M
+  'Single use. It expires in {span}. Send it to {name} over a channel you trust.':
+      'Un solo uso. Caduca en {span}. Envíaselo a {name} por un canal en el que confíes.', // M
+  'Make owner': 'Hacer propietario', // M (Owner = Propietario)
+  'Transfers ownership to {name}': 'Transfiere la propiedad a {name}', // M
+  'Delete user…': 'Eliminar usuario…', // M
+  'Delete {name}?': '¿Eliminar a {name}?', // M
+  'Delete {name}': 'Eliminar a {name}', // M
+  'Deleting…': 'Eliminando…', // M
+  '{name} was deleted': '{name} se ha eliminado', // M
+  'Password not confirmed. Nothing was deleted.':
+      'Contraseña no confirmada. No se ha eliminado nada.', // M
+  'This is the last Owner. Make another account Owner before deleting it.':
+      'Es el último Propietario. Haz Propietario a otra cuenta antes de eliminarla.', // M
+  'This account no longer exists. Nothing was deleted.':
+      'Esta cuenta ya no existe. No se ha eliminado nada.', // M
+  "The server can't record this right now. Nothing was deleted. Try again.":
+      'El servidor no puede registrarlo ahora mismo. No se ha eliminado nada. Inténtalo de nuevo.', // M
+  'Will be deleted': 'Se eliminará', // M
+  'Will be kept': 'Se conservará', // M
+  'Library: liked songs, saved albums, followed artists':
+      'Biblioteca: favoritos, álbumes guardados, artistas seguidos', // M (favoritos: palabra del owner)
+  'All playlists created by {name}':
+      'Todas las playlists creadas por {name}', // M
+  'Listening history and Last.fm link':
+      'Historial de escucha y vínculo con Last.fm', // M
+  'Shared audio files on the server (other users may have them)':
+      'Archivos de audio compartidos en el servidor (otros usuarios pueden tenerlos)', // M
+  'Audit log entries, with the name pseudonymized':
+      'Entradas del registro de auditoría, con el nombre seudonimizado', // M
+  'This cannot be undone.': 'Esto no se puede deshacer.', // M
+  "Couldn't delete the account. Try again.":
+      'No se pudo eliminar la cuenta. Inténtalo de nuevo.', // M
+  'Make {name} the owner?': '¿Hacer propietario a {name}?', // M
+  '{name} becomes the only Owner. You will become an Admin and lose the ability to change other admins or transfer ownership.':
+      '{name} pasará a ser el único Propietario. Tú pasarás a ser Admin y perderás la posibilidad de cambiar a otros admins o transferir la propiedad.', // M
+  'Transferring…': 'Transfiriendo…', // M
+  '{name} is now the owner': '{name} es ahora el propietario', // M
+  "That password isn't right": 'Esa contraseña no es correcta', // M
+  'Only an active admin can become the owner':
+      'Solo un admin activo puede ser el propietario', // M
+  'This account no longer exists. Nothing changed.':
+      'Esta cuenta ya no existe. No ha cambiado nada.', // M
+  "The server can't record this right now. Nothing changed. Try again.":
+      'El servidor no puede registrarlo ahora mismo. No ha cambiado nada. Inténtalo de nuevo.', // M
+  "Couldn't transfer ownership. Try again.":
+      'No se pudo transferir la propiedad. Inténtalo de nuevo.', // M
+  'Loading account…': 'Cargando la cuenta…', // M
+  'Never signed in': 'Nunca ha entrado', // M
+  'joined {date}': 'se unió el {date}', // M
+  'no email': 'sin correo', // M
+  'Last seen {when}': 'Visto por última vez {when}', // M
+  'This account no longer exists.': 'Esta cuenta ya no existe.', // M
+  'Not available yet': 'Aún no está disponible', // M
+  'Account disabled': 'Cuenta desactivada', // M
+  'Account enabled': 'Cuenta activada', // M
+  'Role changed to {role}': 'Rol cambiado a {role}', // M
+  'Permissions updated': 'Permisos actualizados', // M
+  'This account was changed somewhere else. Showing its current state.':
+      'Esta cuenta se cambió en otro sitio. Mostrando su estado actual.', // M
+  'Could not complete that. Try again.':
+      'No se pudo completar. Inténtalo de nuevo.', // M
 };

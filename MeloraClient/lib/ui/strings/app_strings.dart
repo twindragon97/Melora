@@ -2275,206 +2275,304 @@ abstract final class AppStrings {
   static String get adminUsersColumnLastSeen => AppCatalog.of('Last seen');
 
   // Registro de auditoría (M24a-2 C4, frames 11 / D11).
-  static const String auditTitle = 'Audit log';
-  static const String auditSub = 'Who did what, and when';
-  static const String auditLead = 'Who did what, and when. Read-only.';
-  static const String auditFilterAll = 'All';
-  static const String auditFilterInvites = 'Invites';
-  static const String auditFilterAccounts = 'Accounts';
-  static const String auditFilterSignIns = 'Sign-ins';
-  static const String auditFilterLastSevenDays = 'Last 7 days';
-  static const String auditLoading = 'Loading the audit log…';
-  static const String auditEmpty = 'No events to show.';
-  static const String auditLoadFailed = 'Could not load the audit log.';
-  static const String auditUnavailable =
-      'The server is busy right now. Try again in a moment.';
-  static const String auditForbidden =
-      'You no longer have access to the audit log.';
-  static const String auditRetry = 'Try again';
-  static const String auditLoadMore = 'Load more';
-  static const String auditLoadingMore = 'Loading more…';
-  static const String auditLoadMoreFailed = 'Could not load more events.';
-  static const String auditColumnWhen = 'When';
-  static const String auditColumnEvent = 'Event';
-  static const String auditColumnActor = 'Actor';
-  static const String auditColumnTarget = 'Target';
-  static const String auditUnknownPerson = 'Unknown user';
-  static const String auditSystem = 'The system';
-  static String auditPseudonymized(String pseudonym) =>
-      '$pseudonym (pseudonymized)';
-  static const List<String> auditMonths = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
+  static String get auditTitle => AppCatalog.of('Audit log');
+  static String get auditSub => AppCatalog.of('Who did what, and when');
+  static String get auditLead =>
+      AppCatalog.of('Who did what, and when. Read-only.');
+  static String get auditFilterAll => AppCatalog.of('All');
+  static String get auditFilterInvites => AppCatalog.of('Invites');
+  static String get auditFilterAccounts => AppCatalog.of('Accounts');
+  static String get auditFilterSignIns => AppCatalog.of('Sign-ins');
+  static String get auditFilterLastSevenDays => AppCatalog.of('Last 7 days');
+  static String get auditLoading => AppCatalog.of('Loading the audit log…');
+  static String get auditEmpty => AppCatalog.of('No events to show.');
+  static String get auditLoadFailed =>
+      AppCatalog.of('Could not load the audit log.');
+  static String get auditUnavailable =>
+      AppCatalog.of('The server is busy right now. Try again in a moment.');
+  static String get auditForbidden =>
+      AppCatalog.of('You no longer have access to the audit log.');
+  static String get auditRetry => AppCatalog.of('Try again');
+  static String get auditLoadMore => AppCatalog.of('Load more');
+  static String get auditLoadingMore => AppCatalog.of('Loading more…');
+  static String get auditLoadMoreFailed =>
+      AppCatalog.of('Could not load more events.');
+  static String get auditColumnWhen => AppCatalog.of('When');
+  static String get auditColumnEvent => AppCatalog.of('Event');
+  static String get auditColumnActor => AppCatalog.of('Actor');
+  static String get auditColumnTarget => AppCatalog.of('Target');
+  static String get auditUnknownPerson => AppCatalog.of('Unknown user');
+  static String get auditSystem => AppCatalog.of('The system');
+  static String auditPseudonymized(String pseudonym) => AppCatalog.of(
+    '{pseudonym} (pseudonymized)',
+  ).replaceAll('{pseudonym}', pseudonym);
+  static List<String> get auditMonths => <String>[
+    AppCatalog.of('Jan'),
+    AppCatalog.of('Feb'),
+    AppCatalog.of('Mar'),
+    AppCatalog.of('Apr'),
+    AppCatalog.of('May'),
+    AppCatalog.of('Jun'),
+    AppCatalog.of('Jul'),
+    AppCatalog.of('Aug'),
+    AppCatalog.of('Sep'),
+    AppCatalog.of('Oct'),
+    AppCatalog.of('Nov'),
+    AppCatalog.of('Dec'),
   ];
   static String auditDisabled(String actor, String target) =>
-      '$actor disabled account $target';
+      AppCatalog.of('{actor} disabled account {target}')
+          .replaceAll('{actor}', actor)
+          .replaceAll('{target}', target);
   static String auditEnabled(String actor, String target) =>
-      '$actor enabled account $target';
+      AppCatalog.of('{actor} enabled account {target}')
+          .replaceAll('{actor}', actor)
+          .replaceAll('{target}', target);
   static String auditRoleChanged(
     String actor,
     String target,
     String? before,
     String? after,
   ) => before != null && after != null
-      ? '$actor changed the role of $target from $before to $after'
-      : '$actor changed the role of $target';
+      ? AppCatalog.of('{actor} changed the role of {target} from {before} to {after}')
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target)
+            .replaceAll('{before}', before)
+            .replaceAll('{after}', after)
+      : AppCatalog.of('{actor} changed the role of {target}')
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target);
   static String auditPermissionsChanged(
     String actor,
     String target,
     int? revoked,
     int? restored,
   ) => revoked != null && restored != null
-      ? '$actor changed the permissions of $target '
-            '($revoked removed, $restored restored)'
-      : '$actor changed the permissions of $target';
+      ? AppCatalog.of(
+              '{actor} changed the permissions of {target} '
+              '({revoked} removed, {restored} restored)',
+            )
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target)
+            .replaceAll('{revoked}', '$revoked')
+            .replaceAll('{restored}', '$restored')
+      : AppCatalog.of('{actor} changed the permissions of {target}')
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target);
+  // `what` es uno de los `auditOwn…` de abajo: códigos internos, no texto
+  // mostrado. Cada frase completa lleva su propia clave porque en español el
+  // posesivo y el sustantivo no se pueden pegar trozo a trozo.
   static String auditChangedOwn(String actor, String what) =>
-      '$actor changed their $what';
+      switch (what) {
+        auditOwnEmail => AppCatalog.of('{actor} changed their email'),
+        auditOwnPassword => AppCatalog.of('{actor} changed their password'),
+        auditOwnDisplayName => AppCatalog.of(
+          '{actor} changed their display name',
+        ),
+        auditOwnAvatar => AppCatalog.of('{actor} changed their profile photo'),
+        _ => AppCatalog.of('{actor} changed their profile'),
+      }.replaceAll('{actor}', actor);
   static const String auditOwnEmail = 'email';
   static const String auditOwnPassword = 'password';
   static const String auditOwnDisplayName = 'display name';
   static const String auditOwnAvatar = 'profile photo';
   static const String auditOwnProfile = 'profile';
-  static String auditCreated(String actor, String? target) =>
-      target == null
-      ? '$actor created an account'
-      : '$actor created account $target';
-  static String auditDeleted(String actor, String? target) =>
-      target == null
-      ? '$actor deleted an account'
-      : '$actor deleted account $target';
-  static String auditSessionsRevoked(String actor, int? count) => switch (count) {
-    null => '$actor had a session revoked',
-    1 => '$actor signed out 1 session',
-    _ => '$actor signed out $count sessions',
-  };
+  static String auditCreated(String actor, String? target) => target == null
+      ? AppCatalog.of('{actor} created an account').replaceAll('{actor}', actor)
+      : AppCatalog.of('{actor} created account {target}')
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target);
+  static String auditDeleted(String actor, String? target) => target == null
+      ? AppCatalog.of('{actor} deleted an account').replaceAll('{actor}', actor)
+      : AppCatalog.of('{actor} deleted account {target}')
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target);
+  static String auditSessionsRevoked(String actor, int? count) =>
+      (switch (count) {
+        null => AppCatalog.of('{actor} had a session revoked'),
+        1 => AppCatalog.of('{actor} signed out 1 session'),
+        _ => AppCatalog.of(
+          '{actor} signed out {count} sessions',
+        ).replaceAll('{count}', '$count'),
+      }).replaceAll('{actor}', actor);
   // Invitaciones (M24a-3 C5). `listener` se muestra como «User», como en el
-  // marco 11; sin rol conocido no se inventa uno.
-  static String auditInviteNoun(Object? role) => switch (role) {
-    'listener' => 'a User invite',
-    'admin' => 'an Admin invite',
-    _ => 'an invite',
-  };
+  // marco 11; sin rol conocido no se inventa uno. Una clave por frase completa
+  // (rol × caso): el sustantivo inglés lleva «a»/«an» y el español no se arma
+  // pegando trozos.
   static String auditInviteCreated(String actor, Object? role) =>
-      '$actor created ${auditInviteNoun(role)}';
+      (switch (role) {
+        'listener' => AppCatalog.of('{actor} created a User invite'),
+        'admin' => AppCatalog.of('{actor} created an Admin invite'),
+        _ => AppCatalog.of('{actor} created an invite'),
+      }).replaceAll('{actor}', actor);
   static String auditInviteRevoked(String actor, Object? role, Object? cause) =>
-      switch (cause) {
-        'issuer_lost_authority' =>
-          '$actor revoked ${auditInviteNoun(role)} when its creator lost access',
-        'failed_attempts' =>
-          // El sustantivo empieza siempre por «a»: se pone en mayúscula.
-          'A${auditInviteNoun(role).substring(1)} was revoked after too many '
-              'failed attempts',
-        _ => '$actor revoked ${auditInviteNoun(role)}',
-      };
+      (switch (cause) {
+        'issuer_lost_authority' => switch (role) {
+          'listener' => AppCatalog.of(
+            '{actor} revoked a User invite when its creator lost access',
+          ),
+          'admin' => AppCatalog.of(
+            '{actor} revoked an Admin invite when its creator lost access',
+          ),
+          _ => AppCatalog.of(
+            '{actor} revoked an invite when its creator lost access',
+          ),
+        },
+        'failed_attempts' => switch (role) {
+          'listener' => AppCatalog.of(
+            'A User invite was revoked after too many failed attempts',
+          ),
+          'admin' => AppCatalog.of(
+            'An Admin invite was revoked after too many failed attempts',
+          ),
+          _ => AppCatalog.of(
+            'An invite was revoked after too many failed attempts',
+          ),
+        },
+        _ => switch (role) {
+          'listener' => AppCatalog.of('{actor} revoked a User invite'),
+          'admin' => AppCatalog.of('{actor} revoked an Admin invite'),
+          _ => AppCatalog.of('{actor} revoked an invite'),
+        },
+      }).replaceAll('{actor}', actor);
   static String auditInviteRedeemed(String actor) =>
-      '$actor accepted an invite';
+      AppCatalog.of('{actor} accepted an invite').replaceAll('{actor}', actor);
+  // `action` es el código de la acción tal como lo manda el servidor.
   static String auditGeneric(String actor, String action) =>
       '$actor · $action';
   static String auditSubtitle(String when, String actor, String? target) =>
       target == null
-      ? '$when · actor $actor'
-      : '$when · actor $actor · target $target';
+      ? AppCatalog.of('{when} · actor {actor}')
+            .replaceAll('{when}', when)
+            .replaceAll('{actor}', actor)
+      : AppCatalog.of('{when} · actor {actor} · target {target}')
+            .replaceAll('{when}', when)
+            .replaceAll('{actor}', actor)
+            .replaceAll('{target}', target);
 
   // Detalle de cuenta (M24a-2 C2).
-  static const String adminUserRole = 'Role';
-  static const String adminUserAccountActive = 'Account active';
-  static const String adminUserAccountActiveSub =
-      'Disabled accounts cannot sign in';
-  static const String adminUserPermissions = 'Permissions';
-  static const String adminUserResetPassword = 'Reset password';
-  static const String adminUserResetPasswordSub = 'Creates a one-time link';
+  static String get adminUserRole => AppCatalog.of('Role');
+  static String get adminUserAccountActive => AppCatalog.of('Account active');
+  static String get adminUserAccountActiveSub =>
+      AppCatalog.of('Disabled accounts cannot sign in');
+  static String get adminUserPermissions => AppCatalog.of('Permissions');
+  static String get adminUserResetPassword => AppCatalog.of('Reset password');
+  static String get adminUserResetPasswordSub =>
+      AppCatalog.of('Creates a one-time link');
   // Texto de los marcos 06 / D06 con «they'll» en lugar de «he'll»: el nombre
   // visible no dice el género.
-  static String resetLinkNote(String name) =>
-      "When $name uses this link, they'll be signed out of every device. "
-      'This link is shown only once.';
+  static String resetLinkNote(String name) => AppCatalog.of(
+    "When {name} uses this link, they'll be signed out of every device. "
+    'This link is shown only once.',
+  ).replaceAll('{name}', name);
   static String resetLinkLead(String name, Duration validFor) {
     final int hours = (validFor.inMinutes / 60).round();
     final String span = hours <= 48
-        ? (hours <= 1 ? '1 hour' : '$hours hours')
-        : '${(hours / 24).round()} days';
-    return 'Single use. It expires in $span. Send it to $name over a channel '
-        'you trust.';
+        ? (hours <= 1
+              ? AppCatalog.of('1 hour')
+              : AppCatalog.of('{hours} hours').replaceAll('{hours}', '$hours'))
+        : AppCatalog.of(
+            '{days} days',
+          ).replaceAll('{days}', '${(hours / 24).round()}');
+    return AppCatalog.of(
+          'Single use. It expires in {span}. Send it to {name} over a channel '
+          'you trust.',
+        )
+        .replaceAll('{span}', span)
+        .replaceAll('{name}', name);
   }
-  static const String adminUserMakeOwner = 'Make owner';
+
+  static String get adminUserMakeOwner => AppCatalog.of('Make owner');
   static String adminUserMakeOwnerSub(String name) =>
-      'Transfers ownership to $name';
-  static const String adminUserDelete = 'Delete user…';
-  static String deleteUserTitle(String name) => 'Delete $name?';
-  static String deleteUserAction(String name) => 'Delete $name';
-  static const String deleteUserDeleting = 'Deleting…';
-  static String deleteUserDoneToast(String name) => '$name was deleted';
-  static const String deleteUserReauthCancelled =
-      'Password not confirmed. Nothing was deleted.';
-  static const String deleteUserLastOwner =
-      'This is the last Owner. Make another account Owner before deleting it.';
-  static const String deleteUserNotFound =
-      'This account no longer exists. Nothing was deleted.';
-  static const String deleteUserUnavailable =
-      "The server can't record this right now. Nothing was deleted. Try again.";
-  static const String deleteUserWillBeDeleted = 'Will be deleted';
-  static const String deleteUserWillBeKept = 'Will be kept';
-  static const String deleteUserDeletedLibrary =
-      'Library: liked songs, saved albums, followed artists';
-  static String deleteUserDeletedPlaylists(String name) =>
-      'All playlists created by $name';
-  static const String deleteUserDeletedHistory =
-      'Listening history and Last.fm link';
-  static const String deleteUserKeptAudio =
-      'Shared audio files on the server (other users may have them)';
-  static const String deleteUserKeptAudit =
-      'Audit log entries, with the name pseudonymized';
-  static const String deleteUserIrreversible = 'This cannot be undone.';
-  static const String deleteUserFailed =
-      "Couldn't delete the account. Try again.";
-  static String makeOwnerTitle(String name) => 'Make $name the owner?';
-  static String makeOwnerBody(String name) =>
-      '$name becomes the only Owner. You will become an Admin and lose the '
-      'ability to change other admins or transfer ownership.';
-  static const String makeOwnerPassword = 'Your password';
-  static const String makeOwnerAction = 'Make owner';
-  static const String makeOwnerTransferring = 'Transferring…';
-  static String makeOwnerDoneToast(String name) => '$name is now the owner';
-  static const String makeOwnerEmptyPassword = 'Enter your password';
-  static const String makeOwnerWrongPassword = "That password isn't right";
-  static const String makeOwnerNotActiveAdmin =
-      'Only an active admin can become the owner';
-  static const String makeOwnerRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String makeOwnerNotFound =
-      'This account no longer exists. Nothing changed.';
-  static const String makeOwnerUnavailable =
-      "The server can't record this right now. Nothing changed. Try again.";
-  static const String makeOwnerFailed =
-      "Couldn't transfer ownership. Try again.";
-  static const String adminUserMoreActions = 'More';
-  static const String adminUserSaving = 'Saving…';
-  static const String adminUserLoading = 'Loading account…';
-  static const String adminUserNeverSignedIn = 'Never signed in';
-  static String adminUserJoined(String date) => 'joined $date';
-  static const String adminUserNoEmail = 'no email';
-  static String adminUserLastSeenLine(String when) => 'Last seen $when';
-  static const String adminUserNotFound = 'This account no longer exists.';
-  static const String adminUserNotAvailableYet = 'Not available yet';
-  static const String adminUserDisabledToast = 'Account disabled';
-  static const String adminUserEnabledToast = 'Account enabled';
-  static String adminUserRoleToast(Role role) =>
-      'Role changed to ${roleLabel(role)}';
-  static const String adminUserPermissionsToast = 'Permissions updated';
-  static const String adminUserChangedElsewhere =
-      'This account was changed somewhere else. Showing its current state.';
-  static const String adminUserActionFailed =
-      'Could not complete that. Try again.';
+      AppCatalog.of('Transfers ownership to {name}').replaceAll('{name}', name);
+  static String get adminUserDelete => AppCatalog.of('Delete user…');
+  static String deleteUserTitle(String name) =>
+      AppCatalog.of('Delete {name}?').replaceAll('{name}', name);
+  static String deleteUserAction(String name) =>
+      AppCatalog.of('Delete {name}').replaceAll('{name}', name);
+  static String get deleteUserDeleting => AppCatalog.of('Deleting…');
+  static String deleteUserDoneToast(String name) =>
+      AppCatalog.of('{name} was deleted').replaceAll('{name}', name);
+  static String get deleteUserReauthCancelled =>
+      AppCatalog.of('Password not confirmed. Nothing was deleted.');
+  static String get deleteUserLastOwner => AppCatalog.of(
+    'This is the last Owner. Make another account Owner before deleting it.',
+  );
+  static String get deleteUserNotFound =>
+      AppCatalog.of('This account no longer exists. Nothing was deleted.');
+  static String get deleteUserUnavailable => AppCatalog.of(
+    "The server can't record this right now. Nothing was deleted. Try again.",
+  );
+  static String get deleteUserWillBeDeleted => AppCatalog.of('Will be deleted');
+  static String get deleteUserWillBeKept => AppCatalog.of('Will be kept');
+  static String get deleteUserDeletedLibrary => AppCatalog.of(
+    'Library: liked songs, saved albums, followed artists',
+  );
+  static String deleteUserDeletedPlaylists(String name) => AppCatalog.of(
+    'All playlists created by {name}',
+  ).replaceAll('{name}', name);
+  static String get deleteUserDeletedHistory =>
+      AppCatalog.of('Listening history and Last.fm link');
+  static String get deleteUserKeptAudio => AppCatalog.of(
+    'Shared audio files on the server (other users may have them)',
+  );
+  static String get deleteUserKeptAudit =>
+      AppCatalog.of('Audit log entries, with the name pseudonymized');
+  static String get deleteUserIrreversible =>
+      AppCatalog.of('This cannot be undone.');
+  static String get deleteUserFailed =>
+      AppCatalog.of("Couldn't delete the account. Try again.");
+  static String makeOwnerTitle(String name) =>
+      AppCatalog.of('Make {name} the owner?').replaceAll('{name}', name);
+  static String makeOwnerBody(String name) => AppCatalog.of(
+    '{name} becomes the only Owner. You will become an Admin and lose the '
+    'ability to change other admins or transfer ownership.',
+  ).replaceAll('{name}', name);
+  static String get makeOwnerPassword => AppCatalog.of('Your password');
+  static String get makeOwnerAction => AppCatalog.of('Make owner');
+  static String get makeOwnerTransferring => AppCatalog.of('Transferring…');
+  static String makeOwnerDoneToast(String name) =>
+      AppCatalog.of('{name} is now the owner').replaceAll('{name}', name);
+  static String get makeOwnerEmptyPassword =>
+      AppCatalog.of('Enter your password');
+  static String get makeOwnerWrongPassword =>
+      AppCatalog.of("That password isn't right");
+  static String get makeOwnerNotActiveAdmin =>
+      AppCatalog.of('Only an active admin can become the owner');
+  static String get makeOwnerRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get makeOwnerNotFound =>
+      AppCatalog.of('This account no longer exists. Nothing changed.');
+  static String get makeOwnerUnavailable => AppCatalog.of(
+    "The server can't record this right now. Nothing changed. Try again.",
+  );
+  static String get makeOwnerFailed =>
+      AppCatalog.of("Couldn't transfer ownership. Try again.");
+  static String get adminUserMoreActions => AppCatalog.of('More');
+  static String get adminUserSaving => AppCatalog.of('Saving…');
+  static String get adminUserLoading => AppCatalog.of('Loading account…');
+  static String get adminUserNeverSignedIn => AppCatalog.of('Never signed in');
+  static String adminUserJoined(String date) =>
+      AppCatalog.of('joined {date}').replaceAll('{date}', date);
+  static String get adminUserNoEmail => AppCatalog.of('no email');
+  static String adminUserLastSeenLine(String when) =>
+      AppCatalog.of('Last seen {when}').replaceAll('{when}', when);
+  static String get adminUserNotFound =>
+      AppCatalog.of('This account no longer exists.');
+  static String get adminUserNotAvailableYet =>
+      AppCatalog.of('Not available yet');
+  static String get adminUserDisabledToast => AppCatalog.of('Account disabled');
+  static String get adminUserEnabledToast => AppCatalog.of('Account enabled');
+  static String adminUserRoleToast(Role role) => AppCatalog.of(
+    'Role changed to {role}',
+  ).replaceAll('{role}', roleLabel(role));
+  static String get adminUserPermissionsToast =>
+      AppCatalog.of('Permissions updated');
+  static String get adminUserChangedElsewhere => AppCatalog.of(
+    'This account was changed somewhere else. Showing its current state.',
+  );
+  static String get adminUserActionFailed =>
+      AppCatalog.of('Could not complete that. Try again.');
 
   // Invitaciones pendientes (M24a-3 C1; marcos 01 / 03 y D01 / D03).
   static const String adminPendingInvites = 'Pending invites';
