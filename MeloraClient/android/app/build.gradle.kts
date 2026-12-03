@@ -30,11 +30,41 @@ android {
         versionName = flutter.versionName
     }
 
+    // La firma de release llega por variables de entorno (ADR-0046 §5): en CI las
+    // da el workflow; en local no existen y se cae a la clave de depuracion para
+    // que `flutter build apk` siga funcionando sin secretos.
+    val releaseKeystorePath: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val hasReleaseKeystore = releaseKeystorePath != null && file(releaseKeystorePath).isFile
+
+    if (hasReleaseKeystore) {
+        val missingSigningVariables = listOf(
+            "ANDROID_KEYSTORE_PASSWORD",
+            "ANDROID_KEY_ALIAS",
+            "ANDROID_KEY_PASSWORD",
+        ).filter { System.getenv(it).isNullOrEmpty() }
+        if (missingSigningVariables.isNotEmpty()) {
+            throw GradleException(
+                "ANDROID_KEYSTORE_PATH esta definida pero faltan variables de firma: " +
+                    missingSigningVariables.joinToString(", "),
+            )
+        }
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    } else if (releaseKeystorePath != null) {
+        throw GradleException(
+            "ANDROID_KEYSTORE_PATH esta definida pero el fichero no existe: $releaseKeystorePath",
+        )
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKeystore) "release" else "debug")
         }
     }
 }
