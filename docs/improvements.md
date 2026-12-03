@@ -4694,9 +4694,14 @@ información útil. **No es de la traducción**: en inglés ya pasaba. En españ
 prioridad al estado sobre el artista, o quitar el estado cuando la fila ya lleva el botón de descarga (que dice lo
 mismo).
 
-**F. Lo único que queda en inglés con la app en español es lo que viene del servidor.** Son sus mensajes de error y
-los códigos crudos de auditoría (§119 C). Por eso el owner decidió el 2026-12-03 quitar del selector de idioma la
-frase «la traducción está en curso»: la app no avisa de ello.
+**F. Lo que queda en inglés con la app en español.** Son tres cosas:
+- lo que viene del servidor: sus mensajes de error y los códigos crudos de auditoría (§119 C);
+- los nombres propios: los títulos de los mixes (D-416), las marcas y el nombre del idioma;
+- la casilla de género «Classics» (D-420, decidido por el owner).
+
+Por eso el owner decidió el 2026-12-03 quitar del selector de idioma la frase «la traducción está en curso» (D-419):
+la app no avisa de ello. Para afirmar que no hay más casos no basta la prueba de claves, porque sólo ve las cadenas
+del catálogo; hizo falta un barrido de literales sueltos (D-420).
 
 ## 117. La revisión ADELANTADA del idioma: lo que deja abierto a propósito (2026-12-02)
 

@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-420 · La casilla de género «Classics» se queda en inglés (2026-12-03, decidida)
+
+**Encontrado después de D-419, y la corrige.** En Buscar → Explorar, con la app en español, las casillas de género
+son «Rock», «Metal» y «Classics». Las dos primeras son iguales en español; «Classics» sale en inglés, igual que el
+título de su pantalla. Viene de `ExternalGenre.title` (`lib/data/api/external_page_repository.dart`), un dato y no
+una cadena del catálogo, así que la prueba de claves no lo ve. El diseño del owner hace lo mismo: incluso en su
+versión española, `browseTiles` queda fuera del diccionario. Le propuse «Clásicos». **Decisión del owner: dejar
+«Classics»**, como los títulos de los mixes (D-416).
+
+**Lo que corrige de D-419:** allí le dije que lo único en inglés era lo del servidor, y no era cierto. Lo encontré
+mirando la pantalla. Después hice un barrido de literales sueltos en `Text(`, `tooltip:`, `label:`, `title:`,
+`hintText:` y `message:` de `lib/`, y no salió ningún otro texto visible fuera del catálogo. Los que salieron son
+símbolos («…», « · »), datos de prueba de `lib/mock/` y mensajes internos de `session_interceptor.dart`, que no se
+muestran.
+
 ### D-419 · El aviso del selector de idioma ya no dice «la traducción está en curso» (2026-12-03, decidida)
 
 Bajo el selector de idioma de Apariencia ponía «Auto sigue el idioma de tu dispositivo. La traducción al español

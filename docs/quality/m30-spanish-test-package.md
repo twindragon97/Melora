@@ -1,7 +1,8 @@
 # M30 · Paquete de prueba: español
 
 Segunda mitad de M30. El tema claro tiene su propio paquete (`m30-test-package.md`) y ya lo diste por bueno; éste es
-**sólo el idioma**. Desde `422f8d6f`: **99 ficheros de cliente, 8880 añadidas, 2600 borradas**, en **42 commits**.
+**sólo el idioma**. De `422f8d6f` a `a5004731`: **99 ficheros de cliente, 8894 añadidas, 2600 borradas**, en **43
+commits**. Para ver el aviso nuevo del selector (D-419) necesitas un cliente compilado desde ese commit o posterior.
 **El servidor no cambia**, así que no hace falta reconstruir la imagen ni migrar nada.
 
 ## Tu parte
@@ -12,16 +13,23 @@ Segunda mitad de M30. El tema claro tiene su propio paquete (`m30-test-package.m
    - **Una palabra que no dirías así.** La voz la fijan tus dos diseños; lo que no venía en ellos lo escribí yo y
      está marcado como mío en el catálogo. Las palabras de los agentes ya las aprobaste (D-418).
    - **Un texto cortado o que se salga.** Ver lo medido abajo: en el móvil no encontré ninguno nuevo.
-   - **Algo que siga en inglés** y no sea un nombre propio. Los títulos de los mixes («Daily Mix 1») se quedan en
-     inglés **a propósito** (D-416), igual que «Last.fm», «Spotify» y el nombre del idioma «English».
+   - **Algo que siga en inglés** y no sea un nombre propio. Se quedan en inglés **a propósito**: los títulos de los
+     mixes («Daily Mix 1», D-416), la casilla «Classics» de Explorar (D-420), «Last.fm», «Spotify» y el nombre del
+     idioma «English».
 3. **Abre el escritorio en español.** **Esto no lo ha visto nadie** (ver abajo).
 4. **Vuelve a English** y comprueba que todo sigue como lo conocías.
 
 ## Lo que cambia para ti
 
-- **Toda la app está en español**, salvo lo que viene del **servidor**: sus mensajes de error y los códigos crudos
-  de algunos eventos del registro de auditoría (`improvements.md` §118 F, §119 C). Por eso, decisión tuya de hoy
-  (D-419), el selector de idioma **ya no dice** «la traducción está en curso».
+- **La app está en español** salvo tres cosas (`improvements.md` §118 F):
+  - lo que viene del **servidor**: sus mensajes de error y los códigos crudos de algunos eventos del registro de
+    auditoría;
+  - los nombres propios;
+  - «Classics».
+
+  Por eso, decisión tuya de hoy (D-419), el selector de idioma **ya no dice** «la traducción está en curso». **Una
+  corrección:** al preguntarte eso te dije que sólo quedaba lo del servidor. Después encontré «Classics» mirando la
+  pantalla, y un barrido de literales sueltos no encontró más (D-420).
 - **Números a la española:** «12.480» con punto desde 5 cifras, «1234» sin separador (D-417), y decimales con coma
   («44,1 kHz», «1,1 TB»). En inglés sale exactamente lo de antes.
 - **Fechas a la española:** «4 nov, 18:12», «mié, 2 dic».
@@ -47,7 +55,13 @@ En español: Inicio, un mix, el reproductor, la cola, Perfil, Apariencia, y en l
 copias de seguridad, Proveedores, Ajustes del servidor, Registro de auditoría, Usuarios, la ficha de una cuenta,
 Duplicados y Comparar. **Todo cabe.** Para ver el reproductor y la cola **reproduje una pista**, con tu permiso:
 «Power Train», pausada en **1:27 de 4:04**, por debajo de la mitad. Por la regla de Last.fm (la mitad o 4 minutos)
-**no debería haber scrobble**, pero no lo he comprobado en tu cuenta de Last.fm.
+**no debería haber scrobble**, pero no lo he comprobado en tu cuenta de Last.fm. Lo que **sí puede** haberse
+registrado es la escucha en tu historial de Melora. Para comparar con el inglés cambié el idioma de tu cuenta a
+English un momento, y está **devuelto a Español**: lo comprobé en pantalla.
+
+Este recorrido se hizo con el cliente de **antes** de D-419, así que en el aparato vi el aviso viejo. El nuevo lo
+cubren dos pruebas, una de ellas de widget sobre la pantalla de Apariencia, pero **no lo he visto en un aparato**.
+Después también miré Buscar → Explorar, y de ahí salió D-420.
 
 **Lo único que encontré cortado, y no es del idioma:** en las filas de un mix con botón de descarga, el estado sale
 «No está en tu …». **Lo medí también en inglés** y sale «Not on your s…»: es el diseño de la fila, que ya lo cortaba
@@ -57,9 +71,9 @@ antes. Está en `improvements.md` §118 E con tres remedios, como decisión tuya
 
 | vuelta | alcance | revisión | auditoría |
 |---|---|---|---|
-| Mecanismo | `422f8d6f..` | **BLOCK** (barra lateral de escritorio congelada) → arreglado | — |
-| Tramos 1-11 | | PASS | |
-| Tramos 12-21 | | PASS | PASS, con un hallazgo arreglado: el de la suplantación |
+| Mecanismo | `422f8d6f..f09c727a` | **BLOCK** (barra lateral de escritorio congelada) → arreglado | una sola auditoría de todo el tramo: PASS, con un hallazgo arreglado, el de la suplantación |
+| Tramos 1-11 | (mismo tramo) | PASS | (la misma) |
+| Tramos 12-21 | (mismo tramo) | PASS | (la misma) |
 | Re-cierre 1 | `f09c727a..350f8737` | PASS | PASS |
 | Re-cierre 2 | `350f8737..506ef5c1` | PASS | PASS |
 | Re-cierre 3 | el aviso del idioma (D-419) | PASS | PASS |
