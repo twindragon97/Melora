@@ -1,0 +1,374 @@
+# Publicación de una release (ADR-0046).
+#
+# - `push` de un tag `v*`: construye todo, publica las imágenes en GHCR y crea la release de GitHub.
+# - `workflow_dispatch`: ensayo. Construye todo y sube los ficheros como artifacts del workflow, pero NO publica
+#   imágenes ni crea release.
+#
+# Nunca se dispara por pull_request / pull_request_target: los secretos de firma no deben quedar al alcance de código
+# ajeno. Las pruebas no corren aquí (ADR-0046, riesgos): la batería local es la puerta antes de cada tag.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.41.7"
+  REPO_URL: https://github.com/twindragon97/Melora
+
+jobs:
+  images:
+    name: Imágenes Docker (api y worker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Versión
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then VERSION="${REF_NAME#v}"; else VERSION="0.0.0-dev"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login en GHCR
+        if: github.ref_type == 'tag'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Imagen melora-api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: MeloraServer
+          target: melora-api
+          platforms: linux/amd64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: |
+            ghcr.io/twindragon97/melora-api:${{ steps.version.outputs.version }}
+            ghcr.io/twindragon97/melora-api:latest
+          labels: |
+            org.opencontainers.image.source=${{ env.REPO_URL }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.title=melora-api
+            org.opencontainers.image.description=Melora: API del servidor de música autoalojado
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=melora-api
+          cache-to: type=gha,mode=max,scope=melora-api
+
+      - name: Imagen melora-worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: MeloraServer
+          target: melora-worker
+          platforms: linux/amd64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: |
+            ghcr.io/twindragon97/melora-worker:${{ steps.version.outputs.version }}
+            ghcr.io/twindragon97/melora-worker:latest
+          labels: |
+            org.opencontainers.image.source=${{ env.REPO_URL }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.title=melora-worker
+            org.opencontainers.image.description=Melora: worker de descargas del servidor de música autoalojado
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          cache-from: type=gha,scope=melora-worker
+          cache-to: type=gha,mode=max,scope=melora-worker
+
+  android:
+    name: Cliente Android (APK firmado)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Versión
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then VERSION="${REF_NAME#v}"; else VERSION="0.0.0-dev"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_name=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" != "tag" ]; then echo "build_name=0.0.0" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      # El keystore va a RUNNER_TEMP (fuera del workspace) y se borra al terminar. Si el secreto falta, el job
+      # falla: un APK de release firmado con la clave de depuración no debe publicarse nunca.
+      - name: Decodificar el keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::El secreto ANDROID_KEYSTORE_BASE64 está vacío o no existe; no se firma con la clave de depuración."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/melora-release.jks"
+          test -s "$RUNNER_TEMP/melora-release.jks"
+
+      - name: Compilar el APK
+        working-directory: MeloraClient
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/melora-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_NAME: ${{ steps.version.outputs.build_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          flutter pub get
+          flutter build apk --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+
+      - name: Renombrar
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp MeloraClient/build/app/outputs/flutter-apk/app-release.apk "dist/Melora-${VERSION}.apk"
+
+      - name: Borrar el keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/melora-release.jks"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: melora-android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Cliente Windows (instalador)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Versión
+        id: version
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then VERSION="${REF_NAME#v}"; else VERSION="0.0.0-dev"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_name=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" != "tag" ]; then echo "build_name=0.0.0" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Compilar Windows
+        working-directory: MeloraClient
+        shell: pwsh
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.build_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          flutter pub get
+          flutter build windows --release --build-name $env:BUILD_NAME --build-number $env:BUILD_NUMBER
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            foreach ($dir in @("${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6")) {
+              if (Test-Path "$dir\ISCC.exe") { $iscc = "$dir\ISCC.exe"; break }
+            }
+          } else {
+            $iscc = $iscc.Source
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup falló" }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw "No se encontró ISCC.exe" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compilar el instalador
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          & $env:ISCC "/DAppVersion=$env:VERSION" "/O$env:GITHUB_WORKSPACE\dist" MeloraClient\windows\installer\melora.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falló" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: melora-windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+  linux:
+    name: Cliente Linux (AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      APPIMAGETOOL_VERSION: "1.9.1"
+      APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Versión
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then VERSION="${REF_NAME#v}"; else VERSION="0.0.0-dev"; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_name=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" != "tag" ]; then echo "build_name=0.0.0" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
+            libstdc++-12-dev imagemagick libfuse2
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Compilar Linux
+        working-directory: MeloraClient
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.build_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          flutter pub get
+          flutter build linux --release --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+
+      - name: Montar el AppDir
+        run: |
+          APPDIR="$RUNNER_TEMP/Melora.AppDir"
+          mkdir -p "$APPDIR/usr/bin"
+          cp -a MeloraClient/build/linux/x64/release/bundle/. "$APPDIR/usr/bin/"
+          convert branding/melora-logo.png -resize 256x256 "$APPDIR/melora.png"
+          cp "$APPDIR/melora.png" "$APPDIR/.DirIcon"
+          printf '%s\n' \
+            '[Desktop Entry]' \
+            'Type=Application' \
+            'Name=Melora' \
+            'Comment=Melora, tu música autoalojada' \
+            'Exec=melora' \
+            'Icon=melora' \
+            'Categories=AudioVideo;Audio;Player;' \
+            'Terminal=false' > "$APPDIR/melora.desktop"
+          printf '%s\n' \
+            '#!/bin/sh' \
+            'HERE="$(dirname "$(readlink -f "$0")")"' \
+            'cd "$HERE/usr/bin"' \
+            'exec "$HERE/usr/bin/melora" "$@"' > "$APPDIR/AppRun"
+          chmod +x "$APPDIR/AppRun" "$APPDIR/usr/bin/melora"
+
+      - name: appimagetool (versión fijada y verificada)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+          echo "${APPIMAGETOOL_SHA256}  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+
+      - name: Generar el AppImage
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: x86_64
+        run: |
+          mkdir -p dist
+          "$RUNNER_TEMP/appimagetool" --appimage-extract-and-run \
+            "$RUNNER_TEMP/Melora.AppDir" "dist/Melora-${VERSION}-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: melora-linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Crear la release
+    if: github.ref_type == 'tag'
+    needs: [images, android, windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Crear la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          BASE_TAG="${TAG%%-*}"
+
+          cp MeloraServer/deploy/docker-compose.yml dist/melora-docker-compose.yml
+          cp MeloraServer/deploy/env.example dist/melora.env.example
+          cp branding/melora-logo.png dist/melora-logo.png
+
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            NOTES=(--notes-file "docs/releases/${TAG}.md")
+          elif [ -f "docs/releases/${BASE_TAG}.md" ]; then
+            NOTES=(--notes-file "docs/releases/${BASE_TAG}.md")
+          else
+            NOTES=(--generate-notes)
+          fi
+
+          # Un sufijo (-rc.1, -beta.2...) marca la release como pre-release.
+          PRERELEASE=()
+          if [ "$VERSION" != "${VERSION%%-*}" ]; then PRERELEASE=(--prerelease); fi
+
+          ls -l dist
+          gh release create "$TAG" \
+            --title "Melora ${VERSION}" \
+            --verify-tag \
+            "${NOTES[@]}" "${PRERELEASE[@]}" \
+            dist/Melora-"${VERSION}".apk \
+            dist/Melora-"${VERSION}"-setup.exe \
+            dist/Melora-"${VERSION}"-x86_64.AppImage \
+            dist/melora-docker-compose.yml \
+            dist/melora.env.example \
+            dist/melora-logo.png
