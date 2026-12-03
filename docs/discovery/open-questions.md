@@ -4699,6 +4699,19 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-428 · M31: preguntas de producto (2026-12-03, decidida)
+
+El owner responde a `docs/research/m31-system-media-controls.md` §7, todas con la opción recomendada:
+
+1. **Botones en Android (notificación y bloqueo):** anterior, play/pausa, siguiente, barra de progreso arrastrable y
+   «Me gusta». Si el corazón no se comporta en la build de release, se cae a los básicos y se le avisa.
+2. **«Me gusta» del sistema:** siempre a «Canciones que te gustan», igual que el corazón de la app.
+3. **Ciclo de vida en Android:** el patrón de la plataforma. Al quitar Melora de recientes, si suena sigue y si está en
+   pausa se cierra todo. En pausa, la notificación se puede descartar y el sistema la retira tras un rato.
+4. **Windows:** el panel de medios del sistema siempre activo, sin ajuste para ocultarlo.
+5. **Pantalla de bloqueo:** título, artista y carátula.
+6. **Al cerrar sesión con música:** se para y se retiran la notificación y el panel de Windows.
+
 ### D-427 · M31: controles de reproducción del sistema, Android y Windows juntos (2026-12-03, decidida)
 
 El owner reporta que en el móvil no aparece el reproductor en la barra de notificaciones ni en la pantalla de bloqueo.
