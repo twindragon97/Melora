@@ -4615,6 +4615,19 @@ ADR-0017; no se cambia el código, porque un almacén lento lo es igual en mitad
 **D. La reanudación puede seguir tardando hasta 30 s.** Ahora la espera **se ve** (el control lo dice), pero no se
 acorta. Acortarla es otra decisión, y pasa por preguntarse cuánto tiene sentido esperar a un almacén colgado.
 
+## 118. Defectos del INGLÉS que la traducción destapa y no arregla (2026-12-03)
+
+La migración al catálogo no cambia el inglés visible, a propósito. Pero al escribir el español aparecen defectos
+del inglés que ya estaban, y conviene apuntarlos en vez de arrastrarlos:
+
+**A. «1 songs».** `toastSongsCount` y `bulkDeferralMessage` dicen «1 songs» / «1 songs will download now» cuando el
+número es 1. En español ya concuerdan (contexto `'one'`, ADR-0045 adenda). Arreglarlo en inglés es separar la clave
+y tocar las pruebas que fijan el texto viejo.
+
+**B. Tamaños con unidad fija.** `formatBytes` (justo antes de la sección 27-28 de `app_strings.dart`) escribe «MB»
+con punto decimal; es la misma clase abierta que los decimales y los miles (`m30-appearance.md`, corrección del
+tramo 9).
+
 ## 117. La revisión ADELANTADA del idioma: lo que deja abierto a propósito (2026-12-02)
 
 Pedí una revisión **a los cuatro tramos**, no al final, con un argumento de coste: quedan **veinte y pico** tramos

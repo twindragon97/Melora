@@ -259,11 +259,11 @@ void main() {
 
   Future<void> requestNine(
     WidgetTester tester, {
-    String confirm = AppStrings.downloadConfirmAction,
+    String? confirm,
   }) async {
     await tester.tap(find.text('Nine'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(confirm).last);
+    await tester.tap(find.text(confirm ?? AppStrings.downloadConfirmAction).last);
     await tester.pump();
   }
 

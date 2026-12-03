@@ -168,7 +168,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   style: AppTypography.lead.copyWith(height: 1.5),
                 ),
                 const SizedBox(height: 24),
-                const FieldLabel(AppStrings.resetPasswordCodeLabel),
+                FieldLabel(AppStrings.resetPasswordCodeLabel),
                 const SizedBox(height: 8),
                 FieldBox(
                   controller: _codeController,
@@ -183,7 +183,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   _InlineMessage(_codeError!),
                 ],
                 const SizedBox(height: 14),
-                const FieldLabel(AppStrings.resetPasswordNewLabel),
+                FieldLabel(AppStrings.resetPasswordNewLabel),
                 const SizedBox(height: 7),
                 FieldBox(
                   controller: _passwordController,
@@ -196,7 +196,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                   _InlineMessage(_passwordError!),
                 ],
                 const SizedBox(height: 14),
-                const FieldLabel(AppStrings.resetPasswordConfirmLabel),
+                FieldLabel(AppStrings.resetPasswordConfirmLabel),
                 const SizedBox(height: 7),
                 FieldBox(
                   controller: _confirmController,

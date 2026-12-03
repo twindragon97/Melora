@@ -429,55 +429,69 @@ abstract final class AppStrings {
 
   // Reset password sin sesión (M24a-4 C2). Textos propios: los marcos no
   // dibujan esta pantalla.
-  static const String resetPasswordEntry = 'Reset password';
-  static const String resetPasswordTitle = 'Reset password';
-  static const String resetPasswordLead =
-      'Paste the reset code or the whole reset link your admin sent you, then choose a new password.';
-  static const String resetPasswordCodeLabel = 'Reset code or link';
-  static const String resetPasswordNewLabel = 'New password';
-  static const String resetPasswordConfirmLabel = 'Confirm password';
-  static const String resetPasswordSubmit = 'Set new password';
-  static const String resetPasswordSubmitting = 'Setting password…';
-  static const String resetPasswordCodeRequired =
-      'Paste the reset code or link.';
-  static const String resetPasswordInvalid =
-      "This reset link isn't valid. It may have expired, been used or been replaced. Ask your admin for a new one.";
-  static const String resetPasswordUnavailable =
-      "The server can't reset passwords right now. Try again later.";
-  static const String resetPasswordFailed =
-      "Couldn't set the new password. Check your connection and try again.";
+  static String get resetPasswordEntry => AppCatalog.of('Reset password');
+  static String get resetPasswordTitle => AppCatalog.of('Reset password');
+  static String get resetPasswordLead => AppCatalog.of(
+    'Paste the reset code or the whole reset link your admin sent you, then choose a new password.',
+  );
+  static String get resetPasswordCodeLabel =>
+      AppCatalog.of('Reset code or link');
+  static String get resetPasswordNewLabel => AppCatalog.of('New password');
+  static String get resetPasswordConfirmLabel =>
+      AppCatalog.of('Confirm password');
+  static String get resetPasswordSubmit => AppCatalog.of('Set new password');
+  static String get resetPasswordSubmitting =>
+      AppCatalog.of('Setting password…');
+  static String get resetPasswordCodeRequired =>
+      AppCatalog.of('Paste the reset code or link.');
+  static String get resetPasswordInvalid => AppCatalog.of(
+    "This reset link isn't valid. It may have expired, been used or been replaced. Ask your admin for a new one.",
+  );
+  static String get resetPasswordUnavailable => AppCatalog.of(
+    "The server can't reset passwords right now. Try again later.",
+  );
+  static String get resetPasswordFailed => AppCatalog.of(
+    "Couldn't set the new password. Check your connection and try again.",
+  );
   static String resetPasswordRateLimited(int seconds) =>
-      'Too many attempts. Wait $seconds s and try again.';
-  static const String resetPasswordDone =
-      'Your password was changed. Sign in with your new password.';
+      AppCatalog.of(
+        'Too many attempts. Wait {seconds} s and try again.',
+      ).replaceAll('{seconds}', '$seconds');
+  static String get resetPasswordDone => AppCatalog.of(
+    'Your password was changed. Sign in with your new password.',
+  );
 
   /// `docs/specifications/m3-login.md` §6.2: servidor inalcanzable o `5xx`
   /// durante el login. A propósito distinto del error de credenciales: no
   /// saca al usuario de la pantalla, solo explica que fue la red.
-  static const String loginServerUnreachable =
-      "Couldn't reach the server. Check your connection and try again.";
+  static String get loginServerUnreachable => AppCatalog.of(
+    "Couldn't reach the server. Check your connection and try again.",
+  );
 
   /// `docs/specifications/m4-sessions.md` §8.5 y §11 (pregunta P3, decidida
   /// el 2026-09-25): lo que ve el usuario cuando el servidor cierra su
   /// sesión (revocada, o reutilización de un refresh token detectada).
   /// Reutiliza el mismo hueco de mensaje que `loginInvalidCredentials`, no
   /// una pantalla nueva.
-  static const String loginSessionEnded = 'Your session ended. Sign in again.';
+  static String get loginSessionEnded =>
+      AppCatalog.of('Your session ended. Sign in again.');
 
   /// M24a-2 C3: la cuenta se desactivó (evento `account.status_changed` o
   /// `session.revoked` con `account_disabled`). Si el evento no llega, el
   /// servidor no distingue este caso de una sesión revocada
   /// (`auth.session_revoked`) y sale `loginSessionEnded`.
-  static const String loginAccountDisabled =
-      'Your account has been disabled. Contact the administrator.';
+  static String get loginAccountDisabled => AppCatalog.of(
+    'Your account has been disabled. Contact the administrator.',
+  );
 
   /// M24a-2 C3: `session.revoked` con `password_changed`.
-  static const String loginPasswordChanged =
-      'Your password was changed. Sign in again.';
+  static String get loginPasswordChanged =>
+      AppCatalog.of('Your password was changed. Sign in again.');
 
   /// M24a-2 C3: `session.revoked` con `user_revoked*`.
-  static const String loginSessionRevokedElsewhere =
-      'This session was signed out from another device. Sign in again.';
+  static String get loginSessionRevokedElsewhere => AppCatalog.of(
+    'This session was signed out from another device. Sign in again.',
+  );
 
   /// M24a-2 C3: texto de login según el `reason_code` de `session.revoked`.
   static String loginMessageForRevocation(String? reasonCode) =>
@@ -495,18 +509,21 @@ abstract final class AppStrings {
   /// entra**. Antes la app fingía que eras un oyente y escondía la
   /// administración sin explicar nada, que es peor: parecía que faltaban
   /// funciones en vez de que faltaba una respuesta.
-  static const String loginProfileUnavailable =
-      "Signed in, but your profile couldn't be loaded. Try again.";
+  static String get loginProfileUnavailable => AppCatalog.of(
+    "Signed in, but your profile couldn't be loaded. Try again.",
+  );
 
   /// Texto propio (no de Spotify): tras registrarse, la cuenta existe pero la
   /// sesión no se pudo abrir, y el login debe decir eso y no «perfil».
-  static const String registerAccountCreatedSignIn =
-      'Your account was created. Sign in to continue.';
+  static String get registerAccountCreatedSignIn =>
+      AppCatalog.of('Your account was created. Sign in to continue.');
 
   /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
   /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
   static String loginRateLimitedMessage(int retryAfterSeconds) {
-    return 'Too many attempts. Try again in ${retryAfterSeconds}s.';
+    return AppCatalog.of(
+      'Too many attempts. Try again in {seconds}s.',
+    ).replaceAll('{seconds}', '$retryAfterSeconds');
   }
 
   // ---------------------------------------------------------------------
@@ -3300,40 +3317,53 @@ abstract final class AppStrings {
   // 27-28. Track actions / Add to playlist.
   // ---------------------------------------------------------------------
 
-  static const String trackActionsSheetTitle = 'Track options';
-  static const String addToPlaylistSheetTitle = 'Add to playlist';
-  static const String addToPlaylistCreateNew = 'New playlist';
+  static String get trackActionsSheetTitle => AppCatalog.of('Track options');
+  static String get addToPlaylistSheetTitle => AppCatalog.of('Add to playlist');
+  static String get addToPlaylistCreateNew => AppCatalog.of('New playlist');
 
   /// `D-03`: las playlists son privadas, y la hoja lo dice (M:L1356).
-  static const String addToPlaylistSheetSubtitle =
-      'Your playlists are private. Nobody else on the server sees them.';
-  static String addToPlaylistRowSubtitle(int count) => '$count · private';
-  static String addedToPlaylist(String name) => 'Added to $name';
-  static const String addToPlaylistFailed =
-      "Couldn't add the track to the playlist. Try again";
+  static String get addToPlaylistSheetSubtitle => AppCatalog.of(
+    'Your playlists are private. Nobody else on the server sees them.',
+  );
+  static String addToPlaylistRowSubtitle(int count) =>
+      AppCatalog.of('{count} · private').replaceAll('{count}', '$count');
+  static String addedToPlaylist(String name) =>
+      AppCatalog.of('Added to {name}').replaceAll('{name}', name);
+  static String get addToPlaylistFailed =>
+      AppCatalog.of("Couldn't add the track to the playlist. Try again");
 
   /// Diálogo de duplicado (D-175). Textos de foros de Spotify, revisables
   /// (`playlists-research.md` §1).
-  static const String addToPlaylistDuplicateTitle = 'Already added';
+  static String get addToPlaylistDuplicateTitle =>
+      AppCatalog.of('Already added');
   static String addToPlaylistDuplicateBody(String name) =>
-      'This track is already in “$name”.';
-  static const String addToPlaylistAddAnyway = 'Add anyway';
-  static const String addToPlaylistDontAdd = "Don't add";
+      AppCatalog.of(
+        'This track is already in “{name}”.',
+      ).replaceAll('{name}', name);
+  static String get addToPlaylistAddAnyway => AppCatalog.of('Add anyway');
+  static String get addToPlaylistDontAdd => AppCatalog.of("Don't add");
 
   // Confirmaciones y avisos del flujo de descarga.
-  static const String downloadConfirmTitle = 'Download this track?';
+  static String get downloadConfirmTitle =>
+      AppCatalog.of('Download this track?');
   static String downloadConfirmMessage(String title) =>
-      '“$title” is not on your server yet. Melora will download it so you can '
-      'play it.';
-  static const String downloadConfirmAction = 'Download';
+      AppCatalog.of(
+        '“{title}” is not on your server yet. Melora will download it so you '
+        'can play it.',
+      ).replaceAll('{title}', title);
+  static String get downloadConfirmAction => AppCatalog.of('Download');
 
   /// Misma hoja cuando la acción de la fila es Try again (fila `failed`).
-  static const String retryConfirmTitle = 'Try downloading again?';
+  static String get retryConfirmTitle =>
+      AppCatalog.of('Try downloading again?');
   static String retryConfirmMessage(String title) =>
-      '“$title” failed to download before. Melora will try to download it '
-      'again.';
+      AppCatalog.of(
+        '“{title}” failed to download before. Melora will try to download it '
+        'again.',
+      ).replaceAll('{title}', title);
   static String get retryConfirmAction => actionRetryDownload;
-  static const String downloadRequested = 'Added to your downloads';
+  static String get downloadRequested =>
+      AppCatalog.of('Added to your downloads');
 
   /// Toast al pedir una descarga, con el formato del prototipo
   /// ("Downloading · Thunderstruck", M:L1095). Se dice "Requested" porque la
@@ -3346,21 +3376,27 @@ abstract final class AppStrings {
   /// `previous_failure_skipped`) tienen cada una su propio texto, más abajo,
   /// porque significan cosas distintas y decir "Requested" en las cuatro
   /// sería la misma mentira otra vez.
-  static String downloadRequestedFor(String title) => 'Requested · $title';
+  static String downloadRequestedFor(String title) =>
+      AppCatalog.of('Requested · {title}').replaceAll('{title}', title);
 
   /// Download externo (auditoría H1): no dice si se creó o se unió.
-  static String downloadStartedFor(String title) => 'Download started · $title';
+  static String downloadStartedFor(String title) =>
+      AppCatalog.of('Download started · {title}').replaceAll('{title}', title);
 
   /// `already_in_pool`: no hubo ninguna solicitud, la pista ya estaba.
   static String downloadAlreadyOnServer(String title) =>
-      '“$title” is already on your server';
+      AppCatalog.of(
+        '“{title}” is already on your server',
+      ).replaceAll('{title}', title);
 
   /// `previous_failure_skipped`: el servidor no reintenta solo una descarga
   /// que ya le falló a este usuario. Sale cuando un Download sin reintento
   /// explícito se topa con ese fallo previo; el remedio es el Try again de la
   /// fila ([actionRetryDownload]), que este aviso no dispara por sí mismo.
   static String downloadPreviousFailureSkipped(String title) =>
-      '“$title” failed before. Use “Try again” to retry it.';
+      AppCatalog.of(
+        '“{title}” failed before. Use “Try again” to retry it.',
+      ).replaceAll('{title}', title);
 
   /// `403` de `POST /me/downloads`: mismo permiso que `downloads.request`
   /// retirado, mismo texto que [needsPickNotAllowed].
@@ -3372,148 +3408,204 @@ abstract final class AppStrings {
   // este servidor no la reconoce (el hallazgo del owner: lo vio con tablas
   // que faltaban en el servidor, y el texto anterior le hizo pensar que la
   // pista había desaparecido).
-  static const String downloadTrackNotFound =
-      "This server doesn't recognize that track.";
+  static String get downloadTrackNotFound =>
+      AppCatalog.of("This server doesn't recognize that track.");
 
   /// `404` con `code: "api.route_not_found"`: la ruta no existe en este
   /// servidor. No es la pista -- es el servidor el que le falta algo --, así
   /// que el texto apunta ahí y no a "intenta de nuevo" ni a nada sobre la
   /// pista, para no repetir el malentendido de `downloadTrackNotFound`.
-  static const String downloadServerOutdated =
-      "This server doesn't support downloads yet. It may need an update.";
-  static const String downloadIdentityNotConfirmed =
-      "This track's identity isn't confirmed yet. Try again in a moment.";
-  static const String downloadRequestInvalid =
-      "Melora couldn't process that download request.";
-  static const String downloadQuotaExceeded =
-      'Too many downloads are active right now. Try again shortly.';
-  static const String downloadRequestFailed =
-      "Melora couldn't reach the server to request this download.";
+  static String get downloadServerOutdated => AppCatalog.of(
+    "This server doesn't support downloads yet. It may need an update.",
+  );
+  static String get downloadIdentityNotConfirmed => AppCatalog.of(
+    "This track's identity isn't confirmed yet. Try again in a moment.",
+  );
+  static String get downloadRequestInvalid =>
+      AppCatalog.of("Melora couldn't process that download request.");
+  static String get downloadQuotaExceeded => AppCatalog.of(
+    'Too many downloads are active right now. Try again shortly.',
+  );
+  static String get downloadRequestFailed => AppCatalog.of(
+    "Melora couldn't reach the server to request this download.",
+  );
 
   // Download de un resultado externo (M7 C6, m7-search.md §3.1.4): un texto
   // por código estable. Solo `externalDownloadServerUnavailable` y
   // `externalDownloadNetwork` hablan del servidor de Melora.
-  static const String externalDownloadClickInFlight =
-      'Another download from search is still being set up. Try again in a '
-      'moment.';
-  static const String externalDownloadDailyCap =
-      "You've reached today's limit for downloads from search results. Try "
-      'again tomorrow.';
-  static const String externalDownloadTooManyActive =
-      'You already have too many downloads in progress. Try again when some '
-      'finish.';
-  static const String externalDownloadRateLimited =
-      "You're downloading from search too fast. Wait a few seconds.";
-  static const String externalDownloadNotOfficial =
-      'Only official songs can be downloaded from search results. This one '
-      "isn't.";
-  static const String externalDownloadNotAudio =
-      'Only the audio version of a song can be downloaded. This one is a '
-      'music video.';
-  static const String externalDownloadDurationMissing =
-      "This result has no duration, so it can't be downloaded.";
-  static const String externalDownloadDetailsIncomplete =
-      "This result is missing its title or artist, so it can't be "
-      'downloaded.';
-  static const String externalDownloadProviderUnavailable =
-      'The music provider is not responding right now. Try again shortly.';
-  static const String externalDownloadServerUnavailable =
-      'Your server is busy right now. Try again shortly.';
-  static const String externalDownloadInvalidRequest =
-      "Melora couldn't process that download request.";
-  static const String externalDownloadUnexpected =
-      'The server answered with something Melora did not understand.';
+  static String get externalDownloadClickInFlight => AppCatalog.of(
+    'Another download from search is still being set up. Try again in a '
+    'moment.',
+  );
+  static String get externalDownloadDailyCap => AppCatalog.of(
+    "You've reached today's limit for downloads from search results. Try "
+    'again tomorrow.',
+  );
+  static String get externalDownloadTooManyActive => AppCatalog.of(
+    'You already have too many downloads in progress. Try again when some '
+    'finish.',
+  );
+  static String get externalDownloadRateLimited => AppCatalog.of(
+    "You're downloading from search too fast. Wait a few seconds.",
+  );
+  static String get externalDownloadNotOfficial => AppCatalog.of(
+    'Only official songs can be downloaded from search results. This one '
+    "isn't.",
+  );
+  static String get externalDownloadNotAudio => AppCatalog.of(
+    'Only the audio version of a song can be downloaded. This one is a '
+    'music video.',
+  );
+  static String get externalDownloadDurationMissing => AppCatalog.of(
+    "This result has no duration, so it can't be downloaded.",
+  );
+  static String get externalDownloadDetailsIncomplete => AppCatalog.of(
+    "This result is missing its title or artist, so it can't be "
+    'downloaded.',
+  );
+  static String get externalDownloadProviderUnavailable => AppCatalog.of(
+    'The music provider is not responding right now. Try again shortly.',
+  );
+  static String get externalDownloadServerUnavailable =>
+      AppCatalog.of('Your server is busy right now. Try again shortly.');
+  static String get externalDownloadInvalidRequest =>
+      AppCatalog.of("Melora couldn't process that download request.");
+  static String get externalDownloadUnexpected => AppCatalog.of(
+    'The server answered with something Melora did not understand.',
+  );
 
   /// Toasts del corazón (M:L914).
-  static const String favAdded = 'Added to your Liked Songs';
-  static const String favRemoved = 'Removed from Liked Songs';
+  static String get favAdded => AppCatalog.of('Added to your Liked Songs');
+  static String get favRemoved => AppCatalog.of('Removed from Liked Songs');
 
   /// Los mismos toasts en el prototipo de escritorio (D:L882), en minúsculas.
-  static const String favAddedDesktop = 'Added to your liked songs';
-  static const String favRemovedDesktop = 'Removed from liked songs';
+  static String get favAddedDesktop =>
+      AppCatalog.of('Added to your liked songs');
+  static String get favRemovedDesktop =>
+      AppCatalog.of('Removed from liked songs');
 
   /// Nota de la tarjeta de estado de una lista (M:L931, `D-82` §8).
-  static const String detailPriorityNote =
-      'Tracks download in the order you see them. '
-      'Tap a queued track to download it next.';
-  static const String downloadAllRequested =
-      'Missing tracks added to your '
-      'downloads';
+  static String get detailPriorityNote => AppCatalog.of(
+    'Tracks download in the order you see them. '
+    'Tap a queued track to download it next.',
+  );
+  static String get downloadAllRequested => AppCatalog.of(
+    'Missing tracks added to your '
+    'downloads',
+  );
 
   /// Toast de `nothing_missing` (m14-download-all.md §13.5).
-  static const String downloadAllNothingMissing =
-      'Everything here is already on your server';
-  static const String downloadCancelled = 'Download request cancelled';
+  static String get downloadAllNothingMissing =>
+      AppCatalog.of('Everything here is already on your server');
+  static String get downloadCancelled =>
+      AppCatalog.of('Download request cancelled');
 
   // Aviso del tope diario en el álbum externo (D-219, m14-download-all.md §13.5).
-  static const String bulkDeferralTitle = 'Daily download limit';
-  static String bulkDeferralMessage(int fitsToday, int later) =>
-      '$fitsToday songs will download now. The other $later will start '
-      'automatically as your daily limit frees up.';
-  static const String bulkDeferralConfirm = 'Download';
+  static String get bulkDeferralTitle =>
+      AppCatalog.of('Daily download limit');
+  static String bulkDeferralMessage(int fitsToday, int later) {
+    // El inglés es el mismo en los cuatro casos (también dice «1 songs»); el
+    // español concuerda con cada número, así que cada caso lleva su frase.
+    final String text = switch ((fitsToday == 1, later == 1)) {
+      (true, true) => AppCatalog.of(
+        '{fitsToday} songs will download now. The other {later} will start '
+        'automatically as your daily limit frees up.',
+        context: 'one one',
+      ),
+      (true, false) => AppCatalog.of(
+        '{fitsToday} songs will download now. The other {later} will start '
+        'automatically as your daily limit frees up.',
+        context: 'one many',
+      ),
+      (false, true) => AppCatalog.of(
+        '{fitsToday} songs will download now. The other {later} will start '
+        'automatically as your daily limit frees up.',
+        context: 'many one',
+      ),
+      (false, false) => AppCatalog.of(
+        '{fitsToday} songs will download now. The other {later} will start '
+        'automatically as your daily limit frees up.',
+      ),
+    };
+    return text
+        .replaceAll('{fitsToday}', '$fitsToday')
+        .replaceAll('{later}', '$later');
+  }
+  static String get bulkDeferralConfirm => AppCatalog.of('Download');
 
   /// Cuando `GET /me/downloads` no lista ninguna solicitud propia para esta
   /// pista: no hay nada que cancelar (ya terminó, falló, se canceló antes, o
   /// esa solicitud nunca llegó a existir para este usuario). Decirlo así, en
   /// vez de "cancelado", es lo que evita repetir el defecto medido por el
   /// owner -- un toast que afirma más de lo que el servidor confirmó.
-  static const String downloadCancelNothingToCancel =
-      "There's no active download of yours to cancel.";
+  static String get downloadCancelNothingToCancel =>
+      AppCatalog.of("There's no active download of yours to cancel.");
 
   /// `403` de `POST .../cancel`: falta `downloads.manage.own`
   /// (ADR-0011 §10.6).
-  static const String downloadCancelNotAllowed =
-      "You don't have permission to cancel downloads.";
+  static String get downloadCancelNotAllowed =>
+      AppCatalog.of("You don't have permission to cancel downloads.");
 
   /// `404` con `code: "api.route_not_found"`: igual que
   /// [downloadServerOutdated], pero para la ruta de cancelar.
-  static const String downloadCancelServerOutdated =
-      "This server doesn't support cancelling downloads yet. It may need an "
-      'update.';
+  static String get downloadCancelServerOutdated => AppCatalog.of(
+    "This server doesn't support cancelling downloads yet. It may need an "
+    'update.',
+  );
 
   /// Cualquier otro fallo al cancelar -- de red, de `GET /me/downloads` al
   /// buscar el `job_id`, o una respuesta que no encaja con el contrato.
   /// Nunca dice "cancelado": nada se confirmó.
-  static const String downloadCancelFailed =
-      "Melora couldn't reach the server to cancel this download.";
+  static String get downloadCancelFailed => AppCatalog.of(
+    "Melora couldn't reach the server to cancel this download.",
+  );
 
   /// `D-09`: si la pista ya se está descargando para este usuario, no se crea
   /// otra solicitud; solo se le enseña el progreso que ya existe.
-  static const String downloadAlreadyInProgress =
-      'This track is already downloading';
-  static const String toastPlayingNext = 'Playing next';
-  static const String toastAddedToQueue = 'Added to queue';
+  static String get downloadAlreadyInProgress =>
+      AppCatalog.of('This track is already downloading');
+  static String get toastPlayingNext => AppCatalog.of('Playing next');
+  static String get toastAddedToQueue => AppCatalog.of('Added to queue');
 
   /// Aviso al terminar una descarga o un lote (M16 C4): `stAvailable · ‹x›` de
   /// M (L1072).
   static String toastOnYourServer(String subject) =>
-      'On your server · $subject';
+      AppCatalog.of('On your server · {subject}').replaceAll('{subject}', subject);
 
   /// Lote con fallos: «2 of 3 on your server · ‹lista›» (propuesta propia).
   static String toastBatchPartial(int available, int total, String subject) =>
-      '$available of $total on your server · $subject';
+      AppCatalog.of('{available} of {total} on your server · {subject}')
+          .replaceAll('{available}', '$available')
+          .replaceAll('{total}', '$total')
+          .replaceAll('{subject}', subject);
 
   /// Nombre de reserva de un lote cuya lista no está cargada.
-  static String toastSongsCount(int count) => '$count songs';
-  static const String nothingToPlayYet =
-      'Nothing here is on your server yet. Download something first.';
+  static String toastSongsCount(int count) =>
+      (count == 1
+              ? AppCatalog.of('{count} songs', context: 'one')
+              : AppCatalog.of('{count} songs'))
+          .replaceAll('{count}', '$count');
+  static String get nothingToPlayYet => AppCatalog.of(
+    'Nothing here is on your server yet. Download something first.',
+  );
 
   /// P7 (M17): el ticket de audio no llegó, o el motor no pudo cargar/
   /// reproducir la fuente tras reintentarlo una vez. Un mensaje genérico a
   /// propósito -- `D-37` prohíbe prometer un motivo que el cliente no
   /// puede distinguir todavía (ticket caducado, asset retirado, corte de
   /// red real).
-  static const String playbackFailed =
-      "Melora couldn't play this track. Try again in a moment.";
+  static String get playbackFailed => AppCatalog.of(
+    "Melora couldn't play this track. Try again in a moment.",
+  );
 
   // ---------------------------------------------------------------------
   // Genéricos.
   // ---------------------------------------------------------------------
 
-  static const String cancel = 'Cancel';
-  static const String confirm = 'Confirm';
-  static const String retry = 'Retry';
-  static const String close = 'Close';
+  static String get cancel => AppCatalog.of('Cancel');
+  static String get confirm => AppCatalog.of('Confirm');
+  static String get retry => AppCatalog.of('Retry');
+  static String get close => AppCatalog.of('Close');
 
   // ---------------------------------------------------------------------
   // Bloque B5: arranque, shells y navegación. Títulos de pantallas que

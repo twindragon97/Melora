@@ -259,7 +259,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
             if (widget.onCancel != null) ...<Widget>[
               TextButton(
                 onPressed: _saving ? null : widget.onCancel,
-                child: const Text(AppStrings.cancel),
+                child: Text(AppStrings.cancel),
               ),
               const SizedBox(width: 8),
             ],

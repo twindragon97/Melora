@@ -179,3 +179,16 @@ de fila — «Failed» es «Falló» en una fila y tiene que ser «Fallidas» ba
 
 **[RIESGO]** Un contexto es una etiqueta libre; si aparecen muchos distintos para lo mismo («count», «counter»…),
 fijar la lista. Disparador: el tercer contexto distinto.
+
+**Lista fijada (2026-12-03, disparada en el tramo 13 con siete contextos).** Son dos clases, y no se añade una
+tercera sin decidirlo aquí:
+
+1. **Uso del texto en pantalla:** `'count'` (rótulo bajo un recuento, plural), `'role'` (nombre de un rol de
+   cuenta), `'password'` (Ver/Ocultar de un campo de contraseña).
+2. **Número cuando el inglés no distingue singular y plural:** `'one'` para un único número que vale 1; y para
+   dos números, `'one one'`, `'one many'` y `'many one'`, con la clave pelada como caso «varios y varios». Sólo se
+   usa cuando **el inglés visible es el mismo en todos los casos** (p. ej. `toastSongsCount` dice «1 songs»); si
+   el inglés ya tiene una frase por caso, cada caso lleva **su propia clave**, sin contexto (modelo: `profileMeta`).
+
+Que el inglés diga «1 songs» es un defecto **anterior** a M30 y queda fuera: arreglarlo cambiaría el inglés visible,
+que esta migración no toca (`improvements.md`).

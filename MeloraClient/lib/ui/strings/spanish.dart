@@ -1049,4 +1049,144 @@ const Map<String, String> spanishTable = <String, String>{
   'Confirm password': 'Confirmar contraseña', // M
   'Passwords do not match.': 'Las contraseñas no coinciden.', // M
   'Create account': 'Crear cuenta', // M
+  // 3 y 27-28. Restablecer contraseña y acciones de pista (tramo 13).
+  // Reutilizadas de antes: «New password», «Confirm password», «Add to
+  // playlist», «New playlist», «Download», «Cancel», «Retry» y «{count} songs».
+  'Reset password': 'Restablecer contraseña', // M
+  'Paste the reset code or the whole reset link your admin sent you, then choose a new password.':
+      'Pega el código de restablecimiento o el enlace completo que te envió tu administrador y elige una contraseña nueva.', // M
+  'Reset code or link': 'Código o enlace de restablecimiento', // M
+  'Set new password': 'Establecer contraseña nueva', // M
+  'Setting password…': 'Estableciendo contraseña…', // M
+  'Paste the reset code or link.':
+      'Pega el código o el enlace de restablecimiento.', // M
+  "This reset link isn't valid. It may have expired, been used or been replaced. Ask your admin for a new one.":
+      'Este enlace de restablecimiento no es válido. Puede haber caducado, haberse usado o haberse sustituido por otro. Pide uno nuevo a tu administrador.', // M
+  "The server can't reset passwords right now. Try again later.":
+      'El servidor no puede restablecer contraseñas ahora mismo. Inténtalo más tarde.', // M
+  "Couldn't set the new password. Check your connection and try again.":
+      'No se pudo establecer la contraseña nueva. Revisa tu conexión e inténtalo de nuevo.', // M
+  'Too many attempts. Wait {seconds} s and try again.':
+      'Demasiados intentos. Espera {seconds} s e inténtalo de nuevo.', // M
+  'Your password was changed. Sign in with your new password.':
+      'Tu contraseña se ha cambiado. Entra con tu contraseña nueva.', // M
+  "Couldn't reach the server. Check your connection and try again.":
+      'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.', // M
+  'Your session ended. Sign in again.':
+      'Tu sesión ha terminado. Vuelve a entrar.', // M
+  'Your account has been disabled. Contact the administrator.':
+      'Tu cuenta se ha desactivado. Contacta con el administrador.', // M
+  'Your password was changed. Sign in again.':
+      'Tu contraseña se ha cambiado. Vuelve a entrar.', // M
+  'This session was signed out from another device. Sign in again.':
+      'Esta sesión se cerró desde otro dispositivo. Vuelve a entrar.', // M
+  "Signed in, but your profile couldn't be loaded. Try again.":
+      'Has entrado, pero no se pudo cargar tu perfil. Inténtalo de nuevo.', // M
+  'Your account was created. Sign in to continue.':
+      'Tu cuenta se ha creado. Entra para continuar.', // M
+  'Too many attempts. Try again in {seconds}s.':
+      'Demasiados intentos. Inténtalo de nuevo en {seconds} s.', // M
+  'Track options': 'Opciones de la pista', // M
+  'Your playlists are private. Nobody else on the server sees them.':
+      'Tus playlists son privadas. Nadie más en el servidor las ve.', // T
+  '{count} · private': '{count} · privada', // T (private → privada)
+  'Added to {name}': 'Añadida a {name}', // M
+  "Couldn't add the track to the playlist. Try again":
+      'No se pudo añadir la pista a la playlist. Inténtalo de nuevo', // M
+  'Already added': 'Ya añadida', // M
+  'This track is already in “{name}”.':
+      'Esta pista ya está en «{name}».', // M
+  'Add anyway': 'Añadir de todos modos', // M
+  "Don't add": 'No añadir', // M
+  'Download this track?': '¿Descargar esta pista?', // M
+  '“{title}” is not on your server yet. Melora will download it so you can play it.':
+      '«{title}» aún no está en tu servidor. Melora la descargará para que puedas reproducirla.', // M
+  'Try downloading again?': '¿Volver a intentar la descarga?', // M
+  '“{title}” failed to download before. Melora will try to download it again.':
+      'La descarga de «{title}» falló antes. Melora volverá a intentarla.', // M
+  'Added to your downloads': 'Añadida a tus descargas', // M
+  'Requested · {title}': 'Solicitada · {title}', // M
+  'Download started · {title}': 'Descarga iniciada · {title}', // M
+  '“{title}” is already on your server':
+      '«{title}» ya está en tu servidor', // M
+  '“{title}” failed before. Use “Try again” to retry it.':
+      '«{title}» falló antes. Usa «Reintentar» para volver a probar.', // M (Try again = Reintentar, D)
+  "This server doesn't recognize that track.":
+      'Este servidor no reconoce esa pista.', // M
+  "This server doesn't support downloads yet. It may need an update.":
+      'Este servidor aún no admite descargas. Puede que necesite una actualización.', // M
+  "This track's identity isn't confirmed yet. Try again in a moment.":
+      'La identidad de esta pista aún no está confirmada. Inténtalo de nuevo en un momento.', // M
+  "Melora couldn't process that download request.":
+      'Melora no pudo procesar esa solicitud de descarga.', // M
+  'Too many downloads are active right now. Try again shortly.':
+      'Hay demasiadas descargas activas ahora mismo. Inténtalo de nuevo en breve.', // M
+  "Melora couldn't reach the server to request this download.":
+      'Melora no pudo conectar con el servidor para solicitar esta descarga.', // M
+  'Another download from search is still being set up. Try again in a moment.':
+      'Otra descarga desde la búsqueda aún se está preparando. Inténtalo de nuevo en un momento.', // M
+  "You've reached today's limit for downloads from search results. Try again tomorrow.":
+      'Has llegado al límite de hoy para descargas desde los resultados de búsqueda. Inténtalo de nuevo mañana.', // M
+  'You already have too many downloads in progress. Try again when some finish.':
+      'Ya tienes demasiadas descargas en curso. Inténtalo de nuevo cuando terminen algunas.', // M
+  "You're downloading from search too fast. Wait a few seconds.":
+      'Estás descargando desde la búsqueda demasiado rápido. Espera unos segundos.', // M
+  "Only official songs can be downloaded from search results. This one isn't.":
+      'Desde los resultados de búsqueda solo se pueden descargar canciones oficiales. Esta no lo es.', // M
+  'Only the audio version of a song can be downloaded. This one is a music video.':
+      'Solo se puede descargar la versión de audio de una canción. Esta es un videoclip.', // M
+  "This result has no duration, so it can't be downloaded.":
+      'Este resultado no tiene duración, así que no se puede descargar.', // M
+  "This result is missing its title or artist, so it can't be downloaded.":
+      'A este resultado le falta el título o el artista, así que no se puede descargar.', // M
+  'The music provider is not responding right now. Try again shortly.':
+      'El proveedor de música no responde ahora mismo. Inténtalo de nuevo en breve.', // M
+  'Your server is busy right now. Try again shortly.':
+      'Tu servidor está ocupado ahora mismo. Inténtalo de nuevo en breve.', // M
+  'The server answered with something Melora did not understand.':
+      'El servidor respondió algo que Melora no entendió.', // M
+  // Los dos de móvil dicen «Liked Songs» y los de escritorio «liked songs»;
+  // el owner tiene una sola frase para el elemento, la de escritorio.
+  'Added to your Liked Songs': 'Añadida a tus favoritos', // T adaptada (favAdded)
+  'Removed from Liked Songs': 'Quitada de favoritos', // T adaptada (favRemoved)
+  'Added to your liked songs': 'Añadida a tus favoritos', // T (favAdded)
+  'Removed from liked songs': 'Quitada de favoritos', // T (favRemoved)
+  'Tracks download in the order you see them. Tap a queued track to download it next.':
+      'Las pistas se descargan en el orden que ves. Toca una pista en cola para descargarla la siguiente.', // M
+  'Missing tracks added to your downloads':
+      'Pistas que faltan añadidas a tus descargas', // M
+  'Everything here is already on your server':
+      'Todo lo de aquí ya está en tu servidor', // M
+  'Download request cancelled': 'Solicitud de descarga cancelada', // M
+  'Daily download limit': 'Límite diario de descargas', // M
+  // Los cuatro casos de 1 / varias: el inglés es el mismo en todos.
+  '{fitsToday} songs will download now. The other {later} will start automatically as your daily limit frees up.':
+      '{fitsToday} canciones se descargarán ahora. Las otras {later} empezarán automáticamente cuando se libere tu límite diario.', // M
+  '{fitsToday} songs will download now. The other {later} will start automatically as your daily limit frees up.@@one one':
+      '{fitsToday} canción se descargará ahora. {later} más empezará automáticamente cuando se libere tu límite diario.', // M
+  '{fitsToday} songs will download now. The other {later} will start automatically as your daily limit frees up.@@one many':
+      '{fitsToday} canción se descargará ahora. Las otras {later} empezarán automáticamente cuando se libere tu límite diario.', // M
+  '{fitsToday} songs will download now. The other {later} will start automatically as your daily limit frees up.@@many one':
+      '{fitsToday} canciones se descargarán ahora. {later} más empezará automáticamente cuando se libere tu límite diario.', // M
+  "There's no active download of yours to cancel.":
+      'No tienes ninguna descarga activa que cancelar.', // M
+  "You don't have permission to cancel downloads.":
+      'No tienes permiso para cancelar descargas.', // M
+  "This server doesn't support cancelling downloads yet. It may need an update.":
+      'Este servidor aún no admite cancelar descargas. Puede que necesite una actualización.', // M
+  "Melora couldn't reach the server to cancel this download.":
+      'Melora no pudo conectar con el servidor para cancelar esta descarga.', // M
+  'This track is already downloading': 'Esta pista ya se está descargando', // M
+  'Playing next': 'Se reproducirá a continuación', // M
+  'Added to queue': 'Añadida a la cola', // M
+  'On your server · {subject}': 'En tu servidor · {subject}', // D stAvailable
+  '{available} of {total} on your server · {subject}':
+      '{available} de {total} en tu servidor · {subject}', // M
+  '{count} songs@@one': '{count} canción', // M
+  'Nothing here is on your server yet. Download something first.':
+      'Aún no hay nada de esto en tu servidor. Descarga algo primero.', // M
+  "Melora couldn't play this track. Try again in a moment.":
+      'Melora no pudo reproducir esta pista. Inténtalo de nuevo en un momento.', // M
+  'Confirm': 'Confirmar', // M
+  'Close': 'Cerrar', // M
 };

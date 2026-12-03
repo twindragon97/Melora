@@ -13,7 +13,7 @@ class ErrorState extends StatelessWidget {
     required this.shell,
     this.message,
     this.onRetry,
-    this.retryLabel = AppStrings.retry,
+    this.retryLabel,
     super.key,
   });
 
@@ -22,7 +22,7 @@ class ErrorState extends StatelessWidget {
   final MeloraShell shell;
   final String? message;
   final VoidCallback? onRetry;
-  final String retryLabel;
+  final String? retryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +30,7 @@ class ErrorState extends StatelessWidget {
       icon: icon,
       title: title,
       message: message,
-      actionLabel: onRetry == null ? null : retryLabel,
+      actionLabel: onRetry == null ? null : retryLabel ?? AppStrings.retry,
       onActionTap: onRetry,
       tileGradient: StateGradients.error,
       shell: shell,
