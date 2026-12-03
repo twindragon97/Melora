@@ -179,7 +179,7 @@ class _AdminMergeCompareArtistsViewState
       ),
       if (preview != null) ...<Widget>[
         if (isBlocked)
-          const _Banner(text: AppStrings.mergeArtistBlockedBanner)
+          _Banner(text: AppStrings.mergeArtistBlockedBanner)
         else
           Text(
             AppStrings.mergeCompareLead,
@@ -202,7 +202,7 @@ class _AdminMergeCompareArtistsViewState
           onTap: _notDuplicate,
         ),
       ] else if (_load == _Load.failed) ...<Widget>[
-        const _Banner(
+        _Banner(
           text:
               AppStrings.mergeLoadFailedTitle + AppStrings.mergeLoadFailedBody,
         ),

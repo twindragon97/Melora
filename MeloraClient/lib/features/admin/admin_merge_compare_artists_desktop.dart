@@ -196,7 +196,7 @@ class _DesktopArtistComparePanelState
           ],
         ),
       ] else if (_load == _Load.failed) ...<Widget>[
-        const DesktopMergePersist(
+        DesktopMergePersist(
           '${AppStrings.mergeLoadFailedTitle}${AppStrings.mergeLoadFailedBody}',
         ),
         Align(

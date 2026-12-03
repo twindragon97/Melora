@@ -1264,4 +1264,80 @@ const Map<String, String> spanishTable = <String, String>{
       'Mismo nombre · mismo MusicBrainz ID', // M
   'Same name': 'Mismo nombre', // M
   'Same MusicBrainz ID': 'Mismo MusicBrainz ID', // M
+
+  // M24d. Comparar y fusionar duplicados (tramo 15).
+  'Catalog data only. Pick the one to keep; the other is merged into it.':
+      'Solo datos del catálogo. Elige cuál conservar; el otro se fusiona con él.', // M
+  'Keeps': 'Se queda', // M
+  'Will be merged': 'Se fusionará', // M
+  'Keep this one': 'Conservar esta opción', // M (sirve a pistas y artistas: sin género)
+  'Merge': 'Fusionar', // M
+  'Merging…': 'Fusionando…', // M
+  'Version': 'Versión', // M
+  'Content': 'Contenido', // M
+  'Recording': 'Grabación', // M
+  'Audio': 'Audio', // M
+  'Added': 'Añadido', // M
+  'No album': 'Sin álbum', // M
+  'No recording': 'Sin grabación', // M
+  'Audio available': 'Audio disponible', // M
+  'No audio': 'Sin audio', // M
+  'Downloading…': 'Descargando…', // M
+  'Explicit': 'Explícito', // M
+  'Clean': 'Limpio', // M
+  'Loading the comparison': 'Cargando la comparación', // M
+  "Couldn't load the comparison.": 'No se pudo cargar la comparación.', // M
+  ' Nothing was changed.': ' No se ha cambiado nada.', // M
+  'Length differs by {delta}.': 'La duración difiere en {delta}.', // M
+  ' These may be different versions.': ' Pueden ser versiones distintas.', // M
+  'Different version tags.': 'Etiquetas de versión distintas.', // M
+  'In the catalog': 'En el catálogo', // M
+  'No YouTube Music link': 'Sin enlace de YouTube Music', // M
+  'No MusicBrainz ID': 'Sin MusicBrainz ID', // M
+  'These artists have different MusicBrainz IDs, so they are different artists.':
+      'Estos artistas tienen MusicBrainz ID distintos, así que son artistas diferentes.', // M
+  'Merge these artists?': '¿Fusionar estos artistas?', // M
+  " Likes, follows and other listener data move to the one that stays. Nobody's data is shown to you.":
+      ' Favoritos, seguidos y otros datos de los oyentes pasan al que se queda. No se te muestran los datos de nadie.', // M
+  'MusicBrainz and YouTube Music links':
+      'enlaces de MusicBrainz y YouTube Music', // M
+  'MusicBrainz link': 'enlace de MusicBrainz', // M
+  'YouTube Music link': 'enlace de YouTube Music', // M
+  'no links': 'sin enlaces', // M
+  'Melora is busy with these artists.':
+      'Melora está ocupada con estos artistas.', // M
+  'Merged into «{name}»': 'Fusionado en «{name}»', // M
+  'Merge these tracks?': '¿Fusionar estas pistas?', // M
+  " Likes, playlists and other listener data move to the one that stays. Nobody's data is shown to you.":
+      ' Favoritos, playlists y otros datos de los oyentes pasan a la que se queda. No se te muestran los datos de nadie.', // M
+  'with audio': 'con audio', // M
+  'no audio': 'sin audio', // M
+  'downloading': 'descargando', // M
+  'The kept track keeps its audio.':
+      'La pista que se queda conserva su audio.', // M
+  'The kept track takes the audio of the other one.':
+      'La pista que se queda toma el audio de la otra.', // M
+  'Neither track has audio.': 'Ninguna de las dos pistas tiene audio.', // M
+  'The download of ': 'La descarga de ', // M
+  ' will be cancelled.': ' se cancelará.', // M
+  'You can undo this from Merge history. Changes listeners make after the merge are kept.':
+      'Puedes deshacerlo desde el Historial de fusiones. Los cambios que hagan los oyentes después de la fusión se conservan.', // M
+  'You can undo this from Merge history. A cancelled download is not restarted, and changes listeners make after the merge are kept.':
+      'Puedes deshacerlo desde el Historial de fusiones. Una descarga cancelada no se reinicia, y los cambios que hagan los oyentes después de la fusión se conservan.', // M
+  'Reason (optional)': 'Motivo (opcional)', // M
+  'Why are you merging these?': '¿Por qué los fusionas?', // M
+  "Please don't write personal data.":
+      'Por favor, no escribas datos personales.', // M
+  "The reason can't be longer than 500 characters.":
+      'El motivo no puede superar los 500 caracteres.', // M
+  'This pair changed while you were looking.':
+      'Este par cambió mientras lo mirabas.', // M
+  ' Refresh.': ' Actualiza.', // M
+  'Melora is busy with these tracks.':
+      'Melora está ocupada con estas pistas.', // M
+  ' Try again in a moment.': ' Inténtalo de nuevo en un momento.', // M
+  "Couldn't merge.": 'No se pudo fusionar.', // M
+  'Merged into {title}': 'Fusionado en {title}', // M
+  'Undoing the merge…': 'Deshaciendo la fusión…', // M
+  'Merge undone': 'Fusión deshecha', // M
 };

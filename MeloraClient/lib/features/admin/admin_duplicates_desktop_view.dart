@@ -239,7 +239,7 @@ class _AdminDuplicatesDesktopViewState
           body: AppStrings.duplicatesPairChangedBody,
         ),
       if (phase == DuplicatesPhase.list && state.hasStaleNotice)
-        const _Note(
+        _Note(
           title: AppStrings.mergeStaleTitle,
           body: AppStrings.mergeStaleBody,
         ),
@@ -295,7 +295,7 @@ class _AdminDuplicatesDesktopViewState
           body: AppStrings.duplicatesPairChangedBody,
         ),
       if (phase == DuplicatesPhase.list && state.hasStaleNotice)
-        const _Note(
+        _Note(
           title: AppStrings.mergeStaleTitle,
           body: AppStrings.mergeStaleBody,
         ),

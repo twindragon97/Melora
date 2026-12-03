@@ -288,13 +288,13 @@ class _AdminMergeCompareViewState extends ConsumerState<AdminMergeCompareView> {
                   text: AppStrings.mergeDurationDiffers(delta),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                const TextSpan(text: AppStrings.mergeDurationDiffersTail),
+                TextSpan(text: AppStrings.mergeDurationDiffersTail),
               ],
               if (hasDuration && hasVariant) const TextSpan(text: ' '),
               if (hasVariant)
-                const TextSpan(
+                TextSpan(
                   text: AppStrings.mergeVariantDiffers,
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
             ],
           ),
@@ -964,11 +964,11 @@ class _MergeConfirmSheetState extends ConsumerState<MergeConfirmSheet> {
                     Text.rich(
                       TextSpan(
                         children: <InlineSpan>[
-                          const TextSpan(
+                          TextSpan(
                             text: AppStrings.mergeDownloadCancelledHead,
                           ),
                           _bold(preview.absorbed.title),
-                          const TextSpan(
+                          TextSpan(
                             text: AppStrings.mergeDownloadCancelledTail,
                           ),
                         ],

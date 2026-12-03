@@ -3818,36 +3818,41 @@ abstract final class AppStrings {
   }
 
   // M24d 03 · comparar, 04 · confirmar, 06 · errores del merge.
-  static const String mergeCompareTitle = 'Compare';
-  static const String mergeCompareLead =
-      'Catalog data only. Pick the one to keep; the other is merged into it.';
-  static const String mergeKeeps = 'Keeps';
-  static const String mergeWillBeMerged = 'Will be merged';
-  static const String mergeKeepThisOne = 'Keep this one';
-  static const String mergeAction = 'Merge';
-  static const String mergeMerging = 'Merging…';
-  static const String mergeCancel = 'Cancel';
-  static const String mergeLength = 'Length';
-  static const String mergeVersion = 'Version';
-  static const String mergeExplicitness = 'Content';
-  static const String mergeAlbum = 'Album';
-  static const String mergeRecording = 'Recording';
-  static const String mergeAudio = 'Audio';
-  static const String mergeAdded = 'Added';
-  static const String mergeNoAlbum = 'No album';
-  static const String mergeNoRecording = 'No recording';
-  static const String mergeAudioAvailable = 'Audio available';
-  static const String mergeAudioNone = 'No audio';
-  static const String mergeAudioDownloading = 'Downloading…';
-  static const String mergeExplicit = 'Explicit';
-  static const String mergeClean = 'Clean';
-  static const String mergeLoading = 'Loading the comparison';
-  static const String mergeLoadFailedTitle = "Couldn't load the comparison.";
-  static const String mergeLoadFailedBody = ' Nothing was changed.';
-  static String mergeDurationDiffers(String delta) => 'Length differs by $delta.';
-  static const String mergeDurationDiffersTail =
-      ' These may be different versions.';
-  static const String mergeVariantDiffers = 'Different version tags.';
+  static String get mergeCompareTitle => AppCatalog.of('Compare');
+  static String get mergeCompareLead => AppCatalog.of(
+    'Catalog data only. Pick the one to keep; the other is merged into it.',
+  );
+  static String get mergeKeeps => AppCatalog.of('Keeps');
+  static String get mergeWillBeMerged => AppCatalog.of('Will be merged');
+  static String get mergeKeepThisOne => AppCatalog.of('Keep this one');
+  static String get mergeAction => AppCatalog.of('Merge');
+  static String get mergeMerging => AppCatalog.of('Merging…');
+  static String get mergeCancel => AppCatalog.of('Cancel');
+  static String get mergeLength => AppCatalog.of('Length');
+  static String get mergeVersion => AppCatalog.of('Version');
+  static String get mergeExplicitness => AppCatalog.of('Content');
+  static String get mergeAlbum => AppCatalog.of('Album');
+  static String get mergeRecording => AppCatalog.of('Recording');
+  static String get mergeAudio => AppCatalog.of('Audio');
+  static String get mergeAdded => AppCatalog.of('Added');
+  static String get mergeNoAlbum => AppCatalog.of('No album');
+  static String get mergeNoRecording => AppCatalog.of('No recording');
+  static String get mergeAudioAvailable => AppCatalog.of('Audio available');
+  static String get mergeAudioNone => AppCatalog.of('No audio');
+  static String get mergeAudioDownloading => AppCatalog.of('Downloading…');
+  static String get mergeExplicit => AppCatalog.of('Explicit');
+  static String get mergeClean => AppCatalog.of('Clean');
+  static String get mergeLoading => AppCatalog.of('Loading the comparison');
+  static String get mergeLoadFailedTitle =>
+      AppCatalog.of("Couldn't load the comparison.");
+  static String get mergeLoadFailedBody =>
+      AppCatalog.of(' Nothing was changed.');
+  static String mergeDurationDiffers(String delta) =>
+      AppCatalog.of('Length differs by {delta}.').replaceAll('{delta}', delta);
+  static String get mergeDurationDiffersTail =>
+      AppCatalog.of(' These may be different versions.');
+  static String get mergeVariantDiffers =>
+      AppCatalog.of('Different version tags.');
   static String mergeFeat(String artist, List<String> featured) =>
       featured.isEmpty ? artist : '$artist feat. ${featured.join(', ')}';
   static String mergeRecordingValue(String videoId) => 'YouTube · $videoId';
@@ -3855,76 +3860,100 @@ abstract final class AppStrings {
   // M24d 03c/03d · comparar artistas.
   static const String mergeArtistYoutube = 'YouTube Music';
   static const String mergeArtistMusicBrainz = 'MusicBrainz';
-  static const String mergeArtistInCatalog = 'In the catalog';
-  static const String mergeArtistNoYoutube = 'No YouTube Music link';
-  static const String mergeArtistNoMusicBrainz = 'No MusicBrainz ID';
-  static const String mergeArtistBlockedBanner =
-      'These artists have different MusicBrainz IDs, so they are different '
-      'artists.';
-  static String mergeArtistCounts(int tracks, int albums) =>
-      '$tracks ${tracks == 1 ? 'track' : 'tracks'} · '
-      '$albums ${albums == 1 ? 'album' : 'albums'}';
+  static String get mergeArtistInCatalog => AppCatalog.of('In the catalog');
+  static String get mergeArtistNoYoutube =>
+      AppCatalog.of('No YouTube Music link');
+  static String get mergeArtistNoMusicBrainz =>
+      AppCatalog.of('No MusicBrainz ID');
+  static String get mergeArtistBlockedBanner => AppCatalog.of(
+    'These artists have different MusicBrainz IDs, so they are different '
+    'artists.',
+  );
+  static String _trackCountPhrase(int tracks) => tracks == 1
+      ? AppCatalog.of('1 track')
+      : AppCatalog.of('{count} tracks').replaceAll('{count}', '$tracks');
+  static String mergeArtistCounts(int tracks, int albums) {
+    final String albumsPhrase = albums == 1
+        ? AppCatalog.of('1 album')
+        : AppCatalog.of('{count} albums').replaceAll('{count}', '$albums');
+    return '${_trackCountPhrase(tracks)} · $albumsPhrase';
+  }
   static String mergeArtistDate(DateTime at) =>
       '${at.day} ${_month(at)} ${at.year}';
 
   // M24d 04c · confirmar el merge de artistas.
-  static const String mergeArtistSheetTitle = 'Merge these artists?';
-  static const String mergeArtistSheetBodyTail =
-      ' Likes, follows and other listener data move to the one that stays.'
-      " Nobody's data is shown to you.";
+  static String get mergeArtistSheetTitle =>
+      AppCatalog.of('Merge these artists?');
+  static String get mergeArtistSheetBodyTail => AppCatalog.of(
+    ' Likes, follows and other listener data move to the one that stays.'
+    " Nobody's data is shown to you.",
+  );
   static String mergeArtistSideSummary({
     required bool hasMusicBrainz,
     required bool hasYoutube,
     required int tracks,
   }) {
     final String links = switch ((hasMusicBrainz, hasYoutube)) {
-      (true, true) => 'MusicBrainz and YouTube Music links',
-      (true, false) => 'MusicBrainz link',
-      (false, true) => 'YouTube Music link',
-      (false, false) => 'no links',
+      (true, true) => AppCatalog.of('MusicBrainz and YouTube Music links'),
+      (true, false) => AppCatalog.of('MusicBrainz link'),
+      (false, true) => AppCatalog.of('YouTube Music link'),
+      (false, false) => AppCatalog.of('no links'),
     };
-    return '$links, $tracks ${tracks == 1 ? 'track' : 'tracks'}';
+    return '$links, ${_trackCountPhrase(tracks)}';
   }
 
-  static const String mergeArtistBusyTitle =
-      'Melora is busy with these artists.';
-  static String mergeArtistDoneToast(String name) => 'Merged into «$name»';
+  static String get mergeArtistBusyTitle =>
+      AppCatalog.of('Melora is busy with these artists.');
+  static String mergeArtistDoneToast(String name) =>
+      AppCatalog.of('Merged into «{name}»').replaceAll('{name}', name);
 
-  static const String mergeSheetTitle = 'Merge these tracks?';
-  static const String mergeSheetBodyTail =
-      ' Likes, playlists and other listener data move to the one that stays.'
-      " Nobody's data is shown to you.";
-  static const String mergeWithAudio = 'with audio';
-  static const String mergeWithoutAudio = 'no audio';
-  static const String mergeDownloadingAudio = 'downloading';
-  static const String mergeKeepsAudio = 'The kept track keeps its audio.';
-  static const String mergeTakesAudio =
-      'The kept track takes the audio of the other one.';
-  static const String mergeNeitherAudio = 'Neither track has audio.';
-  static const String mergeDownloadCancelledHead = 'The download of ';
-  static const String mergeDownloadCancelledTail = ' will be cancelled.';
-  static const String mergeUndoNote =
-      'You can undo this from Merge history. Changes listeners make after the '
-      'merge are kept.';
-  static const String mergeUndoNoteCancelled =
-      'You can undo this from Merge history. A cancelled download is not '
-      'restarted, and changes listeners make after the merge are kept.';
-  static const String mergeReasonLabel = 'Reason (optional)';
-  static const String mergeReasonHint = 'Why are you merging these?';
-  static const String mergeReasonPrivacy = "Please don't write personal data.";
-  static const String mergeReasonTooLong =
-      "The reason can't be longer than 500 characters.";
+  static String get mergeSheetTitle => AppCatalog.of('Merge these tracks?');
+  static String get mergeSheetBodyTail => AppCatalog.of(
+    ' Likes, playlists and other listener data move to the one that stays.'
+    " Nobody's data is shown to you.",
+  );
+  static String get mergeWithAudio => AppCatalog.of('with audio');
+  static String get mergeWithoutAudio => AppCatalog.of('no audio');
+  static String get mergeDownloadingAudio => AppCatalog.of('downloading');
+  static String get mergeKeepsAudio =>
+      AppCatalog.of('The kept track keeps its audio.');
+  static String get mergeTakesAudio =>
+      AppCatalog.of('The kept track takes the audio of the other one.');
+  static String get mergeNeitherAudio =>
+      AppCatalog.of('Neither track has audio.');
+  static String get mergeDownloadCancelledHead =>
+      AppCatalog.of('The download of ');
+  static String get mergeDownloadCancelledTail =>
+      AppCatalog.of(' will be cancelled.');
+  static String get mergeUndoNote => AppCatalog.of(
+    'You can undo this from Merge history. Changes listeners make after the '
+    'merge are kept.',
+  );
+  static String get mergeUndoNoteCancelled => AppCatalog.of(
+    'You can undo this from Merge history. A cancelled download is not '
+    'restarted, and changes listeners make after the merge are kept.',
+  );
+  static String get mergeReasonLabel => AppCatalog.of('Reason (optional)');
+  static String get mergeReasonHint =>
+      AppCatalog.of('Why are you merging these?');
+  static String get mergeReasonPrivacy =>
+      AppCatalog.of("Please don't write personal data.");
+  static String get mergeReasonTooLong =>
+      AppCatalog.of("The reason can't be longer than 500 characters.");
   static String mergeReasonCount(int length) => '$length / 500';
-  static const String mergeStaleTitle = 'This pair changed while you were looking.';
-  static const String mergeStaleBody = ' Refresh.';
-  static const String mergeBusyTitle = 'Melora is busy with these tracks.';
-  static const String mergeBusyBody = ' Try again in a moment.';
-  static const String mergeFailedTitle = "Couldn't merge.";
-  static const String mergeFailedBody = ' Nothing was changed.';
-  static String mergeDoneToast(String title) => 'Merged into $title';
-  static const String mergeToastUndo = 'Undo';
-  static const String mergeToastUndoing = 'Undoing the merge…';
-  static const String mergeToastUndone = 'Merge undone';
+  static String get mergeStaleTitle =>
+      AppCatalog.of('This pair changed while you were looking.');
+  static String get mergeStaleBody => AppCatalog.of(' Refresh.');
+  static String get mergeBusyTitle =>
+      AppCatalog.of('Melora is busy with these tracks.');
+  static String get mergeBusyBody => AppCatalog.of(' Try again in a moment.');
+  static String get mergeFailedTitle => AppCatalog.of("Couldn't merge.");
+  static String get mergeFailedBody => AppCatalog.of(' Nothing was changed.');
+  static String mergeDoneToast(String title) =>
+      AppCatalog.of('Merged into {title}').replaceAll('{title}', title);
+  static String get mergeToastUndo => AppCatalog.of('Undo');
+  static String get mergeToastUndoing => AppCatalog.of('Undoing the merge…');
+  static String get mergeToastUndone => AppCatalog.of('Merge undone');
 
   // M24d 05 · registro de merges.
   static const String mergeHistoryTitle = 'Merge history';
