@@ -113,6 +113,16 @@ antes. Está en `improvements.md` §118 E con tres remedios, como decisión tuya
 | Re-cierre 1 | `f09c727a..350f8737` | PASS | PASS |
 | Re-cierre 2 | `350f8737..506ef5c1` | PASS | PASS |
 | Re-cierre 3 | el aviso del idioma (D-419) | PASS | PASS |
+| Re-cierre 4 | `93124b3f..0e3c7497`, nombre de dispositivo (D-421) | PASS, dos menores anotados | PASS |
+
+Los dos menores del re-cierre 4, que no se arreglan:
+- La prueba nueva lee la plataforma del ordenador donde corre. En Windows, que es donde se ejecuta, la vi en rojo;
+  en un Mac no detectaría nada, porque allí el nombre es «Mac» en los dos idiomas.
+- Los cinco textos nuevos quedaron en medio de otro grupo del catálogo. Es sólo orden.
+
+Con D-421 la batería da **`+5585: All tests passed!`** y `flutter analyze` sale **sin avisos**. **No lo he visto en
+el aparato:** verlo exige cerrar sesión y volver a entrar, y no quise tocar tu sesión. Lo verás la próxima vez que
+entres en un dispositivo con la app en español.
 
 En el re-cierre 3, la primera batería dio **una roja**: una prueba que seguía buscando el aviso viejo. Mi encargo
 afirmaba que ninguna prueba lo usaba, y era falso porque mi búsqueda miró otros fragmentos de la frase. Está
