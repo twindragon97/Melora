@@ -200,7 +200,7 @@ List<Widget> _pickBody(
 }) {
   final NeedsPickState estado = ref.watch(needsPickControllerProvider);
   if (estado.candidates.isEmpty) {
-    return const <Widget>[
+    return <Widget>[
       EmptyState(
         icon: Icons.help_outline,
         title: AppStrings.needsPickNoCandidates,
@@ -407,12 +407,7 @@ Future<void> _choose(
 }
 
 /// Banda, **nunca** un porcentaje (`D-33`).
-String _bandLabel(MatchBand band) =>
-    AppStrings.needsPickConfidenceLabel(switch (band) {
-      MatchBand.high => AppStrings.matchConfidenceHigh,
-      MatchBand.medium => AppStrings.matchConfidenceMedium,
-      MatchBand.low => AppStrings.matchConfidenceLow,
-    });
+String _bandLabel(MatchBand band) => AppStrings.needsPickConfidenceLabel(band);
 
 /// Colores del prototipo: verde para la coincidencia buena, ámbar para las
 /// dudosas (M:L1349-1351). La baja, que el prototipo no tenía, en rojo claro.

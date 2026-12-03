@@ -143,7 +143,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
               ),
               Expanded(
                 child: nowPlaying == null && upNext.isEmpty
-                    ? const EmptyState(
+                    ? EmptyState(
                         icon: Icons.queue_music_outlined,
                         title: AppStrings.queueEmpty,
                         shell: MeloraShell.mobile,
@@ -168,7 +168,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
                                 textBaseline: TextBaseline.alphabetic,
                                 children: <Widget>[
-                                  const Expanded(
+                                  Expanded(
                                     child: _Overline(AppStrings.queueNextUp),
                                   ),
                                   Text(
@@ -484,7 +484,7 @@ class _NowPlayingCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const _Overline(AppStrings.queueNowPlaying),
+        _Overline(AppStrings.queueNowPlaying),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(11),
@@ -685,7 +685,7 @@ class _PlayingFromCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const _Overline(AppStrings.queuePlayingFrom),
+        _Overline(AppStrings.queuePlayingFrom),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(12),

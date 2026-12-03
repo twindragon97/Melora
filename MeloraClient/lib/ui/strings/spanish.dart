@@ -59,9 +59,6 @@ const Map<String, String> spanishTable = <String, String>{
   'Move up in queue': 'Subir en la cola', // M
   'Choose': 'Elegir', // D
   // Confianza de coincidencia.
-  'High': 'Alta', // M
-  'Medium': 'Media', // M
-  'Low': 'Baja', // M
   // Primitivas del design system.
   // NO sale del diseño, aunque el tramo 2 lo anotó como tal: su diccionario
   // traduce «Only you can see this» → «Solo tú ves esto», que es OTRA cadena.
@@ -382,4 +379,139 @@ const Map<String, String> spanishTable = <String, String>{
   '“{name}” will be removed from your library. This cannot be undone.':
       '«{name}» se quitará de tu biblioteca. No se puede deshacer.', // M
   'Drag to reorder': 'Arrastra para reordenar', // M
+  // 17-20. Descargas, Elige una versión, Reproductor y Cola (tramo 6). Del
+  // owner sólo se reutilizan «Downloads» y «Needs your pick» (tramo 2), «Clear»
+  // (= vaciar la cola), «Open» y la frase de la hoja de versiones, que coincide
+  // al carácter con una de su tabla en línea. El resto es mío, en su voz (tú).
+  'Pause all': 'Pausar todo', // M
+  'Resume all': 'Reanudar todo', // M
+  'Nothing downloading': 'Nada en descarga', // T (dlEmptyTitle)
+  'Search for a track that is not on your server and Melora will fetch it.':
+      'Busca una pista que no esté en tu servidor y Melora la traerá.', // T (dlEmptySub)
+  'Find music': 'Buscar música', // T (findMusic)
+  'Downloads live on your server': 'Las descargas viven en tu servidor', // T (serverNote)
+  // Su serverNoteSub dice «music.melora.io»; nuestro inglés dice «your server».
+  'Every device signed into your server plays them straight away. No re-downloading.':
+      'Cualquier dispositivo con sesión en tu servidor las reproduce al instante. Sin volver a descargar.', // T adaptada
+  'Cancel request': 'Cancelar solicitud', // M
+  // «track» es «pista» en su diccionario; «song» sigue siendo «canción».
+  'Unknown track': 'Pista desconocida', // M
+  // Esperas de una fila en cola: verbos en vez de participios, que en español
+  // exigirían género y la fila puede ser una canción o un lote.
+  'Paused by you': 'Pausaste las descargas', // M
+  'Downloads are paused by the administrator':
+      'El administrador pausó las descargas', // M
+  "Downloads are paused for a few minutes so YouTube doesn't block this server":
+      'Las descargas están en pausa unos minutos para que YouTube no bloquee este servidor', // M
+  'Downloading one at a time for a while':
+      'Descargando de una en una durante un rato', // M
+  'You already have the maximum downloads running at once':
+      'Ya tienes el máximo de descargas a la vez', // M
+  'Waiting for other downloads on this server':
+      'Esperando a otras descargas de este servidor', // M
+  'Will be requested as yours finish':
+      'Se pedirá cuando terminen las tuyas', // M
+  'Waiting to start': 'Esperando para empezar', // M
+  'Downloads resumed': 'Descargas reanudadas', // M
+  'Downloads next': 'Se descargará a continuación', // M
+  "Can't move this track right now":
+      'No se puede mover esta pista ahora mismo', // M
+  'Downloads paused': 'Descargas en pausa', // M
+  'Live updates paused': 'Actualizaciones en vivo en pausa', // M
+  'Couldn’t refresh. Showing the last list.':
+      'No se pudo actualizar. Mostrando la última lista.', // M
+  'Choose this version': 'Elegir esta versión', // M
+  'We found several versions': 'Encontramos varias versiones', // M
+  "We're not sure about this one": 'No estamos seguros de esta versión', // M
+  'Melora found this version but it has something off. Confirm it, or say none of these.':
+      'Melora encontró esta versión, pero algo no cuadra. Confírmala o di que ninguna sirve.', // M
+  'Pick the one you want on your server. Melora downloads only that one.':
+      'Elige la que quieres en tu servidor. Melora descargará solo esa.', // T
+  'Cancel': 'Cancelar', // M
+  'No versions to choose from right now':
+      'No hay versiones para elegir ahora mismo', // M
+  'High match': 'Coincidencia alta', // M
+  'Medium match': 'Coincidencia media', // M
+  'Low match': 'Coincidencia baja', // M
+  'Melora found several versions of \u{201C}{title}\u{201D} and is not confident enough to pick one. Choose the right one.':
+      'Melora encontró varias versiones de «{title}» y no está lo bastante segura para elegir una. Elige la correcta.', // M
+  'Official Audio': 'Audio oficial', // M
+  'Video': 'Vídeo', // M
+  'None of these': 'Ninguna de estas', // M
+  "Marked as none of these. Melora won't download any of them.":
+      'Marcada como ninguna de estas. Melora no descargará ninguna.', // M
+  'Hide 1 rejected version': 'Ocultar 1 versión rechazada', // M
+  'Hide {count} rejected versions':
+      'Ocultar {count} versiones rechazadas', // M
+  'Show 1 rejected version': 'Mostrar 1 versión rechazada', // M
+  'Show {count} rejected versions':
+      'Mostrar {count} versiones rechazadas', // M
+  // Por qué Melora duda de una versión. Van unidas con « · » en una línea.
+  "its length isn't known": 'no se sabe cuánto dura', // M
+  "the length doesn't match exactly": 'la duración no coincide exactamente', // M
+  "the artist couldn't be verified": 'no se pudo verificar el artista', // M
+  "it's a video, not the official audio":
+      'es un vídeo, no el audio oficial', // M
+  'explicit/clean mismatch': 'no coincide lo explícito con lo limpio', // M
+  'it looks like a different version': 'parece otra versión', // M
+  'found through the album, artist unchecked':
+      'encontrada por el álbum, artista sin comprobar', // M
+  'Melora is not fully sure about this one':
+      'Melora no está del todo segura de esta', // M
+  'Rejected: the title is different': 'Descartada: el título es distinto', // M
+  'Rejected: the artist is different': 'Descartada: el artista es distinto', // M
+  'Rejected: the length is too different':
+      'Descartada: la duración es muy distinta', // M
+  'Rejected: looks like a karaoke or cover':
+      'Descartada: parece un karaoke o un cover', // M
+  'Rejected: not available on this server':
+      'Descartada: no está disponible en este servidor', // M
+  'Rejected: incomplete result': 'Descartada: resultado incompleto', // M
+  'Already used by another song on this server':
+      'Ya la usa otra canción de este servidor', // M
+  "Rejected by Melora's filters": 'Descartada por los filtros de Melora', // M
+  'The suggested versions were dismissed.':
+      'Se descartaron las versiones sugeridas.', // M
+  'A version has already been chosen for this track.':
+      'Ya se eligió una versión para esta pista.', // M
+  'Version chosen.': 'Versión elegida.', // M
+  'Melora identified this track on its own.':
+      'Melora identificó esta pista por su cuenta.', // M
+  'Someone already picked a version for this track.':
+      'Alguien ya eligió una versión para esta pista.', // M
+  "You don't have permission to request downloads on this server.":
+      'No tienes permiso para pedir descargas en este servidor.', // M
+  "Melora couldn't find any version of this track.":
+      'Melora no encontró ninguna versión de esta pista.', // M
+  'Your server had trouble reaching the music service. Try again.':
+      'Tu servidor tuvo problemas para llegar al servicio de música. Inténtalo de nuevo.', // M
+  "This track doesn't have enough information to search for it.":
+      'Esta pista no tiene información suficiente para buscarla.', // M
+  'That version already belongs to another song. Pick a different one.':
+      'Esa versión ya es de otra canción. Elige una distinta.', // M
+  'The versions found for this track are no longer available. Tap Download again to search anew.':
+      'Las versiones encontradas para esta pista ya no están disponibles. Toca Descargar de nuevo para buscar otra vez.', // M
+  "Couldn't reach your server. Check your connection and try again.":
+      'No se pudo conectar con tu servidor. Revisa tu conexión e inténtalo de nuevo.', // M
+  "Melora couldn't identify this track right now.":
+      'Melora no pudo identificar esta pista ahora mismo.', // M
+  // Reproductor y Cola.
+  'Queue': 'Cola', // M (glosario del plan; «Ajustes de la cola» es del owner)
+  'Now playing': 'Ahora suena', // M
+  'Previous': 'Anterior', // M
+  'Next': 'Siguiente', // M
+  'Pause': 'Pausa', // M
+  'Repeat': 'Repetir', // M
+  'Nothing is playing right now': 'No suena nada ahora mismo', // M
+  'File info': 'Información del archivo', // M
+  'Stereo': 'Estéreo', // M
+  '{count} ch': '{count} can.', // M
+  'Next up': 'A continuación', // M
+  'Playing from': 'Reproduciendo desde', // M
+  'Your queue is empty': 'Tu cola está vacía', // M
+  'Nothing queued': 'La cola está vacía', // T (queueEmptyTitle)
+  'Use Add to queue on any song to line it up here.':
+      'Usa «Añadir a la cola» en cualquier canción para ponerla aquí.', // M
+  'Remove': 'Quitar', // M
+  '{count} · {source}': '{count} · {source}', // M (símbolo, no cambia)
 };

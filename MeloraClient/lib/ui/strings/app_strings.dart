@@ -1,6 +1,7 @@
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_duplicates_repository.dart' show MergeUndoBlock;
 import '../../data/api/downloads_responses.dart';
+import '../../data/api/matching_responses.dart' show MatchBand;
 import '../../data/api/mixes_repository.dart' show MixKind;
 import '../../domain/track.dart';
 import '../../domain/user.dart';
@@ -136,11 +137,13 @@ abstract final class AppStrings {
 
   // ---------------------------------------------------------------------
   // Confianza de coincidencia (`D-33`): nunca un porcentaje.
+  //
+  // `matchConfidenceHigh/Medium/Low` («High», «Medium», «Low») vivían aquí y se
+  // retiraron en el tramo 6: pegaban la palabra suelta a «Coincidencia», lo que
+  // en español daba «Coincidencia Alta», con mayúscula a mitad de frase. Ahora
+  // la frase entera es la clave («High match» → «Coincidencia alta»), que
+  // además deja al traductor decidir el orden.
   // ---------------------------------------------------------------------
-
-  static String get matchConfidenceHigh => AppCatalog.of('High');
-  static String get matchConfidenceMedium => AppCatalog.of('Medium');
-  static String get matchConfidenceLow => AppCatalog.of('Low');
 
   // ---------------------------------------------------------------------
   // Bloque B4a: primitivas del design system.
@@ -977,64 +980,76 @@ abstract final class AppStrings {
   // 17. Downloads.
   // ---------------------------------------------------------------------
 
-  static const String downloadsTitle = 'Downloads';
-  static const String pauseAll = 'Pause all';
-  static const String resumeAll = 'Resume all';
-  static const String downloadsEmpty = 'Nothing downloading';
-  static const String downloadsEmptySub =
-      'Search for a track that is not on your server and Melora will fetch it.';
-  static const String downloadsFindMusic = 'Find music';
-  static const String downloadsServerNote = 'Downloads live on your server';
-  static const String downloadsServerNoteSub =
-      'Every device signed into your server plays them straight away. No '
-      're-downloading.';
-  static const String downloadsCancelRequest = 'Cancel request';
+  static String get downloadsTitle => AppCatalog.of('Downloads');
+  static String get pauseAll => AppCatalog.of('Pause all');
+  static String get resumeAll => AppCatalog.of('Resume all');
+  static String get downloadsEmpty => AppCatalog.of('Nothing downloading');
+  static String get downloadsEmptySub => AppCatalog.of(
+    'Search for a track that is not on your server and Melora will fetch it.',
+  );
+  static String get downloadsFindMusic => AppCatalog.of('Find music');
+  static String get downloadsServerNote =>
+      AppCatalog.of('Downloads live on your server');
+  static String get downloadsServerNoteSub => AppCatalog.of(
+    'Every device signed into your server plays them straight away. No '
+    're-downloading.',
+  );
+  static String get downloadsCancelRequest => AppCatalog.of('Cancel request');
 
   /// Fila del servidor sin `display_snapshot`: no hay título que enseñar.
-  static const String downloadsUnknownTrack = 'Unknown track';
+  static String get downloadsUnknownTrack => AppCatalog.of('Unknown track');
 
   /// U10: textos de espera de una fila en cola. Son una propuesta del
   /// ADR-0028 §1, revisable; no vienen de Spotify.
   static String downloadQueueWaitLabel(DownloadQueueWait wait) =>
       switch (wait) {
-        DownloadQueueWait.pausedByYou => 'Paused by you',
-        DownloadQueueWait.pausedByAdmin =>
+        DownloadQueueWait.pausedByYou => AppCatalog.of('Paused by you'),
+        DownloadQueueWait.pausedByAdmin => AppCatalog.of(
           'Downloads are paused by the administrator',
-        DownloadQueueWait.slowedDown =>
+        ),
+        DownloadQueueWait.slowedDown => AppCatalog.of(
           "Downloads are paused for a few minutes so YouTube doesn't block "
-              'this server',
-        DownloadQueueWait.oneAtATime => 'Downloading one at a time for a while',
-        DownloadQueueWait.yourLimit =>
+          'this server',
+        ),
+        DownloadQueueWait.oneAtATime => AppCatalog.of(
+          'Downloading one at a time for a while',
+        ),
+        DownloadQueueWait.yourLimit => AppCatalog.of(
           'You already have the maximum downloads running at once',
-        DownloadQueueWait.waitingTurn =>
+        ),
+        DownloadQueueWait.waitingTurn => AppCatalog.of(
           'Waiting for other downloads on this server',
-        DownloadQueueWait.deferred => 'Will be requested as yours finish',
-        DownloadQueueWait.waitingToStart => 'Waiting to start',
+        ),
+        DownloadQueueWait.deferred => AppCatalog.of(
+          'Will be requested as yours finish',
+        ),
+        DownloadQueueWait.waitingToStart => AppCatalog.of('Waiting to start'),
       };
 
   /// U2 (D-241): avisos de «Pause all / Resume all». Propuesta, revisable.
-  static const String downloadsResumed = 'Downloads resumed';
+  static String get downloadsResumed => AppCatalog.of('Downloads resumed');
 
   /// U3a (D-240): aviso al subir una pista en cola desde una lista.
-  static const String downloadsNext = 'Downloads next';
+  static String get downloadsNext => AppCatalog.of('Downloads next');
 
   /// El servidor rechazo rotar con 409 (`not_queued` o `not_in_bulk`): la cola
   /// cambio entretanto. Para quien toca es lo mismo, asi que un solo texto.
-  static const String downloadQueueChanged = "Can't move this track right now";
-  static const String downloadsPaused = 'Downloads paused';
+  static String get downloadQueueChanged =>
+      AppCatalog.of("Can't move this track right now");
+  static String get downloadsPaused => AppCatalog.of('Downloads paused');
 
-  static const String liveUpdatesPaused = 'Live updates paused';
+  static String get liveUpdatesPaused => AppCatalog.of('Live updates paused');
 
   /// La última lectura de Descargas falló; la lista de abajo es la anterior.
-  static const String downloadsRefreshError =
-      'Couldn’t refresh. Showing the last list.';
+  static String get downloadsRefreshError =>
+      AppCatalog.of('Couldn’t refresh. Showing the last list.');
 
   // ---------------------------------------------------------------------
   // 18. Needs your pick.
   // ---------------------------------------------------------------------
 
-  static const String needsPickTitle = 'Needs your pick';
-  static const String needsPickChoose = 'Choose this version';
+  static String get needsPickTitle => AppCatalog.of('Needs your pick');
+  static String get needsPickChoose => AppCatalog.of('Choose this version');
 
   /// Hoja de seleccion de version (M:L1346-1347).
   ///
@@ -1043,49 +1058,75 @@ abstract final class AppStrings {
   /// un empate entre dos grabaciones, son una sola candidata con algo flojo --
   /// la duracion, que sea un video. El owner lo vio en la build de Windows:
   /// "We found several versions" encima de una unica fila.
-  static const String needsPickSheetTitle = 'We found several versions';
+  static String get needsPickSheetTitle =>
+      AppCatalog.of('We found several versions');
 
   /// El mismo sitio cuando solo hay una. No es una variante cosmetica: decir
   /// "varias" delante de una es exactamente el tipo de frase que no sostiene lo
   /// que enseña, y de eso lleva este proyecto dieciocho hallazgos.
-  static const String needsPickSheetTitleOne = "We're not sure about this one";
-  static const String needsPickSheetSubtitleOne =
-      'Melora found this version but it has something off. Confirm it, or say '
-      'none of these.';
-  static const String needsPickSheetSubtitle =
-      'Pick the one you want on your server. Melora downloads only that one.';
-  static const String needsPickCancel = 'Cancel';
-  static const String needsPickNoCandidates =
-      'No versions to choose from right now';
+  static String get needsPickSheetTitleOne =>
+      AppCatalog.of("We're not sure about this one");
+  static String get needsPickSheetSubtitleOne => AppCatalog.of(
+    'Melora found this version but it has something off. Confirm it, or say '
+    'none of these.',
+  );
+  static String get needsPickSheetSubtitle => AppCatalog.of(
+    'Pick the one you want on your server. Melora downloads only that one.',
+  );
+  static String get needsPickCancel => AppCatalog.of('Cancel');
+  static String get needsPickNoCandidates =>
+      AppCatalog.of('No versions to choose from right now');
 
   /// `D-33`: la confianza se enseña en banda (Alta/Media/Baja), **nunca**
-  /// como un porcentaje exacto.
-  static String needsPickConfidenceLabel(String band) => '$band match';
-  static String needsPickExplanation(String trackTitle) =>
-      'Melora found several versions of \u201C$trackTitle\u201D and is not '
-      'confident enough to pick one. Choose the right one.';
+  /// como un porcentaje exacto. Una cadena por banda y no un marcador con la
+  /// etiqueta de la banda: en espa\u00F1ol el adjetivo va detr\u00E1s y en min\u00FAscula
+  /// (\u00ABCoincidencia alta\u00BB), y \u00ABAlta\u00BB sola no se puede recolocar.
+  static String needsPickConfidenceLabel(MatchBand band) => switch (band) {
+    MatchBand.high => AppCatalog.of('High match'),
+    MatchBand.medium => AppCatalog.of('Medium match'),
+    MatchBand.low => AppCatalog.of('Low match'),
+  };
+
+  /// Las comillas van como car\u00E1cter literal en la clave, no como escape
+  /// `\u201C`: la prueba de claves no resuelve escapes `\u` al leer el c\u00F3digo.
+  static String needsPickExplanation(String trackTitle) => AppCatalog.of(
+    'Melora found several versions of “{title}” and is not '
+    'confident enough to pick one. Choose the right one.',
+  ).replaceAll('{title}', trackTitle);
 
   // -- M12: lo que el prototipo no tenia (`D-110`) ----------------------
 
   /// Seccion del subtitulo de cada fila. El prototipo ponia el bitrate, que no
   /// se sabe hasta descargar; esto es lo que si se sabe al identificar.
-  static const String needsPickOfficialAudio = 'Official Audio';
-  static const String needsPickVideo = 'Video';
+  static String get needsPickOfficialAudio => AppCatalog.of('Official Audio');
+  static String get needsPickVideo => AppCatalog.of('Video');
 
   /// 13.3 punto 4: el usuario elige, **o marca "ninguno de estos"**. Sin esta
   /// salida, cuando ninguna de las versiones ofrecidas es la buena no queda
   /// mas que cerrar la hoja y dejar la pista sin resolver para siempre.
-  static const String needsPickNoneOfThese = 'None of these';
-  static const String needsPickDismissed =
-      "Marked as none of these. Melora won't download any of them.";
+  static String get needsPickNoneOfThese => AppCatalog.of('None of these');
+  static String get needsPickDismissed =>
+      AppCatalog.of("Marked as none of these. Melora won't download any of them.");
 
   /// El desplegable de descartadas (13.3 punto 3). Nace cerrado: es
   /// informacion para cuando ninguna de las ofrecidas sirve, no lo primero que
   /// hay que leer.
   static String needsPickDiscardedToggle(int count, {required bool expanded}) {
-    final String verb = expanded ? 'Hide' : 'Show';
-    final String noun = count == 1 ? 'rejected version' : 'rejected versions';
-    return '$verb $count $noun';
+    final bool isSingular = count == 1;
+    // Una cadena por caso y no «verbo + número + sustantivo» pegados: el
+    // español concuerda el participio con el número («1 versión rechazada»).
+    if (expanded) {
+      return isSingular
+          ? AppCatalog.of('Hide 1 rejected version')
+          : AppCatalog.of(
+              'Hide {count} rejected versions',
+            ).replaceAll('{count}', '$count');
+    }
+    return isSingular
+        ? AppCatalog.of('Show 1 rejected version')
+        : AppCatalog.of(
+            'Show {count} rejected versions',
+          ).replaceAll('{count}', '$count');
   }
 
   /// Por que Melora no esta segura de un candidato, traducido del codigo que
@@ -1097,14 +1138,20 @@ abstract final class AppStrings {
   /// es mejor evidencia -- reescribir una frase no debe cambiar lo que
   /// significa una fila guardada hace seis meses.
   static String needsPickDegradation(String code) => switch (code) {
-    'duration_unknown' => "its length isn't known",
-    'duration_not_exact' => "the length doesn't match exactly",
-    'artist_unverified' => "the artist couldn't be verified",
-    'not_official_audio' => "it's a video, not the official audio",
-    'explicitness_conflict' => 'explicit/clean mismatch',
-    'version_tags_conflict' => 'it looks like a different version',
-    'album_rescue_unverified' => 'found through the album, artist unchecked',
-    _ => 'Melora is not fully sure about this one',
+    'duration_unknown' => AppCatalog.of("its length isn't known"),
+    'duration_not_exact' => AppCatalog.of("the length doesn't match exactly"),
+    'artist_unverified' => AppCatalog.of("the artist couldn't be verified"),
+    'not_official_audio' => AppCatalog.of(
+      "it's a video, not the official audio",
+    ),
+    'explicitness_conflict' => AppCatalog.of('explicit/clean mismatch'),
+    'version_tags_conflict' => AppCatalog.of(
+      'it looks like a different version',
+    ),
+    'album_rescue_unverified' => AppCatalog.of(
+      'found through the album, artist unchecked',
+    ),
+    _ => AppCatalog.of('Melora is not fully sure about this one'),
   };
 
   /// Las de un candidato, en una linea.
@@ -1122,88 +1169,101 @@ abstract final class AppStrings {
   /// como texto generico en vez de como un identificador tecnico: la pantalla
   /// no debe inventarse una explicacion, pero tampoco escupir jerga.
   static String needsPickDiscardReason(String code) => switch (code) {
-    'title_mismatch' => 'Rejected: the title is different',
-    'artist_mismatch' => 'Rejected: the artist is different',
-    'duration_out_of_range' => 'Rejected: the length is too different',
-    'negative_keyword' => 'Rejected: looks like a karaoke or cover',
-    'unavailable' => 'Rejected: not available on this server',
-    'no_video_id' => 'Rejected: incomplete result',
-    needsPickTakenByOtherTrack => 'Already used by another song on this server',
-    _ => "Rejected by Melora's filters",
+    'title_mismatch' => AppCatalog.of('Rejected: the title is different'),
+    'artist_mismatch' => AppCatalog.of('Rejected: the artist is different'),
+    'duration_out_of_range' => AppCatalog.of(
+      'Rejected: the length is too different',
+    ),
+    'negative_keyword' => AppCatalog.of(
+      'Rejected: looks like a karaoke or cover',
+    ),
+    'unavailable' => AppCatalog.of('Rejected: not available on this server'),
+    'no_video_id' => AppCatalog.of('Rejected: incomplete result'),
+    needsPickTakenByOtherTrack => AppCatalog.of(
+      'Already used by another song on this server',
+    ),
+    _ => AppCatalog.of("Rejected by Melora's filters"),
   };
 
   /// `dismissed`: se descartaron las versiones propuestas; no hay nada que
   /// elegir y tampoco se identificó sola.
-  static const String needsPickAlreadyDismissed =
-      'The suggested versions were dismissed.';
+  static String get needsPickAlreadyDismissed =>
+      AppCatalog.of('The suggested versions were dismissed.');
 
   /// `resolved_manual`: ya se eligió una versión (desde otro dispositivo, por
   /// ejemplo).
-  static const String needsPickAlreadyChosen =
-      'A version has already been chosen for this track.';
+  static String get needsPickAlreadyChosen =>
+      AppCatalog.of('A version has already been chosen for this track.');
 
   /// Elección aceptada en un expediente de importación o en el enlace de una
   /// canción: el servidor hace el resto y el cliente no pide descarga.
-  static const String needsPickChosenByServer = 'Version chosen.';
+  static String get needsPickChosenByServer => AppCatalog.of('Version chosen.');
 
   /// Se identifico sola: no hay nada que elegir, y decirlo es mejor que abrir
   /// una hoja vacia.
-  static const String needsPickResolvedOnItsOwn =
-      'Melora identified this track on its own.';
+  static String get needsPickResolvedOnItsOwn =>
+      AppCatalog.of('Melora identified this track on its own.');
 
   /// Alguien eligio desde otro dispositivo mientras esta hoja estaba abierta.
   /// No es un error: la decision esta tomada.
-  static const String needsPickAlreadyDecided =
-      'Someone already picked a version for this track.';
+  static String get needsPickAlreadyDecided =>
+      AppCatalog.of('Someone already picked a version for this track.');
 
   /// `downloads.request` retirado. No es un fallo de red y reintentar no va a
   /// funcionar, asi que se dice lo que es.
-  static const String needsPickNotAllowed =
-      "You don't have permission to request downloads on this server.";
+  static String get needsPickNotAllowed => AppCatalog.of(
+    "You don't have permission to request downloads on this server.",
+  );
 
   /// `no_candidates`: Melora no encontro ninguna version. No es un fallo ni
   /// algo que reintentar vaya a arreglar hoy, asi que se dice tal cual.
-  static const String needsPickNothingFound =
-      "Melora couldn't find any version of this track.";
+  static String get needsPickNothingFound =>
+      AppCatalog.of("Melora couldn't find any version of this track.");
 
   /// `transient_failure`: fallo del proveedor. Aqui reintentar **si** sirve, y
   /// decir "no se encontro" habria escondido justo eso.
-  static const String needsPickTryAgain =
-      'Your server had trouble reaching the music service. Try again.';
+  static String get needsPickTryAgain => AppCatalog.of(
+    'Your server had trouble reaching the music service. Try again.',
+  );
 
   /// `insufficient_metadata`: la pista no tiene bastante informacion para
   /// buscarla. Lo que hay que arreglar son los datos, no la busqueda.
-  static const String needsPickNotEnoughInfo =
-      "This track doesn't have enough information to search for it.";
+  static String get needsPickNotEnoughInfo => AppCatalog.of(
+    "This track doesn't have enough information to search for it.",
+  );
 
   /// `version_taken_by_other_track`: la versión elegida ya es de otra canción.
-  static const String needsPickVersionTaken =
-      'That version already belongs to another song. Pick a different one.';
+  static String get needsPickVersionTaken => AppCatalog.of(
+    'That version already belongs to another song. Pick a different one.',
+  );
 
   /// `expired`: el expediente caducó (todas las versiones quedaron ocupadas).
   /// El siguiente Download abre una resolución nueva (ADR-0020 §4.1.3).
-  static const String needsPickExpired =
-      'The versions found for this track are no longer available. Tap '
-      'Download again to search anew.';
+  static String get needsPickExpired => AppCatalog.of(
+    'The versions found for this track are no longer available. Tap '
+    'Download again to search anew.',
+  );
 
-  static const String needsPickServerUnreachable =
-      "Couldn't reach your server. Check your connection and try again.";
-  static const String needsPickFailed =
-      "Melora couldn't identify this track right now.";
+  static String get needsPickServerUnreachable => AppCatalog.of(
+    "Couldn't reach your server. Check your connection and try again.",
+  );
+  static String get needsPickFailed =>
+      AppCatalog.of("Melora couldn't identify this track right now.");
 
   // ---------------------------------------------------------------------
   // 19. Player completo.
   // ---------------------------------------------------------------------
 
-  static const String playerQueue = 'Queue';
+  static String get playerQueue => AppCatalog.of('Queue');
   static String get playerAddToPlaylist => actionAddToPlaylist;
-  static const String playerNowPlaying = 'Now playing';
-  static const String playerPrevious = 'Previous';
-  static const String playerNext = 'Next';
-  static const String playerPause = 'Pause';
-  static const String playerRepeat = 'Repeat';
-  static const String playerNothingPlaying = 'Nothing is playing right now';
-  static const String playerFormatInfoTitle = 'File info';
+  static String get playerNowPlaying => AppCatalog.of('Now playing');
+  static String get playerPrevious => AppCatalog.of('Previous');
+  static String get playerNext => AppCatalog.of('Next');
+  static String get playerPause => AppCatalog.of('Pause');
+  static String get playerRepeat => AppCatalog.of('Repeat');
+  static String get playerNothingPlaying =>
+      AppCatalog.of('Nothing is playing right now');
+  static String get playerFormatInfoTitle => AppCatalog.of('File info');
 
   /// Ficha técnica real del asset (`D-37`). Se componen los datos que el
   /// asset trae de verdad; Melora nunca promete un formato que la fuente no
@@ -1216,7 +1276,9 @@ abstract final class AppStrings {
     required String container,
   }) {
     final String kHz = (sampleRateHz / 1000).toStringAsFixed(1);
-    final String channelLabel = channels == 2 ? 'Stereo' : '$channels ch';
+    final String channelLabel = channels == 2
+        ? AppCatalog.of('Stereo')
+        : AppCatalog.of('{count} ch').replaceAll('{count}', '$channels');
     return '${codec.toUpperCase()} · $bitrateKbps kbps · $kHz kHz · '
         '$channelLabel · ${container.toUpperCase()}';
   }
@@ -1225,20 +1287,24 @@ abstract final class AppStrings {
   // 20. Queue.
   // ---------------------------------------------------------------------
 
-  static const String queueNowPlaying = 'Now playing';
-  static const String queueNextUp = 'Next up';
-  static const String queueClear = 'Clear';
-  static const String queuePlayingFrom = 'Playing from';
-  static const String queueOpen = 'Open';
-  static const String queueEmpty = 'Your queue is empty';
-  static const String queueNothingNext = 'Nothing queued';
-  static const String queueNothingNextSub =
-      'Use Add to queue on any song to line it up here.';
-  static const String queueRemove = 'Remove';
+  static String get queueNowPlaying => AppCatalog.of('Now playing');
+  static String get queueNextUp => AppCatalog.of('Next up');
+  static String get queueClear => AppCatalog.of('Clear');
+  static String get queuePlayingFrom => AppCatalog.of('Playing from');
+  static String get queueOpen => AppCatalog.of('Open');
+  static String get queueEmpty => AppCatalog.of('Your queue is empty');
+  static String get queueNothingNext => AppCatalog.of('Nothing queued');
+  static String get queueNothingNextSub =>
+      AppCatalog.of('Use Add to queue on any song to line it up here.');
+  static String get queueRemove => AppCatalog.of('Remove');
 
-  /// Contador de "Next up" (M:L1418): "3 · Rock Classics".
-  static String queueMeta(int count, String? source) =>
-      source == null ? '$count' : '$count · $source';
+  /// Contador de "Next up" (M:L1418): "3 · Rock Classics". Sin origen es sólo
+  /// el número, que no es texto y no pasa por el catálogo.
+  static String queueMeta(int count, String? source) => source == null
+      ? '$count'
+      : AppCatalog.of(
+          '{count} · {source}',
+        ).replaceAll('{count}', '$count').replaceAll('{source}', source);
 
   // ---------------------------------------------------------------------
   // 21-22. Profile.
@@ -3062,7 +3128,7 @@ abstract final class AppStrings {
 
   /// `403` de `POST /me/downloads`: mismo permiso que `downloads.request`
   /// retirado, mismo texto que [needsPickNotAllowed].
-  static const String downloadNotAllowed = needsPickNotAllowed;
+  static String get downloadNotAllowed => needsPickNotAllowed;
 
   // `404`: el servidor no reconoce ese `track_id` ahora mismo. No es lo
   // mismo que decir que la pista "ya no está" -- eso afirmaría un pasado

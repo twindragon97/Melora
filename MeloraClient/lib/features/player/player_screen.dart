@@ -75,10 +75,10 @@ class PlayerScreen extends ConsumerWidget {
     if (track == null) {
       return Scaffold(
         backgroundColor: AppColors.app,
-        body: const SafeArea(
+        body: SafeArea(
           child: Column(
             children: <Widget>[
-              Padding(
+              const Padding(
                 padding: EdgeInsets.all(22),
                 child: Align(
                   alignment: Alignment.centerLeft,

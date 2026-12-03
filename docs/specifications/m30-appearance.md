@@ -240,10 +240,36 @@ sólo en la conversación**, así que queda aquí para que cada encargo lo cite 
    medido es como se cuelan los tramos imposibles.**
 3. **HECHO (T3).** Búsqueda, Biblioteca y sus índices. 4. **HECHO (T4).** Álbum, Artista, Lista.
 
-**Lo que queda, y el orden recomendado tras lo aprendido:** 5. **Historial antes que el Reproductor**, porque
-arregla el «Actualizado Mon, Oct 5» de una pantalla ya dada por hecha y porque las palabras del owner para las
-fechas (Hoy, Ayer, Esta semana, hace 3 días) están en la tabla de referencia. 6. Reproductor y Cola — ojo a
-§117 C: **guardar el tipo y resolver el texto al pintar**. 7. Descargas.
+5. **HECHO (T5).** Favoritos, Historial y Crear/Editar lista — **adelantado al Reproductor a propósito**, porque
+   arreglaba el «Actualizado Mon, Oct 5» que se colaba en una pantalla ya dada por hecha.
+
+### 6.2.bis El reparto de lo que queda, MEDIDO (2026-12-02)
+
+Contadas las constantes por sección, no estimadas. **Quedan 1036**, y el tamaño que ya se ha demostrado manejable
+en un encargo es de **~60-70** (T3 hizo ~60, T4 hizo 69).
+
+| sección | líneas | constantes | encargo |
+|---|---|---|---|
+| 17. Descargas | 977-1195 | 42 | **HECHO (T6)** |
+| 19-20. Reproductor y Cola | 1195-1244 | 17 | **HECHO (T6)** — §117 C sigue abierto |
+
+**T6, comprobado contra su diccionario (2026-12-03).** Su español sustituyó al nuestro en tres cadenas con el
+**mismo inglés**: «Nada en descarga», «Busca una pista…» y «La cola está vacía» (su `queueEmptyTitle` es «Nothing
+queued»). Y una adaptada: su `serverNoteSub` nombra «music.melora.io» y el nuestro «your server», así que va su
+frase con «tu servidor». **El encargo de T6 no citaba las líneas de su diccionario; los siguientes las citan.**
+Quedan **977** constantes; la única `const` en 17-20 es un código del protocolo, no texto.
+| 23. Ajustes | 1554-1603 | 23 | T9, con el primer trozo de Perfil |
+| 24. Last.fm | 1603-1775 | 70 | T7 |
+| 25. Importar de Spotify | 1775-1908 | 68 | T8 |
+| 21-22. Perfil | 1244-1554 | 143 | **dos** encargos |
+| 27-28 y el resto | 2998-3656 | 216 | **tres** encargos |
+| 26. Administración | 1908-2998 | 366 | **seis** encargos |
+
+**O sea unos quince encargos más**, coherente con el «veinte y pico» que le dije al owner. **Administración es un
+tercio de todo lo que queda** y va al final porque es lo que él menos mira.
+
+**Y la regla que sale de medirlo:** los tramos se parten **por número de constantes**, no por pantalla. Una
+pantalla «pequeña» como Perfil tiene 143.
 7. Perfil y Ajustes. 8. Favoritos, Historial, Crear/Editar lista. 9. Arranque, Conectar, Entrar.
 10. Last.fm y la importación de Spotify. 11. **Administración al final**: son ~1090 líneas, la sección más grande
     con diferencia, y la que el owner menos mira.
@@ -286,6 +312,7 @@ aprobada por el owner** (2026-12-02) y es la referencia:
 | Needs your pick (recuento) | por elegir | **nuestra**, aprobada |
 | Failed (recuento) | fallidas | **nuestra**, aprobada |
 | Mon, Oct 5 | lun, 5 oct | **nuestra**: abreviado para que quepa igual que el inglés |
+| track / song | pista / canción | **suya** (dlEmptySub, queueEmptySub dicen «pista»). El tramo 6 puso «canción» para *track* en 10 cadenas; corregido antes de comitar (2026-12-03) |
 
 **Las cinco de «nuestra, aprobada» las confirmó el owner el 2026-12-02**, y con un matiz que conviene no repetir:
 se las pregunté diciendo «con las capturas delante» y **esas capturas no se las había mandado** — decidió con mi
@@ -377,6 +404,27 @@ a mano: **se reordenan los marcadores en el valor**. Vale igual para «Encontrad
 **Decisión de forma, por si el owner la quiere otra:** se eligió el formato **abreviado** («lun, 5 oct») y no
 «lunes, 5 de octubre», porque ocupa lo mismo que el inglés en una cabecera de móvil. **Cambiarlo es tocar sólo el
 español**, no el código.
+
+### 6.3.quinquies Dos trampas más, del tramo 6 (2026-12-02)
+
+1. **La herramienta `Edit` normaliza las comillas curvas** (`“` frente a `“`) según el estilo del fichero, y
+   puede cambiar el texto que le pasas **sin avisar**. Y eso choca con la prueba de claves, que lee **el código sin
+   resolver los escapes** mientras **la tabla se importa ya resuelta**: o sea que **el código necesita el carácter
+   literal**, no el escape. En la tabla da igual.
+
+   **Lo que funcionó:** editar en **dos pasos** — primero sustituir el trozo por un marcador sin comillas
+   (`QQ{title}ZZ`) y luego ese marcador por el carácter literal. Y **comprobarlo con `grep`** después: un solo
+   `Edit` lo deshace.
+
+2. **Una palabra suelta pegada a otra es una trampa de género.** `needsPickConfidenceLabel` recibía «High» y lo
+   pegaba a «Coincidencia», lo que en español daba **«Coincidencia Alta»**, con mayúscula a mitad de frase. La
+   solución fue hacer **clave de la frase entera** («High match» → «Coincidencia alta»), lo que además deja al
+   traductor decidir el **orden**.
+
+   **El efecto colateral que hay que recoger:** eso dejó **tres getters muertos** (`matchConfidenceHigh/Medium/Low`)
+   y sus tres entradas. **Van retirados.** Es la segunda vez en este milestone que un cambio deja código muerto
+   —la primera fue `monthlyListenersLabel`—, así que **al cambiar la forma de una cadena, comprobar quién usaba la
+   anterior**.
 
 ### 6.4 Lo que falta por cerrar del propio mecanismo
 

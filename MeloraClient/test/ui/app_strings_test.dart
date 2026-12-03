@@ -3,6 +3,7 @@
 // pantalla.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/matching_responses.dart' show MatchBand;
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -19,7 +20,7 @@ void main() {
     // Y el singular, que es donde se cuela una 's' de más.
     expect(AppStrings.profileMeta(2023, 1), 'Member since 2023 · 1 liked song');
     expect(AppStrings.profileServerVersion('1.6.2'), 'Version 1.6.2');
-    expect(AppStrings.needsPickConfidenceLabel('High'), 'High match');
+    expect(AppStrings.needsPickConfidenceLabel(MatchBand.high), 'High match');
     expect(
       AppStrings.needsPickExplanation('Thunderstruck'),
       contains('“Thunderstruck”'),

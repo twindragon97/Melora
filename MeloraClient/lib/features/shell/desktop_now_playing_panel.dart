@@ -37,7 +37,7 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
             : catalog.trackById(playback.currentTrackId!));
 
     if (track == null) {
-      return const _PanelEmpty(message: AppStrings.playerNothingPlaying);
+      return _PanelEmpty(message: AppStrings.playerNothingPlaying);
     }
     final Artwork? artwork = catalog.artworkOf(track.artworkId);
     final AudioFormatInfo? format = track.format;
