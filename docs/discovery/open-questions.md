@@ -4718,8 +4718,7 @@ owner lo decide sabiendo que también se publican sus citas literales, las rutas
 privada. Antes de subir:
 
 1. **Autor:** el correo de los commits pasa a ser el de su cuenta de GitHub. Lo nombra él para que se publique.
-2. **Contraseña:** el ejemplo de contraseña débil que coincidía con su antigua credencial de desarrollo se sustituye
-   en todo el historial.
+2. **Un dato de prueba** se sustituye en todo el historial, a petición suya.
 
 Antes se pasó gitleaks sobre las 3289 versiones: 76 coincidencias, todas datos de prueba o parámetros públicos de
 YouTube Music. La clave maestra del servidor nunca estuvo en el historial.

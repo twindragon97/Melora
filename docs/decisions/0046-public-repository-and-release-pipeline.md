@@ -24,8 +24,7 @@ ni versión común: el cliente decía `0.1.0+1` y el servidor `0.24.0`.
 
 2. **[DECISIÓN] El historial se reescribe una vez, antes de la primera subida**, y no se vuelve a reescribir:
    - el autor y el *committer* de todos los commits pasan a la dirección que el owner nombró para su cuenta;
-   - un ejemplo de contraseña débil que coincidía con una credencial antigua suya se sustituye por otro de la misma
-     forma.
+   - se sustituye un dato de prueba, a petición del owner.
 
    Los hashes cambian. Los que citan los documentos se resuelven con `docs/history/hash-map.txt`, que se genera en la
    misma reescritura. La copia del historial anterior queda **fuera** del repositorio, en el equipo del owner.
@@ -33,9 +32,15 @@ ni versión común: el cliente decía `0.1.0+1` y el servidor `0.24.0`.
 3. **[DECISIÓN] La versión sale de la etiqueta.** Un *tag* `vX.Y.Z` dispara la publicación:
    - el cliente se construye con `--build-name X.Y.Z` y un `--build-number` que **sube siempre**: el número de
      ejecución del *workflow*. Si no subiera, Android rechazaría instalar el APK encima del anterior;
-   - las imágenes se etiquetan `X.Y.Z` y `latest`.
+   - las imágenes se etiquetan siempre con su versión, y con `latest` **sólo si es estable** (sin sufijo);
+   - un *tag* con sufijo (`v1.0.0-rc.1`) publica una **pre-release**.
 
-   El primer release es **pre-release** hasta que el owner lo haya instalado.
+   La primera publicación es `v1.0.0-rc.1`, hasta que el owner la haya instalado.
+
+   **Sólo publica un *push* de *tag*.** Lanzado a mano (`workflow_dispatch`), el *workflow* construye todo pero no
+   publica nada, aunque se lance sobre un *tag*: la condición se calcula una sola vez a partir de
+   `event_name == push`. Las imágenes se publican **después** de que los tres clientes hayan compilado, para que no
+   queden imágenes sin su release.
 
 4. **[DECISIÓN] Imágenes: dos, desde el mismo Dockerfile**, como fija ADR-0010:
    - `ghcr.io/twindragon97/melora-api`, que sirve HTTP y no lleva descargador;
@@ -77,5 +82,9 @@ ni versión común: el cliente decía `0.1.0+1` y el servidor `0.24.0`.
   *workflows* de este ADR sólo construyen y publican. La batería sigue siendo la puerta, en este equipo y antes de
   cada *tag*. Disparador: cuando haya contribuciones externas, añadir un *workflow* de pruebas sin secretos.
 - **[RIESGO] Linux se publica sin probar.** Se dice así en el README y en las notas del release.
+- **[RIESGO] Lo que no se ha fijado:** la imagen `postgres:16-alpine` (igual que en desarrollo) y, según se pueda
+  confirmar, la versión de Inno Setup que instala `choco`. Las *actions* y `appimagetool` sí van fijados, este
+  último con su hash. Disparador: un build que cambie sin cambio nuestro.
+- **[RIESGO] La guía de ZimaOS no se ha recorrido en un ZimaOS.** Se probará en su servidor.
 - **Los hashes citados en `docs/` y en la memoria anteriores al 2026-12-03 ya no existen en el repositorio público.**
   Se traducen con `docs/history/hash-map.txt`.
