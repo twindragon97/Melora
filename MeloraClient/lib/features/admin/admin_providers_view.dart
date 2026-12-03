@@ -799,7 +799,7 @@ String _initials(ProviderKind kind, bool isDesktop) => switch (kind) {
 
 String _name(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'YouTube Music',
-  ProviderKind.spotifyImport => 'Spotify import',
+  ProviderKind.spotifyImport => AppStrings.providersSpotifyImportName,
   ProviderKind.lastfm => 'Last.fm',
 };
 

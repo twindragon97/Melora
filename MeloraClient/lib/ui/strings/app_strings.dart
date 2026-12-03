@@ -706,8 +706,9 @@ abstract final class AppStrings {
       AppCatalog.of('Saved from {title}').replaceAll('{title}', title);
   static String get playlistOriginLinkCopied =>
       AppCatalog.of('Spotify link copied');
-  static String playlistPendingCount(int count) =>
-      AppCatalog.of('{count} pending').replaceAll('{count}', '$count');
+  static String playlistPendingCount(int count) => count == 1
+      ? AppCatalog.of('1 pending')
+      : AppCatalog.of('{count} pending').replaceAll('{count}', '$count');
 
   /// M20 CF4 (m20 §4.4): anuncio al resolverse filas sin pista.
   static String importRowResolved(String title) =>
@@ -1732,8 +1733,11 @@ abstract final class AppStrings {
   static String get privacyUseHistoryRetry => AppCatalog.of('Try again');
   static String privacyUseHistoryAnnouncement({required bool isOn}) =>
       '$privacyUseHistory, ${isOn ? AppCatalog.of('on') : AppCatalog.of('off')}';
+  // Frase completa por estado: «activada» concuerda con «sesión» (femenino).
   static String privacyPrivateSessionAnnouncement({required bool isOn}) =>
-      '$privacyPrivateSession, ${isOn ? AppCatalog.of('on') : AppCatalog.of('off')}';
+      isOn
+      ? AppCatalog.of('Private session, on')
+      : AppCatalog.of('Private session, off');
   static String get accountSignOutAllSub =>
       AppCatalog.of('Ends your session on every device');
   static String get privacyAdminNotice => AppCatalog.of(
@@ -1980,9 +1984,11 @@ abstract final class AppStrings {
   static String lastFmLovedNeedPick(int count) => count == 1
       ? AppCatalog.of('1 needs your pick')
       : AppCatalog.of('{count} need your pick').replaceAll('{count}', '$count');
-  static String lastFmLovedNotAdded(int count) => AppCatalog.of(
-    "{count} couldn't be added",
-  ).replaceAll('{count}', '$count');
+  static String lastFmLovedNotAdded(int count) => count == 1
+      ? AppCatalog.of("1 couldn't be added")
+      : AppCatalog.of(
+          "{count} couldn't be added",
+        ).replaceAll('{count}', '$count');
   static String get lastFmLovedSyncNow => AppCatalog.of('Sync now');
   static String get lastFmLovedSyncFailed =>
       AppCatalog.of("Couldn't start the sync. Try again.");
@@ -1996,8 +2002,9 @@ abstract final class AppStrings {
       : AppCatalog.of(
           '{count} scrobbles unconfirmed',
         ).replaceAll('{count}', '$count');
-  static String lastFmDiscarded(int count) =>
-      AppCatalog.of('{count} discarded').replaceAll('{count}', '$count');
+  static String lastFmDiscarded(int count) => count == 1
+      ? AppCatalog.of('1 discarded')
+      : AppCatalog.of('{count} discarded').replaceAll('{count}', '$count');
   static String lastFmDiscardedLabel(int count) => count == 1
       ? AppCatalog.of('1 scrobble discarded')
       : AppCatalog.of(
@@ -2820,12 +2827,10 @@ abstract final class AppStrings {
   /// Marco 04 de M24c. [time] ya va en hora local; [authorName] es `null`
   /// cuando no se conoce a quien pausó.
   static String adminPauseQueueSubPausedBy(String time, String? authorName) =>
-      AppCatalog.of('Affects every account · paused by {name} at {time}')
-          .replaceAll(
-            '{name}',
-            authorName ?? AppCatalog.of('a deleted account'),
-          )
-          .replaceAll('{time}', time);
+      AppCatalog.fill(
+        AppCatalog.of('Affects every account · paused by {name} at {time}'),
+        {'name': authorName ?? AppCatalog.of('a deleted account'), 'time': time},
+      );
   // Texto propio (no está en las maquetas): pausa anterior a la 0067, sin
   // autor registrado.
   static String adminPauseQueueSubPausedAt(String time) =>
@@ -3464,6 +3469,8 @@ abstract final class AppStrings {
   static String get adminProvidersLastfmHint => AppCatalog.of(
     "Last.fm keys are set on the server and can't be changed here.",
   );
+  static String get providersSpotifyImportName =>
+      AppCatalog.of('Spotify import');
   static String get providersAllWorking => AppCatalog.of('All working');
   static const String providersUnknown = '—';
   static String providersNeedAttention(int count) => count == 1

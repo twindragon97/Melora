@@ -52,7 +52,7 @@ void main() {
     );
     expect(
       AppStrings.privacyPrivateSessionAnnouncement(isOn: true),
-      'Sesión privada, activado',
+      'Sesión privada, activada',
     );
   });
 

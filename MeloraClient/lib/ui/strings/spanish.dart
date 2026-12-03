@@ -236,6 +236,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Imported from Spotify': 'Importada de Spotify', // M
   'Saved from {title}': 'Guardada desde {title}', // M
   'Spotify link copied': 'Enlace de Spotify copiado', // M
+  '1 pending': '1 pendiente', // M
   '{count} pending': '{count} pendientes', // M
   '{title} found': 'Se encontró {title}', // M
   '{count} songs found': 'Se encontraron {count} canciones', // M
@@ -618,6 +619,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Up to date · {total} loved tracks': 'Al día · {total} favoritos', // M
   '1 needs your pick': '1 necesita que elijas', // M
   '{count} need your pick': '{count} necesitan que elijas', // M
+  "1 couldn't be added": '1 no se pudo añadir', // M
   "{count} couldn't be added": '{count} no se pudieron añadir', // M
   'Sync now': 'Sincronizar ahora', // M
   "Couldn't start the sync. Try again.":
@@ -625,6 +627,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Available in {minutes} min': 'Disponible en {minutes} min', // M
   '1 scrobble unconfirmed': '1 scrobble sin confirmar', // M
   '{count} scrobbles unconfirmed': '{count} scrobbles sin confirmar', // M
+  '1 discarded': '1 descartado', // M
   '{count} discarded': '{count} descartados', // M
   '1 scrobble discarded': '1 scrobble descartado', // M
   '{count} scrobbles discarded': '{count} scrobbles descartados', // M
@@ -948,6 +951,9 @@ const Map<String, String> spanishTable = <String, String>{
   'What Melora keeps about your listening on this server.':
       'Lo que Melora guarda de lo que escuchas en este servidor.', // M
   'Private session': 'Sesión privada', // M
+  'Private session, on': 'Sesión privada, activada', // M
+  'Private session, off': 'Sesión privada, desactivada', // M
+  'Spotify import': 'Importación de Spotify', // M
   'Hide what you play on this device for 6 hours':
       'Oculta lo que reproduces en este dispositivo durante 6 horas', // M
   'Ends at {time}': 'Termina a las {time}', // M

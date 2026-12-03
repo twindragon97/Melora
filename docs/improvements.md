@@ -4631,6 +4631,19 @@ es un encargo propio.
 `admin_merge_history.dart`, el mensaje de sesión terminada de `account_events_sync.dart` y los avisos en pantalla.
 Es texto que ya está en pantalla o pendiente de mostrarse, y se regenera en su siguiente uso, así que no se trata
 como defecto. (El revisor dijo que Spotify hace lo mismo; **no está comprobado**, así que no se cita como motivo.)
+En la misma clase están los avisos de `lastfm_screen.dart` (`_setNotice`), que guardan el texto ya traducido en el
+`State`.
+
+**C. Bajos de las revisiones y la auditoría que no se arreglan en M30:**
+- **El «System» del selector de idioma reutiliza el texto del tema** (`appearanceThemeSystem`, «Auto»). Si cambia
+  uno, cambia el otro. Una clave propia lo desacoplaría.
+- **«Sign out everywhere» se tradujo «Cerrar sesión en todo»**, cuando otras filas dicen «en todos los
+  dispositivos». No es más débil, pero sí menos claro: **palabra para que la mire el owner en pantalla**.
+- **`compactCount(-123)` daba «-,123» y ahora da «-123».** Es un cambio del inglés, pero sólo se llama con recuentos,
+  que nunca son negativos.
+- **Defensa en profundidad:** el servidor podría rechazar `{` y `}` en los nombres visibles
+  (`account_rules.py:81`). **No sustituye** al relleno en una pasada (ADR-0045, última adenda), porque títulos y
+  motivos siguen siendo texto libre.
 
 ## 118. Defectos del INGLÉS que la traducción destapa y no arregla (2026-12-03)
 
