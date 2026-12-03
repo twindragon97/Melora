@@ -21,8 +21,8 @@ tras una restauración en otra máquina. Si prefieres aportarla tú, ver `MELORA
 
 ## 2. En un host con Docker
 
-El script que crea los roles de PostgreSQL es el del repositorio (`MeloraServer/docker/postgres-init/`), y el
-compose lo busca en `../docker/postgres-init`. Lo más simple es clonar el repositorio:
+El script que crea los roles de PostgreSQL va incrustado en el propio compose (`configs:`), así que no hace falta
+ningún otro fichero. Lo más simple es clonar el repositorio:
 
 ```sh
 git clone https://github.com/twindragon97/Melora.git
@@ -34,15 +34,13 @@ docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo
 
 ## 3. En ZimaOS
 
-1. Por SSH o desde el gestor de ficheros, crea `/DATA/AppData/melora/postgres-init/` y descarga ahí
-   `01-init-roles.sh` (de `MeloraServer/docker/postgres-init/` en el repositorio; usa el enlace *Raw*).
-2. En el `.env` (o en las variables de la app) pon
-   `MELORA_POSTGRES_INIT_DIR=/DATA/AppData/melora/postgres-init`, además de todo lo de `env.example`.
-3. En la tienda de apps: **Instalar una app personalizada → Importar** y pega o sube `docker-compose.yml`. El bloque
+1. Define las variables de `env.example` (en el `.env` o en las variables de la app). El script de roles ya va
+   dentro del compose (requiere Docker Compose 2.23 o superior).
+2. En la tienda de apps: **Instalar una app personalizada → Importar** y pega o sube `docker-compose.yml`. El bloque
    `x-casaos` aporta el título «Melora», el icono y el puerto web (8000); no cambia el comportamiento de Compose.
-4. Las variables obligatorias (contraseñas) deben estar definidas al importar; si ZimaOS no lee el `.env`,
+3. Las variables obligatorias (contraseñas) deben estar definidas al importar; si ZimaOS no lee el `.env`,
    edítalas en la pantalla de la app antes de instalar.
-5. El icono sale de `https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png`; el
+4. El icono sale de `https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png`; el
    repositorio debe ser público para que cargue.
 
 ## 4. Primera ejecución
