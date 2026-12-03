@@ -1259,7 +1259,7 @@ const Map<String, String> spanishTable = <String, String>{
   "You don't have permission to correct the catalog.":
       'No tienes permiso para corregir el catálogo.', // M
   ' Ask the Owner to give you access.':
-      ' Pídele al Owner que te dé acceso.', // M
+      ' Pídele al Propietario que te dé acceso.', // M (Owner = Propietario, aprobado)
   'Same name · same MusicBrainz ID':
       'Mismo nombre · mismo MusicBrainz ID', // M
   'Same name': 'Mismo nombre', // M

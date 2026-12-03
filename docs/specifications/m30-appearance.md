@@ -317,6 +317,7 @@ aprobada por el owner** (2026-12-02) y es la referencia:
 | Failed (recuento) | fallidas | **nuestra**, aprobada |
 | Mon, Oct 5 | lun, 5 oct | **nuestra**: abreviado para que quepa igual que el inglés |
 | Powered by Last.fm · Sync now · Medium match · None of these | Con tecnología de Last.fm · Sincronizar ahora · Coincidencia media · Ninguna de estas | **nuestras, aprobadas 2026-12-03 con las capturas delante** (también «4 necesitan que elijas», «8 no se pudieron añadir», «Mostrar 30 versiones rechazadas»). Sin ver aún: Reproductor, Cola y la cuadrícula de la importación |
+| Owner (rol) · Admin · User (rol) | Propietario · Admin · Oyente | **Propietario aprobado por el owner 2026-12-03**; Admin y Oyente son suyos (`admin`, `listener`) |
 | Email | Correo electrónico (campo) · correo (en botones: «Cambiar correo») | **aprobada por el owner 2026-12-03** |
 | track / song | pista / canción | **suya** (dlEmptySub, queueEmptySub dicen «pista»). El tramo 6 puso «canción» para *track* en 10 cadenas; corregido antes de comitar (2026-12-03) |
 
