@@ -82,6 +82,17 @@ P0.1 decide la urgencia, no el alcance: el servicio en primer plano entra igual 
 - **Criterio de salida:** informe con las cuatro respuestas y evidencia (captura o salida de consola). Si alguna falla,
   se repite con `smtc_windows` (camino B) y se anota el coste de Rust en build y CI.
 - **Agente:** `flutter-client-engineer`.
+- **HECHO 2026-12-03, camino A.** Las cuatro respuestas son sí, medidas por WinRT
+  (`GlobalSystemMediaTransportControlsSessionManager`) en un worktree descartable, ya retirado:
+  - compila con `VCToolsVersion=14.44.35207`;
+  - aparece la sesión con título, artista y álbum; `SourceAppUserModelId` es `melora_client.exe`;
+  - play/pausa, siguiente, anterior y posición enviados por la sesión del sistema llegan al handler con la ventana
+    minimizada y sin foco;
+  - la carátula `file://` se carga **con y sin extensión** (miniatura idéntica byte a byte al JPEG).
+
+  La federación es automática: `dartPluginClass: AudioServiceWin`. **No medido:** pulsaciones físicas de teclas
+  multimedia, ni posición y duración en el panel; quedan para P7. El script de sondeo está en el scratchpad de la
+  sesión, no en el repositorio.
 
 ### P1s — Revisión de seguridad del nativo de `audio_service_win` (sólo si P1 da camino A)
 
