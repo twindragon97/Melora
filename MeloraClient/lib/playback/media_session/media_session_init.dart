@@ -17,6 +17,7 @@ Future<MeloraAudioHandler> initializeMediaSession() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'app.melora.playback',
         androidNotificationChannelName: 'Melora',
+        androidNotificationIcon: 'drawable/ic_stat_melora',
         androidNotificationOngoing: false,
         androidStopForegroundOnPause: true,
       ),

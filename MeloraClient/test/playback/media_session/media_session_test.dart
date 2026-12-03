@@ -69,6 +69,16 @@ void main() {
       handler.attach(calls.targets());
     });
 
+    test('onTaskRemoved sonando no para; en pausa o parado, para', () async {
+      handler.playbackState.add(audio.PlaybackState(playing: true));
+      await handler.onTaskRemoved();
+      expect(calls.log, isEmpty);
+
+      handler.playbackState.add(audio.PlaybackState(playing: false));
+      await handler.onTaskRemoved();
+      expect(calls.log, <String>['stop']);
+    });
+
     test('cada callback llama sólo a su destino', () async {
       await handler.play();
       await handler.pause();

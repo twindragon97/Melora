@@ -104,6 +104,15 @@ class MeloraAudioHandler extends BaseAudioHandler {
     _targets?.stop();
   }
 
+  /// El usuario quitó la app de recientes (Android). Sonando, la música sigue
+  /// (como Spotify); en pausa o parada, se detiene para no dejar el servicio
+  /// ni la notificación huérfanos.
+  @override
+  Future<void> onTaskRemoved() async {
+    if (playbackState.value.playing) return;
+    await stop();
+  }
+
   @override
   Future<dynamic> customAction(
     String name, [
