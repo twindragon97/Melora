@@ -184,7 +184,9 @@ fijar la lista. Disparador: el tercer contexto distinto.
 tercera sin decidirlo aquí:
 
 1. **Uso del texto en pantalla:** `'count'` (rótulo bajo un recuento, plural), `'role'` (nombre de un rol de
-   cuenta), `'password'` (Ver/Ocultar de un campo de contraseña).
+   cuenta), `'password'` (Ver/Ocultar de un campo de contraseña), `'column'` (cabecera de columna de una tabla,
+   donde el inglés usa un verbo como sustantivo: «Merge» → «Fusión» frente al botón «Fusionar»; añadido en el
+   tramo 16 tras parar el agente, como pide la regla).
 2. **Número cuando el inglés no distingue singular y plural:** `'one'` para un único número que vale 1; y para
    dos números, `'one one'`, `'one many'` y `'many one'`, con la clave pelada como caso «varios y varios». Sólo se
    usa cuando **el inglés visible es el mismo en todos los casos** (p. ej. `toastSongsCount` dice «1 songs»); si

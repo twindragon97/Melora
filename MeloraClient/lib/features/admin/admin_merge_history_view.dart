@@ -268,7 +268,7 @@ class _HistoryListState extends State<_HistoryList> {
         widget.load == MergeHistoryLoad.loaded && widget.rows.isEmpty;
 
     final List<Widget> blocks = <Widget>[
-      const PageHeader(title: AppStrings.mergeHistoryTitle, small: true),
+      PageHeader(title: AppStrings.mergeHistoryTitle, small: true),
       _Tabs(selected: widget.tab, onSelect: widget.onSelectTab),
       if (widget.load == MergeHistoryLoad.loading) const _Skeleton(),
       if (widget.load == MergeHistoryLoad.failed) ...<Widget>[
@@ -423,11 +423,11 @@ class _ErrorNote extends StatelessWidget {
           border: Border.all(color: AppColors.tint(AppColors.error, 0.28)),
         ),
         child: Text.rich(
-          const TextSpan(
+          TextSpan(
             children: <InlineSpan>[
               TextSpan(
                 text: AppStrings.mergeHistoryLoadFailedTitle,
-                style: TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               TextSpan(text: AppStrings.mergeHistoryLoadFailedBody),
             ],

@@ -330,7 +330,7 @@ class _UsersViewState extends ConsumerState<_UsersView> {
               ),
       ],
       AdminUsersForbidden() => <Widget>[
-        const _UsersError(message: AppStrings.adminUsersForbidden),
+        _UsersError(message: AppStrings.adminUsersForbidden),
       ],
       AdminUsersUnavailable() => <Widget>[
         _UsersError(

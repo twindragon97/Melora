@@ -2227,45 +2227,52 @@ abstract final class AppStrings {
   // 26. Administración.
   // ---------------------------------------------------------------------
 
-  static const String adminUsers = 'Users';
-  static const String adminUsersInvite = 'Invite user';
-  static const String adminUsersDisable = 'Disable';
-  static const String adminUsersRemove = 'Remove';
-  static const String adminUsersChangeRole = 'Change role';
-  static const String adminUsersTransferOwner = 'Transfer ownership';
-  static const String adminInvitations = 'Invitations';
-  static const String adminDownloadQueueGlobal = 'Download queue';
-  static const String adminRequestedBy = 'Requested by';
-  static const String adminStorage = 'Storage';
-  static const String adminProviders = 'Sources';
-  static const String adminIndexHint =
-      'Pick a section from Profile to manage this instance.';
-  static const String adminBadge = 'Admin';
+  static String get adminUsers => AppCatalog.of('Users');
+  static String get adminUsersInvite => AppCatalog.of('Invite user');
+  static String get adminUsersDisable => AppCatalog.of('Disable');
+  static String get adminUsersRemove => AppCatalog.of('Remove');
+  static String get adminUsersChangeRole => AppCatalog.of('Change role');
+  static String get adminUsersTransferOwner =>
+      AppCatalog.of('Transfer ownership');
+  static String get adminInvitations => AppCatalog.of('Invitations');
+  static String get adminDownloadQueueGlobal =>
+      AppCatalog.of('Download queue');
+  static String get adminRequestedBy => AppCatalog.of('Requested by');
+  static String get adminStorage => AppCatalog.of('Storage');
+  static String get adminProviders => AppCatalog.of('Sources');
+  static String get adminIndexHint => AppCatalog.of(
+    'Pick a section from Profile to manage this instance.',
+  );
+  static String get adminBadge => AppCatalog.of('Admin');
   static String roleLabel(Role role) => switch (role) {
-    Role.owner => 'Owner',
-    Role.admin => 'Admin',
-    Role.listener => 'Listener',
+    Role.owner => AppCatalog.of('Owner'),
+    Role.admin => AppCatalog.of('Admin'),
+    Role.listener => AppCatalog.of('Listener'),
   };
-  static const String adminUsersTitle = 'Users and access';
-  static const String adminUsersLead =
-      'Accounts that can sign in to your server.';
+  static String get adminUsersTitle => AppCatalog.of('Users and access');
+  static String get adminUsersLead =>
+      AppCatalog.of('Accounts that can sign in to your server.');
   /// Subtítulo de la fila «Users and access» del perfil. Sin la parte de
   /// invitaciones hasta M24a-3, que las trae del servidor.
-  static String adminUsersSub(int accounts) =>
-      accounts == 1 ? '1 account' : '$accounts accounts';
-  static const String adminUsersSubUnknown = 'Accounts and roles';
-  static const String adminUsersLoading = 'Loading accounts…';
-  static const String adminUsersUnavailable =
-      'The server is busy right now. Try again in a moment.';
-  static const String adminUsersLoadFailed = 'Could not load the accounts.';
-  static const String adminUsersForbidden =
-      'You no longer have access to the accounts.';
-  static const String adminUsersRetry = 'Try again';
-  static const String adminUsersYou = '(you)';
-  static const String adminUsersNeverSignedIn = 'never signed in';
-  static const String adminUsersColumnUser = 'User';
-  static const String adminUsersColumnRole = 'Role';
-  static const String adminUsersColumnLastSeen = 'Last seen';
+  static String adminUsersSub(int accounts) => accounts == 1
+      ? AppCatalog.of('1 account')
+      : AppCatalog.of('{count} accounts').replaceAll('{count}', '$accounts');
+  static String get adminUsersSubUnknown =>
+      AppCatalog.of('Accounts and roles');
+  static String get adminUsersLoading => AppCatalog.of('Loading accounts…');
+  static String get adminUsersUnavailable =>
+      AppCatalog.of('The server is busy right now. Try again in a moment.');
+  static String get adminUsersLoadFailed =>
+      AppCatalog.of('Could not load the accounts.');
+  static String get adminUsersForbidden =>
+      AppCatalog.of('You no longer have access to the accounts.');
+  static String get adminUsersRetry => AppCatalog.of('Try again');
+  static String get adminUsersYou => AppCatalog.of('(you)');
+  static String get adminUsersNeverSignedIn =>
+      AppCatalog.of('never signed in');
+  static String get adminUsersColumnUser => AppCatalog.of('User');
+  static String get adminUsersColumnRole => AppCatalog.of('Role');
+  static String get adminUsersColumnLastSeen => AppCatalog.of('Last seen');
 
   // Registro de auditoría (M24a-2 C4, frames 11 / D11).
   static const String auditTitle = 'Audit log';
@@ -3956,18 +3963,22 @@ abstract final class AppStrings {
   static String get mergeToastUndone => AppCatalog.of('Merge undone');
 
   // M24d 05 · registro de merges.
-  static const String mergeHistoryTitle = 'Merge history';
-  static const String mergeHistoryLoading = 'Loading the merge history';
-  static const String mergeHistoryEmptyTitle = 'No merges yet';
-  static const String mergeHistoryEmptyHint =
-      'Merges you confirm will be listed here so you can undo them.';
-  static const String mergeHistoryLoadFailedTitle =
-      "Couldn't load the merge history.";
-  static const String mergeHistoryLoadFailedBody = ' Nothing was changed.';
-  static const String mergeHistoryMerged = 'Merged';
-  static const String mergeHistoryUndoMerge = 'Undo merge';
-  static const String mergeHistoryUndoing = 'Undoing…';
-  static const String mergeHistoryPairBack = 'The pair is back in Duplicates.';
+  static String get mergeHistoryTitle => AppCatalog.of('Merge history');
+  static String get mergeHistoryLoading =>
+      AppCatalog.of('Loading the merge history');
+  static String get mergeHistoryEmptyTitle => AppCatalog.of('No merges yet');
+  static String get mergeHistoryEmptyHint => AppCatalog.of(
+    'Merges you confirm will be listed here so you can undo them.',
+  );
+  static String get mergeHistoryLoadFailedTitle =>
+      AppCatalog.of("Couldn't load the merge history.");
+  static String get mergeHistoryLoadFailedBody =>
+      AppCatalog.of(' Nothing was changed.');
+  static String get mergeHistoryMerged => AppCatalog.of('Merged');
+  static String get mergeHistoryUndoMerge => AppCatalog.of('Undo merge');
+  static String get mergeHistoryUndoing => AppCatalog.of('Undoing…');
+  static String get mergeHistoryPairBack =>
+      AppCatalog.of('The pair is back in Duplicates.');
   static String mergeHistoryRowTitle(String absorbed, String survivor) =>
       '$absorbed → $survivor';
   static String mergeHistoryMeta(DateTime mergedAt, String actor) =>
@@ -3979,22 +3990,28 @@ abstract final class AppStrings {
         local.year == today.year &&
         local.month == today.month &&
         local.day == today.day;
-    return isToday ? 'Undone today' : 'Undone ${local.day} ${_month(local)}';
+    return isToday
+        ? AppCatalog.of('Undone today')
+        : AppCatalog.of('Undone {day} {month}')
+              .replaceAll('{day}', '${local.day}')
+              .replaceAll('{month}', _month(local));
   }
 
-  static String _month(DateTime date) => const <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
+  /// Misma abreviatura de mes que usa [historyDateLabel]: las claves son las
+  /// mismas, así que el español sale «ene», «feb»…
+  static String _month(DateTime date) => <String>[
+    AppCatalog.of('Jan'),
+    AppCatalog.of('Feb'),
+    AppCatalog.of('Mar'),
+    AppCatalog.of('Apr'),
+    AppCatalog.of('May'),
+    AppCatalog.of('Jun'),
+    AppCatalog.of('Jul'),
+    AppCatalog.of('Aug'),
+    AppCatalog.of('Sep'),
+    AppCatalog.of('Oct'),
+    AppCatalog.of('Nov'),
+    AppCatalog.of('Dec'),
   ][date.month - 1];
 
   static String _historyDate(DateTime date) {
@@ -4009,21 +4026,33 @@ abstract final class AppStrings {
   static String mergeUndoBlockedReason(MergeUndoBlock reason, String title) =>
       switch (reason) {
         MergeUndoBlock.laterMerge =>
-          'Undo the later merge into «$title» first',
+          AppCatalog.of(
+            'Undo the later merge into «{title}» first',
+          ).replaceAll('{title}', title),
         MergeUndoBlock.audioChanged =>
-          '«$title» has new audio since the merge',
-        MergeUndoBlock.alreadyUndone => 'This merge was already undone',
-        MergeUndoBlock.unknown => "This merge can't be undone right now",
+          AppCatalog.of(
+            '«{title}» has new audio since the merge',
+          ).replaceAll('{title}', title),
+        MergeUndoBlock.alreadyUndone => AppCatalog.of(
+          'This merge was already undone',
+        ),
+        MergeUndoBlock.unknown => AppCatalog.of(
+          "This merge can't be undone right now",
+        ),
       };
 
   /// El `409` de «Undo merge»: la razón que acaba de dar el servidor.
   static String mergeUndoBlockedNow(MergeUndoBlock reason, String title) =>
-      "Couldn't undo: ${mergeUndoBlockedReason(reason, title)}.";
-  static const String mergeUndoBusy =
-      'Melora is busy with these tracks. Try again in a moment.';
-  static const String mergeUndoGone =
-      "Couldn't undo: this merge no longer exists.";
-  static const String mergeUndoFailed = "Couldn't undo. Nothing was changed.";
+      AppCatalog.of(
+        "Couldn't undo: {reason}.",
+      ).replaceAll('{reason}', mergeUndoBlockedReason(reason, title));
+  static String get mergeUndoBusy =>
+      AppCatalog.of('Melora is busy with these tracks.') +
+      AppCatalog.of(' Try again in a moment.');
+  static String get mergeUndoGone =>
+      AppCatalog.of("Couldn't undo: this merge no longer exists.");
+  static String get mergeUndoFailed =>
+      AppCatalog.of("Couldn't undo. Nothing was changed.");
 
   /// Historial de artistas: no hay audio que cambie, así que `audioChanged`
   /// no puede salir del servidor. Si llegara, cae en el texto genérico de
@@ -4032,15 +4061,25 @@ abstract final class AppStrings {
     MergeUndoBlock reason,
     String name,
   ) => switch (reason) {
-    MergeUndoBlock.laterMerge => 'Undo the later merge into «$name» first',
-    MergeUndoBlock.alreadyUndone => 'This merge was already undone',
+    MergeUndoBlock.laterMerge =>
+      AppCatalog.of(
+        'Undo the later merge into «{name}» first',
+      ).replaceAll('{name}', name),
+    MergeUndoBlock.alreadyUndone => AppCatalog.of(
+      'This merge was already undone',
+    ),
     MergeUndoBlock.audioChanged ||
-    MergeUndoBlock.unknown => "This merge can't be undone right now",
+    MergeUndoBlock.unknown => AppCatalog.of(
+      "This merge can't be undone right now",
+    ),
   };
   static String artistMergeUndoBlockedNow(MergeUndoBlock reason, String name) =>
-      "Couldn't undo: ${artistMergeUndoBlockedReason(reason, name)}.";
-  static const String artistMergeUndoBusy =
-      'Melora is busy with these artists. Try again in a moment.';
+      AppCatalog.of(
+        "Couldn't undo: {reason}.",
+      ).replaceAll('{reason}', artistMergeUndoBlockedReason(reason, name));
+  static String get artistMergeUndoBusy =>
+      AppCatalog.of('Melora is busy with these artists.') +
+      AppCatalog.of(' Try again in a moment.');
 
   // M24d C5/C6 · escritorio (maqueta `m24d-desktop.html` D03-D06): donde la
   // maqueta de escritorio dice otra cosa que la móvil, manda la de escritorio.
@@ -4050,59 +4089,76 @@ abstract final class AppStrings {
   }
 
   static String mergeHistoryWhen(DateTime date) => _historyDate(date);
-  static const String mergeDuration = 'Duration';
-  static const String mergeVideo = 'Video';
-  static String mergeVideoValue(String videoId) => 'Video: $videoId';
-  static String mergeAddedOn(String date) => 'Added $date';
-  static const String mergeKeepsChip = '✓ Keeps';
-  static String mergeDesktopDurationDiffers(String delta) =>
-      '⚠ Duration differs by $delta.';
-  static const String mergeDesktopVariantDiffers = '⚠ Different version tags';
-  static const String mergeDesktopCheckRecording =
-      ' — check it is the same recording before merging.';
+  static String get mergeDuration => AppCatalog.of('Duration');
+  static String get mergeVideo => AppCatalog.of('Video');
+  static String mergeVideoValue(String videoId) =>
+      AppCatalog.of('Video: {id}').replaceAll('{id}', videoId);
+  static String mergeAddedOn(String date) =>
+      AppCatalog.of('Added {date}').replaceAll('{date}', date);
+  static String get mergeKeepsChip => AppCatalog.of('✓ Keeps');
+  static String mergeDesktopDurationDiffers(String delta) => AppCatalog.of(
+    '⚠ Duration differs by {delta}.',
+  ).replaceAll('{delta}', delta);
+  static String get mergeDesktopVariantDiffers =>
+      AppCatalog.of('⚠ Different version tags');
+  static String get mergeDesktopCheckRecording =>
+      AppCatalog.of(' — check it is the same recording before merging.');
   static String mergeDialogSide(String title, String added, String audio) =>
-      '«$title» (added $added, $audio)';
-  static const String mergeDialogWillBeMergedInto = ' will be merged into ';
-  static const String mergeDesktopDownloadCancelled =
-      '⚠ The download of the track that is merged will be cancelled.';
-  static const String mergeDesktopReasonHint = 'Why are you merging these two?';
-  static const String mergeDesktopReasonPrivacy =
-      "Up to 500 characters. Don't write personal data.";
-  static const String mergeCouldntMerge = "Couldn't merge";
-  static const String mergeStaleBanner =
-      'This pair changed while you were looking. Refresh.';
-  static const String mergeHistoryBreadcrumbDuplicates = 'Duplicates ›';
-  static const String mergeHistoryColMerge = 'Merge';
-  static const String mergeHistoryColWhen = 'When';
-  static const String mergeHistoryColBy = 'By';
-  static const String mergeHistoryColStatus = 'Status';
-  static const String mergeHistoryMergedChip = '✓ Merged';
+      AppCatalog.of('«{title}» (added {added}, {audio})')
+          .replaceAll('{title}', title)
+          .replaceAll('{added}', added)
+          .replaceAll('{audio}', audio);
+  static String get mergeDialogWillBeMergedInto =>
+      AppCatalog.of(' will be merged into ');
+  static String get mergeDesktopDownloadCancelled => AppCatalog.of(
+    '⚠ The download of the track that is merged will be cancelled.',
+  );
+  static String get mergeDesktopReasonHint =>
+      AppCatalog.of('Why are you merging these two?');
+  static String get mergeDesktopReasonPrivacy =>
+      AppCatalog.of("Up to 500 characters. Don't write personal data.");
+  static String get mergeCouldntMerge => AppCatalog.of("Couldn't merge");
+  static String get mergeStaleBanner =>
+      AppCatalog.of('This pair changed while you were looking. Refresh.');
+  static String get mergeHistoryBreadcrumbDuplicates =>
+      AppCatalog.of('Duplicates ›');
+  static String get mergeHistoryColMerge =>
+      AppCatalog.of('Merge', context: 'column');
+  static String get mergeHistoryColWhen => AppCatalog.of('When');
+  static String get mergeHistoryColBy => AppCatalog.of('By');
+  static String get mergeHistoryColStatus => AppCatalog.of('Status');
+  static String get mergeHistoryMergedChip => AppCatalog.of('✓ Merged');
   static String mergeHistoryUndoneChip(DateTime undoneAt) =>
-      '↶ Undone ${mergeShortDate(undoneAt)}';
-  static String mergeHistoryKindTrack(String artist) => 'Track · $artist';
-  static const String mergeHistoryKindArtist = 'Artist';
-  static const String mergeHistoryPairBackDesktop =
-      'The pair is back in the list';
-  static const String mergeHistoryLoadFailedDesktop =
-      "Couldn't load the merge history";
+      AppCatalog.of(
+        '↶ Undone {date}',
+      ).replaceAll('{date}', mergeShortDate(undoneAt));
+  static String mergeHistoryKindTrack(String artist) =>
+      AppCatalog.of('Track · {artist}').replaceAll('{artist}', artist);
+  static String get mergeHistoryKindArtist => AppCatalog.of('Artist');
+  static String get mergeHistoryPairBackDesktop =>
+      AppCatalog.of('The pair is back in the list');
+  static String get mergeHistoryLoadFailedDesktop =>
+      AppCatalog.of("Couldn't load the merge history");
 
   // M24d C8-2 · comparar artistas en escritorio (D03c, D03d, D04b).
   static const String mergeDesktopArtistMusicBrainz = 'MusicBrainz ID';
-  static const String mergeDesktopArtistInCatalogue = 'In the catalogue';
-  static const String mergeDesktopArtistBlockedBanner =
-      'These artists have different MusicBrainz IDs, so they are different '
-      'artists';
+  static String get mergeDesktopArtistInCatalogue =>
+      AppCatalog.of('In the catalogue');
+  static String get mergeDesktopArtistBlockedBanner => AppCatalog.of(
+    'These artists have different MusicBrainz IDs, so they are different '
+    'artists',
+  );
   static String mergeDesktopArtistSideSummary({
     required bool hasMusicBrainz,
     required bool hasYoutube,
     required int tracks,
   }) {
     final String links = switch ((hasMusicBrainz, hasYoutube)) {
-      (true, true) => 'MusicBrainz and YouTube Music links',
-      (true, false) => 'MusicBrainz link',
-      (false, true) => 'YouTube Music link',
-      (false, false) => 'no links',
+      (true, true) => AppCatalog.of('MusicBrainz and YouTube Music links'),
+      (true, false) => AppCatalog.of('MusicBrainz link'),
+      (false, true) => AppCatalog.of('YouTube Music link'),
+      (false, false) => AppCatalog.of('no links'),
     };
-    return '$tracks ${tracks == 1 ? 'track' : 'tracks'}, $links';
+    return '${_trackCountPhrase(tracks)}, $links';
   }
 }

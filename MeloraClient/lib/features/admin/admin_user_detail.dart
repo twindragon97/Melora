@@ -362,7 +362,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
             : _Loading(reduceMotion: _reduceMotion),
       AdminUserDetailLoaded(:final AdminUserDetail detail) => _content(detail),
       AdminUserDetailNotFound() => const _Message(AppStrings.adminUserNotFound),
-      AdminUserDetailForbidden() => const _Message(
+      AdminUserDetailForbidden() => _Message(
         AppStrings.adminUsersForbidden,
       ),
       AdminUserDetailUnavailable() => _Message(

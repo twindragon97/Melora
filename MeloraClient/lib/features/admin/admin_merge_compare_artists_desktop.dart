@@ -177,7 +177,7 @@ class _DesktopArtistComparePanelState
     final List<Widget> blocks = <Widget>[
       if (preview != null) ...<Widget>[
         if (isBlocked)
-          const DesktopMergePersist(AppStrings.mergeDesktopArtistBlockedBanner),
+          DesktopMergePersist(AppStrings.mergeDesktopArtistBlockedBanner),
         _columns(preview, isBlocked),
         Row(
           children: <Widget>[
@@ -608,7 +608,7 @@ class _ArtistMergeConfirmDialogState
       children: <Widget>[
         _title(AppStrings.mergeCouldntMerge),
         const SizedBox(height: 16),
-        const DesktopMergePersist(AppStrings.mergeStaleBanner),
+        DesktopMergePersist(AppStrings.mergeStaleBanner),
         const SizedBox(height: 16),
         Align(
           alignment: Alignment.centerRight,

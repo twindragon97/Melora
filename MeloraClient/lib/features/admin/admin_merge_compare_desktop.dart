@@ -398,7 +398,7 @@ class _DesktopComparePanelState extends ConsumerState<DesktopComparePanel> {
         if (hasDuration && hasVariant) const TextSpan(text: ' · '),
         if (hasVariant) _bold(AppStrings.mergeDesktopVariantDiffers),
         if (hasVariant)
-          const TextSpan(text: AppStrings.mergeDesktopCheckRecording),
+          TextSpan(text: AppStrings.mergeDesktopCheckRecording),
       ],
     );
   }
@@ -817,7 +817,7 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
       children: <Widget>[
         _title(AppStrings.mergeCouldntMerge),
         const SizedBox(height: 16),
-        const DesktopMergePersist(AppStrings.mergeStaleBanner),
+        DesktopMergePersist(AppStrings.mergeStaleBanner),
         const SizedBox(height: 16),
         Align(
           alignment: Alignment.centerRight,
@@ -868,7 +868,7 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
         ),
         if (preview.cancelsDownload) ...<Widget>[
           const SizedBox(height: 16),
-          const _Note(
+          _Note(
             children: <InlineSpan>[
               TextSpan(text: AppStrings.mergeDesktopDownloadCancelled),
             ],

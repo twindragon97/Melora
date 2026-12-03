@@ -1272,6 +1272,8 @@ const Map<String, String> spanishTable = <String, String>{
   'Will be merged': 'Se fusionará', // M
   'Keep this one': 'Conservar esta opción', // M (sirve a pistas y artistas: sin género)
   'Merge': 'Fusionar', // M
+  // Cabecera de columna del registro de fusiones: sustantivo, no verbo.
+  'Merge@@column': 'Fusión', // M
   'Merging…': 'Fusionando…', // M
   'Version': 'Versión', // M
   'Content': 'Contenido', // M
@@ -1340,4 +1342,93 @@ const Map<String, String> spanishTable = <String, String>{
   'Merged into {title}': 'Fusionado en {title}', // M
   'Undoing the merge…': 'Deshaciendo la fusión…', // M
   'Merge undone': 'Fusión deshecha', // M
+
+  // M24d registro y 26. Administración, portada (tramo 16).
+  'Users': 'Usuarios', // M
+  'Invite user': 'Invitar usuario', // T (inviteUser)
+  'Disable': 'Desactivar', // M
+  'Change role': 'Cambiar rol', // M
+  'Transfer ownership': 'Transferir la propiedad', // M
+  'Invitations': 'Invitaciones', // M
+  'Requested by': 'Solicitado por', // M
+  'Storage': 'Almacenamiento', // M (el owner: «Almacenamiento y copias»)
+  'Sources': 'Fuentes', // M (el owner: «Fuentes de descarga»)
+  'Pick a section from Profile to manage this instance.':
+      'Elige una sección en Perfil para administrar esta instancia.', // M
+  'Owner': 'Propietario', // T (owner); glosario aprobado
+  'Listener': 'Oyente', // T (listener)
+  'Users and access': 'Usuarios y accesos', // T (admUsersTitle)
+  'Accounts that can sign in to your server.':
+      'Cuentas que pueden entrar en tu servidor.', // T adaptada (admUsersLead)
+  '1 account': '1 cuenta', // T adaptada (accounts)
+  '{count} accounts': '{count} cuentas', // T adaptada (accounts)
+  'Accounts and roles': 'Cuentas y roles', // M
+  'Loading accounts…': 'Cargando las cuentas…', // M
+  'The server is busy right now. Try again in a moment.':
+      'El servidor está ocupado ahora mismo. Inténtalo de nuevo en un momento.', // M
+  'Could not load the accounts.': 'No se pudieron cargar las cuentas.', // M
+  'You no longer have access to the accounts.':
+      'Ya no tienes acceso a las cuentas.', // M
+  '(you)': '(tú)', // M
+  'never signed in': 'nunca ha entrado', // M
+  'User': 'Usuario', // M (columna; el rol es 'User@@role')
+  'Role': 'Rol', // M
+  'Last seen': 'Visto por última vez', // M
+
+  'Loading the merge history': 'Cargando el historial de fusiones', // M
+  'No merges yet': 'Aún no hay fusiones', // M
+  'Merges you confirm will be listed here so you can undo them.':
+      'Las fusiones que confirmes aparecerán aquí para que puedas deshacerlas.', // M
+  "Couldn't load the merge history.":
+      'No se pudo cargar el historial de fusiones.', // M
+  'Merged': 'Fusionado', // M
+  'Undo merge': 'Deshacer fusión', // M
+  'Undoing…': 'Deshaciendo…', // M
+  'The pair is back in Duplicates.': 'El par ha vuelto a Duplicados.', // M
+  'Undone today': 'Deshecha hoy', // M
+  'Undone {day} {month}': 'Deshecha el {day} {month}', // M
+  'Undo the later merge into «{title}» first':
+      'Deshaz antes la fusión posterior en «{title}»', // M
+  '«{title}» has new audio since the merge':
+      '«{title}» tiene audio nuevo desde la fusión', // M
+  'This merge was already undone': 'Esta fusión ya se deshizo', // M
+  "This merge can't be undone right now":
+      'Esta fusión no se puede deshacer ahora mismo', // M
+  "Couldn't undo: {reason}.": 'No se pudo deshacer. {reason}.', // M
+  "Couldn't undo: this merge no longer exists.":
+      'No se pudo deshacer: esta fusión ya no existe.', // M
+  "Couldn't undo. Nothing was changed.":
+      'No se pudo deshacer. No se ha cambiado nada.', // M
+  'Undo the later merge into «{name}» first':
+      'Deshaz antes la fusión posterior en «{name}»', // M
+  'Video: {id}': 'Vídeo: {id}', // M
+  'Added {date}': 'Añadido el {date}', // M
+  '✓ Keeps': '✓ Se queda', // M
+  '⚠ Duration differs by {delta}.': '⚠ La duración difiere en {delta}.', // M
+  '⚠ Different version tags': '⚠ Etiquetas de versión distintas', // M
+  ' — check it is the same recording before merging.':
+      ' — comprueba que es la misma grabación antes de fusionar.', // M
+  '«{title}» (added {added}, {audio})':
+      '«{title}» (añadido el {added}, {audio})', // M
+  ' will be merged into ': ' se fusionará con ', // M
+  '⚠ The download of the track that is merged will be cancelled.':
+      '⚠ Se cancelará la descarga de la pista que se fusiona.', // M
+  'Why are you merging these two?': '¿Por qué fusionas estos dos?', // M
+  "Up to 500 characters. Don't write personal data.":
+      'Hasta 500 caracteres. No escribas datos personales.', // M
+  "Couldn't merge": 'No se pudo fusionar', // M
+  'This pair changed while you were looking. Refresh.':
+      'Este par cambió mientras lo mirabas. Actualiza.', // M
+  'Duplicates ›': 'Duplicados ›', // M
+  'When': 'Cuándo', // M
+  'By': 'Por', // M
+  'Status': 'Estado', // M
+  '✓ Merged': '✓ Fusionado', // M
+  '↶ Undone {date}': '↶ Deshecha el {date}', // M
+  'Track · {artist}': 'Pista · {artist}', // M
+  'The pair is back in the list': 'El par ha vuelto a la lista', // M
+  "Couldn't load the merge history": 'No se pudo cargar el historial de fusiones', // M
+  'In the catalogue': 'En el catálogo', // M
+  'These artists have different MusicBrainz IDs, so they are different artists':
+      'Estos artistas tienen MusicBrainz ID distintos, así que son artistas diferentes', // M
 };
