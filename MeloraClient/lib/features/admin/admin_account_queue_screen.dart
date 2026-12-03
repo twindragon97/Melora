@@ -401,13 +401,13 @@ class _AdminAccountQueueScreenState
         return _jobGroups(queue);
       }(),
       AdminAccountQueueNotFound() => <Widget>[
-        const _AccountQueueError(message: AppStrings.adminAccountQueueNotFound),
+        _AccountQueueError(message: AppStrings.adminAccountQueueNotFound),
         SubPageAction(
           label: AppStrings.adminAccountQueueBack,
           onPressed: _goBack,
         ),
       ],
-      AdminAccountQueueForbidden() => const <Widget>[
+      AdminAccountQueueForbidden() => <Widget>[
         _AccountQueueError(message: AppStrings.adminQueueForbidden),
       ],
       AdminAccountQueueUnavailable() => failedOver(

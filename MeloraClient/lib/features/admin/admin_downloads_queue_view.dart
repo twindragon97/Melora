@@ -525,7 +525,7 @@ class _AdminDownloadsQueueViewState
               ],
       AdminDownloadsQueueLoaded(:final AdminDownloadsQueue queue) =>
         _loadedBody(queue, shell),
-      AdminDownloadsQueueForbidden() => const <Widget>[
+      AdminDownloadsQueueForbidden() => <Widget>[
         _QueueError(message: AppStrings.adminQueueForbidden),
       ],
       AdminDownloadsQueueUnavailable() => failedOver(

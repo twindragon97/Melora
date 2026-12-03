@@ -58,15 +58,17 @@ String providersEntrySubtitle(WidgetRef ref) {
 String? serverSettingsEntryWarning(WidgetRef ref) =>
     serverSettingsNeedsAttention(ref) ? AppStrings.settingsEntryAttention : null;
 
-final List<ServerAdminEntry> serverAdminEntries = <ServerAdminEntry>[
-  const ServerAdminEntry(
+/// Getter y no `final`: los títulos dependen del idioma y una lista global
+/// fijaría el del primer acceso.
+List<ServerAdminEntry> get serverAdminEntries => <ServerAdminEntry>[
+  ServerAdminEntry(
     section: 'storage',
     title: AppStrings.adminStorageTitle,
     icon: Icons.storage_rounded,
     permission: Permission.serverStatusRead,
     subtitle: storageEntrySubtitle,
   ),
-  const ServerAdminEntry(
+  ServerAdminEntry(
     section: 'providers',
     title: AppStrings.adminProvidersTitle,
     icon: Icons.swap_horiz_rounded,

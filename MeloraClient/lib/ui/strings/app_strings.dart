@@ -2813,140 +2813,193 @@ abstract final class AppStrings {
   // Texto propio (no está en las maquetas): pausa anterior a la 0067, sin
   // autor registrado.
   static String adminPauseQueueSubPausedAt(String time) =>
-      '$adminPauseQueueSub · paused at $time';
-  static const String adminQueuePausedNoteTitle =
-      'Downloads are paused for every account.';
-  static const String adminQueuePausedNoteBody =
-      'Turn off «Pause the whole queue» to resume.';
-  static const String adminPauseConfirmTitle =
-      'Pause downloads for every account?';
-  static const String adminPauseConfirmBody =
-      'No account will start new downloads until you turn the queue back on. '
-      'Downloads already running will finish. Each account will see '
-      '«Downloads are paused by the administrator».';
-  static const String adminPauseConfirmAction = 'Pause downloads';
-  static const String adminPausedAnnouncement =
-      'Downloads paused for every account';
-  static const String adminResumedAnnouncement =
-      'Downloads resumed for every account';
-  static const String adminPauseFailed =
-      'Couldn’t change the pause. Try again.';
-  static const String adminQueueFailedStat = 'Failed';
+      AppCatalog.of('Affects every account · paused at {time}')
+          .replaceAll('{time}', time);
+  static String get adminQueuePausedNoteTitle =>
+      AppCatalog.of('Downloads are paused for every account.');
+  static String get adminQueuePausedNoteBody =>
+      AppCatalog.of('Turn off «Pause the whole queue» to resume.');
+  static String get adminPauseConfirmTitle =>
+      AppCatalog.of('Pause downloads for every account?');
+  static String get adminPauseConfirmBody => AppCatalog.of(
+    'No account will start new downloads until you turn the queue back on. '
+    'Downloads already running will finish. Each account will see '
+    '«Downloads are paused by the administrator».',
+  );
+  static String get adminPauseConfirmAction =>
+      AppCatalog.of('Pause downloads');
+  static String get adminPausedAnnouncement =>
+      AppCatalog.of('Downloads paused for every account');
+  static String get adminResumedAnnouncement =>
+      AppCatalog.of('Downloads resumed for every account');
+  static String get adminPauseFailed =>
+      AppCatalog.of('Couldn’t change the pause. Try again.');
+  // Rótulo bajo un número (SubPageStats): «Fallidas», no el estado «Falló».
+  static String get adminQueueFailedStat =>
+      AppCatalog.of('Failed', context: 'count');
 
   /// Marco 05 de M24c: ficha de una cuenta.
-  static const String adminAccountQueueTitleFallback = 'Account';
-  static const String adminAccountQueueLead =
-      'Downloads this account has waiting or running on the server.';
-  static const String adminAccountQueueDownloading = 'Downloading';
-  static const String adminAccountQueueQueued = 'Queued';
-  static const String adminAccountQueueLoading = 'Loading this account…';
-  static const String adminAccountQueueLoadFailed =
-      'Could not load this account’s downloads.';
-  static const String adminAccountQueueNotFound =
-      'This account no longer exists.';
-  static const String adminAccountQueueBack = 'Back to the queue';
+  static String get adminAccountQueueTitleFallback => AppCatalog.of('Account');
+  static String get adminAccountQueueLead => AppCatalog.of(
+    'Downloads this account has waiting or running on the server.',
+  );
+  static String get adminAccountQueueDownloading =>
+      AppCatalog.of('Downloading');
+  static String get adminAccountQueueQueued => AppCatalog.of('Queued');
+  static String get adminAccountQueueLoading =>
+      AppCatalog.of('Loading this account…');
+  static String get adminAccountQueueLoadFailed =>
+      AppCatalog.of('Could not load this account’s downloads.');
+  static String get adminAccountQueueNotFound =>
+      AppCatalog.of('This account no longer exists.');
+  static String get adminAccountQueueBack =>
+      AppCatalog.of('Back to the queue');
   // Texto propio (no está en las maquetas): aviso al volver a la lista porque
   // la cuenta se quedó sin descargas (§4.3 de m24c-downloads.md).
   static String adminAccountQueueEmptied(String name) =>
-      '$name has no downloads left.';
+      AppCatalog.of('{name} has no downloads left.').replaceAll('{name}', name);
   static String adminAccountQueueJobsChanged(int count) => count == 1
-      ? '1 download appeared or moved to another group.'
-      : '$count downloads appeared or moved to another group.';
+      ? AppCatalog.of('1 download appeared or moved to another group.')
+      : AppCatalog.of(
+          '{count} downloads appeared or moved to another group.',
+        ).replaceAll('{count}', '$count');
   static String adminAccountJobMovedToNext(String title) =>
-      '$title moved to next.';
-  static String adminAccountJobBackInPlace(String title) =>
-      '$title is back in its place.';
+      AppCatalog.of('{title} moved to next.').replaceAll('{title}', title);
+  static String adminAccountJobBackInPlace(String title) => AppCatalog.of(
+    '{title} is back in its place.',
+  ).replaceAll('{title}', title);
   static String adminAccountJobProgress(int percent) => '$percent%';
-  static const String adminAccountJobProgressUnknown =
-      'Progress not known yet';
-  static const String adminAccountDownloadNext = 'Download next';
-  static const String adminAccountRemovePriority = 'Remove priority';
-  static const String adminAccountNextTag = 'Next';
-  static const String adminAccountDownloadNextNeedsMore =
-      'Needs more than one download at a time';
-  static const String adminAccountPriorityWaits =
-      'Waits until more than one download at a time';
-  static const String adminAccountPriorityHint =
-      '«Download next» moves a track ahead of the rest of the server queue.';
-  static const String adminAccountPriorityBusy = 'Working…';
-  static const String adminAccountPriorityAlreadyStarted =
-      'It already started downloading.';
-  static const String adminAccountPriorityGone =
-      'This download no longer exists.';
-  static const String adminAccountPriorityForbidden =
-      'You can no longer manage the queue.';
-  static const String adminAccountPriorityFailed =
-      "Couldn't change the priority. Try again.";
-  static const String adminMaxParallelJobs = 'Maximum parallel jobs';
-  static const String adminParallelBody =
-      'How many downloads the server runs at the same time, for all accounts '
-      'together.';
-  static const String adminParallelWarning =
-      'More downloads at once make it more likely that YouTube blocks this '
-      'server for a while. If that happens, the server slows down on its own.';
-  static const String adminParallelSave = 'Save';
-  static const String adminParallelFailed =
-      'Couldn’t change the number of parallel jobs. Try again.';
+  static String get adminAccountJobProgressUnknown =>
+      AppCatalog.of('Progress not known yet');
+  static String get adminAccountDownloadNext =>
+      AppCatalog.of('Download next');
+  static String get adminAccountRemovePriority =>
+      AppCatalog.of('Remove priority');
+  static String get adminAccountNextTag => AppCatalog.of('Next');
+  static String get adminAccountDownloadNextNeedsMore =>
+      AppCatalog.of('Needs more than one download at a time');
+  static String get adminAccountPriorityWaits =>
+      AppCatalog.of('Waits until more than one download at a time');
+  static String get adminAccountPriorityHint => AppCatalog.of(
+    '«Download next» moves a track ahead of the rest of the server queue.',
+  );
+  static String get adminAccountPriorityBusy => AppCatalog.of('Working…');
+  static String get adminAccountPriorityAlreadyStarted =>
+      AppCatalog.of('It already started downloading.');
+  static String get adminAccountPriorityGone =>
+      AppCatalog.of('This download no longer exists.');
+  static String get adminAccountPriorityForbidden =>
+      AppCatalog.of('You can no longer manage the queue.');
+  static String get adminAccountPriorityFailed =>
+      AppCatalog.of("Couldn't change the priority. Try again.");
+  static String get adminMaxParallelJobs =>
+      AppCatalog.of('Maximum parallel jobs');
+  static String get adminParallelBody => AppCatalog.of(
+    'How many downloads the server runs at the same time, for all accounts '
+    'together.',
+  );
+  static String get adminParallelWarning => AppCatalog.of(
+    'More downloads at once make it more likely that YouTube blocks this '
+    'server for a while. If that happens, the server slows down on its own.',
+  );
+  static String get adminParallelSave => AppCatalog.of('Save');
+  static String get adminParallelFailed => AppCatalog.of(
+    'Couldn’t change the number of parallel jobs. Try again.',
+  );
   static String adminParallelAnnouncement(int value) =>
-      'Maximum parallel jobs set to $value';
-  static const String adminRetryFailedJobs = 'Retry failed jobs';
-  static String adminRetryableCount(int jobs) => '$jobs can be retried';
-  static const String adminNoFailedDownloads = 'No failed downloads';
-  static const String adminNothingToRetry = 'Nothing to retry';
+      AppCatalog.of('Maximum parallel jobs set to {value}')
+          .replaceAll('{value}', '$value');
+  static String get adminRetryFailedJobs => AppCatalog.of('Retry failed jobs');
+  static String adminRetryableCount(int jobs) =>
+      (jobs == 1
+              ? AppCatalog.of('{jobs} can be retried', context: 'one')
+              : AppCatalog.of('{jobs} can be retried'))
+          .replaceAll('{jobs}', '$jobs');
+  static String get adminNoFailedDownloads =>
+      AppCatalog.of('No failed downloads');
+  static String get adminNothingToRetry => AppCatalog.of('Nothing to retry');
   static String adminRetryConfirmTitle(int retryable) => retryable == 1
-      ? 'Retry 1 failed download?'
-      : 'Retry $retryable failed downloads?';
-  static const String adminRetryTooMany =
-      'Too many failed downloads to retry in one go.';
-  static const String adminRetryFailed =
-      'Couldn’t retry the failed downloads. Try again.';
+      ? AppCatalog.of('Retry 1 failed download?')
+      : AppCatalog.of(
+          'Retry {count} failed downloads?',
+        ).replaceAll('{count}', '$retryable');
+  static String get adminRetryTooMany =>
+      AppCatalog.of('Too many failed downloads to retry in one go.');
+  static String get adminRetryFailed =>
+      AppCatalog.of('Couldn’t retry the failed downloads. Try again.');
   static String adminRetryAnnouncement(int jobs) => jobs == 1
-      ? 'Retrying 1 failed download'
-      : 'Retrying $jobs failed downloads';
-  static const String adminRetryConfirmBody =
-      'They go back to the queue of the accounts that asked for them.';
+      ? AppCatalog.of('Retrying 1 failed download')
+      : AppCatalog.of(
+          'Retrying {count} failed downloads',
+        ).replaceAll('{count}', '$jobs');
+  static String get adminRetryConfirmBody => AppCatalog.of(
+    'They go back to the queue of the accounts that asked for them.',
+  );
   static String adminRetryConfirmPermanent(int permanent) =>
-      "$permanent more failed for good (for example, the track isn't "
-      "available) and won't be retried.";
-  static String adminRetryConfirmAction(int retryable) => 'Retry $retryable';
-  static const String adminRetryInFlight = 'Retrying…';
-  static const String adminRetryNothingLeft =
-      "The failed downloads changed. There's nothing left to retry.";
-  static const String adminRetryCountChanged =
-      'The number of failed downloads changed.';
-  static const String adminQueueEntryUnknown = 'All users';
-  static const String adminQueueLoading = 'Loading the server queue…';
-  static const String adminQueueLoadFailed =
-      'Could not load the server queue.';
-  static const String adminQueueUnavailable =
-      'The server is busy right now. Try again in a moment.';
-  static const String adminQueueForbidden =
-      'You no longer have access to the server queue.';
+      (permanent == 1
+              ? AppCatalog.of(
+                  "{count} more failed for good (for example, the track isn't "
+                  "available) and won't be retried.",
+                  context: 'one',
+                )
+              : AppCatalog.of(
+                  "{count} more failed for good (for example, the track isn't "
+                  "available) and won't be retried.",
+                ))
+          .replaceAll('{count}', '$permanent');
+  static String adminRetryConfirmAction(int retryable) =>
+      AppCatalog.of('Retry {count}').replaceAll('{count}', '$retryable');
+  static String get adminRetryInFlight => AppCatalog.of('Retrying…');
+  static String get adminRetryNothingLeft => AppCatalog.of(
+    "The failed downloads changed. There's nothing left to retry.",
+  );
+  static String get adminRetryCountChanged =>
+      AppCatalog.of('The number of failed downloads changed.');
+  static String get adminQueueEntryUnknown => AppCatalog.of('All users');
+  static String get adminQueueLoading =>
+      AppCatalog.of('Loading the server queue…');
+  static String get adminQueueLoadFailed =>
+      AppCatalog.of('Could not load the server queue.');
+  static String get adminQueueUnavailable =>
+      AppCatalog.of('The server is busy right now. Try again in a moment.');
+  static String get adminQueueForbidden =>
+      AppCatalog.of('You no longer have access to the server queue.');
 
   /// Marco 02 de M24c. [time] ya va en hora local; [reason] puede faltar.
   static String adminQueueSlowedDown(String time, String? reason) =>
-      'Slowed down until $time${reason == null ? '' : ' — $reason'}';
-  static const String adminQueueSlowedDownSub =
-      'The server did this on its own and will resume by itself.';
-  static String adminQueueRecovering(String? reason) =>
-      'Downloading one at a time for a while'
-      '${reason == null ? '' : ' — $reason'}';
+      (reason == null
+              ? AppCatalog.of('Slowed down until {time}')
+              : AppCatalog.of(
+                  'Slowed down until {time} — {reason}',
+                ).replaceAll('{reason}', reason))
+          .replaceAll('{time}', time);
+  static String get adminQueueSlowedDownSub => AppCatalog.of(
+    'The server did this on its own and will resume by itself.',
+  );
+  static String adminQueueRecovering(String? reason) => reason == null
+      ? AppCatalog.of('Downloading one at a time for a while')
+      : AppCatalog.of(
+          'Downloading one at a time for a while — {reason}',
+        ).replaceAll('{reason}', reason);
 
   /// `null` si el motivo no es uno de los tres que conoce el servidor.
   static String? adminQueueBrakeReason(String? code) => switch (code) {
-    'rate_limited' => 'YouTube rate limit',
-    'bot_check' => 'YouTube bot check',
-    'unavailable_streak' => 'Several tracks in a row were unavailable',
+    'rate_limited' => AppCatalog.of('YouTube rate limit'),
+    'bot_check' => AppCatalog.of('YouTube bot check'),
+    'unavailable_streak' => AppCatalog.of(
+      'Several tracks in a row were unavailable',
+    ),
     _ => null,
   };
-  static const String adminServerTitle = 'Server';
-  static const String adminServerLead =
-      'Disk, music providers and settings of this Melora server.';
-  static const String adminServerBreadcrumb = 'Server ›';
-  static const String adminProvidersTitle = 'Providers';
-  static const String adminStorageTitle = 'Storage';
-  static const String adminStorageLead =
-      'Disk usage on the machine running Melora.';
+  static String get adminServerTitle => AppCatalog.of('Server');
+  static String get adminServerLead => AppCatalog.of(
+    'Disk, music providers and settings of this Melora server.',
+  );
+  static String get adminServerBreadcrumb => AppCatalog.of('Server ›');
+  static String get adminProvidersTitle => AppCatalog.of('Providers');
+  static String get adminStorageTitle => AppCatalog.of('Storage');
+  static String get adminStorageLead =>
+      AppCatalog.of('Disk usage on the machine running Melora.');
 
   // Pantalla Storage (M24b C2, marcos 03/D03). Tres bloques independientes.
   static const String storageDiskLabel = 'Disk';

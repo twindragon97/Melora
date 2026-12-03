@@ -1694,4 +1694,119 @@ const Map<String, String> spanishTable = <String, String>{
   'Affects every account · paused by {name} at {time}':
       'Afecta a todas las cuentas · en pausa por {name} desde las {time}', // M
   'a deleted account': 'una cuenta eliminada', // M
+  // 26. Administración: pausas y avisos de la cola (tramo 19).
+  'Affects every account · paused at {time}':
+      'Afecta a todas las cuentas · en pausa desde las {time}', // M
+  'Downloads are paused for every account.':
+      'Las descargas están en pausa para todas las cuentas.', // M
+  'Turn off «Pause the whole queue» to resume.':
+      'Desactiva «Pausar toda la cola» para reanudar.', // M
+  'Pause downloads for every account?':
+      '¿Pausar las descargas de todas las cuentas?', // M
+  'No account will start new downloads until you turn the queue back on. '
+          'Downloads already running will finish. Each account will see '
+          '«Downloads are paused by the administrator».':
+      'Ninguna cuenta empezará descargas nuevas hasta que vuelvas a activar la cola. '
+          'Las descargas que ya están en curso terminarán. Cada cuenta verá '
+          '«El administrador pausó las descargas».', // M
+  'Pause downloads': 'Pausar descargas', // M
+  'Downloads paused for every account':
+      'Descargas en pausa para todas las cuentas', // M
+  'Downloads resumed for every account':
+      'Descargas reanudadas para todas las cuentas', // M
+  'Couldn’t change the pause. Try again.':
+      'No se pudo cambiar la pausa. Inténtalo de nuevo.', // M
+  'Downloads this account has waiting or running on the server.':
+      'Descargas de esta cuenta que están esperando o en curso en el servidor.', // M
+  'Loading this account…': 'Cargando esta cuenta…', // M
+  'Could not load this account’s downloads.':
+      'No se pudieron cargar las descargas de esta cuenta.', // M
+  'Back to the queue': 'Volver a la cola', // M
+  '{name} has no downloads left.':
+      'A {name} no le quedan descargas.', // M
+  '1 download appeared or moved to another group.':
+      '1 descarga apareció o pasó a otro grupo.', // M
+  '{count} downloads appeared or moved to another group.':
+      '{count} descargas aparecieron o pasaron a otro grupo.', // M
+  '{title} moved to next.': '{title} pasa a ser la siguiente.', // M
+  '{title} is back in its place.': '{title} vuelve a su sitio.', // M
+  'Progress not known yet': 'Aún no se conoce el progreso', // M
+  'Download next': 'Descargar la siguiente', // M
+  'Remove priority': 'Quitar prioridad', // M
+  'Needs more than one download at a time':
+      'Necesita más de una descarga a la vez', // M
+  'Waits until more than one download at a time':
+      'Espera a que haya más de una descarga a la vez', // M
+  '«Download next» moves a track ahead of the rest of the server queue.':
+      '«Descargar la siguiente» adelanta una pista al resto de la cola del servidor.', // M
+  'Working…': 'Trabajando…', // M
+  'It already started downloading.': 'Ya empezó a descargarse.', // M
+  'This download no longer exists.': 'Esta descarga ya no existe.', // M
+  'You can no longer manage the queue.':
+      'Ya no puedes gestionar la cola.', // M
+  "Couldn't change the priority. Try again.":
+      'No se pudo cambiar la prioridad. Inténtalo de nuevo.', // M
+  'Maximum parallel jobs': 'Trabajos en paralelo', // T adaptada (maxJobs)
+  'How many downloads the server runs at the same time, for all accounts '
+          'together.':
+      'Cuántas descargas ejecuta el servidor a la vez, para todas las cuentas juntas.', // M
+  'More downloads at once make it more likely that YouTube blocks this '
+          'server for a while. If that happens, the server slows down on its own.':
+      'Más descargas a la vez hacen más probable que YouTube bloquee este servidor durante un tiempo. '
+          'Si pasa, el servidor se frena por su cuenta.', // M
+  'Couldn’t change the number of parallel jobs. Try again.':
+      'No se pudo cambiar el número de trabajos en paralelo. Inténtalo de nuevo.', // M
+  'Maximum parallel jobs set to {value}':
+      'Trabajos en paralelo fijados en {value}', // M
+  'Retry failed jobs': 'Reintentar los fallidos', // T adaptada (retryFailed)
+  '{jobs} can be retried@@one': '{jobs} se puede reintentar', // M
+  '{jobs} can be retried': '{jobs} se pueden reintentar', // M
+  'No failed downloads': 'No hay descargas fallidas', // M
+  'Nothing to retry': 'Nada que reintentar', // M
+  'Retry 1 failed download?': '¿Reintentar 1 descarga fallida?', // M
+  'Retry {count} failed downloads?':
+      '¿Reintentar {count} descargas fallidas?', // M
+  'Too many failed downloads to retry in one go.':
+      'Hay demasiadas descargas fallidas para reintentarlas de una vez.', // M
+  'Couldn’t retry the failed downloads. Try again.':
+      'No se pudieron reintentar las descargas fallidas. Inténtalo de nuevo.', // M
+  'Retrying 1 failed download': 'Reintentando 1 descarga fallida', // M
+  'Retrying {count} failed downloads':
+      'Reintentando {count} descargas fallidas', // M
+  'They go back to the queue of the accounts that asked for them.':
+      'Vuelven a la cola de las cuentas que las pidieron.', // M
+  "{count} more failed for good (for example, the track isn't "
+          "available) and won't be retried.@@one":
+      '{count} más ha fallado para siempre (por ejemplo, la pista no está disponible) y no se reintentará.', // M
+  "{count} more failed for good (for example, the track isn't "
+          "available) and won't be retried.":
+      '{count} más han fallado para siempre (por ejemplo, la pista no está disponible) y no se reintentarán.', // M
+  'Retry {count}': 'Reintentar {count}', // M
+  "The failed downloads changed. There's nothing left to retry.":
+      'Las descargas fallidas han cambiado. Ya no queda nada que reintentar.', // M
+  'The number of failed downloads changed.':
+      'El número de descargas fallidas ha cambiado.', // M
+  'All users': 'Todos los usuarios', // T adaptada (All users · )
+  'Loading the server queue…':'Cargando la cola del servidor…', // M
+  'Could not load the server queue.':
+      'No se pudo cargar la cola del servidor.', // M
+  'You no longer have access to the server queue.':
+      'Ya no tienes acceso a la cola del servidor.', // M
+  'Slowed down until {time}': 'Frenada hasta las {time}', // M
+  'Slowed down until {time} — {reason}':
+      'Frenada hasta las {time} — {reason}', // M
+  'The server did this on its own and will resume by itself.':
+      'El servidor lo ha hecho por su cuenta y se reanudará solo.', // M
+  'Downloading one at a time for a while — {reason}':
+      'Descargando de una en una durante un rato — {reason}', // M
+  'YouTube rate limit': 'Límite de peticiones de YouTube', // M
+  'YouTube bot check': 'Comprobación anti-bots de YouTube', // M
+  'Several tracks in a row were unavailable':
+      'Varias pistas seguidas no estaban disponibles', // M
+  'Server ›': 'Servidor ›', // M
+  'Providers': 'Proveedores', // M
+  'Disk, music providers and settings of this Melora server.':
+      'Disco, proveedores de música y ajustes de este servidor Melora.', // M
+  'Disk usage on the machine running Melora.':
+      'Uso de disco en la máquina que ejecuta Melora.', // T (admStorageLead)
 };
