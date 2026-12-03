@@ -4628,6 +4628,8 @@ que **no** se arregla:
 llegará cuando un tramo necesite «Saved» para una playlist (femenino) o «Cancelled» en plural. **No se inventa el
 mecanismo antes de tener el caso**; lo que sí está puesto es la regla: *reutilizar sólo si el español sirve igual
 en género y número, y si no, parar y avisar* (`m30-appearance.md` §6.3.bis).
+**CERRADA (2026-12-03):** el caso llegó en el tramo 8 (los rótulos de recuento de la importación de Spotify) y el
+mecanismo es el contexto de `AppCatalog.of` (ADR-0045, adenda).
 
 **B. Las FECHAS, como los decimales.** `'Updated {date}'` se rellena con `historyDateLabel`, que tiene los días y
 los meses en inglés fijo, así que con el español activo sale **«Actualizado Mon, Oct 5»** — y además el orden

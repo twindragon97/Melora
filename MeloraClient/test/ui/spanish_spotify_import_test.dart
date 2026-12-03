@@ -60,6 +60,35 @@ void main() {
     );
   });
 
+  test('los rótulos bajo un recuento van en plural, y el estado no cambia', () {
+    AppCatalog.activate(AppLocale.spanish);
+
+    expect(AppStrings.spotifyImportFound, 'Encontradas');
+    expect(AppStrings.spotifyImportDownloaded, 'Descargadas');
+    expect(AppStrings.spotifyImportAlreadyPresent, 'Ya en tu servidor');
+    expect(AppStrings.spotifyImportPending, 'Pendientes');
+    expect(AppStrings.spotifyImportNeedsPick, 'Por elegir');
+    expect(AppStrings.spotifyImportNotFound, 'Sin encontrar');
+    expect(AppStrings.spotifyImportFailed, 'Fallidas');
+    // Sin contexto sigue siendo el estado de fila, en singular.
+    expect(AppCatalog.of('Failed'), 'Falló');
+    expect(AppCatalog.of('Needs your pick'), 'Elige una versión');
+    expect(AppCatalog.of('Not found'), 'No se encontró');
+  });
+
+  test('en inglés los rótulos de recuento son el inglés pelado', () {
+    AppCatalog.activate(AppLocale.english);
+
+    expect(AppStrings.spotifyImportFound, 'Found');
+    expect(AppStrings.spotifyImportDownloaded, 'Downloaded');
+    expect(AppStrings.spotifyImportAlreadyPresent, 'Already on your server');
+    expect(AppStrings.spotifyImportPending, 'Pending');
+    expect(AppStrings.spotifyImportNeedsPick, 'Needs your pick');
+    expect(AppStrings.spotifyImportNotFound, 'Not found');
+    expect(AppStrings.spotifyImportFailed, 'Failed');
+    expect(AppCatalog.of('Failed', context: 'count'), 'Failed');
+  });
+
   test('en inglés el texto visible no cambia', () {
     AppCatalog.activate(AppLocale.english);
 

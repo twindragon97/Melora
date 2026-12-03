@@ -260,7 +260,7 @@ frase con «tu servidor». **El encargo de T6 no citaba las líneas de su diccio
 Quedan **977** constantes; la única `const` en 17-20 es un código del protocolo, no texto.
 | 23. Ajustes | 1554-1603 | 23 | T9, con el primer trozo de Perfil |
 | 24. Last.fm | 1603-1775 | 70 | **HECHO (T7, 2026-12-03)** — 69; `Last.fm` se queda `const` (marca). Quedan 908 |
-| 25. Importar de Spotify | 1775-1908 | 68 | **HECHO (T8, 2026-12-03)** — quedan 841. **Primer choque real de §6.3.bis 2**: la cuadrícula de recuentos reutiliza «Failed»/«Needs your pick»/«Not found», que ya son estados de fila («Falló»…), y bajo un número hace falta plural. Se arregla en la pieza siguiente con contexto en `AppCatalog.of` |
+| 25. Importar de Spotify | 1775-1908 | 68 | **HECHO (T8, 2026-12-03)** — quedan 841. **Primer choque real de §6.3.bis 2**: la cuadrícula de recuentos (número y rótulo debajo, en líneas separadas) reutilizaba «Failed»/«Needs your pick»/«Not found», que ya son estados de fila («Falló»…), y bajo un número hace falta plural. **Arreglado** con contexto `'count'` (ADR-0045, adenda): Encontradas, Descargadas, Ya en tu servidor, Pendientes, Por elegir, Sin encontrar (nuestra, por aprobar), Fallidas |
 | 21-22. Perfil | 1244-1554 | 143 | **dos** encargos |
 | 27-28 y el resto | 2998-3656 | 216 | **tres** encargos |
 | 26. Administración | 1908-2998 | 366 | **seis** encargos |
@@ -355,7 +355,9 @@ palabra**, pero por casualidad: el owner ya las había escrito. Corregida la atr
    **se para y se avisa**, no se fuerza ni se duplica la clave. Cuando aparezca el primer choque real se decidirá
    el mecanismo de desambiguación —la revisión propone un parámetro de contexto en `AppCatalog.of` que la prueba de
    claves sepa leer— **pero no se inventa antes de tener el caso**, que es como se añaden mecanismos que luego
-   nadie usa.
+   nadie usa. **El caso llegó en el tramo 8 y el mecanismo existe desde el 2026-12-03** (ADR-0045, adenda):
+   `AppCatalog.of('Failed', context: 'count')`. Un tramo que necesite otra traducción para el mismo inglés usa
+   contexto, no fuerza la reutilización.
 
 2.bis. **Un recuento NO es una etiqueta de estado, aunque el inglés lo disimule.** `_summaryLine` pegaba un número
    a la etiqueta de la fila y en español salía **«3 Falló»**, **«1 Elige una versión»**, **«2 Cancelada»**. En

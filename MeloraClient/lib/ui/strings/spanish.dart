@@ -716,10 +716,14 @@ const Map<String, String> spanishTable = <String, String>{
       'YouTube Music está saturado ahora mismo. Inténtalo de nuevo en un momento.', // M
   "YouTube Music isn't answering. Try again in a moment.":
       'YouTube Music no responde. Inténtalo de nuevo en un momento.', // M
-  'Found': 'Encontradas', // M
-  'Downloaded': 'Descargadas', // M
-  'Already on your server': 'Ya en tu servidor', // M
-  'Pending': 'Pendientes', // M
+  // Rótulos bajo un recuento (contexto 'count'), en plural.
+  'Found@@count': 'Encontradas', // M
+  'Downloaded@@count': 'Descargadas', // M
+  'Already on your server@@count': 'Ya en tu servidor', // M
+  'Pending@@count': 'Pendientes', // M
+  'Needs your pick@@count': 'Por elegir', // D
+  'Not found@@count': 'Sin encontrar', // M
+  'Failed@@count': 'Fallidas', // D
   "We couldn't find that playlist, or it isn't public.":
       'No encontramos esa playlist, o no es pública.', // M
   'Importing from Spotify is temporarily unavailable.':

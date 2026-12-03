@@ -10,11 +10,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/spanish.dart';
 
 /// Una clave encontrada en el código, con su sitio para el mensaje de error.
+/// La unidad es (inglés, contexto): con contexto, la clave de la tabla es
+/// `inglés@@contexto` (ver `AppCatalog.contextSeparator`).
 class _CodeKey {
-  const _CodeKey(this.text, this.site);
+  const _CodeKey(this.english, this.context, this.site);
 
-  final String text;
+  final String english;
+  final String? context;
   final String site;
+
+  String get text => context == null ? english : '$english@@$context';
 }
 
 /// Claves que se quedan en inglés a propósito y por eso no tienen entrada.
@@ -30,6 +35,9 @@ const Set<String> _intentionallyEnglish = <String>{
 };
 
 final RegExp _catalogCall = RegExp(r'AppCatalog\.of\(\s*');
+
+/// Lo que sigue al literal inglés cuando la llamada lleva contexto.
+final RegExp _contextArgument = RegExp(r',\s*context:\s*');
 
 const Map<String, String> _simpleEscapes = <String, String>{
   'n': '\n',
@@ -102,8 +110,25 @@ List<_CodeKey> _keysInCode(List<String> nonLiteralCalls) {
       final ({String value, int end})? literal = _readLiteral(source, call.end);
       if (literal == null) {
         nonLiteralCalls.add(site);
+        continue;
+      }
+      // Argumento opcional `context: '…'`; si no es un literal, es no literal.
+      final Match? contextArg = _contextArgument.matchAsPrefix(
+        source,
+        literal.end,
+      );
+      if (contextArg == null) {
+        keys.add(_CodeKey(literal.value, null, site));
+        continue;
+      }
+      final ({String value, int end})? context = _readLiteral(
+        source,
+        contextArg.end,
+      );
+      if (context == null) {
+        nonLiteralCalls.add(site);
       } else {
-        keys.add(_CodeKey(literal.value, site));
+        keys.add(_CodeKey(literal.value, context.value, site));
       }
     }
   }
@@ -176,7 +201,8 @@ void main() {
     final List<String> mismatches = <String>[];
     int keysWithPlaceholders = 0;
     spanishTable.forEach((String key, String value) {
-      final Set<String> inKey = placeholdersOf(key);
+      // En una clave compuesta el contexto no es parte del texto inglés.
+      final Set<String> inKey = placeholdersOf(key.split('@@').first);
       final Set<String> inValue = placeholdersOf(value);
       if (inKey.isNotEmpty) {
         keysWithPlaceholders++;

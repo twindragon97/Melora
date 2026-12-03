@@ -2043,14 +2043,21 @@ abstract final class AppStrings {
   );
 
   // Resumen (D-30).
-  static String get spotifyImportFound => AppCatalog.of('Found');
-  static String get spotifyImportDownloaded => AppCatalog.of('Downloaded');
+  // Rótulos bajo un recuento: contexto 'count' (plural en español).
+  static String get spotifyImportFound =>
+      AppCatalog.of('Found', context: 'count');
+  static String get spotifyImportDownloaded =>
+      AppCatalog.of('Downloaded', context: 'count');
   static String get spotifyImportAlreadyPresent =>
-      AppCatalog.of('Already on your server');
-  static String get spotifyImportPending => AppCatalog.of('Pending');
-  static String get spotifyImportNeedsPick => AppCatalog.of('Needs your pick');
-  static String get spotifyImportNotFound => AppCatalog.of('Not found');
-  static String get spotifyImportFailed => AppCatalog.of('Failed');
+      AppCatalog.of('Already on your server', context: 'count');
+  static String get spotifyImportPending =>
+      AppCatalog.of('Pending', context: 'count');
+  static String get spotifyImportNeedsPick =>
+      AppCatalog.of('Needs your pick', context: 'count');
+  static String get spotifyImportNotFound =>
+      AppCatalog.of('Not found', context: 'count');
+  static String get spotifyImportFailed =>
+      AppCatalog.of('Failed', context: 'count');
 
   // Errores (§1.4 y §1.8).
   static String get spotifyImportErrorTitle => AppCatalog.of('Import failed');

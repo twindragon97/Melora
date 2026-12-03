@@ -28,9 +28,22 @@ abstract final class AppCatalog {
   @visibleForTesting
   static void replaceSpanish(Map<String, String> table) => _spanish = table;
 
+  /// Separador entre la cadena inglesa y su contexto en la clave compuesta de
+  /// la tabla (`'Failed@@count'`). Sin llaves, para no confundirse con un
+  /// marcador `{…}`, y `@@` no aparece en ningún texto inglés de la interfaz.
+  static const String contextSeparator = '@@';
+
   /// El texto de [english] en el idioma activo.
-  static String of(String english) => switch (_active) {
+  ///
+  /// [context] distingue usos de la misma cadena inglesa que en español piden
+  /// traducciones distintas (un estado de fila, «Falló», frente al rótulo de
+  /// un recuento, «Fallidas»). En inglés se ignora: devuelve siempre [english]
+  /// pelado. En español busca `english + contextSeparator + context`. Debe ser
+  /// un literal de cadena: `translation_keys_match_test.dart` lo lee del código.
+  static String of(String english, {String? context}) => switch (_active) {
     AppLocale.english => english,
-    AppLocale.spanish => _spanish[english] ?? english,
+    AppLocale.spanish =>
+      _spanish[context == null ? english : '$english$contextSeparator$context'] ??
+          english,
   };
 }

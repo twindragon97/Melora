@@ -6,7 +6,7 @@
   aparato, no en el servidor).
 - Date: 2026-12-01
 - Origen: `docs/specifications/m30-appearance.md`.
-- Enmienda: ninguna. Es el primer ADR que fija cómo se resuelven colores y textos en `MeloraClient`.
+- Enmienda: adenda del 2026-12-03 (contexto en el catálogo), al final. Es el primer ADR que fija cómo se resuelven colores y textos en `MeloraClient`.
 - Marcas: **[DECISIÓN]** es firme; **[RIESGO]** es un coste aceptado con su disparador de revisión.
 
 ## Context
@@ -157,3 +157,25 @@ remate de la traducción.
    el ámbito raíz está mal colocado.
 3. **Comprobar que las 201 pruebas que construyen el tema siguen verdes sin tocarlas.** Si hay que editarlas, la
    decisión 4 no se cumplió.
+
+## Adenda (2026-12-03): contexto en el catálogo
+
+**[DECISIÓN]** `AppCatalog.of(english, {String? context})`. Una clave inglesa admitía **una** traducción, y el
+español tiene género y número. El primer choque real llegó en el tramo 8: la cuadrícula de recuentos de la
+importación de Spotify pinta un número con un rótulo debajo, y sus rótulos eran las mismas cadenas que los estados
+de fila — «Failed» es «Falló» en una fila y tiene que ser «Fallidas» bajo un recuento.
+
+- En inglés el contexto **se ignora**: siempre se ve el inglés pelado, así que el inglés visible no puede cambiar.
+- En español se busca la clave compuesta `'<inglés>@@<contexto>'` en **la misma** tabla `const`, para que una clave
+  duplicada siga siendo error de compilación. `@@` no lleva llaves, así que no se confunde con un marcador `{…}`.
+- El contexto **tiene que ser un literal**. `translation_keys_match_test.dart` trata (inglés, contexto) como la
+  unidad en las dos direcciones: una llamada sin su entrada compuesta, una entrada compuesta huérfana y un contexto
+  no literal son **rojas** (las tres vistas en rojo al implementarlo).
+- **Sin entrada compuesta, la búsqueda cae al inglés, no a la traducción pelada.** Es a propósito: caer a «Falló»
+  bajo un número sería el defecto que esto arregla, y la prueba de claves impide que llegue a pasar.
+- Primer y único consumidor: contexto `'count'` en los siete rótulos de esa cuadrícula. Los recuentos de
+  `hero_header.dart` y `detail_scaffold.dart` **no** se migran: ya llevan cadena propia con el número dentro y
+  funcionan.
+
+**[RIESGO]** Un contexto es una etiqueta libre; si aparecen muchos distintos para lo mismo («count», «counter»…),
+fijar la lista. Disparador: el tercer contexto distinto.
