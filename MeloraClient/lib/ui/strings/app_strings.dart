@@ -1432,77 +1432,95 @@ abstract final class AppStrings {
   }
 
   // Subvistas de perfil (M:L1209-1260).
-  static const String editProfileLead =
-      'Display name and avatar for this server.';
-  static const String editProfileAvatarHint = 'PNG or JPG, up to 2 MB';
-  static const String editProfileChange = 'Change';
-  static const String editProfileDisplayName = 'Display name';
-  static const String editProfileEmail = 'Email';
-  static const String accountLead = 'Password and the devices signed in.';
-  static const String accountSignIn = 'Sign-in';
-  static const String accountEditPill = 'Edit';
-  static const String accountSecurity = 'Security';
-  static const String accountTwoFactor = 'Two-factor authentication';
-  static const String accountComingSoon = 'Coming soon';
-  static const String accountUseHistory = 'Use my history';
-  static const String accountUseHistorySub =
-      'Shape mixes and recommendations';
-  static const String accountChangePassword = 'Change password';
-  static const String changePasswordCurrent = 'Current password';
-  static const String changePasswordNew = 'New password';
-  static const String changePasswordConfirm = 'Confirm new password';
-  static const String changePasswordHint = 'At least 10 characters.';
-  static const String changePasswordSignedOutNote =
-      "You'll be signed out on your other devices.";
-  static const String changePasswordSave = 'Save password';
-  static const String changePasswordSaving = 'Saving…';
-  static const String changePasswordDone = 'Password changed';
-  static const String changePasswordMismatch = "The passwords don't match.";
-  static const String changePasswordCurrentRequired =
-      'Enter your current password.';
-  static const String changePasswordWrongCurrent = 'Wrong password.';
-  static const String changePasswordPolicy =
-      "Use 10–256 characters. Avoid common passwords and the server's name.";
-  static const String changePasswordRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String changePasswordFailed =
-      'Password not changed. Check your connection and try again.';
-  static const String accountChangeEmail = 'Change email';
-  static const String accountAddEmail = 'Add email';
-  static const String accountEmailChangePill = 'Change';
-  static const String changeEmailNew = 'New email';
-  static const String changeEmailHint = 'Leave empty to remove your email.';
-  static const String changeEmailSave = 'Save email';
-  static const String changeEmailSaving = 'Saving…';
-  static const String changeEmailDone = 'Email updated';
-  static const String changeEmailRemoved = 'Email removed';
-  static const String changeEmailPasswordRequired =
-      'Enter your current password.';
-  static const String changeEmailWrongPassword = 'Wrong password.';
-  static const String changeEmailNotChanged =
-      'Email not changed. Check your password and try again.';
-  static const String changeEmailInvalid = 'Enter a valid email address.';
-  static const String changeEmailTaken =
-      'That email is already used by another account.';
-  static const String changeEmailRateLimited =
-      'Too many attempts. Wait a moment and try again.';
-  static const String changeEmailUnavailable =
-      'Email not changed. The server is busy; try again in a moment.';
-  static const String changeEmailFailed =
-      'Email not changed. Check your connection and try again.';
-  static const String reauthTitle = "Confirm it's you";
-  static const String reauthHint = 'Enter your password to continue.';
-  static const String reauthPassword = 'Your password';
-  static const String reauthContinue = 'Continue';
-  static const String reauthChecking = 'Checking…';
-  static const String reauthEmptyPassword = 'Enter your password.';
-  static const String reauthWrongPassword ="That password isn't right.";
-  static const String reauthUnavailable =
-      'The server is busy. Try again in a moment.';
-  static const String reauthFailed =
-      'Could not check your password. Check your connection and try again.';
+  static String get editProfileLead =>
+      AppCatalog.of('Display name and avatar for this server.');
+  static String get editProfileAvatarHint =>
+      AppCatalog.of('PNG or JPG, up to 2 MB');
+  static String get editProfileChange => AppCatalog.of('Change');
+  static String get editProfileDisplayName => AppCatalog.of('Display name');
+  static String get editProfileEmail => AppCatalog.of('Email');
+  static String get accountLead =>
+      AppCatalog.of('Password and the devices signed in.');
+  static String get accountSignIn => AppCatalog.of('Sign-in');
+  static String get accountEditPill => AppCatalog.of('Edit');
+  static String get accountSecurity => AppCatalog.of('Security');
+  static String get accountTwoFactor =>
+      AppCatalog.of('Two-factor authentication');
+  static String get accountComingSoon => AppCatalog.of('Coming soon');
+  static String get accountUseHistory => AppCatalog.of('Use my history');
+  static String get accountUseHistorySub =>
+      AppCatalog.of('Shape mixes and recommendations');
+  static String get accountChangePassword => AppCatalog.of('Change password');
+  static String get changePasswordCurrent => AppCatalog.of('Current password');
+  static String get changePasswordNew => AppCatalog.of('New password');
+  static String get changePasswordConfirm =>
+      AppCatalog.of('Confirm new password');
+  static String get changePasswordHint => AppCatalog.of('At least 10 characters.');
+  static String get changePasswordSignedOutNote =>
+      AppCatalog.of("You'll be signed out on your other devices.");
+  static String get changePasswordSave => AppCatalog.of('Save password');
+  static String get changePasswordSaving => AppCatalog.of('Saving…');
+  static String get changePasswordDone => AppCatalog.of('Password changed');
+  static String get changePasswordMismatch =>
+      AppCatalog.of("The passwords don't match.");
+  static String get changePasswordCurrentRequired =>
+      AppCatalog.of('Enter your current password.');
+  static String get changePasswordWrongCurrent =>
+      AppCatalog.of('Wrong password.');
+  static String get changePasswordPolicy => AppCatalog.of(
+    "Use 10–256 characters. Avoid common passwords and the server's name.",
+  );
+  static String get changePasswordRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get changePasswordFailed => AppCatalog.of(
+    'Password not changed. Check your connection and try again.',
+  );
+  static String get accountChangeEmail => AppCatalog.of('Change email');
+  static String get accountAddEmail => AppCatalog.of('Add email');
+  static String get accountEmailChangePill => AppCatalog.of('Change');
+  static String get changeEmailNew => AppCatalog.of('New email');
+  static String get changeEmailHint =>
+      AppCatalog.of('Leave empty to remove your email.');
+  static String get changeEmailSave => AppCatalog.of('Save email');
+  static String get changeEmailSaving => AppCatalog.of('Saving…');
+  static String get changeEmailDone => AppCatalog.of('Email updated');
+  static String get changeEmailRemoved => AppCatalog.of('Email removed');
+  static String get changeEmailPasswordRequired =>
+      AppCatalog.of('Enter your current password.');
+  static String get changeEmailWrongPassword => AppCatalog.of('Wrong password.');
+  static String get changeEmailNotChanged => AppCatalog.of(
+    'Email not changed. Check your password and try again.',
+  );
+  static String get changeEmailInvalid =>
+      AppCatalog.of('Enter a valid email address.');
+  static String get changeEmailTaken =>
+      AppCatalog.of('That email is already used by another account.');
+  static String get changeEmailRateLimited =>
+      AppCatalog.of('Too many attempts. Wait a moment and try again.');
+  static String get changeEmailUnavailable => AppCatalog.of(
+    'Email not changed. The server is busy; try again in a moment.',
+  );
+  static String get changeEmailFailed => AppCatalog.of(
+    'Email not changed. Check your connection and try again.',
+  );
+  static String get reauthTitle => AppCatalog.of("Confirm it's you");
+  static String get reauthHint =>
+      AppCatalog.of('Enter your password to continue.');
+  static String get reauthPassword => AppCatalog.of('Your password');
+  static String get reauthContinue => AppCatalog.of('Continue');
+  static String get reauthChecking => AppCatalog.of('Checking…');
+  static String get reauthEmptyPassword =>
+      AppCatalog.of('Enter your password.');
+  static String get reauthWrongPassword =>
+      AppCatalog.of("That password isn't right.");
+  static String get reauthUnavailable =>
+      AppCatalog.of('The server is busy. Try again in a moment.');
+  static String get reauthFailed => AppCatalog.of(
+    'Could not check your password. Check your connection and try again.',
+  );
   static String reauthRateLimited(int seconds) =>
-      'Too many attempts. Try again in $seconds s.';
+      AppCatalog.of('Too many attempts. Try again in {seconds} s.')
+          .replaceAll('{seconds}', '$seconds');
   static const String editProfileTitle = 'Edit profile';
   static const String editProfileChangePhoto = 'Change photo';
   static const String editProfileRemovePhoto = 'Remove photo';

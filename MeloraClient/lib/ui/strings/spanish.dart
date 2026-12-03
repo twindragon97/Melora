@@ -828,4 +828,64 @@ const Map<String, String> spanishTable = <String, String>{
       'Se borrará 1 escucha que aún no se ha enviado.', // M
   '{count} listens not sent yet will be deleted.':
       'Se borrarán {count} escuchas que aún no se han enviado.', // M
+  // 21-22. Perfil, subvistas (tramo 10).
+  'Display name and avatar for this server.':
+      'Nombre visible y avatar para este servidor.', // M
+  'PNG or JPG, up to 2 MB': 'PNG o JPG, hasta 2 MB', // M
+  'Change': 'Cambiar', // T
+  'Display name': 'Nombre visible', // T displayName
+  'Email': 'Correo electrónico', // M
+  'Password and the devices signed in.':
+      'Contraseña y dispositivos con sesión iniciada.', // M
+  'Sign-in': 'Acceso', // T
+  'Security': 'Seguridad', // M
+  'Two-factor authentication': 'Verificación en dos pasos', // T twoFa
+  'Use my history': 'Usar mi historial', // T adaptada (privRecs)
+  'Shape mixes and recommendations':
+      'Da forma a tus mixes y recomendaciones', // M
+  'Change password': 'Cambiar contraseña', // T changePwd
+  'Current password': 'Contraseña actual', // M
+  'New password': 'Contraseña nueva', // M
+  'Confirm new password': 'Confirma la contraseña nueva', // M
+  'At least 10 characters.': 'Mínimo 10 caracteres.', // M
+  "You'll be signed out on your other devices.":
+      'Se cerrará la sesión en tus otros dispositivos.', // M
+  'Save password': 'Guardar contraseña', // M
+  'Password changed': 'Contraseña cambiada', // M
+  "The passwords don't match.": 'Las contraseñas no coinciden.', // M
+  'Enter your current password.': 'Escribe tu contraseña actual.', // M
+  'Wrong password.': 'Contraseña incorrecta.', // M
+  "Use 10–256 characters. Avoid common passwords and the server's name.":
+      'Usa entre 10 y 256 caracteres. Evita contraseñas comunes y el nombre del servidor.', // M
+  'Password not changed. Check your connection and try again.':
+      'La contraseña no se ha cambiado. Comprueba tu conexión e inténtalo de nuevo.', // M
+  'Change email': 'Cambiar correo', // M
+  'Add email': 'Añadir correo', // M
+  'New email': 'Correo nuevo', // M
+  'Leave empty to remove your email.':
+      'Déjalo vacío para quitar tu correo.', // M
+  'Save email': 'Guardar correo', // M
+  'Email updated': 'Correo actualizado', // M
+  'Email removed': 'Correo quitado', // M
+  'Email not changed. Check your password and try again.':
+      'El correo no se ha cambiado. Comprueba tu contraseña e inténtalo de nuevo.', // M
+  'Enter a valid email address.': 'Escribe un correo válido.', // M
+  'That email is already used by another account.':
+      'Ese correo ya lo usa otra cuenta.', // M
+  'Email not changed. The server is busy; try again in a moment.':
+      'El correo no se ha cambiado. El servidor está ocupado; inténtalo de nuevo en un momento.', // M
+  'Email not changed. Check your connection and try again.':
+      'El correo no se ha cambiado. Comprueba tu conexión e inténtalo de nuevo.', // M
+  "Confirm it's you": 'Confirma que eres tú', // M
+  'Enter your password to continue.': 'Escribe tu contraseña para continuar.', // M
+  'Your password': 'Tu contraseña', // M
+  'Continue': 'Continuar', // M
+  'Enter your password.': 'Escribe tu contraseña.', // M
+  "That password isn't right.": 'Esa contraseña no es correcta.', // M
+  'The server is busy. Try again in a moment.':
+      'El servidor está ocupado. Inténtalo de nuevo en un momento.', // M
+  'Could not check your password. Check your connection and try again.':
+      'No se ha podido comprobar tu contraseña. Comprueba tu conexión e inténtalo de nuevo.', // M
+  'Too many attempts. Try again in {seconds} s.':
+      'Demasiados intentos. Inténtalo de nuevo en {seconds} s.', // M
 };
