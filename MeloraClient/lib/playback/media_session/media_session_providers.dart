@@ -44,27 +44,54 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
           unawaited(like ? saves.like(trackId) : saves.unlike(trackId));
         },
       );
-      final PlaybackController playback = ref.read(
-        playbackControllerProvider.notifier,
-      );
-      handler.attach(
-        MediaSessionTargets(
-          hasTrack: () =>
-              ref.read(playbackControllerProvider).currentTrackId != null,
-          play: playback.play,
-          pause: playback.pause,
-          skipToNext: playback.next,
-          skipToPrevious: playback.previous,
-          seek: playback.seek,
-          stop: playback.stop,
-          toggleLike: bridge.toggleLike,
-        ),
-      );
+      // El notifier se resuelve en cada llamada, no al enganchar: el cierre de
+      // sesión invalida `playbackControllerProvider` y la instancia capturada
+      // antes quedaría eliminada (los botones del sistema no llegarían).
+      PlaybackController playback() =>
+          ref.read(playbackControllerProvider.notifier);
+      void attachTargets() {
+        handler.attach(
+          MediaSessionTargets(
+            hasTrack: () =>
+                ref.read(playbackControllerProvider).currentTrackId != null,
+            play: () => playback().play(),
+            pause: () => playback().pause(),
+            skipToNext: () => playback().next(),
+            skipToPrevious: () => playback().previous(),
+            seek: (Duration position) => playback().seek(position),
+            stop: () => playback().stop(),
+            toggleLike: bridge.toggleLike,
+          ),
+        );
+      }
 
       void publish() {
         final PlaybackSessionState session = ref.read(
           playbackControllerProvider,
         );
+        // El handler no se engancha al crear el puente sino con la primera
+        // pista de un usuario con sesión: al cerrar sesión `tearDown()` lo
+        // desengancha (ADR-0047 §9.1) y hasta que el siguiente usuario no
+        // reproduzca nada, el sistema no puede actuar sobre la app ni ve
+        // nada de quien salió.
+        if (!handler.isAttached) {
+          // Desenganchado el puente no publica nada (el handler ya está
+          // vacío) y olvida lo que tenía, para que la primera pista del
+          // siguiente enganche se publique entera aunque sea la misma.
+          bridge.reset();
+          // Sólo un play real (cargando o sonando) lo vuelve a enganchar: los
+          // cambios de estado de un motor que se está liberando al salir de la
+          // app no deben resucitar la sesión que `tearDown` acaba de cerrar.
+          final bool isStartingPlayback =
+              session.playbackState == PlaybackState.playing ||
+              session.playbackState == PlaybackState.loading;
+          if (session.currentTrackId == null ||
+              !isStartingPlayback ||
+              ref.read(sessionControllerProvider).user == null) {
+            return;
+          }
+          attachTargets();
+        }
         final bool canManageLibrary = ref
             .read(sessionControllerProvider)
             .permissions

@@ -112,6 +112,24 @@ class MediaSessionBridge {
     _publishState(session, playing: playing, processing: processing);
   }
 
+  /// Olvida lo publicado sin escribir en el handler. Se usa mientras el handler
+  /// está desenganchado (tras `tearDown`): ya está vacío, y así la primera
+  /// pista del siguiente enganche se publica entera aunque sea la misma.
+  void reset() {
+    _trackId = null;
+    _itemTrack = null;
+    _itemDuration = Duration.zero;
+    _artUri = null;
+    _canLike = false;
+    _liked = false;
+    _artworkRequest++;
+    _lastPlaying = null;
+    _lastProcessing = null;
+    _lastLikeControl = null;
+    _lastPublishedLiked = null;
+    _lastPosition = Duration.zero;
+  }
+
   void _clear() {
     if (_trackId == null) return;
     _trackId = null;

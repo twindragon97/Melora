@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:dio/dio.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,7 +36,10 @@ import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/data/api/session_management_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/server_artwork.dart';
+import 'package:melora_client/domain/track.dart' show PlaybackState, Track;
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/playback/media_session/media_session_providers.dart';
+import 'package:melora_client/playback/media_session/melora_audio_handler.dart';
 import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
@@ -2597,6 +2601,172 @@ void main() {
           expect(fakeRealAudio.hasLoadedTrack, isFalse);
         },
       );
+
+      // M31 P8 (ADR-0047 §9.1): la sesión multimedia del sistema también se
+      // desmonta al cerrar sesión.
+      group('sesión multimedia del sistema', () {
+        Track trackOf(String id) => Track(
+          id: id,
+          title: 'Title $id',
+          artistId: 'a',
+          artistName: 'Artist',
+          albumId: null,
+          albumName: null,
+          duration: const Duration(minutes: 3),
+          artworkId: null,
+          trackNumber: 1,
+          isExplicit: false,
+          variantKey: 'v1',
+        );
+
+        Future<ProviderContainer> signedInWithTrack(String trackId) async {
+          final ProviderContainer c = _containerWith(
+            _authRequiredHandler,
+            realAudioPlayback: FakeRealAudioPlayback(),
+          );
+          addTearDown(c.dispose);
+          c.read(mediaSessionBridgeProvider);
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+          c
+              .read(playbackControllerProvider.notifier)
+              .playTrack(trackId, track: trackOf(trackId));
+          await Future<void>.delayed(Duration.zero);
+          return c;
+        }
+
+        test('signOut vacía la sesión y deja inertes los callbacks', () async {
+          final ProviderContainer c = await signedInWithTrack(
+            'track-back-in-black',
+          );
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          expect(handler.mediaItem.value?.id, 'track-back-in-black');
+          expect(handler.isAttached, isTrue);
+
+          await c.read(sessionControllerProvider.notifier).signOut();
+          await Future<void>.delayed(Duration.zero);
+
+          expect(handler.mediaItem.value, isNull);
+          expect(
+            handler.playbackState.value.processingState,
+            AudioProcessingState.idle,
+          );
+          expect(handler.isAttached, isFalse);
+          await handler.play();
+          await handler.skipToNext();
+          await handler.customAction('like');
+          expect(c.read(playbackControllerProvider).currentTrackId, isNull);
+          expect(
+            c.read(playbackControllerProvider).playbackState,
+            PlaybackState.idle,
+          );
+        });
+
+        test('tras invalidar el reproductor, play del sistema llega al nuevo', () async {
+          final ProviderContainer c = await signedInWithTrack('track-a');
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          c.invalidate(playbackControllerProvider);
+          await Future<void>.delayed(Duration.zero);
+          final PlaybackController fresh = c.read(
+            playbackControllerProvider.notifier,
+          );
+          fresh.playTrack('track-b', track: trackOf('track-b'));
+          fresh.pause();
+          expect(c.read(playbackControllerProvider).playbackState,
+              PlaybackState.paused);
+
+          await handler.play();
+
+          expect(c.read(playbackControllerProvider).playbackState,
+              PlaybackState.playing);
+        });
+
+        test('tras tearDown un cambio de estado no republica nada', () async {
+          final ProviderContainer c = await signedInWithTrack('track-a');
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          handler.tearDown();
+
+          // Lo que hace el motor al liberarse al salir de la app.
+          c.read(playbackControllerProvider.notifier).pause();
+          await Future<void>.delayed(Duration.zero);
+
+          expect(handler.mediaItem.value, isNull);
+          expect(
+            handler.playbackState.value.processingState,
+            AudioProcessingState.idle,
+          );
+          expect(handler.playbackState.value.controls, isEmpty);
+          expect(handler.isAttached, isFalse);
+        });
+
+        test('quien entra tras salir publica también la misma pista', () async {
+          final ProviderContainer c = await signedInWithTrack('track-a');
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          await c.read(sessionControllerProvider.notifier).signOut();
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+          c
+              .read(playbackControllerProvider.notifier)
+              .playTrack('track-a', track: trackOf('track-a'));
+          await Future<void>.delayed(Duration.zero);
+
+          expect(handler.mediaItem.value?.id, 'track-a');
+          expect(handler.playbackState.value.controls, isNotEmpty);
+        });
+
+        test('el usuario siguiente publica su pista y nada de la anterior', () async {
+          final ProviderContainer c = await signedInWithTrack(
+            'track-back-in-black',
+          );
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          await c.read(sessionControllerProvider.notifier).signOut();
+          await Future<void>.delayed(Duration.zero);
+          expect(handler.mediaItem.value, isNull);
+
+          await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+          await c
+              .read(sessionControllerProvider.notifier)
+              .signIn(
+                username: _username,
+                password: _password,
+                rememberDevice: true,
+              );
+          await Future<void>.delayed(Duration.zero);
+          // Con sesión pero sin pista el sistema sigue sin ver nada.
+          expect(handler.mediaItem.value, isNull);
+          expect(handler.isAttached, isFalse);
+
+          c
+              .read(playbackControllerProvider.notifier)
+              .playTrack('track-rhapsody', track: trackOf('track-rhapsody'));
+          await Future<void>.delayed(Duration.zero);
+
+          expect(handler.mediaItem.value?.id, 'track-rhapsody');
+          expect(handler.isAttached, isTrue);
+        });
+      });
 
       test(
         'changeServer para el motor igual que signOut',

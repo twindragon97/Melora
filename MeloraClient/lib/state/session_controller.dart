@@ -65,6 +65,7 @@ import 'liked_view_sort.dart';
 import 'needs_pick_controller.dart';
 import 'playlists_controller.dart';
 import 'playlist_view_sort.dart';
+import '../playback/media_session/media_session_providers.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'private_session_controller.dart';
@@ -1219,6 +1220,13 @@ class SessionController extends Notifier<SessionState>
     if (ref.exists(realAudioPlaybackProvider)) {
       unawaited(ref.read(realAudioPlaybackProvider).stop());
     }
+    // La sesión multimedia del sistema (notificación, pantalla de bloqueo,
+    // panel de Windows) es la otra mitad de lo mismo: sin esto sigue
+    // mostrando la pista de quien salió y un botón de auriculares actuaría
+    // sobre ella (ADR-0047 §9.1). En Windows el nativo no se desmonta con
+    // `stopService`, así que el vaciado y los destinos inertes son de Dart.
+    // El puente vuelve a enganchar con la primera pista del siguiente usuario.
+    ref.read(mediaSessionHandlerProvider).tearDown();
     // Un aviso con el título de una canción de quien sale no debe seguir a la
     // vista cuando entra otro. `dismiss` y no invalidar: así el cierre
     // programado de ese aviso no se confunde con el de uno posterior.
