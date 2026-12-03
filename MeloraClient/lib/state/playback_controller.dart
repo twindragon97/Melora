@@ -489,8 +489,34 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   void togglePlayPause() {
-    if (state.currentTrackId == null) {
-      // Nada que reproducir ni pausar todavía.
+    if (state.playbackState == PlaybackState.playing) {
+      pause();
+    } else {
+      play();
+    }
+  }
+
+  /// Pausa si está sonando; en cualquier otro estado (o sin pista) no hace
+  /// nada. Es idempotente a propósito: un botón de auricular o una
+  /// notificación del sistema puede llegar dos veces, y repetir "pausa" no
+  /// debe convertirse en "reanuda" (ADR-0047 §2).
+  void pause() {
+    if (state.currentTrackId == null ||
+        state.playbackState != PlaybackState.playing) {
+      return;
+    }
+    _generation++;
+    state = state.copyWith(playbackState: PlaybackState.paused);
+    if (_engineHasRealAudioLoaded) {
+      unawaited(_realAudioPlayback.pause());
+    }
+  }
+
+  /// Reanuda (o reintenta tras un error) si no está sonando; si ya suena, o
+  /// no hay pista, no hace nada. Idempotente por la misma razón que [pause].
+  void play() {
+    if (state.currentTrackId == null ||
+        state.playbackState == PlaybackState.playing) {
       return;
     }
     if (state.playbackState == PlaybackState.error) {
@@ -514,14 +540,6 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       _generation++;
       unawaited(_startRealAudioAndReconcile(assetId));
       _scheduleTick();
-      return;
-    }
-    if (state.playbackState == PlaybackState.playing) {
-      _generation++;
-      state = state.copyWith(playbackState: PlaybackState.paused);
-      if (_engineHasRealAudioLoaded) {
-        unawaited(_realAudioPlayback.pause());
-      }
       return;
     }
     state = state.copyWith(playbackState: PlaybackState.playing);

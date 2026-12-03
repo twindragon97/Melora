@@ -424,6 +424,63 @@ void main() {
       expect(fakeRealAudio.calls, isEmpty);
     });
 
+    test('pause() sobre pausado no cambia nada ni toca el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      controller().pause();
+      expect(state().playbackState, PlaybackState.paused);
+      expect(fakeRealAudio.calls, <String>['pause']);
+
+      controller().pause();
+
+      expect(state().playbackState, PlaybackState.paused);
+      expect(fakeRealAudio.calls, <String>['pause']);
+    });
+
+    test('play() sobre sonando no cambia nada ni toca el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      final PlaybackSessionState before = state();
+
+      controller().play();
+
+      expect(state(), before);
+      expect(state().playbackState, PlaybackState.playing);
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+
+    test('sin pista, play() y pause() no hacen nada', () {
+      final PlaybackSessionState before = state();
+
+      controller().play();
+      controller().pause();
+
+      expect(state(), before);
+      expect(state().currentTrackId, isNull);
+      expect(fakeRealAudio.calls, isEmpty);
+    });
+
+    test('play() desde pausado reanuda el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+      controller().pause();
+
+      controller().play();
+
+      expect(state().playbackState, PlaybackState.playing);
+      expect(fakeRealAudio.calls, <String>['pause', 'resume']);
+    });
+
+    test('pause() desde sonando pausa el motor', () {
+      controller().playTrack(realTrack.id, track: realTrack);
+      fakeRealAudio.loadTrack(realTrack.assetId!);
+
+      controller().pause();
+
+      expect(state().playbackState, PlaybackState.paused);
+      expect(fakeRealAudio.calls, <String>['pause']);
+    });
+
     test('seek con pista real pide el salto al motor', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
