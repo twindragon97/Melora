@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' as audio show PlaybackState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/playback/media_session/media_session_bridge.dart';
+import 'package:melora_client/playback/media_session/media_session_init.dart';
 import 'package:melora_client/playback/media_session/melora_audio_handler.dart';
 import 'package:melora_client/state/playback_controller.dart';
 
@@ -54,7 +55,6 @@ class _Calls {
     skipToPrevious: () => log.add('previous'),
     seek: (Duration p) => log.add('seek:${p.inSeconds}'),
     stop: () => log.add('stop'),
-    toggleLike: () => log.add('like'),
   );
 }
 
@@ -86,7 +86,6 @@ void main() {
       await handler.skipToPrevious();
       await handler.seek(const Duration(seconds: 5));
       await handler.stop();
-      await handler.customAction('like');
       expect(calls.log, <String>[
         'play',
         'pause',
@@ -94,23 +93,31 @@ void main() {
         'previous',
         'seek:5',
         'stop',
-        'like',
       ]);
     });
 
-    test('una acción personalizada desconocida no hace nada', () async {
-      await handler.customAction('otra');
+    test('ninguna acción personalizada (ni like) llama ni escribe', () async {
+      handler.playbackState.add(audio.PlaybackState(playing: true));
+      final audio.PlaybackState before = handler.playbackState.value;
+      for (final String name in <String>['like', 'unlike', 'otra']) {
+        expect(await handler.customAction(name), isNull);
+        expect(
+          await handler.customAction(name, <String, dynamic>{'id': 't1'}),
+          isNull,
+        );
+      }
       expect(calls.log, isEmpty);
+      expect(handler.playbackState.value, same(before));
+      expect(handler.mediaItem.value, isNull);
     });
 
-    test('sin pista, play/skip/seek/like son no-op', () async {
+    test('sin pista, play/skip/seek son no-op', () async {
       calls.hasTrack = false;
       await handler.play();
       await handler.pause();
       await handler.skipToNext();
       await handler.skipToPrevious();
       await handler.seek(Duration.zero);
-      await handler.customAction('like');
       expect(calls.log, isEmpty);
     });
 
@@ -124,7 +131,6 @@ void main() {
       handler.tearDown();
       await handler.pause();
       await handler.skipToNext();
-      await handler.customAction('like');
       await handler.stop();
       expect(calls.log, isEmpty);
       expect(handler.mediaItem.value, isNull);
@@ -151,7 +157,6 @@ void main() {
     late List<MediaItem?> items;
     late List<audio.PlaybackState> states;
     late Future<Uri?> Function(Track) resolver;
-    late List<String> likes;
     late MediaSessionBridge bridge;
 
     setUp(() {
@@ -159,7 +164,6 @@ void main() {
       clock = DateTime(2026, 1, 1);
       items = <MediaItem?>[];
       states = <audio.PlaybackState>[];
-      likes = <String>[];
       resolver = (Track _) async => null;
       handler.mediaItem.skip(1).listen(items.add);
       handler.playbackState.skip(1).listen(states.add);
@@ -167,8 +171,6 @@ void main() {
         handler: handler,
         resolveArtwork: (Track t) => resolver(t),
         artworkCacheRoot: () => _cacheRoot,
-        writeLike: (String id, {required bool like}) =>
-            likes.add('${like ? 'like' : 'unlike'}:$id'),
         now: () => clock,
       );
     });
@@ -176,19 +178,20 @@ void main() {
     Future<void> settle() => Future<void>.delayed(Duration.zero);
 
     test(
-      'artUri: sólo file:// dentro de la caché, nunca http ni UNC',
+      'artUri: sólo file:// dentro del prefijo de la caché, nunca http ni UNC',
       () async {
         final Track track = _track('t1');
         final List<Uri> attempts = <Uri>[
           Uri.parse('https://srv/artwork/x?ticket=abc'),
           Uri.parse('file://host/share/x.jpg'),
           Uri.file('/etc/passwd'),
+          // Uri normaliza el `..`: queda /data/cache/secret, fuera del prefijo.
           Uri.parse('file:///data/cache/artwork/../secret'),
         ];
         for (final Uri attempt in attempts) {
           resolver = (Track _) async => attempt;
-          bridge.update(_session(null), canLike: false, liked: false);
-          bridge.update(_session(track), canLike: false, liked: false);
+          bridge.update(_session(null));
+          bridge.update(_session(track));
           await settle();
         }
         expect(items.whereType<MediaItem>(), isNotEmpty);
@@ -197,9 +200,9 @@ void main() {
           isTrue,
         );
 
-        bridge.update(_session(null), canLike: false, liked: false);
+        bridge.update(_session(null));
         resolver = (Track _) async => Uri.file('$_cacheRoot/abc-large');
-        bridge.update(_session(track), canLike: false, liked: false);
+        bridge.update(_session(track));
         await settle();
         final MediaItem last = items.whereType<MediaItem>().last;
         expect(last.artUri, Uri.file('$_cacheRoot/abc-large'));
@@ -214,8 +217,8 @@ void main() {
         final Completer<Uri?> slow = Completer<Uri?>();
         resolver = (Track t) =>
             t.id == 't1' ? slow.future : Future<Uri?>.value(null);
-        bridge.update(_session(_track('t1')), canLike: false, liked: false);
-        bridge.update(_session(_track('t2')), canLike: false, liked: false);
+        bridge.update(_session(_track('t1')));
+        bridge.update(_session(_track('t2')));
         slow.complete(Uri.file('$_cacheRoot/old-large'));
         await settle();
         expect(
@@ -228,100 +231,86 @@ void main() {
 
     test('playbackState no se republica en cada tick', () async {
       final Track track = _track('t1');
-      bridge.update(_session(track), canLike: false, liked: false);
+      bridge.update(_session(track));
       await settle();
       expect(states, hasLength(1));
 
       for (int second = 1; second <= 5; second++) {
         clock = clock.add(const Duration(seconds: 1));
-        bridge.update(
-          _session(track, position: Duration(seconds: second)),
-          canLike: false,
-          liked: false,
-        );
+        bridge.update(_session(track, position: Duration(seconds: second)));
       }
       await settle();
       expect(states, hasLength(1), reason: 'sólo ticks: nada nuevo');
+
+      // Mismo estado (sonando) y mismo reloj: lo único que cambia es el salto.
+      bridge.update(_session(track, position: const Duration(seconds: 90)));
+      await settle();
+      expect(states, hasLength(2), reason: 'salto > 2 s');
+      expect(states.last.playing, isTrue);
 
       bridge.update(
         _session(
           track,
           state: PlaybackState.paused,
-          position: const Duration(seconds: 5),
+          position: const Duration(seconds: 90),
         ),
-        canLike: false,
-        liked: false,
       );
       await settle();
-      expect(states, hasLength(2), reason: 'cambió playing');
+      expect(states, hasLength(3), reason: 'cambió playing');
       expect(states.last.playing, isFalse);
 
-      bridge.update(
-        _session(track, position: const Duration(seconds: 90)),
-        canLike: false,
-        liked: false,
-      );
-      await settle();
-      expect(states, hasLength(3), reason: 'salto > 2 s');
-
-      bridge.update(_session(_track('t2')), canLike: false, liked: false);
+      bridge.update(_session(_track('t2')));
       await settle();
       expect(states, hasLength(4), reason: 'cambió la pista');
     });
 
     test('sin pista se vacía la sesión', () async {
-      bridge.update(_session(_track('t1')), canLike: false, liked: false);
-      bridge.update(_session(null), canLike: false, liked: false);
+      bridge.update(_session(_track('t1')));
+      bridge.update(_session(null));
       await settle();
       expect(items.last, isNull);
       expect(states.last.processingState, AudioProcessingState.idle);
     });
 
-    test(
-      'corazón: no con pista externa ni sin permiso; sigue a liked',
-      () async {
-        final Track track = _track('t1');
-        bridge.update(_session(track), canLike: false, liked: false);
-        await settle();
-        expect(states.last.controls, hasLength(3));
+    test('controles: anterior, play/pausa, siguiente y barra; sin corazón', () async {
+      bridge.update(_session(_track('t1')));
+      await settle();
+      expect(states.last.controls, hasLength(3));
+      expect(
+        states.last.controls.map((MediaControl c) => c.customAction),
+        everyElement(isNull),
+      );
+      expect(states.last.systemActions, contains(MediaAction.seek));
+    });
+  });
 
-        bridge.update(
-          _session(_track('ext', variantKey: '')),
-          canLike: true,
-          liked: false,
-        );
-        await settle();
-        expect(states.last.controls, hasLength(3));
+  group('initializeMediaSession', () {
+    test('si la parte nativa no contesta, usa un handler sin plugin', () async {
+      final Completer<MeloraAudioHandler> never =
+          Completer<MeloraAudioHandler>();
+      final MeloraAudioHandler handler = await initializeMediaSession(
+        init: () => never.future,
+        timeout: const Duration(milliseconds: 10),
+      );
+      expect(handler.isAttached, isFalse);
+      // Una finalización tardía no cambia nada.
+      never.complete(MeloraAudioHandler());
+      await Future<void>.delayed(Duration.zero);
+    });
 
-        bridge.update(_session(track), canLike: true, liked: false);
-        await settle();
-        expect(states.last.controls, hasLength(4));
-        expect(
-          states.last.controls.last.customAction?.name,
-          likeCustomActionName,
-        );
-        final String emptyIcon = states.last.controls.last.androidIcon;
+    test('si lanza, usa un handler sin plugin', () async {
+      final MeloraAudioHandler handler = await initializeMediaSession(
+        init: () => Future<MeloraAudioHandler>.error(StateError('sin plugin')),
+      );
+      expect(handler.isAttached, isFalse);
+    });
 
-        bridge.update(_session(track), canLike: true, liked: true);
-        await settle();
-        expect(states.last.controls.last.androidIcon, isNot(emptyIcon));
-      },
-    );
-
-    test('toggleLike escribe lo contrario del estado y respeta permisos', () {
-      final Track track = _track('t1');
-      bridge.toggleLike();
-      expect(likes, isEmpty, reason: 'sin pista');
-
-      bridge.update(_session(track), canLike: false, liked: false);
-      bridge.toggleLike();
-      expect(likes, isEmpty, reason: 'sin permiso');
-
-      bridge.update(_session(track), canLike: true, liked: false);
-      bridge.toggleLike();
-      bridge.update(_session(track), canLike: true, liked: true);
-      bridge.toggleLike();
-      expect(likes, <String>['like:t1', 'unlike:t1']);
+    test('si contesta a tiempo, devuelve el suyo', () async {
+      final MeloraAudioHandler expected = MeloraAudioHandler();
+      final MeloraAudioHandler handler = await initializeMediaSession(
+        init: () async => expected,
+      );
+      expect(handler, same(expected));
     });
   });
 

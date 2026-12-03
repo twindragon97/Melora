@@ -21,7 +21,6 @@ class MediaSessionTargets {
     required this.skipToPrevious,
     required this.seek,
     required this.stop,
-    required this.toggleLike,
   });
 
   /// Sin pista, `play`, `skip*` y `seek` son no-op (como la UI).
@@ -32,11 +31,7 @@ class MediaSessionTargets {
   final void Function() skipToPrevious;
   final void Function(Duration position) seek;
   final void Function() stop;
-  final void Function() toggleLike;
 }
-
-/// Nombre de la acción personalizada del corazón.
-const String likeCustomActionName = 'like';
 
 class MeloraAudioHandler extends BaseAudioHandler {
   MediaSessionTargets? _targets;
@@ -113,15 +108,11 @@ class MeloraAudioHandler extends BaseAudioHandler {
     await stop();
   }
 
+  /// Sin acciones personalizadas: `onGetRoot` de audio_service acepta a
+  /// cualquier cliente, así que cualquier nombre es inerte (D-430).
   @override
   Future<dynamic> customAction(
     String name, [
     Map<String, dynamic>? extras,
-  ]) async {
-    if (name != likeCustomActionName) return null;
-    final MediaSessionTargets? targets = _targets;
-    if (targets == null || !targets.hasTrack()) return null;
-    targets.toggleLike();
-    return null;
-  }
+  ]) async => null;
 }

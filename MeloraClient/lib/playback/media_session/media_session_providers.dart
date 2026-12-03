@@ -1,17 +1,13 @@
 /// Montaje en Riverpod de la sesión multimedia del sistema (ADR-0047 §3).
 library;
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/artwork_bytes_client.dart';
 import '../../domain/server_artwork.dart';
 import '../../domain/track.dart';
-import '../../domain/user.dart';
 import '../../state/artwork_providers.dart';
-import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/artwork_provider.dart';
@@ -37,12 +33,6 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
         resolveArtwork: (Track track) => _cachedArtworkFile(ref, track),
         artworkCacheRoot: () =>
             ref.read(artworkLoaderProvider)?.cache.directory.path,
-        writeLike: (String trackId, {required bool like}) {
-          final LibrarySavesController saves = ref.read(
-            librarySavesControllerProvider.notifier,
-          );
-          unawaited(like ? saves.like(trackId) : saves.unlike(trackId));
-        },
       );
       // El notifier se resuelve en cada llamada, no al enganchar: el cierre de
       // sesión invalida `playbackControllerProvider` y la instancia capturada
@@ -60,7 +50,6 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
             skipToPrevious: () => playback().previous(),
             seek: (Duration position) => playback().seek(position),
             stop: () => playback().stop(),
-            toggleLike: bridge.toggleLike,
           ),
         );
       }
@@ -92,33 +81,12 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
           }
           attachTargets();
         }
-        final bool canManageLibrary = ref
-            .read(sessionControllerProvider)
-            .permissions
-            .contains(Permission.libraryManageOwn);
-        final String? trackId = session.currentTrackId;
-        final bool liked =
-            trackId != null &&
-            (ref.read(librarySavesControllerProvider).likedOverrides[trackId] ??
-                false);
-        bridge.update(session, canLike: canManageLibrary, liked: liked);
+        bridge.update(session);
       }
 
       ref.listen<PlaybackSessionState>(
         playbackControllerProvider,
         (PlaybackSessionState? _, PlaybackSessionState _) => publish(),
-      );
-      ref.listen<Map<String, bool>>(
-        librarySavesControllerProvider.select(
-          (LibrarySavesState saves) => saves.likedOverrides,
-        ),
-        (Map<String, bool>? _, Map<String, bool> _) => publish(),
-      );
-      ref.listen<Set<Permission>>(
-        sessionControllerProvider.select(
-          (SessionState session) => session.permissions,
-        ),
-        (Set<Permission>? _, Set<Permission> _) => publish(),
       );
       ref.onDispose(handler.detach);
       publish();

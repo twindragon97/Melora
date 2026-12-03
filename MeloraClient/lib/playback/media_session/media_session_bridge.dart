@@ -10,17 +10,12 @@ import 'package:audio_service/audio_service.dart' as audio show PlaybackState;
 
 import '../../domain/track.dart' as domain;
 import '../../state/playback_controller.dart';
-import '../../ui/strings/app_strings.dart';
 import 'melora_audio_handler.dart';
 
 /// Diferencia máxima, en segundos, entre la posición recibida y la que el
 /// sistema extrapola antes de considerarlo un salto y republicar (ADR-0047 §4,
 /// umbral propio y ajustable).
 const Duration mediaSessionJumpThreshold = Duration(seconds: 2);
-
-/// Iconos del corazón del sistema; los recursos los añade la pieza de Android.
-const String _likedIcon = 'drawable/ic_media_like_filled';
-const String _notLikedIcon = 'drawable/ic_media_like_outline';
 
 /// Devuelve la URI de un fichero local con la carátula de [track], o `null`.
 /// Invariante (ADR-0047 §1): nunca una URL de red ni con ticket.
@@ -31,7 +26,6 @@ class MediaSessionBridge {
     required this.handler,
     required this.resolveArtwork,
     required this.artworkCacheRoot,
-    required this.writeLike,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -42,39 +36,21 @@ class MediaSessionBridge {
   /// un fichero que cuelgue de él.
   final String? Function() artworkCacheRoot;
 
-  /// Alterna Liked de [trackId]; `like == true` añade. El aviso de fallo lo da
-  /// el propio `LibrarySavesController`, igual que con el corazón de la app.
-  final void Function(String trackId, {required bool like}) writeLike;
   final DateTime Function() _now;
 
   String? _trackId;
-  bool _canLike = false;
-  bool _liked = false;
   bool? _lastPlaying;
   AudioProcessingState? _lastProcessing;
-  bool? _lastLikeControl;
   Duration _lastPosition = Duration.zero;
   DateTime _lastPositionAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _artworkRequest = 0;
-  bool? _lastPublishedLiked;
   domain.Track? _itemTrack;
   Duration _itemDuration = Duration.zero;
   Uri? _artUri;
 
-  /// Destino del corazón: alterna siguiendo el estado que ve el sistema.
-  void toggleLike() {
-    final String? trackId = _trackId;
-    if (trackId == null || !_canLike) return;
-    writeLike(trackId, like: !_liked);
-  }
-
-  /// Llamar en cada cambio del estado de reproducción, de los permisos o del
-  /// corazón. Sólo publica lo que cambió.
-  void update(
-    PlaybackSessionState session, {
-    required bool canLike,
-    required bool liked,
-  }) {
+  /// Llamar en cada cambio del estado de reproducción. Sólo publica lo que
+  /// cambió.
+  void update(PlaybackSessionState session) {
     final domain.Track? track = session.track;
     final String? trackId = session.currentTrackId;
     if (track == null || trackId == null) {
@@ -84,8 +60,6 @@ class MediaSessionBridge {
 
     final bool trackChanged = trackId != _trackId;
     _trackId = trackId;
-    _canLike = canLike && !track.isExternal;
-    _liked = liked;
 
     final Duration duration = session.duration;
     if (trackChanged || duration != _itemDuration) {
@@ -100,14 +74,11 @@ class MediaSessionBridge {
     final AudioProcessingState processing = _processingOf(
       session.playbackState,
     );
-    final bool likeControl = _canLike;
     final bool shouldPublish =
         trackChanged ||
         playing != _lastPlaying ||
         processing != _lastProcessing ||
-        likeControl != _lastLikeControl ||
-        _isJump(session.position, playing) ||
-        (_canLike && liked != _lastPublishedLiked);
+        _isJump(session.position, playing);
     if (!shouldPublish) return;
     _publishState(session, playing: playing, processing: processing);
   }
@@ -120,13 +91,9 @@ class MediaSessionBridge {
     _itemTrack = null;
     _itemDuration = Duration.zero;
     _artUri = null;
-    _canLike = false;
-    _liked = false;
     _artworkRequest++;
     _lastPlaying = null;
     _lastProcessing = null;
-    _lastLikeControl = null;
-    _lastPublishedLiked = null;
     _lastPosition = Duration.zero;
   }
 
@@ -136,12 +103,9 @@ class MediaSessionBridge {
     _itemTrack = null;
     _itemDuration = Duration.zero;
     _artUri = null;
-    _canLike = false;
     _artworkRequest++;
     _lastPlaying = null;
     _lastProcessing = null;
-    _lastLikeControl = null;
-    _lastPublishedLiked = null;
     handler.mediaItem.add(null);
     handler.playbackState.add(
       audio.PlaybackState(processingState: AudioProcessingState.idle),
@@ -171,8 +135,6 @@ class MediaSessionBridge {
   }) {
     _lastPlaying = playing;
     _lastProcessing = processing;
-    _lastLikeControl = _canLike;
-    _lastPublishedLiked = _liked;
     _lastPosition = session.position;
     _lastPositionAt = _now();
     handler.playbackState.add(
@@ -181,7 +143,6 @@ class MediaSessionBridge {
           MediaControl.skipToPrevious,
           if (playing) MediaControl.pause else MediaControl.play,
           MediaControl.skipToNext,
-          if (_canLike) _likeControl(_liked),
         ],
         systemActions: const <MediaAction>{MediaAction.seek},
         androidCompactActionIndices: const <int>[0, 1, 2],
@@ -193,12 +154,6 @@ class MediaSessionBridge {
       ),
     );
   }
-
-  MediaControl _likeControl(bool liked) => MediaControl.custom(
-    androidIcon: liked ? _likedIcon : _notLikedIcon,
-    label: liked ? AppStrings.actionUnlike : AppStrings.actionLike,
-    name: likeCustomActionName,
-  );
 
   void _publishItem() {
     final domain.Track track = _itemTrack!;
@@ -215,14 +170,13 @@ class MediaSessionBridge {
     );
   }
 
-  /// `file://` local (sin host: nada de UNC) dentro de la caché de carátulas y
-  /// sin segmentos `..`.
+  /// `file://` local (sin host: nada de UNC) dentro de la caché de carátulas.
+  /// `Uri` ya normaliza los `..`, así que basta comparar el prefijo.
   bool _isInsideArtworkCache(Uri uri) {
     final String? root = artworkCacheRoot();
     if (root == null || uri.scheme != 'file' || uri.host.isNotEmpty) {
       return false;
     }
-    if (uri.pathSegments.contains('..')) return false;
     final String rootPath = Uri.file(root).path;
     final String prefix = rootPath.endsWith('/') ? rootPath : '$rootPath/';
     return uri.path.startsWith(prefix) && uri.path.length > prefix.length;
