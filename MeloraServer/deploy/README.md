@@ -11,9 +11,18 @@ lo ve en sólo lectura; `restore` no arranca con `up`.
 ## 1. Preparar la configuración
 
 1. Copia `env.example` como `.env` en este mismo directorio (`cp env.example .env`).
-2. Sustituye cada `<MARCADOR>`. Las **cuatro contraseñas de roles y la del superusuario son obligatorias**
-   (Compose se niega a arrancar sin ellas). El `.env` nunca se versiona ni se comparte.
-3. Fija `MELORA_VERSION` a una versión concreta (p. ej. `0.30.0`) si quieres controlar cuándo actualizas.
+2. Rellena las contraseñas, que en la plantilla vienen **vacías a propósito**: las **cuatro de roles y la del
+   superusuario** son obligatorias (Compose se niega a arrancar mientras estén vacías; no hay contraseñas de
+   ejemplo). La del Owner también hay que rellenarla en el primer arranque: si falta y no hay Owner, `api` falla
+   a propósito. Genera cada una distinta (ver los comandos al inicio de `env.example`). El `.env`
+   nunca se versiona ni se comparte.
+3. Fija `MELORA_VERSION` a una versión concreta (p. ej. `1.0.0`) si quieres controlar cuándo actualizas.
+   `latest` es la última versión **estable** y nunca apunta a una pre-release: para probar una (p. ej.
+   `1.0.0-rc.1`) pon su número exacto en `MELORA_VERSION`.
+
+**TLS.** La API escucha en **HTTP plano**. No la expongas a Internet sin un proxy inverso con TLS delante; úsala
+sólo dentro de tu red local o por VPN. Si la publicas con un proxy, pon su dirección `https://...` en
+`MELORA_PUBLIC_URL` para que los enlaces de invitación y el retorno de Last.fm la usen.
 
 **Clave maestra.** No tienes que crearla: en el primer arranque `api` genera `/keyring/secret.key` en el volumen
 `keyring` y lo avisa en su log. **Guarda una copia aparte**: es lo que permite descifrar los secretos guardados
@@ -34,6 +43,13 @@ docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo
 
 ## 3. En ZimaOS
 
+**Esta sección todavía NO está probada en un ZimaOS real.** Avisos:
+
+- El importador puede quejarse de las variables obligatorias vacías antes de dejarte editarlas. Si pasa,
+  rellénalas en la pantalla de variables de la app antes de instalar.
+- Requiere Docker Compose 2.23 o superior (por `configs.content`).
+- Las imágenes de GHCR deben ser **públicas** para descargarse sin iniciar sesión.
+
 1. Define las variables de `env.example` (en el `.env` o en las variables de la app). El script de roles ya va
    dentro del compose (requiere Docker Compose 2.23 o superior).
 2. En la tienda de apps: **Instalar una app personalizada → Importar** y pega o sube `docker-compose.yml`. El bloque
@@ -50,7 +66,9 @@ docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo
 - El **Owner** se crea en ese primer arranque con `MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL` y
   `MELORA_OWNER_PASSWORD` (o sus variantes `_FILE`), sólo si no existe ya un Owner activo; nunca se sobrescribe.
   Si faltan y no hay Owner, `api` falla al arrancar a propósito. Después, entra desde la app con esa cuenta e
-  invita a los demás usuarios desde ella; puedes vaciar `MELORA_OWNER_PASSWORD`.
+  invita a los demás usuarios desde ella. Para no dejar la contraseña del Owner en el `.env`, vacíala **y**
+  recrea `api` (`docker compose up -d`); si sólo la vacías sin recrear, el contenedor en marcha la conserva. O usa
+  `MELORA_OWNER_PASSWORD_FILE` desde el principio.
 - Comprobación: `curl http://<host>:8000/healthz` responde `200`.
 - En la app cliente, la dirección del servidor es `http://<host>:<MELORA_API_PUBLISHED_PORT>`.
 

@@ -4,7 +4,7 @@
 # `tests/architecture/test_compose_media_mounts.py`); los reparto de montajes, roles y volúmenes son
 # los mismos y los vigila la misma prueba parametrizada sobre los dos ficheros.
 #
-# Uso: copiar `.env.example` a `.env` en este directorio, rellenarlo y `docker compose up -d`.
+# Uso: copiar `env.example` a `.env` en este directorio, rellenarlo y `docker compose up -d`.
 # Ver README.md de este directorio.
 #
 # Las variables de ajuste fino que en desarrollo se pasan vacías (umbrales, cuotas, intervalos…) NO se
