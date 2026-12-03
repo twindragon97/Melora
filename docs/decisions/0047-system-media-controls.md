@@ -1,6 +1,6 @@
 # ADR-0047: Controles de reproducción del sistema (Android y Windows) en el cliente (M31)
 
-- Status: **Proposed (2026-12-03)**. Decisiones de producto que lo enmarcan y que **no** se reabren aquí: **D-427**
+- Status: **Accepted (2026-12-03, D-429)**. Decisiones de producto que lo enmarcan y que **no** se reabren aquí: **D-427**
   (Android y Windows en el mismo milestone; notificación, bloqueo, auriculares/Bluetooth y servicio en primer plano en
   Android; teclas multimedia y panel de medios en Windows) y **D-428** (botones, «Me gusta» siempre a Liked, ciclo de
   vida del patrón de la plataforma, panel de Windows siempre activo, bloqueo con título/artista/carátula, cerrar

@@ -4699,6 +4699,12 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-429 · M31: plan aprobado (2026-12-03, decidida)
+
+El owner aprueba `docs/specifications/m31-system-media-controls.md` y ADR-0047, que pasa a Accepted, con el orden de
+piezas P0-P10. Queda dentro de M31, si la medición lo confirma, el riesgo de que con la pantalla bloqueada se pierdan
+escuchas para Last.fm (P2b).
+
 ### D-428 · M31: preguntas de producto (2026-12-03, decidida)
 
 El owner responde a `docs/research/m31-system-media-controls.md` §7, todas con la opción recomendada:
