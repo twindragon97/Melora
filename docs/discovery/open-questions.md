@@ -4699,6 +4699,28 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-427 · M31: controles de reproducción del sistema, Android y Windows juntos (2026-12-03, decidida)
+
+El owner reporta que en el móvil no aparece el reproductor en la barra de notificaciones ni en la pantalla de bloqueo.
+No es una regresión: los controles del sistema **nunca se implementaron**. D-125 los dejó fuera de M18 como «milestone
+propio» y `docs/improvements.md` §8 los tenía apuntados. El cliente no depende de `audio_service` ni declara un servicio
+en primer plano. El owner decide, **en contra de la recomendación** (Android primero), hacer **Android y Windows en el
+mismo milestone (M31)**:
+
+- **Android:** notificación con controles, pantalla de bloqueo, botones de auriculares y Bluetooth, y servicio en primer
+  plano.
+- **Windows:** teclas multimedia y panel de medios del sistema.
+
+No sabe si la música sigue sonando con la pantalla bloqueada; se medirá en el emulador al empezar.
+
+### D-426 · Compose para ZimaOS: se abandona sin subir (2026-12-03, decidida)
+
+Se probó un compose propio para importarlo en ZimaOS. Arranca y funciona, pero el formulario de edición de ZimaOS
+rechaza **cualquier** cambio con `invalid user override: generated override does not reproduce submitted Compose`,
+también tras quitar el bloque `configs:`. En Docker sin ZimaOS el mismo compose se modifica bien, porque cambiar una
+variable sólo recrea ese contenedor. El código de ZimaOS que da el error no es público. Sin acceso por SSH a su servidor
+ni un ZimaOS local, el owner lo deja: **no se sube nada al repositorio**.
+
 ### D-425 · Qué se publica en cada release (2026-12-03, decidida)
 
 El owner pide que GitHub Actions publique, en cada release, las imágenes Docker del servidor para su ZimaOS, un APK
