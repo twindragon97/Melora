@@ -1,7 +1,11 @@
 # ADR-0013: Licencia del proyecto Melora
 
 - **Nota 2026-10-06 (D-111).** El owner dijo «no tengo problema que la licencia sea GPL-3», en el contexto de autorizar copiar código de Downtify. **No se registra como la elección de D-61**, por dos motivos: no se llegó a copiar nada -- el hallazgo salió de leer su comportamiento, que D-01 ya permitía -- y el Status sigue en `Proposed` porque este ADR advierte que para Melora, autohospedada y accedida por red con varios usuarios (D-03, D-55), **GPL-3.0 y AGPL-3.0 no se comportan igual**, y esa diferencia es justo la que conviene decidir a propósito y no de pasada. Queda como autorización **disponible** si un milestone posterior la justifica.
-- Status: **Proposed** — y se queda en `Proposed` a propósito. **Este ADR no elige la licencia.** La elección es del owner (D-61).
+- Status: **Accepted (2026-12-03, D-423): GPL-3.0-or-later**, para todo el repositorio, cliente y servidor. La elección la
+  hizo el owner al publicar el repositorio en GitHub, con la opción recomendada. Lo que este ADR advierte sobre AGPL-3.0
+  sigue siendo cierto: un tercero que ofrezca Melora modificada como servicio no está obligado a publicar sus cambios.
+  El owner lo aceptó al elegir.
+- Status anterior: **Proposed**, a propósito. **Este ADR no elegía la licencia**; la elección era del owner (D-61).
 - Date: 2026-09-12
 - Cierra: el residuo de **D-01** ("la licencia concreta de Melora sigue sin fijar") en el sentido que pide **D-61**: presentar alternativas y consecuencias, no decidir.
 - Decisiones vinculantes que lo condicionan: **D-01** (MeloraServer se reescribe desde cero; prohibido copiar o traducir código GPL de Downtify), **D-51** (v1 self-hosted, personal y **no comercial**; si aparece uso comercial hay que revisar antes los términos de Last.fm), **D-54** (Python 3.12+; framework abierto en ADR-0010), **D-55** (PostgreSQL obligatorio), **D-60** (matching reimplementado a partir del comportamiento observado de Downtify), **D-61** (este ADR), **D-62** (numeración).

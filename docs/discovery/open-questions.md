@@ -4699,6 +4699,36 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-425 · Qué se publica en cada release (2026-12-03, decidida)
+
+El owner pide que GitHub Actions publique, en cada release, las imágenes Docker del servidor para su ZimaOS, un APK
+de Android, un `.exe` de Windows y una imagen de Linux. También pide las notas de cambios y que todo use su icono
+`melora-logo.png`. Decide, con las opciones recomendadas:
+
+- **APK:** firmado con una clave propia guardada como secreto del repositorio, con una copia para el owner.
+- **Windows:** instalador de Inno Setup.
+- **Linux:** AppImage, sin probar todavía, «para probarlo a futuro».
+
+Las imágenes son dos (`melora-api` y `melora-worker`), porque ADR-0010 las separa. Detalle en ADR-0046.
+
+### D-424 · El repositorio se publica entero, con el historial reescrito (2026-12-03, decidida)
+
+Repositorio público `twindragon97/Melora`, con todo: cliente, servidor, `docs/` y la configuración de los agentes. El
+owner lo decide sabiendo que también se publican sus citas literales, las rutas de su equipo y las IP de su red
+privada. Antes de subir:
+
+1. **Autor:** el correo de los commits pasa a ser el de su cuenta de GitHub. Lo nombra él para que se publique.
+2. **Contraseña:** el ejemplo de contraseña débil que coincidía con su antigua credencial de desarrollo se sustituye
+   en todo el historial.
+
+Antes se pasó gitleaks sobre las 3289 versiones: 76 coincidencias, todas datos de prueba o parámetros públicos de
+YouTube Music. La clave maestra del servidor nunca estuvo en el historial.
+
+### D-423 · Licencia: GPL-3.0-or-later (2026-12-03, decidida)
+
+Cierra D-61 y pasa ADR-0013 a Accepted. El owner elige GPL-3.0, en la forma «o posterior», con las opciones
+recomendadas, al publicar el repositorio.
+
 ### D-422 · M30 APROBADO (2026-12-03, decidida)
 
 El owner da su **APROBADO** a M30 (tema claro y español) tras el recorrido de todas las pantallas del móvil en
