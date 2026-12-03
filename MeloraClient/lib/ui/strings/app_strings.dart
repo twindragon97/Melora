@@ -1778,11 +1778,11 @@ abstract final class AppStrings {
   static String get settingsLanguage => AppCatalog.of('Language');
   static String get settingsLanguageEnglish => AppCatalog.of('English');
   static const String settingsLanguageSpanish = 'Español';
-  /// No nombra pantallas a propósito: la traducción va por tramos y un texto
-  /// que diga «sólo Inicio» caduca con el tramo siguiente.
-  static String get settingsLanguageHint => AppCatalog.of(
-    'Auto follows your device language. The Spanish translation is still in progress, so some text is still in English.',
-  );
+  /// No avisa de traducción incompleta a propósito: todo el texto propio está
+  /// traducido (decisión del owner, 2026-12-03); los mensajes del servidor que
+  /// llegan en inglés se anotan en docs/improvements.md, no en la app.
+  static String get settingsLanguageHint =>
+      AppCatalog.of('Auto follows your device language.');
   static String get settingsDemoStates => AppCatalog.of('M0 demo states');
   static String get settingsDemoStatesHint => AppCatalog.of(
     'Development tool for M0: forces states that have no real backend yet. '

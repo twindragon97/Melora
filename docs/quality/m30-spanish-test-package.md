@@ -1,0 +1,83 @@
+# M30 · Paquete de prueba: español
+
+Segunda mitad de M30. El tema claro tiene su propio paquete (`m30-test-package.md`) y ya lo diste por bueno; éste es
+**sólo el idioma**. Desde `422f8d6f`: **99 ficheros de cliente, 8880 añadidas, 2600 borradas**, en **42 commits**.
+**El servidor no cambia**, así que no hace falta reconstruir la imagen ni migrar nada.
+
+## Tu parte
+
+1. **Ajustes → Apariencia → Idioma → Español.** El cambio es inmediato: no hace falta reiniciar.
+2. **Recorre tus pantallas de siempre en español**, y en el móvil **también la administración**. Lo que busco que
+   encuentres, porque las pruebas no lo ven:
+   - **Una palabra que no dirías así.** La voz la fijan tus dos diseños; lo que no venía en ellos lo escribí yo y
+     está marcado como mío en el catálogo. Las palabras de los agentes ya las aprobaste (D-418).
+   - **Un texto cortado o que se salga.** Ver lo medido abajo: en el móvil no encontré ninguno nuevo.
+   - **Algo que siga en inglés** y no sea un nombre propio. Los títulos de los mixes («Daily Mix 1») se quedan en
+     inglés **a propósito** (D-416), igual que «Last.fm», «Spotify» y el nombre del idioma «English».
+3. **Abre el escritorio en español.** **Esto no lo ha visto nadie** (ver abajo).
+4. **Vuelve a English** y comprueba que todo sigue como lo conocías.
+
+## Lo que cambia para ti
+
+- **Toda la app está en español**, salvo lo que viene del **servidor**: sus mensajes de error y los códigos crudos
+  de algunos eventos del registro de auditoría (`improvements.md` §118 F, §119 C). Por eso, decisión tuya de hoy
+  (D-419), el selector de idioma **ya no dice** «la traducción está en curso».
+- **Números a la española:** «12.480» con punto desde 5 cifras, «1234» sin separador (D-417), y decimales con coma
+  («44,1 kHz», «1,1 TB»). En inglés sale exactamente lo de antes.
+- **Fechas a la española:** «4 nov, 18:12», «mié, 2 dic».
+- **Singulares y género concuerdan:** «1 no está en tu servidor», «Sesión privada activada».
+- **Un arreglo de seguridad que no era del idioma y apareció por el camino:** en el registro de auditoría, un nombre
+  visible escrito como `{target}` podía hacerse pasar por otra cuenta en la frase. Pasaba **en los dos idiomas**.
+  Ahora las frases se rellenan de una sola pasada, y una prueba de arquitectura impide volver a encadenarlas
+  (ADR-0045, última adenda).
+
+## Medido por mí, sobre este árbol exacto
+
+- `flutter analyze`: **sin avisos**.
+- Batería: **`+5583: All tests passed!`**, con la línea de resumen leída y sin interrupciones.
+- **Prueba de claves:** toda cadena de la app tiene su entrada española; cada traducción conserva sus marcadores; el
+  contexto de cada clave pertenece a una lista cerrada; una clave sin traducir **cae al inglés**, nunca a una
+  traducción equivocada.
+- **Las pruebas de humo y de rutas del móvil corren también en español.** La de humo usa la fuente de pruebas, que
+  es el doble de ancha que la real, así que es **más estricta** que tu teléfono.
+
+## El recorrido en el emulador, hecho por mí (2026-12-03)
+
+En español: Inicio, un mix, el reproductor, la cola, Perfil, Apariencia, y en la administración Almacenamiento con
+copias de seguridad, Proveedores, Ajustes del servidor, Registro de auditoría, Usuarios, la ficha de una cuenta,
+Duplicados y Comparar. **Todo cabe.** Para ver el reproductor y la cola **reproduje una pista**, con tu permiso:
+«Power Train», pausada en **1:27 de 4:04**, por debajo de la mitad. Por la regla de Last.fm (la mitad o 4 minutos)
+**no debería haber scrobble**, pero no lo he comprobado en tu cuenta de Last.fm.
+
+**Lo único que encontré cortado, y no es del idioma:** en las filas de un mix con botón de descarga, el estado sale
+«No está en tu …». **Lo medí también en inglés** y sale «Not on your s…»: es el diseño de la fila, que ya lo cortaba
+antes. Está en `improvements.md` §118 E con tres remedios, como decisión tuya.
+
+## Revisión y auditoría
+
+| vuelta | alcance | revisión | auditoría |
+|---|---|---|---|
+| Mecanismo | `422f8d6f..` | **BLOCK** (barra lateral de escritorio congelada) → arreglado | — |
+| Tramos 1-11 | | PASS | |
+| Tramos 12-21 | | PASS | PASS, con un hallazgo arreglado: el de la suplantación |
+| Re-cierre 1 | `f09c727a..350f8737` | PASS | PASS |
+| Re-cierre 2 | `350f8737..506ef5c1` | PASS | PASS |
+| Re-cierre 3 | el aviso del idioma (D-419) | PASS | PASS |
+
+En el re-cierre 3, la primera batería dio **una roja**: una prueba que seguía buscando el aviso viejo. Mi encargo
+afirmaba que ninguna prueba lo usaba, y era falso porque mi búsqueda miró otros fragmentos de la frase. Está
+arreglada, y el mismo barrido encontró un comentario que seguía diciendo que la traducción iba a medias.
+
+**Dos cosas que dije mal y corregí antes de que decidieras:** atribuí el punto de miles a la RAE, y no es así —la RAE
+recomienda un espacio fino— (D-417). Y di por hecho que un barrido de listas congeladas estaba completo cuando un
+`grep` de una línea se había dejado una; lo encontró la revisión.
+
+## Lo que queda abierto, y de quién es
+
+- **El escritorio en español no lo ha visto nadie.** La shell de escritorio pasa por el mismo catálogo y tiene
+  pruebas propias (la barra lateral cambia de idioma sin reiniciar), pero **verlo** es mirar tu pantalla. Lo más
+  probable, si algo chirría, es un texto largo en una columna estrecha.
+- **El estado cortado en las filas de mix** (§118 E): decisión de producto tuya.
+- **Defectos del inglés que la traducción destapó** (§118 A-D): «1 songs», «kept 1 days». No se tocan en M30.
+- **Lo que deja abierto la revisión del mecanismo** (§119): unos 55 textos que ya nadie usa, texto ya guardado que
+  conserva el idioma anterior hasta que se regenera, y bajos de seguridad anteriores a M30.

@@ -9,8 +9,8 @@ library;
 const Map<String, String> spanishTable = <String, String>{
   // Ajustes → Apariencia: el selector de idioma.
   'Language': 'Idioma',
-  'Auto follows your device language. The Spanish translation is still in progress, so some text is still in English.':
-      'Auto sigue el idioma de tu dispositivo. La traducción al español está en curso, así que parte del texto se ve todavía en inglés.',
+  'Auto follows your device language.':
+      'Auto sigue el idioma de tu dispositivo.', // M
   // Estructura compartida (tramo 2). «D» = diccionario del owner, «M» = mía.
   // Disponibilidad de pista.
   'On your server': 'En tu servidor', // D stAvailable

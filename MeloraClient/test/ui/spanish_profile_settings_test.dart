@@ -42,6 +42,20 @@ void main() {
     );
   });
 
+  test('el aviso del selector de idioma es una sola frase en los dos idiomas', () {
+    expect(
+      AppStrings.settingsLanguageHint,
+      'Auto follows your device language.',
+    );
+
+    AppCatalog.activate(AppLocale.spanish);
+
+    expect(
+      AppStrings.settingsLanguageHint,
+      'Auto sigue el idioma de tu dispositivo.',
+    );
+  });
+
   test('en inglés las cadenas recompuestas salen idénticas', () {
     expect(AppStrings.profileServerVersion('1.6.2'), 'Version 1.6.2');
     expect(AppStrings.serverCardUsedOf('2 TB'), 'used of 2 TB');

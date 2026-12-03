@@ -747,8 +747,7 @@ class _ThemeModePicker extends ConsumerWidget {
   }
 }
 
-/// Selector de idioma, con el mismo patrón que el de tema. El hint dice que la
-/// traducción al español está a medias, porque es verdad.
+/// Selector de idioma, con el mismo patrón que el de tema.
 class _LanguagePicker extends ConsumerWidget {
   const _LanguagePicker();
 

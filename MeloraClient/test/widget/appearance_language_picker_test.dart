@@ -84,11 +84,12 @@ void main() {
       expect(AppStrings.homeRecentlyPlayed, 'Escuchado hace poco');
       expect(find.text('Idioma'), findsOneWidget);
       expect(find.text('Language'), findsNothing);
-      // El aviso dice que la traducción está en curso.
+      // El aviso es una sola frase y ya no habla de traducción en curso.
       expect(
-        find.textContaining('traducción al español está en curso'),
+        find.text('Auto sigue el idioma de tu dispositivo.'),
         findsOneWidget,
       );
+      expect(find.textContaining('traducción al español'), findsNothing);
 
       await tester.tap(find.text(AppStrings.settingsLanguageEnglish));
       await tester.pump();
