@@ -11,11 +11,11 @@ lo ve en sólo lectura; `restore` no arranca con `up`.
 ## 1. Preparar la configuración
 
 1. Copia `env.example` como `.env` en este mismo directorio (`cp env.example .env`).
-2. Rellena las contraseñas, que en la plantilla vienen **vacías a propósito**: las **cuatro de roles y la del
-   superusuario** son obligatorias (Compose se niega a arrancar mientras estén vacías; no hay contraseñas de
-   ejemplo). La del Owner también hay que rellenarla en el primer arranque: si falta y no hay Owner, `api` falla
-   a propósito. Genera cada una distinta (ver los comandos al inicio de `env.example`). El `.env`
-   nunca se versiona ni se comparte.
+2. Las contraseñas de la base de datos (superusuario y los roles `melora_owner`, `melora_app`, `melora_worker` y
+   `melora_backup`) **no se escriben en el `.env`**: las genera el servicio `postgres` en su primer arranque
+   (32 bytes aleatorios en hexadecimal, una por rol). Si están en el `.env`, se ignoran. Lo que sí hay que
+   rellenar es la del primer Owner (`MELORA_OWNER_PASSWORD`, o su variante `_FILE`): si falta y no hay Owner,
+   `api` falla a propósito. El `.env` nunca se versiona ni se comparte.
 3. Fija `MELORA_VERSION` a una versión concreta (p. ej. `1.0.0`) si quieres controlar cuándo actualizas.
    `latest` es la última versión **estable** y nunca apunta a una pre-release: para probar una (p. ej.
    `1.0.0-rc.1`) pon su número exacto en `MELORA_VERSION`.
@@ -45,8 +45,8 @@ docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo
 
 **Esta sección todavía NO está probada en un ZimaOS real.** Avisos:
 
-- El importador puede quejarse de las variables obligatorias vacías antes de dejarte editarlas. Si pasa,
-  rellénalas en la pantalla de variables de la app antes de instalar.
+- El importador puede quejarse de variables vacías (p. ej. la contraseña del Owner) antes de dejarte editarlas.
+  Si pasa, rellénalas en la pantalla de variables de la app antes de instalar.
 - Requiere Docker Compose 2.23 o superior (por `configs.content`).
 - Las imágenes de GHCR deben ser **públicas** para descargarse sin iniciar sesión.
 
@@ -54,8 +54,8 @@ docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo
    dentro del compose (requiere Docker Compose 2.23 o superior).
 2. En la tienda de apps: **Instalar una app personalizada → Importar** y pega o sube `docker-compose.yml`. El bloque
    `x-casaos` aporta el título «Melora», el icono y el puerto web (8000); no cambia el comportamiento de Compose.
-3. Las variables obligatorias (contraseñas) deben estar definidas al importar; si ZimaOS no lee el `.env`,
-   edítalas en la pantalla de la app antes de instalar.
+3. Las variables del primer Owner deben estar definidas al importar; si ZimaOS no lee el `.env`, edítalas en la
+   pantalla de la app antes de instalar. Las contraseñas de la base no hacen falta: las genera `postgres`.
 4. El icono sale de `https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png`; el
    repositorio debe ser público para que cargue.
 
@@ -85,6 +85,26 @@ docker compose up -d
 
 Antes de actualizar, haz una copia manual desde la app (o confía en la nocturna). Los datos viven en volúmenes con
 nombre, así que sobreviven a recrear los contenedores.
+
+**Si actualizas una instalación que tenía las contraseñas de la base en el `.env`:** esas variables ya no se
+usan. En el primer arranque con el compose nuevo `postgres` genera contraseñas nuevas, las fija en los roles
+(crea los que falten) y las anteriores dejan de valer. Borra esas líneas del `.env`. Requiere que el socket local
+de `postgres` admita al superusuario sin contraseña (lo normal en la imagen oficial); si no, `postgres` no arranca
+y lo dice en su log.
+
+## Contraseñas de la base de datos
+
+Las genera `postgres` la primera vez que arranca: 32 bytes aleatorios en hexadecimal, un fichero por rol
+(`superuser`, `owner`, `app`, `worker`, `backup`) en `/run/melora/db/<rol>/password`, cada uno en su volumen
+`dbsecret-<rol>`. Un fichero que ya tiene contenido no se regenera. `api`, `worker` y `restore` sólo montan, en
+sólo lectura, las de los roles que necesitan; la del superusuario sólo la ve `postgres`. En cada arranque
+`postgres` alinea los roles con esos ficheros.
+
+Para leer una (p. ej. para conectar pgAdmin), cambiando el rol:
+
+```sh
+docker compose exec postgres cat /run/melora/db/superuser/password
+```
 
 ## 6. Copias de seguridad
 

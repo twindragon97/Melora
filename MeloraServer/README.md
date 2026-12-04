@@ -169,6 +169,10 @@ configuración explícito, no una conexión silenciosa con credenciales de más.
 En desarrollo, un `.env` único con las tres contraseñas es cómodo y
 suficiente; el reparto real lo hace `docker-compose.yml`.
 
+Esto describe el entorno de **desarrollo** (`docker-compose.yml` de este directorio), que toma las contraseñas
+del `.env`. El despliegue publicado (`deploy/docker-compose.yml`) **no usa** ninguna `MELORA_DB_*_PASSWORD` ni
+la del superusuario: las genera el servicio `postgres` y se montan como ficheros (ver `deploy/README.md`).
+
 | Variable | Obligatoria | Descripción |
 |---|---|---|
 | `MELORA_DB_HOST` | No (defecto `postgres`) | Host de PostgreSQL |
@@ -215,7 +219,7 @@ expresar "esta variable no existe", así que una variable **vacía cuenta como
 ausente** y el código aplica su propio valor por defecto. Duplicar los números
 del código en el compose crearía dos fuentes de verdad que se desincronizan.
 
-Solo para `docker-compose.yml` (no las lee `melora api`/`melora worker` directamente):
+Solo para el `docker-compose.yml` de desarrollo (el publicado en `deploy/` no las usa; no las lee `melora api`/`melora worker` directamente):
 
 | Variable | Obligatoria | Descripción |
 |---|---|---|
