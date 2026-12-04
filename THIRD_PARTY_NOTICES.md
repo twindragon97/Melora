@@ -163,8 +163,9 @@ Código fuente: todos los paquetes están en https://pub.dev/packages/<nombre> y
 `media_kit_libs_windows_audio` 1.0.9 descarga en la compilación un archivo `mpv-dev-x86_64-20230924-git-652a1dd.7z`
 (libmpv y FFmpeg para audio, compilación mínima) desde
 https://github.com/media-kit/libmpv-win32-audio-build/releases/tag/2023-09-24 e incluye las DLL en el cliente de
-Windows. Licencia de libmpv: LGPL-2.1-or-later. FFmpeg incluido: LGPL-2.1-or-later según lo declarado por el proyecto
-de empaquetado (no verificado en esta revisión; ver §6).
+Windows. Licencia de libmpv: LGPL-2.1-or-later. FFmpeg incluido: LGPL-3.0-or-later, verificado en el binario
+`libmpv-2.dll` (declara «LGPL version 3 or later» y está configurado con `--enable-version3`, sin `--enable-gpl` ni
+`--enable-nonfree`).
 
 Fuente: libmpv, https://github.com/mpv-player/mpv ; FFmpeg, https://ffmpeg.org/download.html ; scripts de compilación
 exactos de este binario, https://github.com/media-kit/libmpv-win32-audio-build y
@@ -221,9 +222,8 @@ No determinado o dudoso:
    publicadas arriba son las del bloqueo y no se han releído sus licencias exactas.
 4. **FFmpeg de Debian (worker)**: la combinación exacta de licencias depende de las opciones de compilación de Debian;
    se declara el peor caso (GPL-2.0-or-later) y los avisos definitivos están en la imagen.
-5. **FFmpeg dentro de libmpv para Windows**: que la compilación sea sólo LGPL no se verificó contra el binario; se
-   apoya en lo que declara el proyecto de empaquetado. Si fuera una compilación GPL, el cliente de Windows tendría
-   obligaciones GPL (en este caso compatibles, ver nota de riesgos abajo).
+5. **FFmpeg dentro de libmpv para Windows**: resuelto. El binario declara «LGPL version 3 or later» y lleva
+   `--enable-version3` sin `--enable-gpl` ni `--enable-nonfree`: LGPL-3.0-or-later.
 6. Los paquetes del SDK de Flutter se declararon BSD-3-Clause por la licencia del SDK, no por un `LICENSE` en cada uno
    (dos no lo tienen y `sky_engine` se detectó como Apache-2.0 por su archivo).
 7. Bibliotecas nativas incrustadas en las ruedas de Python (OpenSSL, libjpeg, libwebp, etc.) no inventariadas una a
