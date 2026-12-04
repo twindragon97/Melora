@@ -40,7 +40,7 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     except DatabaseRejectedError as exc:
         logger.error("PostgreSQL rechazó la conexión: %s", exc)
         return DATABASE_REJECTED_EXIT_CODE
-    except Exception as exc:  # noqa: BLE001 - fallo inesperado en el arranque: el worker no sigue
-        log_unexpected_startup_failure(logger, exc, phase="el arranque del worker", outcome="el worker termina")
+    except Exception as exc:  # noqa: BLE001 - fallo inesperado, al arrancar o en marcha: el worker no sigue
+        log_unexpected_startup_failure(logger, exc, phase="el worker", outcome="el worker termina")
         return 1
     return 0
