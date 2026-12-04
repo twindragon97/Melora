@@ -15,11 +15,13 @@ from melora.worker.main import run as run_worker_loop
 logger = logging.getLogger(__name__)
 
 
-def run(settings: Settings) -> int:
-    configuration_errors = validate_configuration()
-    if configuration_errors:
-        log_configuration_errors(configuration_errors, logger)
-        return 1
+def run(settings: Settings, *, configuration_validated: bool = False) -> int:
+    # La CLI ya valida antes de configurar el logging; repetirlo duplicaría los avisos de arranque.
+    if not configuration_validated:
+        configuration_errors = validate_configuration()
+        if configuration_errors:
+            log_configuration_errors(configuration_errors, logger)
+            return 1
     # Antes de reclamar jobs: sin escritura en media, cada descarga fallaría tarde.
     try:
         check_writable_dir(DEFAULT_MEDIA_ROOT)

@@ -16,10 +16,9 @@ from melora.platform.config import (
     Environment,
     Settings,
     load_declared_environment,
-    load_lastfm_credentials,
-    load_public_url,
     load_settings,
 )
+from melora.platform.config_validation import validate_configuration
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
@@ -211,23 +210,29 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "lastfm" and args.lastfm_command == "dismiss-purge-notice":
         return _lastfm_dismiss_purge_notice(args)
 
-    try:
-        settings = load_settings()
-    except ConfigurationError as exc:
-        print(f"Configuración inválida: {exc}", file=sys.stderr)
-        return 2
-
-    configure_logging(settings.log_level)
-
     if args.command in ("api", "worker"):
-        # Last.fm a medias (una sola variable) o una URL pública inválida impiden
-        # el arranque de los dos procesos que la leen (M21 §2.2).
+        # Los dos procesos que sirven validan toda la configuración (Last.fm a
+        # medias y URL pública incluidas) y la informan junta, por stderr: aún no
+        # hay logging configurado porque éste necesita `settings`.
+        configuration_errors: list[ConfigurationError] = []
         try:
-            load_lastfm_credentials()
-            load_public_url()
+            settings = load_settings()
+        except ConfigurationError as exc:
+            configuration_errors.append(exc)
+        configuration_errors.extend(validate_configuration())
+        if configuration_errors:
+            print(f"Configuración inválida ({len(configuration_errors)} errores):", file=sys.stderr)
+            for error in configuration_errors:
+                print(f"  - {error}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            settings = load_settings()
         except ConfigurationError as exc:
             print(f"Configuración inválida: {exc}", file=sys.stderr)
             return 2
+
+    configure_logging(settings.log_level)
 
     if args.command == "api":
         # Import perezoso, no por estilo: `api_entrypoint` carga Uvicorn (y
@@ -237,11 +242,11 @@ def main(argv: list[str] | None = None) -> int:
         # necesite (ADR-0010 §2.3, F4 de la revisión de M1).
         from melora.entrypoints import api_entrypoint
 
-        return api_entrypoint.run(settings)
+        return api_entrypoint.run(settings, configuration_validated=True)
     if args.command == "worker":
         from melora.entrypoints import worker_entrypoint
 
-        return worker_entrypoint.run(settings)
+        return worker_entrypoint.run(settings, configuration_validated=True)
     if args.command == "create-user":
         return _create_user(settings, args)
     if args.command == "delete-user":

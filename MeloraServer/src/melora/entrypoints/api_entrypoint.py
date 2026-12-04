@@ -142,17 +142,19 @@ class ShutdownAwareServer(uvicorn.Server):
             self._loop.call_soon_threadsafe(self._shutdown_event.set)
 
 
-def run(settings: Settings) -> int:
+def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     """Ejecuta la fase de preparación y, si tiene éxito, sirve por HTTP.
 
     Devuelve el código de salida del proceso. Si la base de datos no está
     disponible o el advisory lock no se obtiene a tiempo, termina con
     código distinto de cero y **nunca abre el puerto**.
     """
-    configuration_errors = validate_configuration()
-    if configuration_errors:
-        log_configuration_errors(configuration_errors, logger)
-        return 1
+    # La CLI ya valida antes de configurar el logging; repetirlo duplicaría los avisos de arranque.
+    if not configuration_validated:
+        configuration_errors = validate_configuration()
+        if configuration_errors:
+            log_configuration_errors(configuration_errors, logger)
+            return 1
     if not _storage_is_accessible():
         return 1
     try:
