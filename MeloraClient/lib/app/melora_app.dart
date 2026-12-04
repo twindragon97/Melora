@@ -71,6 +71,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
         // servicio, y un comando del sistema que llegase con el motor ya
         // destruido tocaría un reproductor muerto.
         ref.read(mediaSessionHandlerProvider).tearDown();
+        ref.read(mediaSessionBridgeProvider).reset();
         await ref.read(realAudioPlaybackProvider).dispose();
         return AppExitResponse.exit;
       },

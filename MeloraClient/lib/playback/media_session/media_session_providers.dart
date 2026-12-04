@@ -54,7 +54,7 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
         );
       }
 
-      void publish() {
+      void publish({required bool isStartingPlayback}) {
         final PlaybackSessionState session = ref.read(
           playbackControllerProvider,
         );
@@ -68,12 +68,9 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
           // vacío) y olvida lo que tenía, para que la primera pista del
           // siguiente enganche se publique entera aunque sea la misma.
           bridge.reset();
-          // Sólo un play real (cargando o sonando) lo vuelve a enganchar: los
-          // cambios de estado de un motor que se está liberando al salir de la
-          // app no deben resucitar la sesión que `tearDown` acaba de cerrar.
-          final bool isStartingPlayback =
-              session.playbackState == PlaybackState.playing ||
-              session.playbackState == PlaybackState.loading;
+          // Sólo la TRANSICIÓN a sonando lo vuelve a enganchar: ni los ticks
+          // de posición ni los cambios de estado de un motor que se libera al
+          // salir de la app deben resucitar la sesión que `tearDown` cerró.
           if (session.currentTrackId == null ||
               !isStartingPlayback ||
               ref.read(sessionControllerProvider).user == null) {
@@ -86,10 +83,18 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
 
       ref.listen<PlaybackSessionState>(
         playbackControllerProvider,
-        (PlaybackSessionState? _, PlaybackSessionState _) => publish(),
+        (PlaybackSessionState? previous, PlaybackSessionState next) => publish(
+          isStartingPlayback:
+              previous?.playbackState != PlaybackState.playing &&
+              next.playbackState == PlaybackState.playing,
+        ),
       );
       ref.onDispose(handler.detach);
-      publish();
+      publish(
+        isStartingPlayback:
+            ref.read(playbackControllerProvider).playbackState ==
+            PlaybackState.playing,
+      );
       return bridge;
     });
 

@@ -2711,6 +2711,33 @@ void main() {
           expect(handler.isAttached, isFalse);
         });
 
+        test('tras tearDown un tick de posición sonando no reengancha', () async {
+          final ProviderContainer c = await signedInWithTrack('track-a');
+          final MeloraAudioHandler handler = c.read(
+            mediaSessionHandlerProvider,
+          );
+          expect(
+            c.read(playbackControllerProvider).playbackState,
+            PlaybackState.playing,
+          );
+          handler.tearDown();
+          c.read(mediaSessionBridgeProvider).reset();
+
+          // El tick de 1 s del motor mientras se libera al salir de la app.
+          c
+              .read(playbackControllerProvider.notifier)
+              .seek(const Duration(seconds: 5));
+          await Future<void>.delayed(Duration.zero);
+
+          expect(
+            c.read(playbackControllerProvider).playbackState,
+            PlaybackState.playing,
+          );
+          expect(handler.isAttached, isFalse);
+          expect(handler.mediaItem.value, isNull);
+          expect(handler.playbackState.value.controls, isEmpty);
+        });
+
         test('quien entra tras salir publica también la misma pista', () async {
           final ProviderContainer c = await signedInWithTrack('track-a');
           final MeloraAudioHandler handler = c.read(

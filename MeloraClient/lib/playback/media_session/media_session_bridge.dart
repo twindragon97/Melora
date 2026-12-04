@@ -156,6 +156,10 @@ class MediaSessionBridge {
   }
 
   void _publishItem() {
+    // Desenganchado (cierre de sesión o salida de la app) el handler debe
+    // quedarse vacío: en Windows un `SetMetadata` tardío reactivaría el
+    // panel del sistema con la pista de quien salió.
+    if (!handler.isAttached) return;
     final domain.Track track = _itemTrack!;
     handler.mediaItem.add(
       MediaItem(
@@ -187,7 +191,10 @@ class MediaSessionBridge {
     final Uri? uri = await resolveArtwork(track);
     // La pista cambió (o se cerró la sesión) mientras cargaba: no se publica
     // la carátula vieja.
-    if (uri == null || request != _artworkRequest || _trackId != track.id) {
+    if (uri == null ||
+        request != _artworkRequest ||
+        _trackId != track.id ||
+        !handler.isAttached) {
       return;
     }
     // Invariante `file://` (ADR-0047 §1): lo que no sea un fichero local no

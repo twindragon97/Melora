@@ -160,7 +160,7 @@ void main() {
     late MediaSessionBridge bridge;
 
     setUp(() {
-      handler = MeloraAudioHandler();
+      handler = MeloraAudioHandler()..attach(_Calls().targets());
       clock = DateTime(2026, 1, 1);
       items = <MediaItem?>[];
       states = <audio.PlaybackState>[];
@@ -229,6 +229,40 @@ void main() {
       },
     );
 
+    test('carátula en vuelo al desmontar: no se publica nada', () async {
+      final Completer<Uri?> slow = Completer<Uri?>();
+      resolver = (Track _) => slow.future;
+      bridge.update(_session(_track('t1')));
+      await settle();
+      handler.tearDown();
+      await settle();
+      final int itemsAfterTearDown = items.length;
+      final int statesAfterTearDown = states.length;
+
+      slow.complete(Uri.file('$_cacheRoot/late-large'));
+      await settle();
+
+      expect(items, hasLength(itemsAfterTearDown));
+      expect(states, hasLength(statesAfterTearDown));
+      expect(handler.mediaItem.value, isNull);
+    });
+
+    test('tearDown deja el estado en idle y sin reproducir (H2)', () async {
+      bridge.update(_session(_track('t1')));
+      await settle();
+      expect(handler.playbackState.value.playing, isTrue);
+
+      handler.tearDown();
+
+      // El vaciado nativo de audio_service depende de esta transición: su
+      // `mediaItem.add(null)` no llega al lado nativo.
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.idle,
+      );
+      expect(handler.playbackState.value.playing, isFalse);
+    });
+
     test('playbackState no se republica en cada tick', () async {
       final Track track = _track('t1');
       bridge.update(_session(track));
@@ -294,8 +328,10 @@ void main() {
       );
       expect(handler.isAttached, isFalse);
       // Una finalización tardía no cambia nada.
-      never.complete(MeloraAudioHandler());
+      final MeloraAudioHandler lateHandler = MeloraAudioHandler();
+      never.complete(lateHandler);
       await Future<void>.delayed(Duration.zero);
+      expect(handler, isNot(same(lateHandler)));
     });
 
     test('si lanza, usa un handler sin plugin', () async {
@@ -303,6 +339,12 @@ void main() {
         init: () => Future<MeloraAudioHandler>.error(StateError('sin plugin')),
       );
       expect(handler.isAttached, isFalse);
+      // El fallback es un handler nuevo y funcional, no el de la init fallida.
+      expect(handler.mediaItem.value, isNull);
+      expect(
+        handler.playbackState.value.processingState,
+        AudioProcessingState.idle,
+      );
     });
 
     test('si contesta a tiempo, devuelve el suyo', () async {
