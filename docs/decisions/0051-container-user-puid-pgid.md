@@ -222,6 +222,9 @@ Docker):
 - Hay una migración nueva para el testigo y un fichero oculto en la carpeta de pistas.
 - El discriminador volumen/bind depende de cómo dispone los volúmenes el controlador `local` de Docker. Si cambia, se
   cae al modo seguro: no tocar y comprobar.
+- **Riesgo aceptado (auditoría del 2026-12-04):** una carpeta del anfitrión cuya ruta case con `*/volumes/*/_data`
+  (p. ej. `/srv/volumes/x/_data`) montada en `/data/media` o `/backups` se tomaría por volumen y se le cambiaría el
+  propietario. Sólo depende de cómo nombre el operador sus carpetas, no hay atacante; `PARAMETERS.md` lo advierte.
 
 ## Validation / revisit trigger
 Se vuelve a este ADR antes de implementar si P2 mide que:
