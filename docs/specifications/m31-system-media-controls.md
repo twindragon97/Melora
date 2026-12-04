@@ -244,6 +244,33 @@ owner.
   `LastUpdatedTime` o mirar el panel real.
 - W3 y W5 sin medir.
 
+**P7, segunda tanda (2026-12-04 tarde), sobre `main` con la copia parcheada (ADR-0047 §10, commits `3c0f945b` y
+`92f31601`).**
+- **Criterio de cierre limpio:** código 0x0, ningún evento 1000 en el registro de Aplicación y ninguna sesión SMTC
+  residual.
+- **W-D1 cerrado (parche 1):** la causa está en el fuente de Flutter 3.41.7 (ADR-0047 §10.1). Probado sin reproducir
+  (5/5), sonando y en pausa.
+- **W-D3, defecto nuevo, cerrado (parche 2):** al cerrar justo después de «siguiente», el proceso moría a veces con
+  `Callback invoked after it has been deleted` (libmpv).
+  - **Causa:** la ventana oculta del `MediaPlayer` anulaba `onExitRequested` (ADR-0047 §10.2).
+  - **Antes:** con trazas, 0/16 cierres pasaron por `onExitRequested` y 2/16 fallaron.
+  - **Contraprueba sin SMTC:** 16/16 limpios.
+  - **Después:** 16/16 por el botón de la app y 8/8 por SMTC, todos con `onExitRequested` → `dispose` → salida.
+  - **Control con la build anterior a M31:** 23/23 limpios.
+- **W2 OK:** pausa, play y siguiente con la ventana **minimizada**. Siguiente y anterior sin foco ya se midieron en
+  la primera tanda.
+- **W3 OK:** la posición pedida por SMTC (`TryChangePlaybackPositionAsync`, 60 s) se aplica. Siguiente y anterior por
+  SMTC cambian de pista.
+- **W4 medido por WinRT:** la posición se publica con `LastUpdatedTime` en cada cambio (pausa, play, pista, salto), no
+  en cada tick, como está diseñado. El panel real no se ha mirado.
+- **W5 OK:** cerrar sesión sonando quita a Melora del SMTC; después, cerrar la app es limpio. La tecla play no se
+  probó tras cerrar sesión: sin sesión de Melora la tecla no tiene camino hacia ella, y la sesión actual era un vídeo
+  del owner.
+- **W6 OK:** cerrar sonando, en pausa, sin reproducir y tras cerrar sesión.
+- **W-D2 (carátula) sigue abierto.** Mientras siga, ninguna prueba de cierre ha ejercitado la carga de carátula del
+  plugin.
+- **Invariante nueva:** una sola ventana sin padre en el proceso (ADR-0047 §10). Medido: 1.
+
 ### P8 — Desmontaje al cerrar sesión
 
 - **Objetivo:** ADR-0047 §9.1. `_clearUserScopedState` llama a `tearDown()` del handler junto al `stop()` del motor;

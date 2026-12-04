@@ -235,6 +235,50 @@ salió, y la notificación mostraría su título.
     Windows guarda en memoria los últimos metadatos y los reenvía con el primer estado no idle.
 - Si un cambio futuro rompe cualquiera de las dos, hay que forzar el vaciado dentro de `tearDown()`.
 
+### [ENMIENDA 2026-12-04] 10. Windows: copia parcheada de `audio_service_win` en `third_party/`
+
+El recorrido de P7 encontró dos defectos nativos del paquete 0.1.0, ambos regresión de M31 al cerrar la app. Medido
+contra una build de antes de M31 (`e2e84071`). 0.1.0 es la última versión publicada y ninguno de los dos está
+reportado arriba; la incidencia abierta #5 describe otro defecto de 0.0.3.
+
+**Decisión:** el paquete se copia a `MeloraClient/third_party/audio_service_win` (MIT, con `LICENSE`) y se depende de
+él con `path:`.
+- Los parches están documentados en `MELORA_PATCH.md`.
+- `diff -r` contra pub.dev sólo muestra esos parches.
+- No se actualiza desde pub.dev sin rehacerlos.
+
+1. **El destructor ya no llama a `SetMethodCallHandler(nullptr)`.**
+   - En Flutter 3.41.7, `~FlutterWindowsEngine` desengancha el messenger y *después* llama a `Stop()`, que es quien
+     destruye los plugins.
+   - Esa llamada dereferenciaba un motor nulo dentro de `WM_DESTROY`, y el proceso salía con `0xC000041D`, también sin
+     reproducir.
+   - El messenger del registrar se destruye justo después, con su mapa de manejadores, así que no desregistrar es seguro.
+2. **El SMTC se obtiene con `ISystemMediaTransportControlsInterop::GetForWindow` sobre la ventana raíz, no con un
+   `MediaPlayer`.**
+   - El `MediaPlayer` crea una ventana oculta de nivel superior (`MediaPlayer SMTC window`).
+   - `WindowsLifecycleManager::IsLastWindowOfProcess` cuenta las ventanas sin padre de todo el proceso. Con dos ventanas
+     **no pregunta a Dart al cerrar**: `onExitRequested` no corría, el motor no se liberaba (el arreglo de M17 quedaba
+     anulado) y el proceso a veces moría con `Callback invoked after it has been deleted` de libmpv.
+   - La ventana raíz se resuelve al crear el SMTC, porque los plugins se registran antes de que la vista cuelgue de la
+     ventana.
+
+**Consecuencia sobre §9.2:** hasta este arreglo, el desmontaje al salir **nunca se ejecutó en Windows**: ninguno de
+16 cierres pasó por `onExitRequested`. Las pruebas de cierre anteriores a esta enmienda no lo cubrían.
+
+**Invariante nueva, de Windows: la app tiene una sola ventana sin padre.** Cualquier plugin que cree otra ventana de
+nivel superior (no `HWND_MESSAGE`) vuelve a anular `onExitRequested`, y por tanto la liberación del motor y el
+desmontaje. Se comprueba en P7 enumerando con `EnumThreadWindows` las ventanas con `GetParent == NULL` de los hilos del
+proceso, que es el mismo recuento que hace Flutter.
+
+**Medido sobre la build final (2026-12-04), release:**
+- **Cierre sin reproducir:** 5/5 limpios.
+- **Cierre sonando, en pausa, y tras cerrar sesión sonando:** limpios. Tras cerrar sesión, Melora desaparece del SMTC.
+- **Cierre 800 ms después de «siguiente»:** 16/16 por el botón de la app y 8/8 por SMTC. Con trazas: las 24 pasan por
+  `onExitRequested` → `dispose` → salida, sin excepciones.
+  - Antes del arreglo 2, con la misma prueba, fallaban 2 de 16 de la build con trazas.
+- **Limpio significa:** código 0x0, ningún evento 1000 en el registro de Aplicación y ninguna sesión SMTC residual.
+- **Teclas multimedia:** funcionan con la ventana enfocada y minimizada. El salto de posición pedido por SMTC se aplica.
+
 ## Consequences
 
 - Una dependencia mayor nueva (`audio_service`) y transitivas con caché propia (`flutter_cache_manager`, `sqflite`),
