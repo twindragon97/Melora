@@ -10,6 +10,9 @@ nunca se omite.
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 import pytest
 
 from melora.entrypoints import api_entrypoint
@@ -18,7 +21,11 @@ from melora.platform.config import load_settings
 
 def test_api_preparation_fails_closed_when_database_is_unreachable(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # La comprobación de almacenamiento no debe ser lo que haga fallar a `run`.
+    monkeypatch.setattr(api_entrypoint, "DEFAULT_MEDIA_ROOT", tmp_path)
     monkeypatch.setenv("MELORA_DB_HOST", "127.0.0.1")
     monkeypatch.setenv("MELORA_DB_PORT", "1")  # puerto sin nada escuchando: rechazo inmediato
 
@@ -32,6 +39,8 @@ def test_api_preparation_fails_closed_when_database_is_unreachable(
     )
 
     settings = load_settings()
-    exit_code = api_entrypoint.run(settings)
+    with caplog.at_level(logging.ERROR, logger=api_entrypoint.logger.name):
+        exit_code = api_entrypoint.run(settings)
 
     assert exit_code != 0
+    assert "PostgreSQL no está disponible" in caplog.text

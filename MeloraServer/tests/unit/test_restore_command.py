@@ -44,7 +44,9 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def seams(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    # La carpeta de media real depende de la máquina: se apunta a una carpeta escribible propia.
+    monkeypatch.setattr("melora.media.servable_audio.DEFAULT_MEDIA_ROOT", tmp_path)
     plan = _plan()
     seams = SimpleNamespace(
         validate=MagicMock(return_value=plan),
@@ -92,6 +94,26 @@ def test_una_copia_invalida_falla_antes_de_pedir_confirmacion(
     assert "--yes" not in captured.out
     assert "el volcado no coincide" in captured.err
     seams.count.assert_not_called()
+
+
+def test_con_media_no_escribible_se_niega_antes_de_tocar_nada(
+    settings: Settings,
+    seams: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    missing_media = tmp_path / "media-inexistente"
+    monkeypatch.setattr("melora.media.servable_audio.DEFAULT_MEDIA_ROOT", missing_media)
+
+    code = cli._restore(settings, _args("--yes"))
+
+    assert code == 2
+    seams.count.assert_not_called()
+    seams.restore.assert_not_called()
+    error = capsys.readouterr().err
+    assert str(missing_media) in error
+    assert "No se ha hecho nada" in error
 
 
 def test_con_conexiones_de_api_o_worker_se_niega(

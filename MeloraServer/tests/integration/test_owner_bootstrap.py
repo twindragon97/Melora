@@ -25,6 +25,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
@@ -334,7 +335,10 @@ async def test_camino_3_el_arranque_falla_si_la_contraseña_configurada_es_debil
 
 
 def test_run_no_abre_el_puerto_si_el_bootstrap_falla(
-    test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
+    test_db_env: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Prueba de cableado: `run()` trata la configuración inválida del bootstrap
     igual que una base de datos inalcanzable, sin llegar a lanzar Uvicorn.
@@ -343,6 +347,12 @@ def test_run_no_abre_el_puerto_si_el_bootstrap_falla(
     no admite invocarse desde dentro de un bucle de eventos ya activo (el que
     `pytest-asyncio` abriría para una prueba `async def`).
     """
+    # La comprobación de almacenamiento no debe ser lo que haga fallar a `run`.
+    monkeypatch.setattr(api_entrypoint, "DEFAULT_MEDIA_ROOT", tmp_path)
+    # El estado del diario de la base compartida haría fallar la preparación antes del bootstrap
+    # del Owner, que es lo que esta prueba quiere alcanzar.
+    for journal_step in ("verify_security_journal", "_require_open_restore_gate", "initialize_security_journal"):
+        monkeypatch.setattr(api_entrypoint, journal_step, AsyncMock())
     for name in (OWNER_ACCOUNT_USERNAME_ENV, OWNER_ACCOUNT_EMAIL_ENV, OWNER_ACCOUNT_PASSWORD_ENV):
         monkeypatch.delenv(name, raising=False)
 
@@ -353,8 +363,10 @@ def test_run_no_abre_el_puerto_si_el_bootstrap_falla(
         api_entrypoint.ShutdownAwareServer, "run", _uvicorn_run_must_not_be_called
     )
 
-    exit_code = api_entrypoint.run(test_db_env)
+    with caplog.at_level(logging.ERROR, logger=api_entrypoint.logger.name):
+        exit_code = api_entrypoint.run(test_db_env)
 
     assert exit_code != 0
+    assert "No se pudo completar el arranque" in caplog.text
     owners = asyncio.run(_fetch_owners(test_db_env))
     assert owners == []
