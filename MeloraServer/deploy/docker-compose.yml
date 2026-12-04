@@ -33,7 +33,7 @@ x-casaos:
 
 # Lo que comparten los dos procesos: dónde está la base y los NOMBRES de los cuatro roles (no son secretos).
 # Las contraseñas no están en el `.env`: las genera postgres en volúmenes `dbsecret-*` y cada servicio monta,
-# en sólo lectura, únicamente la del rol que le toca.
+# en sólo lectura, sólo las de los roles que usa.
 x-melora-database-env: &melora-database-env
   MELORA_DB_HOST: postgres
   MELORA_DB_PORT: "5432"
@@ -59,8 +59,8 @@ services:
       <<: *melora-database-env
       POSTGRES_DB: postgres
       POSTGRES_USER: ${MELORA_DB_SUPERUSER_USER:-postgres}
-    # El envoltorio genera las contraseñas de los cinco roles en los volúmenes `dbsecret-*` (los únicos
-    # donde postgres escribe) y alinea los roles; después cede al punto de entrada oficial.
+    # El envoltorio genera las contraseñas de los cinco roles en los volúmenes `dbsecret-*` (postgres es
+    # el único servicio que escribe en ellos) y alinea los roles; después cede al punto de entrada oficial.
     entrypoint: ["bash", "/usr/local/bin/melora-postgres-entrypoint.sh"]
     command: ["postgres"]
     volumes:
