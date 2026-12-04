@@ -4699,6 +4699,16 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-431 · M31 APROBADO (2026-12-04, decidida)
+
+El owner da su **APROBADO** a M31 (controles de reproducción del sistema en Android y Windows) y pide subirlo a
+GitHub. Antes, a petición suya, el orquestador repitió la prueba de Android en el emulador con el APK de release del
+`main` final: notificación con carátula, sus botones, teclas de auricular y segundo plano, sin regresiones. En Windows,
+la copia parcheada de `audio_service_win` (ADR-0047 §10, parches 1-3) cierra W-D1, W-D2 y W-D3, con revisión y
+auditoría PASS sobre la build entregada (`f4f7d764`). Los tres defectos se reportaron arriba con su cuenta
+(audio_service_win #7, #8, #9). Quedan anotados, sin bloquear, los nits del plan P7 (tercera tanda). El siguiente
+milestone lo decide el owner.
+
 ### D-430 · M31: el «Me gusta» sale de la notificación (2026-12-03, decidida)
 
 La auditoría de seguridad de M31 encontró que `audio_service` 0.18.19 responde a cualquier app que se conecte como
