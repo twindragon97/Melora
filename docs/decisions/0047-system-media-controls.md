@@ -217,6 +217,24 @@ no vuelve a enganchar hasta que haya usuario y pista. Esto cierra la misma clase
 `playback_controller.dart:288-298`: sin ello, el botón de auriculares de quien entra podría reanudar la pista de quien
 salió, y la notificación mostraría su título.
 
+**Tal como quedó implementado (P8, P8b y P8c, 2026-12-04, tras dos rondas de revisión y auditoría):**
+
+- **Cuándo se vuelve a enganchar.** Sólo en la **transición** a sonando (antes no sonaba y ahora sí), con pista y con
+  usuario. Un tick de posición, o un motor que se está liberando al salir, no vuelve a enganchar.
+- **Qué se hace al desmontar.** Tras `tearDown()` se llama a `bridge.reset()`, tanto al cerrar sesión como al salir.
+  `_publishItem` y `_loadArtwork` no publican con el handler desenganchado, así que una carátula que termine de cargar
+  tarde no resucita la pista de quien salió.
+
+**Invariantes de las que depende el vaciado** (auditoría de P8c, medido en las fuentes de los paquetes):
+
+- `mediaItem.add(null)` **no llega al nativo**. Lo que vacía es el paso a `idle`: en Android `AudioService._stop()`,
+  y en Windows `stopService` → `clear`.
+- Por eso se mantienen dos cosas:
+  - **«idle implica sin pista»** en `PlaybackController`;
+  - **el `mediaItem` se publica antes que el `playbackState`** en la primera publicación tras enganchar. El plugin de
+    Windows guarda en memoria los últimos metadatos y los reenvía con el primer estado no idle.
+- Si un cambio futuro rompe cualquiera de las dos, hay que forzar el vaciado dentro de `tearDown()`.
+
 ## Consequences
 
 - Una dependencia mayor nueva (`audio_service`) y transitivas con caché propia (`flutter_cache_manager`, `sqflite`),
