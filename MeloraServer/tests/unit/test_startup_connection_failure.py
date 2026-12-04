@@ -93,7 +93,7 @@ def test_unresponsive_server_stays_retryable(error: Exception) -> None:
     result = _classify(error)
 
     assert type(result) is DatabaseUnavailableError
-    assert str(error) in str(result)
+    assert getattr(error, "orig", error).args[0] in str(result)
 
 
 def _raw_postgres_error(sqlstate: str, message: str, detail: str | None = None) -> asyncpg.PostgresError:
@@ -367,3 +367,124 @@ def test_worker_classifies_the_schema_check_failure(
 
     assert exit_code == expected_exit_code
     assert expected_text in caplog.text
+
+
+def _run_worker_failing_in_schema_check(monkeypatch: pytest.MonkeyPatch, error: Exception) -> int:
+    from melora.worker import main as worker_main
+
+    async def failing_schema_version(settings: object) -> str:
+        raise error
+
+    monkeypatch.setattr(worker_entrypoint, "check_writable_dir", lambda path: None)
+    monkeypatch.setattr(worker_main, "database_schema_version", failing_schema_version)
+    monkeypatch.setattr(worker_main, "code_head_revision", lambda: "head")
+    return worker_entrypoint.run(_settings(), configuration_validated=True)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "message"),
+    [("42501", "permission denied for table x"), ("42703", "column x does not exist")],
+)
+def test_worker_sql_error_exits_one_without_traceback_or_detail(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, sqlstate: str, message: str
+) -> None:
+    error = _raw_postgres_error(sqlstate, message, "Key (x)=(secreto)")
+
+    exit_code = _run_worker_failing_in_schema_check(monkeypatch, error)
+
+    assert exit_code == 1
+    assert f"SQLSTATE {sqlstate}" in caplog.text
+    assert message in caplog.text
+    assert "secreto" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_worker_non_postgres_failure_keeps_its_traceback(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    exit_code = _run_worker_failing_in_schema_check(monkeypatch, RuntimeError("fallo propio"))
+
+    assert exit_code == 1
+    assert any(record.exc_info is not None for record in caplog.records)
+    assert "Fallo de PostgreSQL" not in caplog.text
+
+
+def test_unavailable_message_for_a_connection_sqlstate_omits_the_detail() -> None:
+    error = _raw_postgres_error("08006", "connection failure", "Key (x)=(secreto)")
+
+    result = _classify(error)
+
+    assert isinstance(result, DatabaseUnavailableError)
+    assert "secreto" not in str(result)
+    assert "SQLSTATE 08006" in str(result)
+
+
+def test_unavailable_message_for_a_sqlalchemy_error_without_sqlstate_omits_the_statement() -> None:
+    error = OperationalError("SELECT secreto FROM t", {"p": "secreto"}, _DriverError("connection lost", None))
+
+    result = _classify(error)
+
+    assert isinstance(result, DatabaseUnavailableError)
+    assert "OperationalError" in str(result)
+    assert "secreto" not in str(result)
+    assert "[SQL" not in str(result)
+
+
+def test_unavailable_message_for_an_os_error_is_its_text() -> None:
+    result = _classify(ConnectionRefusedError("refused"))
+
+    assert isinstance(result, DatabaseUnavailableError)
+    assert str(result) == "refused"
+
+
+def test_wrapped_programming_error_logs_only_the_first_line_of_the_adapter_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    adapter_message = (
+        "<class 'asyncpg.exceptions.UndefinedColumnError'>: column x does not exist\n"
+        "DETAIL: Key (x)=(secreto)"
+    )
+    error = ProgrammingError("SELECT x FROM t", {}, _DriverError(adapter_message, "42703"))
+
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", error)
+
+    assert exit_code == 1
+    assert "column x does not exist" in caplog.text
+    assert "secreto" not in caplog.text
+    assert "SELECT x FROM t" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("sqlstate", "message"),
+    [
+        ("22P02", 'invalid input syntax for type integer: "secreto"'),
+        ("P0001", "valor rechazado: secreto"),
+    ],
+)
+def test_data_exception_and_raise_exception_log_only_class_and_sqlstate(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, sqlstate: str, message: str
+) -> None:
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", _raw_postgres_error(sqlstate, message))
+
+    assert exit_code == 1
+    assert f"SQLSTATE {sqlstate}" in caplog.text
+    assert "secreto" not in caplog.text
+
+
+def test_a_non_postgres_failure_raised_from_none_is_not_attributed_to_the_postgres_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    try:
+        try:
+            raise _raw_postgres_error("23505", "duplicate key", "Key (x)=(secreto)")
+        except asyncpg.PostgresError:
+            raise RuntimeError("otro fallo") from None
+    except RuntimeError as error:
+        raised = error
+    assert raised.__context__ is not None
+
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", raised)
+
+    assert exit_code == 1
+    assert "Fallo de PostgreSQL" not in caplog.text
+    assert any(record.exc_info is not None for record in caplog.records)

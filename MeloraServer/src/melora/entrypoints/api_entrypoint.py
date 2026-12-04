@@ -45,7 +45,7 @@ from melora.data.connection_failure import (
     DATABASE_REJECTED_EXIT_CODE,
     DATABASE_STARTUP_ERRORS,
     RoleCredential,
-    describe_postgres_failure,
+    log_unexpected_startup_failure,
     raise_classified_connection_failure,
 )
 from melora.data.engine import create_app_engine, create_reconciliation_engine
@@ -189,14 +189,9 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         logger.error("No se pudo completar el arranque: %s", exc)
         return 1
     except Exception as exc:  # noqa: BLE001 - fallo inesperado en preparación: nunca servir
-        postgres_failure = describe_postgres_failure(exc)
-        if postgres_failure is None:
-            logger.exception("Fallo inesperado en la fase de preparación; no se abre el puerto")
-        else:
-            # Sin traceback ni `str(exc)`: el DETAIL de PostgreSQL puede llevar valores de fila.
-            logger.error(
-                "Fallo de PostgreSQL en la fase de preparación (%s); no se abre el puerto", postgres_failure
-            )
+        log_unexpected_startup_failure(
+            logger, exc, phase="la fase de preparación", outcome="no se abre el puerto"
+        )
         return 1
 
     serving_settings = _without_owner_credentials(settings)

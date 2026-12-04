@@ -7,6 +7,7 @@ del idioma del servidor), que SQLAlchemy deja en `orig.sqlstate` con el controla
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -41,6 +42,9 @@ class RoleCredential:
 #: SQLSTATE de «el servidor se apaga, arranca o no admite más conexiones»: se arregla esperando.
 _UNAVAILABLE_SQLSTATES = frozenset({"57P01", "57P02", "57P03", "53300"})
 _CONNECTION_EXCEPTION_CLASS = "08"
+#: Clase «data exception» y `raise_exception`: su mensaje suele incluir el valor que se rechazó.
+_MESSAGE_WITHHELD_CLASSES = frozenset({"22"})
+_MESSAGE_WITHHELD_SQLSTATES = frozenset({"P0001"})
 
 
 def _error_with_sqlstate(error: BaseException) -> BaseException | None:
@@ -52,7 +56,9 @@ def _error_with_sqlstate(error: BaseException) -> BaseException | None:
         for candidate in (current, getattr(current, "orig", None)):
             if isinstance(getattr(candidate, "sqlstate", None), str):
                 return candidate
-        current = current.__cause__ or current.__context__
+        # Un `raise ... from None` dice que lo anterior no es la causa: no se le atribuye el fallo.
+        implicit_context = None if current.__suppress_context__ else current.__context__
+        current = current.__cause__ or implicit_context
     return None
 
 
@@ -64,15 +70,43 @@ def _sqlstate_of(error: BaseException) -> str | None:
 def describe_postgres_failure(error: BaseException) -> str | None:
     """Clase, SQLSTATE y mensaje principal de un error de PostgreSQL; `None` si no lo es.
 
-    No usa `str(error)`: el controlador le añade `DETAIL`, que puede llevar valores de fila.
+    No usa `str(error)`: el controlador le añade `DETAIL`, que puede llevar valores de fila. Los
+    errores de datos (clase 22) y los lanzados por una función (`P0001`) pueden llevar en el propio
+    mensaje el valor de entrada, así que de ésos sólo se registra la clase y el SQLSTATE.
     """
     carrier = _error_with_sqlstate(error)
     if carrier is None:
         return None
     sqlstate: str = carrier.sqlstate  # type: ignore[attr-defined]
+    prefix = f"clase {sqlstate[:2]}, SQLSTATE {sqlstate}"
+    if sqlstate[:2] in _MESSAGE_WITHHELD_CLASSES or sqlstate in _MESSAGE_WITHHELD_SQLSTATES:
+        return prefix
     first_arg = carrier.args[0] if carrier.args else ""
     main_message = str(first_arg).splitlines()[0] if str(first_arg) else type(carrier).__name__
-    return f"clase {sqlstate[:2]}, SQLSTATE {sqlstate}: {main_message}"
+    return f"{prefix}: {main_message}"
+
+
+def log_unexpected_startup_failure(
+    logger: logging.Logger, error: BaseException, *, phase: str, outcome: str
+) -> None:
+    """Registra un fallo inesperado de arranque sin traceback ni `DETAIL` si es de PostgreSQL."""
+    postgres_failure = describe_postgres_failure(error)
+    if postgres_failure is None:
+        logger.error("Fallo inesperado en %s; %s", phase, outcome, exc_info=error)
+    else:
+        # Sin traceback ni `str(error)`: el DETAIL de PostgreSQL puede llevar valores de fila.
+        logger.error("Fallo de PostgreSQL en %s (%s); %s", phase, postgres_failure, outcome)
+
+
+def _describe_unavailable(error: Exception) -> str:
+    """Texto de «no disponible» sin el `[SQL: ...]` ni los parámetros que `SQLAlchemyError` añade."""
+    postgres_failure = describe_postgres_failure(error)
+    if postgres_failure is not None:
+        return postgres_failure
+    if isinstance(error, SQLAlchemyError):
+        lines = str(error).splitlines()
+        return f"{type(error).__name__}: {lines[0] if lines else ''}"
+    return str(error)
 
 
 def _is_connection_level(sqlstate: str | None) -> bool:
@@ -124,7 +158,7 @@ def classify_connection_failure(
         )
     if not _is_connection_level(sqlstate):
         return None
-    return DatabaseUnavailableError(str(error))
+    return DatabaseUnavailableError(_describe_unavailable(error))
 
 
 def raise_classified_connection_failure(

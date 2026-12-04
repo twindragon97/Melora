@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from melora.data.connection_failure import DATABASE_REJECTED_EXIT_CODE
+from melora.data.connection_failure import DATABASE_REJECTED_EXIT_CODE, log_unexpected_startup_failure
 from melora.platform.config import Settings
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
 from melora.platform.config_validation import log_configuration_errors, validate_configuration
@@ -40,4 +40,7 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     except DatabaseRejectedError as exc:
         logger.error("PostgreSQL rechazó la conexión: %s", exc)
         return DATABASE_REJECTED_EXIT_CODE
+    except Exception as exc:  # noqa: BLE001 - fallo inesperado en el arranque: el worker no sigue
+        log_unexpected_startup_failure(logger, exc, phase="el arranque del worker", outcome="el worker termina")
+        return 1
     return 0
