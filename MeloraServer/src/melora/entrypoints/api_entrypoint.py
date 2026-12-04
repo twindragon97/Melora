@@ -56,6 +56,7 @@ from melora.platform.storage_access import (
     check_writable_dir,
     set_backup_volume_warning,
 )
+from melora.platform.config_validation import log_configuration_errors, validate_configuration
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.security_journal.startup import (
@@ -148,6 +149,10 @@ def run(settings: Settings) -> int:
     disponible o el advisory lock no se obtiene a tiempo, termina con
     código distinto de cero y **nunca abre el puerto**.
     """
+    configuration_errors = validate_configuration()
+    if configuration_errors:
+        log_configuration_errors(configuration_errors, logger)
+        return 1
     if not _storage_is_accessible():
         return 1
     try:
@@ -182,9 +187,13 @@ def run(settings: Settings) -> int:
     try:
         app = create_app(shutdown_event=shutdown_event, restore_stop_event=restore_stop_event)
     except Exception as exc:  # noqa: BLE001 - la app no se pudo construir: nunca servir
-        # Sólo el tipo: el mensaje de una excepción de construcción puede arrastrar
-        # configuración. Es la misma salida que un fallo de preparación.
-        logger.error("No se pudo construir la aplicación (%s); no se abre el puerto", type(exc).__name__)
+        # La configuración ya se validó entera antes de migrar, así que el mensaje de
+        # `ConfigurationError` sólo nombra variables y valores no secretos.
+        if isinstance(exc, ConfigurationError):
+            logger.error("No se pudo construir la aplicación: %s; no se abre el puerto", exc)
+        else:
+            # Sólo el tipo: el mensaje de otra excepción de construcción puede arrastrar configuración.
+            logger.error("No se pudo construir la aplicación (%s); no se abre el puerto", type(exc).__name__)
         return 1
     config = uvicorn.Config(
         app,

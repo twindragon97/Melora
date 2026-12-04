@@ -7,6 +7,7 @@ import logging
 
 from melora.platform.config import Settings
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+from melora.platform.config_validation import log_configuration_errors, validate_configuration
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
 from melora.platform.storage_access import StorageAccessError, check_writable_dir
 from melora.worker.main import run as run_worker_loop
@@ -15,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 
 def run(settings: Settings) -> int:
+    configuration_errors = validate_configuration()
+    if configuration_errors:
+        log_configuration_errors(configuration_errors, logger)
+        return 1
     # Antes de reclamar jobs: sin escritura en media, cada descarga fallaría tarde.
     try:
         check_writable_dir(DEFAULT_MEDIA_ROOT)
