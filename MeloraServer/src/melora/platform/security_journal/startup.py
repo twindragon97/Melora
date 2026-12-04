@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, NoResultFound, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.engine import create_app_engine
@@ -128,6 +128,26 @@ async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
         state = await read_mirror_state_on(connection)
         await connection.rollback()
     return state
+
+
+_UNDEFINED_TABLE_SQLSTATE = "42P01"
+
+
+async def read_mirror_state_if_present(engine: AsyncEngine) -> MirrorState | None:
+    """Como `read_mirror_state`, pero `None` si la base aun no tiene la tabla del espejo (destino sin migrar).
+
+    Una tabla sin la fila unica tambien es `None`. Cualquier otro error de base se propaga.
+    """
+    try:
+        return await read_mirror_state(engine)
+    except NoResultFound:
+        return None
+    except ProgrammingError as error:
+        sqlstate = getattr(error.orig, "sqlstate", None)
+        # Solo la tabla ausente: una columna ausente tambien dice «does not exist» y no es un destino sin migrar.
+        if sqlstate == _UNDEFINED_TABLE_SQLSTATE:
+            return None
+        raise
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _FileTail | None:

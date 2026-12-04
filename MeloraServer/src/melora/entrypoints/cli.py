@@ -346,6 +346,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.backup.errors import BackupError
+    from melora.backup.new_instance_assessment import describe_assessment
     from melora.backup.restore import (
         UNSETTLED_NOTICE_STATUSES,
         RestoreIncompleteAfterDatabaseError,
@@ -404,6 +405,8 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
+    new_instance_text = describe_assessment(_assess_restore_destination(settings, backup_directory, manifest.instance_id))
+
     try:
         result = asyncio.run(restore_backup(backup_directory, settings))
     except RestoreIncompleteAfterDatabaseError as exc:
@@ -431,10 +434,43 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         "El marcador S1 (restore-pending) está puesto y la instancia NO está lista todavía: la reconciliación "
         "se hará al arrancar `api`. No uses la instancia hasta que termine."
     )
+    print(new_instance_text)
     # 0 restaurada (aviso informativo o dejado en disco); 1 fallo ANTES de tocar la base (`pg_restore` es una sola
     # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
     # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
     return 3 if notice_unsettled else 0
+
+
+def _assess_restore_destination(settings: Settings, backup_directory: Path, copy_instance_id: str):
+    """Pregunta si el destino es una instancia nueva. Solo lee; un fallo aqui nunca aborta la restauracion."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.backup.new_instance_assessment import assess_new_instance
+    from melora.platform.config import security_journal_checkpoint_directory, security_journal_directory
+    from melora.platform.security_journal.checkpoint import CHECKPOINT_FILE_NAME
+    from melora.platform.security_journal.startup import read_mirror_state_if_present
+    from melora.platform.security_journal.writer import journal_path
+
+    async def read_state():
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            return await read_mirror_state_if_present(engine)
+        finally:
+            await engine.dispose()
+
+    try:
+        keyring = _load_keyring_read_only(settings)
+    except Exception:  # noqa: BLE001 - la comprobacion de clave es otra pieza; aqui solo se informa
+        keyring = None
+    return assess_new_instance(
+        copy_directory=backup_directory,
+        copy_instance_id=copy_instance_id,
+        keyring=keyring,
+        journal_file=journal_path(security_journal_directory()),
+        checkpoint_file=security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME,
+        read_destination_state=lambda: asyncio.run(read_state()),
+    )
 
 
 @dataclass(frozen=True, slots=True)
