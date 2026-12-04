@@ -180,6 +180,37 @@ menos. Se diseña al conocer el dato (ADR-0047 §4, R7); no se especifica aquí.
   base de datos).
 - **Agente:** `test-verifier`.
 
+**Resultado de P5 (2026-12-04, orquestador).** Emulador Pixel_10_Pro, API 37, APK release, cuenta del owner en su
+instancia (`10.0.2.2:8000`, con scrobbles reales por decisión suya). `POST_NOTIFICATIONS` no se pide ni se concede.
+
+| criterio | visto en pantalla | medido |
+|---|---|---|
+| A1 | reproductor en el panel con carátula, título, artista, barra, anterior/pausa/siguiente, **sin corazón** | `dumpsys media_session`: `custom actions=[]` |
+| A2 | el mismo reproductor en la pantalla de bloqueo | 15 min seguidos con pantalla apagada y Doze forzado (`dumpsys battery unplug` + `deviceidle force-idle`): 4 pistas encadenadas sin corte |
+| A3 | — | pausa, play, siguiente, anterior y avance desde la notificación cambian estado, pista y posición (`dumpsys`) |
+| A5 | — | `KEYCODE_MEDIA_NEXT/PREVIOUS/PLAY_PAUSE` con la app en primer plano, y `MEDIA_PLAY` con la pantalla bloqueada tras pausa larga |
+| A6 | en pausa, deslizar el reproductor lo retira del panel | la sesión sigue en pausa (comportamiento de Android 13+) |
+| A7 | — | quitar la tarea sonando (`am stack remove`): sigue sonando con notificación; en pausa: sin sesión y sin notificación |
+| A8 | tras >10 min en pausa Android oculta el reproductor (igual con cualquier app) | `KEYCODE_MEDIA_PLAY` reanuda y el reproductor vuelve a la pantalla de bloqueo |
+| A9 / P8i | sin reproductor en panel, ajustes rápidos ni tarjeta de reanudación (H3 no aparece) | 0 notificaciones; `MEDIA_PLAY` y `PLAY_PAUSE` después no suenan; al volver a entrar, nada de la sesión anterior (mismo usuario: sólo hay una cuenta) |
+| A10 | sin diálogo de permisos | — |
+| A11 | — | las 4 escuchas llegaron a `POST /me/listens` a 1-2 s del umbral de la mitad de cada pista, con pantalla apagada y Doze |
+| R4 | arranque en frío llega a la Home con sesión | `am start -W`: `COLD`, 754 ms; el enlace externo de Last.fm abre el navegador y se vuelve. La app no declara enlaces de entrada |
+
+**Decisiones que salen de aquí:**
+
+- **P2b no hace falta**: la contabilidad de escucha no pierde avances con la pantalla bloqueada (A11).
+- **Pregunta §5.2 cerrada:** no hace falta el temporizador [PROPIO]; Android oculta solo el reproductor en pausa.
+- **H2, anotado y aceptado:** tras cerrar sesión la sesión inactiva conserva el título de la última pista, visible
+  **sólo** con `dumpsys` (adb). No llega a ninguna interfaz ni reanuda nada.
+
+**Trampas del recorrido, para quien lo repita:** tocar la fila de una pista del mix deja la cola vacía (siguiente no
+hace nada ni en la app; hay que usar «Play» del mix); `expand-settings` mueve el reproductor (localizar con
+`uiautomator dump`); `input swipe` no descarta tarjetas de recientes (usar `am stack remove <tarea>`).
+
+**Hallazgo aparte:** la miniplayer móvil se anunciaba siempre como «Play» (`mobile_shell.dart:398`). Arreglado en
+`60fa2f78` y `8df6e5e7`, revisado y auditado (PASS los dos).
+
 ### P6 — Windows: camino elegido en P1
 
 - **Camino A:** añadir `audio_service_win: 0.1.0` exacto. **Camino B:** enmienda de ADR-0047 primero; luego
