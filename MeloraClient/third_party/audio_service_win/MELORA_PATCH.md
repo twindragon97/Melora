@@ -88,4 +88,10 @@ behaviour of the Storage broker, not a documented guarantee).
   system error message (which could contain the user's path). A cancelled open
   stays silent.
 
+Reported upstream (2026-12-04): patch 1 as
+https://github.com/HemantKArya/audio_service_win/issues/7, patch 2 as
+https://github.com/HemantKArya/audio_service_win/issues/8, patch 3 as
+https://github.com/HemantKArya/audio_service_win/issues/9. If a release fixes
+them, this copy can go back to the pub.dev package.
+
 Do not update this package without redoing the patches.
