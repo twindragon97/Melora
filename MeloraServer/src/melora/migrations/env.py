@@ -49,7 +49,9 @@ def _do_run_migrations(sync_connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     settings = load_settings()
-    engine = create_async_engine(settings.owner_database_url, poolclass=pool.NullPool)
+    engine = create_async_engine(
+        settings.owner_database_url, poolclass=pool.NullPool, hide_parameters=True
+    )
     try:
         connection: AsyncConnection
         async with engine.connect() as connection:

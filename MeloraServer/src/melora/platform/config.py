@@ -2143,7 +2143,16 @@ def load_public_url() -> str | None:
                 host = text[len(scheme):].rpartition("@")[2]
                 shown = f"{scheme}***@{host}"
         else:
-            shown = text
+            # Sin `@` sólo se muestra un valor que sea una URL http(s) con host;
+            # cualquier otra cosa (`usuario:clave`, un token suelto) se tapa entera.
+            try:
+                text_parts = urlsplit(text)
+                is_http_with_host = text_parts.scheme in ("http", "https") and bool(
+                    text_parts.hostname
+                )
+            except ValueError:
+                is_http_with_host = False
+            shown = text if is_http_with_host else f"{scheme}***"
         # Query, fragmento y parámetros de ruta pueden llevar un token pegado por error.
         cut = min((i for i in (shown.find(m) for m in cut_marks) if i >= 0), default=-1)
         if cut >= 0:
@@ -2164,6 +2173,8 @@ def load_public_url() -> str | None:
         raise invalid("falta el host")
     if parts.username is not None or parts.password is not None:
         raise invalid("no puede llevar usuario ni contraseña")
+    if "@" in unicodedata.normalize("NFKC", raw):
+        raise invalid("no puede llevar credenciales ni `@`")
     if parts.query or parts.fragment or ";" in parts.path or "?" in raw or "#" in raw:
         raise invalid("no puede llevar parámetros, query ni fragmento")
 

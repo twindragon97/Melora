@@ -162,23 +162,49 @@ def test_url_http_con_ip_de_lan_es_valida_y_avisa(
 
 
 @pytest.mark.parametrize(
-    "raw",
+    ("raw", "mostrado"),
     [
-        "ftp://melora.example.com",
-        "melora.example.com",
-        "//melora.example.com",
-        "http:///ruta",
+        ("ftp://melora.example.com", "ftp://***"),
+        ("melora.example.com", "***"),
+        ("//melora.example.com", "***"),
+        ("http:///ruta", "http://***"),
     ],
 )
-def test_url_invalida_es_error_claro_con_el_valor_recibido(
+def test_url_invalida_es_error_claro_sin_repetir_lo_que_no_es_una_url(
+    monkeypatch: pytest.MonkeyPatch, raw: str, mostrado: str
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+
+    with pytest.raises(ConfigurationError, match=re.escape(f"recibido <{mostrado}>")) as excinfo:
+        load_public_url()
+
+    assert PUBLIC_URL_ENV in str(excinfo.value)
+
+
+@pytest.mark.parametrize("raw", ["admin:SECRET", "SECRETTOKEN", "SECRET"])
+def test_valor_que_no_es_url_no_se_repite_en_el_error(
     monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:
     monkeypatch.setenv(PUBLIC_URL_ENV, raw)
 
-    with pytest.raises(ConfigurationError, match=re.escape(f"recibido <{raw}>")) as excinfo:
+    with pytest.raises(ConfigurationError, match=PUBLIC_URL_ENV) as excinfo:
         load_public_url()
 
-    assert PUBLIC_URL_ENV in str(excinfo.value)
+    assert "SECRET" not in str(excinfo.value)
+    assert "recibido <***>" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["http://u:12/SECRET@host", "https://melora.example.com/a@b"],
+)
+def test_arroba_en_cualquier_parte_se_rechaza(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+
+    with pytest.raises(ConfigurationError, match="credenciales ni `@`") as excinfo:
+        load_public_url()
+
+    assert "SECRET" not in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
@@ -277,14 +303,12 @@ def test_comilla_final_deja_el_puerto_ilegible_y_no_se_repite_el_valor(
 
 
 @pytest.mark.parametrize("raw", ['"http://x:8000', "\"http://x:8000'"])
-def test_comillas_desparejadas_son_error_con_el_valor_recibido(
+def test_comillas_desparejadas_son_error_sin_repetir_el_valor(
     monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:
     monkeypatch.setenv(PUBLIC_URL_ENV, raw)
 
-    with pytest.raises(
-        ConfigurationError, match=rf"{PUBLIC_URL_ENV}.*recibido <{re.escape(raw)}>"
-    ):
+    with pytest.raises(ConfigurationError, match=rf"{PUBLIC_URL_ENV}.*recibido <\*\*\*>"):
         load_public_url()
 
 
