@@ -18,7 +18,7 @@ from melora.platform.config import (
     load_declared_environment,
     load_settings,
 )
-from melora.platform.config_validation import validate_configuration
+from melora.platform.config_validation import configuration_errors_header, validate_configuration
 from sqlalchemy.exc import SQLAlchemyError
 
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
@@ -221,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             configuration_errors.append(exc)
         configuration_errors.extend(validate_configuration())
         if configuration_errors:
-            print(f"Configuración inválida ({len(configuration_errors)} errores):", file=sys.stderr)
+            print(configuration_errors_header(len(configuration_errors)), file=sys.stderr)
             for error in configuration_errors:
                 print(f"  - {error}", file=sys.stderr)
             return 2

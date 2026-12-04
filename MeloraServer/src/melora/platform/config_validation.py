@@ -88,8 +88,13 @@ def validate_configuration() -> list[ConfigurationError]:
     return errors
 
 
+def configuration_errors_header(count: int) -> str:
+    """Encabezado con el recuento: «1 error», «2 errores»."""
+    return f"Configuración inválida ({count} {'error' if count == 1 else 'errores'}):"
+
+
 def log_configuration_errors(errors: list[ConfigurationError], logger: logging.Logger) -> None:
     """Registra cada mensaje completo en su línea, bajo un encabezado con el recuento."""
-    logger.error("Configuración inválida (%d errores):", len(errors))
+    logger.error("%s", configuration_errors_header(len(errors)))
     for error in errors:
         logger.error("  - %s", error)

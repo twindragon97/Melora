@@ -11,7 +11,7 @@ import pytest
 from melora.entrypoints import api_entrypoint, worker_entrypoint
 from melora.identity.passwords import TIME_COST_ENV
 from melora.platform.config import PUBLIC_URL_ENV, SEARCH_RESULT_DAILY_CAP_ENV
-from melora.platform.config_validation import validate_configuration
+from melora.platform.config_validation import configuration_errors_header, validate_configuration
 from tests.conftest import isolate_from_real_dotenv
 
 
@@ -20,6 +20,14 @@ def two_invalid_variables(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     isolate_from_real_dotenv(monkeypatch, tmp_path)
     monkeypatch.setenv(PUBLIC_URL_ENV, "ftp://nas.local")
     monkeypatch.setenv(SEARCH_RESULT_DAILY_CAP_ENV, "muchos")
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [(1, "Configuración inválida (1 error):"), (2, "Configuración inválida (2 errores):")],
+)
+def test_header_uses_singular_for_one_error(count: int, expected: str) -> None:
+    assert configuration_errors_header(count) == expected
 
 
 def test_both_invalid_variables_are_reported_together(two_invalid_variables: None) -> None:
