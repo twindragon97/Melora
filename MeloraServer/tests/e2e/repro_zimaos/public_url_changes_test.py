@@ -166,6 +166,7 @@ INVALID_URL_EXPECTATION = "esperaba algo como http://192.168.1.10:8000"
 # Las comillas simples externas las consume el env-file: al contenedor llegan las dobles.
 LITERAL_QUOTES = "'\"http://192.168.1.50:8000\"'"
 UNBALANCED_QUOTES = "'\"http://192.168.1.50:8000'"
+RECEIVED_UNBALANCED_VALUE = 'recibido <"http://192.168.1.50:8000>'
 VALID_BASE = "http://192.168.1.50:8000"
 
 
@@ -178,7 +179,8 @@ def _assert_both_up(outcome: Outcome, expected_link_base: str, *, uses_public_ur
 
 def _assert_rejected_scheme(outcome: Outcome, service: str) -> None:
     log = outcome.api_log if service == "api" else outcome.worker_log
-    assert "recibido <" in log
+    # El valor se repite tal como llega, con la comilla doble inicial y sin la final.
+    assert RECEIVED_UNBALANCED_VALUE in log
     assert INVALID_URL_EXPECTATION in log
     # El proceso sale con código 2 y el compose lo reinicia en bucle.
     state = outcome.api_state if service == "api" else outcome.worker_state

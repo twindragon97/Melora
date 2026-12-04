@@ -368,5 +368,8 @@ def test_run_no_abre_el_puerto_si_el_bootstrap_falla(
 
     assert exit_code != 0
     assert "No se pudo completar el arranque" in caplog.text
+    # El prefijo lo comparte cualquier `ConfigurationError` de `run()`: lo que prueba que
+    # falló el bootstrap del Owner es que el mensaje nombra la variable que falta.
+    assert OWNER_ACCOUNT_USERNAME_ENV in caplog.text
     owners = asyncio.run(_fetch_owners(test_db_env))
     assert owners == []
