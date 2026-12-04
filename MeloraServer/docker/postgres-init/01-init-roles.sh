@@ -13,12 +13,21 @@ set -euo pipefail
 #
 # Variables de entorno requeridas (nombres, nunca valores en este repositorio):
 #   MELORA_DB_NAME
-#   MELORA_DB_OWNER_USER, MELORA_DB_OWNER_PASSWORD
-#   MELORA_DB_APP_USER,   MELORA_DB_APP_PASSWORD
-#   MELORA_DB_WORKER_USER, MELORA_DB_WORKER_PASSWORD
-#   MELORA_DB_BACKUP_PASSWORD
-# Las entrega docker-compose.yml al contenedor `postgres`; salen, en última
-# instancia, del `.env` del operador, que nunca se versiona.
+#   MELORA_DB_OWNER_USER, MELORA_DB_APP_USER, MELORA_DB_WORKER_USER
+# Las entrega docker-compose.yml al contenedor `postgres`.
+#
+# Contraseñas: cada rol toma la de su variable (MELORA_DB_OWNER_PASSWORD,
+# MELORA_DB_APP_PASSWORD, MELORA_DB_WORKER_PASSWORD, MELORA_DB_BACKUP_PASSWORD y
+# POSTGRES_PASSWORD para el superusuario) si está definida y no está vacía; si no,
+# la del fichero `${MELORA_DB_SECRETS_DIR:-/run/melora/db}/<rol>/password`, con
+# <rol> = owner, app, worker, backup o superuser. La variable gana sobre el fichero.
+#
+# Modo de alineación (`MELORA_ROLES_ALIGN=1`): lo usa el punto de entrada de
+# `postgres` en cada arranque sobre un volumen ya creado. Además de crear lo que
+# falte, fija la contraseña de los roles que ya existen (superusuario incluido)
+# con el valor actual de su variable o fichero. Sin esa variable el script no rota
+# contraseñas. Para repetirlo a mano con el servidor en marcha:
+# `docker compose exec -e MELORA_ROLES_ALIGN=1 postgres bash /docker-entrypoint-initdb.d/01-init-roles.sh`
 
 # Con `bash -x` (o `set -x`) la traza imprime la expansión de cada orden, y
 # `: "${VAR:?}"` expande el valor: con las contraseñas saldrían en claro por
@@ -32,17 +41,57 @@ case $- in *x*) trace_was_on=1 ;; esac
 
 : "${MELORA_DB_NAME:?falta MELORA_DB_NAME}"
 : "${MELORA_DB_OWNER_USER:?falta MELORA_DB_OWNER_USER}"
-: "${MELORA_DB_OWNER_PASSWORD:?falta MELORA_DB_OWNER_PASSWORD}"
 : "${MELORA_DB_APP_USER:?falta MELORA_DB_APP_USER}"
-: "${MELORA_DB_APP_PASSWORD:?falta MELORA_DB_APP_PASSWORD}"
 : "${MELORA_DB_WORKER_USER:?falta MELORA_DB_WORKER_USER}"
-: "${MELORA_DB_WORKER_PASSWORD:?falta MELORA_DB_WORKER_PASSWORD}"
 # El nombre del rol de copia es canónico y no configurable: vive también en
 # `src/melora/platform/config.py` (BACKUP_USER) y en la migración 0076, que lo
-# escribe literal. Si se cambia aquí hay que cambiarlo en los tres. La
-# contraseña sí es variable, porque sin ella no se puede crear el rol.
+# escribe literal. Si se cambia aquí hay que cambiarlo en los tres.
 BACKUP_ROLE_NAME="melora_backup"
-: "${MELORA_DB_BACKUP_PASSWORD:?falta MELORA_DB_BACKUP_PASSWORD}"
+
+SECRETS_DIR="${MELORA_DB_SECRETS_DIR:-/run/melora/db}"
+
+# Devuelve 0 si la contraseña del rol hay que leerla de su fichero (la variable
+# está vacía o sin definir). La traza se apaga dentro: `[ -n "${!var}" ]` la
+# imprimiría expandida.
+password_is_in_file() {
+    local variable_name="$1" trace_on=0 variable_is_set=0
+    case $- in *x*) trace_on=1 ;; esac
+    { set +x; } 2>/dev/null
+    if [ -n "${!variable_name:-}" ]; then variable_is_set=1; fi
+    if [ "$trace_on" = 1 ]; then set -x; fi
+    [ "$variable_is_set" = 0 ]
+}
+
+# Ruta del fichero de contraseña de un rol. El del superusuario respeta un
+# POSTGRES_PASSWORD_FILE ya definido.
+password_file_path() {
+    if [ "$1" = superuser ] && [ -n "${POSTGRES_PASSWORD_FILE:-}" ]; then
+        printf '%s' "$POSTGRES_PASSWORD_FILE"
+    else
+        printf '%s/%s/password' "$SECRETS_DIR" "$1"
+    fi
+}
+
+# Falla con un mensaje claro si ni la variable ni el fichero dan una contraseña.
+# Con la traza apagada (ver arriba): `$(< fichero)` es el valor.
+require_password_source() {
+    local variable_name="$1" secret_name="$2" password_file
+    if ! password_is_in_file "$variable_name"; then
+        return
+    fi
+    password_file="$(password_file_path "$secret_name")"
+    if [ ! -r "$password_file" ] || [ -z "$(< "$password_file")" ]; then
+        echo "error: ni ${variable_name} ni ${password_file} dan una contraseña" >&2
+        exit 1
+    fi
+}
+require_password_source MELORA_DB_OWNER_PASSWORD owner
+require_password_source MELORA_DB_APP_PASSWORD app
+require_password_source MELORA_DB_WORKER_PASSWORD worker
+require_password_source MELORA_DB_BACKUP_PASSWORD backup
+if [ "${MELORA_ROLES_ALIGN:-0}" = 1 ]; then
+    require_password_source POSTGRES_PASSWORD superuser
+fi
 
 if [ "$trace_was_on" = 1 ]; then
     set -x
@@ -110,32 +159,60 @@ check_distinct_role_names MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER" "rol de
 # Este script es idempotente y por tanto **no rota contraseñas**: un rol que ya
 # existe conserva la que tenía. Por eso la línea de salida distingue «creado» de
 # «ya existía»; el nombre del rol no es secreto, la contraseña sí.
+#
+# Si la variable está vacía, la contraseña sale del fichero del rol: psql la lee
+# con una orden de comillas inversas (`cat "$MELORA_ROLE_PASSWORD_FILE"`), de modo
+# que ni el valor ni nada que lo contenga pasa por `argv`; solo la ruta, que no es
+# secreta, viaja por el entorno de esa única invocación de psql.
+#
+# Con `MELORA_ROLES_ALIGN=1` un rol que ya existe recibe `ALTER ROLE ... PASSWORD`
+# en vez de dejarse como está.
 create_role() {
-    local role_name="$1" password_env="$2" role_exists
+    local role_name="$1" password_env="$2" secret_name="$3" role_exists
+    local password_from_file=false password_file="" role_already_exists=false
+    if password_is_in_file "$password_env"; then
+        password_from_file=true
+        password_file="$(password_file_path "$secret_name")"
+    fi
     role_exists=$(psql -X -tA -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
         -v role_name="$role_name" <<-'SQL'
         SELECT 1 FROM pg_roles WHERE rolname = :'role_name'
 SQL
     )
     if [ -n "$role_exists" ]; then
-        echo "rol ${role_name}: ya existía (contraseña sin cambios)"
-        return
+        role_already_exists=true
+        if [ "${MELORA_ROLES_ALIGN:-0}" != 1 ]; then
+            echo "rol ${role_name}: ya existía (contraseña sin cambios)"
+            return
+        fi
     fi
+    MELORA_ROLE_PASSWORD_FILE="$password_file" \
     psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-        -v role_name="$role_name" -v password_env="$password_env" <<-'SQL'
-        \getenv role_password :password_env
-        \o /dev/null
+        -v role_name="$role_name" -v password_env="$password_env" \
+        -v from_file="$password_from_file" -v role_exists="$role_already_exists" <<-'SQL'
         SET log_min_error_statement = 'panic';
         SET log_statement = 'none';
         SET log_min_duration_statement = -1;
         SET log_min_duration_sample = -1;
         SET log_statement_sample_rate = 0;
         SET log_transaction_sample_rate = 0;
-        SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role_name', :'role_password')
+        \if :from_file
+            \set role_password `cat "$MELORA_ROLE_PASSWORD_FILE"`
+        \else
+            \getenv role_password :password_env
+        \endif
+        \o /dev/null
+        SELECT format(CASE WHEN :role_exists THEN 'ALTER ROLE %I PASSWORD %L'
+                           ELSE 'CREATE ROLE %I LOGIN PASSWORD %L' END,
+                      :'role_name', :'role_password')
         \gexec
         \o
 SQL
-    echo "rol ${role_name}: creado"
+    if [ "$role_already_exists" = true ]; then
+        echo "rol ${role_name}: contraseña alineada"
+    else
+        echo "rol ${role_name}: creado"
+    fi
 }
 
 # `melora_owner` es el propietario del esquema (único con permiso de
@@ -143,9 +220,12 @@ SQL
 # necesitan poder conectar y autenticarse aquí. El resto de sus privilegios
 # (DML tabla a tabla) los concede cada migración según van llegando las
 # tablas, no este script (ADR-0004 §7.1).
-create_role "$MELORA_DB_OWNER_USER" MELORA_DB_OWNER_PASSWORD
-create_role "$MELORA_DB_APP_USER" MELORA_DB_APP_PASSWORD
-create_role "$MELORA_DB_WORKER_USER" MELORA_DB_WORKER_PASSWORD
+if [ "${MELORA_ROLES_ALIGN:-0}" = 1 ]; then
+    create_role "$POSTGRES_USER" POSTGRES_PASSWORD superuser
+fi
+create_role "$MELORA_DB_OWNER_USER" MELORA_DB_OWNER_PASSWORD owner
+create_role "$MELORA_DB_APP_USER" MELORA_DB_APP_PASSWORD app
+create_role "$MELORA_DB_WORKER_USER" MELORA_DB_WORKER_PASSWORD worker
 # `melora_backup` solo lee (ADR-0044). Aquí se **crea** y se le da CONNECT, y nada
 # más: su SELECT lo concede la migración 0076 con `ON ALL TABLES` más
 # privilegios por omisión, no tabla a tabla como a los otros dos. Crearlo no puede ir en una migración (`melora_owner` no tiene CREATEROLE),
@@ -157,7 +237,7 @@ create_role "$MELORA_DB_WORKER_USER" MELORA_DB_WORKER_PASSWORD
 # incluido. Medido, no supuesto. Un rol que existe para leer datos de la copia no
 # debe poder leer credenciales, y revocar CONNECT no lo cierra porque `pg_authid`
 # no pertenece a ninguna base.
-create_role "$BACKUP_ROLE_NAME" MELORA_DB_BACKUP_PASSWORD
+create_role "$BACKUP_ROLE_NAME" MELORA_DB_BACKUP_PASSWORD backup
 
 # `CREATE DATABASE` no admite `IF NOT EXISTS`, de ahí el `WHERE NOT EXISTS`.
 psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \

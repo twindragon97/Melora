@@ -17,6 +17,7 @@ from tests.architecture._source_tree import SRC_ROOT
 _SERVER_ROOT = SRC_ROOT.parents[1]
 _DEPLOY_COMPOSE = _SERVER_ROOT / "deploy" / "docker-compose.yml"
 _INIT_SCRIPT = _SERVER_ROOT / "docker" / "postgres-init" / "01-init-roles.sh"
+_ENTRYPOINT_WRAPPER = _SERVER_ROOT / "docker" / "postgres" / "melora-postgres-entrypoint.sh"
 
 
 def _normalised(text: str) -> str:
@@ -29,6 +30,16 @@ def test_embedded_init_script_matches_repository_script() -> None:
     repository = _INIT_SCRIPT.read_text(encoding="utf-8")
     assert _normalised(embedded) == _normalised(repository), (
         "deploy/docker-compose.yml y docker/postgres-init/01-init-roles.sh han divergido: "
+        "cambia los dos a la vez"
+    )
+
+
+def test_embedded_entrypoint_wrapper_matches_repository_script() -> None:
+    compose = yaml.safe_load(_DEPLOY_COMPOSE.read_text(encoding="utf-8"))
+    embedded = compose["configs"]["postgres_entrypoint"]["content"].replace("$$", "$")
+    repository = _ENTRYPOINT_WRAPPER.read_text(encoding="utf-8")
+    assert _normalised(embedded) == _normalised(repository), (
+        "deploy/docker-compose.yml y docker/postgres/melora-postgres-entrypoint.sh han divergido: "
         "cambia los dos a la vez"
     )
 
