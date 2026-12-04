@@ -48,7 +48,14 @@ from melora.data.keyring_check import read_key_versions_in_use, verify_or_record
 from melora.identity.bootstrap import bootstrap_owner
 from melora.identity.subject_digest_backfill import backfill_subject_digests
 from melora.interfaces.http.app import create_app
-from melora.platform.config import load_keyring_settings
+from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+from melora.platform.config import backup_volume_directory, load_keyring_settings
+from melora.platform.storage_access import (
+    StorageAccessError,
+    check_readable_dir,
+    check_writable_dir,
+    set_backup_volume_warning,
+)
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.security_journal.startup import (
@@ -141,6 +148,8 @@ def run(settings: Settings) -> int:
     disponible o el advisory lock no se obtiene a tiempo, termina con
     código distinto de cero y **nunca abre el puerto**.
     """
+    if not _storage_is_accessible():
+        return 1
     try:
         asyncio.run(_prepare(settings))
     except MigrationLockTimeoutError as exc:
@@ -212,6 +221,27 @@ def run(settings: Settings) -> int:
     except KeyboardInterrupt:
         pass
     return _exit_code(server)
+
+
+def _storage_is_accessible() -> bool:
+    """Comprueba las carpetas de datos antes de preparar nada.
+
+    `media` ilegible impide arrancar. `/backups` no escribible solo avisa: la api sirve igual y el
+    mensaje queda en `backup_volume_warning()` para mostrarlo en Administración.
+    """
+    try:
+        check_readable_dir(DEFAULT_MEDIA_ROOT)
+    except StorageAccessError as exc:
+        logger.error("%s", exc)
+        return False
+    try:
+        check_writable_dir(backup_volume_directory())
+    except StorageAccessError as exc:
+        logger.warning("%s", exc)
+        set_backup_volume_warning(str(exc))
+    else:
+        set_backup_volume_warning(None)
+    return True
 
 
 def _exit_code(server: "ShutdownAwareServer") -> int:

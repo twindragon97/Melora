@@ -349,6 +349,8 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     )
     from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.backup.restore_plan import validate_backup
+    from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+    from melora.platform.storage_access import StorageAccessError, check_writable_dir
 
     backup_directory = Path(args.backup_directory)
     try:
@@ -368,6 +370,13 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
             "se puede deshacer. No se ha hecho nada: repite la orden con --yes para ejecutarla."
         )
         return 0
+
+    # Antes de escribir nada: una carpeta de media ajena haría fallar la restauración a medias.
+    try:
+        check_writable_dir(DEFAULT_MEDIA_ROOT)
+    except StorageAccessError as exc:
+        print(f"{exc}\nNo se ha hecho nada.", file=sys.stderr)
+        return 2
 
     async def count_connections() -> int:
         engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
