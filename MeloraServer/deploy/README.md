@@ -101,7 +101,8 @@ sólo lectura, las de los roles que necesitan; la del superusuario sólo la ve `
 `postgres` alinea los roles con esos ficheros.
 
 Para leer una, cambiando el rol (`postgres` no publica ningún puerto: una herramienta externa como pgAdmin
-necesita estar en la red del compose o que expongas el puerto a propósito):
+necesita estar en la red del compose, o llegar por un túnel SSH; si publicas el puerto, hazlo sólo en el bucle
+local del anfitrión, `127.0.0.1:5432:5432`, nunca en todas las interfaces):
 
 ```sh
 docker compose exec postgres cat /run/melora/db/superuser/password
