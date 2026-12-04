@@ -314,15 +314,14 @@ def _without_owner_credentials(settings: Settings) -> Settings:
     tablas y desactivar disparadores.
 
     Lo que este descarte garantiza es exactamente eso: ninguna lectura desde
-    Python vuelve a ver la contraseña. **No** cierra la vía de
-    `/proc/<pid>/environ` (re-auditoría de seguridad, S4): `os.environ.pop`
-    llama a `unsetenv`, que reordena el array `environ` del proceso pero no
-    borra la cadena original de la región de memoria que `/proc/<pid>/environ`
-    lee directamente — comprobado en el contenedor `api` vivo, con el
-    descarte ya hecho, la contraseña seguía legible ahí. Cerrar esa vía exige
-    otro mecanismo (un fichero de secreto montado y borrado, del estilo
-    `MELORA_DB_OWNER_PASSWORD_FILE`) que no está en el alcance de M1; queda
-    como deuda registrada, no como algo que este descarte ya resuelve.
+    Python vuelve a ver la contraseña, ni por la variable de entorno ni por
+    su fichero (`MELORA_DB_OWNER_PASSWORD_FILE` o la ruta por defecto):
+    `load_settings()` deja de leerlo una vez descartada. Si la contraseña
+    llegó por la variable, **no** se cierra la vía de `/proc/<pid>/environ`:
+    `os.environ.pop` llama a `unsetenv`, que reordena el array `environ` del
+    proceso pero no borra la cadena original de la región de memoria que
+    `/proc/<pid>/environ` lee directamente. Si llegó por fichero, la
+    contraseña nunca entró en el entorno y esa vía no existe.
 
     Usa `discard_env_variable` en vez de un `os.environ.pop` directo: un pop
     normal no sobrevive a una llamada posterior a `load_settings()`, que

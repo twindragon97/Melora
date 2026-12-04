@@ -319,6 +319,9 @@ def load_dotenv_into_environ(start: Path | None = None) -> None:
 def discard_env_variable(name: str) -> None:
     """Saca `name` de `os.environ` de forma irreversible para el resto del proceso.
 
+    Cubre también la lectura desde fichero: `_read_role_password` no vuelve a
+    leer la contraseña de un rol descartado, ni de la variable ni de su fichero.
+
     A diferencia de un `os.environ.pop(name, None)` directo, registra el
     nombre para que `load_dotenv_into_environ` nunca lo vuelva a cargar desde
     `.env`. Sin este registro, el descarte se deshacía solo en cuanto algo
@@ -602,7 +605,12 @@ def _read_role_password(
     la necesita decide si es obligatoria). Uno que existe pero no se lee o está
     vacío es un error del despliegue y se niega a arrancar. Los mensajes
     nombran rol, variable y ruta, nunca el contenido.
+
+    Si la variable fue descartada con `discard_env_variable`, devuelve `None`
+    sin mirar ni la variable ni el fichero: el descarte cubre las dos vías.
     """
+    if password_env in _discarded_env_variables:
+        return None
     from_env = os.environ.get(password_env)
     if from_env:
         return from_env
@@ -611,7 +619,13 @@ def _read_role_password(
         raw = Path(path).read_bytes().decode("utf-8")
     except FileNotFoundError:
         return None
-    except (OSError, UnicodeDecodeError) as exc:
+    except UnicodeDecodeError:
+        # `from None`: el `.object` de la excepción lleva el fichero entero y
+        # saldría en un `repr` o en un traceback encadenado.
+        raise ConfigurationError(
+            f"No se pudo leer la contrasena del rol {role} ({file_env}={path})."
+        ) from None
+    except OSError as exc:
         raise ConfigurationError(
             f"No se pudo leer la contrasena del rol {role} ({file_env}={path})."
         ) from exc
@@ -2227,7 +2241,9 @@ def load_public_url() -> str | None:
         raise invalid("el esquema debe ser http o https")
     if not parts.hostname:
         raise invalid("falta el host")
-    if "%" in parts.hostname and ":" not in parts.hostname:
+    # Tras NFKC: el `％` de ancho completo se normaliza a `%`.
+    normalized_host = unicodedata.normalize("NFKC", parts.hostname)
+    if "%" in normalized_host and ":" not in normalized_host:
         raise invalid("el host no puede llevar `%`")
     if parts.username is not None or parts.password is not None:
         raise invalid("no puede llevar usuario ni contraseña")

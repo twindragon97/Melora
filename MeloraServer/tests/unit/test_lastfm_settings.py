@@ -273,6 +273,19 @@ def test_host_con_porcentaje_se_rechaza_salvo_zona_ipv6(monkeypatch: pytest.Monk
     assert load_public_url() == "http://[fe80::1%25eth0]:8000"
 
 
+def test_host_con_porcentaje_de_ancho_completo_se_rechaza(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # U+FF05 normaliza a `%` bajo NFKC: sin normalizar antes de comprobar el
+    # host, una credencial codificada pasaría como nombre de host.
+    monkeypatch.setenv(PUBLIC_URL_ENV, "http://u％3Ap％40h")
+
+    with pytest.raises(ConfigurationError, match="el host no puede llevar") as excinfo:
+        load_public_url()
+
+    assert "recibido <http://***>" in str(excinfo.value)
+
+
 def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(PUBLIC_URL_ENV, "https://user:pass@melora.example.com")
 

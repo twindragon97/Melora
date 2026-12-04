@@ -156,7 +156,7 @@ def test_unreadable_file_is_rejected_without_leaking_the_content(
     message = str(excinfo.value)
     assert BACKUP_PASSWORD_FILE_ENV in message
     assert str(secret_file) in message
-    assert _SECRET not in message
+    assert isinstance(excinfo.value.__cause__, PermissionError)
 
 
 def test_directory_in_place_of_the_file_is_rejected(
@@ -168,17 +168,28 @@ def test_directory_in_place_of_the_file_is_rejected(
         load_settings()
 
 
-def test_content_never_appears_in_the_empty_file_message(
+def test_non_utf8_file_is_rejected_without_leaking_or_chaining_the_content(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    good = tmp_path / "good"
-    good.write_text(_SECRET, encoding="utf-8")
-    empty = tmp_path / "empty"
-    empty.write_text("", encoding="utf-8")
-    monkeypatch.setenv(OWNER_PASSWORD_FILE_ENV, str(good))
-    monkeypatch.setenv(APP_PASSWORD_FILE_ENV, str(empty))
+    secret_file = tmp_path / "password"
+    secret_file.write_bytes(b"abc\xffSECRETPASS")
+    monkeypatch.setenv(OWNER_PASSWORD_FILE_ENV, str(secret_file))
 
-    with pytest.raises(ConfigurationError) as excinfo:
+    with pytest.raises(ConfigurationError, match="No se pudo leer.*rol owner") as excinfo:
         load_settings()
 
-    assert _SECRET not in str(excinfo.value)
+    assert excinfo.value.__cause__ is None
+    assert excinfo.value.__suppress_context__
+    assert "SECRETPASS" not in str(excinfo.value)
+    assert "SECRETPASS" not in repr(excinfo.value)
+
+
+def test_default_path_is_read_when_neither_variable_nor_file_variable_is_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    default_file = tmp_path / "default-password"
+    default_file.write_text(_SECRET, encoding="utf-8")
+    monkeypatch.delenv(WORKER_PASSWORD_FILE_ENV)
+    monkeypatch.setattr(config, "DEFAULT_WORKER_PASSWORD_FILE", str(default_file))
+
+    assert _password_of("worker") == _SECRET

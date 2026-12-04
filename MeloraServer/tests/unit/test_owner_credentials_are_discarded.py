@@ -20,6 +20,7 @@ from melora.platform.config import (
     load_settings,
 )
 from melora.platform.errors import ConfigurationError
+from tests.conftest import isolate_from_real_dotenv
 
 import pytest
 
@@ -61,6 +62,29 @@ def test_el_rol_de_servicio_sigue_intacto(monkeypatch: pytest.MonkeyPatch) -> No
     serving = _without_owner_credentials(_settings_with_owner_password())
 
     assert serving.app_database_url.startswith("postgresql+asyncpg://melora_app:")
+
+
+def test_el_descarte_tambien_cubre_la_lectura_desde_fichero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner_file = tmp_path / "owner-password"
+    owner_file.write_text("secreta-del-owner", encoding="utf-8")
+    app_file = tmp_path / "app-password"
+    app_file.write_text("secreta-de-app", encoding="utf-8")
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    monkeypatch.delenv("MELORA_DB_OWNER_PASSWORD", raising=False)
+    monkeypatch.delenv("MELORA_DB_APP_PASSWORD", raising=False)
+    monkeypatch.setenv("MELORA_DB_OWNER_PASSWORD_FILE", str(owner_file))
+    monkeypatch.setenv("MELORA_DB_APP_PASSWORD_FILE", str(app_file))
+
+    before = load_settings()
+    assert before.db_owner.password == "secreta-del-owner"
+
+    _without_owner_credentials(before)
+    after = load_settings()
+
+    assert after.db_owner.password is None
+    assert after.db_app.password == "secreta-de-app"
 
 
 def test_el_descarte_sobrevive_a_una_recarga_desde_un_env_real_en_disco(
