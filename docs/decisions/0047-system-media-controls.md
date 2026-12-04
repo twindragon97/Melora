@@ -173,6 +173,8 @@ llegar. Si la pista cambia mientras se carga, el resultado viejo se descarta. Pr
 
 [A MEDIR, P1] SMTC con un fichero **sin extensión** (`<artwork_id>-<perfil>`). Si no lo decodifica, se copia a un
 fichero con extensión **dentro del mismo directorio de caché**, que se vacía al cerrar sesión (D-249).
+**Medido en P7 (ver §10.3):** el problema en Windows no era la extensión sino el formato WebP; el plugin lo recodifica
+a PNG en memoria. Android no pasa por ese código.
 
 ### [DECISIÓN] 7. Android: servicio y `MainActivity`
 
@@ -261,6 +263,20 @@ reportado arriba; la incidencia abierta #5 describe otro defecto de 0.0.3.
      anulado) y el proceso a veces moría con `Callback invoked after it has been deleted` de libmpv.
    - La ventana raíz se resuelve al crear el SMTC, porque los plugins se registran antes de que la vista cuelgue de la
      ventana.
+3. **La carátula se recodifica a PNG antes de dársela al SMTC** (defecto W-D2, carátula ausente en el panel).
+   - Dart publica bien el `artUri` (`file:///…/artwork/<id>-<perfil>`, medido con trazas). El fallo era el formato:
+     la caché guarda **WebP** (`RIFF…WEBP`), y el panel de Windows **no muestra miniaturas WebP**, ni siquiera con
+     extensión `.webp`. La misma imagen en PNG sí sale. Medido con un SMTC propio desde PowerShell.
+   - Por tanto la medida pendiente de §6 queda resuelta: lo que importa no es la extensión, es el formato, y copiar a
+     un fichero con extensión no habría bastado.
+   - El plugin abre el fichero, lo decodifica con WIC (`BitmapDecoder`), lo codifica a PNG en un
+     `InMemoryRandomAccessStream` y entrega ese flujo. Todo en el hilo del pool que ya cargaba el fichero, nunca en el
+     de la plataforma. No se escribe nada en disco, así que no hay copia que vaciar al cerrar sesión (D-249).
+   - Un fallo se escribe en `stderr` (`audio_service_win: artwork could not be prepared`) y la pista sale sin
+     carátula, como antes.
+   - Medido en la build release: el SMTC tiene miniatura al reproducir y tras «siguiente». Con la carga de carátula
+     en curso, el cierre poco después de «siguiente» sale limpio: 12/12 por el botón de la app a 400 ms y 8/8 por SMTC
+     a 150 ms. **No se ha comprobado a ojo que cada miniatura sea la imagen de su pista.**
 
 **Consecuencia sobre §9.2:** hasta este arreglo, el desmontaje al salir **nunca se ejecutó en Windows**: ninguno de
 16 cierres pasó por `onExitRequested`. Las pruebas de cierre anteriores a esta enmienda no lo cubrían.

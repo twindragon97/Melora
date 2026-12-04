@@ -1,7 +1,9 @@
 #include "smtc_session.h"
 
 #include <systemmediatransportcontrolsinterop.h>
+#include <winrt/Windows.Graphics.Imaging.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.Storage.Streams.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +17,7 @@ namespace {
 
 namespace wm = winrt::Windows::Media;
 namespace wf = winrt::Windows::Foundation;
+namespace wgi = winrt::Windows::Graphics::Imaging;
 namespace ws = winrt::Windows::Storage;
 namespace wss = winrt::Windows::Storage::Streams;
 
@@ -358,15 +361,42 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
             wf::AsyncStatus status) {
           if (status != wf::AsyncStatus::Completed) return;
           try {
-            auto artwork =
-                wss::RandomAccessStreamReference::CreateFromFile(op.GetResults());
+            // The Windows media panel does not show WebP thumbnails (measured:
+            // same image as PNG shows, as WebP does not), so re-encode to PNG.
+            // Waiting with get() is fine here: this is a thread-pool (MTA)
+            // thread, never the platform thread.
+            auto file = op.GetResults();
+            auto source = file.OpenReadAsync().get();
+            auto decoder = wgi::BitmapDecoder::CreateAsync(source).get();
+            auto bitmap = wgi::SoftwareBitmap::Convert(
+                decoder.GetSoftwareBitmapAsync().get(),
+                wgi::BitmapPixelFormat::Bgra8, wgi::BitmapAlphaMode::Premultiplied);
+            wss::InMemoryRandomAccessStream png;
+            auto encoder =
+                wgi::BitmapEncoder::CreateAsync(wgi::BitmapEncoder::PngEncoderId(),
+                                                png)
+                    .get();
+            encoder.SetSoftwareBitmap(bitmap);
+            encoder.FlushAsync().get();
+            png.Seek(0);
+            auto artwork = wss::RandomAccessStreamReference::CreateFromStream(png);
             dispatcher->Post([weak, generation, artwork] {
               if (auto self = weak.lock()) {
                 self->ApplyArtwork(generation, artwork);
               }
             });
+          } catch (const winrt::hresult_error& error) {
+            // The track simply has no artwork; say why instead of hiding it.
+            std::cerr << "audio_service_win: artwork could not be prepared: 0x"
+                      << std::hex << static_cast<uint32_t>(error.code().value)
+                      << std::dec << " "
+                      << winrt::to_string(error.message()) << std::endl;
+          } catch (const std::exception& error) {
+            std::cerr << "audio_service_win: artwork could not be prepared: "
+                      << error.what() << std::endl;
           } catch (...) {
-            // Missing/unreadable file: the track simply has no artwork.
+            std::cerr << "audio_service_win: artwork could not be prepared "
+                         "(unknown error)" << std::endl;
           }
         });
   });

@@ -54,4 +54,16 @@ Notes:
   condition is transient. In practice it does not happen: the view is attached
   in `OnCreate`, before Dart makes any call.
 
+## Patch 3: artwork re-encoded to PNG (`windows/smtc_session.cpp`)
+
+The Windows media panel shows no thumbnail for WebP (measured with our own SMTC
+read back through `GlobalSystemMediaTransportControlsSessionManager`: the same
+image as PNG shows, as WebP does not, even with a `.webp` extension). Melora's
+cached covers are extensionless WebP, so `LoadLocalArtwork` now decodes the file
+with `BitmapDecoder`, re-encodes it as PNG into an `InMemoryRandomAccessStream`
+and hands `RandomAccessStreamReference::CreateFromStream` to `ApplyArtwork`.
+It runs on the thread-pool completion (MTA), where `.get()` is allowed. Failures
+no longer vanish: they are written to `std::cerr` as
+`audio_service_win: artwork could not be prepared ...`.
+
 Do not update this package without redoing the patches.

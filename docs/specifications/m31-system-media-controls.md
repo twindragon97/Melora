@@ -233,7 +233,8 @@ owner.
 - **W1 parcial:** la sesión `melora_client.exe` aparece con título y artista correctos, siguiente/anterior
   habilitados. **Carátula ausente** (`Thumbnail` nulo) aunque la app la pinta y la caché de disco tiene 84 ficheros.
   El resolvedor no deja traza («carátula no disponible» no aparece), así que devuelve `null` sin excepción, o la
-  comprobación de `_isInsideArtworkCache` la rechaza. **Defecto W-D2, sin causa todavía.**
+  comprobación de `_isInsideArtworkCache` la rechaza. **Defecto W-D2, sin causa todavía.** *(Hipótesis descartada en
+  la tercera tanda: Dart sí publica el `artUri`; la causa era el formato WebP.)*
 - **W2 parcial:** siguiente y anterior con Melora sin foco cambian de pista. Minimizada, sin medir.
 - **W6 FALLA — regresión de M31 (defecto W-D1):** cerrar la ventana termina con `0xC000041D`
   (`STATUS_FATAL_USER_CALLBACK_EXCEPTION`) en `flutter_windows.dll`, 130-140 ms tras `CloseMainWindow`. Pasa
@@ -270,6 +271,16 @@ owner.
 - **W-D2 (carátula) sigue abierto.** Mientras siga, ninguna prueba de cierre ha ejercitado la carga de carátula del
   plugin.
 - **Invariante nueva:** una sola ventana sin padre en el proceso (ADR-0047 §10). Medido: 1.
+
+**P7, tercera tanda (2026-12-04 tarde): W-D2 cerrado (parche 3, ADR-0047 §10.3).**
+- **Causa:** Dart publica bien el `artUri` (trazas). La caché guarda WebP sin extensión, y el panel de Windows no
+  muestra miniaturas WebP, tampoco con extensión `.webp`; la misma imagen en PNG sí. Medido con un SMTC propio desde
+  PowerShell.
+- **Arreglo:** el plugin recodifica a PNG en memoria con WIC antes de dárselo al SMTC.
+- **W1 OK:** el SMTC tiene miniatura al reproducir y tras «siguiente». Que sea la imagen correcta de cada pista **no
+  está verificado a ojo**.
+- **Cierre con la carga de carátula en curso:** 12/12 limpios por el botón a 400 ms de «siguiente» y 8/8 por SMTC a
+  150 ms. Ahora sí ejercitan la carga de carátula, que en la segunda tanda no llegaba a ocurrir.
 
 ### P8 — Desmontaje al cerrar sesión
 
