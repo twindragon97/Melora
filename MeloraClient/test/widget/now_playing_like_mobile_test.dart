@@ -176,11 +176,12 @@ void main() {
   Finder likeHeart() => find.bySemanticsLabel(AppStrings.actionLike);
 
   // El corazón de la fila del mini-reproductor: el padre directo del botón de
-  // play. La Home también pinta corazones, así que no basta con el icono.
+  // play/pausa (con la pista sonando anuncia "Pause"). La Home también pinta
+  // corazones, así que no basta con el icono.
   Finder miniHeart() => find.descendant(
     of: find
         .ancestor(
-          of: find.bySemanticsLabel(AppStrings.actionPlay).first,
+          of: find.bySemanticsLabel(AppStrings.playerPause).first,
           matching: find.byType(Row),
         )
         .first,
@@ -217,7 +218,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.bySemanticsLabel(AppStrings.actionPlay), findsWidgets);
+      expect(find.bySemanticsLabel(AppStrings.playerPause), findsWidgets);
       expect(miniHeart(), findsNothing);
     });
 
@@ -250,7 +251,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.bySemanticsLabel(AppStrings.actionPlay), findsWidgets);
+      expect(find.bySemanticsLabel(AppStrings.playerPause), findsWidgets);
       expect(miniHeart(), findsNothing);
       expect(
         server.calls.where((String c) => c.startsWith('likedContains:')),
