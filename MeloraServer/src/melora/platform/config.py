@@ -40,9 +40,20 @@ _logger = logging.getLogger(__name__)
 # duplicado en `entrypoints/api_entrypoint.py` o en un test sobrevive
 # silenciosamente a un cambio de `_ENV_PREFIX`, convirtiendo el descarte de
 # credenciales en un no-op que ningún test detecta.
+DB_HOST_ENV = f"{_ENV_PREFIX}DB_HOST"
+DB_PORT_ENV = f"{_ENV_PREFIX}DB_PORT"
+DB_NAME_ENV = f"{_ENV_PREFIX}DB_NAME"
 DB_OWNER_USER_ENV = f"{_ENV_PREFIX}DB_OWNER_USER"
 DB_APP_USER_ENV = f"{_ENV_PREFIX}DB_APP_USER"
 DB_WORKER_USER_ENV = f"{_ENV_PREFIX}DB_WORKER_USER"
+# Valores por defecto de la conexión: los del despliegue con Docker Compose.
+# Siguen siendo sobrescribibles; las contraseñas no tienen defecto.
+DEFAULT_DB_HOST = "postgres"
+DEFAULT_DB_PORT = "5432"
+DEFAULT_DB_NAME = "melora"
+DEFAULT_DB_OWNER_USER = "melora_owner"
+DEFAULT_DB_APP_USER = "melora_app"
+DEFAULT_DB_WORKER_USER = "melora_worker"
 OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
 APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
@@ -576,22 +587,22 @@ def load_settings() -> Settings:
     load_dotenv_into_environ()
 
     return Settings(
-        db_host=_require(f"{_ENV_PREFIX}DB_HOST"),
-        db_port=parse_int_env(f"{_ENV_PREFIX}DB_PORT", _require(f"{_ENV_PREFIX}DB_PORT")),
-        db_name=_require(f"{_ENV_PREFIX}DB_NAME"),
+        db_host=_optional(DB_HOST_ENV, DEFAULT_DB_HOST),
+        db_port=parse_int_env(DB_PORT_ENV, _optional(DB_PORT_ENV, DEFAULT_DB_PORT)),
+        db_name=_optional(DB_NAME_ENV, DEFAULT_DB_NAME),
         # Los nombres de los tres roles se conocen siempre: las migraciones
         # conceden permisos por nombre. Las contraseñas solo las recibe el
         # proceso que debe usar ese rol (ADR-0004 §7.1).
         db_owner=DatabaseRoleCredentials(
-            user=_require(DB_OWNER_USER_ENV),
+            user=_optional(DB_OWNER_USER_ENV, DEFAULT_DB_OWNER_USER),
             password=os.environ.get(OWNER_PASSWORD_ENV) or None,
         ),
         db_app=DatabaseRoleCredentials(
-            user=_require(DB_APP_USER_ENV),
+            user=_optional(DB_APP_USER_ENV, DEFAULT_DB_APP_USER),
             password=os.environ.get(APP_PASSWORD_ENV) or None,
         ),
         db_worker=DatabaseRoleCredentials(
-            user=_require(DB_WORKER_USER_ENV),
+            user=_optional(DB_WORKER_USER_ENV, DEFAULT_DB_WORKER_USER),
             password=os.environ.get(WORKER_PASSWORD_ENV) or None,
         ),
         db_backup=DatabaseRoleCredentials(
