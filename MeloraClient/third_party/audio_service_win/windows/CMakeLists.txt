@@ -38,6 +38,11 @@ add_library(${PLUGIN_NAME} SHARED
 # application-level CMakeLists.txt. This can be removed for plugins that want
 # full control over build settings.
 apply_standard_settings(${PLUGIN_NAME})
+# Melora patch 4: C++20 for this plugin. Flutter's standard settings use C++17,
+# where C++/WinRT falls back to <experimental/coroutine>; MSVC 14.52 (VS 18)
+# turns that header into a hard error (STL1011). With C++20 C++/WinRT uses the
+# standard <coroutine>.
+target_compile_features(${PLUGIN_NAME} PRIVATE cxx_std_20)
 
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be

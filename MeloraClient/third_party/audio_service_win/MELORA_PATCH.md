@@ -88,6 +88,15 @@ behaviour of the Storage broker, not a documented guarantee).
   system error message (which could contain the user's path). A cancelled open
   stays silent.
 
+## Patch 4: C++20 for the plugin target (`windows/CMakeLists.txt`)
+
+`target_compile_features(audio_service_win_plugin PRIVATE cxx_std_20)` after
+`apply_standard_settings`. Flutter's standard settings use C++17, where
+C++/WinRT falls back to `<experimental/coroutine>`; MSVC 14.52 (VS 18, the
+GitHub `windows-latest` runner) turns that header into a hard error (STL1011),
+so the release build failed there while 14.44 only warns. `PRIVATE` keeps the
+app runner on C++17 (measured in the generated `.vcxproj` files).
+
 Reported upstream (2026-12-04): patch 1 as
 https://github.com/HemantKArya/audio_service_win/issues/7, patch 2 as
 https://github.com/HemantKArya/audio_service_win/issues/8, patch 3 as
