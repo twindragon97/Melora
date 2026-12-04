@@ -3,6 +3,8 @@ include: package:flutter_lints/flutter.yaml
 # Durante M0, un warning del analizador es un fallo de entrega.
 # Ver docs/specifications/m0-client-architecture.md §1.7 y §11.
 analyzer:
+  exclude:
+    - third_party/**
   errors:
     unused_import: error
     unused_local_variable: error
