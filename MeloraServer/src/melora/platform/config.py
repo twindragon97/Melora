@@ -302,10 +302,24 @@ def discard_env_variable(name: str) -> None:
     os.environ.pop(name, None)
 
 
+def _reject_unedited_placeholder(name: str, value: str) -> None:
+    """Rechaza un valor con forma `<...>`: el marcador que `env.example` deja para
+    que el operador lo sustituya. Dejarlo pasar arrancaría el servidor con un
+    valor que nadie eligió. No se repite el valor en el mensaje.
+    """
+    stripped = value.strip()
+    if len(stripped) >= 2 and stripped.startswith("<") and stripped.endswith(">"):
+        raise ConfigurationError(
+            f"{name} parece un marcador de env.example sin editar "
+            f"({len(value)} caracteres entre '<' y '>'); sustitúyelo por un valor real."
+        )
+
+
 def _require(name: str) -> str:
     value = os.environ.get(name)
     if not value:
         raise ConfigurationError(f"Falta la variable de entorno obligatoria {name}")
+    _reject_unedited_placeholder(name, value)
     return value
 
 
@@ -326,7 +340,27 @@ def _optional(name: str, default: str) -> str:
     mano: dejar una línea sin valor es la forma natural de decir "usa el
     valor por defecto", no de pedir un entero vacío.
     """
-    return os.environ.get(name) or default
+    value = os.environ.get(name)
+    if not value:
+        return default
+    _reject_unedited_placeholder(name, value)
+    return value
+
+
+_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def parse_log_level(name: str, raw: str) -> str:
+    """El nivel de log en mayúsculas, o `ConfigurationError` si no es uno de los
+    de `logging`. El mensaje lista los admitidos y no repite el valor recibido.
+    """
+    level = raw.strip().upper()
+    if level not in _LOG_LEVELS:
+        raise ConfigurationError(
+            f"{name} no es un nivel de log válido (llegaron {len(raw)} caracteres); "
+            f"valores admitidos: {', '.join(_LOG_LEVELS)}."
+        )
+    return level
 
 
 def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:
@@ -538,7 +572,7 @@ def load_settings() -> Settings:
 
     return Settings(
         db_host=_require(f"{_ENV_PREFIX}DB_HOST"),
-        db_port=int(_require(f"{_ENV_PREFIX}DB_PORT")),
+        db_port=parse_int_env(f"{_ENV_PREFIX}DB_PORT", _require(f"{_ENV_PREFIX}DB_PORT")),
         db_name=_require(f"{_ENV_PREFIX}DB_NAME"),
         # Los nombres de los tres roles se conocen siempre: las migraciones
         # conceden permisos por nombre. Las contraseñas solo las recibe el
@@ -560,13 +594,19 @@ def load_settings() -> Settings:
             password=os.environ.get(BACKUP_PASSWORD_ENV) or None,
         ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
-        api_port=int(_optional(f"{_ENV_PREFIX}API_PORT", "8000")),
-        log_level=_optional(f"{_ENV_PREFIX}LOG_LEVEL", "INFO"),
-        migration_lock_timeout_ms=int(
-            _optional(f"{_ENV_PREFIX}MIGRATION_LOCK_TIMEOUT_MS", "5000")
+        api_port=parse_int_env(
+            f"{_ENV_PREFIX}API_PORT", _optional(f"{_ENV_PREFIX}API_PORT", "8000")
         ),
-        worker_heartbeat_interval_seconds=float(
-            _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15")
+        log_level=parse_log_level(
+            f"{_ENV_PREFIX}LOG_LEVEL", _optional(f"{_ENV_PREFIX}LOG_LEVEL", "INFO")
+        ),
+        migration_lock_timeout_ms=parse_int_env(
+            f"{_ENV_PREFIX}MIGRATION_LOCK_TIMEOUT_MS",
+            _optional(f"{_ENV_PREFIX}MIGRATION_LOCK_TIMEOUT_MS", "5000"),
+        ),
+        worker_heartbeat_interval_seconds=parse_float_env(
+            f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS",
+            _optional(f"{_ENV_PREFIX}WORKER_HEARTBEAT_INTERVAL_SECONDS", "15"),
         ),
         environment=parse_environment(os.environ.get(ENVIRONMENT_ENV)),
         audit_purge_interval_seconds=parse_int_env(
