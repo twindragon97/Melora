@@ -27,6 +27,7 @@ import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/quiet_downloads_sync.dart';
 import '../support/fake_auth_repository.dart';
@@ -168,6 +169,39 @@ void main() {
       // mini-player): basta con que siga dibujándose, que es lo único que
       // este caso comprueba.
       expect(find.text('Back in Black'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'el botón play/pausa del mini-player anuncia Pause al sonar y Play en '
+    'pausa',
+    (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      final ProviderContainer container = await _signedIn();
+      addTearDown(container.dispose);
+      await _pumpHome(tester, container);
+
+      container
+          .read(playbackControllerProvider.notifier)
+          .playTrack(_serverOnlyTrack.id, track: _serverOnlyTrack);
+      await tester.pump();
+
+      expect(
+        container.read(playbackControllerProvider).playbackState,
+        PlaybackState.playing,
+      );
+      expect(find.bySemanticsLabel(AppStrings.playerPause), findsOneWidget);
+
+      container.read(playbackControllerProvider.notifier).togglePlayPause();
+      await tester.pump();
+
+      expect(
+        container.read(playbackControllerProvider).playbackState,
+        isNot(PlaybackState.playing),
+      );
+      expect(find.bySemanticsLabel(AppStrings.playerPause), findsNothing);
+      expect(find.bySemanticsLabel(AppStrings.actionPlay), findsOneWidget);
+      semantics.dispose();
     },
   );
 }

@@ -395,7 +395,9 @@ class _MiniPlayer extends ConsumerWidget {
                     onTap: () => ref
                         .read(playbackControllerProvider.notifier)
                         .togglePlayPause(),
-                    semanticLabel: AppStrings.actionPlay,
+                    semanticLabel: isPlaying
+                        ? AppStrings.playerPause
+                        : AppStrings.actionPlay,
                     child: Icon(
                       isPlaying
                           ? Icons.pause_rounded
