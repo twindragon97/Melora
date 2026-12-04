@@ -58,6 +58,17 @@ OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
 APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
 BACKUP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_BACKUP_PASSWORD"
+# Si la variable de la contraseña no está puesta, se lee de un fichero. La
+# variable `_FILE` de cada rol permite cambiar la ruta; el defecto es donde el
+# despliegue monta el secreto de ese rol.
+OWNER_PASSWORD_FILE_ENV = f"{OWNER_PASSWORD_ENV}_FILE"
+APP_PASSWORD_FILE_ENV = f"{APP_PASSWORD_ENV}_FILE"
+WORKER_PASSWORD_FILE_ENV = f"{WORKER_PASSWORD_ENV}_FILE"
+BACKUP_PASSWORD_FILE_ENV = f"{BACKUP_PASSWORD_ENV}_FILE"
+DEFAULT_OWNER_PASSWORD_FILE = "/run/melora/db/owner/password"
+DEFAULT_APP_PASSWORD_FILE = "/run/melora/db/app/password"
+DEFAULT_WORKER_PASSWORD_FILE = "/run/melora/db/worker/password"
+DEFAULT_BACKUP_PASSWORD_FILE = "/run/melora/db/backup/password"
 
 # A diferencia de los otros tres roles, cuyo nombre está en el `.env` del
 # operador, el nombre del rol de copia es **canónico y no configurable**
@@ -582,6 +593,41 @@ def parse_backup_timezone(raw: str) -> tzinfo:
         ) from exc
 
 
+def _read_role_password(
+    role: str, password_env: str, file_env: str, default_file: str
+) -> str | None:
+    """Contraseña de un rol: la variable si está puesta; si no, su fichero.
+
+    Un fichero ausente deja `None` (cada proceso sólo recibe la de su rol; quien
+    la necesita decide si es obligatoria). Uno que existe pero no se lee o está
+    vacío es un error del despliegue y se niega a arrancar. Los mensajes
+    nombran rol, variable y ruta, nunca el contenido.
+    """
+    from_env = os.environ.get(password_env)
+    if from_env:
+        return from_env
+    path = os.environ.get(file_env) or default_file
+    try:
+        raw = Path(path).read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigurationError(
+            f"No se pudo leer la contrasena del rol {role} ({file_env}={path})."
+        ) from exc
+    # Un único salto de línea final: los editores y `echo` lo añaden, y
+    # cualquier otro espacio podría formar parte de la contraseña.
+    if raw.endswith("\r\n"):
+        raw = raw[:-2]
+    elif raw.endswith("\n"):
+        raw = raw[:-1]
+    if not raw:
+        raise ConfigurationError(
+            f"El fichero de contrasena del rol {role} esta vacio ({file_env}={path})."
+        )
+    return raw
+
+
 def load_settings() -> Settings:
     """Construye `Settings` a partir del entorno del proceso, cargando `.env` antes."""
     load_dotenv_into_environ()
@@ -595,19 +641,36 @@ def load_settings() -> Settings:
         # proceso que debe usar ese rol (ADR-0004 §7.1).
         db_owner=DatabaseRoleCredentials(
             user=_optional(DB_OWNER_USER_ENV, DEFAULT_DB_OWNER_USER),
-            password=os.environ.get(OWNER_PASSWORD_ENV) or None,
+            password=_read_role_password(
+                "owner",
+                OWNER_PASSWORD_ENV,
+                OWNER_PASSWORD_FILE_ENV,
+                DEFAULT_OWNER_PASSWORD_FILE,
+            ),
         ),
         db_app=DatabaseRoleCredentials(
             user=_optional(DB_APP_USER_ENV, DEFAULT_DB_APP_USER),
-            password=os.environ.get(APP_PASSWORD_ENV) or None,
+            password=_read_role_password(
+                "app", APP_PASSWORD_ENV, APP_PASSWORD_FILE_ENV, DEFAULT_APP_PASSWORD_FILE
+            ),
         ),
         db_worker=DatabaseRoleCredentials(
             user=_optional(DB_WORKER_USER_ENV, DEFAULT_DB_WORKER_USER),
-            password=os.environ.get(WORKER_PASSWORD_ENV) or None,
+            password=_read_role_password(
+                "worker",
+                WORKER_PASSWORD_ENV,
+                WORKER_PASSWORD_FILE_ENV,
+                DEFAULT_WORKER_PASSWORD_FILE,
+            ),
         ),
         db_backup=DatabaseRoleCredentials(
             user=BACKUP_USER,
-            password=os.environ.get(BACKUP_PASSWORD_ENV) or None,
+            password=_read_role_password(
+                "backup",
+                BACKUP_PASSWORD_ENV,
+                BACKUP_PASSWORD_FILE_ENV,
+                DEFAULT_BACKUP_PASSWORD_FILE,
+            ),
         ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
         api_port=parse_int_env(
