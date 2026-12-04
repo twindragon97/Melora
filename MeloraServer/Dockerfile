@@ -82,11 +82,14 @@ RUN groupadd --system --gid 999 melora \
     && chmod 700 /keyring
 
 WORKDIR /app
-COPY --from=builder --chown=melora:melora /app/.venv /app/.venv
+# Todo lo de `/app` queda de root y sin escritura para `melora`: el proceso de
+# la aplicacion no puede plantar nada que el HEALTHCHECK o un `exec` como root
+# ejecute despues.
+COPY --from=builder /app/.venv /app/.venv
 # El código ya viaja instalado dentro del entorno (`--no-editable`), así que
 # no se copia `src/`: tener dos copias del mismo paquete solo invita a que un
 # día se ejecute la que no es.
-COPY --chown=melora:melora pyproject.toml README.md /app/
+COPY pyproject.toml README.md /app/
 
 # Arranca como root solo para ajustar `melora` a PUID/PGID y sus carpetas; el
 # proceso final baja a ese usuario sin capacidades dentro del propio script.
@@ -134,10 +137,6 @@ RUN apt-get update \
 RUN mkdir -p /backups \
     && chown melora:melora /backups \
     && chmod 700 /backups
-
-# Carpetas que el punto de entrada deja del usuario elegido. `/data/media` y
-# `/backups` solo se tocan si son un volumen con nombre.
-ENV MELORA_OWNED_PATHS="/data/artwork /data/cache /data/instance /data/tmp /data/media /keyring /backups"
 
 EXPOSE 8000
 
@@ -194,11 +193,7 @@ RUN python -m venv /opt/toolchain/ytdlp \
     && rm /tmp/ytdlp-requirements.txt \
     && /opt/toolchain/ytdlp/bin/yt-dlp --version \
     && /opt/toolchain/ytdlp/bin/deno --version \
-    && chown -R melora:melora /opt/toolchain
-
-# Carpetas que el punto de entrada deja del usuario elegido (`/data/media` solo
-# si es un volumen con nombre).
-ENV MELORA_OWNED_PATHS="/data/toolchain /data/cache /data/tmp /data/media"
+    && chmod -R go-w /opt/toolchain
 
 # El worker no sirve HTTP (AT-2): no se publica ningún puerto. ADR-0010
 # §3.3.4 pide un HEALTHCHECK de heartbeat para el worker; M1 solo registra

@@ -67,6 +67,10 @@ rewrite_account_files() {
     mv "$scratch_group" /etc/group || return 1
 }
 
+if ! grep -q '^melora:' /etc/passwd || ! grep -q '^melora:' /etc/group; then
+    fail 78 "falta la cuenta melora en /etc/passwd o /etc/group: la imagen esta mal construida"
+fi
+
 if [ "$(id -u melora)" != "$uid" ] || [ "$(id -g melora)" != "$gid" ]; then
     if ! rewrite_account_files; then
         rm -f /etc/passwd.?????? /etc/group.??????
@@ -99,13 +103,42 @@ claim_tree() {
         return 0
     fi
     log "ajustando propietario de $tree_root a $uid:$gid"
-    entries=$(find "$tree_root" -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -print 2>/dev/null | wc -l)
-    find "$tree_root" -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -exec chown -h "$uid:$gid" {} +
-    chown -h "$uid:$gid" "$tree_root"
+    entries=$(find "$tree_root" -xdev -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -print 2>/dev/null | wc -l)
+    if ! find "$tree_root" -xdev -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -exec chown -h "$uid:$gid" {} + ||
+        ! chown -h "$uid:$gid" "$tree_root"; then
+        fail 78 "no se puede asignar $tree_root a $uid:$gid; arranca el contenedor con user: \"$uid:$gid\" en el compose y deja la carpeta con ese propietario"
+    fi
     log "propietario de $tree_root ajustado: $((entries + 1)) entradas"
 }
 
-for owned_path in ${MELORA_OWNED_PATHS:-}; do
+# Zona de trabajo: se vacia en cada arranque, asi que no se recorre ni se
+# reasigna su contenido; solo la raiz queda del usuario elegido.
+reset_scratch() {
+    [ -d "$1" ] || return 0
+    if ! find "$1" -xdev -mindepth 1 -delete || ! chown -h "$uid:$gid" "$1"; then
+        fail 78 "no se puede preparar $1 para $uid:$gid; arranca el contenedor con user: \"$uid:$gid\" en el compose"
+    fi
+}
+
+# Las carpetas que se reasignan las fija este script segun el comando, no el
+# entorno: una variable de entorno no puede ampliar la lista.
+owned_paths=
+scratch_path=
+case "${1:-} ${2:-}" in
+    "melora api")
+        owned_paths="/data/artwork /data/cache /data/instance /keyring /backups"
+        scratch_path=/data/tmp
+        ;;
+    "melora worker")
+        owned_paths="/data/toolchain /data/cache /data/media"
+        scratch_path=/data/tmp
+        ;;
+    "melora restore")
+        owned_paths="/data/artwork /data/instance /data/media"
+        ;;
+esac
+
+for owned_path in $owned_paths; do
     [ -e "$owned_path" ] || continue
     mount_of "$owned_path"
     case ",$mount_opts," in
@@ -135,6 +168,15 @@ for owned_path in ${MELORA_OWNED_PATHS:-}; do
     esac
     claim_tree "$owned_path"
 done
+
+if [ -n "$scratch_path" ]; then
+    reset_scratch "$scratch_path"
+fi
+
+# Docker deja HOME=/root y `setpriv` lo conserva: libpq, yt-dlp y deno buscarian
+# su configuracion en una carpeta que `melora` no puede leer.
+HOME=$(getent passwd melora | cut -d: -f6)
+export HOME
 
 exec setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
     --inh-caps=-all --bounding-set=-all -- "$@"

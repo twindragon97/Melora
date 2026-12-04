@@ -63,6 +63,31 @@ def test_restore_goes_through_the_wrapper() -> None:
     assert match.group(1).startswith(f'"{_WRAPPER}", "melora", "restore"')
 
 
+def test_dockerfile_does_not_define_owned_paths() -> None:
+    # La lista de carpetas que se reasignan la fija el script segun el comando;
+    # una variable de entorno de la imagen o del compose no puede ampliarla.
+    assert "MELORA_OWNED_PATHS" not in _DOCKERFILE.read_text("utf-8")
+    assert "MELORA_OWNED_PATHS" not in (_SERVER_ROOT / "docker" / "melora-entrypoint.sh").read_text("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("command", "paths"),
+    [
+        ("melora api", "/data/artwork /data/cache /data/instance /keyring /backups"),
+        ("melora worker", "/data/toolchain /data/cache /data/media"),
+        ("melora restore", "/data/artwork /data/instance /data/media"),
+    ],
+)
+def test_script_fixes_the_owned_paths_per_command(command: str, paths: str) -> None:
+    script = (_SERVER_ROOT / "docker" / "melora-entrypoint.sh").read_text("utf-8")
+    assert f'"{command}")\n        owned_paths="{paths}"' in script
+
+
+def test_script_sets_home_before_dropping_privileges() -> None:
+    script = (_SERVER_ROOT / "docker" / "melora-entrypoint.sh").read_text("utf-8")
+    assert script.index("export HOME") < script.index("exec setpriv")
+
+
 def test_wrapper_script_uses_unix_line_endings() -> None:
     script: Path = _SERVER_ROOT / "docker" / "melora-entrypoint.sh"
     assert b"\r" not in script.read_bytes()
