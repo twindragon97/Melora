@@ -7,12 +7,13 @@ from types import SimpleNamespace
 
 import asyncpg
 import pytest
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from melora.data.connection_failure import (
     DATABASE_REJECTED_EXIT_CODE,
     RoleCredential,
     classify_connection_failure,
+    raise_classified_connection_failure,
 )
 from melora.entrypoints import api_entrypoint, worker_entrypoint
 from melora.platform.errors import DatabaseRejectedError, DatabaseUnavailableError
@@ -93,6 +94,105 @@ def test_unresponsive_server_stays_retryable(error: Exception) -> None:
 
     assert type(result) is DatabaseUnavailableError
     assert str(error) in str(result)
+
+
+def _raw_postgres_error(sqlstate: str, message: str, detail: str | None = None) -> asyncpg.PostgresError:
+    """Construye el error como lo hace asyncpg al recibir la respuesta del servidor."""
+    fields = {"C": sqlstate, "M": message}
+    if detail is not None:
+        fields["D"] = detail
+    return asyncpg.PostgresError.new(fields)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _raw_postgres_error("08006", "connection failure"),
+        _raw_postgres_error("57P03", "the database system is starting up"),
+        _raw_postgres_error("57P01", "terminating connection due to administrator command"),
+        _raw_postgres_error("53300", "too many connections"),
+        OperationalError("SELECT 1", {}, _DriverError("connection failure", "08006")),
+    ],
+)
+def test_connection_level_sqlstate_is_unavailable(error: Exception) -> None:
+    assert type(_classify(error)) is DatabaseUnavailableError
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _raw_postgres_error("42703", "column x does not exist"),
+        _raw_postgres_error("23505", "duplicate key value"),
+        ProgrammingError("SELECT 1", {}, _DriverError("column x does not exist", "42703")),
+        IntegrityError("SELECT 1", {}, _DriverError("duplicate key value", "23505")),
+    ],
+)
+def test_sql_error_is_not_a_connection_failure(error: Exception) -> None:
+    assert _classify(error) is None
+    with pytest.raises(type(error), match=r"column x|duplicate key"):
+        raise_classified_connection_failure(error, roles=_ROLES, database_name="melora_x")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _raw_postgres_error("42703", "column x does not exist"),
+        ProgrammingError("SELECT 1", {}, _DriverError("column x does not exist", "42703")),
+    ],
+)
+def test_api_sql_error_during_migrations_is_not_reported_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", error)
+
+    assert exit_code == 1
+    assert "PostgreSQL no está disponible" not in caplog.text
+    assert "SQLSTATE 42703" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _raw_postgres_error("08006", "connection failure"),
+        _raw_postgres_error("57P03", "the database system is starting up"),
+    ],
+)
+def test_api_connection_level_sqlstate_is_reported_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", error)
+
+    assert exit_code == 1
+    assert "PostgreSQL no está disponible" in caplog.text
+
+
+def test_api_unexpected_postgres_error_does_not_log_the_detail(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    error = _raw_postgres_error("23505", "duplicate key value violates unique constraint", "Key (x)=(secreto)")
+    assert "secreto" in str(error)
+
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", error)
+
+    assert exit_code == 1
+    assert "secreto" not in caplog.text
+    assert "SQLSTATE 23505" in caplog.text
+    assert "duplicate key value violates unique constraint" in caplog.text
+
+
+def test_worker_sql_error_in_the_schema_check_is_not_classified(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.worker import main as worker_main
+
+    error = _raw_postgres_error("42703", "column x does not exist")
+
+    async def failing_schema_version(settings: object) -> str:
+        raise error
+
+    monkeypatch.setattr(worker_main, "database_schema_version", failing_schema_version)
+    monkeypatch.setattr(worker_main, "code_head_revision", lambda: "head")
+
+    with pytest.raises(asyncpg.PostgresError, match="column x does not exist"):
+        asyncio.run(worker_main.check_schema_or_raise(_settings()))  # type: ignore[arg-type]
 
 
 def test_classification_ignores_the_message_text() -> None:

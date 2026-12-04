@@ -26,7 +26,7 @@ import copy
 import logging
 from dataclasses import replace
 from types import FrameType
-from typing import Any
+from typing import Any, NoReturn
 
 import uvicorn
 import uvicorn.config
@@ -45,7 +45,8 @@ from melora.data.connection_failure import (
     DATABASE_REJECTED_EXIT_CODE,
     DATABASE_STARTUP_ERRORS,
     RoleCredential,
-    classify_connection_failure,
+    describe_postgres_failure,
+    raise_classified_connection_failure,
 )
 from melora.data.engine import create_app_engine, create_reconciliation_engine
 from melora.data.migrate import apply_migrations
@@ -187,8 +188,15 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         # inválida, nunca el valor de una contraseña.
         logger.error("No se pudo completar el arranque: %s", exc)
         return 1
-    except Exception:  # noqa: BLE001 - fallo inesperado en preparación: nunca servir
-        logger.exception("Fallo inesperado en la fase de preparación; no se abre el puerto")
+    except Exception as exc:  # noqa: BLE001 - fallo inesperado en preparación: nunca servir
+        postgres_failure = describe_postgres_failure(exc)
+        if postgres_failure is None:
+            logger.exception("Fallo inesperado en la fase de preparación; no se abre el puerto")
+        else:
+            # Sin traceback ni `str(exc)`: el DETAIL de PostgreSQL puede llevar valores de fila.
+            logger.error(
+                "Fallo de PostgreSQL en la fase de preparación (%s); no se abre el puerto", postgres_failure
+            )
         return 1
 
     serving_settings = _without_owner_credentials(settings)
@@ -349,7 +357,7 @@ async def _prepare(settings: Settings) -> None:
     try:
         await apply_migrations()
     except DATABASE_STARTUP_ERRORS as exc:
-        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
+        _fail_startup(exc, settings, roles=(_owner_role(settings),))
 
     keyring = await _load_keyring_or_fail(settings)
 
@@ -369,9 +377,7 @@ async def _prepare(settings: Settings) -> None:
         await initialize_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except DATABASE_STARTUP_ERRORS as exc:
-        raise _classify_startup_failure(
-            exc, settings, roles=(_owner_role(settings), _app_role(settings))
-        ) from exc
+        _fail_startup(exc, settings, roles=(_owner_role(settings), _app_role(settings)))
 
 
 def _owner_role(settings: Settings) -> RoleCredential:
@@ -382,14 +388,13 @@ def _app_role(settings: Settings) -> RoleCredential:
     return RoleCredential(settings.db_app.user, DB_APP_USER_ENV, APP_PASSWORD_ENV)
 
 
-def _classify_startup_failure(
-    exc: Exception, settings: Settings, *, roles: tuple[RoleCredential, ...]
-) -> DatabaseUnavailableError | DatabaseRejectedError:
+def _fail_startup(exc: Exception, settings: Settings, *, roles: tuple[RoleCredential, ...]) -> NoReturn:
     """Separa «PostgreSQL no responde» (se reintenta) de «rechazó la credencial o la base» (no).
 
     `roles` son los que usó el paso que falló, para que el mensaje no culpe a un rol que no intervino.
+    Un error de SQL que no es de conexión se relanza tal cual y `run()` lo trata como fallo inesperado.
     """
-    return classify_connection_failure(exc, roles=roles, database_name=settings.db_name)
+    raise_classified_connection_failure(exc, roles=roles, database_name=settings.db_name)
 
 
 async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> None:
@@ -465,7 +470,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         versions_in_use = await read_key_versions_in_use(settings.owner_database_url)
     except DATABASE_STARTUP_ERRORS as exc:
-        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
+        _fail_startup(exc, settings, roles=(_owner_role(settings),))
 
     keyring = load_keyring(
         load_keyring_settings(), read_versions_in_use=lambda: versions_in_use
@@ -478,7 +483,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         await verify_or_record_check_value(settings.owner_database_url, keyring)
     except DATABASE_STARTUP_ERRORS as exc:
-        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
+        _fail_startup(exc, settings, roles=(_owner_role(settings),))
     return keyring
 
 

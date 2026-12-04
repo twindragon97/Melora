@@ -8,6 +8,7 @@ del idioma del servidor), que SQLAlchemy deja en `orig.sqlstate` con el controla
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NoReturn
 
 import asyncpg
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,18 +38,48 @@ class RoleCredential:
     password_env: str
 
 
-def _sqlstate_of(error: BaseException) -> str | None:
-    """SQLSTATE de la excepción o de la que la causó, sin mirar ningún texto."""
+#: SQLSTATE de «el servidor se apaga, arranca o no admite más conexiones»: se arregla esperando.
+_UNAVAILABLE_SQLSTATES = frozenset({"57P01", "57P02", "57P03", "53300"})
+_CONNECTION_EXCEPTION_CLASS = "08"
+
+
+def _error_with_sqlstate(error: BaseException) -> BaseException | None:
+    """La excepción de la cadena (o su `orig`) que lleva el SQLSTATE, sin mirar ningún texto."""
     seen: set[int] = set()
     current: BaseException | None = error
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         for candidate in (current, getattr(current, "orig", None)):
-            sqlstate = getattr(candidate, "sqlstate", None)
-            if isinstance(sqlstate, str):
-                return sqlstate
+            if isinstance(getattr(candidate, "sqlstate", None), str):
+                return candidate
         current = current.__cause__ or current.__context__
     return None
+
+
+def _sqlstate_of(error: BaseException) -> str | None:
+    carrier = _error_with_sqlstate(error)
+    return None if carrier is None else carrier.sqlstate  # type: ignore[attr-defined,no-any-return]
+
+
+def describe_postgres_failure(error: BaseException) -> str | None:
+    """Clase, SQLSTATE y mensaje principal de un error de PostgreSQL; `None` si no lo es.
+
+    No usa `str(error)`: el controlador le añade `DETAIL`, que puede llevar valores de fila.
+    """
+    carrier = _error_with_sqlstate(error)
+    if carrier is None:
+        return None
+    sqlstate: str = carrier.sqlstate  # type: ignore[attr-defined]
+    first_arg = carrier.args[0] if carrier.args else ""
+    main_message = str(first_arg).splitlines()[0] if str(first_arg) else type(carrier).__name__
+    return f"clase {sqlstate[:2]}, SQLSTATE {sqlstate}: {main_message}"
+
+
+def _is_connection_level(sqlstate: str | None) -> bool:
+    """Sin SQLSTATE (socket, timeout) o con uno de conexión/disponibilidad; cualquier otro es un error de SQL."""
+    if sqlstate is None:
+        return True
+    return sqlstate.startswith(_CONNECTION_EXCEPTION_CLASS) or sqlstate in _UNAVAILABLE_SQLSTATES
 
 
 def _describe_roles(roles: tuple[RoleCredential, ...]) -> str:
@@ -63,11 +94,12 @@ def classify_connection_failure(
     *,
     roles: tuple[RoleCredential, ...],
     database_name: str,
-) -> DatabaseUnavailableError | DatabaseRejectedError:
+) -> DatabaseUnavailableError | DatabaseRejectedError | None:
     """Convierte un fallo de conexión en el error que decide si se reintenta.
 
     `roles` son los roles que la fase protegida puede haber usado: si el servidor rechaza una
-    credencial sin decir cuál, el mensaje nombra todos los candidatos.
+    credencial sin decir cuál, el mensaje nombra todos los candidatos. Devuelve `None` si el fallo
+    es un error de SQL (columna inexistente, clave duplicada...) que no tiene que ver con la conexión.
     """
     sqlstate = _sqlstate_of(error)
     if sqlstate == SQLSTATE_INVALID_PASSWORD:
@@ -90,4 +122,19 @@ def classify_connection_failure(
             f"La base de datos «{database_name}» no existe en PostgreSQL. "
             f"Revisa la variable {DATABASE_NAME_ENV}; reintentar no lo arregla."
         )
+    if not _is_connection_level(sqlstate):
+        return None
     return DatabaseUnavailableError(str(error))
+
+
+def raise_classified_connection_failure(
+    error: Exception,
+    *,
+    roles: tuple[RoleCredential, ...],
+    database_name: str,
+) -> NoReturn:
+    """Lanza el fallo clasificado; si no es de conexión, relanza el original para que sea un fallo inesperado."""
+    classified = classify_connection_failure(error, roles=roles, database_name=database_name)
+    if classified is None:
+        raise error
+    raise classified from error

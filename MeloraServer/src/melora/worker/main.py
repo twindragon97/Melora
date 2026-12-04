@@ -29,12 +29,15 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import httpx
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
-from melora.data.connection_failure import RoleCredential, classify_connection_failure
+from melora.data.connection_failure import (
+    DATABASE_STARTUP_ERRORS,
+    RoleCredential,
+    raise_classified_connection_failure,
+)
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
 from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
@@ -110,12 +113,12 @@ async def check_schema_or_raise(settings: Settings) -> None:
     expected = code_head_revision()
     try:
         actual = await database_schema_version(settings)
-    except (OSError, SQLAlchemyError) as exc:
-        raise classify_connection_failure(
+    except DATABASE_STARTUP_ERRORS as exc:
+        raise_classified_connection_failure(
             exc,
             roles=(RoleCredential(settings.db_worker.user, DB_WORKER_USER_ENV, WORKER_PASSWORD_ENV),),
             database_name=settings.db_name,
-        ) from exc
+        )
 
     if actual != expected:
         raise SchemaMismatchError(
