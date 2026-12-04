@@ -196,7 +196,15 @@ def test_valor_que_no_es_url_no_se_repite_en_el_error(
 
 @pytest.mark.parametrize(
     "raw",
-    ["http://u:12/SECRET@host", "https://melora.example.com/a@b"],
+    [
+        "http://u:12/SECRET@host",
+        "https://melora.example.com/a@b",
+        "https://melora.example.com/api@SECRET",
+        "http://h/x@SECRET/more",
+        "http://h/a＠SECRET",
+        "http://h/a﹫SECRET",
+        "http://h/p@SECRET#f",
+    ],
 )
 def test_arroba_en_cualquier_parte_se_rechaza(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
     monkeypatch.setenv(PUBLIC_URL_ENV, raw)
@@ -204,21 +212,29 @@ def test_arroba_en_cualquier_parte_se_rechaza(monkeypatch: pytest.MonkeyPatch, r
     with pytest.raises(ConfigurationError, match="credenciales ni `@`") as excinfo:
         load_public_url()
 
-    assert "SECRET" not in str(excinfo.value)
+    mensaje = str(excinfo.value)
+    assert "SECRET" not in mensaje
+    assert re.search(r"recibido <https?://\*\*\*>", mensaje)
 
 
 @pytest.mark.parametrize(
     ("raw", "mostrado"),
     [
-        ("https://melora.example.com?x=s3cr3t-Valor", "https://melora.example.com?***"),
-        ("https://melora.example.com/#s3cr3t-Valor", "https://melora.example.com/#***"),
-        ("https://melora.example.com/a?", "https://melora.example.com/a?***"),
-        ("https://h/a?t=1#s3cr3t-Valor", "https://h/a?***"),
-        ("https://h/a#f?s3cr3t-Valor", "https://h/a#***"),
+        ("https://melora.example.com?x=s3cr3t-Valor", "https://melora.example.com"),
+        ("https://melora.example.com/#s3cr3t-Valor", "https://melora.example.com"),
+        ("https://melora.example.com/a?", "https://melora.example.com"),
+        ("https://h/a?t=1#s3cr3t-Valor", "https://h"),
+        ("https://h/a#f?s3cr3t-Valor", "https://h"),
         ("https://melora.example.com/?token=abc@def", "https://***"),
         ("https://melora.example.com/#frag=abc@def", "https://***"),
-        ("https://host/;token=ABC", "https://host/;***"),
-        ("https://melora.example.com/a;b", "https://melora.example.com/a;***"),
+        ("https://host/;token=ABC", "https://host"),
+        ("https://melora.example.com/a;b", "https://melora.example.com"),
+        ("http://[fe80::1]:8000/a;b", "http://[fe80::1]:8000"),
+        ("https://melora.example.com/api@SECRET", "https://***"),
+        ("http://h/x@SECRET/more", "http://***"),
+        ("http://h/a＠SECRET", "http://***"),
+        ("http://h/a﹫SECRET", "http://***"),
+        ("http://h/p@SECRET#f", "http://***"),
         ("https://u:p/ss@melora.example.com", "https://***"),
         ("https://u:SECRET", "https://***"),
         ("https://host:SECRET/", "https://***"),
@@ -240,9 +256,6 @@ def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
     assert "s3cr3t-Valor" not in mensaje
     for secreto in ("ABC", "SECRET"):
         assert secreto not in mensaje
-    for oculto in ("abc", "def", "melora.example.com"):
-        if oculto in raw and oculto not in mostrado:
-            assert oculto not in mensaje.split("recibido <", 1)[1].split(">", 1)[0]
     assert f"recibido <{mostrado}>" in mensaje
 
 
@@ -253,7 +266,7 @@ def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.Monk
         load_public_url()
 
     assert "pass" not in str(excinfo.value)
-    assert "recibido <https://***@melora.example.com>" in str(excinfo.value)
+    assert "recibido <https://***>" in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
@@ -274,7 +287,7 @@ def test_error_de_url_tapa_toda_la_credencial(
         load_public_url()
 
     mensaje = str(excinfo.value)
-    assert "***@melora.example.com" in mensaje
+    assert "melora.example.com" not in mensaje
     for secreto in filtrados:
         assert secreto not in mensaje
 

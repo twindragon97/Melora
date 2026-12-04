@@ -2111,8 +2111,9 @@ def load_public_url() -> str | None:
     rechaza esquema que no sea http/https, falta de host, credenciales,
     parámetros, query y fragmento. Se quita la barra final. `http` es válido pero
     avisa en el log. Se acepta el valor envuelto en un único par de comillas
-    iguales. El mensaje de error repite el valor recibido con el usuario y la
-    contraseña tapados, por si la URL mal formada los lleva.
+    iguales. El mensaje de error nunca repite el valor: muestra como mucho
+    esquema, host y puerto, y sólo si la URL es http(s) y no lleva `@`; en otro
+    caso, el esquema (si lo hay) y `***`.
     """
     from urllib.parse import urlsplit
 
@@ -2124,50 +2125,32 @@ def load_public_url() -> str | None:
     if not raw:
         return None
 
-    def is_interpretable() -> bool:
-        try:
-            urlsplit(raw).port  # noqa: B018 -- leerlo valida el puerto
-        except ValueError:
-            return False
-        return True
-
     def invalid(reason: str) -> ConfigurationError:
-        # NFKC iguala variantes como la arroba de ancho completo a los
-        # caracteres que se buscan abajo.
+        # NFKC iguala variantes como la arroba de ancho completo a la `@`.
         text = unicodedata.normalize("NFKC", raw)
-        # El esquema sólo se conserva si el valor empieza como un esquema real;
-        # si no, lo que precede a un `//` puede ser parte de la credencial.
         scheme_match = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", text)
         scheme = scheme_match.group(0) if scheme_match else ""
-        cut_marks = ("?", "#", ";")
-        if not is_interpretable():
-            # Sin estructura fiable no hay forma segura de separar la credencial.
-            shown = f"{scheme}***"
-        elif "@" in text:
-            # Se tapa todo hasta el último `@`: una contraseña puede contener `@` o `/`.
-            first_cut = min((i for i in (text.find(m) for m in cut_marks) if i >= 0), default=-1)
-            if 0 <= first_cut < text.rfind("@"):
-                # La última `@` cae en la query o el fragmento: lo que la sigue es
-                # parte de ese trozo, no un host, así que no se muestra nada.
-                shown = f"{scheme}***"
-            else:
-                host = text[len(scheme):].rpartition("@")[2]
-                shown = f"{scheme}***@{host}"
-        else:
-            # Sin `@` sólo se muestra un valor que sea una URL http(s) con host;
-            # cualquier otra cosa (`usuario:clave`, un token suelto) se tapa entera.
+        shown = f"{scheme}***"
+        # Regla única: sólo se muestra esquema, host y puerto de una URL http(s)
+        # sin `@`. Ruta, query y fragmento pueden llevar un secreto pegado.
+        if "@" not in text:
             try:
                 text_parts = urlsplit(text)
-                is_http_with_host = text_parts.scheme in ("http", "https") and bool(
-                    text_parts.hostname
-                )
+                port = text_parts.port
             except ValueError:
-                is_http_with_host = False
-            shown = text if is_http_with_host else f"{scheme}***"
-        # Query, fragmento y parámetros de ruta pueden llevar un token pegado por error.
-        cut = min((i for i in (shown.find(m) for m in cut_marks) if i >= 0), default=-1)
-        if cut >= 0:
-            shown = f"{shown[:cut]}{shown[cut]}***"
+                text_parts = None
+            host = text_parts.hostname if text_parts else None
+            if (
+                text_parts
+                and text_parts.scheme in ("http", "https")
+                and host
+                and re.fullmatch(r"[\w.:%-]+", host)
+                and text_parts.username is None
+                and text_parts.password is None
+            ):
+                host_shown = f"[{host}]" if ":" in host else host
+                port_shown = f":{port}" if port is not None else ""
+                shown = f"{text_parts.scheme}://{host_shown}{port_shown}"
         return ConfigurationError(
             f"{PUBLIC_URL_ENV} no es válida ({reason}); recibido <{shown}>; "
             "esperaba algo como http://192.168.1.10:8000"
