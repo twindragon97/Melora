@@ -1,7 +1,10 @@
 services:
   api:
+    image: melora-e2e/api:latest
     pull_policy: never
   worker:
+    image: melora-e2e/worker:latest
     pull_policy: never
   restore:
+    image: melora-e2e/api:latest
     pull_policy: never

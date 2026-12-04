@@ -1,6 +1,7 @@
 """Mide qué pasa al cambiar `MELORA_PUBLIC_URL` después del primer arranque del compose de despliegue.
 
-Son pruebas de línea base: afirman el comportamiento actual, no el deseado.
+Un único par de comillas iguales alrededor del valor se acepta; unas comillas desparejadas se rechazan
+y el error repite el valor recibido.
 """
 
 from __future__ import annotations
@@ -161,13 +162,11 @@ def _report(name: str, outcome: Outcome) -> None:
     )
 
 
-# Mensaje completo: «MELORA_PUBLIC_URL no es válida (el esquema debe ser http o https); esperaba
-# algo como http://192.168.1.10:8000». Se compara sin la tilde porque el arnés decodifica la
-# salida de docker con la página de códigos local de Windows.
-INVALID_SCHEME_MESSAGE = (
-    "(el esquema debe ser http o https); esperaba algo como http://192.168.1.10:8000"
-)
+INVALID_URL_EXPECTATION = "esperaba algo como http://192.168.1.10:8000"
+# Las comillas simples externas las consume el env-file: al contenedor llegan las dobles.
 LITERAL_QUOTES = "'\"http://192.168.1.50:8000\"'"
+UNBALANCED_QUOTES = "'\"http://192.168.1.50:8000'"
+VALID_BASE = "http://192.168.1.50:8000"
 
 
 def _assert_both_up(outcome: Outcome, expected_link_base: str, *, uses_public_url: bool) -> None:
@@ -179,7 +178,8 @@ def _assert_both_up(outcome: Outcome, expected_link_base: str, *, uses_public_ur
 
 def _assert_rejected_scheme(outcome: Outcome, service: str) -> None:
     log = outcome.api_log if service == "api" else outcome.worker_log
-    assert INVALID_SCHEME_MESSAGE in log
+    assert "recibido <" in log
+    assert INVALID_URL_EXPECTATION in log
     # El proceso sale con código 2 y el compose lo reinicia en bucle.
     state = outcome.api_state if service == "api" else outcome.worker_state
     assert state == "restarting"
@@ -215,9 +215,15 @@ def test_vaciar_la_variable_vuelve_a_la_base_del_cliente(stack: ComposeStack) ->
     _assert_both_up(outcome, INVITATION_CLIENT_BASE, uses_public_url=False)
 
 
-def test_comillas_literales_impiden_arrancar_la_api(stack: ComposeStack) -> None:
+def test_comillas_literales_se_aceptan(stack: ComposeStack) -> None:
     outcome = apply_and_measure(stack, MELORA_PUBLIC_URL=LITERAL_QUOTES)
     _report("comillas_literales", outcome)
+    _assert_both_up(outcome, VALID_BASE, uses_public_url=True)
+
+
+def test_comillas_desparejadas_impiden_arrancar_la_api(stack: ComposeStack) -> None:
+    outcome = apply_and_measure(stack, MELORA_PUBLIC_URL=UNBALANCED_QUOTES)
+    _report("comillas_desparejadas", outcome)
     _assert_rejected_scheme(outcome, "api")
     # El worker depende de que la api esté sana, así que ni siquiera llega a crearse.
     assert outcome.worker_state == "created"
@@ -225,28 +231,37 @@ def test_comillas_literales_impiden_arrancar_la_api(stack: ComposeStack) -> None
     assert outcome.invitation_link is None
 
 
-def test_api_invalida_y_worker_valida(per_service_stack: ComposeStack) -> None:
+def test_api_con_comillas_y_worker_valida(per_service_stack: ComposeStack) -> None:
     outcome = apply_and_measure(
         per_service_stack,
         E2E_API_PUBLIC_URL=LITERAL_QUOTES,
-        E2E_WORKER_PUBLIC_URL="http://192.168.1.50:8000",
+        E2E_WORKER_PUBLIC_URL=VALID_BASE,
     )
-    _report("api invalida / worker valida", outcome)
-    _assert_rejected_scheme(outcome, "api")
-    assert outcome.worker_state == "created"
+    _report("api con comillas / worker valida", outcome)
+    _assert_both_up(outcome, VALID_BASE, uses_public_url=True)
 
 
-def test_api_valida_y_worker_invalida(per_service_stack: ComposeStack) -> None:
+def test_api_valida_y_worker_con_comillas(per_service_stack: ComposeStack) -> None:
     outcome = apply_and_measure(
         per_service_stack,
-        E2E_API_PUBLIC_URL="http://192.168.1.50:8000",
+        E2E_API_PUBLIC_URL=VALID_BASE,
         E2E_WORKER_PUBLIC_URL=LITERAL_QUOTES,
     )
-    _report("api valida / worker invalida", outcome)
+    _report("api valida / worker con comillas", outcome)
+    _assert_both_up(outcome, VALID_BASE, uses_public_url=True)
+
+
+def test_api_valida_y_worker_con_comillas_desparejadas(per_service_stack: ComposeStack) -> None:
+    outcome = apply_and_measure(
+        per_service_stack,
+        E2E_API_PUBLIC_URL=VALID_BASE,
+        E2E_WORKER_PUBLIC_URL=UNBALANCED_QUOTES,
+    )
+    _report("api valida / worker desparejada", outcome)
     # La api sigue sirviendo y emite enlaces; sólo el worker cae en bucle.
     assert outcome.api_up
     assert outcome.invitation_link is not None
-    assert outcome.invitation_link.startswith("http://192.168.1.50:8000/invite/")
+    assert outcome.invitation_link.startswith(f"{VALID_BASE}/invite/")
     _assert_rejected_scheme(outcome, "worker")
 
 

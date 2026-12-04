@@ -22,8 +22,8 @@ DEPLOY_COMPOSE = SERVER_ROOT / "deploy" / "docker-compose.yml"
 OVERRIDE_COMPOSE = Path(__file__).resolve().parent / "compose.override.yml"
 
 IMAGE_TARGETS = {
-    "melora-api": "ghcr.io/twindragon97/melora-api:latest",
-    "melora-worker": "ghcr.io/twindragon97/melora-worker:latest",
+    "melora-api": "melora-e2e/api:latest",
+    "melora-worker": "melora-e2e/worker:latest",
 }
 REQUIRED_PASSWORD_VARIABLES = (
     "MELORA_DB_SUPERUSER_PASSWORD",
@@ -102,6 +102,8 @@ class ComposeStack:
             cwd=SERVER_ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             env={**os.environ, "MSYS_NO_PATHCONV": "1"},
         )
@@ -167,7 +169,7 @@ def write_env_file(path: Path, port: int, extra_env: Mapping[str, str] | None = 
 
 @pytest.fixture(scope="session")
 def e2e_images() -> None:
-    """Construye las imágenes de api y worker con las etiquetas que usa el compose de despliegue."""
+    """Construye las imágenes de api y worker con etiquetas propias de las pruebas, para no pisar la imagen publicada."""
     for target, tag in IMAGE_TARGETS.items():
         subprocess.run(
             ["docker", "build", "--target", target, "-t", tag, str(SERVER_ROOT)],
