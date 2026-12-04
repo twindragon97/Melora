@@ -26,6 +26,11 @@ namespace wss = winrt::Windows::Storage::Streams;
 // normal playback progress that consumers extrapolate themselves.
 constexpr int64_t kTimelineDriftToleranceMs = 1000;
 
+// Artwork sources with a side beyond this are not decoded at all; the SMTC
+// thumbnail is re-encoded with its longer side at most kArtworkSide pixels.
+constexpr uint32_t kMaxArtworkSourceSide = 8192;
+constexpr uint32_t kArtworkSide = 512;
+
 wf::TimeSpan MsToTimeSpan(int64_t ms) {
   return std::chrono::duration_cast<wf::TimeSpan>(
       std::chrono::milliseconds((std::max)(ms, int64_t{0})));
@@ -359,18 +364,59 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
         [dispatcher = dispatcher_, weak = weak_from_this(), generation](
             const wf::IAsyncOperation<ws::StorageFile>& op,
             wf::AsyncStatus status) {
-          if (status != wf::AsyncStatus::Completed) return;
+          if (status == wf::AsyncStatus::Canceled) return;
+          if (status == wf::AsyncStatus::Error) {
+            // The path is deliberately not logged: it is the user's.
+            std::cerr << "audio_service_win: artwork could not be prepared: 0x"
+                      << std::hex << static_cast<uint32_t>(op.ErrorCode().value)
+                      << std::dec << std::endl;
+            return;
+          }
           try {
             // The Windows media panel does not show WebP thumbnails (measured:
             // same image as PNG shows, as WebP does not), so re-encode to PNG.
-            // Waiting with get() is fine here: this is a thread-pool (MTA)
-            // thread, never the platform thread.
+            // Waiting with get() is fine here: observed behaviour of the
+            // Storage broker is that this completion runs on a thread-pool
+            // (MTA) thread, not the platform thread; it is not a documented
+            // guarantee.
             auto file = op.GetResults();
             auto source = file.OpenReadAsync().get();
             auto decoder = wgi::BitmapDecoder::CreateAsync(source).get();
-            auto bitmap = wgi::SoftwareBitmap::Convert(
-                decoder.GetSoftwareBitmapAsync().get(),
-                wgi::BitmapPixelFormat::Bgra8, wgi::BitmapAlphaMode::Premultiplied);
+            const uint32_t source_width = decoder.PixelWidth();
+            const uint32_t source_height = decoder.PixelHeight();
+            if (source_width == 0 || source_height == 0 ||
+                source_width > kMaxArtworkSourceSide ||
+                source_height > kMaxArtworkSourceSide) {
+              std::cerr << "audio_service_win: artwork could not be prepared: "
+                           "unsupported size "
+                        << source_width << "x" << source_height << std::endl;
+              source.Close();
+              return;
+            }
+            // Decode already scaled down so the full-resolution bitmap is
+            // never held; this also yields Bgra8 without a second copy.
+            wgi::BitmapTransform transform;
+            const uint32_t longest_side = (std::max)(source_width, source_height);
+            if (longest_side > kArtworkSide) {
+              transform.ScaledWidth(static_cast<uint32_t>(
+                  (std::max)(uint64_t{1}, uint64_t{source_width} * kArtworkSide /
+                                              longest_side)));
+              transform.ScaledHeight(static_cast<uint32_t>(
+                  (std::max)(uint64_t{1}, uint64_t{source_height} * kArtworkSide /
+                                              longest_side)));
+              transform.InterpolationMode(wgi::BitmapInterpolationMode::Fant);
+            }
+            auto bitmap =
+                decoder
+                    .GetSoftwareBitmapAsync(
+                        wgi::BitmapPixelFormat::Bgra8,
+                        wgi::BitmapAlphaMode::Straight, transform,
+                        wgi::ExifOrientationMode::RespectExifOrientation,
+                        wgi::ColorManagementMode::DoNotColorManage)
+                    .get();
+            // Do not keep the cache file open while encoding: clearing the
+            // cache on sign-out could fail on a sharing violation.
+            source.Close();
             wss::InMemoryRandomAccessStream png;
             auto encoder =
                 wgi::BitmapEncoder::CreateAsync(wgi::BitmapEncoder::PngEncoderId(),

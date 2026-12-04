@@ -62,8 +62,24 @@ image as PNG shows, as WebP does not, even with a `.webp` extension). Melora's
 cached covers are extensionless WebP, so `LoadLocalArtwork` now decodes the file
 with `BitmapDecoder`, re-encodes it as PNG into an `InMemoryRandomAccessStream`
 and hands `RandomAccessStreamReference::CreateFromStream` to `ApplyArtwork`.
-It runs on the thread-pool completion (MTA), where `.get()` is allowed. Failures
-no longer vanish: they are written to `std::cerr` as
-`audio_service_win: artwork could not be prepared ...`.
+It runs on the thread-pool completion (MTA), where `.get()` is allowed (observed
+behaviour of the Storage broker, not a documented guarantee).
+
+- Size cap: after creating the decoder, an image with a zero side or a side
+  above 8192 px (`kMaxArtworkSourceSide`) is not decoded; a line with its
+  dimensions is logged.
+- Downscale: the bitmap is decoded already scaled with a `BitmapTransform`
+  (Fant interpolation) so the longer side is at most 512 px (`kArtworkSide`),
+  keeping the aspect ratio; images already within 512 px are not scaled. This
+  replaces `SoftwareBitmap::Convert`, so there is no second full-size copy.
+- Alpha is decoded as `Straight` (the canonical mode for PNG), not
+  `Premultiplied`.
+- The source stream is closed right after the bitmap is obtained, so the cache
+  file is not held open while encoding (clearing the cache could otherwise fail
+  on a sharing violation).
+- Failures no longer vanish: they are written to `std::cerr` as
+  `audio_service_win: artwork could not be prepared ...`. This includes a file
+  that cannot be opened (missing/unreadable), logged as the HRESULT only,
+  without the path. A cancelled open stays silent.
 
 Do not update this package without redoing the patches.
