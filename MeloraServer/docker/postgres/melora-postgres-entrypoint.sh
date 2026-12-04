@@ -21,9 +21,11 @@ set -Eeuo pipefail
 # Ninguna contraseña pasa por `argv`, ni se imprime: los ficheros se escriben desde
 # una tubería con `umask` restrictivo, y quien las aplica es `01-init-roles.sh`,
 # que las lee desde psql. Sobre un volumen ya creado, las variables
-# `MELORA_DB_*_PASSWORD` se retiran del entorno antes de ceder el control, para que
-# no queden legibles en el entorno del servidor definitivo; en el primer arranque
-# las necesita el script de inicialización del oficial y se conservan.
+# `MELORA_DB_*_PASSWORD` y `POSTGRES_PASSWORD` se retiran del entorno antes de ceder
+# el control, para que no queden legibles en el entorno del servidor definitivo; en
+# el primer arranque las necesita el script de inicialización del oficial y se
+# conservan. Si la del superusuario viene de fichero, el oficial la vuelve a
+# exportar en cada arranque y desde aquí no se puede evitar.
 
 SECRETS_DIR="${MELORA_DB_SECRETS_DIR:-/run/melora/db}"
 OFFICIAL_ENTRYPOINT=/usr/local/bin/docker-entrypoint.sh
@@ -40,8 +42,8 @@ declare -A PASSWORD_VARIABLE=(
 )
 ROLE_NAMES=(superuser owner app worker backup)
 
-# Misma condición que el oficial para preparar el entorno: la orden es `postgres`
-# y no se pide ayuda ni versión ni un valor de configuración.
+# La condición del oficial para preparar el entorno (la orden es `postgres` y no se
+# pide ayuda ni versión), más `-C`, que consulta un valor sin arrancar el servidor.
 should_prepare_server() {
     local argument
     if [ "${1:-}" != postgres ]; then
@@ -193,7 +195,7 @@ if should_prepare_server "$@"; then
         align_roles_with_files
         # Ya alineado y sin script de inicialización por delante: no hacen falta.
         unset MELORA_DB_OWNER_PASSWORD MELORA_DB_APP_PASSWORD \
-            MELORA_DB_WORKER_PASSWORD MELORA_DB_BACKUP_PASSWORD
+            MELORA_DB_WORKER_PASSWORD MELORA_DB_BACKUP_PASSWORD POSTGRES_PASSWORD
     fi
 fi
 exec "$OFFICIAL_ENTRYPOINT" "$@"

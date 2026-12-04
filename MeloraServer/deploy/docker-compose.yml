@@ -32,7 +32,8 @@ x-casaos:
   category: Media
 
 # Lo que comparten los dos procesos: dónde está la base y los NOMBRES de los cuatro roles (no son secretos).
-# Las contraseñas no se comparten: cada servicio recibe sólo la del rol que le toca (ADR-0004 §7.1).
+# Las contraseñas no están en el `.env`: las genera postgres en volúmenes `dbsecret-*` y cada servicio monta,
+# en sólo lectura, únicamente la del rol que le toca.
 x-melora-database-env: &melora-database-env
   MELORA_DB_HOST: postgres
   MELORA_DB_PORT: "5432"
@@ -58,16 +59,22 @@ services:
       <<: *melora-database-env
       POSTGRES_DB: postgres
       POSTGRES_USER: ${MELORA_DB_SUPERUSER_USER:-postgres}
-      POSTGRES_PASSWORD: ${MELORA_DB_SUPERUSER_PASSWORD:?define MELORA_DB_SUPERUSER_PASSWORD en .env}
-      # Las contraseñas de los cuatro roles viven sólo aquí (las necesita 01-init-roles.sh).
-      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
-      MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?define MELORA_DB_APP_PASSWORD en .env}
-      MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD:?define MELORA_DB_WORKER_PASSWORD en .env}
-      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD:?define MELORA_DB_BACKUP_PASSWORD en .env}
+    # El envoltorio genera las contraseñas de los cinco roles en los volúmenes `dbsecret-*` (los únicos
+    # donde postgres escribe) y alinea los roles; después cede al punto de entrada oficial.
+    entrypoint: ["bash", "/usr/local/bin/melora-postgres-entrypoint.sh"]
+    command: ["postgres"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-    # Script que crea los roles y la base la PRIMERA vez (volumen vacío); ver `configs:` al final.
+      - dbsecret-superuser:/run/melora/db/superuser
+      - dbsecret-owner:/run/melora/db/owner
+      - dbsecret-app:/run/melora/db/app
+      - dbsecret-worker:/run/melora/db/worker
+      - dbsecret-backup:/run/melora/db/backup
+    # Envoltorio y script de roles (este crea los roles y la base); ver `configs:` al final.
     configs:
+      - source: postgres_entrypoint
+        target: /usr/local/bin/melora-postgres-entrypoint.sh
+        mode: 0555
       - source: postgres_init_roles
         target: /docker-entrypoint-initdb.d/01-init-roles.sh
         mode: 0555
@@ -85,11 +92,6 @@ services:
         condition: service_healthy
     environment:
       <<: [*melora-database-env, *melora-user-env]
-      # `api` migra como melora_owner y sirve como melora_app. No recibe la contraseña de melora_worker.
-      # Recibe la de melora_backup (sólo lectura, ADR-0044) para las copias de seguridad.
-      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
-      MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?define MELORA_DB_APP_PASSWORD en .env}
-      MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD:?define MELORA_DB_BACKUP_PASSWORD en .env}
       MELORA_API_HOST: "0.0.0.0"
       MELORA_API_PORT: "8000"
       # Bootstrap del Owner (ADR-0006 §7): sólo se leen si no hay ya un Owner activo. Si faltan y no hay
@@ -124,6 +126,11 @@ services:
       # Destino de las copias (ADR-0044): sólo `api`, con escritura, FUERA de /data. Vacía = volumen
       # `backups`; con una ruta, un bind del anfitrión (p. ej. un disco externo).
       - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups
+      # Contraseñas de base de sólo lectura: `api` migra como owner, sirve como app y copia como backup.
+      # No recibe la del worker. Se leen de la ruta por defecto, sin variables.
+      - dbsecret-owner:/run/melora/db/owner:ro
+      - dbsecret-app:/run/melora/db/app:ro
+      - dbsecret-backup:/run/melora/db/backup:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
       interval: 10s
@@ -144,10 +151,10 @@ services:
         condition: service_healthy
     environment:
       <<: [*melora-database-env, *melora-user-env]
-      MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
     volumes:
+      - dbsecret-owner:/run/melora/db/owner:ro
       - media:/data/media
       - artwork:/data/artwork
       - instance:/data/instance
@@ -165,8 +172,6 @@ services:
         condition: service_healthy
     environment:
       <<: [*melora-database-env, *melora-user-env]
-      # El worker sólo recibe melora_worker: ni owner, ni app, ni backup.
-      MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD:?define MELORA_DB_WORKER_PASSWORD en .env}
       MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
       # D-349: 4 slots, el tope de `max_parallel_jobs`.
       MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-4}
@@ -182,6 +187,8 @@ services:
       - cache:/data/cache
       - instance:/data/instance:ro
       - toolchain:/data/toolchain
+      # El worker sólo ve la contraseña de melora_worker: ni owner, ni app, ni backup.
+      - dbsecret-worker:/run/melora/db/worker:ro
       # Sólo lectura: quien genera la clave es `api`.
       - keyring:/keyring:ro
 
@@ -501,9 +508,11 @@ configs:
       # Ninguna contraseña pasa por `argv`, ni se imprime: los ficheros se escriben desde
       # una tubería con `umask` restrictivo, y quien las aplica es `01-init-roles.sh`,
       # que las lee desde psql. Sobre un volumen ya creado, las variables
-      # `MELORA_DB_*_PASSWORD` se retiran del entorno antes de ceder el control, para que
-      # no queden legibles en el entorno del servidor definitivo; en el primer arranque
-      # las necesita el script de inicialización del oficial y se conservan.
+      # `MELORA_DB_*_PASSWORD` y `POSTGRES_PASSWORD` se retiran del entorno antes de ceder
+      # el control, para que no queden legibles en el entorno del servidor definitivo; en
+      # el primer arranque las necesita el script de inicialización del oficial y se
+      # conservan. Si la del superusuario viene de fichero, el oficial la vuelve a
+      # exportar en cada arranque y desde aquí no se puede evitar.
 
       SECRETS_DIR="$${MELORA_DB_SECRETS_DIR:-/run/melora/db}"
       OFFICIAL_ENTRYPOINT=/usr/local/bin/docker-entrypoint.sh
@@ -520,8 +529,8 @@ configs:
       )
       ROLE_NAMES=(superuser owner app worker backup)
 
-      # Misma condición que el oficial para preparar el entorno: la orden es `postgres`
-      # y no se pide ayuda ni versión ni un valor de configuración.
+      # La condición del oficial para preparar el entorno (la orden es `postgres` y no se
+      # pide ayuda ni versión), más `-C`, que consulta un valor sin arrancar el servidor.
       should_prepare_server() {
           local argument
           if [ "$${1:-}" != postgres ]; then
@@ -673,13 +682,18 @@ configs:
               align_roles_with_files
               # Ya alineado y sin script de inicialización por delante: no hacen falta.
               unset MELORA_DB_OWNER_PASSWORD MELORA_DB_APP_PASSWORD \
-                  MELORA_DB_WORKER_PASSWORD MELORA_DB_BACKUP_PASSWORD
+                  MELORA_DB_WORKER_PASSWORD MELORA_DB_BACKUP_PASSWORD POSTGRES_PASSWORD
           fi
       fi
       exec "$$OFFICIAL_ENTRYPOINT" "$$@"
 
 volumes:
   pgdata:
+  dbsecret-superuser:
+  dbsecret-owner:
+  dbsecret-app:
+  dbsecret-worker:
+  dbsecret-backup:
   media:
   artwork:
   cache:
