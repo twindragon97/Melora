@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from melora.entrypoints import api_entrypoint, worker_entrypoint
+from melora.identity.passwords import TIME_COST_ENV
 from melora.platform.config import PUBLIC_URL_ENV, SEARCH_RESULT_DAILY_CAP_ENV
 from melora.platform.config_validation import validate_configuration
+from tests.conftest import isolate_from_real_dotenv
 
 
 @pytest.fixture
-def two_invalid_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+def two_invalid_variables(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
     monkeypatch.setenv(PUBLIC_URL_ENV, "ftp://nas.local")
     monkeypatch.setenv(SEARCH_RESULT_DAILY_CAP_ENV, "muchos")
 
@@ -46,6 +50,28 @@ def test_api_does_not_migrate_or_touch_storage_when_configuration_is_invalid(
     assert "Configuración inválida (2 errores):" in caplog.text
     assert PUBLIC_URL_ENV in caplog.text
     assert SEARCH_RESULT_DAILY_CAP_ENV in caplog.text
+
+
+def test_invalid_argon2_variable_stops_the_api_before_migrating(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    calls: list[str] = []
+
+    async def fake_prepare(settings: object) -> None:
+        calls.append("prepare")
+
+    monkeypatch.setenv(TIME_COST_ENV, "1")
+    monkeypatch.setattr(api_entrypoint, "_prepare", fake_prepare)
+    monkeypatch.setattr(api_entrypoint, "apply_migrations", lambda: calls.append("migrate"))
+    monkeypatch.setattr(api_entrypoint, "_storage_is_accessible", lambda: calls.append("storage") or True)
+
+    with caplog.at_level(logging.ERROR):
+        exit_code = api_entrypoint.run(object())  # type: ignore[arg-type]
+
+    assert exit_code == 1
+    assert calls == []
+    assert TIME_COST_ENV in caplog.text
 
 
 def test_worker_does_not_claim_jobs_when_configuration_is_invalid(

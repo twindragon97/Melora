@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from melora.entrypoints import api_entrypoint, cli, worker_entrypoint
 from melora.platform import config as platform_config
 from melora.platform.config import LASTFM_API_KEY_ENV, LASTFM_SHARED_SECRET_ENV, PUBLIC_URL_ENV
 from melora.platform.errors import ConfigurationError
+from tests.conftest import isolate_from_real_dotenv
 
 DATABASE_VARIABLE = "MELORA_DB_HOST"
 
 
 @pytest.fixture
-def three_invalid_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def three_invalid_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+
     def failing_load_settings() -> object:
         raise ConfigurationError(f"Falta la variable de entorno {DATABASE_VARIABLE}")
 

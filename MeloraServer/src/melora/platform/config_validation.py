@@ -1,5 +1,8 @@
 """Validación conjunta de la configuración de entorno, antes de tocar la base.
 
+Casi todos los cargadores viven en `config.py`; los de otros módulos (los parámetros de
+Argon2 de `identity.passwords`) se añaden a la misma tupla.
+
 Cada `load_*` falla con el primer valor inválido que encuentra. Si un operador tiene
 tres variables mal puestas, el contenedor arrancaría y caería tres veces, y en un panel
 de NAS eso obliga a corregirlas de una en una. Aquí se llama a todos y se devuelven
@@ -15,6 +18,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from melora.identity.passwords import load_password_hashing_settings
 from melora.platform import config
 from melora.platform.errors import ConfigurationError
 
@@ -67,6 +71,7 @@ _LOADERS: tuple[Callable[[], object], ...] = (
     config.load_public_url,
     config.load_playlist_import_runner_settings,
     config.load_loved_sync_runner_settings,
+    load_password_hashing_settings,
 )
 
 
