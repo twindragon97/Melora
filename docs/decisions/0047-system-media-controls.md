@@ -274,7 +274,7 @@ reportado arriba; la incidencia abierta #5 describe otro defecto de 0.0.3.
      de la plataforma. No se escribe nada en disco, así que no hay copia que vaciar al cerrar sesión (D-249).
    - Un fallo se escribe en `stderr` (`audio_service_win: artwork could not be prepared`) y la pista sale sin
      carátula, como antes. Sólo se escribe el HRESULT, las dimensiones o un texto fijo, nunca la ruta ni el mensaje
-     del sistema.
+     del sistema; por eso la apertura del fichero no pasa por `Guarded`, que sí escribe ese mensaje.
    - **Endurecimiento tras revisión y auditoría:** una fuente con un lado 0 o mayor de 4096 px no se decodifica; el
      resto se decodifica ya reducida a 512 px por el lado mayor. Esto **acota** la memoria (peor caso ~64 MiB
      transitorios por carga, según el códec), no la elimina. El fichero de la caché se cierra antes de codificar.

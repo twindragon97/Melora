@@ -282,8 +282,14 @@ owner.
 - **Cierre con la carga de carátula en curso:** 12/12 limpios por el botón a 400 ms de «siguiente» y 8/8 por SMTC a
   150 ms. Ahora sí ejercitan la carga de carátula, que en la segunda tanda no llegaba a ocurrir.
 - **Tras el endurecimiento de revisión y auditoría** (tope de 4096 px, escalado a 512 px y registro sin ruta): la
-  miniatura sigue presente al reproducir y tras «siguiente»; cierres 8/8 + 4/4 limpios sobre la build intermedia y
-  4/4 + 2/2 sobre la final; ninguna línea de error del plugin.
+  miniatura sigue presente al reproducir y tras «siguiente»; cierres 8/8 + 4/4 limpios sobre `ed230344` y 4/4 + 2/2
+  sobre `25616a04`; ninguna línea de error del plugin.
+- **Build entregada, `f4f7d764`** (el fallo síncrono al abrir la carátula tampoco escribe la ruta; cerraba un BLOCK de
+  re-revisión): miniatura presente al reproducir y tras «siguiente», cierres 4/4 por el botón y 2/2 por SMTC limpios,
+  ninguna línea del plugin en stderr. Revisión y auditoría de ese diff: PASS.
+- **Nits anotados, sin arreglar:** los dos bloques de `catch` de `LoadLocalArtwork` repiten texto y no distinguen el
+  fallo síncrono del asíncrono en el registro; y varias decodificaciones pueden solaparse al saltar pistas deprisa
+  (ADR-0047 §10.3).
 
 ### P8 — Desmontaje al cerrar sesión
 
