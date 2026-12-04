@@ -358,7 +358,9 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
   // Resolving a StorageFile is async; never wait for it here. Completion runs
   // on a thread-pool thread and hands the (agile) result to the platform
   // thread, where it is applied only if the track is still current.
-  Guarded("load artwork file", [&] {
+  // Not Guarded: Guarded logs the system message, which for a file lookup can
+  // include the user's path. Nothing may escape (platform thread).
+  try {
     auto operation = ws::StorageFile::GetFileFromPathAsync(path);
     operation.Completed(
         [dispatcher = dispatcher_, weak = weak_from_this(), generation](
@@ -450,7 +452,17 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
                          "(unknown error)" << std::endl;
           }
         });
-  });
+  } catch (const winrt::hresult_error& error) {
+    std::cerr << "audio_service_win: artwork could not be prepared: 0x"
+              << std::hex << static_cast<uint32_t>(error.code().value)
+              << std::dec << std::endl;
+  } catch (const std::exception&) {
+    std::cerr << "audio_service_win: artwork could not be prepared "
+                 "(standard exception)" << std::endl;
+  } catch (...) {
+    std::cerr << "audio_service_win: artwork could not be prepared "
+                 "(unknown error)" << std::endl;
+  }
 }
 
 void SmtcSession::ApplyArtwork(
