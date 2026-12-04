@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-436 · M26: usuario del contenedor y carpeta de copias (2026-12-04, decidida)
+
+Tras medir P1a (la imagen corre como UID 999 y no puede escribir en carpetas del anfitrión de otro usuario), el owner
+decide sobre ADR-0051, que pasa a Accepted:
+1. El compose publicado trae `PUID`/`PGID` **1000 por defecto**; las instalaciones existentes re-`chown`an una vez sus
+   volúmenes internos al actualizar.
+2. Si `/backups` no se puede escribir al arrancar, Melora **arranca sin copias y avisa** en Administración; la carpeta
+   de pistas sí impide arrancar.
+
 ### D-435 · M26: plan aprobado (2026-12-04, decidida)
 
 El owner aprueba `docs/specifications/m26-hardening.md` (P0-P28) y pasa a Accepted ADR-0048 (contraseñas internas
