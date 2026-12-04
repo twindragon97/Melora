@@ -1,11 +1,13 @@
 """Las contraseñas de base del compose de despliegue viajan por volúmenes, no por el entorno.
 
 Postgres es el único que escribe en los volúmenes `dbsecret-*` (los genera su envoltorio); cada servicio
-monta en sólo lectura únicamente el del rol que usa. Si otro servicio pudiera escribir, plantaría un
+monta en sólo lectura sólo los de los roles que usa. Si otro servicio pudiera escribir, plantaría un
 fichero que la alineación de roles aplicaría como contraseña.
 """
 
 from __future__ import annotations
+
+import re
 
 import pytest
 import yaml
@@ -38,7 +40,8 @@ def _normalized_mount(entry: str | dict) -> tuple[str, str, str]:
     if isinstance(entry, dict):
         mode = "ro" if entry.get("read_only") else "rw"
         return str(entry.get("source", "")), str(entry["target"]), mode
-    parts = str(entry).split(":")
+    # Una interpolación con defecto (`${VAR:-x}`) lleva sus propios `:`; se sustituye antes de partir.
+    parts = re.sub(r"\$\{[^}]*\}", "interpolado", str(entry)).split(":")
     if len(parts) == 1:
         return "", parts[0], "rw"
     return parts[0], parts[1], parts[2] if len(parts) > 2 else "rw"
@@ -87,6 +90,15 @@ def test_no_service_mounts_a_parent_of_the_secrets_directory() -> None:
     for name, service in _services().items():
         for _, target, _ in map(_normalized_mount, service.get("volumes", [])):
             assert (target.rstrip("/") or "/") not in forbidden, f"{name} monta {target}"
+
+
+def test_no_service_puts_a_tmpfs_over_the_secrets_directory() -> None:
+    for name, service in _services().items():
+        tmpfs = service.get("tmpfs", [])
+        targets = [tmpfs] if isinstance(tmpfs, str) else tmpfs
+        for target in targets:
+            path = str(target).partition(":")[0]
+            assert not _is_secrets_path_or_parent(path), f"{name} pone un tmpfs en {path}"
 
 
 def test_no_service_receives_a_database_password_in_its_environment() -> None:

@@ -100,7 +100,8 @@ Las genera `postgres` la primera vez que arranca: 32 bytes aleatorios en hexadec
 sólo lectura, las de los roles que necesitan; la del superusuario sólo la ve `postgres`. En cada arranque
 `postgres` alinea los roles con esos ficheros.
 
-Para leer una (p. ej. para conectar pgAdmin), cambiando el rol:
+Para leer una, cambiando el rol (`postgres` no publica ningún puerto: una herramienta externa como pgAdmin
+necesita estar en la red del compose o que expongas el puerto a propósito):
 
 ```sh
 docker compose exec postgres cat /run/melora/db/superuser/password
