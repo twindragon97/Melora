@@ -226,6 +226,24 @@ hace nada ni en la app; hay que usar «Play» del mix); `expand-settings` mueve 
   ni error nativo.
 - **Agente:** `test-verifier` (u orquestador, según quién tenga la máquina).
 
+**P7 en curso (2026-12-04, orquestador), build release de `34fc27d5` contra `localhost:8000`.** Medido por WinRT
+(`GlobalSystemMediaTransportControlsSessionManager`) y teclas multimedia globales (`keybd_event`), con permiso del
+owner.
+
+- **W1 parcial:** la sesión `melora_client.exe` aparece con título y artista correctos, siguiente/anterior
+  habilitados. **Carátula ausente** (`Thumbnail` nulo) aunque la app la pinta y la caché de disco tiene 84 ficheros.
+  El resolvedor no deja traza («carátula no disponible» no aparece), así que devuelve `null` sin excepción, o la
+  comprobación de `_isInsideArtworkCache` la rechaza. **Defecto W-D2, sin causa todavía.**
+- **W2 parcial:** siguiente y anterior con Melora sin foco cambian de pista. Minimizada, sin medir.
+- **W6 FALLA — regresión de M31 (defecto W-D1):** cerrar la ventana termina con `0xC000041D`
+  (`STATUS_FATAL_USER_CALLBACK_EXCEPTION`) en `flutter_windows.dll`, 130-140 ms tras `CloseMainWindow`. Pasa
+  **sonando y también con sesión iniciada sin haber reproducido nada**. La versión instalada anterior a M31 (sin
+  `audio_service_win`), mismo escenario: **código 0x0**. El 60-días del visor de eventos no tiene otros fallos de
+  release.
+- **W4 sin medir:** la posición leída es siempre 0 s porque el puente no republica cada tick; hay que leer
+  `LastUpdatedTime` o mirar el panel real.
+- W3 y W5 sin medir.
+
 ### P8 — Desmontaje al cerrar sesión
 
 - **Objetivo:** ADR-0047 §9.1. `_clearUserScopedState` llama a `tearDown()` del handler junto al `stop()` del motor;
