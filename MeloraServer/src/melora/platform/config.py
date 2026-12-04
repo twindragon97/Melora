@@ -2048,7 +2048,6 @@ def load_public_url() -> str | None:
     iguales. El mensaje de error repite el valor recibido con el usuario y la
     contraseña tapados, por si la URL mal formada los lleva.
     """
-    import re
     from urllib.parse import urlsplit
 
     load_dotenv_into_environ()
@@ -2060,7 +2059,14 @@ def load_public_url() -> str | None:
         return None
 
     def invalid(reason: str) -> ConfigurationError:
-        shown = re.sub(r"//[^/@]*@", "//***@", raw)
+        # Se tapa todo hasta el último `@`: una contraseña puede contener `@` o `/`.
+        shown = raw
+        if "@" in raw:
+            scheme, separator, rest = raw.partition("//")
+            if not separator:
+                scheme, rest = "", raw
+            host = rest.rpartition("@")[2]
+            shown = f"{scheme}{separator}***@{host}"
         return ConfigurationError(
             f"{PUBLIC_URL_ENV} no es válida ({reason}); recibido <{shown}>; "
             "esperaba algo como http://192.168.1.10:8000"

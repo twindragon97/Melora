@@ -197,6 +197,28 @@ def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize(
+    ("raw", "filtrados"),
+    [
+        ("https://u:p@ss@melora.example.com", ["p@ss", "ss", "u:p"]),
+        ("https://u:p/ss@melora.example.com", ["p/ss", "ss", "u:p"]),
+        ("user:pass@melora.example.com", ["pass", "user"]),
+    ],
+)
+def test_error_de_url_tapa_toda_la_credencial(
+    monkeypatch: pytest.MonkeyPatch, raw: str, filtrados: list[str]
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+
+    with pytest.raises(ConfigurationError, match=PUBLIC_URL_ENV) as excinfo:
+        load_public_url()
+
+    mensaje = str(excinfo.value)
+    assert "***@melora.example.com" in mensaje
+    for secreto in filtrados:
+        assert secreto not in mensaje
+
+
+@pytest.mark.parametrize(
     "raw",
     [
         '"http://x:8000"',
