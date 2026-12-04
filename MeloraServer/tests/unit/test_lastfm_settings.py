@@ -191,6 +191,8 @@ def test_url_invalida_es_error_claro_con_el_valor_recibido(
         ("https://melora.example.com/a?", "https://melora.example.com/a?***"),
         ("https://h/a?t=1#s3cr3t-Valor", "https://h/a?***"),
         ("https://h/a#f?s3cr3t-Valor", "https://h/a#***"),
+        ("https://melora.example.com/?token=abc@def", "https://***"),
+        ("https://melora.example.com/#frag=abc@def", "https://***"),
     ],
 )
 def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
@@ -203,6 +205,9 @@ def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
 
     mensaje = str(excinfo.value)
     assert "s3cr3t-Valor" not in mensaje
+    for oculto in ("abc", "def", "melora.example.com"):
+        if oculto in raw and oculto not in mostrado:
+            assert oculto not in mensaje.split("recibido <", 1)[1].split(">", 1)[0]
     assert f"recibido <{mostrado}>" in mensaje
 
 

@@ -2112,8 +2112,14 @@ def load_public_url() -> str | None:
         if "@" in raw:
             scheme_match = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", raw)
             scheme = scheme_match.group(0) if scheme_match else ""
-            host = raw[len(scheme):].rpartition("@")[2]
-            shown = f"{scheme}***@{host}"
+            first_cut = min((i for i in (raw.find("?"), raw.find("#")) if i >= 0), default=-1)
+            if 0 <= first_cut < raw.rfind("@"):
+                # La última `@` cae en la query o el fragmento: lo que la sigue es
+                # parte de ese trozo, no un host, así que no se muestra nada.
+                shown = f"{scheme}***"
+            else:
+                host = raw[len(scheme):].rpartition("@")[2]
+                shown = f"{scheme}***@{host}"
         # Query y fragmento pueden llevar un token pegado por error.
         cut = min((i for i in (shown.find("?"), shown.find("#")) if i >= 0), default=-1)
         if cut >= 0:
