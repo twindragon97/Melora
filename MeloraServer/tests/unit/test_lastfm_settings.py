@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 import pytest
 
@@ -170,21 +171,68 @@ def test_url_http_con_ip_de_lan_es_valida_y_avisa(
         "https://melora.example.com?x=1",
         "https://melora.example.com/#frag",
         "https://melora.example.com/a?",
-        "https://user:pass@melora.example.com",
         "https://melora.example.com:notaport",
         "https://melora.example.com/a;b",
     ],
 )
-def test_url_invalida_es_error_claro_sin_repetir_el_valor(
+def test_url_invalida_es_error_claro_con_el_valor_recibido(
     monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:
     monkeypatch.setenv(PUBLIC_URL_ENV, raw)
 
-    with pytest.raises(ConfigurationError) as excinfo:
+    with pytest.raises(ConfigurationError, match=re.escape(f"recibido <{raw}>")) as excinfo:
         load_public_url()
 
     assert PUBLIC_URL_ENV in str(excinfo.value)
-    assert raw not in str(excinfo.value)
+
+
+def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, "https://user:pass@melora.example.com")
+
+    with pytest.raises(ConfigurationError, match="usuario ni contraseña") as excinfo:
+        load_public_url()
+
+    assert "pass" not in str(excinfo.value)
+    assert "recibido <https://***@melora.example.com>" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '"http://x:8000"',
+        "'http://x:8000'",
+        '  "http://x:8000"  ',
+        '"  http://x:8000  "',
+    ],
+)
+def test_url_envuelta_en_comillas_se_acepta(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+    assert load_public_url() == "http://x:8000"
+
+
+@pytest.mark.parametrize("raw", ['"http://x:8000', "http://x:8000\"", "\"http://x:8000'"])
+def test_comillas_desparejadas_son_error_con_el_valor_recibido(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+
+    with pytest.raises(
+        ConfigurationError, match=rf"{PUBLIC_URL_ENV}.*recibido <{re.escape(raw)}>"
+    ):
+        load_public_url()
+
+
+@pytest.mark.parametrize("raw", ['""', "''", '" "'])
+def test_solo_comillas_cuenta_como_vacia(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+    assert load_public_url() is None
+
+
+def test_solo_se_quita_un_par_de_comillas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, "\"\"http://x:8000\"\"")
+
+    with pytest.raises(ConfigurationError, match=PUBLIC_URL_ENV):
+        load_public_url()
 
 
 def test_sin_url_no_hay_cb(monkeypatch: pytest.MonkeyPatch) -> None:

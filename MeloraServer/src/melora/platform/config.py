@@ -2044,19 +2044,26 @@ def load_public_url() -> str | None:
     Acepta una IP de LAN y una ruta (instancia tras un proxy en un subdirectorio);
     rechaza esquema que no sea http/https, falta de host, credenciales,
     parámetros, query y fragmento. Se quita la barra final. `http` es válido pero
-    avisa en el log. El mensaje de error no repite el valor: una URL mal formada
-    puede llevar credenciales.
+    avisa en el log. Se acepta el valor envuelto en un único par de comillas
+    iguales. El mensaje de error repite el valor recibido con el usuario y la
+    contraseña tapados, por si la URL mal formada los lleva.
     """
+    import re
     from urllib.parse import urlsplit
 
     load_dotenv_into_environ()
     raw = (os.environ.get(PUBLIC_URL_ENV) or "").strip()
+    # Algunas interfaces de NAS guardan el valor con comillas incluidas.
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+        raw = raw[1:-1].strip()
     if not raw:
         return None
 
     def invalid(reason: str) -> ConfigurationError:
+        shown = re.sub(r"//[^/@]*@", "//***@", raw)
         return ConfigurationError(
-            f"{PUBLIC_URL_ENV} no es válida ({reason}); esperaba algo como http://192.168.1.10:8000"
+            f"{PUBLIC_URL_ENV} no es válida ({reason}); recibido <{shown}>; "
+            "esperaba algo como http://192.168.1.10:8000"
         )
 
     try:
