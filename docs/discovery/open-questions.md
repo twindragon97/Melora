@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-438 · M26: restaurar en una máquina nueva sin ceremonia interactiva (2026-12-04, decidida)
+
+P9b-2 midió que restaurar una copia real en una instancia **nueva** funciona, pero `api` no arranca hasta ejecutar
+`melora journal import-from-backup <copia> --accept-journal-loss`, que exige teclear declaraciones en un terminal
+interactivo; además hay que llevar a mano la clave maestra al llavero (modo 600, UID 1000) y dar permisos a la copia
+trasladada. El README no explica nada de eso. Entre documentar y probar con un terminal simulado, sólo documentar o
+**simplificar la restauración**, el owner elige **simplificar**: restaurar en otra máquina no debe exigir la ceremonia
+interactiva del diario. El diseño (qué garantía de M25 se conserva y cómo) va a un ADR antes de tocar código.
+
 ### D-437 · M26: fallos de la base que no se arreglan esperando (2026-12-04, decidida)
 
 P5c separa «PostgreSQL no responde» (se sigue reintentando) de «contraseña rechazada» y «la base no existe», que salen
