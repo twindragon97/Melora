@@ -14,16 +14,19 @@ from melora.platform.errors import DatabaseRejectedError, DatabaseUnavailableErr
 SQLSTATE_INVALID_AUTHORIZATION = "28000"
 SQLSTATE_INVALID_PASSWORD = "28P01"
 SQLSTATE_INVALID_CATALOG_NAME = "3D000"
-_CREDENTIAL_SQLSTATES = frozenset({SQLSTATE_INVALID_AUTHORIZATION, SQLSTATE_INVALID_PASSWORD})
 
 DATABASE_NAME_ENV = "MELORA_DB_NAME"
+
+#: Salida de un proceso cuando PostgreSQL rechazó la credencial o la base no existe: reintentar no lo arregla.
+DATABASE_REJECTED_EXIT_CODE = 5
 
 
 @dataclass(frozen=True)
 class RoleCredential:
-    """Un rol de PostgreSQL y la variable de entorno donde vive su contraseña."""
+    """Un rol de PostgreSQL y las variables de entorno donde viven su nombre y su contraseña."""
 
     user: str
+    user_env: str
     password_env: str
 
 
@@ -41,6 +44,13 @@ def _sqlstate_of(error: BaseException) -> str | None:
     return None
 
 
+def _describe_roles(roles: tuple[RoleCredential, ...]) -> str:
+    quoted = [f"«{role.user}»" for role in roles]
+    if len(quoted) == 1:
+        return f"el rol {quoted[0]}"
+    return f"alguno de los roles {', '.join(quoted[:-1])} o {quoted[-1]}"
+
+
 def classify_connection_failure(
     error: Exception,
     *,
@@ -53,11 +63,20 @@ def classify_connection_failure(
     credencial sin decir cuál, el mensaje nombra todos los candidatos.
     """
     sqlstate = _sqlstate_of(error)
-    if sqlstate in _CREDENTIAL_SQLSTATES:
-        described = ", ".join(f"«{role.user}» (variable {role.password_env})" for role in roles)
+    if sqlstate == SQLSTATE_INVALID_PASSWORD:
+        # PostgreSQL devuelve este mismo código para un rol que no existe, así que se pide revisar ambos datos.
+        to_review = "; ".join(
+            f"revisa el usuario ({role.user_env}) y su contraseña ({role.password_env})" for role in roles
+        )
         return DatabaseRejectedError(
-            f"PostgreSQL rechazó la autenticación del rol {described}. "
-            "Revisa la contraseña de ese rol; reintentar no lo arregla."
+            f"PostgreSQL rechazó la autenticación al conectar con {_describe_roles(roles)}: {to_review}. "
+            "Reintentar no lo arregla."
+        )
+    if sqlstate == SQLSTATE_INVALID_AUTHORIZATION:
+        return DatabaseRejectedError(
+            f"PostgreSQL no autoriza conectar con {_describe_roles(roles)} desde este equipo "
+            "(falta una entrada en pg_hba.conf o el rol no tiene permiso LOGIN). "
+            "Reintentar no lo arregla."
         )
     if sqlstate == SQLSTATE_INVALID_CATALOG_NAME:
         return DatabaseRejectedError(

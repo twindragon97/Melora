@@ -7,11 +7,17 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from melora.data.connection_failure import RoleCredential, classify_connection_failure
+from melora.data.connection_failure import (
+    DATABASE_REJECTED_EXIT_CODE,
+    RoleCredential,
+    classify_connection_failure,
+)
 from melora.entrypoints import api_entrypoint, worker_entrypoint
 from melora.platform.errors import DatabaseRejectedError, DatabaseUnavailableError
 
-_ROLES = (RoleCredential("melora_owner", "MELORA_DB_OWNER_PASSWORD"),)
+_OWNER = RoleCredential("melora_owner", "MELORA_DB_OWNER_USER", "MELORA_DB_OWNER_PASSWORD")
+_APP = RoleCredential("melora_app", "MELORA_DB_APP_USER", "MELORA_DB_APP_PASSWORD")
+_ROLES = (_OWNER,)
 _SECRET = "s3cret-value"
 
 
@@ -31,13 +37,34 @@ def _classify(error: Exception):
     return classify_connection_failure(error, roles=_ROLES, database_name="melora_x")
 
 
-@pytest.mark.parametrize("sqlstate", ["28P01", "28000"])
-def test_rejected_credential_names_the_role_and_its_variable(sqlstate: str) -> None:
-    result = _classify(_wrapped(sqlstate, f"password {_SECRET} rejected"))
+def test_rejected_password_asks_to_review_the_user_and_the_password_variables() -> None:
+    result = _classify(_wrapped("28P01", f"password {_SECRET} rejected"))
 
     assert isinstance(result, DatabaseRejectedError)
-    assert "melora_owner" in str(result)
-    assert "MELORA_DB_OWNER_PASSWORD" in str(result)
+    assert "el rol «melora_owner»" in str(result)
+    assert "revisa el usuario (MELORA_DB_OWNER_USER) y su contraseña (MELORA_DB_OWNER_PASSWORD)" in str(result)
+    assert _SECRET not in str(result)
+
+
+def test_rejected_password_with_several_roles_names_each_pair_of_variables() -> None:
+    result = classify_connection_failure(
+        _wrapped("28P01"), roles=(_OWNER, _APP), database_name="melora_x"
+    )
+
+    assert "alguno de los roles «melora_owner» o «melora_app»" in str(result)
+    assert "revisa el usuario (MELORA_DB_OWNER_USER) y su contraseña (MELORA_DB_OWNER_PASSWORD)" in str(result)
+    assert "revisa el usuario (MELORA_DB_APP_USER) y su contraseña (MELORA_DB_APP_PASSWORD)" in str(result)
+
+
+def test_unauthorized_role_points_to_pg_hba_and_login_not_to_the_password() -> None:
+    result = _classify(_wrapped("28000", f"no pg_hba.conf entry {_SECRET}"))
+
+    assert isinstance(result, DatabaseRejectedError)
+    assert "no autoriza conectar con el rol «melora_owner» desde este equipo" in str(result)
+    assert "pg_hba.conf" in str(result)
+    assert "LOGIN" in str(result)
+    assert "contraseña" not in str(result)
+    assert "MELORA_DB_OWNER_PASSWORD" not in str(result)
     assert _SECRET not in str(result)
 
 
@@ -75,50 +102,92 @@ def test_classification_ignores_the_message_text() -> None:
 def _settings() -> SimpleNamespace:
     return SimpleNamespace(
         db_name="melora_x",
+        owner_database_url="unused",
         db_owner=SimpleNamespace(user="melora_owner"),
         db_app=SimpleNamespace(user="melora_app"),
         db_worker=SimpleNamespace(user="melora_worker"),
     )
 
 
-def _run_api_with_migration_failure(monkeypatch: pytest.MonkeyPatch, error: Exception):
-    attempts: list[int] = []
+async def _noop_migrations() -> None:
+    return None
 
-    async def failing_migrations() -> None:
-        attempts.append(1)
+
+def _run_api_failing_at(monkeypatch: pytest.MonkeyPatch, step: str, error: Exception) -> int:
+    """Hace fallar `step` con `error`; los pasos anteriores a él pasan."""
+
+    async def failing(*_args: object, **_kwargs: object) -> None:
         raise error
 
+    async def fake_keyring(_settings: object) -> object:
+        return object()
+
     monkeypatch.setattr(api_entrypoint, "_storage_is_accessible", lambda: True)
-    monkeypatch.setattr(api_entrypoint, "apply_migrations", failing_migrations)
-    exit_code = api_entrypoint.run(_settings(), configuration_validated=True)  # type: ignore[arg-type]
-    return exit_code, len(attempts)
+    if step == "migrations":
+        monkeypatch.setattr(api_entrypoint, "apply_migrations", failing)
+    elif step == "key_versions":
+        monkeypatch.setattr(api_entrypoint, "apply_migrations", _noop_migrations)
+        monkeypatch.setattr(api_entrypoint, "read_key_versions_in_use", failing)
+    else:
+        monkeypatch.setattr(api_entrypoint, "apply_migrations", _noop_migrations)
+        monkeypatch.setattr(api_entrypoint, "_load_keyring_or_fail", fake_keyring)
+        monkeypatch.setattr(api_entrypoint, step, failing)
+    return api_entrypoint.run(_settings(), configuration_validated=True)  # type: ignore[arg-type]
 
 
-def test_api_rejected_password_exits_with_the_rejection_code_without_retrying(
+def test_api_rejected_password_exits_with_the_rejection_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", _wrapped("28P01"))
+
+    assert exit_code == DATABASE_REJECTED_EXIT_CODE == 5
+    assert api_entrypoint.DATABASE_REJECTED_EXIT_CODE == worker_entrypoint.DATABASE_REJECTED_EXIT_CODE
+
+
+@pytest.mark.parametrize("step", ["migrations", "key_versions"])
+def test_api_owner_only_steps_blame_only_the_owner_role(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, step: str
+) -> None:
+    _run_api_failing_at(monkeypatch, step, _wrapped("28P01"))
+
+    assert "MELORA_DB_OWNER_USER" in caplog.text
+    assert "MELORA_DB_OWNER_PASSWORD" in caplog.text
+    assert "melora_app" not in caplog.text
+    assert "MELORA_DB_APP_PASSWORD" not in caplog.text
+
+
+def test_api_final_block_blames_the_owner_and_the_app_roles(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    exit_code, attempts = _run_api_with_migration_failure(monkeypatch, _wrapped("28P01"))
+    _run_api_failing_at(monkeypatch, "backfill_subject_digests", _wrapped("28P01"))
 
-    assert exit_code == api_entrypoint.DATABASE_REJECTED_EXIT_CODE != 0
-    assert attempts == 1
+    assert "alguno de los roles «melora_owner» o «melora_app»" in caplog.text
     assert "MELORA_DB_OWNER_PASSWORD" in caplog.text
+    assert "MELORA_DB_APP_USER" in caplog.text
     assert "MELORA_DB_APP_PASSWORD" in caplog.text
+
+
+def test_api_unauthorized_role_exits_with_the_rejection_code_and_does_not_mention_the_password(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", _wrapped("28000"))
+
+    assert exit_code == DATABASE_REJECTED_EXIT_CODE
+    assert "pg_hba.conf" in caplog.text
+    assert "MELORA_DB_OWNER_PASSWORD" not in caplog.text
 
 
 def test_api_missing_database_exits_with_the_rejection_code(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    exit_code, attempts = _run_api_with_migration_failure(monkeypatch, _wrapped("3D000"))
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", _wrapped("3D000"))
 
-    assert exit_code == api_entrypoint.DATABASE_REJECTED_EXIT_CODE
-    assert attempts == 1
+    assert exit_code == DATABASE_REJECTED_EXIT_CODE
     assert "MELORA_DB_NAME" in caplog.text
 
 
 def test_api_unresponsive_server_keeps_the_usual_message_and_exit_code(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    exit_code, _ = _run_api_with_migration_failure(monkeypatch, ConnectionRefusedError("refused"))
+    exit_code = _run_api_failing_at(monkeypatch, "migrations", ConnectionRefusedError("refused"))
 
     assert exit_code == 1
     assert "PostgreSQL no está disponible" in caplog.text
@@ -127,8 +196,9 @@ def test_api_unresponsive_server_keeps_the_usual_message_and_exit_code(
 @pytest.mark.parametrize(
     ("error", "expected_exit_code", "expected_text"),
     [
-        (_wrapped("28P01"), worker_entrypoint.DATABASE_REJECTED_EXIT_CODE, "MELORA_DB_WORKER_PASSWORD"),
-        (_wrapped("3D000"), worker_entrypoint.DATABASE_REJECTED_EXIT_CODE, "MELORA_DB_NAME"),
+        (_wrapped("28P01"), DATABASE_REJECTED_EXIT_CODE, "MELORA_DB_WORKER_USER"),
+        (_wrapped("28P01"), DATABASE_REJECTED_EXIT_CODE, "MELORA_DB_WORKER_PASSWORD"),
+        (_wrapped("3D000"), DATABASE_REJECTED_EXIT_CODE, "MELORA_DB_NAME"),
         (ConnectionRefusedError("refused"), 1, "PostgreSQL no está disponible"),
     ],
 )

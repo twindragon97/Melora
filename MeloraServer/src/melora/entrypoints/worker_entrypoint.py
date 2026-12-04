@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from melora.data.connection_failure import DATABASE_REJECTED_EXIT_CODE
 from melora.platform.config import Settings
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
 from melora.platform.config_validation import log_configuration_errors, validate_configuration
@@ -13,9 +14,6 @@ from melora.platform.storage_access import StorageAccessError, check_writable_di
 from melora.worker.main import run as run_worker_loop
 
 logger = logging.getLogger(__name__)
-
-#: Salida cuando PostgreSQL rechazó la credencial o la base no existe: reintentar no lo arregla.
-DATABASE_REJECTED_EXIT_CODE = 5
 
 
 def run(settings: Settings, *, configuration_validated: bool = False) -> int:

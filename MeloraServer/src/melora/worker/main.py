@@ -112,7 +112,7 @@ async def check_schema_or_raise(settings: Settings) -> None:
     except (OSError, SQLAlchemyError) as exc:
         raise classify_connection_failure(
             exc,
-            roles=(RoleCredential(settings.db_worker.user, WORKER_PASSWORD_ENV),),
+            roles=(RoleCredential(settings.db_worker.user, "MELORA_DB_WORKER_USER", WORKER_PASSWORD_ENV),),
             database_name=settings.db_name,
         ) from exc
 

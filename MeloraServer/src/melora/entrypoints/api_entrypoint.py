@@ -42,7 +42,11 @@ from melora.backup.restore_gate import (
     evaluate_restore_gate,
     refusal_message,
 )
-from melora.data.connection_failure import RoleCredential, classify_connection_failure
+from melora.data.connection_failure import (
+    DATABASE_REJECTED_EXIT_CODE,
+    RoleCredential,
+    classify_connection_failure,
+)
 from melora.data.engine import create_app_engine, create_reconciliation_engine
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
@@ -88,8 +92,6 @@ GRACEFUL_SHUTDOWN_SECONDS = 10
 STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
 #: Salida de una `api` que se paró porque el estado de `restore_reconciliation` dejó de ser `idle`.
 RESTORE_DETECTED_EXIT_CODE = 4
-#: Salida cuando PostgreSQL rechazó la credencial o la base no existe: reintentar no lo arregla.
-DATABASE_REJECTED_EXIT_CODE = 5
 #: Cada cuanto reevalua la compuerta una replica que espera a la que reconcilia (no abre nada por tiempo).
 RECONCILIATION_WAIT_POLL_SECONDS = 5.0
 
@@ -346,7 +348,7 @@ async def _prepare(settings: Settings) -> None:
     try:
         await apply_migrations()
     except (OSError, SQLAlchemyError) as exc:
-        raise _classify_startup_failure(exc, settings) from exc
+        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
 
     keyring = await _load_keyring_or_fail(settings)
 
@@ -366,21 +368,27 @@ async def _prepare(settings: Settings) -> None:
         await initialize_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
-        raise _classify_startup_failure(exc, settings) from exc
+        raise _classify_startup_failure(
+            exc, settings, roles=(_owner_role(settings), _app_role(settings))
+        ) from exc
+
+
+def _owner_role(settings: Settings) -> RoleCredential:
+    return RoleCredential(settings.db_owner.user, "MELORA_DB_OWNER_USER", OWNER_PASSWORD_ENV)
+
+
+def _app_role(settings: Settings) -> RoleCredential:
+    return RoleCredential(settings.db_app.user, "MELORA_DB_APP_USER", APP_PASSWORD_ENV)
 
 
 def _classify_startup_failure(
-    exc: Exception, settings: Settings
+    exc: Exception, settings: Settings, *, roles: tuple[RoleCredential, ...]
 ) -> DatabaseUnavailableError | DatabaseRejectedError:
-    """Separa «PostgreSQL no responde» (se reintenta) de «rechazó la credencial o la base» (no)."""
-    return classify_connection_failure(
-        exc,
-        roles=(
-            RoleCredential(settings.db_owner.user, OWNER_PASSWORD_ENV),
-            RoleCredential(settings.db_app.user, APP_PASSWORD_ENV),
-        ),
-        database_name=settings.db_name,
-    )
+    """Separa «PostgreSQL no responde» (se reintenta) de «rechazó la credencial o la base» (no).
+
+    `roles` son los que usó el paso que falló, para que el mensaje no culpe a un rol que no intervino.
+    """
+    return classify_connection_failure(exc, roles=roles, database_name=settings.db_name)
 
 
 async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> None:
@@ -456,7 +464,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         versions_in_use = await read_key_versions_in_use(settings.owner_database_url)
     except (OSError, SQLAlchemyError) as exc:
-        raise _classify_startup_failure(exc, settings) from exc
+        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
 
     keyring = load_keyring(
         load_keyring_settings(), read_versions_in_use=lambda: versions_in_use
@@ -469,7 +477,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         await verify_or_record_check_value(settings.owner_database_url, keyring)
     except (OSError, SQLAlchemyError) as exc:
-        raise _classify_startup_failure(exc, settings) from exc
+        raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
     return keyring
 
 
