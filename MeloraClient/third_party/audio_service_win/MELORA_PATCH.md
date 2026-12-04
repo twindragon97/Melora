@@ -94,8 +94,10 @@ behaviour of the Storage broker, not a documented guarantee).
 `apply_standard_settings`. Flutter's standard settings use C++17, where
 C++/WinRT falls back to `<experimental/coroutine>`; MSVC 14.52 (VS 18, the
 GitHub `windows-latest` runner) turns that header into a hard error (STL1011),
-so the release build failed there while 14.44 only warns. `PRIVATE` keeps the
-app runner on C++17 (measured in the generated `.vcxproj` files).
+so the release build failed there, while 14.44 (local) builds it. `PRIVATE`
+keeps the app runner on C++17 (measured in the generated `.vcxproj` files).
+The plugin's own test runner (built only with the upstream `example`) is not
+patched and would still fail on 14.52; Melora never builds it.
 
 Reported upstream (2026-12-04): patch 1 as
 https://github.com/HemantKArya/audio_service_win/issues/7, patch 2 as
