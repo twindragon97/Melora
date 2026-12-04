@@ -242,6 +242,9 @@ def test_arroba_en_cualquier_parte_se_rechaza(monkeypatch: pytest.MonkeyPatch, r
         ("https://u:SECRET＠host", "https://***"),
         ("https://u:SECRET＠host/?x=ABC", "https://***"),
         ("https://SECRET＠host/a?x=1", "https://***"),
+        ("http://a b/;x", "http://***"),
+        ("http://h\\SECRET/;x", "http://***"),
+        ("http://u%3Ap%40h/;x", "http://***"),
     ],
 )
 def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
@@ -257,6 +260,17 @@ def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
     for secreto in ("ABC", "SECRET"):
         assert secreto not in mensaje
     assert f"recibido <{mostrado}>" in mensaje
+
+
+def test_host_con_porcentaje_se_rechaza_salvo_zona_ipv6(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, "http://user%3Apass%40host")
+    with pytest.raises(ConfigurationError, match="el host no puede llevar") as excinfo:
+        load_public_url()
+    assert "pass" not in str(excinfo.value)
+    assert "recibido <http://***>" in str(excinfo.value)
+
+    monkeypatch.setenv(PUBLIC_URL_ENV, "http://[fe80::1%25eth0]:8000")
+    assert load_public_url() == "http://[fe80::1%25eth0]:8000"
 
 
 def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.MonkeyPatch) -> None:

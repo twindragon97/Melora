@@ -2207,9 +2207,8 @@ def load_public_url() -> str | None:
                 text_parts
                 and text_parts.scheme in ("http", "https")
                 and host
-                and re.fullmatch(r"[\w.:%-]+", host)
-                and text_parts.username is None
-                and text_parts.password is None
+                and re.fullmatch(r"[\w.:%-]+" if ":" in host else r"[\w.-]+", host)
+                # El `%` sólo es legítimo como zona de una IPv6; en otro host puede ser una credencial codificada.
             ):
                 host_shown = f"[{host}]" if ":" in host else host
                 port_shown = f":{port}" if port is not None else ""
@@ -2228,6 +2227,8 @@ def load_public_url() -> str | None:
         raise invalid("el esquema debe ser http o https")
     if not parts.hostname:
         raise invalid("falta el host")
+    if "%" in parts.hostname and ":" not in parts.hostname:
+        raise invalid("el host no puede llevar `%`")
     if parts.username is not None or parts.password is not None:
         raise invalid("no puede llevar usuario ni contraseña")
     if "@" in unicodedata.normalize("NFKC", raw):
