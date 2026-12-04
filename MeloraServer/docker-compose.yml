@@ -335,7 +335,7 @@ services:
       target: melora-api
     image: melora-api
     profiles: ["restore"]
-    entrypoint: ["melora", "restore"]
+    entrypoint: ["melora-entrypoint", "melora", "restore"]
     depends_on:
       postgres:
         condition: service_healthy

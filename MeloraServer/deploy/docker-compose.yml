@@ -45,6 +45,11 @@ x-melora-database-env: &melora-database-env
   MELORA_ENVIRONMENT: ${MELORA_ENVIRONMENT:-production}
   MELORA_MIGRATION_LOCK_TIMEOUT_MS: ${MELORA_MIGRATION_LOCK_TIMEOUT_MS:-5000}
 
+# Usuario con el que corren los procesos de Melora; el punto de entrada de la imagen ajusta `melora` a estos ids.
+x-melora-user-env: &melora-user-env
+  PUID: ${PUID:-1000}
+  PGID: ${PGID:-1000}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -79,7 +84,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      <<: *melora-database-env
+      <<: [*melora-database-env, *melora-user-env]
       # `api` migra como melora_owner y sirve como melora_app. No recibe la contraseña de melora_worker.
       # Recibe la de melora_backup (sólo lectura, ADR-0044) para las copias de seguridad.
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
@@ -133,12 +138,12 @@ services:
   restore:
     image: ghcr.io/twindragon97/melora-api:${MELORA_VERSION:-latest}
     profiles: ["restore"]
-    entrypoint: ["melora", "restore"]
+    entrypoint: ["melora-entrypoint", "melora", "restore"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      <<: *melora-database-env
+      <<: [*melora-database-env, *melora-user-env]
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD:?define MELORA_DB_OWNER_PASSWORD en .env}
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
@@ -159,7 +164,7 @@ services:
       api:
         condition: service_healthy
     environment:
-      <<: *melora-database-env
+      <<: [*melora-database-env, *melora-user-env]
       # El worker sólo recibe melora_worker: ni owner, ni app, ni backup.
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD:?define MELORA_DB_WORKER_PASSWORD en .env}
       MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}

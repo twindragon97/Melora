@@ -1,0 +1,2 @@
+# Los scripts de shell se ejecutan dentro de contenedores Linux: un CRLF los rompe.
+*.sh text eol=lf

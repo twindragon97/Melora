@@ -88,7 +88,9 @@ COPY --from=builder --chown=melora:melora /app/.venv /app/.venv
 # día se ejecute la que no es.
 COPY --chown=melora:melora pyproject.toml README.md /app/
 
-USER melora
+# Arranca como root solo para ajustar `melora` a PUID/PGID y sus carpetas; el
+# proceso final baja a ese usuario sin capacidades dentro del propio script.
+COPY --chmod=0755 docker/melora-entrypoint.sh /usr/local/bin/melora-entrypoint
 
 # ---------------------------------------------------------------------------
 # Imagen "melora-api": sin ffmpeg, sin yt-dlp, sin runtime de JavaScript
@@ -132,7 +134,10 @@ RUN apt-get update \
 RUN mkdir -p /backups \
     && chown melora:melora /backups \
     && chmod 700 /backups
-USER melora
+
+# Carpetas que el punto de entrada deja del usuario elegido. `/data/media` y
+# `/backups` solo se tocan si son un volumen con nombre.
+ENV MELORA_OWNED_PATHS="/data/artwork /data/cache /data/instance /data/tmp /data/media /keyring /backups"
 
 EXPOSE 8000
 
@@ -142,7 +147,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 \
     CMD python -c "import sys, urllib.request; \
     sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"
 
-ENTRYPOINT ["melora", "api"]
+ENTRYPOINT ["melora-entrypoint", "melora", "api"]
 
 # ---------------------------------------------------------------------------
 # Imagen "melora-worker": todo lo de runtime-base más ffmpeg (subproceso,
@@ -191,7 +196,9 @@ RUN python -m venv /opt/toolchain/ytdlp \
     && /opt/toolchain/ytdlp/bin/deno --version \
     && chown -R melora:melora /opt/toolchain
 
-USER melora
+# Carpetas que el punto de entrada deja del usuario elegido (`/data/media` solo
+# si es un volumen con nombre).
+ENV MELORA_OWNED_PATHS="/data/toolchain /data/cache /data/tmp /data/media"
 
 # El worker no sirve HTTP (AT-2): no se publica ningún puerto. ADR-0010
 # §3.3.4 pide un HEALTHCHECK de heartbeat para el worker; M1 solo registra
@@ -199,4 +206,4 @@ USER melora
 # HEALTHCHECK pueda consultar todavía, así que se omite aquí a propósito en
 # vez de simular uno que no comprobaría nada real.
 
-ENTRYPOINT ["melora", "worker"]
+ENTRYPOINT ["melora-entrypoint", "melora", "worker"]
