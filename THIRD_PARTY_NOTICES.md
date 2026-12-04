@@ -1,6 +1,6 @@
 # Avisos de terceros
 
-Melora se distribuye bajo GPL-3.0-only (ver `LICENSE`). Este documento enumera los componentes de terceros que
+Melora se distribuye bajo GPL-3.0-or-later (ver `LICENSE`). Este documento enumera los componentes de terceros que
 Melora distribuye o que sus imágenes de contenedor incorporan, con su licencia y, cuando la licencia lo exige, dónde
 obtener su fuente. Los textos completos de cada licencia acompañan a cada paquete (en el archivo `LICENSE` de cada
 paquete Dart, en el directorio `*.dist-info` de cada paquete Python y en `/usr/share/doc/*/copyright` dentro de las
@@ -21,6 +21,7 @@ Dónde se distribuye cada cosa:
 |---|---|---|---|---|
 | Debian GNU/Linux (base `python:3.12-slim`) | la de la etiqueta `python:3.12-slim` | varias (GPL, LGPL, BSD, MIT, etc.) | api, worker | Cada paquete indica su licencia en `/usr/share/doc/<paquete>/copyright` dentro de la imagen. Fuentes en https://sources.debian.org y https://deb.debian.org |
 | CPython | 3.12.x (el de la imagen `python`) | PSF-2.0 | api, worker | https://www.python.org/downloads/source/ |
+| pip (el de la imagen `python`, y el que `python -m venv` instala en `/opt/toolchain/ytdlp`) | el de la imagen | MIT; incluye sus propias copias de otras bibliotecas (rich, urllib3, certifi, etc.), con sus licencias en `pip/_vendor` | api, worker | https://github.com/pypa/pip |
 | PostgreSQL client (`pg_dump`, `pg_restore`) | 16.x, del repositorio apt oficial de PostgreSQL | PostgreSQL | api | https://www.postgresql.org/ftp/source/ |
 | FFmpeg (paquete `ffmpeg` de Debian) y sus bibliotecas | la de Debian de la base | LGPL-2.1-or-later y GPL-2.0-or-later (según módulos; la compilación de Debian habilita componentes GPL) | worker | https://sources.debian.org/src/ffmpeg/ y https://ffmpeg.org/download.html |
 | yt-dlp | 2026.8.19 | Unlicense | worker (entorno virtual aislado en `/opt/toolchain/ytdlp`) | https://github.com/yt-dlp/yt-dlp |
@@ -167,7 +168,9 @@ Windows. Licencia de libmpv: LGPL-2.1-or-later. FFmpeg incluido: LGPL-3.0-or-lat
 `libmpv-2.dll` (declara «LGPL version 3 or later» y está configurado con `--enable-version3`, sin `--enable-gpl` ni
 `--enable-nonfree`).
 
-Fuente: libmpv, https://github.com/mpv-player/mpv ; FFmpeg, https://ffmpeg.org/download.html ; scripts de compilación
+Versiones exactas, leídas dentro de `libmpv-2.dll`: mpv `v0.36.0-403-g652a1dd907` y FFmpeg `n6.0`.
+
+Fuente: libmpv, https://github.com/mpv-player/mpv/commit/652a1dd907 ; FFmpeg, https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz ; scripts de compilación
 exactos de este binario, https://github.com/media-kit/libmpv-win32-audio-build y
 https://github.com/media-kit/libmpv-win32-audio-cmake.
 
@@ -189,8 +192,8 @@ canal en el destructor; obtener los controles multimedia del sistema desde la ve
 
 | Bloque | Componentes |
 |---|---|
-| 1. Imágenes del servidor | 8 filas (más la base Debian, que agrupa muchos paquetes) |
-| 2. Dependencias de Python | 39 |
+| 1. Imágenes del servidor | 9 filas (la de la base Debian agrupa muchos paquetes) |
+| 2. Dependencias de Python | 38 |
 | 3. Cliente Flutter (paquetes Dart) | 112, más libmpv/FFmpeg nativos y la fuente |
 | 4. Vendorizado | 1 |
 

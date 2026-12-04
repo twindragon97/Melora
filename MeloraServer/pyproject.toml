@@ -4,7 +4,7 @@ version = "0.24.0"
 description = "Backend autohospedado y multiusuario de Melora."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "UNLICENSED" }
+license = { text = "GPL-3.0-or-later" }
 # Rangos abiertos aquí a propósito: ADR-0010 §3.5 prohíbe rangos abiertos en
 # producción, pero ese pin lo hace `uv.lock` (con hashes de cada paquete
 # resuelto), no este manifiesto. El Dockerfile instala con
