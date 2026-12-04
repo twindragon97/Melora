@@ -168,9 +168,6 @@ def test_url_http_con_ip_de_lan_es_valida_y_avisa(
         "melora.example.com",
         "//melora.example.com",
         "http:///ruta",
-        "https://melora.example.com?x=1",
-        "https://melora.example.com/#frag",
-        "https://melora.example.com/a?",
         "https://melora.example.com:notaport",
         "https://melora.example.com/a;b",
     ],
@@ -184,6 +181,29 @@ def test_url_invalida_es_error_claro_con_el_valor_recibido(
         load_public_url()
 
     assert PUBLIC_URL_ENV in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("raw", "mostrado"),
+    [
+        ("https://melora.example.com?x=s3cr3t-Valor", "https://melora.example.com?***"),
+        ("https://melora.example.com/#s3cr3t-Valor", "https://melora.example.com/#***"),
+        ("https://melora.example.com/a?", "https://melora.example.com/a?***"),
+        ("https://h/a?t=1#s3cr3t-Valor", "https://h/a?***"),
+        ("https://h/a#f?s3cr3t-Valor", "https://h/a#***"),
+    ],
+)
+def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
+    monkeypatch: pytest.MonkeyPatch, raw: str, mostrado: str
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, raw)
+
+    with pytest.raises(ConfigurationError, match=PUBLIC_URL_ENV) as excinfo:
+        load_public_url()
+
+    mensaje = str(excinfo.value)
+    assert "s3cr3t-Valor" not in mensaje
+    assert f"recibido <{mostrado}>" in mensaje
 
 
 def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.MonkeyPatch) -> None:

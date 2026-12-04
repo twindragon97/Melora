@@ -349,7 +349,9 @@ def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:
     try:
         value = int(raw)
     except ValueError as exc:
-        raise ConfigurationError(f"{name}={raw!r} no es un entero válido.") from exc
+        raise ConfigurationError(
+            f"{name} no es un entero válido (llegaron {len(raw)} caracteres)."
+        ) from exc
     if minimum is not None and value < minimum:
         raise ConfigurationError(
             f"{name}={value} está por debajo del mínimo permitido ({minimum})."
@@ -365,7 +367,9 @@ def parse_float_env(name: str, raw: str, *, minimum: float | None = None) -> flo
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ConfigurationError(f"{name}={raw!r} no es un número válido.") from exc
+        raise ConfigurationError(
+            f"{name} no es un número válido (llegaron {len(raw)} caracteres)."
+        ) from exc
     if minimum is not None and value < minimum:
         raise ConfigurationError(
             f"{name}={value} está por debajo del mínimo permitido ({minimum})."
@@ -522,8 +526,9 @@ def parse_backup_timezone(raw: str) -> tzinfo:
         return ZoneInfo(raw)
     except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
         raise ConfigurationError(
-            f"{BACKUP_TIMEZONE_ENV}={raw!r} no es una zona horaria IANA valida "
-            "(por ejemplo 'Europe/Madrid'), o la imagen no incluye tzdata."
+            f"{BACKUP_TIMEZONE_ENV} no es una zona horaria IANA valida "
+            f"(llegaron {len(raw)} caracteres; por ejemplo 'Europe/Madrid'), "
+            "o la imagen no incluye tzdata."
         ) from exc
 
 
@@ -1016,8 +1021,8 @@ def parse_preferred_source_format(raw: str) -> "PreferredSourceFormat":
     except ValueError as exc:
         valid_values = ", ".join(member.value for member in PreferredSourceFormat)
         raise ConfigurationError(
-            f"{PREFERRED_SOURCE_FORMAT_ENV}={raw!r} no es un formato válido "
-            f"(valores admitidos: {valid_values})."
+            f"{PREFERRED_SOURCE_FORMAT_ENV} no es un formato válido "
+            f"(llegaron {len(raw)} caracteres; valores admitidos: {valid_values})."
         ) from exc
 
 
@@ -1300,7 +1305,7 @@ def _flag(name: str, *, default: bool) -> bool:
     if raw in {"0", "false", "no", "off"}:
         return False
     raise ConfigurationError(
-        f"{name} debe ser true o false (llegó {raw!r})."
+        f"{name} debe ser true o false (llegaron {len(raw)} caracteres)."
     )
 
 
@@ -2069,6 +2074,10 @@ def load_public_url() -> str | None:
             scheme = scheme_match.group(0) if scheme_match else ""
             host = raw[len(scheme):].rpartition("@")[2]
             shown = f"{scheme}***@{host}"
+        # Query y fragmento pueden llevar un token pegado por error.
+        cut = min((i for i in (shown.find("?"), shown.find("#")) if i >= 0), default=-1)
+        if cut >= 0:
+            shown = f"{shown[:cut]}{shown[cut]}***"
         return ConfigurationError(
             f"{PUBLIC_URL_ENV} no es válida ({reason}); recibido <{shown}>; "
             "esperaba algo como http://192.168.1.10:8000"
