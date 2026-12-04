@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
+import asyncpg
 import pytest
 from sqlalchemy.exc import OperationalError
 
@@ -182,6 +184,49 @@ def test_api_missing_database_exits_with_the_rejection_code(
 
     assert exit_code == DATABASE_REJECTED_EXIT_CODE
     assert "MELORA_DB_NAME" in caplog.text
+
+
+def test_api_prepare_classifies_the_raw_asyncpg_password_rejection_from_migrations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = asyncpg.exceptions.InvalidPasswordError('password authentication failed for user "melora_owner"')
+    assert error.sqlstate == "28P01"
+
+    async def failing_migrations() -> None:
+        raise error
+
+    monkeypatch.setattr(api_entrypoint, "apply_migrations", failing_migrations)
+
+    with pytest.raises(DatabaseRejectedError, match="revisa el usuario .*MELORA_DB_OWNER_PASSWORD"):
+        asyncio.run(api_entrypoint._prepare(_settings()))  # type: ignore[arg-type]
+
+
+def test_api_prepare_classifies_the_raw_asyncpg_missing_database_from_migrations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = asyncpg.exceptions.InvalidCatalogNameError('database "melora_x" does not exist')
+    assert error.sqlstate == "3D000"
+
+    async def failing_migrations() -> None:
+        raise error
+
+    monkeypatch.setattr(api_entrypoint, "apply_migrations", failing_migrations)
+
+    with pytest.raises(DatabaseRejectedError, match="MELORA_DB_NAME"):
+        asyncio.run(api_entrypoint._prepare(_settings()))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncpg.exceptions.InvalidPasswordError("password authentication failed"),
+        asyncpg.exceptions.InvalidCatalogNameError("database does not exist"),
+    ],
+)
+def test_api_raw_asyncpg_rejection_exits_with_the_rejection_code(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    assert _run_api_failing_at(monkeypatch, "migrations", error) == DATABASE_REJECTED_EXIT_CODE
 
 
 def test_api_unresponsive_server_keeps_the_usual_message_and_exit_code(

@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import asyncpg
+from sqlalchemy.exc import SQLAlchemyError
+
 from melora.platform.errors import DatabaseRejectedError, DatabaseUnavailableError
+
+#: Fallos que un paso de arranque contra la base puede soltar y que se clasifican. Incluye el error
+#: crudo de asyncpg porque el motor propio de Alembic no lo envuelve en `SQLAlchemyError`.
+DATABASE_STARTUP_ERRORS = (OSError, SQLAlchemyError, asyncpg.PostgresError)
 
 SQLSTATE_INVALID_AUTHORIZATION = "28000"
 SQLSTATE_INVALID_PASSWORD = "28P01"

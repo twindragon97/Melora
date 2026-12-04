@@ -30,7 +30,6 @@ from typing import Any
 
 import uvicorn
 import uvicorn.config
-from sqlalchemy.exc import SQLAlchemyError
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -44,6 +43,7 @@ from melora.backup.restore_gate import (
 )
 from melora.data.connection_failure import (
     DATABASE_REJECTED_EXIT_CODE,
+    DATABASE_STARTUP_ERRORS,
     RoleCredential,
     classify_connection_failure,
 )
@@ -348,7 +348,7 @@ async def _prepare(settings: Settings) -> None:
     """
     try:
         await apply_migrations()
-    except (OSError, SQLAlchemyError) as exc:
+    except DATABASE_STARTUP_ERRORS as exc:
         raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
 
     keyring = await _load_keyring_or_fail(settings)
@@ -368,7 +368,7 @@ async def _prepare(settings: Settings) -> None:
         # Antes del bootstrap: `journal_initialized` debe ser la generacion 1.
         await initialize_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
-    except (OSError, SQLAlchemyError) as exc:
+    except DATABASE_STARTUP_ERRORS as exc:
         raise _classify_startup_failure(
             exc, settings, roles=(_owner_role(settings), _app_role(settings))
         ) from exc
@@ -464,7 +464,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     # no responde.
     try:
         versions_in_use = await read_key_versions_in_use(settings.owner_database_url)
-    except (OSError, SQLAlchemyError) as exc:
+    except DATABASE_STARTUP_ERRORS as exc:
         raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
 
     keyring = load_keyring(
@@ -477,7 +477,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     # mismas personas.
     try:
         await verify_or_record_check_value(settings.owner_database_url, keyring)
-    except (OSError, SQLAlchemyError) as exc:
+    except DATABASE_STARTUP_ERRORS as exc:
         raise _classify_startup_failure(exc, settings, roles=(_owner_role(settings),)) from exc
     return keyring
 
