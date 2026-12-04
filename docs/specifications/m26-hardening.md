@@ -1,8 +1,8 @@
 # M26 — Endurecimiento y preparación de la release (plan, 2026-12-04)
 
-Estado: **propuesta**, pendiente del APROBADO del plan por el owner.
+Estado: **aprobado** por el owner el 2026-12-04 (D-435). En ejecución.
 Entradas: D-432 (requisitos), D-433 (alcance), `docs/specifications/m26-discovery.md` (lo medido).
-ADR nuevos (Proposed): ADR-0048 (contraseñas internas generadas), ADR-0049 (proxy de confianza e IP real),
+ADR nuevos (Accepted, D-435): ADR-0048 (contraseñas internas generadas), ADR-0049 (proxy de confianza e IP real),
 ADR-0050 (métricas).
 
 ## 0. Reglas de reparto que aplican a todo el plan
@@ -23,6 +23,12 @@ ADR-0050 (métricas).
 - Toda prueba contra compose **reconstruye** las imágenes `api` + `worker` (el servidor se hornea en la imagen) y
   corre en **Linux real**: runner `ubuntu-latest` o el sistema de ficheros nativo de WSL2 (no `/mnt/c`). Un bind desde
   una ruta de Windows con Docker Desktop no reproduce propietarios ni permisos y daría verdes falsos.
+  **Medido el 2026-12-04 en esta máquina** (sólo existe la distro `docker-desktop`, sin Ubuntu): un bind cuyo origen
+  es una ruta POSIX **dentro de la VM de Docker** (p. ej. `/var/lib/melora-repro/<caso>`) sí es Linux real — `ext4`,
+  el `chown` hecho en un contenedor persiste en el siguiente, y un proceso UID 999 recibe `Permission denied` en un
+  directorio 0755 de UID 1000. `docker compose config` desde el cliente de Windows deja esa ruta intacta. Condición:
+  los comandos desde Git Bash llevan `MSYS_NO_PATHCONV=1`, o Git Bash la reescribe a una ruta de Windows. Los
+  directorios se preparan y se borran con un contenedor auxiliar que monta `/var/lib`.
 
 ## 1. Fuera de alcance (dicho para que no se reabra)
 
