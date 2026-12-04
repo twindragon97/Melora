@@ -4699,6 +4699,23 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-433 · M26: alcance y despliegue (2026-12-04, decidida)
+
+Tras el descubrimiento (`docs/specifications/m26-discovery.md`), el owner decide:
+
+1. **Sus fallos en ZimaOS** fueron al **cambiar dónde se monta `/data/media`** y al **cambiar `MELORA_PUBLIC_URL`**
+   (no las contraseñas de la base). Los dos se reproducen y se arreglan en M26 con prioridad. Sospecha sin medir para
+   el primero: la imagen corre con UID 999 y la carpeta nueva no es suya.
+2. **Carpetas configurables por el usuario:** sólo **la de las pistas descargadas** y **la de las copias de
+   seguridad**, como rutas del anfitrión. Todo lo demás, en volúmenes de Docker que no hay que tocar.
+3. **Contraseñas internas de la base:** se **generan solas** en el primer arranque y se guardan en un volumen; el
+   usuario no escribe ninguna. Se mantiene la separación de roles (ADR-0004 §7.1). Necesita ADR.
+4. **Imagen:** `latest` en el compose.
+5. **Proxy:** variable opcional para declarar el proxy de confianza; con ella, IP real y límites por IP. Sin ella,
+   todo como hoy. La IP **no** se guarda en las sesiones.
+6. **Entran además:** avisos de licencias de terceros (libmpv incluida), plazo para las conexiones SSE colgadas,
+   pruebas de punta a punta con el compose de la release, y observabilidad (métricas).
+
 ### D-432 · M26: requisitos del owner antes de empezar (2026-12-04, decidida)
 
 El owner abre M26 (endurecimiento y preparación de la release final) con estos requisitos:
