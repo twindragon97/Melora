@@ -202,6 +202,8 @@ def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.Monk
         ("https://u:p@ss@melora.example.com", ["p@ss", "ss", "u:p"]),
         ("https://u:p/ss@melora.example.com", ["p/ss", "ss", "u:p"]),
         ("user:pass@melora.example.com", ["pass", "user"]),
+        ("user:p//ss@melora.example.com", ["user", "p//ss", "ss"]),
+        ("http:/u:pa//ss@melora.example.com", ["u:pa", "pa//ss", "ss"]),
     ],
 )
 def test_error_de_url_tapa_toda_la_credencial(

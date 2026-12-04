@@ -202,6 +202,11 @@ def _js_runtime_flags() -> tuple[str, ...]:
 #: prohíben los componentes remotos explícitamente.
 _HARDENING_FLAGS: tuple[str, ...] = ("--ignore-config", "--no-remote-components")
 
+#: El `HOME` del usuario de la aplicación es `/app`, que es de root y no se
+#: puede escribir: sin esto yt-dlp no guarda su caché y repite en cada descarga
+#: la resolución de los *challenges*. `/data/cache` es escribible por el worker.
+_YTDLP_CACHE_DIR = Path("/data/cache/yt-dlp")
+
 
 def _watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
@@ -429,6 +434,7 @@ class YouTubeMusicAudioSource:
             str(binary_path),
             *_HARDENING_FLAGS,
             *_js_runtime_flags(),
+            "--cache-dir", str(_YTDLP_CACHE_DIR),
             "--simulate",
             "--no-playlist",
             "--print", "%(id)s|%(duration)s",
@@ -477,6 +483,7 @@ class YouTubeMusicAudioSource:
             str(binary_path),
             *_HARDENING_FLAGS,
             *_js_runtime_flags(),
+            "--cache-dir", str(_YTDLP_CACHE_DIR),
             # Nunca "/best" al final: m13-download.md §4.1. Ver `_FORMAT_SELECTORS`.
             "-f", _FORMAT_SELECTORS[self._preferred_source_format],
             "--newline",

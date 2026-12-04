@@ -972,6 +972,37 @@ async def test_probe_le_dice_a_ytdlp_donde_esta_deno_de_la_imagen(
     assert argv[argv.index("--js-runtimes") + 1] == f"deno:{_IMAGE_DENO_PATH}"
 
 
+async def test_acquire_usa_la_cache_escribible_del_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[b"FINAL|/tmp/pg/a.webm\n"], stderr_data=b"", returncode=0
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp"))
+
+    await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+
+    argv = list(calls[0])
+    assert argv[argv.index("--cache-dir") + 1] == str(Path("/data/cache/yt-dlp"))
+
+
+async def test_probe_usa_la_cache_escribible_del_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=b"", returncode=0,
+        stdout_full=f"{_VIDEO_ID}|120\n".encode(),
+    )
+    calls = _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/env/bin/yt-dlp"))
+
+    await source.probe(_VIDEO_ID)
+
+    argv = list(calls[0])
+    assert argv[argv.index("--cache-dir") + 1] == str(Path("/data/cache/yt-dlp"))
+
+
 async def test_deno_es_el_de_la_imagen_aunque_el_binario_sea_current(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

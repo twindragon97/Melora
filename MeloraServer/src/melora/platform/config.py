@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, tzinfo
 from enum import StrEnum
@@ -2060,13 +2061,14 @@ def load_public_url() -> str | None:
 
     def invalid(reason: str) -> ConfigurationError:
         # Se tapa todo hasta el último `@`: una contraseña puede contener `@` o `/`.
+        # El esquema sólo se conserva si el valor empieza como un esquema real;
+        # si no, lo que precede a un `//` puede ser parte de la credencial.
         shown = raw
         if "@" in raw:
-            scheme, separator, rest = raw.partition("//")
-            if not separator:
-                scheme, rest = "", raw
-            host = rest.rpartition("@")[2]
-            shown = f"{scheme}{separator}***@{host}"
+            scheme_match = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", raw)
+            scheme = scheme_match.group(0) if scheme_match else ""
+            host = raw[len(scheme):].rpartition("@")[2]
+            shown = f"{scheme}***@{host}"
         return ConfigurationError(
             f"{PUBLIC_URL_ENV} no es válida ({reason}); recibido <{shown}>; "
             "esperaba algo como http://192.168.1.10:8000"
