@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Crea los cuatro roles de PostgreSQL de Melora (los tres de ADR-0004 §7.1 más
-# el de copias de seguridad, ADR-0044) y la base de datos de la instancia, si
-# no existen ya.
+# Crea los cuatro roles de PostgreSQL de Melora (propietario, aplicación, worker
+# y copias de seguridad) y la base de datos de la instancia, si no existen ya. En
+# modo de alineación también fija la contraseña del superusuario.
 #
 # Docker solo ejecuta los scripts de /docker-entrypoint-initdb.d la primera
 # vez que arranca con el volumen de datos vacío. Los guardas son para que,
@@ -97,11 +97,13 @@ if [ "$trace_was_on" = 1 ]; then
     set -x
 fi
 
-# Los cuatro roles deben ser distintos. Si, por errata, uno de los nombres
-# configurables coincidiera con otro o con el del rol de copia, `create_role`
-# lo daría por «ya existía» y el script terminaría en verde dejando, por
-# ejemplo, el rol «de solo lectura» con los privilegios DML que las
-# migraciones conceden por nombre. El mensaje nombra variables y roles, nunca
+# Los cinco roles (el superusuario incluido) deben ser distintos. Si, por errata,
+# uno de los nombres configurables coincidiera con otro o con el del rol de copia,
+# `create_role` lo daría por «ya existía» y el script terminaría en verde dejando,
+# por ejemplo, el rol «de solo lectura» con los privilegios DML que las
+# migraciones conceden por nombre; y si coincidiera con el superusuario, la
+# alineación fijaría dos contraseñas sobre el mismo rol y la aplicación se
+# conectaría como superusuario. El mensaje nombra variables y roles, nunca
 # contraseñas.
 check_distinct_role_names() {
     local first_var="$1" first_name="$2" second_var="$3" second_name="$4"
@@ -116,6 +118,10 @@ check_distinct_role_names MELORA_DB_APP_USER "$MELORA_DB_APP_USER" MELORA_DB_WOR
 check_distinct_role_names MELORA_DB_OWNER_USER "$MELORA_DB_OWNER_USER" "rol de copia (BACKUP_ROLE_NAME)" "$BACKUP_ROLE_NAME"
 check_distinct_role_names MELORA_DB_APP_USER "$MELORA_DB_APP_USER" "rol de copia (BACKUP_ROLE_NAME)" "$BACKUP_ROLE_NAME"
 check_distinct_role_names MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER" "rol de copia (BACKUP_ROLE_NAME)" "$BACKUP_ROLE_NAME"
+check_distinct_role_names POSTGRES_USER "${POSTGRES_USER:-postgres}" MELORA_DB_OWNER_USER "$MELORA_DB_OWNER_USER"
+check_distinct_role_names POSTGRES_USER "${POSTGRES_USER:-postgres}" MELORA_DB_APP_USER "$MELORA_DB_APP_USER"
+check_distinct_role_names POSTGRES_USER "${POSTGRES_USER:-postgres}" MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER"
+check_distinct_role_names POSTGRES_USER "${POSTGRES_USER:-postgres}" "rol de copia (BACKUP_ROLE_NAME)" "$BACKUP_ROLE_NAME"
 
 # El nombre del rol viaja como **variable de psql** y la contraseña como
 # **variable de entorno** que psql lee con `\getenv`; ambas se convierten en
@@ -156,9 +162,10 @@ check_distinct_role_names MELORA_DB_WORKER_USER "$MELORA_DB_WORKER_USER" "rol de
 # `\o /dev/null` se deja como segunda línea de defensa, para que, si alguien
 # repone un `;`, la clave siga sin salir por la consola.
 #
-# Este script es idempotente y por tanto **no rota contraseñas**: un rol que ya
-# existe conserva la que tenía. Por eso la línea de salida distingue «creado» de
-# «ya existía»; el nombre del rol no es secreto, la contraseña sí.
+# Este script es idempotente: sin `MELORA_ROLES_ALIGN=1`, un rol que ya existe
+# conserva la contraseña que tenía; con él, se le fija la actual. La línea de
+# salida distingue «creado», «ya existía» y «alineada»; el nombre del rol no es
+# secreto, la contraseña sí.
 #
 # Si la variable está vacía, la contraseña sale del fichero del rol: psql la lee
 # con una orden de comillas inversas (`cat "$MELORA_ROLE_PASSWORD_FILE"`), de modo
