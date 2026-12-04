@@ -1,6 +1,9 @@
 FFmpeg (bibliotecas libav*, enlazadas dentro de libmpv-2.dll), distribuidas con
 la versión de Windows de Melora.
 
+Versión incluida: FFmpeg n6.0.
+Copyright (c) 2000-2023 the FFmpeg developers.
+
 Forman parte de la misma compilación mínima de audio de mpv que descarga el
 paquete media_kit_libs_windows_audio
 (https://github.com/media-kit/libmpv-win32-audio-build).
@@ -8,12 +11,11 @@ paquete media_kit_libs_windows_audio
 Licencia de esta compilación: GNU Lesser General Public License, versión 3 o
 posterior (LGPL-3.0+). La propia biblioteca lo declara («LGPL version 3 or
 later») y está configurada con --enable-version3, sin --enable-gpl ni
---enable-nonfree.
+--enable-nonfree. Los textos completos de la LGPL-3.0 y de la GNU GPL 3.0, en
+la que se apoya, siguen a continuación.
 
-El texto completo de la licencia no se incluye en el paquete de Flutter que
-distribuye la biblioteca. Se encuentra en:
-  https://www.gnu.org/licenses/lgpl-3.0.txt
-  https://www.gnu.org/licenses/gpl-3.0.txt (la LGPL-3.0 se apoya en ella)
+Código fuente de esta versión de FFmpeg:
+  https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz
 
 Aviso legal de FFmpeg:
   https://ffmpeg.org/legal.html

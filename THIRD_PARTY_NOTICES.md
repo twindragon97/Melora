@@ -174,6 +174,9 @@ Fuente: libmpv, https://github.com/mpv-player/mpv/commit/652a1dd907 ; FFmpeg, ht
 exactos de este binario, https://github.com/media-kit/libmpv-win32-audio-build y
 https://github.com/media-kit/libmpv-win32-audio-cmake.
 
+La página de licencias del cliente de Windows muestra el aviso de cada una junto con los textos completos de la
+LGPL-2.1 (libmpv) y de la LGPL-3.0 y la GPL-3.0 (FFmpeg). En Android no se distribuyen y no aparecen.
+
 Al ser LGPL y enlazarse dinámicamente (DLL), el usuario puede sustituirlas por otra compilación compatible.
 
 ---

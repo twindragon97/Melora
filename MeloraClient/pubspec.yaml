@@ -60,6 +60,9 @@ flutter:
     - assets/images/melora-logo.png
     - assets/licenses/libmpv.txt
     - assets/licenses/ffmpeg.txt
+    - assets/licenses/lgpl-2.1.txt
+    - assets/licenses/lgpl-3.0.txt
+    - assets/licenses/gpl-3.0.txt
 
   # Plus Jakarta Sans, la fuente del diseño (SIL OFL 1.1, ver
   # assets/fonts/OFL.txt). Empaquetada para que la app no dependa de red.

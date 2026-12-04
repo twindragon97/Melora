@@ -1,15 +1,14 @@
 libmpv (libmpv-2.dll), distribuida con la versión de Windows de Melora.
 
+Versión incluida: mpv v0.36.0-403-g652a1dd907.
+Copyright © 2000-2023 mpv/MPlayer/mplayer2 projects.
+
 Es la compilación mínima de audio de mpv que descarga el paquete
 media_kit_libs_windows_audio (archivo mpv-dev-x86_64-20230924-git-652a1dd, del
 proyecto https://github.com/media-kit/libmpv-win32-audio-build).
 
 Licencia declarada por mpv para libmpv: GNU Lesser General Public License,
-versión 2.1 o posterior (LGPL-2.1+).
+versión 2.1 o posterior (LGPL-2.1+). Su texto completo sigue a continuación.
 
-El texto completo de la licencia no se incluye en el paquete de Flutter que
-distribuye la biblioteca. Se encuentra en:
-  https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
-
-Código fuente y avisos de copyright de mpv:
-  https://github.com/mpv-player/mpv
+Código fuente de esta versión de mpv:
+  https://github.com/mpv-player/mpv/commit/652a1dd907
