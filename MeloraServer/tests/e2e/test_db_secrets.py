@@ -51,6 +51,7 @@ def aligned_count(stack) -> int:
 
 def run_psql(stack, password: str) -> subprocess.CompletedProcess[str]:
     """Entra como el rol de app por TCP desde otro contenedor: dentro de postgres el bucle local es `trust`."""
+    __tracebackhide__ = True
     return subprocess.run(
         [
             "docker", "run", "--rm", "--network", f"{stack.project}_default",
@@ -66,6 +67,7 @@ def run_psql(stack, password: str) -> subprocess.CompletedProcess[str]:
 
 def assert_app_login(stack, *, accepted: str, rejected: str) -> None:
     """La contraseña `accepted` entra como el rol de app y `rejected` no."""
+    __tracebackhide__ = True
     login = run_psql(stack, accepted)
     assert (login.returncode, login.stdout.strip()) == (0, APP_ROLE)
     assert run_psql(stack, rejected).returncode != 0
@@ -99,8 +101,7 @@ def test_restart_keeps_passwords_and_realigns_roles(stack, initial_passwords) ->
     aligned_before = aligned_count(stack)
 
     stack.compose("restart", "postgres", "api", "worker")
-    stack.compose("up", "-d", "--wait", "--wait-timeout", "180", timeout=300)
-    stack._wait_for_healthz()
+    stack.up()
 
     health = service_health(stack)
     assert health["api"] == "healthy"
@@ -172,21 +173,36 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
     upgrading = compose_stack_factory(start=False, extra_env=legacy_passwords)
     previous_compose = previous_compose_file(tmp_path / "docker-compose.yml")
 
+    # Que el entorno del proceso no tape al env-file: las contraseñas viejas deben venir sólo de él.
+    inherited_environment = {
+        name: value for name, value in os.environ.items()
+        if not (name == "POSTGRES_PASSWORD" or (name.startswith("MELORA_DB_") and name.endswith("_PASSWORD")))
+    }
+
     def compose_previous(*args: str) -> None:
-        subprocess.run(
+        __tracebackhide__ = True
+        result = subprocess.run(
             [
                 "docker", "compose", "-p", upgrading.project,
                 "--env-file", str(upgrading.env_file),
                 "-f", str(previous_compose), "-f", str(OVERRIDE_COMPOSE), *args,
             ],
             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            check=True, timeout=400, env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            timeout=400, env={**inherited_environment, "MSYS_NO_PATHCONV": "1"},
         )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"docker compose (anterior) {' '.join(args)} salió con {result.returncode}\n"
+                f"stderr: {result.stderr[-3000:]}"
+            )
 
     compose_previous("up", "-d", "--wait", "--wait-timeout", "180")
     assert service_health(upgrading)["api"] == "healthy"
     # El compose anterior no tiene volúmenes de secretos: es una instalación genuinamente previa.
     assert read_volume_names(upgrading.project, "dbsecret") == []
+    # Sin esto, el rechazo posterior de la contraseña vieja no probaría nada: tiene que haber entrado antes.
+    legacy_login = run_psql(upgrading, legacy_passwords["MELORA_DB_APP_PASSWORD"])
+    assert (legacy_login.returncode, legacy_login.stdout.strip()) == (0, APP_ROLE)
     compose_previous("down")
 
     # El mismo proyecto y sus volúmenes, ahora con el compose actual y el `.env` que aún lleva las viejas.

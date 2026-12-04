@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import subprocess
 import time
 from pathlib import Path
@@ -11,7 +12,6 @@ import pytest
 pytestmark = pytest.mark.e2e
 
 REJECTED_EXIT_CODE = 5
-WRONG_PASSWORD = "incorrecta"
 MISSING_DATABASE = "base_que_no_existe"
 OBSERVE_TIMEOUT_SECONDS = 150
 
@@ -67,13 +67,23 @@ def api_log(stack) -> str:
     return result.stdout + result.stderr
 
 
-def rejected_stack(compose_stack_factory, tmp_path: Path, environment: dict[str, str]):
-    override = write_api_override(tmp_path, environment)
-    stack = compose_stack_factory(start=False, extra_compose_files=[override])
-    # El worker espera a que api sea sano, así que `up` termina con error: es lo que se prueba.
-    stack.compose("up", "-d", check=False)
-    wait_until_api_exited_with_rejection(stack)
-    return stack
+@pytest.fixture
+def rejected_stack(compose_stack_factory, tmp_path: Path):
+    """Levanta la pila con el entorno del api alterado y la baja al acabar, también si la prueba falla."""
+    started = []
+
+    def start(environment: dict[str, str]):
+        override = write_api_override(tmp_path, environment)
+        stack = compose_stack_factory(start=False, extra_compose_files=[override])
+        started.append(stack)
+        # El worker espera a que api sea sano, así que `up` termina con error: es lo que se prueba.
+        stack.compose("up", "-d", check=False)
+        wait_until_api_exited_with_rejection(stack)
+        return stack
+
+    yield start
+    for stack in started:
+        stack.down()
 
 
 def assert_not_healthy_and_clean_start(stack, log: str, message: str, *, forbidden: str) -> None:
@@ -88,20 +98,17 @@ def assert_not_healthy_and_clean_start(stack, log: str, message: str, *, forbidd
     assert "running upgrade" not in before_message
 
 
-def test_wrong_owner_password_names_the_variables_and_exits_with_code_5(
-    compose_stack_factory, tmp_path
-) -> None:
-    stack = rejected_stack(compose_stack_factory, tmp_path, {"MELORA_DB_OWNER_PASSWORD": WRONG_PASSWORD})
+def test_wrong_owner_password_names_the_variables_and_exits_with_code_5(rejected_stack) -> None:
+    wrong_password = secrets.token_hex(8)
+    stack = rejected_stack({"MELORA_DB_OWNER_PASSWORD": wrong_password})
 
     assert_not_healthy_and_clean_start(
-        stack, api_log(stack), WRONG_PASSWORD_MESSAGE, forbidden=WRONG_PASSWORD
+        stack, api_log(stack), WRONG_PASSWORD_MESSAGE, forbidden=wrong_password
     )
 
 
-def test_missing_database_names_the_variable_and_exits_with_code_5(
-    compose_stack_factory, tmp_path
-) -> None:
-    stack = rejected_stack(compose_stack_factory, tmp_path, {"MELORA_DB_NAME": MISSING_DATABASE})
+def test_missing_database_names_the_variable_and_exits_with_code_5(rejected_stack) -> None:
+    stack = rejected_stack({"MELORA_DB_NAME": MISSING_DATABASE})
 
     log = api_log(stack)
     assert_not_healthy_and_clean_start(stack, log, MISSING_DATABASE_MESSAGE, forbidden="Traceback")
