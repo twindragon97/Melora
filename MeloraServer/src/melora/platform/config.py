@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, tzinfo
 from enum import StrEnum
@@ -189,9 +190,10 @@ def parse_environment(raw: str | None) -> Environment:
         )
     elif raw != Environment.PRODUCTION.value:
         _logger.warning(
-            "%s=%r no es un valor reconocido (%s/%s); se trata como %s.",
+            "%s no es un valor reconocido (llegaron %d caracteres; admitidos: %s/%s); "
+            "se trata como %s.",
             ENVIRONMENT_ENV,
-            raw,
+            len(raw),
             Environment.DEVELOPMENT.value,
             Environment.PRODUCTION.value,
             Environment.PRODUCTION.value,
@@ -311,7 +313,7 @@ def _reject_unedited_placeholder(name: str, value: str) -> None:
     if len(stripped) >= 2 and stripped.startswith("<") and stripped.endswith(">"):
         raise ConfigurationError(
             f"{name} parece un marcador de env.example sin editar "
-            f"({len(value)} caracteres entre '<' y '>'); sustitúyelo por un valor real."
+            f"(llegaron {len(value)} caracteres); sustitúyelo por un valor real."
         )
 
 
@@ -1253,7 +1255,7 @@ def _score_weights(defaults: "ScoreWeights") -> "ScoreWeights":
     unknown = sorted(set(overrides) - known)
     if unknown:
         raise ConfigurationError(
-            f"{MATCHING_SCORE_WEIGHTS_ENV} nombra pesos que no existen: {unknown}. "
+            f"{MATCHING_SCORE_WEIGHTS_ENV} nombra {len(unknown)} peso(s) que no existen. "
             f"Los válidos son: {sorted(known)}."
         )
     for name, value in overrides.items():
@@ -1850,9 +1852,13 @@ def validate_musicbrainz_contact(contact: str) -> str:
 def load_musicbrainz_contact() -> str | None:
     """Contacto del operador para MusicBrainz; `None` apaga la capa (sin contacto fijo)."""
     load_dotenv_into_environ()
-    raw = _optional(MUSICBRAINZ_CONTACT_ENV, "")
+    # Se lee sin `_optional`: un correo entre ángulos (`<admin@example.org>`) es una
+    # forma legítima de contacto y esa comprobación lo tomaría por un marcador.
+    raw = os.environ.get(MUSICBRAINZ_CONTACT_ENV) or ""
     if not raw.strip():
         return None
+    if "@" not in raw:
+        _reject_unedited_placeholder(MUSICBRAINZ_CONTACT_ENV, raw)
     return validate_musicbrainz_contact(raw)
 
 
@@ -2104,24 +2110,39 @@ def load_public_url() -> str | None:
     if not raw:
         return None
 
+    def is_interpretable() -> bool:
+        try:
+            urlsplit(raw).port  # noqa: B018 -- leerlo valida el puerto
+        except ValueError:
+            return False
+        return True
+
     def invalid(reason: str) -> ConfigurationError:
-        # Se tapa todo hasta el último `@`: una contraseña puede contener `@` o `/`.
+        # NFKC iguala variantes como la arroba de ancho completo a los
+        # caracteres que se buscan abajo.
+        text = unicodedata.normalize("NFKC", raw)
         # El esquema sólo se conserva si el valor empieza como un esquema real;
         # si no, lo que precede a un `//` puede ser parte de la credencial.
-        shown = raw
-        if "@" in raw:
-            scheme_match = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", raw)
-            scheme = scheme_match.group(0) if scheme_match else ""
-            first_cut = min((i for i in (raw.find("?"), raw.find("#")) if i >= 0), default=-1)
-            if 0 <= first_cut < raw.rfind("@"):
+        scheme_match = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", text)
+        scheme = scheme_match.group(0) if scheme_match else ""
+        cut_marks = ("?", "#", ";")
+        if not is_interpretable():
+            # Sin estructura fiable no hay forma segura de separar la credencial.
+            shown = f"{scheme}***"
+        elif "@" in text:
+            # Se tapa todo hasta el último `@`: una contraseña puede contener `@` o `/`.
+            first_cut = min((i for i in (text.find(m) for m in cut_marks) if i >= 0), default=-1)
+            if 0 <= first_cut < text.rfind("@"):
                 # La última `@` cae en la query o el fragmento: lo que la sigue es
                 # parte de ese trozo, no un host, así que no se muestra nada.
                 shown = f"{scheme}***"
             else:
-                host = raw[len(scheme):].rpartition("@")[2]
+                host = text[len(scheme):].rpartition("@")[2]
                 shown = f"{scheme}***@{host}"
-        # Query y fragmento pueden llevar un token pegado por error.
-        cut = min((i for i in (shown.find("?"), shown.find("#")) if i >= 0), default=-1)
+        else:
+            shown = text
+        # Query, fragmento y parámetros de ruta pueden llevar un token pegado por error.
+        cut = min((i for i in (shown.find(m) for m in cut_marks) if i >= 0), default=-1)
         if cut >= 0:
             shown = f"{shown[:cut]}{shown[cut]}***"
         return ConfigurationError(

@@ -168,8 +168,6 @@ def test_url_http_con_ip_de_lan_es_valida_y_avisa(
         "melora.example.com",
         "//melora.example.com",
         "http:///ruta",
-        "https://melora.example.com:notaport",
-        "https://melora.example.com/a;b",
     ],
 )
 def test_url_invalida_es_error_claro_con_el_valor_recibido(
@@ -193,6 +191,15 @@ def test_url_invalida_es_error_claro_con_el_valor_recibido(
         ("https://h/a#f?s3cr3t-Valor", "https://h/a#***"),
         ("https://melora.example.com/?token=abc@def", "https://***"),
         ("https://melora.example.com/#frag=abc@def", "https://***"),
+        ("https://host/;token=ABC", "https://host/;***"),
+        ("https://melora.example.com/a;b", "https://melora.example.com/a;***"),
+        ("https://u:p/ss@melora.example.com", "https://***"),
+        ("https://u:SECRET", "https://***"),
+        ("https://host:SECRET/", "https://***"),
+        ("https://melora.example.com:notaport", "https://***"),
+        ("https://u:SECRET＠host", "https://***"),
+        ("https://u:SECRET＠host/?x=ABC", "https://***"),
+        ("https://SECRET＠host/a?x=1", "https://***"),
     ],
 )
 def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
@@ -205,6 +212,8 @@ def test_url_con_query_o_fragmento_no_los_repite_en_el_error(
 
     mensaje = str(excinfo.value)
     assert "s3cr3t-Valor" not in mensaje
+    for secreto in ("ABC", "SECRET"):
+        assert secreto not in mensaje
     for oculto in ("abc", "def", "melora.example.com"):
         if oculto in raw and oculto not in mostrado:
             assert oculto not in mensaje.split("recibido <", 1)[1].split(">", 1)[0]
@@ -225,7 +234,6 @@ def test_url_con_credenciales_no_las_repite_en_el_error(monkeypatch: pytest.Monk
     ("raw", "filtrados"),
     [
         ("https://u:p@ss@melora.example.com", ["p@ss", "ss", "u:p"]),
-        ("https://u:p/ss@melora.example.com", ["p/ss", "ss", "u:p"]),
         ("user:pass@melora.example.com", ["pass", "user"]),
         ("user:p//ss@melora.example.com", ["user", "p//ss", "ss"]),
         ("http:/u:pa//ss@melora.example.com", ["u:pa", "pa//ss", "ss"]),
@@ -259,7 +267,16 @@ def test_url_envuelta_en_comillas_se_acepta(monkeypatch: pytest.MonkeyPatch, raw
     assert load_public_url() == "http://x:8000"
 
 
-@pytest.mark.parametrize("raw", ['"http://x:8000', "http://x:8000\"", "\"http://x:8000'"])
+def test_comilla_final_deja_el_puerto_ilegible_y_no_se_repite_el_valor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, 'http://x:8000"')
+
+    with pytest.raises(ConfigurationError, match=r"recibido <http://\*\*\*>"):
+        load_public_url()
+
+
+@pytest.mark.parametrize("raw", ['"http://x:8000', "\"http://x:8000'"])
 def test_comillas_desparejadas_son_error_con_el_valor_recibido(
     monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:
