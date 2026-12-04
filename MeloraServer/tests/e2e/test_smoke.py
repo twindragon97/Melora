@@ -34,8 +34,7 @@ def test_extra_env_and_rewrite_env_reach_compose_config(compose_stack_factory) -
     assert after["MELORA_PUBLIC_URL"] == second_url
     # Se compara sin que un fallo vuelque los valores: son contraseñas.
     passwords_kept = (
-        after["MELORA_DB_APP_PASSWORD"] == before["MELORA_DB_APP_PASSWORD"]
-        and after["MELORA_DB_OWNER_PASSWORD"] == before["MELORA_DB_OWNER_PASSWORD"]
+        after["MELORA_OWNER_PASSWORD"] == before["MELORA_OWNER_PASSWORD"]
         and after["MELORA_OWNER_PASSWORD"] == owner_password == stack.owner_password
     )
     assert passwords_kept

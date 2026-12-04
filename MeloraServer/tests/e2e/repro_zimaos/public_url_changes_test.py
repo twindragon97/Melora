@@ -1,7 +1,7 @@
 """Mide qué pasa al cambiar `MELORA_PUBLIC_URL` después del primer arranque del compose de despliegue.
 
 Un único par de comillas iguales alrededor del valor se acepta; unas comillas desparejadas se rechazan
-y el error repite el valor recibido.
+y el error las rechaza sin repetir el valor recibido.
 """
 
 from __future__ import annotations
@@ -166,7 +166,9 @@ INVALID_URL_EXPECTATION = "esperaba algo como http://192.168.1.10:8000"
 # Las comillas simples externas las consume el env-file: al contenedor llegan las dobles.
 LITERAL_QUOTES = "'\"http://192.168.1.50:8000\"'"
 UNBALANCED_QUOTES = "'\"http://192.168.1.50:8000'"
-RECEIVED_UNBALANCED_VALUE = 'recibido <"http://192.168.1.50:8000>'
+# Un valor que no es una URL http(s) limpia no se repite: el error lo enmascara.
+RECEIVED_UNBALANCED_VALUE = "recibido <***>"
+RAW_UNBALANCED_VALUE = '"http://192.168.1.50:8000'
 VALID_BASE = "http://192.168.1.50:8000"
 
 
@@ -179,8 +181,8 @@ def _assert_both_up(outcome: Outcome, expected_link_base: str, *, uses_public_ur
 
 def _assert_rejected_scheme(outcome: Outcome, service: str) -> None:
     log = outcome.api_log if service == "api" else outcome.worker_log
-    # El valor se repite tal como llega, con la comilla doble inicial y sin la final.
     assert RECEIVED_UNBALANCED_VALUE in log
+    assert RAW_UNBALANCED_VALUE not in log
     assert INVALID_URL_EXPECTATION in log
     # El proceso sale con código 2 y el compose lo reinicia en bucle.
     state = outcome.api_state if service == "api" else outcome.worker_state

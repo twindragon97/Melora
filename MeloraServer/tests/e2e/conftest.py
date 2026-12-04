@@ -25,13 +25,6 @@ IMAGE_TARGETS = {
     "melora-api": "melora-e2e/api:latest",
     "melora-worker": "melora-e2e/worker:latest",
 }
-REQUIRED_PASSWORD_VARIABLES = (
-    "MELORA_DB_SUPERUSER_PASSWORD",
-    "MELORA_DB_OWNER_PASSWORD",
-    "MELORA_DB_APP_PASSWORD",
-    "MELORA_DB_WORKER_PASSWORD",
-    "MELORA_DB_BACKUP_PASSWORD",
-)
 BUILD_TIMEOUT_SECONDS = 900
 HEALTH_TIMEOUT_SECONDS = 180
 COMPOSE_COMMAND_TIMEOUT_SECONDS = 300
@@ -157,8 +150,8 @@ def write_env_values(path: Path, values: Mapping[str, str]) -> None:
 
 
 def write_env_file(path: Path, port: int, extra_env: Mapping[str, str] | None = None) -> None:
-    values = {name: secrets.token_urlsafe(24) for name in REQUIRED_PASSWORD_VARIABLES}
-    values["MELORA_API_PUBLISHED_PORT"] = str(port)
+    # Las contraseñas de la base no se escriben: las genera postgres en sus volúmenes.
+    values = {"MELORA_API_PUBLISHED_PORT": str(port)}
     # Sin un Owner activo la api se niega a arrancar, así que el primer arranque lo necesita.
     values["MELORA_OWNER_USERNAME"] = "e2e-owner"
     values["MELORA_OWNER_EMAIL"] = "e2e-owner@example.test"
