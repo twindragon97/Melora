@@ -4699,6 +4699,19 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-439 · M26: forma de la restauración en una máquina nueva (2026-12-04, decidida)
+
+Sobre ADR-0052 (tras medir un primer arranque completo y una lectura de seguridad), el owner decide:
+1. **Automático**: `restore` reconoce solo una instancia nueva, sin bandera ni declaración (frente a la recomendada
+   `--new-instance=<id>`). Se mantienen todas las comprobaciones mecánicas del destino y de la copia; si alguna falla,
+   se niega y remite a la ceremonia tecleada. Acepta, sabiéndolo, que una cuenta borrada después de la copia puede
+   volver si no se trae el llavero entero, y que nadie declara que el destino es nuevo.
+2. **`restore --key-file`** verifica la clave contra la copia antes de tocar nada y la instala; `restore` pasa a poder
+   escribir en el llavero.
+3. **Aviso persistente en Administración** hasta que el Owner lo descarte cuando se restaura sin el punto de control de
+   la instancia original, además de la auditoría.
+Con pérdida medida (`records_lost > 0`) sigue mandando D-404: ceremonia en terminal.
+
 ### D-438 · M26: restaurar en una máquina nueva sin ceremonia interactiva (2026-12-04, decidida)
 
 P9b-2 midió que restaurar una copia real en una instancia **nueva** funciona, pero `api` no arranca hasta ejecutar
