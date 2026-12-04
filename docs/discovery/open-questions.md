@@ -4699,6 +4699,25 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-432 · M26: requisitos del owner antes de empezar (2026-12-04, decidida)
+
+El owner abre M26 (endurecimiento y preparación de la release final) con estos requisitos:
+
+1. **Despliegue robusto.** Tuvo errores al cambiar parámetros del servidor en su ZimaOS. No es el foco de M26 —puede
+   ser cosa de ZimaOS—, pero la revisión general debe tenerlo en cuenta. Si tras M26 sigue pasando, se abre un
+   milestone específico.
+2. **Compose mínimo.** El `docker-compose.yml` de despliegue lleva **sólo** las variables imprescindibles para que el
+   contenedor arranque, y **sólo** los volúmenes imprescindibles (p. ej. la carpeta de las pistas). Debe desplegar
+   siempre. El resto de parámetros va a una **documentación aparte** que el usuario consulta para ajustar lo que
+   quiera, parámetro a parámetro.
+3. **Variables compartidas en un solo sitio.** Las variables repetidas entre `api` y `worker` se definen una vez, si
+   es posible.
+4. **Comentarios del código sin referencias internas.** Fuera los `§NNN`, `D-NNN`, `ADR-NNNN`, rutas a `docs/` e
+   historias de cómo se descubrió algo. Un comentario dice qué hace la función, la clase o la línea; se conserva una
+   frase corta del **porqué** sólo cuando sin ella alguien podría «arreglar» el código y romperlo. Alcance: servidor
+   y cliente, **incluidas las pruebas**. Fuera de alcance: la copia de `audio_service_win` en `third_party/` (y su
+   `MELORA_PATCH.md`, que es documentación). Medido al decidirlo: ~8.300 referencias en ~1.960 ficheros.
+
 ### D-431 · M31 APROBADO (2026-12-04, decidida)
 
 El owner da su **APROBADO** a M31 (controles de reproducción del sistema en Android y Windows) y pide subirlo a
