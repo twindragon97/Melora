@@ -104,15 +104,17 @@ claim_tree() {
     fi
     log "ajustando propietario de $tree_root a $uid:$gid"
     entries=$(find "$tree_root" -xdev -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -print 2>/dev/null | wc -l)
-    if ! find "$tree_root" -xdev -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -exec chown -h "$uid:$gid" {} + ||
+    if ! find "$tree_root" -xdev -mindepth 1 \( ! -user "$uid" -o ! -group "$gid" \) -execdir chown -h "$uid:$gid" {} + ||
         ! chown -h "$uid:$gid" "$tree_root"; then
         fail 78 "no se puede asignar $tree_root a $uid:$gid; arranca el contenedor con user: \"$uid:$gid\" en el compose y deja la carpeta con ese propietario"
     fi
     log "propietario de $tree_root ajustado: $((entries + 1)) entradas"
 }
 
-# Zona de trabajo: se vacia en cada arranque, asi que no se recorre ni se
-# reasigna su contenido; solo la raiz queda del usuario elegido.
+# Zona de trabajo del contenedor: se vacia en cada arranque, asi que no se
+# recorre ni se reasigna su contenido; solo la raiz queda del usuario elegido.
+# Por eso no debe montarse ahi una carpeta del anfitrion con contenido que se
+# quiera conservar.
 reset_scratch() {
     [ -d "$1" ] || return 0
     if ! find "$1" -xdev -mindepth 1 -delete || ! chown -h "$uid:$gid" "$1"; then
@@ -173,8 +175,8 @@ if [ -n "$scratch_path" ]; then
     reset_scratch "$scratch_path"
 fi
 
-# Docker deja HOME=/root y `setpriv` lo conserva: libpq, yt-dlp y deno buscarian
-# su configuracion en una carpeta que `melora` no puede leer.
+# Docker deja HOME=/root y `setpriv` lo conserva: libpq y las herramientas
+# buscan su configuracion en el home del usuario, que debe ser el de `melora`.
 HOME=$(getent passwd melora | cut -d: -f6)
 export HOME
 
