@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-434 · M26: preguntas del plan (2026-12-04, decidida)
+
+Sobre `docs/specifications/m26-hardening.md` §6:
+
+1. **Q1:** si los fallos de ZimaOS no se reproducen fuera de ZimaOS, **no** se prueba en su ZimaOS: se endurece lo
+   sospechoso (permisos de las carpetas, validación de `MELORA_PUBLIC_URL`) a ciegas, y se dice así.
+2. **Q4:** si se confirma el problema de permisos (UID 999), **`PUID`/`PGID`** opcionales, al estilo LinuxServer.
+   Necesita ADR propio.
+3. **Q3:** métricas **apagadas por defecto**.
+4. **Q2:** limpieza de comentarios **mixta**: un script genera un parche que sólo quita referencias sueltas que no
+   cambian el sentido (`(D-123)`, `§110`…), se revisa y se comprueba que no toca código; los comentarios que cuentan
+   historias los reescriben agentes con Edit. Es una **excepción explícita del owner** a la regla de no escribir
+   ficheros del árbol desde el shell, limitada a ese parche y a `git apply`.
+5. **Q5** (decidida por el orquestador por el texto de D-432: «ninguna referencia externa a nada»): la limpieza
+   incluye también `M<n>`, `P<n>` y códigos de hallazgo como `A14-R1`.
+
 ### D-433 · M26: alcance y despliegue (2026-12-04, decidida)
 
 Tras el descubrimiento (`docs/specifications/m26-discovery.md`), el owner decide:
