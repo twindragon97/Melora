@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-437 · M26: fallos de la base que no se arreglan esperando (2026-12-04, decidida)
+
+P5c separa «PostgreSQL no responde» (se sigue reintentando) de «contraseña rechazada» y «la base no existe», que salen
+con código 5 y un mensaje que nombra el rol o la base y la variable a revisar. Con `restart: unless-stopped`, Docker
+relanza el contenedor igualmente. El owner decide **dejar que Docker reinicie** (con su espera creciente): el log repite
+el mismo mensaje claro y, al corregir la variable, el contenedor arranca solo. No se cambia la política del compose ni
+el proceso se queda esperando.
+
 ### D-436 · M26: usuario del contenedor y carpeta de copias (2026-12-04, decidida)
 
 Tras medir P1a (la imagen corre como UID 999 y no puede escribir en carpetas del anfitrión de otro usuario), el owner

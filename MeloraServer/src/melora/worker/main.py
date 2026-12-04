@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
+from melora.data.connection_failure import RoleCredential, classify_connection_failure
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
 from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
@@ -63,6 +64,7 @@ from melora.personalization.generation_snapshot_store import PostgresGenerationS
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
 from melora.personalization.profile_store import PostgresProfileStore
 from melora.platform.config import (
+    WORKER_PASSWORD_ENV,
     Settings,
     load_acquisition_settings,
     load_lastfm_credentials,
@@ -78,7 +80,7 @@ from melora.platform.config import (
     load_worker_settings,
     security_journal_directory,
 )
-from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
+from melora.platform.errors import SchemaMismatchError
 from melora.platform.keyring import lazy_keyring
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
@@ -108,7 +110,11 @@ async def check_schema_or_raise(settings: Settings) -> None:
     try:
         actual = await database_schema_version(settings)
     except (OSError, SQLAlchemyError) as exc:
-        raise DatabaseUnavailableError(str(exc)) from exc
+        raise classify_connection_failure(
+            exc,
+            roles=(RoleCredential(settings.db_worker.user, WORKER_PASSWORD_ENV),),
+            database_name=settings.db_name,
+        ) from exc
 
     if actual != expected:
         raise SchemaMismatchError(

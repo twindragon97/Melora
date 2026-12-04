@@ -32,6 +32,14 @@ class DatabaseUnavailableError(MeloraError):
     """No fue posible conectar con PostgreSQL."""
 
 
+class DatabaseRejectedError(MeloraError):
+    """PostgreSQL respondió y rechazó la conexión: credencial rechazada o base inexistente.
+
+    A diferencia de `DatabaseUnavailableError`, reintentar no lo arregla: hay que corregir la
+    configuración. El mensaje nombra roles y variables, nunca valores secretos.
+    """
+
+
 class MigrationLockTimeoutError(MeloraError):
     """No se pudo obtener el advisory lock de migraciones dentro del plazo."""
 

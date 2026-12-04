@@ -42,6 +42,7 @@ from melora.backup.restore_gate import (
     evaluate_restore_gate,
     refusal_message,
 )
+from melora.data.connection_failure import RoleCredential, classify_connection_failure
 from melora.data.engine import create_app_engine, create_reconciliation_engine
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
@@ -65,13 +66,19 @@ from melora.platform.security_journal.startup import (
     verify_security_journal,
 )
 from melora.platform.config import (
+    APP_PASSWORD_ENV,
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
     Settings,
     discard_env_variable,
     security_journal_directory,
 )
-from melora.platform.errors import ConfigurationError, DatabaseUnavailableError, MigrationLockTimeoutError
+from melora.platform.errors import (
+    ConfigurationError,
+    DatabaseRejectedError,
+    DatabaseUnavailableError,
+    MigrationLockTimeoutError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +88,8 @@ GRACEFUL_SHUTDOWN_SECONDS = 10
 STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
 #: Salida de una `api` que se paró porque el estado de `restore_reconciliation` dejó de ser `idle`.
 RESTORE_DETECTED_EXIT_CODE = 4
+#: Salida cuando PostgreSQL rechazó la credencial o la base no existe: reintentar no lo arregla.
+DATABASE_REJECTED_EXIT_CODE = 5
 #: Cada cuanto reevalua la compuerta una replica que espera a la que reconcilia (no abre nada por tiempo).
 RECONCILIATION_WAIT_POLL_SECONDS = 5.0
 
@@ -165,6 +174,9 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     except DatabaseUnavailableError as exc:
         logger.error("PostgreSQL no está disponible: %s", exc)
         return 1
+    except DatabaseRejectedError as exc:
+        logger.error("PostgreSQL rechazó la conexión: %s", exc)
+        return DATABASE_REJECTED_EXIT_CODE
     except ConfigurationError as exc:
         # Bootstrap del Owner con configuración ausente o inválida (M3 §4.2,
         # tercer camino): el mensaje dice qué variable falta o por qué es
@@ -334,7 +346,7 @@ async def _prepare(settings: Settings) -> None:
     try:
         await apply_migrations()
     except (OSError, SQLAlchemyError) as exc:
-        raise DatabaseUnavailableError(str(exc)) from exc
+        raise _classify_startup_failure(exc, settings) from exc
 
     keyring = await _load_keyring_or_fail(settings)
 
@@ -354,7 +366,21 @@ async def _prepare(settings: Settings) -> None:
         await initialize_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
-        raise DatabaseUnavailableError(str(exc)) from exc
+        raise _classify_startup_failure(exc, settings) from exc
+
+
+def _classify_startup_failure(
+    exc: Exception, settings: Settings
+) -> DatabaseUnavailableError | DatabaseRejectedError:
+    """Separa «PostgreSQL no responde» (se reintenta) de «rechazó la credencial o la base» (no)."""
+    return classify_connection_failure(
+        exc,
+        roles=(
+            RoleCredential(settings.db_owner.user, OWNER_PASSWORD_ENV),
+            RoleCredential(settings.db_app.user, APP_PASSWORD_ENV),
+        ),
+        database_name=settings.db_name,
+    )
 
 
 async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> None:
@@ -430,7 +456,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         versions_in_use = await read_key_versions_in_use(settings.owner_database_url)
     except (OSError, SQLAlchemyError) as exc:
-        raise DatabaseUnavailableError(str(exc)) from exc
+        raise _classify_startup_failure(exc, settings) from exc
 
     keyring = load_keyring(
         load_keyring_settings(), read_versions_in_use=lambda: versions_in_use
@@ -443,7 +469,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     try:
         await verify_or_record_check_value(settings.owner_database_url, keyring)
     except (OSError, SQLAlchemyError) as exc:
-        raise DatabaseUnavailableError(str(exc)) from exc
+        raise _classify_startup_failure(exc, settings) from exc
     return keyring
 
 
