@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import subprocess
+from pathlib import Path
 
 import pytest
+
+from .conftest import OVERRIDE_COMPOSE, SERVER_ROOT
 
 pytestmark = pytest.mark.e2e
 
@@ -17,6 +21,10 @@ ALIGNED_MARKER = "contraseña alineada"
 DATABASE_NAME = "melora"
 APP_ROLE = "melora_app"
 POSTGRES_IMAGE = "postgres:16-alpine"
+DEPLOY_COMPOSE_PATH = "MeloraServer/deploy/docker-compose.yml"
+# Línea que sólo tenía el compose de despliegue que pedía las contraseñas de la base en el `.env`. Se busca
+# el commit que la retiró en vez de fijar un hash, que cambiaría si se reescribe el historial.
+LEGACY_PASSWORD_LINE = "MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?"
 
 
 def read_passwords(stack) -> dict[str, str]:
@@ -39,6 +47,28 @@ def service_health(stack) -> dict[str, str]:
 def aligned_count(stack) -> int:
     logs = stack.compose("logs", "--no-color", "postgres").stdout
     return logs.count(ALIGNED_MARKER)
+
+
+def run_psql(stack, password: str) -> subprocess.CompletedProcess[str]:
+    """Entra como el rol de app por TCP desde otro contenedor: dentro de postgres el bucle local es `trust`."""
+    return subprocess.run(
+        [
+            "docker", "run", "--rm", "--network", f"{stack.project}_default",
+            "-e", "PGPASSWORD", "-e", "PGCONNECT_TIMEOUT=10",
+            POSTGRES_IMAGE,
+            "psql", "-h", "postgres", "-U", APP_ROLE, "-d", DATABASE_NAME,
+            "-tAc", "select current_user",
+        ],
+        capture_output=True, text=True, timeout=120,
+        env={**os.environ, "PGPASSWORD": password, "MSYS_NO_PATHCONV": "1"},
+    )
+
+
+def assert_app_login(stack, *, accepted: str, rejected: str) -> None:
+    """La contraseña `accepted` entra como el rol de app y `rejected` no."""
+    login = run_psql(stack, accepted)
+    assert (login.returncode, login.stdout.strip()) == (0, APP_ROLE)
+    assert run_psql(stack, rejected).returncode != 0
 
 
 @pytest.fixture(scope="module")
@@ -83,26 +113,105 @@ def test_restart_keeps_passwords_and_realigns_roles(stack, initial_passwords) ->
 
 
 def test_app_password_from_file_logs_in_over_tcp_from_another_container(stack, initial_passwords) -> None:
-    # Desde otro contenedor y por la red del proyecto: dentro de postgres el bucle local es `trust`.
-    def run_psql(password: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [
-                "docker", "run", "--rm", "--network", f"{stack.project}_default",
-                "-e", "PGPASSWORD", "-e", "PGCONNECT_TIMEOUT=10",
-                POSTGRES_IMAGE,
-                "psql", "-h", "postgres", "-U", APP_ROLE, "-d", DATABASE_NAME,
-                "-tAc", "select current_user",
-            ],
-            capture_output=True, text=True, timeout=120,
-            env={**os.environ, "PGPASSWORD": password, "MSYS_NO_PATHCONV": "1"},
-        )
-
-    accepted = run_psql(initial_passwords["app"])
+    accepted = run_psql(stack, initial_passwords["app"])
     assert (accepted.returncode, accepted.stdout.strip()) == (0, APP_ROLE)
 
     # Contraprueba: con otra contraseña la misma vía sí rechaza, así que el verde no es de `trust`.
-    rejected = run_psql(initial_passwords["owner"])
+    rejected = run_psql(stack, initial_passwords["owner"])
     assert rejected.returncode != 0
+
+
+def test_deleting_one_secret_volume_rotates_only_that_role(compose_stack_factory) -> None:
+    rotating = compose_stack_factory()
+    before = read_passwords(rotating)
+
+    # Sin `-v`: se conservan pgdata y los otros cuatro volúmenes de secretos.
+    rotating.compose("down")
+    subprocess.run(
+        ["docker", "volume", "rm", f"{rotating.project}_dbsecret-app"],
+        check=True, capture_output=True, text=True, timeout=60,
+        env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+    )
+    rotating.up()
+
+    health = service_health(rotating)
+    assert health["api"] == "healthy"
+    assert health["worker"] == "running"
+
+    after = read_passwords(rotating)
+    changed = {role: after[role] != before[role] for role in ROLES}
+    assert changed == {role: role == "app" for role in ROLES}
+    assert PASSWORD_PATTERN.fullmatch(after["app"])
+    assert_app_login(rotating, accepted=after["app"], rejected=before["app"])
+
+
+def previous_compose_file(destination: Path) -> Path:
+    """Escribe el compose anterior al cambio, que exigía las contraseñas de la base en el `.env`."""
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], cwd=SERVER_ROOT, capture_output=True, text=True, encoding="utf-8",
+            check=True, timeout=60,
+        ).stdout
+
+    # El commit más reciente que cambió el número de apariciones de la línea es el que la retiró.
+    removal = git("log", "-1", "--format=%H", "-S", LEGACY_PASSWORD_LINE, "--", f":/{DEPLOY_COMPOSE_PATH}").strip()
+    assert removal, "no se encuentra en el historial el compose que pedía las contraseñas en el .env"
+    previous = git("show", f"{removal}^:{DEPLOY_COMPOSE_PATH}")
+    assert LEGACY_PASSWORD_LINE in previous
+    destination.write_text(previous, encoding="utf-8")
+    return destination
+
+
+def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
+    compose_stack_factory, tmp_path
+) -> None:
+    legacy_passwords = {
+        f"MELORA_DB_{role.upper()}_PASSWORD": secrets.token_hex(16)
+        for role in ("superuser", "owner", "app", "worker", "backup")
+    }
+    upgrading = compose_stack_factory(start=False, extra_env=legacy_passwords)
+    previous_compose = previous_compose_file(tmp_path / "docker-compose.yml")
+
+    def compose_previous(*args: str) -> None:
+        subprocess.run(
+            [
+                "docker", "compose", "-p", upgrading.project,
+                "--env-file", str(upgrading.env_file),
+                "-f", str(previous_compose), "-f", str(OVERRIDE_COMPOSE), *args,
+            ],
+            cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            check=True, timeout=400, env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+        )
+
+    compose_previous("up", "-d", "--wait", "--wait-timeout", "180")
+    assert service_health(upgrading)["api"] == "healthy"
+    # El compose anterior no tiene volúmenes de secretos: es una instalación genuinamente previa.
+    assert read_volume_names(upgrading.project, "dbsecret") == []
+    compose_previous("down")
+
+    # El mismo proyecto y sus volúmenes, ahora con el compose actual y el `.env` que aún lleva las viejas.
+    upgrading.up()
+
+    health = service_health(upgrading)
+    assert health["api"] == "healthy"
+    assert health["worker"] == "running"
+    assert aligned_count(upgrading) == len(ROLES)
+
+    generated = read_passwords(upgrading)
+    assert PASSWORD_PATTERN.fullmatch(generated["app"])
+    assert generated["app"] != legacy_passwords["MELORA_DB_APP_PASSWORD"]
+    assert_app_login(
+        upgrading, accepted=generated["app"], rejected=legacy_passwords["MELORA_DB_APP_PASSWORD"]
+    )
+
+
+def read_volume_names(project: str, fragment: str) -> list[str]:
+    listing = subprocess.run(
+        ["docker", "volume", "ls", "--filter", f"label=com.docker.compose.project={project}",
+         "--format", "{{.Name}}"],
+        check=True, capture_output=True, text=True, timeout=60,
+    )
+    return [name for name in listing.stdout.split() if fragment in name]
 
 
 def test_no_database_password_appears_in_project_logs(stack, initial_passwords) -> None:
