@@ -94,8 +94,9 @@ bool SmtcSession::EnsureCreated() {
   if (unavailable_) return false;
 
   // The controls belong to the app's top-level window. The Flutter view hangs
-  // from it only after the plugins are registered, so resolve it now. Until
-  // then there is nothing to attach to: report failure but retry next call.
+  // from it only after the plugins are registered, so resolve it now.
+  // A missing view is permanent (nothing will ever attach), so mark the
+  // session unavailable instead of retrying on every call.
   HWND root_window =
       view_window_ ? ::GetAncestor(view_window_, GA_ROOT) : nullptr;
   if (!root_window) {
@@ -103,6 +104,8 @@ bool SmtcSession::EnsureCreated() {
     Describe("initialize SMTC", "no Flutter view window");
     return false;
   }
+  // The view exists but has no parent yet: report failure without marking
+  // unavailable, so the next call retries.
   if (root_window == view_window_) return false;
 
   auto error = Guarded("initialize SMTC", [&] {

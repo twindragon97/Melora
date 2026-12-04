@@ -1,7 +1,14 @@
 # Melora patch
 
 Origin: `audio_service_win` 0.1.0 from pub.dev
-(repo https://github.com/HemantKArya/audio_service_win, MIT, see `LICENSE`).
+(https://pub.dev/packages/audio_service_win/versions/0.1.0,
+repo https://github.com/HemantKArya/audio_service_win, MIT, see `LICENSE`).
+
+Original package sha256 (as recorded in the lockfile), to repeat a `diff -r`
+against a fresh download:
+`8da189ff9d58c4ec86a73aa7a0b3e631fffbae9b58cd4ef3f4beb3aa957dfadc`
+
+## Patch 1: do not unregister the channel handler in the destructor
 
 Change: in `windows/audio_service_win_plugin.cpp`, the destructor no longer
 calls `channel_->SetMethodCallHandler(nullptr)`. Plugin destructors run from
@@ -18,6 +25,12 @@ creates a `Windows::Media::Playback::MediaPlayer`. It gets the controls with
 Flutter view (`GetAncestor(view, GA_ROOT)`). The plugin passes the view HWND
 (`registrar->GetView()`) to `SmtcSession`. `player_` and its `Close()` are gone.
 
+Header changes that go with it:
+
+- The plugin constructor is no longer `explicit` and now takes an `HWND`.
+- `smtc_session.h` loses the `player_` member and the include of
+  `Windows.Media.Playback.h`.
+
 Why: a `MediaPlayer` creates a hidden top-level window
 (`MediaPlayer SMTC window - {...}`). Flutter's
 `WindowsLifecycleManager::IsLastWindowOfProcess` counts top-level windows of
@@ -28,6 +41,17 @@ runs, the player is never released and the process sometimes crashes on exit
 
 The view is attached to the top-level window only after `RegisterPlugins`, so
 the root is resolved lazily; if the view has no parent yet, creation is skipped
-and retried on the next call (not marked unavailable).
+and retried on the next call (not marked unavailable). If there is no view at
+all, the session is marked unavailable for good.
 
-Do not update this package without redoing the patch.
+Notes:
+
+- `registrar->GetView()` is marked DEPRECATED in the Flutter 3.41.7 wrapper
+  (`plugin_registrar_windows.h:58`, which recommends `GetViewById`). If a future
+  Flutter version removes it, change the call there.
+- While the view is not yet attached to the window, `SetMetadata` and
+  `SetPlayback` return "SMTC is not available on this system" even though the
+  condition is transient. In practice it does not happen: the view is attached
+  in `OnCreate`, before Dart makes any call.
+
+Do not update this package without redoing the patches.

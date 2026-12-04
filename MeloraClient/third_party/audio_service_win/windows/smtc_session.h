@@ -134,8 +134,8 @@ class SmtcSession : public std::enable_shared_from_this<SmtcSession> {
       button_revoker_;
   winrt::Windows::Media::SystemMediaTransportControls::
       PlaybackPositionChangeRequested_revoker seek_revoker_;
-  // SMTC is unavailable on this system (e.g. Windows "N" editions without the
-  // Media Feature Pack). Don't retry on every call.
+  // SMTC is unavailable: Windows "N" editions without the Media Feature Pack,
+  // no Flutter view window, or GetForWindow failed. Don't retry on every call.
   bool unavailable_ = false;
 
   AppliedState applied_;
