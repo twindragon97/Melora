@@ -59,7 +59,13 @@ from melora.identity.passwords import (
     validate_password_policy,
 )
 from melora.identity.permissions import Role
-from melora.platform.config import Settings, load_dotenv_into_environ, load_handshake_settings
+from melora.platform.config import (
+    SECRET_KEY_ENV,
+    Settings,
+    _reject_unedited_placeholder,
+    load_dotenv_into_environ,
+    load_handshake_settings,
+)
 from melora.platform.errors import ConfigurationError, WeakPasswordError
 from melora.platform.keyring import Keyring
 
@@ -111,6 +117,37 @@ def _read_secret(variable_name: str) -> str | None:
     if file_path_value:
         return Path(file_path_value).read_text(encoding="utf-8").rstrip("\n")
     return direct_value or None
+
+
+_PLACEHOLDER_CHECKED_ENVS = (
+    OWNER_ACCOUNT_USERNAME_ENV,
+    OWNER_ACCOUNT_EMAIL_ENV,
+    OWNER_ACCOUNT_PASSWORD_ENV,
+    SECRET_KEY_ENV,
+)
+
+
+def reject_unedited_owner_placeholders() -> None:
+    """Falla si alguna variable del Owner o la clave maestra conserva el marcador `<...>`.
+
+    Se ejecuta antes de migrar y sin tocar la base: estas variables sólo se leen
+    más tarde (o sólo si hace falta crear el Owner) y un marcador sin editar
+    acabaría rechazado después de migrar, con un mensaje engañoso. Una variable
+    ausente o vacía no se juzga aquí: su obligatoriedad no cambia. Un único error
+    nombra todas las variables afectadas; nunca se incluye ningún valor.
+    """
+    load_dotenv_into_environ()
+    messages: list[str] = []
+    for name in _PLACEHOLDER_CHECKED_ENVS:
+        value = os.environ.get(name)
+        if not value:
+            continue
+        try:
+            _reject_unedited_placeholder(name, value)
+        except ConfigurationError as exc:
+            messages.append(str(exc))
+    if messages:
+        raise ConfigurationError(" ".join(messages))
 
 
 def _validate_owner_username(username: str) -> None:

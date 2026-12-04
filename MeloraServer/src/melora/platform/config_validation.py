@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from melora.identity.bootstrap import reject_unedited_owner_placeholders
 from melora.identity.passwords import load_password_hashing_settings
 from melora.platform import config
 from melora.platform.errors import ConfigurationError
@@ -72,6 +73,7 @@ _LOADERS: tuple[Callable[[], object], ...] = (
     config.load_playlist_import_runner_settings,
     config.load_loved_sync_runner_settings,
     load_password_hashing_settings,
+    reject_unedited_owner_placeholders,
 )
 
 
