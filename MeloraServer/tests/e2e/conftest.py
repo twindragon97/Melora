@@ -12,7 +12,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -58,11 +58,31 @@ def free_tcp_port() -> int:
 class ComposeStack:
     """Un proyecto de compose de despliegue aislado, con su env-file temporal."""
 
-    def __init__(self, project: str, port: int, env_file: Path) -> None:
+    def __init__(
+        self,
+        project: str,
+        port: int,
+        env_file: Path,
+        extra_compose_files: Sequence[Path] = (),
+    ) -> None:
         self.project = project
         self.port = port
         self.env_file = env_file
+        self.extra_compose_files = tuple(extra_compose_files)
         self.base_url = f"http://127.0.0.1:{port}"
+        values = read_env_file(env_file)
+        self.owner_username = values["MELORA_OWNER_USERNAME"]
+        self.owner_password = values["MELORA_OWNER_PASSWORD"]
+
+    def rewrite_env(self, **changes: str | None) -> None:
+        """Reescribe el env-file conservando el resto; un valor `None` quita la variable."""
+        values = read_env_file(self.env_file)
+        for name, value in changes.items():
+            if value is None:
+                values.pop(name, None)
+            else:
+                values[name] = value
+        write_env_values(self.env_file, values)
 
     def compose(
         self, *args: str, timeout: float = COMPOSE_COMMAND_TIMEOUT_SECONDS, check: bool = True
@@ -74,6 +94,7 @@ class ComposeStack:
             "--env-file", str(self.env_file),
             "-f", str(DEPLOY_COMPOSE),
             "-f", str(OVERRIDE_COMPOSE),
+            *[part for extra in self.extra_compose_files for part in ("-f", str(extra))],
             *args,
         ]
         result = subprocess.run(
@@ -91,7 +112,11 @@ class ComposeStack:
             )
         return result
 
-    def up(self) -> None:
+    def up(self, wait_healthy: bool = True) -> None:
+        """Levanta la pila; con `wait_healthy=False` sólo hace `up -d`, sin esperar salud."""
+        if not wait_healthy:
+            self.compose("up", "-d")
+            return
         try:
             self.compose("up", "-d", "--wait", "--wait-timeout", str(HEALTH_TIMEOUT_SECONDS),
                          timeout=HEALTH_TIMEOUT_SECONDS + 120)
@@ -116,14 +141,28 @@ class ComposeStack:
         raise TimeoutError(f"{self.base_url}/healthz no respondió 200 en {HEALTH_TIMEOUT_SECONDS} s")
 
 
-def write_env_file(path: Path, port: int) -> None:
-    lines = [f"{name}={secrets.token_urlsafe(24)}" for name in REQUIRED_PASSWORD_VARIABLES]
-    lines.append(f"MELORA_API_PUBLISHED_PORT={port}")
+def read_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            name, _, value = line.partition("=")
+            values[name] = value
+    return values
+
+
+def write_env_values(path: Path, values: Mapping[str, str]) -> None:
+    path.write_text("".join(f"{name}={value}\n" for name, value in values.items()), encoding="utf-8")
+
+
+def write_env_file(path: Path, port: int, extra_env: Mapping[str, str] | None = None) -> None:
+    values = {name: secrets.token_urlsafe(24) for name in REQUIRED_PASSWORD_VARIABLES}
+    values["MELORA_API_PUBLISHED_PORT"] = str(port)
     # Sin un Owner activo la api se niega a arrancar, así que el primer arranque lo necesita.
-    lines.append("MELORA_OWNER_USERNAME=e2e-owner")
-    lines.append("MELORA_OWNER_EMAIL=e2e-owner@example.test")
-    lines.append(f"MELORA_OWNER_PASSWORD={secrets.token_urlsafe(24)}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    values["MELORA_OWNER_USERNAME"] = "e2e-owner"
+    values["MELORA_OWNER_EMAIL"] = "e2e-owner@example.test"
+    values["MELORA_OWNER_PASSWORD"] = secrets.token_urlsafe(24)
+    values.update(extra_env or {})
+    write_env_values(path, values)
 
 
 @pytest.fixture(scope="session")
@@ -146,12 +185,19 @@ def compose_stack_factory(
     """Fábrica de pilas: `project` y `port` son parámetros; todo lo creado se desmonta al final."""
     created: list[ComposeStack] = []
 
-    def create(project: str | None = None, port: int | None = None, *, start: bool = True) -> ComposeStack:
+    def create(
+        project: str | None = None,
+        port: int | None = None,
+        *,
+        start: bool = True,
+        extra_compose_files: Sequence[Path] = (),
+        extra_env: Mapping[str, str] | None = None,
+    ) -> ComposeStack:
         project_name = project or f"melora-e2e-{secrets.token_hex(3)}"
         published_port = port or free_tcp_port()
         env_file = tmp_path_factory.mktemp("e2e-env") / "stack.env"
-        write_env_file(env_file, published_port)
-        stack = ComposeStack(project_name, published_port, env_file)
+        write_env_file(env_file, published_port, extra_env)
+        stack = ComposeStack(project_name, published_port, env_file, extra_compose_files)
         created.append(stack)
         if start:
             stack.up()
