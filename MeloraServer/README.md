@@ -171,14 +171,14 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 
 | Variable | Obligatoria | Descripción |
 |---|---|---|
-| `MELORA_DB_HOST` | Sí | Host de PostgreSQL |
-| `MELORA_DB_PORT` | Sí | Puerto de PostgreSQL |
-| `MELORA_DB_NAME` | Sí | Nombre de la base de datos de la instancia |
-| `MELORA_DB_OWNER_USER` | Sí | Nombre del rol `melora_owner` (solo la fase de preparación de `api`, bajo advisory lock) |
+| `MELORA_DB_HOST` | No (defecto `postgres`) | Host de PostgreSQL |
+| `MELORA_DB_PORT` | No (defecto `5432`) | Puerto de PostgreSQL |
+| `MELORA_DB_NAME` | No (defecto `melora`) | Nombre de la base de datos de la instancia |
+| `MELORA_DB_OWNER_USER` | No (defecto `melora_owner`) | Nombre del rol `melora_owner` (solo la fase de preparación de `api`, bajo advisory lock) |
 | `MELORA_DB_OWNER_PASSWORD` | Solo en `api` | Contraseña del rol `melora_owner` |
-| `MELORA_DB_APP_USER` | Sí | Nombre del rol `melora_app` (`api` en servicio) |
+| `MELORA_DB_APP_USER` | No (defecto `melora_app`) | Nombre del rol `melora_app` (`api` en servicio) |
 | `MELORA_DB_APP_PASSWORD` | Solo en `api` | Contraseña del rol `melora_app` |
-| `MELORA_DB_WORKER_USER` | Sí | Nombre del rol `melora_worker` |
+| `MELORA_DB_WORKER_USER` | No (defecto `melora_worker`) | Nombre del rol `melora_worker` |
 | `MELORA_DB_WORKER_PASSWORD` | Solo en `worker` | Contraseña del rol `melora_worker` |
 | `MELORA_DB_BACKUP_PASSWORD` | Solo en `api` (y `postgres`, para crear el rol) | Contraseña del rol `melora_backup`; nunca en `worker` |
 | `MELORA_BACKUP_HOST_PATH` | No (vacía = volumen `backups` gestionado por Docker) | Ruta del anfitrión (p. ej. un disco externo) donde `api` deja las copias, montada como bind en `/backups`. Solo la lee `docker-compose.yml`; dentro del contenedor el destino es siempre `/backups` (ADR-0044 §3) |
