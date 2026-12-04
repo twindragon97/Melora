@@ -15,6 +15,7 @@ from melora.identity.bootstrap import (
     reject_unedited_owner_placeholders,
 )
 from melora.platform.config import SECRET_KEY_ENV
+from melora.platform.errors import ConfigurationError
 from melora.platform.config_validation import validate_configuration
 from tests.conftest import isolate_from_real_dotenv
 
@@ -53,7 +54,7 @@ def test_placeholder_email_and_username_are_reported_together(
     monkeypatch.setenv(OWNER_ACCOUNT_USERNAME_ENV, PLACEHOLDER_USERNAME)
     monkeypatch.setenv(OWNER_ACCOUNT_EMAIL_ENV, PLACEHOLDER_EMAIL)
 
-    with pytest.raises(Exception, match="marcador") as excinfo:
+    with pytest.raises(ConfigurationError, match="marcador") as excinfo:
         reject_unedited_owner_placeholders()
 
     message = str(excinfo.value)
@@ -67,11 +68,17 @@ def test_placeholder_secret_key_is_rejected_without_the_value(
 ) -> None:
     monkeypatch.setenv(SECRET_KEY_ENV, "<CLAVE>")
 
-    with pytest.raises(Exception, match="marcador") as excinfo:
+    with pytest.raises(ConfigurationError, match="marcador") as excinfo:
         reject_unedited_owner_placeholders()
 
     assert SECRET_KEY_ENV in str(excinfo.value)
     assert "CLAVE>" not in str(excinfo.value)
+
+
+def test_owner_password_in_angle_brackets_is_not_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, "<frase de paso larga>")
+
+    reject_unedited_owner_placeholders()
 
 
 def test_real_values_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:

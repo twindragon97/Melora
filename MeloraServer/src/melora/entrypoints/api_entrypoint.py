@@ -71,6 +71,8 @@ from melora.platform.security_journal.startup import (
 )
 from melora.platform.config import (
     APP_PASSWORD_ENV,
+    DB_APP_USER_ENV,
+    DB_OWNER_USER_ENV,
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
     Settings,
@@ -374,11 +376,11 @@ async def _prepare(settings: Settings) -> None:
 
 
 def _owner_role(settings: Settings) -> RoleCredential:
-    return RoleCredential(settings.db_owner.user, "MELORA_DB_OWNER_USER", OWNER_PASSWORD_ENV)
+    return RoleCredential(settings.db_owner.user, DB_OWNER_USER_ENV, OWNER_PASSWORD_ENV)
 
 
 def _app_role(settings: Settings) -> RoleCredential:
-    return RoleCredential(settings.db_app.user, "MELORA_DB_APP_USER", APP_PASSWORD_ENV)
+    return RoleCredential(settings.db_app.user, DB_APP_USER_ENV, APP_PASSWORD_ENV)
 
 
 def _classify_startup_failure(

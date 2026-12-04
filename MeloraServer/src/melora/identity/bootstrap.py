@@ -62,9 +62,9 @@ from melora.identity.permissions import Role
 from melora.platform.config import (
     SECRET_KEY_ENV,
     Settings,
-    _reject_unedited_placeholder,
     load_dotenv_into_environ,
     load_handshake_settings,
+    reject_unedited_placeholder,
 )
 from melora.platform.errors import ConfigurationError, WeakPasswordError
 from melora.platform.keyring import Keyring
@@ -122,17 +122,19 @@ def _read_secret(variable_name: str) -> str | None:
 _PLACEHOLDER_CHECKED_ENVS = (
     OWNER_ACCOUNT_USERNAME_ENV,
     OWNER_ACCOUNT_EMAIL_ENV,
-    OWNER_ACCOUNT_PASSWORD_ENV,
     SECRET_KEY_ENV,
 )
 
 
 def reject_unedited_owner_placeholders() -> None:
-    """Falla si alguna variable del Owner o la clave maestra conserva el marcador `<...>`.
+    """Falla si el usuario o el correo del Owner, o la clave maestra, conservan el marcador `<...>`.
 
-    Se ejecuta antes de migrar y sin tocar la base: estas variables sólo se leen
-    más tarde (o sólo si hace falta crear el Owner) y un marcador sin editar
-    acabaría rechazado después de migrar, con un mensaje engañoso. Una variable
+    Se ejecuta antes de migrar y sin tocar la base. El usuario y el correo sólo se
+    leen más tarde (y sólo si hace falta crear el Owner), así que un marcador sin
+    editar acabaría rechazado después de migrar, con un mensaje engañoso. La clave
+    maestra se comprueba porque una clave generada nunca tiene esa forma. La
+    contraseña del Owner no se comprueba: `<frase larga>` es una contraseña válida
+    según la política y rechazarla impediría arrancar con un Owner ya creado. Una variable
     ausente o vacía no se juzga aquí: su obligatoriedad no cambia. Un único error
     nombra todas las variables afectadas; nunca se incluye ningún valor.
     """
@@ -143,7 +145,7 @@ def reject_unedited_owner_placeholders() -> None:
         if not value:
             continue
         try:
-            _reject_unedited_placeholder(name, value)
+            reject_unedited_placeholder(name, value)
         except ConfigurationError as exc:
             messages.append(str(exc))
     if messages:

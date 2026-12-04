@@ -40,6 +40,9 @@ _logger = logging.getLogger(__name__)
 # duplicado en `entrypoints/api_entrypoint.py` o en un test sobrevive
 # silenciosamente a un cambio de `_ENV_PREFIX`, convirtiendo el descarte de
 # credenciales en un no-op que ningún test detecta.
+DB_OWNER_USER_ENV = f"{_ENV_PREFIX}DB_OWNER_USER"
+DB_APP_USER_ENV = f"{_ENV_PREFIX}DB_APP_USER"
+DB_WORKER_USER_ENV = f"{_ENV_PREFIX}DB_WORKER_USER"
 OWNER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_OWNER_PASSWORD"
 APP_PASSWORD_ENV = f"{_ENV_PREFIX}DB_APP_PASSWORD"
 WORKER_PASSWORD_ENV = f"{_ENV_PREFIX}DB_WORKER_PASSWORD"
@@ -304,7 +307,7 @@ def discard_env_variable(name: str) -> None:
     os.environ.pop(name, None)
 
 
-def _reject_unedited_placeholder(name: str, value: str) -> None:
+def reject_unedited_placeholder(name: str, value: str) -> None:
     """Rechaza un valor con forma `<...>`: el marcador que `env.example` deja para
     que el operador lo sustituya. Dejarlo pasar arrancaría el servidor con un
     valor que nadie eligió. No se repite el valor en el mensaje.
@@ -321,7 +324,7 @@ def _require(name: str) -> str:
     value = os.environ.get(name)
     if not value:
         raise ConfigurationError(f"Falta la variable de entorno obligatoria {name}")
-    _reject_unedited_placeholder(name, value)
+    reject_unedited_placeholder(name, value)
     return value
 
 
@@ -345,7 +348,7 @@ def _optional(name: str, default: str) -> str:
     value = os.environ.get(name)
     if not value:
         return default
-    _reject_unedited_placeholder(name, value)
+    reject_unedited_placeholder(name, value)
     return value
 
 
@@ -580,15 +583,15 @@ def load_settings() -> Settings:
         # conceden permisos por nombre. Las contraseñas solo las recibe el
         # proceso que debe usar ese rol (ADR-0004 §7.1).
         db_owner=DatabaseRoleCredentials(
-            user=_require(f"{_ENV_PREFIX}DB_OWNER_USER"),
+            user=_require(DB_OWNER_USER_ENV),
             password=os.environ.get(OWNER_PASSWORD_ENV) or None,
         ),
         db_app=DatabaseRoleCredentials(
-            user=_require(f"{_ENV_PREFIX}DB_APP_USER"),
+            user=_require(DB_APP_USER_ENV),
             password=os.environ.get(APP_PASSWORD_ENV) or None,
         ),
         db_worker=DatabaseRoleCredentials(
-            user=_require(f"{_ENV_PREFIX}DB_WORKER_USER"),
+            user=_require(DB_WORKER_USER_ENV),
             password=os.environ.get(WORKER_PASSWORD_ENV) or None,
         ),
         db_backup=DatabaseRoleCredentials(
@@ -1858,7 +1861,7 @@ def load_musicbrainz_contact() -> str | None:
     if not raw.strip():
         return None
     if "@" not in raw:
-        _reject_unedited_placeholder(MUSICBRAINZ_CONTACT_ENV, raw)
+        reject_unedited_placeholder(MUSICBRAINZ_CONTACT_ENV, raw)
     return validate_musicbrainz_contact(raw)
 
 
