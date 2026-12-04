@@ -1,0 +1,7 @@
+services:
+  api:
+    pull_policy: never
+  worker:
+    pull_policy: never
+  restore:
+    pull_policy: never

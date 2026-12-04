@@ -63,3 +63,6 @@ no-build-package = ["pillow"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "e2e: levanta el compose de despliegue en Docker; sólo corre con MELORA_E2E=1",
+]
