@@ -24,8 +24,8 @@ set -Eeuo pipefail
 # `MELORA_DB_*_PASSWORD` y `POSTGRES_PASSWORD` se retiran del entorno antes de ceder
 # el control, para que no queden legibles en el entorno del servidor definitivo; en
 # el primer arranque las necesita el script de inicialización del oficial y se
-# conservan. Si la del superusuario viene de fichero, el oficial la vuelve a
-# exportar en cada arranque y desde aquí no se puede evitar.
+# conservan. Con la del superusuario en fichero, el entorno del servidor
+# definitivo tampoco la lleva.
 
 SECRETS_DIR="${MELORA_DB_SECRETS_DIR:-/run/melora/db}"
 OFFICIAL_ENTRYPOINT=/usr/local/bin/docker-entrypoint.sh
