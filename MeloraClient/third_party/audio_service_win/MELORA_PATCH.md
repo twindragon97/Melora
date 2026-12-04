@@ -66,12 +66,16 @@ It runs on the thread-pool completion (MTA), where `.get()` is allowed (observed
 behaviour of the Storage broker, not a documented guarantee).
 
 - Size cap: after creating the decoder, an image with a zero side or a side
-  above 8192 px (`kMaxArtworkSourceSide`) is not decoded; a line with its
+  above 4096 px (`kMaxArtworkSourceSide`) is not decoded; a line with its
   dimensions is logged.
 - Downscale: the bitmap is decoded already scaled with a `BitmapTransform`
   (Fant interpolation) so the longer side is at most 512 px (`kArtworkSide`),
   keeping the aspect ratio; images already within 512 px are not scaled. This
-  replaces `SoftwareBitmap::Convert`, so there is no second full-size copy.
+  replaces `SoftwareBitmap::Convert`, so there is no separate full-size
+  conversion copy. Scaling and the size cap bound memory; they do not avoid the
+  full frame: depending on the codec (WebP/PNG), WIC may still hold the whole
+  decoded frame while scaling. Worst case is about 64 MiB transient
+  (4096 x 4096 x 4 bytes).
 - Alpha is decoded as `Straight` (the canonical mode for PNG), not
   `Premultiplied`.
 - The source stream is closed right after the bitmap is obtained, so the cache
@@ -79,7 +83,9 @@ behaviour of the Storage broker, not a documented guarantee).
   on a sharing violation).
 - Failures no longer vanish: they are written to `std::cerr` as
   `audio_service_win: artwork could not be prepared ...`. This includes a file
-  that cannot be opened (missing/unreadable), logged as the HRESULT only,
-  without the path. A cancelled open stays silent.
+  that cannot be opened (missing/unreadable). Every failure is logged only
+  with an HRESULT, the image dimensions or fixed text; never the path or the
+  system error message (which could contain the user's path). A cancelled open
+  stays silent.
 
 Do not update this package without redoing the patches.

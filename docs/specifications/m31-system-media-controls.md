@@ -281,6 +281,9 @@ owner.
   está verificado a ojo**.
 - **Cierre con la carga de carátula en curso:** 12/12 limpios por el botón a 400 ms de «siguiente» y 8/8 por SMTC a
   150 ms. Ahora sí ejercitan la carga de carátula, que en la segunda tanda no llegaba a ocurrir.
+- **Tras el endurecimiento de revisión y auditoría** (tope de 4096 px, escalado a 512 px y registro sin ruta): la
+  miniatura sigue presente al reproducir y tras «siguiente»; cierres 8/8 + 4/4 limpios sobre la build intermedia y
+  4/4 + 2/2 sobre la final; ninguna línea de error del plugin.
 
 ### P8 — Desmontaje al cerrar sesión
 

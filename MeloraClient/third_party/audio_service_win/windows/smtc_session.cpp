@@ -28,7 +28,7 @@ constexpr int64_t kTimelineDriftToleranceMs = 1000;
 
 // Artwork sources with a side beyond this are not decoded at all; the SMTC
 // thumbnail is re-encoded with its longer side at most kArtworkSide pixels.
-constexpr uint32_t kMaxArtworkSourceSide = 8192;
+constexpr uint32_t kMaxArtworkSourceSide = 4096;
 constexpr uint32_t kArtworkSide = 512;
 
 wf::TimeSpan MsToTimeSpan(int64_t ms) {
@@ -393,8 +393,11 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
               source.Close();
               return;
             }
-            // Decode already scaled down so the full-resolution bitmap is
-            // never held; this also yields Bgra8 without a second copy.
+            // Decode already scaled down and cap the source side: this bounds
+            // memory, it does not avoid the full frame. Depending on the codec
+            // (WebP/PNG) WIC may still hold the whole decoded frame while
+            // scaling; worst case is ~64 MiB transient (4096x4096x4). It also
+            // yields Bgra8 without a separate conversion copy.
             wgi::BitmapTransform transform;
             const uint32_t longest_side = (std::max)(source_width, source_height);
             if (longest_side > kArtworkSide) {
@@ -433,13 +436,15 @@ void SmtcSession::LoadLocalArtwork(const std::wstring& path,
             });
           } catch (const winrt::hresult_error& error) {
             // The track simply has no artwork; say why instead of hiding it.
+            // Only the HRESULT: the system message could include the user's
+            // path.
             std::cerr << "audio_service_win: artwork could not be prepared: 0x"
                       << std::hex << static_cast<uint32_t>(error.code().value)
-                      << std::dec << " "
-                      << winrt::to_string(error.message()) << std::endl;
-          } catch (const std::exception& error) {
-            std::cerr << "audio_service_win: artwork could not be prepared: "
-                      << error.what() << std::endl;
+                      << std::dec << std::endl;
+          } catch (const std::exception&) {
+            // what() is not logged: it is not guaranteed to be path-free.
+            std::cerr << "audio_service_win: artwork could not be prepared "
+                         "(standard exception)" << std::endl;
           } catch (...) {
             std::cerr << "audio_service_win: artwork could not be prepared "
                          "(unknown error)" << std::endl;

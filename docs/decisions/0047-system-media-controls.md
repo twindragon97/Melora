@@ -273,7 +273,13 @@ reportado arriba; la incidencia abierta #5 describe otro defecto de 0.0.3.
      `InMemoryRandomAccessStream` y entrega ese flujo. Todo en el hilo del pool que ya cargaba el fichero, nunca en el
      de la plataforma. No se escribe nada en disco, así que no hay copia que vaciar al cerrar sesión (D-249).
    - Un fallo se escribe en `stderr` (`audio_service_win: artwork could not be prepared`) y la pista sale sin
-     carátula, como antes.
+     carátula, como antes. Sólo se escribe el HRESULT, las dimensiones o un texto fijo, nunca la ruta ni el mensaje
+     del sistema.
+   - **Endurecimiento tras revisión y auditoría:** una fuente con un lado 0 o mayor de 4096 px no se decodifica; el
+     resto se decodifica ya reducida a 512 px por el lado mayor. Esto **acota** la memoria (peor caso ~64 MiB
+     transitorios por carga, según el códec), no la elimina. El fichero de la caché se cierra antes de codificar.
+   - **Sin resolver, anotado:** saltar muchas pistas seguidas puede dejar varias decodificaciones en paralelo, porque
+     la generación sólo se comprueba al aplicar. Comprobarla antes exigiría leerla fuera del hilo de la plataforma.
    - Medido en la build release: el SMTC tiene miniatura al reproducir y tras «siguiente». Con la carga de carátula
      en curso, el cierre poco después de «siguiente» sale limpio: 12/12 por el botón de la app a 400 ms y 8/8 por SMTC
      a 150 ms. **No se ha comprobado a ojo que cada miniatura sea la imagen de su pista.**
