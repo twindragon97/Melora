@@ -1,5 +1,6 @@
 #include "smtc_session.h"
 
+#include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Storage.h>
 
 #include <algorithm>
@@ -74,8 +75,10 @@ void SetIfChanged(std::optional<T>& slot, const T& value, Apply&& apply) {
 }  // namespace
 
 SmtcSession::SmtcSession(std::shared_ptr<PlatformDispatcher> dispatcher,
-                         EventSink sink)
-    : dispatcher_(std::move(dispatcher)), sink_(std::move(sink)) {}
+                         EventSink sink, HWND view_window)
+    : dispatcher_(std::move(dispatcher)),
+      sink_(std::move(sink)),
+      view_window_(view_window) {}
 
 SmtcSession::~SmtcSession() { Release(); }
 
@@ -90,12 +93,27 @@ bool SmtcSession::EnsureCreated() {
   if (smtc_) return true;
   if (unavailable_) return false;
 
+  // The controls belong to the app's top-level window. The Flutter view hangs
+  // from it only after the plugins are registered, so resolve it now. Until
+  // then there is nothing to attach to: report failure but retry next call.
+  HWND root_window =
+      view_window_ ? ::GetAncestor(view_window_, GA_ROOT) : nullptr;
+  if (!root_window) {
+    unavailable_ = true;
+    Describe("initialize SMTC", "no Flutter view window");
+    return false;
+  }
+  if (root_window == view_window_) return false;
+
   auto error = Guarded("initialize SMTC", [&] {
-    player_ = wm::Playback::MediaPlayer();
-    // Required for manual SMTC control: otherwise MediaPlayer's own
-    // integration also drives the controls (for a player that never plays).
-    player_.CommandManager().IsEnabled(false);
-    smtc_ = player_.SystemMediaTransportControls();
+    // Not a MediaPlayer: it creates an extra top-level window that makes
+    // Flutter stop asking Dart before closing (onExitRequested never runs).
+    auto interop = winrt::get_activation_factory<
+        wm::SystemMediaTransportControls,
+        ISystemMediaTransportControlsInterop>();
+    winrt::check_hresult(interop->GetForWindow(
+        root_window, winrt::guid_of<wm::SystemMediaTransportControls>(),
+        winrt::put_abi(smtc_)));
     updater_ = smtc_.DisplayUpdater();
     if (!app_id_.empty()) updater_.AppMediaId(app_id_);
     // Stay hidden until there is something to show (avoids a blank overlay).
@@ -145,7 +163,6 @@ bool SmtcSession::EnsureCreated() {
     seek_revoker_.revoke();
     updater_ = nullptr;
     smtc_ = nullptr;
-    player_ = nullptr;
     return false;
   }
   applied_ = AppliedState{};
@@ -163,12 +180,8 @@ void SmtcSession::Release() {
       updater_.Update();
     });
   }
-  if (player_) {
-    Guarded("close MediaPlayer", [&] { player_.Close(); });
-  }
   updater_ = nullptr;
   smtc_ = nullptr;
-  player_ = nullptr;
   applied_ = AppliedState{};
 }
 

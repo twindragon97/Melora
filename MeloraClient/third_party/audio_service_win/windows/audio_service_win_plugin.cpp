@@ -93,12 +93,13 @@ void AudioServiceWinPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows* registrar) {
   if (g_registered) return;
   g_registered = true;
-  registrar->AddPlugin(
-      std::make_unique<AudioServiceWinPlugin>(registrar->messenger()));
+  flutter::FlutterView* view = registrar->GetView();
+  registrar->AddPlugin(std::make_unique<AudioServiceWinPlugin>(
+      registrar->messenger(), view ? view->GetNativeWindow() : nullptr));
 }
 
 AudioServiceWinPlugin::AudioServiceWinPlugin(
-    flutter::BinaryMessenger* messenger) {
+    flutter::BinaryMessenger* messenger, HWND view_window) {
   channel_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
       messenger, "audio_service_win",
       &flutter::StandardMethodCodec::GetInstance());
@@ -117,7 +118,8 @@ AudioServiceWinPlugin::AudioServiceWinPlugin(
             channel_->InvokeMethod("onButton",
                                    std::make_unique<EncodableValue>(event));
           }
-        });
+        },
+        view_window);
   } else {
     std::cerr << "audio_service_win: media controls disabled "
                  "(could not create dispatcher)"

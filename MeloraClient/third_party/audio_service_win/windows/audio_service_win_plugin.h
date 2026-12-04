@@ -28,7 +28,7 @@ class AudioServiceWinPlugin : public flutter::Plugin {
  public:
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
-  explicit AudioServiceWinPlugin(flutter::BinaryMessenger* messenger);
+  AudioServiceWinPlugin(flutter::BinaryMessenger* messenger, HWND view_window);
   ~AudioServiceWinPlugin() override;
 
   AudioServiceWinPlugin(const AudioServiceWinPlugin&) = delete;

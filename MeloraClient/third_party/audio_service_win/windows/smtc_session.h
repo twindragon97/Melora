@@ -4,7 +4,6 @@
 #include <windows.h>
 
 #include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Media.Playback.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.Streams.h>
 
@@ -73,7 +72,8 @@ class SmtcSession : public std::enable_shared_from_this<SmtcSession> {
   using EventSink =
       std::function<void(const std::string& event, int64_t seek_position_ms)>;
 
-  SmtcSession(std::shared_ptr<PlatformDispatcher> dispatcher, EventSink sink);
+  SmtcSession(std::shared_ptr<PlatformDispatcher> dispatcher, EventSink sink,
+              HWND view_window);
   ~SmtcSession();
 
   SmtcSession(const SmtcSession&) = delete;
@@ -125,7 +125,8 @@ class SmtcSession : public std::enable_shared_from_this<SmtcSession> {
   EventSink sink_;
   std::wstring app_id_;
 
-  winrt::Windows::Media::Playback::MediaPlayer player_{nullptr};
+  // The Flutter view; its root ancestor is the window the controls attach to.
+  HWND view_window_ = nullptr;
   winrt::Windows::Media::SystemMediaTransportControls smtc_{nullptr};
   winrt::Windows::Media::SystemMediaTransportControlsDisplayUpdater updater_{
       nullptr};
