@@ -1,6 +1,6 @@
 # ADR-0048: Contraseñas internas de la base generadas en el primer arranque
 
-- Status: Proposed
+- Status: Accepted (2026-12-04, D-435)
 - Date: 2026-12-04
 - Complementa: ADR-0004 §7.1 (roles de la base). No cambia los roles ni sus privilegios.
 

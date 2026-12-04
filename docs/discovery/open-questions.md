@@ -4699,6 +4699,11 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-435 · M26: plan aprobado (2026-12-04, decidida)
+
+El owner aprueba `docs/specifications/m26-hardening.md` (P0-P28) y pasa a Accepted ADR-0048 (contraseñas internas
+generadas), ADR-0049 (proxy de confianza e IP real) y ADR-0050 (métricas). Se empieza por P0 y P1.
+
 ### D-434 · M26: preguntas del plan (2026-12-04, decidida)
 
 Sobre `docs/specifications/m26-hardening.md` §6:

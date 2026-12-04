@@ -1,6 +1,6 @@
 # ADR-0049: Proxy de confianza declarado e IP real para los límites por IP
 
-- Status: Proposed
+- Status: Accepted (2026-12-04, D-435)
 - Date: 2026-12-04
 - Relacionado: D-109, D-433.5, ADR-0011 §2.3, ADR-0039 §4, ADR-0006 §13.
 

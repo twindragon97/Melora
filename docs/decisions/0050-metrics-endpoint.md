@@ -1,6 +1,6 @@
 # ADR-0050: Métricas en formato Prometheus en un puerto aparte
 
-- Status: Proposed
+- Status: Accepted (2026-12-04, D-435)
 - Date: 2026-12-04
 - Relacionado: D-433.6, fase 9 del roadmap.
 
