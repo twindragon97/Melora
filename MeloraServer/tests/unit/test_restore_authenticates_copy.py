@@ -631,6 +631,167 @@ def test_a_failed_install_exits_3_without_importing_and_explains_the_remedy_with
         assert text not in captured.err and text not in captured.out
 
 
+def _failing_install(run: _Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    def failing(key: bytes, destination: Path) -> InstalledKey:
+        run.events.append("install")
+        raise ConfigurationError("no se pudo publicar la clave")
+
+    monkeypatch.setattr("melora.platform.keyring.install_key", failing)
+
+
+def _unsettled_restore(run: _Run, monkeypatch: pytest.MonkeyPatch, manifest: Any) -> None:
+    async def unsettled(directory: Path, settings: Any) -> Any:
+        run.events.append("restore")
+        return SimpleNamespace(
+            plan=SimpleNamespace(manifest=manifest),
+            files=SimpleNamespace(media=0, artwork=0, avatars=0),
+            purge_notice=restore.PurgeNoticeStatus.OWED_NOT_WRITTEN,
+            purge_backup_taken_at=None,
+            purge_last_purge_at=None,
+        )
+
+    monkeypatch.setattr(restore, "restore_backup", unsettled)
+
+
+def test_a_failed_install_does_not_swallow_the_purge_notice_nor_the_restore_text(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _make_destination_new(key_file_run, monkeypatch)
+    _unsettled_restore(key_file_run, monkeypatch, signed_copy[1])
+    _failing_install(key_file_run, monkeypatch)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert "import" not in key_file_run.events
+    assert "Restaurada la copia" in captured.out and "restore-pending" in captured.out and "destino nuevo" in captured.out
+    assert "purgado" in captured.err.lower()
+    assert "no se pudo publicar la clave" in captured.err and "NO está instalada" in captured.err
+    assert captured.err.index("purgado") < captured.err.index("NO está instalada")
+
+
+def test_a_failed_install_on_a_destination_that_is_not_new_does_not_advise_importing_the_journal(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _failing_install(key_file_run, monkeypatch)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert "NO está instalada" in err and "secret.key" in err
+    assert "import-from-backup" not in err
+
+
+def test_an_install_that_cannot_confirm_durability_warns_and_follows_the_normal_flow(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _make_destination_new(key_file_run, monkeypatch)
+
+    def unconfirmed(key: bytes, destination: Path) -> InstalledKey:
+        key_file_run.events.append("install")
+        return InstalledKey(key=key, set_aside_path=None, durability_confirmed=False)
+
+    monkeypatch.setattr("melora.platform.keyring.install_key", unconfirmed)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert key_file_run.events == ["check", "restore", "install", "import"]
+    assert "no se pudo confirmar" in captured.err and "tras un reinicio" in captured.err
+    assert "NO está instalada" not in captured.err and "NO está instalada" not in captured.out
+
+
+def test_an_exposed_previous_key_is_reported_as_compromised_with_its_path(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    aside = Path("/keyring-de-prueba/secret.key.anterior")
+
+    def exposed(key: bytes, destination: Path) -> InstalledKey:
+        return InstalledKey(key=key, set_aside_path=aside, previous_key_was_exposed=True)
+
+    monkeypatch.setattr("melora.platform.keyring.install_key", exposed)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "comprometida" in err and str(aside) in err and "600" in err
+
+
+def test_an_interruption_during_the_restore_with_key_file_exits_3_and_says_the_key_is_not_installed(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def interrupted(directory: Path, settings: Any) -> Any:
+        key_file_run.events.append("restore")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(restore, "restore_backup", interrupted)
+
+    with pytest.raises(SystemExit) as raised:
+        _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 3
+    assert "install" not in key_file_run.events
+    assert "se interrumpió" in err and "NO se ha instalado" in err and "secret.key" in err
+    assert base64.b64encode(KEY_BYTES).decode() not in err
+
+
+def test_an_interruption_without_key_file_propagates_untouched(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def interrupted(directory: Path, settings: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(restore, "restore_backup", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        _restore(signed_copy[0])
+
+
+def test_an_interruption_during_the_install_exits_3_and_asks_to_check_the_keyring(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def interrupted(key: bytes, destination: Path) -> InstalledKey:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("melora.platform.keyring.install_key", interrupted)
+
+    with pytest.raises(SystemExit) as raised:
+        _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 3
+    assert "durante la instalación" in err and "comprueba" in err
+
+
 def test_an_incomplete_restore_still_installs_the_key_and_exits_3(
     key_file_run: _Run,
     signed_copy: tuple[Path, SimpleNamespace],

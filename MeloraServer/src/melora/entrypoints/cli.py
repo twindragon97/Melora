@@ -9,7 +9,7 @@ import logging
 import sys
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from melora.identity.permissions import CREATABLE_ROLES, Role
 from melora.platform.config import (
@@ -474,20 +474,43 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         # que repetir (un reintento ante «≠0» repetiria una restauracion destructiva), asi que sale 3.
         print(f"Restauración incompleta: {exc}", file=sys.stderr)
         if supplied_key is not None and key_destination is not None:
-            _, key_message = _install_supplied_key(supplied_key, key_destination, backup_directory)
+            try:
+                _, key_message, key_warnings = _install_supplied_key(
+                    supplied_key, key_destination, backup_directory, destination_is_new
+                )
+            except BaseException as interrupted:
+                _reraise_unless_interruption(interrupted)
+                _exit_after_interruption(key_destination, interrupted_during_install=True)
             print(key_message, file=sys.stderr)
+            for warning in key_warnings:
+                print(warning, file=sys.stderr)
         return 3
     except (BackupError, ConfigurationError) as exc:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
+    except BaseException as interrupted:
+        if supplied_key is None or key_destination is None:
+            raise
+        _reraise_unless_interruption(interrupted)
+        _exit_after_interruption(key_destination, interrupted_during_install=False)
 
-    # La base restaurada es la de la copia y solo se descifra con su clave: se instala antes de cualquier salida.
+    # La base restaurada es la de la copia y solo se descifra con su clave: se instala antes de cualquier salida,
+    # pero el fallo se cuenta después de los avisos de la restauración para que no se pierdan.
+    key_failure_message: str | None = None
     if supplied_key is not None and key_destination is not None:
-        key_installed, key_message = _install_supplied_key(supplied_key, key_destination, backup_directory)
-        if not key_installed:
-            print(key_message, file=sys.stderr)
-            return 3
-        print(key_message)
+        try:
+            key_installed, key_message, key_warnings = _install_supplied_key(
+                supplied_key, key_destination, backup_directory, destination_is_new
+            )
+        except BaseException as interrupted:
+            _reraise_unless_interruption(interrupted)
+            _exit_after_interruption(key_destination, interrupted_during_install=True)
+        if key_installed:
+            print(key_message)
+        else:
+            key_failure_message = key_message
+        for warning in key_warnings:
+            print(warning, file=sys.stderr)
 
     notice_unsettled = result.purge_notice in UNSETTLED_NOTICE_STATUSES
     notice_message = purge_notice_message(
@@ -506,6 +529,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         "se hará al arrancar `api`. No uses la instancia hasta que termine."
     )
     print(new_instance_text)
+    if key_failure_message is not None:
+        print(key_failure_message, file=sys.stderr)
+        return 3
     # 0 restaurada (aviso informativo o dejado en disco); 1 fallo ANTES de tocar la base (`pg_restore` es una sola
     # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
     # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
@@ -531,27 +557,72 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id, supplied_keyring)
 
 
-def _install_supplied_key(key: bytes, destination: Path, backup_directory: Path) -> tuple[bool, str]:
-    """Instala la clave aportada en el llavero; devuelve (éxito, mensaje) y nunca lanza ni muestra la clave."""
+def _install_supplied_key(
+    key: bytes, destination: Path, backup_directory: Path, destination_is_new: bool
+) -> tuple[bool, str, list[str]]:
+    """Instala la clave aportada; devuelve (éxito, mensaje, avisos para stderr). Nunca lanza ni muestra la clave."""
     from melora.platform.keyring import install_key
 
     try:
         installed = install_key(key, destination)
     except Exception as exc:  # noqa: BLE001 - se convierte en mensaje: la base ya está restaurada y hay que informar
         reason = str(exc) if isinstance(exc, ConfigurationError) else type(exc).__name__
-        return False, (
-            f"La base está restaurada pero la clave maestra NO está instalada: {reason}\n"
+        remedy = (
             f"Copia el fichero de la clave aportada como secret.key en el llavero ({destination}) con permisos 600 "
-            "y como propietario el usuario del servicio, antes de arrancar `api`. Después importa el diario: "
-            f"{_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}"
+            "y como propietario el usuario del servicio, antes de arrancar `api`."
+        )
+        if destination_is_new:
+            remedy += f" Después importa el diario: {_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}"
+        return False, f"La base está restaurada pero la clave maestra NO está instalada: {reason}\n{remedy}", []
+
+    warnings: list[str] = []
+    if not installed.durability_confirmed:
+        # La clave ya está publicada: no es un fallo, pero un corte inmediato podría perderla.
+        warnings.append(
+            f"La clave está instalada en {destination}, pero no se pudo confirmar que el sistema de ficheros la haya "
+            "guardado. Comprueba que el fichero sigue ahí y con su contenido tras un reinicio, antes de arrancar `api`."
+        )
+    if installed.previous_key_was_exposed:
+        warnings.append(
+            f"La clave anterior, apartada en {installed.set_aside_path}, era legible por otros usuarios: considérala "
+            "comprometida. Ya se ha dejado con permisos 600."
         )
     if installed.already_installed:
-        return True, f"La clave aportada ya estaba instalada en {destination}."
+        return True, f"La clave aportada ya estaba instalada en {destination}.", warnings
     if installed.set_aside_path is None:
-        return True, f"Clave aportada instalada en {destination} (no había clave anterior)."
+        return True, f"Clave aportada instalada en {destination} (no había clave anterior).", warnings
     return True, (
         f"Clave aportada instalada en {destination}; la clave anterior quedó apartada en {installed.set_aside_path}."
+    ), warnings
+
+
+def _reraise_unless_interruption(raised: BaseException) -> None:
+    """Deja pasar lo que no sea una interrupción (`Exception`, `SystemExit`): solo Ctrl-C y similares se convierten."""
+    if isinstance(raised, (Exception, SystemExit)):
+        raise raised
+
+
+def _exit_after_interruption(key_destination: Path, interrupted_during_install: bool) -> NoReturn:
+    """Ctrl-C con --key-file: no se sabe si `pg_restore` llegó a correr, así que se dice lo que consta y sale 3.
+
+    Sale 3 y no 130 porque un envoltorio que reintente ante una interrupción repetiría una restauración destructiva.
+    """
+    if interrupted_during_install:
+        key_state = (
+            f"la interrupción llegó durante la instalación de la clave aportada: comprueba si {key_destination} la "
+            "contiene antes de arrancar `api`"
+        )
+    else:
+        key_state = (
+            "la clave aportada NO se ha instalado: si `api` no arranca, copia el fichero de la clave como "
+            f"secret.key en el llavero ({key_destination}) con permisos 600"
+        )
+    print(
+        f"La restauración se interrumpió; puede que la base ya esté restaurada. {key_state}. No repitas la "
+        "restauración sin comprobar el estado de la base.",
+        file=sys.stderr,
     )
+    raise SystemExit(3)
 
 
 _EXIT_RESTORED_JOURNAL_NOT_IMPORTED = 4
