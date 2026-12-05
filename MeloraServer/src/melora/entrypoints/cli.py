@@ -538,6 +538,13 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
     return moved
 
 
+@dataclass
+class _JournalImportProgress:
+    """Etapa alcanzada por la importacion automatica, para que la red de seguridad sepa que significa el diario."""
+
+    destination_set_aside: bool = False
+
+
 def _import_journal_after_restore(
     settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
 ) -> int:
@@ -545,13 +552,18 @@ def _import_journal_after_restore(
     from melora.platform.config import security_journal_directory
     from melora.platform.security_journal.writer import journal_path
 
+    progress = _JournalImportProgress()
     try:
-        return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id)
+        return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id, progress)
     except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
-        try:
-            journal_written = _journal_has_content(journal_path(security_journal_directory()))
-        except Exception:  # noqa: BLE001 - sin poder mirar el diario se asume que no hay nada que proteger
-            journal_written = False
+        journal_written = False
+        # Antes de apartar el diario del destino, el contenido que haya es del propio destino y no prueba que la
+        # importacion escribiera nada.
+        if progress.destination_set_aside:
+            try:
+                journal_written = _journal_has_content(journal_path(security_journal_directory()))
+            except Exception:  # noqa: BLE001 - sin poder mirar el diario se asume que no hay nada que proteger
+                journal_written = False
         # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
         print(
             f"Error inesperado ({type(exc).__name__}) al importar el diario. "
@@ -568,7 +580,11 @@ def _import_journal_after_restore(
 
 
 def _import_journal_steps(
-    settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
+    settings: Settings,
+    backup_directory: Path,
+    manifest: Any,
+    copy_instance_id: str,
+    progress: _JournalImportProgress,
 ) -> int:
     """Importa el diario de la copia en un destino nuevo, sin ceremonia, solo si no se pierde ningun registro.
 
@@ -626,6 +642,7 @@ def _import_journal_steps(
             file=sys.stderr,
         )
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    progress.destination_set_aside = True
     if moved:
         print("Apartados del destino (renombrados, no borrados): " + ", ".join(str(path) for path in moved))
 
@@ -1049,8 +1066,9 @@ def _application_services_block(settings: Settings, after_restore: bool = False)
     try:
         connections = asyncio.run(count_connections())
     except (SQLAlchemyError, OSError) as exc:
-        outcome = "no se ha apartado ni importado nada del diario" if after_restore else "no se ha hecho nada"
-        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; {outcome}.", file=sys.stderr)
+        # Tras restaurar, el llamante dice que se hizo (o no) con el diario; aqui no se repite.
+        outcome = "." if after_restore else "; no se ha hecho nada."
+        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones{outcome}", file=sys.stderr)
         return _EXIT_RETRYABLE
     if not connections:
         return None

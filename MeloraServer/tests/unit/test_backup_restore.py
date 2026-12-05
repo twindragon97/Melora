@@ -1331,7 +1331,8 @@ def test_an_unexpected_error_after_the_restore_never_exits_1(
 
     assert code == expected_code
     err = capsys.readouterr().err
-    assert "RuntimeError" in err and "secreto" not in err
+    assert "Error inesperado" in err and "RuntimeError" in err and "secreto" not in err
+    assert ("NO repitas" in err) is (expected_code == 3)
 
 
 def test_an_interrupt_after_the_journal_was_written_exits_3(
@@ -1399,13 +1400,13 @@ def test_a_permission_error_loading_the_key_after_the_restore_exits_4(
         raise PermissionError("ruta-secreta")
 
     monkeypatch.setattr(keyring_module, "load_keyring_if_present", denied)
-    auto_import.journal.write_text("", encoding="utf-8")
 
     code = auto_import.run()
 
     assert code == 4
     err = capsys.readouterr().err
     assert "PermissionError" in err and "ruta-secreta" not in err
+    assert "NO repitas" not in err
     assert auto_import.imports == []
 
 
@@ -1424,14 +1425,38 @@ def test_a_non_os_error_counting_connections_after_the_restore_exits_4(
         raise RuntimeError("secreto")
 
     monkeypatch.setattr(restore_guard, "count_application_connections", breaks_after_the_restore)
-    auto_import.journal.write_text("", encoding="utf-8")
 
     code = auto_import.run()
 
     assert code == 4
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "secreto" not in err
+    assert "NO repitas" not in err
     assert auto_import.imports == []
+
+
+def test_a_failed_count_after_the_restore_says_nothing_was_set_aside_only_once(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_guard
+
+    calls = 0
+
+    async def breaks_after_the_restore(engine, settings):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 0
+        raise OSError("secreto")
+
+    monkeypatch.setattr(restore_guard, "count_application_connections", breaks_after_the_restore)
+
+    code = auto_import.run()
+
+    assert code == 4
+    err = capsys.readouterr().err
+    assert "OSError" in err and "secreto" not in err
+    assert err.lower().count("no se ha apartado ni importado nada del diario") == 1
 
 
 def test_a_failed_restore_of_the_checkpoint_exits_3_with_the_pending_note_and_without_the_hint_of_4(
