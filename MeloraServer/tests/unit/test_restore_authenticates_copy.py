@@ -18,7 +18,7 @@ from melora.entrypoints import cli
 from melora.platform import config
 from melora.platform.config import KeyringSettings
 from melora.platform.errors import ConfigurationError
-from melora.platform.keyring import InstalledKey, Keyring, read_key_source
+from melora.platform.keyring import InstalledKey, Keyring, SetAsideExposure, read_key_source
 from melora.platform.security_journal.checkpoint import checkpoint_mac
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 
@@ -726,7 +726,12 @@ def test_an_exposed_previous_key_is_reported_as_compromised_with_its_path(
     aside = Path("/keyring-de-prueba/secret.key.anterior")
 
     def exposed(key: bytes, destination: Path) -> InstalledKey:
-        return InstalledKey(key=key, set_aside_path=aside, previous_key_was_exposed=True)
+        return InstalledKey(
+            key=key,
+            set_aside_path=aside,
+            previous_key_was_exposed=True,
+            set_aside_exposure=SetAsideExposure.RESTRICTED,
+        )
 
     monkeypatch.setattr("melora.platform.keyring.install_key", exposed)
 
@@ -793,6 +798,9 @@ def test_an_interruption_during_the_install_exits_3_and_asks_to_check_the_keyrin
     assert "durante la instalación" in err and "comprueba" in err
     assert "No repitas" in err and "set-aside" in err and "600" in err
     assert "la base ya está restaurada" in err and "puede que" not in err
+    assert "Mira antes su modo" in err and "comprometida" in err
+    assert err.index("Mira antes su modo") < err.index("permisos 600")
+    assert "no generes otra clave" in err and "rótala" not in err
 
 
 def test_an_interruption_during_the_install_of_an_incomplete_restore_says_the_database_is_restored(
@@ -865,11 +873,17 @@ def test_a_failed_install_on_a_new_destination_with_an_unsettled_notice_says_the
     assert err.index("El diario de la copia NO") < err.index("NO está instalada")
 
 
-def _exposed_previous_key(monkeypatch: pytest.MonkeyPatch, set_aside_content: bytes | None) -> Path:
+def _exposed_previous_key(
+    monkeypatch: pytest.MonkeyPatch,
+    set_aside_content: bytes | None,
+    exposure: SetAsideExposure = SetAsideExposure.RESTRICTED,
+) -> Path:
     aside = Path("/keyring-de-prueba/secret.key.anterior")
 
     def exposed(key: bytes, destination: Path) -> InstalledKey:
-        return InstalledKey(key=key, set_aside_path=aside, previous_key_was_exposed=True)
+        return InstalledKey(
+            key=key, set_aside_path=aside, previous_key_was_exposed=True, set_aside_exposure=exposure
+        )
 
     monkeypatch.setattr("melora.platform.keyring.install_key", exposed)
     monkeypatch.setattr("melora.platform.keyring.read_set_aside_key", lambda path: set_aside_content)
@@ -889,7 +903,9 @@ def test_an_exposed_previous_key_with_the_same_bytes_says_the_installed_key_is_c
 
     captured = capsys.readouterr()
     assert code == 0
-    assert "La clave instalada" in captured.err and "rótala" in captured.err and str(aside) in captured.err
+    assert "La clave instalada" in captured.err and "comprometida" in captured.err and str(aside) in captured.err
+    assert "rótala" not in captured.err and "no generes otra clave" in captured.err
+    assert "no permite rotar" in captured.err
     assert "La clave anterior" not in captured.err
     for text in (base64.b64encode(KEY_BYTES).decode(), KEY_BYTES.hex(), repr(KEY_BYTES)):
         assert text not in captured.err and text not in captured.out
@@ -911,7 +927,90 @@ def test_an_exposed_previous_key_with_other_or_unreadable_bytes_talks_about_the_
     err = capsys.readouterr().err
     assert code == 0
     assert "La clave anterior" in err and "comprometida" in err
-    assert "rótala" not in err
+    assert "rótala" not in err and "no generes otra clave" in err
+    assert "ya se ha dejado con permisos 600" in err
+
+
+@pytest.mark.parametrize("set_aside_content", [KEY_BYTES, OTHER_KEY_BYTES, None])
+def test_an_exposed_previous_key_that_could_not_be_restricted_does_not_claim_the_600(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    set_aside_content: bytes | None,
+) -> None:
+    _exposed_previous_key(monkeypatch, set_aside_content, SetAsideExposure.EXPOSED_NOT_RESTRICTED)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "ya se ha dejado con permisos 600" not in err and "ya se dejó" not in err
+    assert "No se pudieron cambiar los permisos" in err and "chmod 600" in err
+    assert "rótala" not in err and "no generes otra clave" in err
+    assert "no permite rotar" in err
+    if set_aside_content != KEY_BYTES:
+        assert "no se puede descartar que la clave instalada sea la misma" in err.lower()
+
+
+@pytest.mark.parametrize(
+    ("raised_text", "must_mention", "must_not_mention"),
+    [
+        ("/llavero/secret.key no es un fichero regular (enlace)", ("retira o aparta esa entrada",), ("chown",)),
+        (
+            "/llavero/secret.key pertenece a otro usuario (uid 1)",
+            ("retira o aparta esa entrada", "chown", "Arranca `api`"),
+            (),
+        ),
+        ("no se pudo publicar la clave", ("copia el fichero de la clave",), ("retira o aparta", "chown")),
+    ],
+)
+def test_the_install_failure_remedy_depends_on_why_the_destination_was_rejected(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    raised_text: str,
+    must_mention: tuple[str, ...],
+    must_not_mention: tuple[str, ...],
+) -> None:
+    def failing(key: bytes, destination: Path) -> InstalledKey:
+        raise ConfigurationError(raised_text)
+
+    monkeypatch.setattr("melora.platform.keyring.install_key", failing)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert "NO está instalada" in err
+    for fragment in must_mention:
+        assert fragment.lower() in err.lower()
+    for fragment in must_not_mention:
+        assert fragment.lower() not in err.lower()
+    if "retira o aparta" in must_mention:
+        assert err.lower().index("retira o aparta") < err.lower().index("copia el fichero de la clave")
+
+
+def test_the_earlier_rejection_of_an_unsafe_destination_gives_the_same_first_remedy(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def rejecting(destination: Path) -> None:
+        raise ConfigurationError(f"{destination} pertenece a otro usuario (uid 1)")
+
+    monkeypatch.setattr("melora.platform.keyring.check_key_destination_writable", rejecting)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "retira o aparta esa entrada" in err and "chown" in err and "No se ha hecho nada" in err
 
 
 def test_an_incomplete_restore_still_installs_the_key_and_exits_3(

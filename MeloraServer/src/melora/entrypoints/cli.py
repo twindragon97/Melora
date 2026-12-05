@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
     from melora.audit.entry import ChangeSummary
     from melora.backup.new_instance_assessment import NewInstanceAssessment
-    from melora.platform.keyring import Keyring
+    from melora.platform.keyring import Keyring, SetAsideExposure
     from melora.platform.security_journal.journal_import import JournalImportResult, JournalImportValidation
     from melora.platform.security_journal.rebuild import JournalRebuildResult, JournalRebuildValidation
 
@@ -427,9 +427,11 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         try:
             check_key_destination_writable(key_destination)
         except ConfigurationError as exc:
+            unsafe_destination_remedy = _unsafe_destination_remedy(str(exc))
             print(
                 f"No se podrá instalar la clave aportada: {exc}\n"
-                "Si el llavero está montado en sólo lectura, el servicio `restore` del compose tiene que montarlo "
+                + (f"{unsafe_destination_remedy}\n" if unsafe_destination_remedy else "")
+                + "Si el llavero está montado en sólo lectura, el servicio `restore` del compose tiene que montarlo "
                 "con escritura. No se ha hecho nada.",
                 file=sys.stderr,
             )
@@ -563,20 +565,62 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id, supplied_keyring)
 
 
+# Rotar la clave maestra no se puede hacer todavía, y generar otra dejaría los secretos guardados sin descifrar:
+# el aviso no puede mandar a ninguna de las dos cosas.
+_COMPROMISED_KEY_ADVICE = (
+    "Restringe el acceso al llavero y a sus copias. Esta versión no permite rotar la clave maestra: no generes "
+    "otra clave, porque dejaría indescifrables los secretos guardados."
+)
+
+_REMOVE_UNSAFE_ENTRY_REMEDY = (
+    "Primero retira o aparta esa entrada de secret.key (no copies encima: un `cp` sobre un enlace simbólico "
+    "escribiría la clave en su destino)."
+)
+
+_FOREIGN_OWNER_REMEDY = (
+    "Arranca `api` una vez, que ajusta el propietario del llavero, o haz `chown` del llavero al usuario del "
+    "servicio y repite la orden."
+)
+
+
+def _unsafe_destination_remedy(reason: str) -> str:
+    """Pasos previos cuando el destino de la clave se rechazó por su tipo o su propietario; vacío si no es el caso."""
+    steps: list[str] = []
+    if "no es un fichero regular" in reason or "pertenece a otro usuario" in reason:
+        steps.append(_REMOVE_UNSAFE_ENTRY_REMEDY)
+    if "pertenece a otro usuario" in reason:
+        steps.append(_FOREIGN_OWNER_REMEDY)
+    return " ".join(steps)
+
+
+def _set_aside_exposure_sentence(exposure: SetAsideExposure, set_aside_path: Path | None) -> str:
+    """Estado del fichero apartado según se pudo restringir o no; no afirma un 600 que no se comprobó."""
+    from melora.platform.keyring import SetAsideExposure
+
+    if exposure is SetAsideExposure.RESTRICTED:
+        return "El apartado ya se ha dejado con permisos 600."
+    return (
+        f"No se pudieron cambiar los permisos de {set_aside_path} ni comprobar su contenido: restríngelo a mano "
+        "(`chmod 600`)."
+    )
+
+
 def _install_supplied_key(
     key: bytes, destination: Path, backup_directory: Path, destination_is_new: bool
 ) -> tuple[bool, str, list[str]]:
     """Instala la clave aportada; devuelve (éxito, mensaje, avisos para stderr). Nunca lanza ni muestra la clave."""
-    from melora.platform.keyring import install_key
+    from melora.platform.keyring import SetAsideExposure, install_key
 
     try:
         installed = install_key(key, destination)
     except Exception as exc:  # noqa: BLE001 - se convierte en mensaje: la base ya está restaurada y hay que informar
         reason = str(exc) if isinstance(exc, ConfigurationError) else type(exc).__name__
-        remedy = (
+        copy_remedy = (
             f"Copia el fichero de la clave aportada como secret.key en el llavero ({destination}) con permisos 600 "
             "y como propietario el usuario del servicio, antes de arrancar `api`."
         )
+        unsafe_destination_remedy = _unsafe_destination_remedy(reason)
+        remedy = f"{unsafe_destination_remedy} Después: {copy_remedy}" if unsafe_destination_remedy else copy_remedy
         if destination_is_new:
             remedy += f" Después importa el diario: {_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}"
         return False, f"La base está restaurada pero la clave maestra NO está instalada: {reason}\n{remedy}", []
@@ -588,18 +632,26 @@ def _install_supplied_key(
             f"La clave está instalada en {destination}, pero no se pudo confirmar que el sistema de ficheros la haya "
             "guardado. Comprueba que el fichero sigue ahí y con su contenido tras un reinicio, antes de arrancar `api`."
         )
-    if installed.previous_key_was_exposed:
+    if installed.set_aside_exposure is not SetAsideExposure.NOT_EXPOSED:
+        permissions_sentence = _set_aside_exposure_sentence(installed.set_aside_exposure, installed.set_aside_path)
         if _set_aside_key_is(key, installed.set_aside_path):
             # Mismos bytes: la clave que sigue en uso es la que estuvo expuesta, no solo la apartada.
             warnings.append(
                 f"La clave instalada en {destination} estuvo expuesta: el fichero anterior, apartado en "
                 f"{installed.set_aside_path}, tenía los mismos bytes y era legible por otros usuarios. Considérala "
-                "comprometida y rótala. El apartado ya se ha dejado con permisos 600."
+                f"comprometida. {_COMPROMISED_KEY_ADVICE} {permissions_sentence}"
             )
         else:
+            same_key_caveat = ""
+            if installed.set_aside_exposure is SetAsideExposure.EXPOSED_NOT_RESTRICTED:
+                # Sin poder leerlo no se sabe si coincide con la instalada.
+                same_key_caveat = (
+                    " No se puede descartar que la clave instalada sea la misma que estuvo expuesta."
+                )
             warnings.append(
-                f"La clave anterior, apartada en {installed.set_aside_path}, era legible por otros usuarios: "
-                "considérala comprometida. Ya se ha dejado con permisos 600."
+                f"La clave anterior, apartada en {installed.set_aside_path}, era o pudo ser legible por otros "
+                f"usuarios: considérala comprometida. {_COMPROMISED_KEY_ADVICE} {permissions_sentence}"
+                f"{same_key_caveat}"
             )
     if installed.already_installed:
         return True, f"La clave aportada ya estaba instalada en {destination}.", warnings
@@ -639,7 +691,9 @@ def _exit_after_interruption(key_destination: Path, interrupted_during_install: 
         key_state = (
             f"la interrupción llegó durante la instalación de la clave aportada: comprueba si {key_destination} la "
             "contiene antes de arrancar `api`. Pueden quedar ficheros `secret.key.set-aside-*` en el llavero: no los "
-            "borres sin comprobar que `secret.key` contiene una clave válida, y déjalos con permisos 600"
+            "borres sin comprobar que `secret.key` contiene una clave válida. Mira antes su modo: si era legible "
+            "por otros, la clave apartada está comprometida y, si coincide con `secret.key`, también la instalada "
+            f"({_COMPROMISED_KEY_ADVICE}). Después déjalos con permisos 600"
         )
     else:
         database_state = "puede que la base ya esté restaurada"
