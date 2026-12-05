@@ -455,9 +455,10 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
     Solo lee: no genera la clave ni toca la base. Los mensajes nunca llevan bytes de clave ni la ruta del llavero.
     """
     from melora.backup.errors import BackupError
-    from melora.backup.restore_plan import check_journal_export
+    from melora.backup.restore_plan import JOURNAL_EXPORT_MAX_BYTES, check_journal_export
     from melora.platform.config import load_keyring_settings
     from melora.platform.keyring import load_keyring_if_present
+    from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
     from melora.platform.security_journal.journal_import import JournalImportError, authenticated_export_instance_id
 
     try:
@@ -475,9 +476,12 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
 
     try:
         export_file = check_journal_export(backup_directory, manifest)
-        lines = export_file.read_bytes().decode("utf-8").splitlines()
+        raw_export = read_regular_file_capped(export_file, JOURNAL_EXPORT_MAX_BYTES)
+        if raw_export is None or len(raw_export) > JOURNAL_EXPORT_MAX_BYTES:
+            raise BackupError("la exportación del diario desapareció o supera el tope")
+        lines = raw_export.decode("utf-8").splitlines()
         signed_instance_id = authenticated_export_instance_id(lines, manifest.journal_export, keyring)
-    except (BackupError, JournalImportError, OSError, UnicodeDecodeError) as exc:
+    except (BackupError, JournalImportError, NotARegularFileError, OSError, UnicodeDecodeError) as exc:
         # Los textos de `JournalImportError` que alcanza esta ruta solo llevan numeros de linea, de generacion y de
         # version de clave, o descripciones de tipo y longitud; nunca bytes de clave ni rutas. Los demas, solo el tipo.
         detail = f": {exc}" if isinstance(exc, JournalImportError) else ""

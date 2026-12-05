@@ -13,6 +13,7 @@ import ast
 import hashlib
 import os
 import secrets
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -38,6 +39,9 @@ AVATARS_SET_NAME = "avatars"
 RESTORE_MARKER_NAME = "restore-pending"
 
 _HASH_CHUNK = 1024 * 1024
+# El diario crece con cada evento de seguridad y sus lineas pesan unos cientos de bytes; 256 MiB son millones de
+# eventos, muy por encima de lo plausible. El tope solo evita agotar la memoria o colgarse con un fichero hostil.
+JOURNAL_EXPORT_MAX_BYTES = 256 * 1024 * 1024
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 _MIGRATIONS_DIRECTORY = Path(melora.__file__).resolve().parent / "migrations" / "versions"
@@ -250,8 +254,14 @@ def check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Pa
     ):
         raise BackupError(f"journal_export.file {file_name!r} debe ser relativo al directorio de la copia")
     journal_file = backup_directory / file_name
-    if not journal_file.is_file():
-        raise BackupError(f"falta el fichero del diario {file_name} que journal_export declara")
+    try:
+        journal_status = os.lstat(journal_file)
+    except FileNotFoundError:
+        raise BackupError(f"falta el fichero del diario {file_name} que journal_export declara") from None
+    if not stat.S_ISREG(journal_status.st_mode):
+        raise BackupError(f"el diario {file_name} no es un fichero corriente (enlace, directorio o dispositivo)")
+    if journal_status.st_size > JOURNAL_EXPORT_MAX_BYTES:
+        raise BackupError(f"el diario {file_name} supera el tope de {JOURNAL_EXPORT_MAX_BYTES} bytes")
     sha256, _ = _hash_file(journal_file)
     if sha256 != expected_sha256:
         raise BackupError(f"el sha256 del diario {file_name} no coincide con el de journal_export")

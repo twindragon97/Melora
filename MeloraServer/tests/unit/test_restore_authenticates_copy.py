@@ -220,6 +220,59 @@ def test_a_key_version_the_keyring_does_not_cover_refuses_with_2(
     assert "Falta la version 2 del llavero" in err
 
 
+def test_an_export_over_the_size_cap_refuses_with_2_and_is_not_hashed(
+    run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(restore_plan, "JOURNAL_EXPORT_MAX_BYTES", 10)
+
+    def must_not_hash(path: Path) -> tuple[str, int]:
+        raise AssertionError("no se debe leer una exportacion que supera el tope")
+
+    monkeypatch.setattr(restore_plan, "_hash_file", must_not_hash)
+
+    assert _restore(signed_copy[0]) == 2
+    assert run.restore_calls == 0
+    assert "BackupError" in capsys.readouterr().err
+    with pytest.raises(restore_plan.BackupError, match="supera el tope"):
+        restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
+
+
+def test_an_export_that_is_a_directory_refuses_with_2(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], capsys: pytest.CaptureFixture[str]
+) -> None:
+    export = signed_copy[0] / "journal.jsonl"
+    export.unlink()
+    export.mkdir()
+
+    assert _restore(signed_copy[0]) == 2
+    assert run.restore_calls == 0
+    assert "BackupError" in capsys.readouterr().err
+    with pytest.raises(restore_plan.BackupError, match="no es un fichero corriente"):
+        restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
+
+
+def test_an_export_that_is_a_symlink_refuses_with_2(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], capsys: pytest.CaptureFixture[str]
+) -> None:
+    export = signed_copy[0] / "journal.jsonl"
+    real = signed_copy[0].parent / "real-journal.jsonl"
+    real.write_bytes(export.read_bytes())
+    export.unlink()
+    try:
+        export.symlink_to(real)
+    except (OSError, NotImplementedError):
+        pytest.skip("este sistema no permite crear enlaces simbolicos")
+
+    assert _restore(signed_copy[0]) == 2
+    assert run.restore_calls == 0
+    assert "BackupError" in capsys.readouterr().err
+    with pytest.raises(restore_plan.BackupError, match="no es un fichero corriente"):
+        restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
+
+
 def test_no_message_carries_key_bytes(
     run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
