@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-442 · M26: también el `restore` del compose publicado monta `keyring` con escritura (2026-12-05, decidida)
+
+Al aplicar D-441 apareció un segundo servicio `restore`, en `MeloraServer/deploy/docker-compose.yml`, que es el
+compose publicado y el que usa la instancia real del owner. Sin el mismo cambio, `restore --key-file` sólo serviría en
+desarrollo. El owner autoriza, con la opción recomendada, cambiar **sólo** esa línea (`keyring:/keyring:ro` → con
+escritura) en el servicio `restore` del compose publicado; `api` y `worker` no cambian. La prueba de arquitectura de
+los escritores del llavero pasa a vigilar los dos composes. Se descartó dejarlo sólo en desarrollo.
+
 ### D-441 · M26: el servicio `restore` monta `keyring` con escritura (2026-12-05, decidida)
 
 Para `restore --key-file` (pieza 3 de ADR-0052), el owner autoriza cambiar **sólo** el montaje de `keyring` del
