@@ -348,6 +348,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.pool import NullPool
 
     from melora.backup.errors import BackupError
+    from melora.backup.new_instance import NotNewInstanceReason
     from melora.backup.new_instance_assessment import describe_assessment
     from melora.backup.restore import (
         UNSETTLED_NOTICE_STATUSES,
@@ -459,7 +460,13 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
             )
         return 3
     if not destination_is_new:
-        print(_JOURNAL_IMPORT_HINT.format(directory=backup_directory))
+        # Restaurar sobre la misma instancia deja su diario donde estaba: no hay nada que importar.
+        same_instance = assessment.verdict is not None and NotNewInstanceReason.SAME_INSTANCE_ID in assessment.verdict.reasons
+        if not same_instance:
+            print(
+                f"{_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}. El diario del destino tiene que estar "
+                "ausente antes: apártalo (renómbralo) y repite solo esa orden."
+            )
         return 0
     return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id)
 
@@ -492,6 +499,7 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
     from datetime import datetime, timezone
 
     from melora.platform.config import security_journal_checkpoint_directory, security_journal_directory
+    from melora.platform.safe_read import path_presence
     from melora.platform.security_journal.checkpoint import (
         CHECKPOINT_FILE_NAME,
         CheckpointState,
@@ -511,12 +519,17 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     moved: list[Path] = []
     for original in to_set_aside:
-        if not original.exists():
-            continue
         target = original.with_name(
             f"{original.name}{_DESTINATION_JOURNAL_ASIDE_SUFFIX}{stamp}-{secrets.token_hex(2)}"
         )
         try:
+            # `path_presence` no sigue enlaces y distingue «ausente» de «no se sabe»: un fichero que no se puede
+            # mirar no se da por ausente, porque entonces el diario del destino se quedaria sin apartar.
+            presence = path_presence(original)
+            if presence is None:
+                raise PermissionError(f"no se pudo comprobar si existe {original.name}")
+            if not presence:
+                continue
             original.replace(target)
         except OSError as exc:
             exc.moved_aside = moved  # type: ignore[attr-defined]
@@ -540,8 +553,9 @@ def _import_journal_after_restore(
     from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed
 
-    from melora.platform.config import load_keyring_settings
+    from melora.platform.config import load_keyring_settings, security_journal_directory
     from melora.platform.keyring import load_keyring_if_present
+    from melora.platform.security_journal.writer import journal_path
 
     hint = _JOURNAL_IMPORT_HINT.format(directory=backup_directory)
     not_imported = f"El diario de la copia NO se ha importado; la base está restaurada. {hint}"
@@ -557,6 +571,13 @@ def _import_journal_after_restore(
         print(f"No hay clave maestra para importar el diario. {not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
 
+    # Pasaron minutos desde la comprobacion inicial y la restauracion: un servicio arrancado entretanto escribiria en
+    # el diario que se va a apartar.
+    if _application_services_block(settings) is not None:
+        print(f"No se ha apartado ni importado nada del diario. {not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+
+    journal_file = journal_path(security_journal_directory())
     try:
         moved = _set_aside_destination_journal(keyring, copy_instance_id)
     except _UnsettableCheckpoint:
@@ -603,7 +624,8 @@ def _import_journal_after_restore(
         print(f"{_RESTORE_STATE_NOT_LEFT_MESSAGE}\n{not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
     except JournalImportRestoreFailed as exc:
-        print(f"{exc}\n{not_imported}", file=sys.stderr)
+        # Se toco algo (punto de control apartado sin devolver): sale 3 y no se remite a importar, que no ayuda.
+        _print_refusal_with_pending_note(str(exc), settings, database_was_restored=True)
         return 3
     except JournalImportError as exc:
         print(f"{exc}\n{not_imported}", file=sys.stderr)
@@ -611,6 +633,24 @@ def _import_journal_after_restore(
     except (BackupError, ConfigurationError, DatabaseUnavailableError, SQLAlchemyError, OSError) as exc:
         print(f"Error ({type(exc).__name__}) al importar el diario. {not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
+        # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
+        journal_written = _journal_has_content(journal_file)
+        print(
+            f"Error inesperado ({type(exc).__name__}) al importar el diario. "
+            + (
+                "El diario ya tiene contenido: NO repitas la importación y revisa el estado antes de arrancar los "
+                "servicios."
+                if journal_written
+                else not_imported
+            ),
+            file=sys.stderr,
+        )
+        return 3 if journal_written else _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    except BaseException as exc:
+        # Ctrl-C posterior al `fsync`: el diario esta entero y no hay auditoria.
+        _exit_if_interrupted_after_journal_written(exc, journal_file)
+        raise
 
     freshness = (
         "La frescura queda atestiguada por el punto de control de la copia."

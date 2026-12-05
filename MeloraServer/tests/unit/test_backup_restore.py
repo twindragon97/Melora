@@ -1304,3 +1304,140 @@ def test_the_freshness_message_follows_the_checkpoint_state(
 
     out = capsys.readouterr().out
     assert expected in out and unexpected not in out
+
+
+def _failing_import(error: BaseException, auto_import: _AutoImportRun, write_journal: bool):
+    async def failing(settings, keyring, export_file, export_block, acknowledged):
+        if write_journal:
+            auto_import.journal.write_text("escrito\n", encoding="utf-8")
+        raise error
+
+    return failing
+
+
+@pytest.mark.parametrize(("write_journal", "expected_code"), [(False, 4), (True, 3)])
+def test_an_unexpected_error_after_the_restore_never_exits_1(
+    auto_import: _AutoImportRun,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    write_journal: bool,
+    expected_code: int,
+) -> None:
+    monkeypatch.setattr(
+        auto_import.cli, "_run_journal_import", _failing_import(RuntimeError("secreto"), auto_import, write_journal)
+    )
+
+    code = auto_import.run()
+
+    assert code == expected_code
+    err = capsys.readouterr().err
+    assert "RuntimeError" in err and "secreto" not in err
+
+
+def test_an_interrupt_after_the_journal_was_written_exits_3(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        auto_import.cli, "_run_journal_import", _failing_import(KeyboardInterrupt(), auto_import, True)
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    assert raised.value.code == 3
+    assert "KeyboardInterrupt" in capsys.readouterr().err
+
+
+def test_open_application_connections_after_the_restore_set_nothing_aside_and_exit_4(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_guard
+
+    calls = 0
+
+    async def connections_appear_after_the_restore(engine, settings):
+        nonlocal calls
+        calls += 1
+        return 0 if calls == 1 else 2
+
+    monkeypatch.setattr(restore_guard, "count_application_connections", connections_appear_after_the_restore)
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.journal.exists() and auto_import.checkpoint.exists()
+    assert auto_import.set_aside_names(auto_import.instance) == []
+    assert "conexión(es) abierta(s)" in capsys.readouterr().err
+
+
+def test_a_failed_restore_of_the_checkpoint_exits_3_with_the_pending_note_and_without_the_hint_of_4(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform.security_journal.journal_import import JournalImportRestoreFailed
+
+    monkeypatch.setattr(
+        auto_import.cli,
+        "_run_journal_import",
+        _failing_import(JournalImportRestoreFailed("no se devolvio"), auto_import, False),
+    )
+    monkeypatch.setattr(auto_import.cli, "_restore_pending_note", lambda settings, **kwargs: "NOTA PENDIENTE")
+
+    code = auto_import.run()
+
+    assert code == 3
+    err = capsys.readouterr().err
+    assert "no se devolvio" in err and "NOTA PENDIENTE" in err
+    assert "--accept-journal-loss" not in err
+
+
+def test_an_unreadable_checkpoint_after_the_journal_was_set_aside_still_names_the_set_aside_journal(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform import safe_read
+
+    real_presence = safe_read.path_presence
+
+    def unknown_for_the_checkpoint(path: Path) -> bool | None:
+        return None if path.name == auto_import.checkpoint.name else real_presence(path)
+
+    monkeypatch.setattr(safe_read, "path_presence", unknown_for_the_checkpoint)
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.checkpoint.exists()
+    (journal_aside,) = auto_import.set_aside_names(auto_import.instance)
+    assert journal_aside in capsys.readouterr().err
+
+
+def test_a_destination_with_the_same_instance_id_does_not_suggest_importing_the_journal(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup.new_instance import NotNewInstanceReason
+    from melora.backup.new_instance_assessment import NewInstanceAssessment
+
+    verdict = SimpleNamespace(
+        is_new_instance=False, reasons=[NotNewInstanceReason.SAME_INSTANCE_ID], newer_backup_marks=()
+    )
+    monkeypatch.setattr(
+        auto_import.cli, "_assess_restore_destination", lambda *a, **k: NewInstanceAssessment(verdict, None)
+    )
+
+    code = auto_import.run()
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "--accept-journal-loss" not in out
+    assert "mismo identificador de instancia" in out
+
+
+@pytest.mark.parametrize("auto_import", [{"is_new": False}], indirect=True)
+def test_the_hint_for_a_destination_not_proven_new_says_the_destination_journal_must_be_absent(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert auto_import.run() == 0
+
+    out = capsys.readouterr().out
+    assert "--accept-journal-loss" in out and "ausente" in out
