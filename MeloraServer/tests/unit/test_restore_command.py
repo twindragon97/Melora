@@ -58,6 +58,8 @@ def seams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     monkeypatch.setattr("melora.backup.restore_plan.validate_backup", seams.validate)
     monkeypatch.setattr("melora.backup.restore_guard.count_application_connections", seams.count)
     monkeypatch.setattr("melora.backup.restore.restore_backup", seams.restore)
+    # La autenticacion con la clave maestra tiene su propio fichero de pruebas; aqui el manifiesto es simulado.
+    monkeypatch.setattr(cli, "_authenticated_copy_instance_id", lambda *args, **kwargs: plan.manifest.instance_id)
     return seams
 
 

@@ -812,6 +812,9 @@ def cli_restore_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     media.mkdir()
     monkeypatch.setattr("melora.media.servable_audio.DEFAULT_MEDIA_ROOT", media)
     monkeypatch.setattr(cli, "_assess_restore_destination", lambda *args, **kwargs: NewInstanceAssessment(None, "prueba"))
+    # La autenticacion de la copia con la clave maestra tiene su propio fichero de pruebas; aqui los manifiestos son
+    # simulados y no llevan exportacion firmada.
+    monkeypatch.setattr(cli, "_authenticated_copy_instance_id", lambda *args, **kwargs: "x")
 
 
 @pytest.mark.usefixtures("cli_restore_environment")

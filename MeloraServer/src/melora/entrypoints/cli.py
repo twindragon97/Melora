@@ -378,6 +378,12 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 0
 
+    # Primero la clave: sin ella `api` no arrancaría tras restaurar, y el instance_id del manifiesto no es de fiar
+    # hasta que el MAC de la exportación lo respalde.
+    copy_instance_id = _authenticated_copy_instance_id(backup_directory, manifest)
+    if copy_instance_id is None:
+        return 2
+
     # Antes de escribir nada: una carpeta de media ajena haría fallar la restauración a medias.
     try:
         check_writable_dir(DEFAULT_MEDIA_ROOT)
@@ -406,7 +412,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
-    new_instance_text = describe_assessment(_assess_restore_destination(settings, backup_directory, manifest.instance_id))
+    new_instance_text = describe_assessment(_assess_restore_destination(settings, backup_directory, copy_instance_id))
 
     try:
         result = asyncio.run(restore_backup(backup_directory, settings))
@@ -440,6 +446,51 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
     # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
     return 3 if notice_unsettled else 0
+
+
+def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> str | None:
+    """El `instance_id` de la copia autenticado con la clave maestra del llavero, o `None` tras imprimir el motivo.
+
+    Solo lee: no genera la clave ni toca la base. Los mensajes nunca llevan bytes de clave ni la ruta del llavero.
+    """
+    from melora.backup.errors import BackupError
+    from melora.backup.restore_plan import check_journal_export
+    from melora.platform.config import load_keyring_settings
+    from melora.platform.keyring import load_keyring_if_present
+    from melora.platform.security_journal.journal_import import JournalImportError, authenticated_export_instance_id
+
+    try:
+        keyring = load_keyring_if_present(load_keyring_settings())
+    except ConfigurationError as exc:
+        print(f"No se puede leer la clave maestra ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
+        return None
+    if keyring is None:
+        print(
+            "No hay clave maestra: la clave de la instancia de la copia tiene que estar en el llavero (o definida "
+            "por variable) antes de restaurar, porque `api` no podría arrancar sin ella. No se ha hecho nada.",
+            file=sys.stderr,
+        )
+        return None
+
+    try:
+        export_file = check_journal_export(backup_directory, manifest)
+        lines = export_file.read_bytes().decode("utf-8").splitlines()
+        signed_instance_id = authenticated_export_instance_id(lines, manifest.journal_export, keyring)
+    except (BackupError, JournalImportError, OSError, UnicodeDecodeError) as exc:
+        print(
+            "La clave maestra no es la de la instancia de la copia, o la copia no es íntegra "
+            f"({type(exc).__name__}); no se ha hecho nada.",
+            file=sys.stderr,
+        )
+        return None
+    if signed_instance_id != manifest.instance_id:
+        print(
+            "El instance_id del manifiesto no es el firmado en la exportación del diario: la copia no es íntegra. "
+            "No se ha hecho nada.",
+            file=sys.stderr,
+        )
+        return None
+    return signed_instance_id
 
 
 def _assess_restore_destination(

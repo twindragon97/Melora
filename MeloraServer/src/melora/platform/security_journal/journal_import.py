@@ -586,6 +586,18 @@ def require_destination_is_empty(journal_file: Path) -> None:
         )
 
 
+def authenticated_export_instance_id(lines: Sequence[str], export_block: Mapping[str, Any], keyring: Keyring) -> str:
+    """El `instance_id` de la exportacion, solo si su MAC verifica con este llavero. Todo en memoria: no lee ni
+    escribe base, diario ni punto de control, asi que sirve antes de restaurar.
+
+    El MAC cubre `instance_id`, la ultima generacion y su sha256; es lo unico firmado de una copia. Lanza
+    `JournalImportError` si la forma, el bloque del manifiesto o el MAC no cuadran."""
+    last_generation, last_sha256, instance_id, _ = _validate_export_shape(lines)
+    _require_block_matches(export_block, len(lines), last_generation, last_sha256)
+    _verify_export_mac(export_block, keyring, instance_id, last_generation, last_sha256)
+    return instance_id
+
+
 def _validate_export_shape(lines: Sequence[str]) -> tuple[int, str, str, list[dict]]:
     """Forma, cadena y registros duplicados.
 
