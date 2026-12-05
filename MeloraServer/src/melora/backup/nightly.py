@@ -40,7 +40,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.backup.backup_pass import BackupPassOutcome, BackupPassStatus, run_backup_pass
-from melora.backup.database_dump import TIMESTAMP_FORMAT
+from melora.backup.database_dump import parse_backup_mark
 from melora.backup.retention import MANIFEST_NAME_TOLERANCE
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
@@ -56,10 +56,7 @@ def _utc_now() -> datetime:
 
 def backup_instant(directory: Path) -> datetime | None:
     """Instante (UTC) que lleva en el nombre un directorio de copia, o `None` si no es un nombre de copia."""
-    try:
-        return datetime.strptime(directory.name, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
-    except ValueError:
-        return None
+    return parse_backup_mark(directory.name)
 
 
 def _slot_instant(day: date, run_hour: int, zone: tzinfo | None) -> datetime:

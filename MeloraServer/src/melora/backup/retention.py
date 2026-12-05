@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from melora.backup.database_dump import MANIFEST_INSTANT_FORMAT, TIMESTAMP_FORMAT
+from melora.backup.database_dump import MANIFEST_INSTANT_FORMAT, parse_backup_mark
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, read_manifest
 
 logger = logging.getLogger(__name__)
@@ -162,7 +162,7 @@ def _parse_instant(text: str, time_format: str) -> datetime | None:
 
 
 def is_backup_name(name: str) -> bool:
-    return _parse_instant(name, TIMESTAMP_FORMAT) is not None
+    return parse_backup_mark(name) is not None
 
 
 def _dump_matches_manifest(directory: Path, manifest: BackupManifest) -> bool:
@@ -194,7 +194,7 @@ def _judge_backup(
     no es futura. Una hora de holgura hacia el futuro absorbe un salto de NTP normal; mas alla, la copia deja de
     contar (ni se cuenta ni se borra) en vez de ocupar para siempre el puesto de «la mas nueva».
     """
-    stamped = _parse_instant(directory.name, TIMESTAMP_FORMAT)
+    stamped = parse_backup_mark(directory.name)
     if stamped is None:
         return None, None  # no es el directorio de una copia: no hay nada que explicar
     if stamped > now + FUTURE_CLOCK_SLACK:

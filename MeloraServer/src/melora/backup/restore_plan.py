@@ -26,6 +26,7 @@ from melora.backup.database_dump import (
     MEDIA_SET_NAME,
     PARTIAL_SUFFIX,
     TIMESTAMP_FORMAT,
+    parse_backup_mark,
 )
 from melora.backup.errors import BackupError
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
@@ -160,12 +161,10 @@ def check_directory_name(backup_directory: Path) -> None:
         )
     if name.endswith(PARTIAL_SUFFIX):
         raise BackupError(f"{name} es una copia sin terminar (en curso o fallida). No se restaura de ahi")
-    try:
-        datetime.strptime(name, TIMESTAMP_FORMAT)
-    except ValueError as error:
+    if parse_backup_mark(name) is None:
         raise BackupError(
             f"{name} no se llama como una marca de tiempo ({TIMESTAMP_FORMAT}): no es el directorio de una copia"
-        ) from error
+        )
 
 
 def read_backup_manifest(backup_directory: Path) -> BackupManifest:
@@ -190,8 +189,13 @@ def _check_started_at(backup_directory: Path, manifest: BackupManifest) -> None:
         raise BackupError(
             f"started_at del manifiesto no tiene el formato {MANIFEST_INSTANT_FORMAT}: no es una copia valida"
         ) from error
-    stamped = datetime.strptime(backup_directory.name, TIMESTAMP_FORMAT)
-    if abs(started - stamped) > MANIFEST_NAME_TOLERANCE:
+    stamped = parse_backup_mark(backup_directory.name)
+    if stamped is None:
+        raise BackupError(
+            f"{backup_directory.name} no se llama como una marca de tiempo ({TIMESTAMP_FORMAT}): "
+            "no es el directorio de una copia"
+        )
+    if abs(started.replace(tzinfo=UTC) - stamped) > MANIFEST_NAME_TOLERANCE:
         raise BackupError(
             f"started_at del manifiesto no coincide con el nombre {backup_directory.name}: el nombre "
             f"({TIMESTAMP_FORMAT}) y started_at ({MANIFEST_INSTANT_FORMAT}) tienen que ser el mismo instante"

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from melora.backup.retention import is_backup_name
+from melora.backup.database_dump import parse_backup_mark
 from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState, UnverifiableReason
 from melora.platform.security_journal.format import SUBJECTLESS_KIND
 
@@ -78,9 +78,17 @@ def judge_new_instance(
     if not _journal_is_fresh(destination_state, destination_journal_records):
         reasons.append(NotNewInstanceReason.JOURNAL_HAS_HISTORY)
 
-    # Las marcas tienen ancho fijo, asi que el orden de texto es el cronologico.
+    # Se comparan instantes, no texto: solo las marcas canonicas cuentan como copia. Una marca de la copia elegida que
+    # no se pueda leer no deja comparar nada, y seguir daria por nueva una instancia que no se ha podido juzgar.
+    copy_instant = parse_backup_mark(copy_mark)
+    if copy_instant is None:
+        raise ValueError(f"{copy_mark!r} no es una marca de copia canonica")
     newer_marks = tuple(
-        sorted(name for name in sibling_backup_names if is_backup_name(name) and name > copy_mark)
+        sorted(
+            name
+            for name in sibling_backup_names
+            if (sibling_instant := parse_backup_mark(name)) is not None and sibling_instant > copy_instant
+        )
     )
     if newer_marks:
         reasons.append(NotNewInstanceReason.NEWER_BACKUP_EXISTS)

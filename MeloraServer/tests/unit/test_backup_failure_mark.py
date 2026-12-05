@@ -22,6 +22,7 @@ from melora.backup.failure_mark import (
     read_backup_health,
     write_attempt_mark,
 )
+from melora.backup.database_dump import TIMESTAMP_FORMAT
 from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE, BackupRootMissingError
 from melora.platform.safe_read import NotARegularFileError
 from tests.unit.test_backup_retention import _make_backup
@@ -439,7 +440,7 @@ class TestReadBackupHealth:
         assert in_progress is BackupHealthState.in_progress
 
     def test_good_backup_name_resolves_mark(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        good = tmp_path / (MARK + timedelta(seconds=40)).strftime(failure_mark.TIMESTAMP_FORMAT)
+        good = tmp_path / (MARK + timedelta(seconds=40)).strftime(TIMESTAMP_FORMAT)
         monkeypatch.setattr(failure_mark, "latest_good_backup", lambda *a, **k: good)
         write_attempt_mark(tmp_path, now=MARK)
         state = read_backup_health(tmp_path, tmp_path, configured=True, lock_held=False, now=NOW)
@@ -453,7 +454,7 @@ class TestReadBackupHealth:
         backups = tmp_path / "backups" / "melora-instance"
         backups.mkdir(parents=True)
         write_attempt_mark(instance_volume, now=MARK)
-        _make_backup(backups, (MARK + timedelta(seconds=40)).strftime(failure_mark.TIMESTAMP_FORMAT))
+        _make_backup(backups, (MARK + timedelta(seconds=40)).strftime(TIMESTAMP_FORMAT))
 
         state = read_backup_health(instance_volume, backups, configured=True, lock_held=False, now=NOW)
 

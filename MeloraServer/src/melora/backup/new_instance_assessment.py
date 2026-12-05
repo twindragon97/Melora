@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from melora.backup.database_dump import parse_backup_mark
 from melora.backup.new_instance import (
     DestinationJournalState,
     NewInstanceVerdict,
@@ -77,6 +78,8 @@ def assess_new_instance(
         return NewInstanceAssessment(None, f"no se pudo listar las copias hermanas ({type(error).__name__})")
     if copy_directory.is_symlink() or copy_directory.resolve().parent != resolved_instance_directory:
         return NewInstanceAssessment(None, "la copia no está en la carpeta de copias de su instancia")
+    if parse_backup_mark(copy_directory.name) is None:
+        return NewInstanceAssessment(None, "el nombre de la copia no es una marca de tiempo canónica")
 
     journal_exists = journal_presence(journal_file)
     if journal_exists is None:

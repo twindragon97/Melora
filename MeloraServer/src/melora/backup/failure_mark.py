@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from melora.backup.database_dump import TIMESTAMP_FORMAT
+from melora.backup.database_dump import parse_backup_mark
 from melora.backup.retention import FUTURE_CLOCK_SLACK, MANIFEST_NAME_TOLERANCE, latest_good_backup
 from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
 
@@ -213,7 +213,7 @@ def _latest_good_instant(backups_directory: Path, now: datetime) -> datetime | N
     newest = latest_good_backup(backups_directory, now=now)
     if newest is None:
         return None
-    return datetime.strptime(newest.name, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+    return parse_backup_mark(newest.name)
 
 
 def read_backup_health(

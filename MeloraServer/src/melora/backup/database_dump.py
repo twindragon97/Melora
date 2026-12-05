@@ -80,6 +80,23 @@ _LISTING_BUDGET_BYTES = 128 * 1024
 # Sangria (indent=2, hasta 8 espacios), coma y salto de linea que anade cada entrada al serializar; se cuenta por exceso.
 _LISTING_ENTRY_OVERHEAD_BYTES = 16
 TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+
+
+def parse_backup_mark(name: str) -> datetime | None:
+    """El instante (UTC) de una marca canonica de copia, o `None` si `name` no lo es.
+
+    `strptime` acepta campos sin ceros a la izquierda (`2026101T030000Z` se lee como 2026-10-01), asi que ademas
+    de parsear se exige que la marca se vuelva a escribir identica: solo existe una forma de nombrar cada instante.
+    """
+    try:
+        parsed = datetime.strptime(name, TIMESTAMP_FORMAT)
+    except ValueError:
+        return None
+    if parsed.strftime(TIMESTAMP_FORMAT) != name:
+        return None
+    return parsed.replace(tzinfo=UTC)
+
+
 #: Formato de `started_at`/`finished_at` del manifiesto. Su único dueño es este módulo: la retención lo importa, y
 #: si divergieran ninguna copia contaría como buena (sin rotación, sin origen de enlaces y sin aviso).
 MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"

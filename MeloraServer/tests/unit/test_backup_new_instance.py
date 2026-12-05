@@ -104,6 +104,25 @@ def test_partial_and_purging_newer_backups_do_not_count() -> None:
     assert _judge(sibling_backup_names=names).is_new_instance
 
 
+def test_a_short_form_mark_neither_counts_as_a_backup_nor_hides_a_real_one() -> None:
+    verdict = _judge(
+        copy_mark="20261001T030000Z",
+        sibling_backup_names=["20261001T030000Z", "20261015T030000Z", "2026101T030000Z"],
+    )
+    assert verdict.reasons == (NotNewInstanceReason.NEWER_BACKUP_EXISTS,)
+    assert verdict.newer_backup_marks == ("20261015T030000Z",)
+
+
+def test_marks_are_compared_as_instants_not_as_text() -> None:
+    assert "2026101T030000Z" > "20261015T030000Z"  # el orden de texto se equivoca; el cronologico no
+    assert _judge(copy_mark="20261015T030000Z", sibling_backup_names=["2026101T030000Z"]).is_new_instance
+
+
+def test_a_copy_mark_that_is_not_canonical_cannot_be_judged() -> None:
+    with pytest.raises(ValueError, match="no es una marca de copia canonica"):
+        _judge(copy_mark="2026101T030000Z")
+
+
 def test_equal_or_older_marks_do_not_count() -> None:
     assert _judge(sibling_backup_names=[MARK, "20261130T030000Z", "20240101T000000Z"]).is_new_instance
 
