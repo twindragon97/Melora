@@ -541,6 +541,35 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
 def _import_journal_after_restore(
     settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
 ) -> int:
+    """Red de seguridad: la base ya esta restaurada, asi que ninguna excepcion puede salir como 1 («repetible»)."""
+    from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.writer import journal_path
+
+    try:
+        return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id)
+    except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
+        try:
+            journal_written = _journal_has_content(journal_path(security_journal_directory()))
+        except Exception:  # noqa: BLE001 - sin poder mirar el diario se asume que no hay nada que proteger
+            journal_written = False
+        # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
+        print(
+            f"Error inesperado ({type(exc).__name__}) al importar el diario. "
+            + (
+                "El diario ya tiene contenido: NO repitas la importación y revisa el estado antes de arrancar los "
+                "servicios."
+                if journal_written
+                else "La base está restaurada y el diario NO se ha importado. "
+                + _JOURNAL_IMPORT_HINT.format(directory=backup_directory)
+            ),
+            file=sys.stderr,
+        )
+        return 3 if journal_written else _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+
+
+def _import_journal_steps(
+    settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
+) -> int:
     """Importa el diario de la copia en un destino nuevo, sin ceremonia, solo si no se pierde ningun registro.
 
     La unica excepcion a la regla de que las declaraciones se teclean: la copia ya se autentico con la clave y el
@@ -573,7 +602,7 @@ def _import_journal_after_restore(
 
     # Pasaron minutos desde la comprobacion inicial y la restauracion: un servicio arrancado entretanto escribiria en
     # el diario que se va a apartar.
-    if _application_services_block(settings) is not None:
+    if _application_services_block(settings, after_restore=True) is not None:
         print(f"No se ha apartado ni importado nada del diario. {not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
 
@@ -633,20 +662,6 @@ def _import_journal_after_restore(
     except (BackupError, ConfigurationError, DatabaseUnavailableError, SQLAlchemyError, OSError) as exc:
         print(f"Error ({type(exc).__name__}) al importar el diario. {not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
-    except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
-        # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
-        journal_written = _journal_has_content(journal_file)
-        print(
-            f"Error inesperado ({type(exc).__name__}) al importar el diario. "
-            + (
-                "El diario ya tiene contenido: NO repitas la importación y revisa el estado antes de arrancar los "
-                "servicios."
-                if journal_written
-                else not_imported
-            ),
-            file=sys.stderr,
-        )
-        return 3 if journal_written else _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
     except BaseException as exc:
         # Ctrl-C posterior al `fsync`: el diario esta entero y no hay auditoria.
         _exit_if_interrupted_after_journal_written(exc, journal_file)
@@ -1012,11 +1027,12 @@ _EXIT_RETRYABLE = 1
 _EXIT_REFUSED = 2
 
 
-def _application_services_block(settings: Settings) -> int | None:
+def _application_services_block(settings: Settings, after_restore: bool = False) -> int | None:
     """Imprime el motivo y devuelve el codigo de salida si hay que parar; `None` si se puede seguir.
 
     `2` si `api`/`worker` siguen conectados (hay que pararlos antes: repetir sin cambiar nada no sirve). `1` si no se
     pudo CONTAR las conexiones (la base puede volver: repetir si puede ayudar). En ambos casos no se ha tocado nada.
+    Con `after_restore` la base ya esta restaurada: el texto no manda repetir ni dice «no se ha hecho nada».
     """
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -1033,14 +1049,19 @@ def _application_services_block(settings: Settings) -> int | None:
     try:
         connections = asyncio.run(count_connections())
     except (SQLAlchemyError, OSError) as exc:
-        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; no se ha hecho nada.", file=sys.stderr)
+        outcome = "no se ha apartado ni importado nada del diario" if after_restore else "no se ha hecho nada"
+        print(f"Error de base de datos ({type(exc).__name__}) al comprobar las conexiones; {outcome}.", file=sys.stderr)
         return _EXIT_RETRYABLE
     if not connections:
         return None
+    what_to_do = (
+        "Páralos (docker compose stop api worker) y después importa el diario con la orden indicada."
+        if after_restore
+        else "Páralos (docker compose stop api worker) y repite; no se ha hecho nada."
+    )
     print(
         f"Hay {connections} conexión(es) abierta(s) de {', '.join(application_role_names(settings))}: "
-        "`api` o `worker` siguen en marcha. Páralos (docker compose stop api worker) y repite; "
-        "no se ha hecho nada.",
+        f"`api` o `worker` siguen en marcha. {what_to_do}",
         file=sys.stderr,
     )
     return _EXIT_REFUSED

@@ -1368,7 +1368,70 @@ def test_open_application_connections_after_the_restore_set_nothing_aside_and_ex
     assert auto_import.imports == [] and auto_import.validations == 0
     assert auto_import.journal.exists() and auto_import.checkpoint.exists()
     assert auto_import.set_aside_names(auto_import.instance) == []
-    assert "conexión(es) abierta(s)" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "conexión(es) abierta(s)" in err
+    assert "repite" not in err and "no se ha hecho nada" not in err.lower()
+
+
+def test_open_connections_before_the_restore_keep_their_repeat_wording(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_guard
+
+    async def always_connected(engine, settings):
+        return 2
+
+    monkeypatch.setattr(restore_guard, "count_application_connections", always_connected)
+
+    code = auto_import.run()
+
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "y repite; no se ha hecho nada." in err
+
+
+def test_a_permission_error_loading_the_key_after_the_restore_exits_4(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform import keyring as keyring_module
+
+    def denied(keyring_settings):
+        raise PermissionError("ruta-secreta")
+
+    monkeypatch.setattr(keyring_module, "load_keyring_if_present", denied)
+    auto_import.journal.write_text("", encoding="utf-8")
+
+    code = auto_import.run()
+
+    assert code == 4
+    err = capsys.readouterr().err
+    assert "PermissionError" in err and "ruta-secreta" not in err
+    assert auto_import.imports == []
+
+
+def test_a_non_os_error_counting_connections_after_the_restore_exits_4(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_guard
+
+    calls = 0
+
+    async def breaks_after_the_restore(engine, settings):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 0
+        raise RuntimeError("secreto")
+
+    monkeypatch.setattr(restore_guard, "count_application_connections", breaks_after_the_restore)
+    auto_import.journal.write_text("", encoding="utf-8")
+
+    code = auto_import.run()
+
+    assert code == 4
+    err = capsys.readouterr().err
+    assert "RuntimeError" in err and "secreto" not in err
+    assert auto_import.imports == []
 
 
 def test_a_failed_restore_of_the_checkpoint_exits_3_with_the_pending_note_and_without_the_hint_of_4(
