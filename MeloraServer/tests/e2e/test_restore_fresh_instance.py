@@ -1,0 +1,173 @@
+"""Una copia de seguridad real se restaura en una instancia nueva y las contraseñas de base de ésta siguen valiendo."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from .test_db_secrets import POSTGRES_IMAGE, assert_app_login, read_passwords, service_health
+
+pytestmark = pytest.mark.e2e
+
+BACKUP_TIMEOUT_SECONDS = 240
+RESTORE_TIMEOUT_SECONDS = 600
+
+
+def http_json(url: str, *, method: str = "GET", body: dict | None = None, token: str | None = None):
+    """Devuelve (código, cuerpo JSON o None); un 4xx/5xx no lanza."""
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as error:
+        raw = error.read()
+        try:
+            return error.code, json.loads(raw)
+        except ValueError:
+            return error.code, None
+
+
+def owner_login(stack, username: str, password: str) -> tuple[int, str | None]:
+    status, body = http_json(
+        f"{stack.base_url}/api/v1/auth/login", method="POST",
+        body={"username": username, "password": password},
+    )
+    return status, (body or {}).get("access_token")
+
+
+def make_real_backup(stack) -> None:
+    """Espera a que el estado del Owner dé por hecha una copia.
+
+    `api` hace una copia al arrancar, y por eso la manual sale `too_recent`: no hace falta pedir otra.
+    """
+    status, token = owner_login(stack, stack.owner_username, stack.owner_password)
+    assert status == 200 and token
+
+    deadline = time.monotonic() + BACKUP_TIMEOUT_SECONDS
+    state = None
+    while time.monotonic() < deadline:
+        _, state = http_json(f"{stack.base_url}/api/v1/admin/status/backup", token=token)
+        if state and state.get("last_backup_at"):
+            return
+        time.sleep(2)
+    raise AssertionError(f"api no dejó ninguna copia: {state}")
+
+
+def container_id(stack, service: str) -> str:
+    return stack.compose("ps", "--all", "-q", service).stdout.strip()
+
+
+def docker(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout, check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+    )
+
+
+def volume_key_hash(volume: str, filename: str = "secret.key") -> str:
+    """sha256 de un fichero de un volumen, calculado dentro de un contenedor para no sacar la clave al log."""
+    output = docker(
+        "run", "--rm", "-v", f"{volume}:/k:ro", POSTGRES_IMAGE, "sha256sum", f"/k/{filename}",
+    ).stdout
+    return output.split()[0]
+
+
+@pytest.fixture(scope="module")
+def source(compose_stack_factory):
+    stack = compose_stack_factory()
+    make_real_backup(stack)
+    return stack
+
+
+def test_backup_of_one_instance_restores_into_a_fresh_one(source, compose_stack_factory, tmp_path: Path) -> None:
+    exported = tmp_path / "backups"
+    exported.mkdir()
+    docker("cp", f"{container_id(source, 'api')}:/backups/.", str(exported))
+    assert any(exported.iterdir())
+
+    # Paso 1 del procedimiento: B se instala y arranca una vez (genera su propia clave) y luego se paran
+    # `api` y `worker`. El Owner de B comparte usuario y contraseña con el de A sólo para poder iniciar sesión
+    # después: los datos del Owner tienen que venir de la copia, no del arranque.
+    fresh = compose_stack_factory(start=False)
+    fresh.up()
+    fresh.compose("stop", "api", "worker", timeout=300)
+    own_key_hash = volume_key_hash(f"{fresh.project}_keyring")
+    source_key_hash = volume_key_hash(f"{source.project}_keyring")
+    assert own_key_hash != source_key_hash
+
+    # Paso 2: la copia queda en /backups. `docker cp` desde el anfitrión deja los ficheros ilegibles para el
+    # usuario de la imagen (uid 1000), y `restore` los lee sin privilegios: hay que devolverles el propietario.
+    docker("cp", f"{exported}{os.sep}.", f"{container_id(fresh, 'api')}:/backups")
+    docker(
+        "run", "--rm", "-v", f"{fresh.project}_backups:/backups", POSTGRES_IMAGE,
+        "sh", "-c", "chown -R 1000:1000 /backups",
+    )
+
+    # Paso 3, variante `--key-file`: la clave de A llega como fichero de sólo lectura, de PUID y con modo 600.
+    # En Docker Desktop no se puede contar con que un bind-mount de un fichero del anfitrión llegue con ese dueño y
+    # ese modo, así que se deja en un volumen con nombre (copiado del llavero de A sin pasar por el anfitrión).
+    key_volume = f"{fresh.project}_keysrc"
+    docker("volume", "create", key_volume)
+    try:
+        docker(
+            "run", "--rm", "-v", f"{source.project}_keyring:/from:ro", "-v", f"{key_volume}:/to", POSTGRES_IMAGE,
+            "sh", "-c",
+            "cp /from/secret.key /to/secret.key && chown 1000:1000 /to /to/secret.key && chmod 600 /to/secret.key",
+        )
+
+        # Las copias cuelgan de un directorio con el identificador de la instancia de origen.
+        newest = sorted(path for path in exported.glob("*/*") if path.is_dir())[-1]
+        backup_path = f"/backups/{newest.parent.name}/{newest.name}"
+        dry_run = fresh.compose("run", "--rm", "restore", backup_path, timeout=RESTORE_TIMEOUT_SECONDS)
+        assert newest.name in dry_run.stdout + dry_run.stderr
+        restored = fresh.compose(
+            "run", "--rm", "-v", f"{key_volume}:/run/clave-de-a:ro",
+            "restore", backup_path, "--yes", "--key-file", "/run/clave-de-a/secret.key",
+            check=False, timeout=RESTORE_TIMEOUT_SECONDS,
+        )
+        assert restored.returncode == 0, (
+            f"restore salió con {restored.returncode}\nstdout: {restored.stdout[-2000:]}\nstderr: {restored.stderr[-3000:]}"
+        )
+        # Un destino que no se reconoce como nuevo también sale 0, pero sin importar el diario y con la orden manual.
+        assert "Diario importado:" in restored.stdout, restored.stdout[-2000:]
+        assert "import-from-backup" not in restored.stdout + restored.stderr
+
+        # La clave de A está instalada y la de B quedó apartada, no borrada.
+        keyring_files = docker(
+            "run", "--rm", "-v", f"{fresh.project}_keyring:/k:ro", POSTGRES_IMAGE, "ls", "-1", "/k",
+        ).stdout.split()
+        set_aside = [name for name in keyring_files if name.startswith("secret.key.set-aside-")]
+        assert len(set_aside) == 1, keyring_files
+        assert volume_key_hash(f"{fresh.project}_keyring") == source_key_hash
+        assert volume_key_hash(f"{fresh.project}_keyring", set_aside[0]) == own_key_hash
+    finally:
+        subprocess.run(["docker", "volume", "rm", "-f", key_volume], capture_output=True, check=False)
+
+    try:
+        fresh.up()
+    except RuntimeError:
+        api_log = fresh.compose("logs", "--no-color", "api", check=False).stdout
+        pytest.fail(f"la instancia restaurada no arrancó; log de api:\n{api_log[-3500:]}")
+    health = service_health(fresh)
+    assert health["api"] == "healthy"
+    assert health["worker"] == "running"
+
+    old_passwords = read_passwords(source)
+    new_passwords = read_passwords(fresh)
+    assert new_passwords["app"] != old_passwords["app"]
+    assert_app_login(fresh, accepted=new_passwords["app"], rejected=old_passwords["app"])
+
+    status, token = owner_login(fresh, source.owner_username, source.owner_password)
+    assert (status, bool(token)) == (200, True)
