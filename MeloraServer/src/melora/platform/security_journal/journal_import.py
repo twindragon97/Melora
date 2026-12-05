@@ -46,7 +46,9 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.backup.restore_plan import JOURNAL_EXPORT_MAX_BYTES
 from melora.platform.keyring import Keyring
+from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
 from melora.platform.security_journal.checkpoint import (
     CheckpointState,
     CheckpointVerdict,
@@ -125,9 +127,13 @@ async def _read_export_and_mirror(
 ) -> tuple[list[str], MirrorState, Sequence[Any]]:
     require_destination_is_empty(journal_file)
     try:
-        raw = export_file.read_bytes()
+        raw = read_regular_file_capped(export_file, JOURNAL_EXPORT_MAX_BYTES)
+        if raw is None:
+            raise JournalImportError("La exportacion del diario desaparecio antes de leerla.")
+        if len(raw) > JOURNAL_EXPORT_MAX_BYTES:
+            raise JournalImportError("La exportacion del diario supera el tamano maximo admitido.")
         lines = raw.decode("utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as error:
+    except (NotARegularFileError, OSError, UnicodeDecodeError) as error:
         raise JournalImportError(f"No se pudo leer la exportacion del diario ({type(error).__name__}).") from error
     async with engine.connect() as connection:
         state = await read_mirror_state_on(connection)

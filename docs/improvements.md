@@ -7221,6 +7221,8 @@ el caso normal. Manipularlo equivale a borrarlo: frescura no probada y aviso en 
 **E. La prueba del enlace en la carpeta de instancia se salta en Windows** (no se pueden crear enlaces sin permiso).
 La cubre el e2e en Linux.
 
+**[CERRADO 2026-12-05, R5: lee con `read_regular_file_capped` y el tope `JOURNAL_EXPORT_MAX_BYTES`; ninguna prueba
+unitaria ve el `limit` que se pasa al lector, sólo el rechazo posterior por tamaño.]**
 **F. `journal import-from-backup` lee la exportación entera con `read_bytes()`** (`journal_import.py:~128`). Ya gana
 la comprobación de tipo y tamaño de `check_journal_export`, pero su propia lectura no está acotada. Se cierra en la
 pieza de importación automática, que pasa por ese camino.
@@ -7230,6 +7232,8 @@ pieza de importación automática, que pasa por ese camino.
 (F5c); el volcado, dentro de `validate_backup`, no. Cambiar una FIFO o un enlace a `/dev/zero` en esa ventana cuelga
 `restore`: sólo denegación de servicio, y exige escribir en la carpeta de la copia.
 
+**[CERRADO 2026-12-05 por R3 `8b2a1bb6`: la red de la importación automática atrapa ahora la interrupción y sale con 4
+y el estado; queda la ventana de «a mitad del apartado», anotada en N.]**
 **H. Un Ctrl-C mientras se aparta el diario del destino sale 130 con traza** (anterior a F6, visto en la auditoría
 de F6b/F6c). Entre los dos renombrados, o entre el apartado y el `try` de la importación, la interrupción no pasa por
 ningún aviso: no dice que la base está restaurada ni qué quedó renombrado. No se pierde nada (se renombra, nunca se

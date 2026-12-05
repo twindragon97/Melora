@@ -30,6 +30,7 @@ from melora.platform.security_journal.reconcile import (
 from melora.platform.security_journal import journal_import as journal_import_module
 from melora.platform.security_journal.journal_import import (
     _cross_check_against_mirror,
+    _read_export_and_mirror,
     _reject_conflicting_pseudonyms,
     _validate_export_shape,
     FRESHNESS_LIMIT,
@@ -1552,3 +1553,55 @@ def test_a_good_reseed_is_confirmed_by_rereading_a_checkpoint_that_attests_the_t
     assert (reread.state, reread.generation, reread.sha256) == (
         CheckpointState.USABLE, 5, json.loads(lines[-1])["sha256"]
     )
+
+
+class _EngineThatMarksTheDatabaseWasReached:
+    def connect(self) -> Any:
+        raise ConnectionAbortedError("la lectura del fichero ya paso")
+
+
+async def _read_export(export_file: Path, destination: Path) -> Any:
+    return await _read_export_and_mirror(
+        _EngineThatMarksTheDatabaseWasReached(),  # type: ignore[arg-type]
+        export_file,
+        destination,
+    )
+
+
+async def test_an_export_over_the_cap_is_rejected_before_it_is_decoded(
+    tmp_path: Path, destination: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export_file = tmp_path / "export.jsonl"
+    export_file.write_bytes(b"x" * 11)
+    monkeypatch.setattr(f"{IMPORT_MODULE}.JOURNAL_EXPORT_MAX_BYTES", 10)
+
+    with pytest.raises(JournalImportError, match="supera el tamano maximo"):
+        await _read_export(export_file, destination)
+
+
+async def test_an_export_that_is_a_directory_is_rejected_without_reading_it(
+    tmp_path: Path, destination: Path
+) -> None:
+    export_file = tmp_path / "export.jsonl"
+    export_file.mkdir()
+
+    with pytest.raises(JournalImportError, match=r"No se pudo leer la exportacion del diario \(NotARegularFileError\)"):
+        await _read_export(export_file, destination)
+
+
+async def test_an_export_that_vanished_is_rejected_with_its_own_message(
+    tmp_path: Path, destination: Path
+) -> None:
+    with pytest.raises(JournalImportError, match="desaparecio antes de leerla"):
+        await _read_export(tmp_path / "export.jsonl", destination)
+
+
+async def test_an_export_within_the_cap_is_read_and_reaches_the_database(
+    tmp_path: Path, destination: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    export_file = tmp_path / "export.jsonl"
+    export_file.write_bytes(b"x" * 10)
+    monkeypatch.setattr(f"{IMPORT_MODULE}.JOURNAL_EXPORT_MAX_BYTES", 10)
+
+    with pytest.raises(ConnectionAbortedError):
+        await _read_export(export_file, destination)
