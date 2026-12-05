@@ -2,7 +2,8 @@
 ///
 /// Sin cuerpo. 204 es «retirado o no había»: ambos dejan el aviso fuera. Las
 /// negativas llevan el `code` del problema (`unavailable`,
-/// `backup.restore_notice_unremovable`, o uno propio si el estado es ilegible).
+/// `backup.restore_notice_unremovable` y `backup.restore_notice_unverifiable`,
+/// las dos con 503).
 /// Aquí no hay textos de interfaz.
 library;
 
@@ -32,9 +33,18 @@ class RestoreNoticeDismissFailure extends RestoreNoticeDismissResult {
   /// Con el aviso imposible de retirar, repetir no lo arregla.
   bool get isUnremovable => code == 'backup.restore_notice_unremovable';
 
-  /// Sin respuesta o 503 que no es «no retirable»: transitorio.
+  /// El aviso del servidor es ilegible: lo arregla el operador en el volumen,
+  /// repetir no cambia nada.
+  bool get isUnverifiable => code == 'backup.restore_notice_unverifiable';
+
+  /// El servidor contestó, así que no es un problema de red.
+  bool get hasResponse => statusCode != null;
+
+  /// Sin respuesta o 503 que no es «no retirable» ni «ilegible»: transitorio.
   bool get canRetry =>
-      !isUnremovable && (statusCode == null || statusCode == 503);
+      !isUnremovable &&
+      !isUnverifiable &&
+      (statusCode == null || statusCode == 503);
 }
 
 abstract class RestoreNoticeDismissRepository {

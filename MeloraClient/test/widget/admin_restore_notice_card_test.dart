@@ -18,6 +18,7 @@ import 'package:melora_client/data/api/server_stats_repository.dart';
 import 'package:melora_client/data/api/server_storage_repository.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/state/backup_status_providers.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -78,6 +79,9 @@ class _FakeDismiss implements RestoreNoticeDismissRepository {
   final _FakeBackup backup;
   RestoreNoticeDismissResult result = const RestoreNoticeDismissed();
   Completer<RestoreNoticeDismissResult>? gate;
+
+  /// Lo que el servidor anuncia tras un 204; por defecto, nada.
+  Map<String, dynamic> noticeAfterDismiss = <String, dynamic>{'state': 'none'};
   int calls = 0;
 
   @override
@@ -87,7 +91,7 @@ class _FakeDismiss implements RestoreNoticeDismissRepository {
         await (gate?.future ??
             Future<RestoreNoticeDismissResult>.value(result));
     if (answer is RestoreNoticeDismissed) {
-      backup.notice = <String, dynamic>{'state': 'none'};
+      backup.notice = noticeAfterDismiss;
     }
     return answer;
   }
@@ -329,6 +333,104 @@ void main() {
         expect(find.text(AppStrings.restoreNoticeFailed), findsOne);
         expect(find.text(AppStrings.restoreNoticeDismiss), findsOne);
         expect(find.text(_withDateText), findsOne);
+      });
+
+      testWidgets('unverifiable al descartar: mensaje propio, sin reintento ni '
+          'botón', (tester) async {
+        final (_, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.result = const RestoreNoticeDismissFailure(
+          statusCode: 503,
+          code: 'backup.restore_notice_unverifiable',
+        );
+
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.restoreNoticeServerUnreadable), findsOne);
+        expect(find.text(AppStrings.restoreNoticeRetryable), findsNothing);
+        expect(find.text(AppStrings.storageTryAgain), findsNothing);
+        expect(find.text(AppStrings.restoreNoticeDismiss), findsNothing);
+        expect(find.text(_withDateText), findsOne);
+      });
+
+      testWidgets('unavailable: «right now» con «Try again», no «reach»', (
+        tester,
+      ) async {
+        final (_, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.result = const RestoreNoticeDismissFailure(
+          statusCode: 503,
+          code: 'unavailable',
+        );
+
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.restoreNoticeServerUnavailable), findsOne);
+        expect(
+          AppStrings.restoreNoticeServerUnavailable,
+          contains('right now'),
+        );
+        expect(find.text(AppStrings.restoreNoticeRetryable), findsNothing);
+        expect(find.text(AppStrings.storageTryAgain), findsOne);
+      });
+
+      testWidgets(
+        'un fallo viejo no sobrevive a que el aviso se vaya y vuelva',
+        (tester) async {
+          final (_FakeBackup backup, _FakeDismiss dismiss) = await _pump(
+            tester,
+            shell: shell,
+            notice: _raised(),
+          );
+          dismiss.result = const RestoreNoticeDismissFailure(statusCode: 403);
+          await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+          await tester.pumpAndSettle();
+          expect(find.text(AppStrings.restoreNoticeForbidden), findsOne);
+
+          final ProviderContainer container = ProviderScope.containerOf(
+            tester.element(find.byType(AdminScreen)),
+          );
+          backup.notice = <String, dynamic>{'state': 'none'};
+          container.invalidate(backupStatusProvider);
+          await tester.pumpAndSettle();
+          expect(find.text(_withDateText), findsNothing);
+
+          backup.notice = _raised();
+          container.invalidate(backupStatusProvider);
+          await tester.pumpAndSettle();
+
+          expect(find.text(_withDateText), findsOne);
+          expect(find.text(AppStrings.restoreNoticeForbidden), findsNothing);
+          expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+        },
+      );
+
+      testWidgets('tras el 204, un aviso con otro raised_at vuelve a verse', (
+        tester,
+      ) async {
+        final (_, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.noticeAfterDismiss = <String, dynamic>{
+          ..._raised(withMark: false),
+          'raised_at': DateTime(2026, 11, 21, 9).toUtc().toIso8601String(),
+        };
+
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pumpAndSettle();
+
+        expect(find.text(_withoutDateText), findsOne);
+        expect(find.text(_withDateText), findsNothing);
       });
 
       testWidgets('Unverifiable: aviso propio sin botón, ni para el Owner', (

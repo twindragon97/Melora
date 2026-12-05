@@ -1901,7 +1901,12 @@ const Map<String, String> spanishTable = <String, String>{
   'Dismissing…': 'Descartando…', // M
   'Notice dismissed': 'Aviso descartado', // M
   'Only the Owner can dismiss this notice.':
-      'Solo el Owner puede descartar este aviso.', // M
+      'Solo el Propietario puede descartar este aviso.', // M
+  "The server can't dismiss this notice right now. Try again in a moment.":
+      'El servidor no puede descartar este aviso ahora mismo. Inténtalo de nuevo en un momento.', // M
+  "The server couldn't read this notice, so it can't be dismissed from "
+          'here. Check the server.':
+      'El servidor no pudo leer este aviso, así que no se puede descartar desde aquí. Revisa el servidor.', // M
   "The server couldn't remove this notice, and trying again won't help. "
           'Check the server.':
       'El servidor no pudo retirar este aviso y reintentar no lo arregla. Revisa el servidor.', // M

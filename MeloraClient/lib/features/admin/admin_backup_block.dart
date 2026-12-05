@@ -111,6 +111,10 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
   /// relectura del estado.
   bool _isNoticeDismissed = false;
 
+  /// El `raised_at` del aviso que se descartó: solo ese queda oculto. Un aviso
+  /// anunciado después, con otro instante, es nuevo y se muestra.
+  DateTime? _dismissedRaisedAt;
+
   /// La marca persistente del último descarte fallido.
   RestoreNoticeDismissFailure? _dismissFailure;
 
@@ -125,11 +129,16 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     ) {
       final BackupStatusResult? nextValue = next.value;
       // El 204 ya retiró la tarjeta; solo cuando el servidor deja de
-      // anunciar el aviso se olvida, para que uno nuevo pueda verse.
-      if (_isNoticeDismissed &&
-          nextValue is BackupStatusApplied &&
-          nextValue.status.restoreNotice is! RestoreNoticeRaised) {
-        setState(() => _isNoticeDismissed = false);
+      // anunciar el aviso se olvida, para que uno nuevo pueda verse. Con el
+      // aviso fuera por cualquier camino, tampoco sobrevive la marca de un
+      // descarte fallido: sería de un aviso que ya no está.
+      if (nextValue is BackupStatusApplied &&
+          nextValue.status.restoreNotice is! RestoreNoticeRaised &&
+          (_isNoticeDismissed || _dismissFailure != null)) {
+        setState(() {
+          _isNoticeDismissed = false;
+          _dismissFailure = null;
+        });
       }
       final bool inProgress = _isInProgress(next);
       // Una negativa vieja no puede reaparecer cuando acabe esta copia: el
@@ -228,9 +237,16 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     if (baseUrl == null) {
       return;
     }
+    final BackupStatusResult? current = ref.read(backupStatusProvider).value;
+    final RestoreNotice? shownNotice = current is BackupStatusApplied
+        ? current.status.restoreNotice
+        : null;
     setState(() {
       _isDismissingNotice = true;
       _dismissFailure = null;
+      _dismissedRaisedAt = shownNotice is RestoreNoticeRaised
+          ? shownNotice.raisedAt
+          : null;
     });
     final RestoreNoticeDismissResult result = await ref
         .read(restoreNoticeDismissRepositoryProvider)
@@ -260,7 +276,7 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     final AsyncValue<BackupStatusResult> result = ref.watch(
       backupStatusProvider,
     );
-    final bool isOwner = ref.watch(
+    final bool canDismissNotice = ref.watch(
       sessionControllerProvider.select(
         (SessionState session) =>
             session.permissions.contains(Permission.serverRestoreNoticeDismiss),
@@ -301,14 +317,19 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
       );
     }
     final BackupStatus status = value.status;
+    final RestoreNotice announced = status.restoreNotice;
+    final bool isDismissedNoticeStillAnnounced =
+        _isNoticeDismissed &&
+        announced is RestoreNoticeRaised &&
+        announced.raisedAt == _dismissedRaisedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _RestoreNoticeSlot(
-          notice: _isNoticeDismissed
+          notice: isDismissedNoticeStillAnnounced
               ? const RestoreNoticeNone()
-              : status.restoreNotice,
-          canDismiss: isOwner,
+              : announced,
+          canDismiss: canDismissNotice,
           isDismissing: _isDismissingNotice,
           failure: _dismissFailure,
           onDismiss: _dismissNotice,
@@ -427,19 +448,30 @@ class _RaisedCard extends StatelessWidget {
     if (failure.isUnremovable) {
       return AppStrings.restoreNoticeUnremovable;
     }
-    return failure.canRetry
-        ? AppStrings.restoreNoticeRetryable
-        : AppStrings.restoreNoticeFailed;
+    if (failure.isUnverifiable) {
+      return AppStrings.restoreNoticeServerUnreadable;
+    }
+    if (!failure.canRetry) {
+      return AppStrings.restoreNoticeFailed;
+    }
+    // Reintentable con respuesta es un 503 del propio servidor: decir que no
+    // se le alcanzó sería falso.
+    return failure.hasResponse
+        ? AppStrings.restoreNoticeServerUnavailable
+        : AppStrings.restoreNoticeRetryable;
   }
 
   @override
   Widget build(BuildContext context) {
     final RestoreNoticeDismissFailure? shown = isDismissing ? null : failure;
     // Repetir solo sirve si el fallo es transitorio; con un 403 o un aviso
-    // imposible de retirar el botón no ofrecería nada.
+    // imposible de retirar o de leer el botón no ofrecería nada.
     final bool keepsControl =
         canDismiss &&
-        (shown == null || !(shown.isForbidden || shown.isUnremovable));
+        (shown == null ||
+            !(shown.isForbidden ||
+                shown.isUnremovable ||
+                shown.isUnverifiable));
     return _Card(
       children: <Widget>[
         Semantics(

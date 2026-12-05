@@ -105,16 +105,35 @@ void main() {
     expect(failure.canRetry, isFalse);
   });
 
-  test('409 con código propio es fallo genérico con su code', () async {
+  test('503 restore_notice_unverifiable no es reintentable', () async {
     final RestoreNoticeDismissResult result = await dismissAnswering(
-      409,
-      '{"status":409,"code":"backup.restore_notice_unreadable"}',
+      503,
+      '{"title":"Service Unavailable","status":503,'
+      '"code":"backup.restore_notice_unverifiable"}',
     );
     final RestoreNoticeDismissFailure failure =
         result as RestoreNoticeDismissFailure;
-    expect(failure.statusCode, 409);
-    expect(failure.code, 'backup.restore_notice_unreadable');
+    expect(failure.statusCode, 503);
+    expect(failure.code, 'backup.restore_notice_unverifiable');
+    expect(failure.isUnverifiable, isTrue);
+    expect(failure.isUnremovable, isFalse);
     expect(failure.canRetry, isFalse);
+  });
+
+  test('503 unavailable se distingue de no haber respuesta', () async {
+    final RestoreNoticeDismissFailure unavailable =
+        await dismissAnswering(
+              503,
+              '{"title":"Service Unavailable","status":503,'
+              '"code":"unavailable"}',
+            )
+            as RestoreNoticeDismissFailure;
+    const RestoreNoticeDismissFailure noAnswer = RestoreNoticeDismissFailure();
+
+    expect(unavailable.canRetry, isTrue);
+    expect(noAnswer.canRetry, isTrue);
+    expect(unavailable.hasResponse, isTrue);
+    expect(noAnswer.hasResponse, isFalse);
   });
 
   test('un cuerpo que no es JSON no tira: fallo sin code', () async {

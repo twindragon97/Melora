@@ -3172,6 +3172,13 @@ abstract final class AppStrings {
   );
   static String get restoreNoticeRetryable =>
       AppCatalog.of("Couldn't reach the server to dismiss this notice.");
+  static String get restoreNoticeServerUnavailable => AppCatalog.of(
+    "The server can't dismiss this notice right now. Try again in a moment.",
+  );
+  static String get restoreNoticeServerUnreadable => AppCatalog.of(
+    "The server couldn't read this notice, so it can't be dismissed from "
+    'here. Check the server.',
+  );
   static String get restoreNoticeFailed =>
       AppCatalog.of("The notice wasn't dismissed. Something went wrong.");
   static String get restoreNoticeUnverifiable => AppCatalog.of(
