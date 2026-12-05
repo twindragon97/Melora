@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-440 · M26: aviso de frescura no probada tras restaurar (2026-12-05, decidida)
+
+Pieza 4 de ADR-0052 (el aviso persistente en Administración cuando se importa el diario sin el punto de control de
+la copia). Respuestas del owner, las dos con la opción recomendada:
+
+1. **Quién lo ve y quién lo descarta:** lo ven Owner y Admin; **sólo el Owner** lo descarta, con un permiso nuevo
+   exclusivo del Owner. El descarte se hace desde la app y queda auditado.
+2. **Copia sin fecha legible:** el aviso se muestra igual, sin fecha («…posteriores a la copia restaurada…»). La
+   fecha sale del nombre de la carpeta de la copia: es declarada, no autenticada.
+
+Diseño adoptado (system-architect): el estado vive en un fichero del directorio de instancia, no en una tabla, porque
+`restore` escribe con el esquema de la copia y una tabla viajaría en el volcado y reabriría el aviso; tampoco se
+deriva de la auditoría, que tiene retención. Lectura dentro de `GET /api/v1/admin/status/backup`; descarte en
+`POST /api/v1/admin/backups/restore-notice/dismiss`.
+
 ### D-439 · M26: forma de la restauración en una máquina nueva (2026-12-04, decidida)
 
 Sobre ADR-0052 (tras medir un primer arranque completo y una lectura de seguridad), el owner decide:
