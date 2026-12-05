@@ -366,7 +366,12 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from melora.backup.restore_plan import validate_backup
     from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
     from melora.platform.config import SECRET_KEY_ENV, SECRET_KEY_FILE_ENV, load_keyring_settings
-    from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, read_key_source
+    from melora.platform.keyring import (
+        INITIAL_KEY_VERSION,
+        Keyring,
+        check_key_destination_writable,
+        read_key_source,
+    )
     from melora.platform.storage_access import StorageAccessError, check_writable_dir
 
     backup_directory = Path(args.backup_directory)
@@ -389,6 +394,8 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         return 0
 
     supplied_keyring: Keyring | None = None
+    supplied_key: bytes | None = None
+    key_destination: Path | None = None
     key_file = getattr(args, "key_file", None)
     if key_file is not None:
         # `api` usaría la clave de la variable e ignoraría la que se instalaría en el llavero.
@@ -407,12 +414,26 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
             print(f"{exc}\nNo se ha hecho nada.", file=sys.stderr)
             return 2
         supplied_keyring = Keyring(active_version=INITIAL_KEY_VERSION, keys_by_version={INITIAL_KEY_VERSION: supplied_key})
+        key_destination = keyring_settings.default_key_file
 
     # Primero la clave: sin ella `api` no arrancaría tras restaurar, y el instance_id del manifiesto no es de fiar
     # hasta que el MAC de la exportación lo respalde.
     copy_instance_id = _authenticated_copy_instance_id(backup_directory, manifest, supplied_keyring)
     if copy_instance_id is None:
         return 2
+
+    if key_destination is not None:
+        # Tras restaurar la base ya no hay vuelta atrás: si la clave no se va a poder instalar hay que saberlo ahora.
+        try:
+            check_key_destination_writable(key_destination)
+        except ConfigurationError as exc:
+            print(
+                f"No se podrá instalar la clave aportada: {exc}\n"
+                "Si el llavero está montado en sólo lectura, el servicio `restore` del compose tiene que montarlo "
+                "con escritura. No se ha hecho nada.",
+                file=sys.stderr,
+            )
+            return 2
 
     # Antes de escribir nada: una carpeta de media ajena haría fallar la restauración a medias.
     try:
@@ -452,10 +473,21 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         # Base ya restaurada y ficheros sin restaurar, con el aviso de purgado en el estado que sea: no es un fallo
         # que repetir (un reintento ante «≠0» repetiria una restauracion destructiva), asi que sale 3.
         print(f"Restauración incompleta: {exc}", file=sys.stderr)
+        if supplied_key is not None and key_destination is not None:
+            _, key_message = _install_supplied_key(supplied_key, key_destination, backup_directory)
+            print(key_message, file=sys.stderr)
         return 3
     except (BackupError, ConfigurationError) as exc:
         print(f"Restauración fallida: {exc}", file=sys.stderr)
         return 1
+
+    # La base restaurada es la de la copia y solo se descifra con su clave: se instala antes de cualquier salida.
+    if supplied_key is not None and key_destination is not None:
+        key_installed, key_message = _install_supplied_key(supplied_key, key_destination, backup_directory)
+        if not key_installed:
+            print(key_message, file=sys.stderr)
+            return 3
+        print(key_message)
 
     notice_unsettled = result.purge_notice in UNSETTLED_NOTICE_STATUSES
     notice_message = purge_notice_message(
@@ -497,6 +529,29 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
             )
         return 0
     return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id, supplied_keyring)
+
+
+def _install_supplied_key(key: bytes, destination: Path, backup_directory: Path) -> tuple[bool, str]:
+    """Instala la clave aportada en el llavero; devuelve (éxito, mensaje) y nunca lanza ni muestra la clave."""
+    from melora.platform.keyring import install_key
+
+    try:
+        installed = install_key(key, destination)
+    except Exception as exc:  # noqa: BLE001 - se convierte en mensaje: la base ya está restaurada y hay que informar
+        reason = str(exc) if isinstance(exc, ConfigurationError) else type(exc).__name__
+        return False, (
+            f"La base está restaurada pero la clave maestra NO está instalada: {reason}\n"
+            f"Copia el fichero de la clave aportada como secret.key en el llavero ({destination}) con permisos 600 "
+            "y como propietario el usuario del servicio, antes de arrancar `api`. Después importa el diario: "
+            f"{_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}"
+        )
+    if installed.already_installed:
+        return True, f"La clave aportada ya estaba instalada en {destination}."
+    if installed.set_aside_path is None:
+        return True, f"Clave aportada instalada en {destination} (no había clave anterior)."
+    return True, (
+        f"Clave aportada instalada en {destination}; la clave anterior quedó apartada en {installed.set_aside_path}."
+    )
 
 
 _EXIT_RESTORED_JOURNAL_NOT_IMPORTED = 4
