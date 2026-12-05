@@ -579,7 +579,8 @@ _REMOVE_UNSAFE_ENTRY_REMEDY = (
 )
 
 # `api` genera una clave nueva si arranca sin `secret.key` y la base no tiene estado cifrado: no hay que arrancarla
-# para arreglar el propietario. La imagen `melora-api` no fija `USER`, así que con `--entrypoint` el `chown` corre como root.
+# para arreglar el propietario. La imagen `melora-api` fija `USER root` y quien baja privilegios es el entrypoint;
+# con `--entrypoint` se lo salta, así que el `chown` corre como root.
 _FOREIGN_OWNER_REMEDY = (
     "Cambia el propietario del contenido del llavero al usuario del servicio (PUID:PGID) sin arrancar `api`, p. ej. "
     "`docker compose run --rm --entrypoint chown restore -R <PUID>:<PGID> /keyring`, y repite la orden. "
@@ -609,7 +610,7 @@ def _set_aside_exposure_sentence(
     if exposure is SetAsideExposure.RESTRICTED:
         return "El apartado ya se ha dejado con permisos 600."
     if content_was_readable:
-        return f"No se pudieron dejar con permisos 600 los de {set_aside_path}: restríngelo a mano (`chmod 600`)."
+        return f"No se pudo dejar {set_aside_path} con permisos 600: restríngelo a mano (`chmod 600`)."
     return (
         f"No se pudieron cambiar los permisos de {set_aside_path} ni comprobar su contenido: restríngelo a mano "
         "(`chmod 600`)."

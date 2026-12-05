@@ -7274,3 +7274,16 @@ aviso. Paridad pendiente.
   la versión 1. Se rechaza con 2, pero el mensaje dice «del llavero».
 - **La prueba de escritores del llavero no ve un bind mount** a la ruta del volumen en el anfitrión, ni una variable
   de entorno que resuelva la interpolación permitida (la ruta de copias) a esa ruta.
+- **Resto de la sonda de enlace sobre el `secret.key` real.** Sólo queda si el `unlink` falla o el proceso muere entre
+  el `link` y el `unlink`. Es otro nombre de la clave en uso (`.secret.key.probe-link-<hex>`, mismo inodo y mismos
+  permisos), y el aviso lo llama «fichero temporal». Si la clave se rota, ese nombre conserva la clave retirada.
+  Mejora posible: que el aviso diga que contiene la clave y que se borre.
+- **El remedio `chown -R` no lleva `-h`/`-P` explícito.** En GNU coreutils, la base actual de la imagen, `-R` ya
+  implica `-P` y no sigue enlaces. Escribirlo explícito lo dejaría seguro ante otra base (busybox).
+- **`<PUID>:<PGID>` sin valor por defecto en el remedio.** El entrypoint usa 999:999 si no se fija; se podría decir.
+- **Orden de mensajes en un caso raro:** si `secret.key` es un fichero montado aparte en el mismo `st_dev` **y** de
+  otro propietario, sale primero el remedio de propietario y sólo al repetir la orden el error de montaje.
+- **El fallo de la sonda culpa al montaje también ante EEXIST/EPERM.** Afecta al diagnóstico, no a la seguridad.
+- **`FOREIGN_OWNER` detectado ya en la instalación** (sólo por una carrera tras la comprobación previa): el mensaje
+  mezcla «repite la orden» con «copia el fichero a mano», y repetir la orden vuelve a restaurar la base. No es
+  regresión.

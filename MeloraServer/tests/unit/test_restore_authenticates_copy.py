@@ -960,7 +960,7 @@ def test_an_exposed_previous_key_that_could_not_be_restricted_does_not_claim_the
     assert "no permite rotar" in err
     unreadable = set_aside_content is None
     assert ("ni comprobar su contenido" in err) is unreadable
-    assert ("No se pudieron dejar con permisos 600" in err) is not unreadable
+    assert ("con permisos 600: restríngelo" in err) is not unreadable
     assert ("no se puede descartar que la clave instalada sea la misma" in err.lower()) is unreadable
 
 
