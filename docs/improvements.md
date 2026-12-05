@@ -7258,3 +7258,19 @@ para que PARAMETERS no lo venda como más.
 **M. La fila de auditoría de `journal import-from-backup` no dice si la frescura quedó probada** (revisión de S4). La
 de la importación automática sí registra `freshness_proven`; la manual no, aunque ahora también pone o retira el
 aviso. Paridad pendiente.
+
+**N. `restore --key-file`: lo que se deja a propósito** (revisión y auditorías de la pieza 3, 2026-12-05).
+
+- **SIGTERM (`docker stop`) durante la restauración** mata el proceso sin el mensaje que sí da un Ctrl-C (salida 3 con
+  el estado honesto). Puede quedar la base de la copia con la clave de B sin decirlo. `api` lo frena al arrancar con
+  la comprobación del valor de control, siempre que la copia lo lleve. Documentarlo en el procedimiento: no parar el
+  contenedor `restore` a mano.
+- **Ventana mínima entre el `lstat` de `install_key` y el `os.link`.** Cerrarla exige `linkat` sin seguir enlaces,
+  que Python no ofrece de forma portable. Hace falta escritura en el llavero para aprovecharla, y con eso ya se puede
+  sustituir la clave.
+- **Las comprobaciones POSIX no se ejecutan en Windows:** FIFO, `O_NOFOLLOW`, 0600, `fchmod`, propietario y enlace
+  duro en un sistema de ficheros real. Van al e2e de Linux.
+- **Una copia con `key_version` distinto de 1** no se puede restaurar con `--key-file`: la clave aportada sólo cubre
+  la versión 1. Se rechaza con 2, pero el mensaje dice «del llavero».
+- **La prueba de escritores del llavero no ve un bind mount** a la ruta del volumen en el anfitrión, ni una variable
+  de entorno que resuelva la interpolación permitida (la ruta de copias) a esa ruta.
