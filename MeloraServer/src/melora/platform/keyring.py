@@ -360,10 +360,7 @@ def _obtain_master_key(settings: KeyringSettings, *, key_versions_in_use: frozen
             # resuelve solo: caer en silencio a la variable usaría una clave que
             # quizá no es la que el operador cree, y decidir por él cuál de las
             # dos es la buena no nos corresponde.
-            raise ConfigurationError(
-                f"{SECRET_KEY_FILE_ENV} apunta a {explicit_file}, que no existe, y "
-                f"{SECRET_KEY_ENV} también está definida. Deje solo una de las dos."
-            )
+            raise _missing_file_with_inline_key_error(explicit_file)
         return _handle_missing_key_file(explicit_file, key_versions_in_use)
 
     if inline_key is not None:
@@ -373,6 +370,40 @@ def _obtain_master_key(settings: KeyringSettings, *, key_versions_in_use: frozen
     if _key_file_exists(default_file):
         return _read_key_file(default_file)
     return _handle_missing_key_file(default_file, key_versions_in_use)
+
+
+def _missing_file_with_inline_key_error(explicit_file: Path) -> ConfigurationError:
+    return ConfigurationError(
+        f"{SECRET_KEY_FILE_ENV} apunta a {explicit_file}, que no existe, y "
+        f"{SECRET_KEY_ENV} también está definida. Deje solo una de las dos."
+    )
+
+
+def load_keyring_if_present(settings: KeyringSettings) -> Keyring | None:
+    """Sonda de solo lectura: devuelve el llavero si hay clave y `None` si no la hay.
+
+    Nunca genera ni escribe una clave y no consulta la base de datos. Se devuelve `None`
+    y no se lanza `KeyringUnavailableError` porque la ausencia es una respuesta normal de
+    la sonda, no un fallo. Los errores de configuración (directorio en lugar de fichero,
+    fichero y variable en conflicto, formato o permisos) siguen siendo `ConfigurationError`.
+    """
+    explicit_file = settings.secret_key_file
+    inline_key = settings.inline_secret_key
+
+    if explicit_file is not None:
+        if _key_file_exists(explicit_file):
+            key = _read_key_file(explicit_file)
+        elif inline_key is not None:
+            raise _missing_file_with_inline_key_error(explicit_file)
+        else:
+            return None
+    elif inline_key is not None:
+        key = _decode_key(inline_key, origin=SECRET_KEY_ENV)
+    elif _key_file_exists(settings.default_key_file):
+        key = _read_key_file(settings.default_key_file)
+    else:
+        return None
+    return Keyring(active_version=INITIAL_KEY_VERSION, keys_by_version={INITIAL_KEY_VERSION: key})
 
 
 def _key_file_exists(path: Path) -> bool:

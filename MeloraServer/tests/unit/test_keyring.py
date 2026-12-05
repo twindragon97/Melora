@@ -37,6 +37,7 @@ from melora.platform.keyring import (
     Keyring,
     _hkdf_sha256,
     load_keyring,
+    load_keyring_if_present,
     mode_exposes_key_to_group_or_others,
 )
 
@@ -157,6 +158,65 @@ def test_un_directorio_donde_debia_haber_un_fichero_no_se_toma_por_falta_de_clav
 
     with pytest.raises(ConfigurationError, match="directorio"):
         load_keyring(settings, read_versions_in_use=lambda: _NOTHING_IN_USE)
+
+
+# --- La sonda de solo lectura ---------------------------------------------------------
+
+
+def test_la_sonda_sin_ningun_fichero_devuelve_none_y_no_escribe_nada(tmp_path: Path) -> None:
+    key_directory = tmp_path / "keyring"
+    key_directory.mkdir()
+    settings = _settings(default_file=key_directory / "default.key")
+
+    assert load_keyring_if_present(settings) is None
+    assert list(key_directory.iterdir()) == []
+
+
+def test_la_sonda_con_fichero_configurado_ausente_no_lo_genera(tmp_path: Path) -> None:
+    key_directory = tmp_path / "keyring"
+    key_directory.mkdir()
+    settings = _settings(key_file=key_directory / "typo.key", default_file=key_directory / "default.key")
+
+    assert load_keyring_if_present(settings) is None
+    assert list(key_directory.iterdir()) == []
+
+
+def test_la_sonda_con_fichero_valido_devuelve_esa_clave(tmp_path: Path) -> None:
+    key_file = _write_key_file(tmp_path / "default.key", _MASTER_KEY_A)
+    expected = load_keyring(
+        _settings(default_file=key_file), read_versions_in_use=lambda: _NOTHING_IN_USE
+    )
+
+    probed = load_keyring_if_present(_settings(default_file=key_file))
+
+    assert probed is not None
+    assert probed.versions == expected.versions
+    assert probed.derive(KeyPurpose.TOMBSTONE) == expected.derive(KeyPurpose.TOMBSTONE)
+
+
+def test_la_sonda_con_la_ruta_siendo_un_directorio_es_un_configuration_error(tmp_path: Path) -> None:
+    (tmp_path / "secret.key").mkdir()
+    settings = _settings(key_file=tmp_path / "secret.key", default_file=tmp_path / "unused.key")
+
+    with pytest.raises(ConfigurationError, match="directorio"):
+        load_keyring_if_present(settings)
+
+
+def test_la_sonda_con_fichero_ausente_y_variable_en_linea_da_el_mismo_error(tmp_path: Path) -> None:
+    settings = _settings(
+        key_file=tmp_path / "typo.key", inline=_b64(_MASTER_KEY_B), default_file=tmp_path / "unused.key"
+    )
+
+    with pytest.raises(ConfigurationError, match="también está definida"):
+        load_keyring_if_present(settings)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_la_sonda_con_solo_la_variable_en_linea_la_usa(tmp_path: Path) -> None:
+    settings = _settings(inline=_b64(_MASTER_KEY_B), default_file=tmp_path / "unused.key")
+
+    assert load_keyring_if_present(settings) is not None
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- Primer arranque -----------------------------------------------------------------

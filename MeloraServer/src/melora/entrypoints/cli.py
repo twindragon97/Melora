@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
+    from melora.backup.new_instance_assessment import NewInstanceAssessment
     from melora.platform.keyring import Keyring
     from melora.platform.security_journal.journal_import import JournalImportResult, JournalImportValidation
     from melora.platform.security_journal.rebuild import JournalRebuildResult, JournalRebuildValidation
@@ -441,13 +442,20 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     return 3 if notice_unsettled else 0
 
 
-def _assess_restore_destination(settings: Settings, backup_directory: Path, copy_instance_id: str):
+def _assess_restore_destination(
+    settings: Settings, backup_directory: Path, copy_instance_id: str
+) -> NewInstanceAssessment:
     """Pregunta si el destino es una instancia nueva. Solo lee; un fallo aqui nunca aborta la restauracion."""
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
     from melora.backup.new_instance_assessment import assess_new_instance
-    from melora.platform.config import security_journal_checkpoint_directory, security_journal_directory
+    from melora.platform.config import (
+        load_keyring_settings,
+        security_journal_checkpoint_directory,
+        security_journal_directory,
+    )
+    from melora.platform.keyring import load_keyring_if_present
     from melora.platform.security_journal.checkpoint import CHECKPOINT_FILE_NAME
     from melora.platform.security_journal.startup import read_mirror_state_if_present
     from melora.platform.security_journal.writer import journal_path
@@ -460,7 +468,7 @@ def _assess_restore_destination(settings: Settings, backup_directory: Path, copy
             await engine.dispose()
 
     try:
-        keyring = _load_keyring_read_only(settings)
+        keyring = load_keyring_if_present(load_keyring_settings())
     except Exception:  # noqa: BLE001 - la comprobacion de clave es otra pieza; aqui solo se informa
         keyring = None
     return assess_new_instance(
