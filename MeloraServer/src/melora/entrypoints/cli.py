@@ -93,6 +93,11 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     )
     restore.add_argument("backup_directory", help="Directorio de la copia (dentro de /backups)")
     restore.add_argument("--yes", action="store_true", help="Confirma la restauración; sin él no se hace nada")
+    restore.add_argument(
+        "--key-file",
+        default=None,
+        help="Fichero con la clave maestra de la copia, para restaurar en una instancia sin clave",
+    )
 
     restore_historical = subparsers.add_parser(
         "restore-historical",
@@ -360,6 +365,8 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     from melora.backup.restore_guard import application_role_names, count_application_connections
     from melora.backup.restore_plan import validate_backup
     from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+    from melora.platform.config import SECRET_KEY_ENV, SECRET_KEY_FILE_ENV, load_keyring_settings
+    from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, read_key_source
     from melora.platform.storage_access import StorageAccessError, check_writable_dir
 
     backup_directory = Path(args.backup_directory)
@@ -381,9 +388,29 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 0
 
+    supplied_keyring: Keyring | None = None
+    key_file = getattr(args, "key_file", None)
+    if key_file is not None:
+        # `api` usaría la clave de la variable e ignoraría la que se instalaría en el llavero.
+        keyring_settings = load_keyring_settings()
+        if keyring_settings.secret_key_file is not None or keyring_settings.inline_secret_key is not None:
+            print(
+                f"Con --key-file no puede haber {SECRET_KEY_FILE_ENV} ni {SECRET_KEY_ENV} definidas: `api` usaría "
+                "esa clave e ignoraría la aportada. Quita la variable y repite; no se ha hecho nada.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            # La clave validada se instala en el llavero tras restaurar la base, no antes.
+            supplied_key = read_key_source(Path(key_file))
+        except ConfigurationError as exc:
+            print(f"{exc}\nNo se ha hecho nada.", file=sys.stderr)
+            return 2
+        supplied_keyring = Keyring(active_version=INITIAL_KEY_VERSION, keys_by_version={INITIAL_KEY_VERSION: supplied_key})
+
     # Primero la clave: sin ella `api` no arrancaría tras restaurar, y el instance_id del manifiesto no es de fiar
     # hasta que el MAC de la exportación lo respalde.
-    copy_instance_id = _authenticated_copy_instance_id(backup_directory, manifest)
+    copy_instance_id = _authenticated_copy_instance_id(backup_directory, manifest, supplied_keyring)
     if copy_instance_id is None:
         return 2
 
@@ -855,9 +882,12 @@ async def _record_journal_import_new_instance_audit(settings: Settings, summary:
         await engine.dispose()
 
 
-def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> str | None:
-    """El `instance_id` de la copia autenticado con la clave maestra del llavero, o `None` tras imprimir el motivo.
+def _authenticated_copy_instance_id(
+    backup_directory: Path, manifest: Any, supplied_keyring: Keyring | None = None
+) -> str | None:
+    """El `instance_id` de la copia autenticado con la clave maestra, o `None` tras imprimir el motivo.
 
+    Con `supplied_keyring` (la clave aportada con --key-file) autentica con ella; sin él, con la del llavero.
     Solo lee: no genera la clave ni toca la base. Los mensajes nunca llevan bytes de clave ni la ruta del llavero.
     """
     from melora.backup.errors import BackupError
@@ -867,18 +897,21 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
     from melora.platform.safe_read import NotARegularFileError, read_regular_file_capped
     from melora.platform.security_journal.journal_import import JournalImportError, authenticated_export_instance_id
 
-    try:
-        keyring = load_keyring_if_present(load_keyring_settings())
-    except ConfigurationError as exc:
-        print(f"No se puede leer la clave maestra ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
-        return None
-    if keyring is None:
-        print(
-            "No hay clave maestra: la clave de la instancia de la copia tiene que estar en el llavero (o definida "
-            "por variable) antes de restaurar, porque `api` no podría arrancar sin ella. No se ha hecho nada.",
-            file=sys.stderr,
-        )
-        return None
+    if supplied_keyring is not None:
+        keyring = supplied_keyring
+    else:
+        try:
+            keyring = load_keyring_if_present(load_keyring_settings())
+        except ConfigurationError as exc:
+            print(f"No se puede leer la clave maestra ({type(exc).__name__}); no se ha hecho nada.", file=sys.stderr)
+            return None
+        if keyring is None:
+            print(
+                "No hay clave maestra: la clave de la instancia de la copia tiene que estar en el llavero (o definida "
+                "por variable) antes de restaurar, porque `api` no podría arrancar sin ella. No se ha hecho nada.",
+                file=sys.stderr,
+            )
+            return None
 
     try:
         export_file = check_journal_export(backup_directory, manifest)
@@ -894,7 +927,8 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
         # comprobacion un manifiesto hostil colaria texto arbitrario en el mensaje. Los demas, solo el tipo.
         detail = f": {exc}" if isinstance(exc, JournalImportError) else ""
         print(
-            "La exportación del diario de la copia no verifica con la clave maestra de este llavero "
+            "La exportación del diario de la copia no verifica con la clave maestra "
+            f"{'aportada' if supplied_keyring is not None else 'de este llavero'} "
             f"({type(exc).__name__}{detail}); no se ha hecho nada.",
             file=sys.stderr,
         )

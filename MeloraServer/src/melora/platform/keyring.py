@@ -518,7 +518,7 @@ def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
     aparta la clave anterior y se publica la nueva. Si algo falla antes de publicar,
     se devuelve la anterior a su sitio.
     """
-    key = _read_key_source(source)
+    key = read_key_source(source)
     had_previous_key = _key_file_exists(destination)
     encoded_key = base64.b64encode(key) + b"\n"
 
@@ -560,7 +560,8 @@ def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
     return InstalledKey(key=key, set_aside_path=set_aside_path)
 
 
-def _read_key_source(source: Path) -> bytes:
+def read_key_source(source: Path) -> bytes:
+    """Lee y valida una clave aportada por el operador; los errores nunca llevan bytes de clave."""
     # Sin seguir enlaces: un enlace simbólico en la ruta del operador podría
     # apuntar a cualquier fichero legible por el servicio.
     try:

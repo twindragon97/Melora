@@ -15,10 +15,13 @@ import pytest
 from melora.backup import restore, restore_guard, restore_plan
 from melora.backup.new_instance_assessment import NewInstanceAssessment
 from melora.entrypoints import cli
+from melora.platform import config
+from melora.platform.config import KeyringSettings
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import checkpoint_mac
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 
+_REAL_LOAD_KEYRING_SETTINGS = config.load_keyring_settings
 INSTANCE = "0b1f4c52-7d0e-4c3a-9a55-3f6a1d2e8b90"
 FORGED_INSTANCE = "7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
 KEY_BYTES = bytes(range(32))
@@ -320,3 +323,141 @@ def test_no_message_carries_key_bytes(
     for key in (KEY_BYTES, OTHER_KEY_BYTES):
         for text in (base64.b64encode(key).decode(), key.hex()):
             assert text not in captured.err and text not in captured.out
+
+
+# --- --key-file: la clave aportada sustituye a la del llavero ----------------------------------------------------
+
+
+def _keyring_settings(file: Path | None = None, inline: str | None = None) -> KeyringSettings:
+    return KeyringSettings(secret_key_file=file, inline_secret_key=inline)
+
+
+def _restore_with_key_file(copy: Path, key_file: Path, yes: bool = True) -> int:
+    namespace = Namespace(backup_directory=str(copy), yes=yes, key_file=str(key_file))
+    return cli._restore(SimpleNamespace(owner_database_url="postgresql+asyncpg://u:p@localhost/db"), namespace)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def key_file_run(run: _Run, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Run:
+    monkeypatch.setattr("melora.platform.config.load_keyring_settings", lambda: _keyring_settings())
+    return run
+
+
+def _write_key(tmp_path: Path, key: bytes, name: str = "aportada.key") -> Path:
+    path = tmp_path / name
+    path.write_text(base64.b64encode(key).decode() + "\n", encoding="ascii")
+    return path
+
+
+def test_a_supplied_key_authenticates_the_copy_even_when_the_keyring_has_another_key(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("melora.platform.keyring.load_keyring_if_present", lambda settings: _keyring(OTHER_KEY_BYTES))
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    assert code == 0
+    assert key_file_run.restore_calls == 1
+    assert key_file_run.assessed_instance_ids == [INSTANCE]
+
+
+def test_a_supplied_key_authenticates_the_copy_when_there_is_no_keyring(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("melora.platform.keyring.load_keyring_if_present", lambda settings: None)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    assert code == 0
+    assert key_file_run.restore_calls == 1
+
+
+def test_a_supplied_key_that_is_not_the_copys_refuses_even_if_the_keyring_has_the_right_one(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, OTHER_KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert key_file_run.restore_calls == 0
+    assert "no verifica con la clave maestra aportada" in err
+    assert "de este llavero" not in err
+    assert base64.b64encode(OTHER_KEY_BYTES).decode() not in err
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["esto no es base64!!\n", base64.b64encode(bytes(range(16))).decode() + "\n"],
+    ids=["bad-base64", "wrong-length"],
+)
+def test_an_invalid_key_file_refuses_without_restoring_and_without_printing_the_key(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    key_file = tmp_path / "mala.key"
+    key_file.write_text(content, encoding="ascii")
+
+    code = _restore_with_key_file(signed_copy[0], key_file)
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert key_file_run.restore_calls == 0
+    assert key_file_run.assessed_instance_ids == []
+    assert "No se ha hecho nada" in err
+    assert content.strip() not in err
+
+
+@pytest.mark.parametrize(
+    ("file_setting", "inline_setting", "variable"),
+    [("fichero.key", None, "MELORA_SECRET_KEY_FILE"), (None, "valor-secreto-en-linea", "MELORA_SECRET_KEY")],
+    ids=["key-file-variable", "inline-variable"],
+)
+def test_a_supplied_key_is_refused_when_a_key_variable_is_defined_and_nothing_is_read(
+    run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    file_setting: str | None,
+    inline_setting: str | None,
+    variable: str,
+) -> None:
+    settings = _keyring_settings(Path(file_setting) if file_setting else None, inline_setting)
+    monkeypatch.setattr("melora.platform.config.load_keyring_settings", lambda: settings)
+    authenticated: list[bool] = []
+    monkeypatch.setattr(cli, "_authenticated_copy_instance_id", lambda *arguments: authenticated.append(True))
+    reads: list[Path] = []
+    monkeypatch.setattr("melora.platform.keyring.read_key_source", lambda source: reads.append(source))
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert variable in err
+    assert "valor-secreto-en-linea" not in err
+    assert "no se ha hecho nada" in err
+    assert reads == [] and authenticated == []
+    assert run.restore_calls == 0
+
+
+def test_empty_key_variables_do_not_block_a_supplied_key(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MELORA_SECRET_KEY_FILE", "")
+    monkeypatch.setenv("MELORA_SECRET_KEY", "")
+    monkeypatch.setattr("melora.platform.config.load_keyring_settings", _REAL_LOAD_KEYRING_SETTINGS)
+    monkeypatch.setattr(config, "load_dotenv_into_environ", lambda: None)
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    assert code == 0
+    assert key_file_run.restore_calls == 1
+
+
+def test_without_yes_the_key_file_is_not_read(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = _restore_with_key_file(signed_copy[0], tmp_path / "no-existe.key", yes=False)
+
+    assert code == 0
+    assert run.restore_calls == 0
+    assert "--yes" in capsys.readouterr().out
