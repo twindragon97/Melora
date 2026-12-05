@@ -15,6 +15,8 @@ from melora.platform.keyring import (
     KEY_LENGTH_BYTES,
     InstalledKey,
     SetAsideExposure,
+    UnsafeKeyDestinationError,
+    UnsafeKeyDestinationReason,
     check_key_destination_writable,
     install_key,
     read_key_source,
@@ -844,6 +846,96 @@ def test_install_key_con_destino_enlace_simbolico_simulado_se_rechaza_sin_cambia
         install_key(_NEW_KEY, destination)
 
     _assert_untouched(destination)
+
+
+def test_check_la_sonda_de_enlace_se_hace_sobre_el_destino_real_y_no_deja_sondas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    real_link = os.link
+    linked_sources: list[str] = []
+
+    def link_que_registra(source: object, target: object, *args: object, **kwargs: object) -> None:
+        linked_sources.append(Path(str(source)).name)
+        real_link(source, target, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_registra)
+
+    check_key_destination_writable(destination)
+
+    assert linked_sources == [destination.name]
+    assert [entry.name for entry in destination.parent.iterdir()] == ["secret.key"]
+
+
+def test_check_un_destino_montado_aparte_falla_en_la_sonda_aunque_comparta_dispositivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    real_link = os.link
+
+    def link_con_exdev_solo_para_el_destino(source: object, target: object, *args: object, **kwargs: object) -> None:
+        if Path(str(source)).name == destination.name:
+            raise OSError(18, "Invalid cross-device link")
+        real_link(source, target, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(keyring_module.os, "link", link_con_exdev_solo_para_el_destino)
+
+    with pytest.raises(ConfigurationError, match="montado aparte"):
+        check_key_destination_writable(destination)
+
+    assert [entry.name for entry in destination.parent.iterdir()] == ["secret.key"]
+
+
+def test_check_un_montaje_suelto_ajeno_se_rechaza_como_montaje_y_no_como_propietario(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    real_lstat = os.lstat
+
+    def lstat_ajeno_y_en_otro_dispositivo(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        real = real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(str(path)).name != destination.name:
+            return real
+        fields = list(tuple(real))
+        fields[2] = real.st_dev + 1
+        fields[4] = 2000
+        return os.stat_result(tuple(fields))
+
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(keyring_module.os, "lstat", lstat_ajeno_y_en_otro_dispositivo)
+
+    with pytest.raises(UnsafeKeyDestinationError) as raised:
+        check_key_destination_writable(destination)
+
+    assert raised.value.reason is UnsafeKeyDestinationReason.OTHER_MOUNT
+
+
+@pytest.mark.parametrize(
+    ("file_type", "uid", "expected_reason"),
+    [
+        (stat.S_IFLNK, None, UnsafeKeyDestinationReason.NOT_REGULAR),
+        (stat.S_IFREG, 2000, UnsafeKeyDestinationReason.FOREIGN_OWNER),
+    ],
+)
+def test_check_la_excepcion_del_destino_inseguro_lleva_su_motivo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_type: int,
+    uid: int | None,
+    expected_reason: UnsafeKeyDestinationReason,
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(
+        keyring_module.os, "lstat", _lstat_con_tipo(os.lstat, destination.name, file_type, uid=uid)
+    )
+
+    with pytest.raises(UnsafeKeyDestinationError) as raised:
+        check_key_destination_writable(destination)
+
+    assert raised.value.reason is expected_reason
 
 
 def test_check_caso_bueno_no_deja_ningun_fichero(tmp_path: Path) -> None:

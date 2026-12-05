@@ -504,8 +504,7 @@ class InstalledKey:
     directorio falló: la clave está instalada, aunque un corte de luz inmediato podría
     perder la publicación. `set_aside_exposure` distingue si la clave apartada estaba
     protegida, si estaba expuesta y se dejó en `0600`, o si estaba expuesta (o no se pudo
-    comprobar) y no se pudo restringir. `previous_key_was_exposed` es el `bool` derivado
-    de ese estado, que se conserva porque ya lo consumen quienes construyen el resultado:
+    comprobar) y no se pudo restringir. `previous_key_was_exposed` se deriva de ese estado:
     en cualquier exposición debe valorarse la clave como comprometida. Ninguno de los
     dos es un error de instalación.
     """
@@ -517,8 +516,27 @@ class InstalledKey:
     # significa "no había clave anterior" y el operador debe poder distinguirlos.
     already_installed: bool = False
     durability_confirmed: bool = True
-    previous_key_was_exposed: bool = False
     set_aside_exposure: SetAsideExposure = SetAsideExposure.NOT_EXPOSED
+
+    @property
+    def previous_key_was_exposed(self) -> bool:
+        return self.set_aside_exposure is not SetAsideExposure.NOT_EXPOSED
+
+
+class UnsafeKeyDestinationReason(StrEnum):
+    """Por qué se rechazó el destino de la clave; quien llama elige el remedio por este valor."""
+
+    NOT_REGULAR = "not_regular"
+    OTHER_MOUNT = "other_mount"
+    FOREIGN_OWNER = "foreign_owner"
+
+
+class UnsafeKeyDestinationError(ConfigurationError):
+    """El `secret.key` existente no es un destino seguro donde apartar o reemplazar."""
+
+    def __init__(self, message: str, reason: UnsafeKeyDestinationReason) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 # Una clave válida ocupa 45 bytes con su salto de línea; 1 KiB da holgura de sobra y
@@ -544,8 +562,6 @@ def check_key_destination_writable(destination: Path) -> None:
             f"El directorio del llavero {parent} no existe o no es un directorio."
         )
     destination_exists = os.path.lexists(destination)
-    if destination_exists:
-        _refuse_destination_on_other_device(destination)
     # `os.access` no ve montajes de sólo lectura ni ACL: se prueba de verdad.
     probe_path = parent / f".{destination.name}.probe-{secrets.token_hex(8)}"
     probe_link_path = parent / f".{destination.name}.probe-link-{secrets.token_hex(8)}"
@@ -561,17 +577,20 @@ def check_key_destination_writable(destination: Path) -> None:
                 f"({exc.strerror or type(exc).__name__}). "
                 "Monte el volumen del llavero con escritura."
             ) from exc
-        # La clave anterior se aparta con un enlace duro; si el sistema de ficheros no
-        # los admite, `install_key` fallaría cuando la base ya está restaurada. Sin clave
-        # anterior no se enlaza nada, así que un llavero vacío no necesita la sonda.
+        # La clave anterior se aparta con un enlace duro; si no se puede, `install_key`
+        # fallaría cuando la base ya está restaurada. Se enlaza el destino real y no un
+        # fichero de prueba: un `secret.key` montado como fichero suelto puede no
+        # distinguirse por `st_dev`, pero Linux da EXDEV al enlazar entre montajes.
+        # Sin clave anterior no se enlaza nada, así que un llavero vacío no necesita la sonda.
         if destination_exists:
             try:
-                _hard_link(probe_path, probe_link_path)
+                _hard_link(destination, probe_link_path)
             except OSError as exc:
                 raise ConfigurationError(
-                    f"El llavero {parent} no admite enlaces duros "
-                    f"({exc.strerror or type(exc).__name__}). Son necesarios para apartar la "
-                    "clave anterior sin dejar el llavero sin clave."
+                    f"El llavero {parent} no admite enlaces duros o {destination} es un fichero "
+                    f"montado aparte ({exc.strerror or type(exc).__name__}). El enlace es "
+                    "necesario para apartar la clave anterior sin dejar el llavero sin clave: "
+                    "monte el directorio del llavero entero."
                 ) from exc
     finally:
         _remove_leftover(probe_path)
@@ -604,10 +623,11 @@ def _refuse_destination_on_other_device(destination: Path) -> None:
             f"No se pudo inspeccionar {destination} ({exc.strerror or type(exc).__name__})."
         ) from exc
     if destination_device != parent_device:
-        raise ConfigurationError(
+        raise UnsafeKeyDestinationError(
             f"{destination} está en un dispositivo distinto al de su directorio (¿montaje "
             "de un fichero suelto?). No se puede apartar ni reemplazar: monte el "
-            "directorio del llavero entero."
+            "directorio del llavero entero.",
+            UnsafeKeyDestinationReason.OTHER_MOUNT,
         )
 
 
@@ -626,14 +646,19 @@ def _refuse_unsafe_existing_destination(destination: Path) -> None:
             f"No se pudo inspeccionar {destination} ({exc.strerror or type(exc).__name__})."
         ) from exc
     if not stat.S_ISREG(status.st_mode):
-        raise ConfigurationError(
+        raise UnsafeKeyDestinationError(
             f"{destination} no es un fichero regular (un enlace simbólico u otro tipo "
-            "de fichero no se acepta como clave del llavero)."
+            "de fichero no se acepta como clave del llavero).",
+            UnsafeKeyDestinationReason.NOT_REGULAR,
         )
+    # Antes que el propietario: a un montaje suelto ajeno hay que decirle que es un
+    # montaje, no que cambie el propietario.
+    _refuse_destination_on_other_device(destination)
     if _permissions_are_checkable() and status.st_uid != os.getuid() and os.getuid() != 0:
-        raise ConfigurationError(
+        raise UnsafeKeyDestinationError(
             f"{destination} pertenece a otro usuario (uid {status.st_uid}, el proceso "
-            f"corre como {os.getuid()}): no se podría apartar de forma segura."
+            f"corre como {os.getuid()}): no se podría apartar de forma segura.",
+            UnsafeKeyDestinationReason.FOREIGN_OWNER,
         )
 
 
@@ -717,7 +742,6 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
         key=key,
         set_aside_path=set_aside_path,
         durability_confirmed=durability_confirmed,
-        previous_key_was_exposed=exposure is not SetAsideExposure.NOT_EXPOSED,
         set_aside_exposure=exposure,
     )
 

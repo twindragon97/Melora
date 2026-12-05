@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import enum
 import getpass
 import logging
 import sys
@@ -427,7 +428,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         try:
             check_key_destination_writable(key_destination)
         except ConfigurationError as exc:
-            unsafe_destination_remedy = _unsafe_destination_remedy(str(exc))
+            unsafe_destination_remedy = _unsafe_destination_remedy(exc)
             print(
                 f"No se podrá instalar la clave aportada: {exc}\n"
                 + (f"{unsafe_destination_remedy}\n" if unsafe_destination_remedy else "")
@@ -577,28 +578,38 @@ _REMOVE_UNSAFE_ENTRY_REMEDY = (
     "escribiría la clave en su destino)."
 )
 
+# `api` genera una clave nueva si arranca sin `secret.key` y la base no tiene estado cifrado: no hay que arrancarla
+# para arreglar el propietario. La imagen `melora-api` no fija `USER`, así que con `--entrypoint` el `chown` corre como root.
 _FOREIGN_OWNER_REMEDY = (
-    "Arranca `api` una vez, que ajusta el propietario del llavero, o haz `chown` del llavero al usuario del "
-    "servicio y repite la orden."
+    "Cambia el propietario del contenido del llavero al usuario del servicio (PUID:PGID) sin arrancar `api`, p. ej. "
+    "`docker compose run --rm --entrypoint chown restore -R <PUID>:<PGID> /keyring`, y repite la orden. "
+    "No arranques `api` antes de instalar la clave."
 )
 
 
-def _unsafe_destination_remedy(reason: str) -> str:
+def _unsafe_destination_remedy(exc: BaseException) -> str:
     """Pasos previos cuando el destino de la clave se rechazó por su tipo o su propietario; vacío si no es el caso."""
-    steps: list[str] = []
-    if "no es un fichero regular" in reason or "pertenece a otro usuario" in reason:
-        steps.append(_REMOVE_UNSAFE_ENTRY_REMEDY)
-    if "pertenece a otro usuario" in reason:
-        steps.append(_FOREIGN_OWNER_REMEDY)
-    return " ".join(steps)
+    from melora.platform.keyring import UnsafeKeyDestinationError, UnsafeKeyDestinationReason
+
+    if not isinstance(exc, UnsafeKeyDestinationError):
+        return ""
+    if exc.reason is UnsafeKeyDestinationReason.NOT_REGULAR:
+        return _REMOVE_UNSAFE_ENTRY_REMEDY
+    if exc.reason is UnsafeKeyDestinationReason.FOREIGN_OWNER:
+        return f"{_REMOVE_UNSAFE_ENTRY_REMEDY} {_FOREIGN_OWNER_REMEDY}"
+    return ""
 
 
-def _set_aside_exposure_sentence(exposure: SetAsideExposure, set_aside_path: Path | None) -> str:
+def _set_aside_exposure_sentence(
+    exposure: SetAsideExposure, set_aside_path: Path | None, content_was_readable: bool
+) -> str:
     """Estado del fichero apartado según se pudo restringir o no; no afirma un 600 que no se comprobó."""
     from melora.platform.keyring import SetAsideExposure
 
     if exposure is SetAsideExposure.RESTRICTED:
         return "El apartado ya se ha dejado con permisos 600."
+    if content_was_readable:
+        return f"No se pudieron dejar con permisos 600 los de {set_aside_path}: restríngelo a mano (`chmod 600`)."
     return (
         f"No se pudieron cambiar los permisos de {set_aside_path} ni comprobar su contenido: restríngelo a mano "
         "(`chmod 600`)."
@@ -619,7 +630,7 @@ def _install_supplied_key(
             f"Copia el fichero de la clave aportada como secret.key en el llavero ({destination}) con permisos 600 "
             "y como propietario el usuario del servicio, antes de arrancar `api`."
         )
-        unsafe_destination_remedy = _unsafe_destination_remedy(reason)
+        unsafe_destination_remedy = _unsafe_destination_remedy(exc)
         remedy = f"{unsafe_destination_remedy} Después: {copy_remedy}" if unsafe_destination_remedy else copy_remedy
         if destination_is_new:
             remedy += f" Después importa el diario: {_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}"
@@ -633,8 +644,13 @@ def _install_supplied_key(
             "guardado. Comprueba que el fichero sigue ahí y con su contenido tras un reinicio, antes de arrancar `api`."
         )
     if installed.set_aside_exposure is not SetAsideExposure.NOT_EXPOSED:
-        permissions_sentence = _set_aside_exposure_sentence(installed.set_aside_exposure, installed.set_aside_path)
-        if _set_aside_key_is(key, installed.set_aside_path):
+        set_aside_content = _compare_set_aside_key(key, installed.set_aside_path)
+        permissions_sentence = _set_aside_exposure_sentence(
+            installed.set_aside_exposure,
+            installed.set_aside_path,
+            content_was_readable=set_aside_content is not _SetAsideContent.UNREADABLE,
+        )
+        if set_aside_content is _SetAsideContent.SAME:
             # Mismos bytes: la clave que sigue en uso es la que estuvo expuesta, no solo la apartada.
             warnings.append(
                 f"La clave instalada en {destination} estuvo expuesta: el fichero anterior, apartado en "
@@ -643,7 +659,7 @@ def _install_supplied_key(
             )
         else:
             same_key_caveat = ""
-            if installed.set_aside_exposure is SetAsideExposure.EXPOSED_NOT_RESTRICTED:
+            if set_aside_content is _SetAsideContent.UNREADABLE:
                 # Sin poder leerlo no se sabe si coincide con la instalada.
                 same_key_caveat = (
                     " No se puede descartar que la clave instalada sea la misma que estuvo expuesta."
@@ -662,16 +678,26 @@ def _install_supplied_key(
     ), warnings
 
 
-def _set_aside_key_is(key: bytes, set_aside_path: Path | None) -> bool:
-    """Indica si el fichero apartado contiene la misma clave; ante cualquier duda dice que no."""
+class _SetAsideContent(enum.Enum):
+    SAME = enum.auto()
+    DIFFERENT = enum.auto()
+    UNREADABLE = enum.auto()
+
+
+def _compare_set_aside_key(key: bytes, set_aside_path: Path | None) -> _SetAsideContent:
+    """Compara el fichero apartado con la clave instalada; distingue «distinta» de «no se pudo leer»."""
     import hmac
 
     from melora.platform.keyring import read_set_aside_key
 
     if set_aside_path is None:
-        return False
+        return _SetAsideContent.UNREADABLE
     set_aside_key = read_set_aside_key(set_aside_path)
-    return set_aside_key is not None and hmac.compare_digest(set_aside_key, key)
+    if set_aside_key is None:
+        return _SetAsideContent.UNREADABLE
+    if hmac.compare_digest(set_aside_key, key):
+        return _SetAsideContent.SAME
+    return _SetAsideContent.DIFFERENT
 
 
 def _reraise_unless_interruption(raised: BaseException) -> None:

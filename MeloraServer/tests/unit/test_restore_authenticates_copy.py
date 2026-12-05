@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
+import stat
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,7 +20,16 @@ from melora.entrypoints import cli
 from melora.platform import config
 from melora.platform.config import KeyringSettings
 from melora.platform.errors import ConfigurationError
-from melora.platform.keyring import InstalledKey, Keyring, SetAsideExposure, read_key_source
+from melora.platform import keyring as keyring_module
+from melora.platform.keyring import (
+    InstalledKey,
+    Keyring,
+    SetAsideExposure,
+    UnsafeKeyDestinationError,
+    UnsafeKeyDestinationReason,
+    check_key_destination_writable as _REAL_CHECK_KEY_DESTINATION,
+    read_key_source,
+)
 from melora.platform.security_journal.checkpoint import checkpoint_mac
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 
@@ -729,7 +740,6 @@ def test_an_exposed_previous_key_is_reported_as_compromised_with_its_path(
         return InstalledKey(
             key=key,
             set_aside_path=aside,
-            previous_key_was_exposed=True,
             set_aside_exposure=SetAsideExposure.RESTRICTED,
         )
 
@@ -881,9 +891,7 @@ def _exposed_previous_key(
     aside = Path("/keyring-de-prueba/secret.key.anterior")
 
     def exposed(key: bytes, destination: Path) -> InstalledKey:
-        return InstalledKey(
-            key=key, set_aside_path=aside, previous_key_was_exposed=True, set_aside_exposure=exposure
-        )
+        return InstalledKey(key=key, set_aside_path=aside, set_aside_exposure=exposure)
 
     monkeypatch.setattr("melora.platform.keyring.install_key", exposed)
     monkeypatch.setattr("melora.platform.keyring.read_set_aside_key", lambda path: set_aside_content)
@@ -947,23 +955,36 @@ def test_an_exposed_previous_key_that_could_not_be_restricted_does_not_claim_the
     err = capsys.readouterr().err
     assert code == 0
     assert "ya se ha dejado con permisos 600" not in err and "ya se dejó" not in err
-    assert "No se pudieron cambiar los permisos" in err and "chmod 600" in err
+    assert "chmod 600" in err
     assert "rótala" not in err and "no generes otra clave" in err
     assert "no permite rotar" in err
-    if set_aside_content != KEY_BYTES:
-        assert "no se puede descartar que la clave instalada sea la misma" in err.lower()
+    unreadable = set_aside_content is None
+    assert ("ni comprobar su contenido" in err) is unreadable
+    assert ("No se pudieron dejar con permisos 600" in err) is not unreadable
+    assert ("no se puede descartar que la clave instalada sea la misma" in err.lower()) is unreadable
 
 
 @pytest.mark.parametrize(
-    ("raised_text", "must_mention", "must_not_mention"),
+    ("raised", "must_mention", "must_not_mention"),
     [
-        ("/llavero/secret.key no es un fichero regular (enlace)", ("retira o aparta esa entrada",), ("chown",)),
         (
-            "/llavero/secret.key pertenece a otro usuario (uid 1)",
-            ("retira o aparta esa entrada", "chown", "Arranca `api`"),
-            (),
+            UnsafeKeyDestinationError("no es un fichero regular", UnsafeKeyDestinationReason.NOT_REGULAR),
+            ("retira o aparta esa entrada",),
+            ("chown",),
         ),
-        ("no se pudo publicar la clave", ("copia el fichero de la clave",), ("retira o aparta", "chown")),
+        (
+            UnsafeKeyDestinationError("pertenece a otro usuario", UnsafeKeyDestinationReason.FOREIGN_OWNER),
+            ("retira o aparta esa entrada", "chown", "no arranques `api` antes de instalar la clave"),
+            ("arranca `api` una vez",),
+        ),
+        (
+            UnsafeKeyDestinationError("otro dispositivo", UnsafeKeyDestinationReason.OTHER_MOUNT),
+            ("copia el fichero de la clave",),
+            ("retira o aparta", "chown"),
+        ),
+        # El texto ya no decide: una excepción genérica con las mismas palabras no trae remedio de propietario.
+        (ConfigurationError("pertenece a otro usuario"), ("copia el fichero de la clave",), ("retira o aparta", "chown")),
+        (ConfigurationError("no se pudo publicar la clave"), ("copia el fichero de la clave",), ("retira o aparta", "chown")),
     ],
 )
 def test_the_install_failure_remedy_depends_on_why_the_destination_was_rejected(
@@ -972,12 +993,12 @@ def test_the_install_failure_remedy_depends_on_why_the_destination_was_rejected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    raised_text: str,
+    raised: ConfigurationError,
     must_mention: tuple[str, ...],
     must_not_mention: tuple[str, ...],
 ) -> None:
     def failing(key: bytes, destination: Path) -> InstalledKey:
-        raise ConfigurationError(raised_text)
+        raise raised
 
     monkeypatch.setattr("melora.platform.keyring.install_key", failing)
 
@@ -1002,7 +1023,9 @@ def test_the_earlier_rejection_of_an_unsafe_destination_gives_the_same_first_rem
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     def rejecting(destination: Path) -> None:
-        raise ConfigurationError(f"{destination} pertenece a otro usuario (uid 1)")
+        raise UnsafeKeyDestinationError(
+            f"{destination} pertenece a otro usuario (uid 1)", UnsafeKeyDestinationReason.FOREIGN_OWNER
+        )
 
     monkeypatch.setattr("melora.platform.keyring.check_key_destination_writable", rejecting)
 
@@ -1011,6 +1034,59 @@ def test_the_earlier_rejection_of_an_unsafe_destination_gives_the_same_first_rem
     err = capsys.readouterr().err
     assert code == 2
     assert "retira o aparta esa entrada" in err and "chown" in err and "No se ha hecho nada" in err
+    assert "arranca `api`" not in err.lower().replace("no arranques `api`", "")
+
+
+@pytest.mark.parametrize(
+    ("file_type", "uid", "must_mention", "must_not_mention"),
+    [
+        (stat.S_IFLNK, None, ("retira o aparta esa entrada",), ("chown",)),
+        (stat.S_IFREG, 2000, ("retira o aparta esa entrada", "chown", "no arranques `api`"), ()),
+    ],
+)
+def test_the_real_keyring_rejection_gives_the_remedy_chosen_by_its_type(
+    key_file_run: _Run,
+    signed_copy: tuple[Path, SimpleNamespace],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    file_type: int,
+    uid: int | None,
+    must_mention: tuple[str, ...],
+    must_not_mention: tuple[str, ...],
+) -> None:
+    destination = tmp_path / "llavero" / "secret.key"
+    destination.parent.mkdir()
+    destination.write_bytes(b"x")
+    real_lstat = os.lstat
+
+    def fake_lstat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        real = real_lstat(path, *args, **kwargs)
+        if Path(str(path)).name != destination.name:
+            return real
+        fields = list(tuple(real))
+        fields[0] = file_type | 0o600
+        if uid is not None:
+            fields[4] = uid
+        return os.stat_result(tuple(fields))
+
+    monkeypatch.setattr(keyring_module.os, "lstat", fake_lstat)
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr("melora.platform.keyring.check_key_destination_writable", _REAL_CHECK_KEY_DESTINATION)
+    monkeypatch.setattr(
+        "melora.platform.config.load_keyring_settings",
+        lambda: KeyringSettings(secret_key_file=None, inline_secret_key=None, default_key_file=destination),
+    )
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 2
+    for fragment in must_mention:
+        assert fragment.lower() in err.lower()
+    for fragment in must_not_mention:
+        assert fragment.lower() not in err.lower()
 
 
 def test_an_incomplete_restore_still_installs_the_key_and_exits_3(
