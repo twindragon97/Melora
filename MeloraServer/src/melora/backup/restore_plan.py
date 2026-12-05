@@ -13,11 +13,11 @@ import ast
 import hashlib
 import os
 import secrets
-import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import BinaryIO
 
 import melora
 
@@ -32,7 +32,7 @@ from melora.backup.database_dump import (
 from melora.backup.errors import BackupError
 from melora.backup.manifest import MANIFEST_FILE_NAME, BackupManifest, ManifestError, read_manifest
 from melora.backup.retention import MANIFEST_NAME_TOLERANCE, PURGING_SUFFIX
-from melora.platform.safe_read import path_presence
+from melora.platform.safe_read import NotARegularFileError, open_regular_file_descriptor, path_presence
 
 ARTWORK_SET_NAME = "artwork"
 AVATARS_SET_NAME = "avatars"
@@ -253,28 +253,51 @@ def check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Pa
         or ".." in PurePosixPath(file_name.replace("\\", "/")).parts
     ):
         raise BackupError(f"journal_export.file {file_name!r} debe ser relativo al directorio de la copia")
+    # Estos dos valores acaban en el texto de un `JournalImportError` que el operador ve en su terminal: tienen que
+    # ser enteros antes de llegar ahi, porque un manifiesto hostil podria meter secuencias de control.
+    for counter_name in ("lines", "last_generation"):
+        counter = block.get(counter_name)
+        if not isinstance(counter, int) or isinstance(counter, bool) or counter < 0:
+            raise BackupError(f"journal_export no declara '{counter_name}' como un entero no negativo")
     journal_file = backup_directory / file_name
     try:
-        journal_status = os.lstat(journal_file)
+        descriptor = open_regular_file_descriptor(journal_file)
     except FileNotFoundError:
         raise BackupError(f"falta el fichero del diario {file_name} que journal_export declara") from None
-    if not stat.S_ISREG(journal_status.st_mode):
-        raise BackupError(f"el diario {file_name} no es un fichero corriente (enlace, directorio o dispositivo)")
-    if journal_status.st_size > JOURNAL_EXPORT_MAX_BYTES:
+    except NotARegularFileError:
+        raise BackupError(
+            f"el diario {file_name} no es un fichero corriente (enlace, directorio o dispositivo)"
+        ) from None
+    except OSError:
+        raise BackupError(f"el diario {file_name} no se puede abrir como fichero corriente") from None
+    # Una sola apertura: el hash se calcula sobre el descriptor ya comprobado, sin volver a resolver el nombre.
+    with os.fdopen(descriptor, "rb") as handle:
+        too_large = os.fstat(handle.fileno()).st_size > JOURNAL_EXPORT_MAX_BYTES
+        if not too_large:
+            # El tope tambien acota la lectura: el fichero puede crecer despues del `fstat`.
+            sha256, size = _hash_stream(handle, JOURNAL_EXPORT_MAX_BYTES)
+            too_large = size > JOURNAL_EXPORT_MAX_BYTES
+    if too_large:
         raise BackupError(f"el diario {file_name} supera el tope de {JOURNAL_EXPORT_MAX_BYTES} bytes")
-    sha256, _ = _hash_file(journal_file)
     if sha256 != expected_sha256:
         raise BackupError(f"el sha256 del diario {file_name} no coincide con el de journal_export")
     return journal_file
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
+    with path.open("rb") as handle:
+        return _hash_stream(handle, None)
+
+
+def _hash_stream(handle: BinaryIO, limit: int | None) -> tuple[str, int]:
+    """Con `limit`, deja de leer al pasarlo: el tamano devuelto es entonces `> limit`, no el real."""
     digest = hashlib.sha256()
     size = 0
-    with path.open("rb") as handle:
-        while chunk := handle.read(_HASH_CHUNK):
-            digest.update(chunk)
-            size += len(chunk)
+    while chunk := handle.read(_HASH_CHUNK):
+        digest.update(chunk)
+        size += len(chunk)
+        if limit is not None and size > limit:
+            break
     return digest.hexdigest(), size
 
 

@@ -7194,3 +7194,38 @@ defensa que corresponde. Así que no son código muerto: son una capa que sólo 
    contención las revoca **no refleja el camino real** de una copia de Melora, donde no hay filas. Mide la capa de
    defensa del volcado ajeno, que es legítimo, pero **no** debe leerse como que el camino principal esté cubierto.
    Si alguien borrara esas tres revocaciones, **ninguna restauración de Melora lo notaría**.
+
+## 120. Lo que las puertas de ADR-0052 (restaurar en una instancia nueva) dejan abierto (2026-12-05)
+
+Revisiones y auditorías sobre `493cfec1..ff71e46b` (comprobaciones previas de `restore`). Lo que queda abierto a
+propósito:
+
+**A. El MAC sólo autentica la exportación del diario, no la copia entera.** El volcado de la base, los medios y la
+marca de la carpeta no van firmados. Quien pueda escribir en el almacén de copias puede juntar una exportación
+auténtica con un volcado suyo y `restore` lo aceptaría. Es el diseño de copias de M25, no algo nuevo de ADR-0052, y el
+mensaje de rechazo ya dice sólo lo que se comprueba. Cerrarlo exige firmar los sha256 del manifiesto bajo el mismo
+MAC. Va a `deploy/PARAMETERS.md` (P19) como riesgo aceptado mientras tanto.
+
+**B. `check_journal_export` sólo mira con `lstat` el último componente.** Un `file` como `sub/enlace/x`, con un
+directorio intermedio que sea un enlace, sale de la carpeta de la copia sin llevar `..`. Hoy queda acotado porque
+después se exigen sha256 y MAC con la clave del llavero.
+
+**C. El `search_path` del rol propietario.** `to_regclass('security_journal_state')` no
+lleva esquema: quien controle el rol propietario puede esconder la tabla cambiando `search_path`. Para ese rol
+equivale a un `DROP`, así que no se arregla.
+
+**D. A7 se deja a propósito.** `read_checkpoint` decide «de otra instancia» antes de verificar el MAC. Invertirlo
+haría que el punto de control propio del destino, leído con la clave del origen, saliera como MAC inválido y bloqueara
+el caso normal. Manipularlo equivale a borrarlo: frescura no probada y aviso en Administración.
+
+**E. La prueba del enlace en la carpeta de instancia se salta en Windows** (no se pueden crear enlaces sin permiso).
+La cubre el e2e en Linux.
+
+**F. `journal import-from-backup` lee la exportación entera con `read_bytes()`** (`journal_import.py:~128`). Ya gana
+la comprobación de tipo y tamaño de `check_journal_export`, pero su propia lectura no está acotada. Se cierra en la
+pieza de importación automática, que pasa por ese camino.
+
+**G. El volcado se sigue hasheando con `_hash_file`**, que vuelve a abrir por nombre siguiendo enlaces y sin
+`O_NONBLOCK`. La exportación del diario ya se hashea sobre un descriptor abierto con `open_regular_file_descriptor`
+(F5c); el volcado, dentro de `validate_backup`, no. Cambiar una FIFO o un enlace a `/dev/zero` en esa ventana cuelga
+`restore`: sólo denegación de servicio, y exige escribir en la carpeta de la copia.

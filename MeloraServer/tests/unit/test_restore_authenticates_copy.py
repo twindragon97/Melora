@@ -273,6 +273,41 @@ def test_an_export_that_is_a_symlink_refuses_with_2(
         restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
 
 
+def test_a_hostile_lines_value_never_reaches_the_terminal(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], capsys: pytest.CaptureFixture[str]
+) -> None:
+    signed_copy[1].journal_export["lines"] = "\x1b[2Jborrado"
+
+    assert _restore(signed_copy[0]) == 2
+    captured = capsys.readouterr()
+    assert run.restore_calls == 0
+    assert "\x1b" not in captured.err and "\x1b" not in captured.out
+    with pytest.raises(restore_plan.BackupError, match="'lines'"):
+        restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
+
+
+@pytest.mark.parametrize("field", ["lines", "last_generation"])
+@pytest.mark.parametrize("bad_value", [True, -1, "3", 2.5, None])
+def test_journal_export_counters_must_be_non_negative_integers(
+    signed_copy: tuple[Path, SimpleNamespace], field: str, bad_value: Any
+) -> None:
+    signed_copy[1].journal_export[field] = bad_value
+
+    with pytest.raises(restore_plan.BackupError, match=f"'{field}'"):
+        restore_plan.check_journal_export(signed_copy[0], signed_copy[1])
+
+
+def test_the_journal_export_is_hashed_from_the_descriptor_opened_safely(
+    signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def must_not_reopen(path: Path) -> tuple[str, int]:
+        raise AssertionError("el diario no se vuelve a abrir por nombre")
+
+    monkeypatch.setattr(restore_plan, "_hash_file", must_not_reopen)
+
+    assert restore_plan.check_journal_export(signed_copy[0], signed_copy[1]) == signed_copy[0] / "journal.jsonl"
+
+
 def test_no_message_carries_key_bytes(
     run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

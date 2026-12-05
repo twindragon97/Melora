@@ -483,7 +483,9 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
         signed_instance_id = authenticated_export_instance_id(lines, manifest.journal_export, keyring)
     except (BackupError, JournalImportError, NotARegularFileError, OSError, UnicodeDecodeError) as exc:
         # Los textos de `JournalImportError` que alcanza esta ruta solo llevan numeros de linea, de generacion y de
-        # version de clave, o descripciones de tipo y longitud; nunca bytes de clave ni rutas. Los demas, solo el tipo.
+        # version de clave, o descripciones de tipo y longitud; nunca bytes de clave ni rutas. Eso vale porque
+        # `check_journal_export` ya exigio que `lines` y `last_generation` del manifiesto sean enteros: sin esa
+        # comprobacion un manifiesto hostil colaria texto arbitrario en el mensaje. Los demas, solo el tipo.
         detail = f": {exc}" if isinstance(exc, JournalImportError) else ""
         print(
             "La exportación del diario de la copia no verifica con la clave maestra de este llavero "
