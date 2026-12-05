@@ -530,6 +530,12 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     )
     print(new_instance_text)
     if key_failure_message is not None:
+        if notice_unsettled and destination_is_new:
+            # El remedio de la clave manda importar el diario después; sin esto no se sabe por qué no se hizo ya.
+            print(
+                "El diario de la copia NO se ha importado porque queda una obligación de purgado sin dejar.",
+                file=sys.stderr,
+            )
         print(key_failure_message, file=sys.stderr)
         return 3
     # 0 restaurada (aviso informativo o dejado en disco); 1 fallo ANTES de tocar la base (`pg_restore` es una sola
@@ -583,10 +589,18 @@ def _install_supplied_key(
             "guardado. Comprueba que el fichero sigue ahí y con su contenido tras un reinicio, antes de arrancar `api`."
         )
     if installed.previous_key_was_exposed:
-        warnings.append(
-            f"La clave anterior, apartada en {installed.set_aside_path}, era legible por otros usuarios: considérala "
-            "comprometida. Ya se ha dejado con permisos 600."
-        )
+        if _set_aside_key_is(key, installed.set_aside_path):
+            # Mismos bytes: la clave que sigue en uso es la que estuvo expuesta, no solo la apartada.
+            warnings.append(
+                f"La clave instalada en {destination} estuvo expuesta: el fichero anterior, apartado en "
+                f"{installed.set_aside_path}, tenía los mismos bytes y era legible por otros usuarios. Considérala "
+                "comprometida y rótala. El apartado ya se ha dejado con permisos 600."
+            )
+        else:
+            warnings.append(
+                f"La clave anterior, apartada en {installed.set_aside_path}, era legible por otros usuarios: "
+                "considérala comprometida. Ya se ha dejado con permisos 600."
+            )
     if installed.already_installed:
         return True, f"La clave aportada ya estaba instalada en {destination}.", warnings
     if installed.set_aside_path is None:
@@ -594,6 +608,18 @@ def _install_supplied_key(
     return True, (
         f"Clave aportada instalada en {destination}; la clave anterior quedó apartada en {installed.set_aside_path}."
     ), warnings
+
+
+def _set_aside_key_is(key: bytes, set_aside_path: Path | None) -> bool:
+    """Indica si el fichero apartado contiene la misma clave; ante cualquier duda dice que no."""
+    import hmac
+
+    from melora.platform.keyring import read_set_aside_key
+
+    if set_aside_path is None:
+        return False
+    set_aside_key = read_set_aside_key(set_aside_path)
+    return set_aside_key is not None and hmac.compare_digest(set_aside_key, key)
 
 
 def _reraise_unless_interruption(raised: BaseException) -> None:
@@ -608,17 +634,21 @@ def _exit_after_interruption(key_destination: Path, interrupted_during_install: 
     Sale 3 y no 130 porque un envoltorio que reintente ante una interrupción repetiría una restauración destructiva.
     """
     if interrupted_during_install:
+        # La instalación solo empieza con la base ya restaurada, así que aquí no hay duda sobre ella.
+        database_state = "la base ya está restaurada"
         key_state = (
             f"la interrupción llegó durante la instalación de la clave aportada: comprueba si {key_destination} la "
-            "contiene antes de arrancar `api`"
+            "contiene antes de arrancar `api`. Pueden quedar ficheros `secret.key.set-aside-*` en el llavero: no los "
+            "borres sin comprobar que `secret.key` contiene una clave válida, y déjalos con permisos 600"
         )
     else:
+        database_state = "puede que la base ya esté restaurada"
         key_state = (
             "la clave aportada NO se ha instalado: si `api` no arranca, copia el fichero de la clave como "
             f"secret.key en el llavero ({key_destination}) con permisos 600"
         )
     print(
-        f"La restauración se interrumpió; puede que la base ya esté restaurada. {key_state}. No repitas la "
+        f"La restauración se interrumpió; {database_state}. {key_state}. No repitas la "
         "restauración sin comprobar el estado de la base.",
         file=sys.stderr,
     )

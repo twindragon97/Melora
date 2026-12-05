@@ -17,6 +17,7 @@ from melora.platform.keyring import (
     check_key_destination_writable,
     install_key,
     read_key_source,
+    read_set_aside_key,
 )
 
 _NEW_KEY = bytes(range(100, 132))
@@ -407,6 +408,28 @@ def test_si_falla_el_fsync_del_directorio_no_lanza_y_la_clave_queda_publicada(
     assert result.set_aside_path.read_bytes() == _encoded(_OLD_KEY)
     assert "fallo simulado" in caplog.text
     assert base64.b64encode(_NEW_KEY).decode("ascii") not in caplog.text
+
+
+def test_read_set_aside_key_lee_la_clave_aunque_el_fichero_sea_legible_por_otros(tmp_path: Path) -> None:
+    path = tmp_path / "secret.key.set-aside-x"
+    path.write_bytes(_encoded(_OLD_KEY))
+    if os.name == "posix":
+        path.chmod(0o644)
+
+    assert read_set_aside_key(path) == _OLD_KEY
+
+
+@pytest.mark.parametrize("content", [b"no es base64 valido!!", b"", b"\xff\xfe", _encoded(_OLD_KEY[:5])])
+def test_read_set_aside_key_devuelve_none_con_un_fichero_invalido(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "secret.key.set-aside-x"
+    path.write_bytes(content)
+
+    assert read_set_aside_key(path) is None
+
+
+def test_read_set_aside_key_devuelve_none_si_no_existe_o_es_un_directorio(tmp_path: Path) -> None:
+    assert read_set_aside_key(tmp_path / "no-existe") is None
+    assert read_set_aside_key(tmp_path) is None
 
 
 def test_la_instalacion_normal_confirma_la_escritura_y_no_marca_la_anterior_como_expuesta(

@@ -750,6 +750,28 @@ def read_key_source(source: Path) -> bytes:
     return _decode_key(text, origin=str(source))
 
 
+def read_set_aside_key(path: Path) -> bytes | None:
+    """Lee una clave apartada sin exigir permisos estrictos; devuelve `None` ante cualquier fallo.
+
+    Sirve para comparar la clave apartada con la instalada cuando estaba expuesta, que es justo el caso en que la
+    lectura normal la rechazaría. Nunca lanza ni deja bytes de clave en un mensaje.
+    """
+    try:
+        file_descriptor = os.open(path, os.O_RDONLY | _NO_FOLLOW_FLAG | _NON_BLOCKING_FLAG)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(file_descriptor, "rb") as set_aside_file:
+            if not stat.S_ISREG(os.fstat(set_aside_file.fileno()).st_mode):
+                return None
+            raw_content = set_aside_file.read(_MAX_KEY_SOURCE_BYTES + 1)
+        if len(raw_content) > _MAX_KEY_SOURCE_BYTES:
+            return None
+        return _decode_key(raw_content.decode("ascii"), origin="clave apartada")
+    except (OSError, UnicodeDecodeError, ConfigurationError):
+        return None
+
+
 def _write_private_file(path: Path, content: bytes) -> None:
     # `0600` desde la creación: con `chmod` después habría un instante con la
     # clave legible según la máscara del proceso.
