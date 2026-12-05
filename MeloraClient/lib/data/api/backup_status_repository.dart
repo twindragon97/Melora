@@ -159,6 +159,56 @@ class ManualPassMemory {
   }
 }
 
+/// Aviso de tras restaurar en una instancia nueva sin poder probar que la copia
+/// era la más reciente: cuentas borradas después de la copia pueden haber
+/// vuelto. El Owner lo ve hasta descartarlo.
+sealed class RestoreNotice {
+  const RestoreNotice();
+
+  /// Ausente (servidor anterior) y `none` son «sin aviso». Un `state` que el
+  /// cliente no conoce es [RestoreNoticeUnverifiable]: nunca se oculta ni se
+  /// tira por un aviso que el servidor dice que existe.
+  static RestoreNotice fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return json == null
+          ? const RestoreNoticeNone()
+          : const RestoreNoticeUnverifiable();
+    }
+    final Object? state = json['state'];
+    if (state == 'none') {
+      return const RestoreNoticeNone();
+    }
+    if (state == 'raised') {
+      final Object? raisedAt = json['raised_at'];
+      final Object? backupMark = json['backup_mark'];
+      return RestoreNoticeRaised(
+        raisedAt: raisedAt is String ? DateTime.tryParse(raisedAt) : null,
+        backupMark: backupMark is String ? DateTime.tryParse(backupMark) : null,
+      );
+    }
+    return const RestoreNoticeUnverifiable();
+  }
+}
+
+class RestoreNoticeNone extends RestoreNotice {
+  const RestoreNoticeNone();
+}
+
+/// El servidor no pudo leer si hay aviso; se muestra como aviso, sin fechas.
+class RestoreNoticeUnverifiable extends RestoreNotice {
+  const RestoreNoticeUnverifiable();
+}
+
+class RestoreNoticeRaised extends RestoreNotice {
+  const RestoreNoticeRaised({this.raisedAt, this.backupMark});
+
+  /// `null` si no vino o no se pudo leer.
+  final DateTime? raisedAt;
+
+  /// Fecha de la copia restaurada; `null` si el servidor no la conoce.
+  final DateTime? backupMark;
+}
+
 class BackupNotCounted {
   const BackupNotCounted({
     required this.name,
@@ -189,6 +239,7 @@ class BackupStatus {
     required this.nightlyRunHour,
     required this.nightlyTimezone,
     this.manualPass,
+    this.restoreNotice = const RestoreNoticeNone(),
   });
 
   final BackupHealthState state;
@@ -216,6 +267,8 @@ class BackupStatus {
   /// `null` si no hubo pasada manual desde que arrancó `api` (lo normal tras
   /// un reinicio) o si el campo no tiene la forma esperada.
   final ManualPassMemory? manualPass;
+
+  final RestoreNotice restoreNotice;
 
   /// `null` si el cuerpo no tiene la forma del contrato.
   static BackupStatus? fromJson(Object? json) {
@@ -279,6 +332,7 @@ class BackupStatus {
       manualPass: ManualPassMemory.fromJson(
         json['last_manual_result_in_memory'],
       ),
+      restoreNotice: RestoreNotice.fromJson(json['restore_notice']),
     );
   }
 

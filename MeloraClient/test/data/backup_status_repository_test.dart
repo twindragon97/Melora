@@ -308,6 +308,89 @@ void main() {
     });
   });
 
+  group('restore_notice', () {
+    BackupStatus withNotice(Object? notice) => parse(<String, dynamic>{
+      ...serverBody(),
+      'restore_notice': notice,
+    });
+
+    test('raised con fechas', () {
+      final RestoreNotice notice = withNotice(<String, dynamic>{
+        'state': 'raised',
+        'raised_at': '2026-12-05T10:00:00.123456+00:00',
+        'backup_mark': '2026-12-04T03:00:01+00:00',
+      }).restoreNotice;
+      expect(notice, isA<RestoreNoticeRaised>());
+      final RestoreNoticeRaised raised = notice as RestoreNoticeRaised;
+      expect(raised.raisedAt, DateTime.parse('2026-12-05T10:00:00.123456Z'));
+      expect(raised.backupMark, DateTime.parse('2026-12-04T03:00:01Z'));
+    });
+
+    test('raised con backup_mark null sigue siendo aviso', () {
+      final RestoreNotice notice = withNotice(<String, dynamic>{
+        'state': 'raised',
+        'raised_at': '2026-12-05T10:00:00+00:00',
+        'backup_mark': null,
+      }).restoreNotice;
+      expect(notice, isA<RestoreNoticeRaised>());
+      expect((notice as RestoreNoticeRaised).backupMark, isNull);
+      expect(notice.raisedAt, isNotNull);
+    });
+
+    test('none', () {
+      expect(
+        withNotice(<String, dynamic>{'state': 'none'}).restoreNotice,
+        isA<RestoreNoticeNone>(),
+      );
+    });
+
+    test('unverifiable', () {
+      expect(
+        withNotice(<String, dynamic>{'state': 'unverifiable'}).restoreNotice,
+        isA<RestoreNoticeUnverifiable>(),
+      );
+    });
+
+    test('clave ausente (servidor anterior) es none y el resto se parsea', () {
+      final BackupStatus status = parse(serverBody());
+      expect(status.restoreNotice, isA<RestoreNoticeNone>());
+      expect(status.retainedCount, 3);
+      expect(status.state, BackupHealthState.ok);
+    });
+
+    test('un state desconocido se trata como unverifiable, sin tirar', () {
+      final BackupStatus status = withNotice(<String, dynamic>{
+        'state': 'quarantined',
+      });
+      expect(status.restoreNotice, isA<RestoreNoticeUnverifiable>());
+      expect(status.retainedCount, 3);
+    });
+
+    test('una forma que no es objeto tampoco oculta el aviso', () {
+      expect(
+        withNotice('raised').restoreNotice,
+        isA<RestoreNoticeUnverifiable>(),
+      );
+    });
+
+    test('cuerpo completo del endpoint con el aviso levantado', () {
+      const String literal = '''
+{"state":"ok","last_backup_at":"2026-12-04T03:00:01+00:00",
+"attempt_started_at":"2026-12-04T03:00:00.000123+00:00","retained_count":3,
+"retention_limit":7,"not_counted":[],"not_counted_total":0,
+"lastfm_purge_pending":false,"nightly_enabled":true,"nightly_run_hour":3,
+"nightly_timezone":"Europe/Madrid","last_manual_result_in_memory":null,
+"restore_notice":{"state":"raised","raised_at":"2026-12-05T10:00:00+00:00",
+"backup_mark":"2026-12-04T03:00:01+00:00"}}''';
+      final BackupStatus? status = BackupStatus.fromJson(jsonDecode(literal));
+      expect(status, isNotNull);
+      expect(status!.state, BackupHealthState.ok);
+      expect(status.retentionLimit, 7);
+      expect(status.manualPass, isNull);
+      expect(status.restoreNotice, isA<RestoreNoticeRaised>());
+    });
+  });
+
   group('fromJson', () {
     test('un cuerpo sin state no es el contrato', () {
       expect(
