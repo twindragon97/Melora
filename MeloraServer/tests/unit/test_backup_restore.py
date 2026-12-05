@@ -801,6 +801,20 @@ async def test_the_last_resort_is_suppressed_by_a_confirmed_notice_on_disk(
     assert _pending_marker(harness).read_text(encoding="utf-8") == confirmed
 
 
+@pytest.fixture
+def cli_restore_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from melora.backup.new_instance_assessment import NewInstanceAssessment
+    from melora.entrypoints import cli
+
+    # La carpeta de media real y la base de destino dependen de la maquina: se usa una carpeta propia y
+    # se sustituye la valoracion del destino, que abre la base.
+    media = tmp_path / "cli-media"
+    media.mkdir()
+    monkeypatch.setattr("melora.media.servable_audio.DEFAULT_MEDIA_ROOT", media)
+    monkeypatch.setattr(cli, "_assess_restore_destination", lambda *args, **kwargs: NewInstanceAssessment(None, "prueba"))
+
+
+@pytest.mark.usefixtures("cli_restore_environment")
 @pytest.mark.parametrize(
     ("notice", "exit_code"),
     [
@@ -881,6 +895,7 @@ async def test_a_written_confirmed_notice_is_said_in_the_terminal_text_with_the_
     assert "Si hubo" not in message and "ESTÁ PENDIENTE" not in message
 
 
+@pytest.mark.usefixtures("cli_restore_environment")
 def test_a_files_failure_with_the_notice_not_left_exits_3_not_1(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -941,6 +956,7 @@ async def test_a_files_failure_after_the_database_is_restored_is_incomplete_what
     assert notice_text in str(caught.value)
 
 
+@pytest.mark.usefixtures("cli_restore_environment")
 def test_an_incomplete_restore_exits_3_from_the_cli_even_with_the_notice_left(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

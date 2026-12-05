@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -65,8 +66,10 @@ class _Captured:
 
 
 @pytest.fixture
-def captured(monkeypatch: pytest.MonkeyPatch) -> _Captured:
+def captured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Captured:
     result = _Captured()
+    # La carpeta de media real depende de la máquina: se apunta a una carpeta propia legible.
+    monkeypatch.setattr(api_entrypoint, "DEFAULT_MEDIA_ROOT", tmp_path)
 
     def _fake_create_app(*, shutdown_event: asyncio.Event, restore_stop_event: asyncio.Event) -> object:
         result.app_shutdown_event = shutdown_event
