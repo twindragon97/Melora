@@ -71,6 +71,7 @@ enum Permission {
   serverStatusRead('server.status.read'),
   providersCredentialsManage('providers.credentials.manage'),
   serverMaintenanceRun('server.maintenance.run'),
+  serverRestoreNoticeDismiss('server.restore.notice.dismiss'),
   auditRead('audit.read'),
 
   // Propietario

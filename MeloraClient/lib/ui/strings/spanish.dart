@@ -1891,6 +1891,26 @@ const Map<String, String> spanishTable = <String, String>{
           'cleaned up.':
       'Estas carpetas de la ubicación de copias no se cuentan como una copia válida. Hasta que se arreglen o se eliminen, puede que no se limpien las copias antiguas.', // M
   'and {hidden} more': 'y {hidden} más', // M
+  'Restored on a new instance. Account deletions made after the restored '
+          'backup are not known, and those accounts may have come back.':
+      'Restaurado en una instancia nueva. Se desconocen las cuentas eliminadas después de la copia restaurada, y esas cuentas pueden haber vuelto.', // M
+  'Restored on a new instance. Account deletions made after the backup of '
+          '{date} are not known, and those accounts may have come back.':
+      'Restaurado en una instancia nueva. Se desconocen las cuentas eliminadas después de la copia del {date}, y esas cuentas pueden haber vuelto.', // M
+  'Dismiss': 'Descartar', // M
+  'Dismissing…': 'Descartando…', // M
+  'Notice dismissed': 'Aviso descartado', // M
+  'Only the Owner can dismiss this notice.':
+      'Solo el Owner puede descartar este aviso.', // M
+  "The server couldn't remove this notice, and trying again won't help. "
+          'Check the server.':
+      'El servidor no pudo retirar este aviso y reintentar no lo arregla. Revisa el servidor.', // M
+  "Couldn't reach the server to dismiss this notice.":
+      'No se pudo contactar con el servidor para descartar este aviso.', // M
+  "The notice wasn't dismissed. Something went wrong.":
+      'El aviso no se descartó. Algo salió mal.', // M
+  'A restore notice exists but could not be read. Check the server.':
+      'Existe un aviso de restauración pero no se pudo leer. Revisa el servidor.', // M
   'Back up now': 'Hacer copia ahora', // M
   'Another backup is running': 'Hay otra copia en curso', // M
   'Only one backup can run at a time. Try again when it finishes.':

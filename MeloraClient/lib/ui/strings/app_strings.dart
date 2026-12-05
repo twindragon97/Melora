@@ -3147,6 +3147,36 @@ abstract final class AppStrings {
   );
   static String backupNotCountedMore(int hidden) =>
       AppCatalog.of('and {hidden} more').replaceAll('{hidden}', '$hidden');
+  static String restoreNoticeText(DateTime? backupMark) => backupMark == null
+      ? AppCatalog.of(
+          'Restored on a new instance. Account deletions made after the '
+          'restored backup are not known, and those accounts may have come '
+          'back.',
+        )
+      : AppCatalog.of(
+          'Restored on a new instance. Account deletions made after the '
+          'backup of {date} are not known, and those accounts may have come '
+          'back.',
+        ).replaceAll(
+          '{date}',
+          shortDayMonth(backupMark.toLocal(), withYear: true),
+        );
+  static String get restoreNoticeDismiss => AppCatalog.of('Dismiss');
+  static String get restoreNoticeDismissing => AppCatalog.of('Dismissing…');
+  static String get restoreNoticeDismissed => AppCatalog.of('Notice dismissed');
+  static String get restoreNoticeForbidden =>
+      AppCatalog.of('Only the Owner can dismiss this notice.');
+  static String get restoreNoticeUnremovable => AppCatalog.of(
+    "The server couldn't remove this notice, and trying again won't help. "
+    'Check the server.',
+  );
+  static String get restoreNoticeRetryable =>
+      AppCatalog.of("Couldn't reach the server to dismiss this notice.");
+  static String get restoreNoticeFailed =>
+      AppCatalog.of("The notice wasn't dismissed. Something went wrong.");
+  static String get restoreNoticeUnverifiable => AppCatalog.of(
+    'A restore notice exists but could not be read. Check the server.',
+  );
   static String get backupNowLabel => AppCatalog.of('Back up now');
   static String get backupNowStarting => AppCatalog.of('Starting…');
   static String get backupRefusedBusyTitle =>

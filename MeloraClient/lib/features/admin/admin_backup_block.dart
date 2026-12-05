@@ -15,12 +15,14 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/backup_start_repository.dart';
 import '../../data/api/backup_status_repository.dart';
+import '../../data/api/restore_notice_dismiss_repository.dart';
 import '../../domain/user.dart';
 import '../../state/backup_status_providers.dart';
 import '../../state/session_controller.dart';
@@ -103,6 +105,15 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
   /// pasada: solo el recuerdo del servidor con el mismo instante es suyo.
   DateTime? _acceptedStartedAt;
 
+  bool _isDismissingNotice = false;
+
+  /// El servidor confirmó el descarte (204): la tarjeta sale sin esperar a la
+  /// relectura del estado.
+  bool _isNoticeDismissed = false;
+
+  /// La marca persistente del último descarte fallido.
+  RestoreNoticeDismissFailure? _dismissFailure;
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +123,14 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
       _,
       AsyncValue<BackupStatusResult> next,
     ) {
+      final BackupStatusResult? nextValue = next.value;
+      // El 204 ya retiró la tarjeta; solo cuando el servidor deja de
+      // anunciar el aviso se olvida, para que uno nuevo pueda verse.
+      if (_isNoticeDismissed &&
+          nextValue is BackupStatusApplied &&
+          nextValue.status.restoreNotice is! RestoreNoticeRaised) {
+        setState(() => _isNoticeDismissed = false);
+      }
       final bool inProgress = _isInProgress(next);
       // Una negativa vieja no puede reaparecer cuando acabe esta copia: el
       // usuario la leería como si fuera de ahora. Se borra, no se oculta.
@@ -203,10 +222,49 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     ref.invalidate(backupStatusProvider);
   }
 
+  /// Sin quitar la tarjeta antes de tiempo: solo el 204 la retira.
+  Future<void> _dismissNotice() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return;
+    }
+    setState(() {
+      _isDismissingNotice = true;
+      _dismissFailure = null;
+    });
+    final RestoreNoticeDismissResult result = await ref
+        .read(restoreNoticeDismissRepositoryProvider)
+        .dismiss(baseUrl: baseUrl);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isDismissingNotice = false;
+      _isNoticeDismissed = result is RestoreNoticeDismissed;
+      _dismissFailure = result is RestoreNoticeDismissFailure ? result : null;
+    });
+    if (result is RestoreNoticeDismissed) {
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          AppStrings.restoreNoticeDismissed,
+          Directionality.of(context),
+        ),
+      );
+      ref.invalidate(backupStatusProvider);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final AsyncValue<BackupStatusResult> result = ref.watch(
       backupStatusProvider,
+    );
+    final bool isOwner = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState session) =>
+            session.permissions.contains(Permission.serverRestoreNoticeDismiss),
+      ),
     );
     final bool canRun = ref.watch(
       sessionControllerProvider.select(
@@ -246,6 +304,15 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        _RestoreNoticeSlot(
+          notice: _isNoticeDismissed
+              ? const RestoreNoticeNone()
+              : status.restoreNotice,
+          canDismiss: isOwner,
+          isDismissing: _isDismissingNotice,
+          failure: _dismissFailure,
+          onDismiss: _dismissNotice,
+        ),
         _LastBackupCard(status: status),
         if (canRun) ...<Widget>[
           const SizedBox(height: 8),
@@ -279,6 +346,180 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
           _NotCountedNotice(status: status),
         ],
       ],
+    );
+  }
+}
+
+/// El aviso de restauración, arriba del bloque. Al salir se encoge animado; con
+/// `disableAnimations` o `reduceMotion` desaparece en seco.
+class _RestoreNoticeSlot extends StatelessWidget {
+  const _RestoreNoticeSlot({
+    required this.notice,
+    required this.canDismiss,
+    required this.isDismissing,
+    required this.failure,
+    required this.onDismiss,
+  });
+
+  final RestoreNotice notice;
+  final bool canDismiss;
+  final bool isDismissing;
+  final RestoreNoticeDismissFailure? failure;
+  final VoidCallback onDismiss;
+
+  static const Duration _exitDuration = Duration(milliseconds: 200);
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget? card = switch (notice) {
+      RestoreNoticeRaised(:final DateTime? backupMark) => _RaisedCard(
+        text: AppStrings.restoreNoticeText(backupMark),
+        canDismiss: canDismiss,
+        isDismissing: isDismissing,
+        failure: failure,
+        onDismiss: onDismiss,
+      ),
+      RestoreNoticeUnverifiable() => _Card(
+        children: <Widget>[
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: _Notice(
+              title: AppStrings.restoreNoticeUnverifiable,
+              detail: null,
+              icon: Icons.help_outline_rounded,
+              iconColor: AppColors.textMuted,
+            ),
+          ),
+        ],
+      ),
+      RestoreNoticeNone() => null,
+    };
+    return AnimatedSize(
+      duration: _reduceMotion(context) ? Duration.zero : _exitDuration,
+      alignment: Alignment.topCenter,
+      child: card == null
+          ? const SizedBox(width: double.infinity)
+          : Padding(padding: const EdgeInsets.only(bottom: 8), child: card),
+    );
+  }
+}
+
+class _RaisedCard extends StatelessWidget {
+  const _RaisedCard({
+    required this.text,
+    required this.canDismiss,
+    required this.isDismissing,
+    required this.failure,
+    required this.onDismiss,
+  });
+
+  final String text;
+  final bool canDismiss;
+  final bool isDismissing;
+  final RestoreNoticeDismissFailure? failure;
+  final VoidCallback onDismiss;
+
+  static String _failureText(RestoreNoticeDismissFailure failure) {
+    if (failure.isForbidden) {
+      return AppStrings.restoreNoticeForbidden;
+    }
+    if (failure.isUnremovable) {
+      return AppStrings.restoreNoticeUnremovable;
+    }
+    return failure.canRetry
+        ? AppStrings.restoreNoticeRetryable
+        : AppStrings.restoreNoticeFailed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RestoreNoticeDismissFailure? shown = isDismissing ? null : failure;
+    // Repetir solo sirve si el fallo es transitorio; con un 403 o un aviso
+    // imposible de retirar el botón no ofrecería nada.
+    final bool keepsControl =
+        canDismiss &&
+        (shown == null || !(shown.isForbidden || shown.isUnremovable));
+    return _Card(
+      children: <Widget>[
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: _Notice(
+            title: text,
+            detail: null,
+            icon: Icons.warning_amber_rounded,
+            iconColor: AppColors.warningLight,
+          ),
+        ),
+        if (shown != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: _Notice(
+                title: _failureText(shown),
+                detail: null,
+                icon: Icons.error_outline_rounded,
+                iconColor: AppColors.errorLight,
+                titleColor: AppColors.errorLight,
+              ),
+            ),
+          ),
+        if (keepsControl && shown != null && shown.canRetry)
+          _TryAgain(onRetry: onDismiss),
+        if (keepsControl && !(shown != null && shown.canRetry))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _DismissButton(
+              isDismissing: isDismissing,
+              onPressed: onDismiss,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Responde en la propia pulsación: `isDismissing` se pone antes de esperar al
+/// servidor y el botón enseña trabajo con texto propio.
+class _DismissButton extends StatelessWidget {
+  const _DismissButton({required this.isDismissing, required this.onPressed});
+
+  final bool isDismissing;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        liveRegion: true,
+        child: OutlinedButton(
+          onPressed: isDismissing ? null : onPressed,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (isDismissing) ...<Widget>[
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: _reduceMotion(context)
+                      ? const Icon(Icons.sync_rounded, size: 14)
+                      : const CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                isDismissing
+                    ? AppStrings.restoreNoticeDismissing
+                    : AppStrings.restoreNoticeDismiss,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -320,6 +561,7 @@ class _Notice extends StatelessWidget {
   final String? detail;
   final IconData icon;
   final Color iconColor;
+
   /// `null` vale el texto principal de la paleta activa (ADR-0045).
   final Color? titleColor;
 

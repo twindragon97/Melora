@@ -44,6 +44,7 @@ const Set<String> _catalogoCongelado = <String>{
   'server.status.read',
   'providers.credentials.manage',
   'server.maintenance.run',
+  'server.restore.notice.dismiss',
   'audit.read',
   'owner.transfer',
 };
@@ -54,7 +55,7 @@ void main() {
       Permission.values.map((Permission p) => p.wireValue).toSet(),
       _catalogoCongelado,
     );
-    expect(_catalogoCongelado, hasLength(25));
+    expect(_catalogoCongelado, hasLength(26));
   });
 
   test('los roles usan los mismos valores que la base de datos', () {
