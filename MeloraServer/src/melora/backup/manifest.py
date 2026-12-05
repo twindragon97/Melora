@@ -174,7 +174,7 @@ def parse_manifest(text: str) -> BackupManifest:
             ),
         ),
         files=_require_optional_object(raw["files"], "files"),
-        journal_export=_require_optional_object(raw["journal_export"], "journal_export"),
+        journal_export=_require_journal_export(raw["journal_export"]),
     )
 
 
@@ -269,6 +269,21 @@ def _require_object(value: Any, where: str) -> dict[str, Any]:
 
 def _require_optional_object(value: Any, where: str) -> dict[str, Any] | None:
     return None if value is None else _require_object(value, where)
+
+
+_JOURNAL_EXPORT_TEXT_FIELDS = ("file", "sha256", "last_sha256", "mac")
+
+
+def _require_journal_export(value: Any) -> dict[str, Any] | None:
+    """Los textos del bloque llegan al terminal del operador y `file` a una llamada al disco: se validan aqui, con
+    las mismas reglas que el resto de textos. Los contadores los valida `check_journal_export`, que es el unico
+    sitio que los usa, para no tener la misma regla en dos lugares."""
+    block = _require_optional_object(value, "journal_export")
+    if block is not None:
+        for field in _JOURNAL_EXPORT_TEXT_FIELDS:
+            if field in block:
+                _require_str(block[field], f"journal_export.{field}")
+    return block
 
 
 def _require_str(value: Any, where: str) -> str:

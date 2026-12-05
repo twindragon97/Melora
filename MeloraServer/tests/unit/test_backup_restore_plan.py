@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from melora.backup.errors import BackupError
-from melora.backup.manifest import MANIFEST_FILE_NAME
+from melora.backup.manifest import MANIFEST_FILE_NAME, MAX_STRING_LENGTH
 from melora.backup.restore_plan import (
     RESTORE_MARKER_NAME,
     RestorePlan,
@@ -293,3 +293,57 @@ def test_dangling_symlink_marker_counts_as_existing(tmp_path: Path) -> None:
 
     assert result.created is False
     assert [p.name for p in instance.iterdir()] == [RESTORE_MARKER_NAME]
+
+
+def _rewrite_journal_block(backup: Path, **changes: object) -> None:
+    manifest_path = backup / MANIFEST_FILE_NAME
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["journal_export"].update(changes)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("file", "\x1b[2Jx", "caracteres de control"),
+        ("file", "\ud800", "codificar"),
+        ("file", "a" * (MAX_STRING_LENGTH + 1), "supera"),
+        ("sha256", "\x1b[2Jx", "caracteres de control"),
+    ],
+)
+def test_a_hostile_journal_export_text_is_an_invalid_manifest_before_touching_disk(
+    tmp_path: Path, field: str, value: str, reason: str
+) -> None:
+    backup = _build_backup(tmp_path / GOOD_NAME)
+    _rewrite_journal_block(backup, **{field: value})
+
+    with pytest.raises(BackupError, match=f"journal_export.{field}.*{reason}"):
+        validate_backup(backup)
+
+
+def test_a_journal_export_last_generation_of_zero_is_rejected(tmp_path: Path) -> None:
+    backup = _build_backup(tmp_path / GOOD_NAME)
+    _rewrite_journal_block(backup, last_generation=0)
+
+    with pytest.raises(BackupError, match="'last_generation'"):
+        validate_backup(backup)
+
+
+def test_restore_prints_no_escape_sequence_from_a_hostile_journal_export_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from argparse import Namespace
+
+    from melora.entrypoints import cli
+    from tests.unit.test_backup_restore import _settings
+
+    backup = _build_backup(tmp_path / GOOD_NAME)
+    _rewrite_journal_block(backup, file="\x1b[2Jx")
+
+    code = cli._restore(_settings(), Namespace(backup_directory=str(backup), yes=True))
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "Copia no válida" in captured.err
+    assert "\x1b" not in captured.out
+    assert "\x1b" not in captured.err

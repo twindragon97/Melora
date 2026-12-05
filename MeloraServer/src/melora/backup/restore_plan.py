@@ -42,6 +42,7 @@ _HASH_CHUNK = 1024 * 1024
 # El diario crece con cada evento de seguridad y sus lineas pesan unos cientos de bytes; 256 MiB son millones de
 # eventos, muy por encima de lo plausible. El tope solo evita agotar la memoria o colgarse con un fichero hostil.
 JOURNAL_EXPORT_MAX_BYTES = 256 * 1024 * 1024
+_SHOWN_NAME_LENGTH = 80
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 _MIGRATIONS_DIRECTORY = Path(melora.__file__).resolve().parent / "migrations" / "versions"
@@ -252,35 +253,44 @@ def check_journal_export(backup_directory: Path, manifest: BackupManifest) -> Pa
         or PureWindowsPath(file_name).is_absolute()
         or ".." in PurePosixPath(file_name.replace("\\", "/")).parts
     ):
-        raise BackupError(f"journal_export.file {file_name!r} debe ser relativo al directorio de la copia")
+        raise BackupError(
+            f"journal_export.file {file_name[:_SHOWN_NAME_LENGTH]!r} debe ser relativo al directorio de la copia"
+        )
     # Estos dos valores acaban en el texto de un `JournalImportError` que el operador ve en su terminal: tienen que
     # ser enteros antes de llegar ahi, porque un manifiesto hostil podria meter secuencias de control.
-    for counter_name in ("lines", "last_generation"):
+    # `last_generation` empieza en 1: el exportador nunca produce 0.
+    for counter_name, minimum in (("lines", 0), ("last_generation", 1)):
         counter = block.get(counter_name)
-        if not isinstance(counter, int) or isinstance(counter, bool) or counter < 0:
-            raise BackupError(f"journal_export no declara '{counter_name}' como un entero no negativo")
+        if not isinstance(counter, int) or isinstance(counter, bool) or counter < minimum:
+            raise BackupError(f"journal_export no declara '{counter_name}' como un entero >= {minimum}")
     journal_file = backup_directory / file_name
+    shown_name = repr(file_name[:_SHOWN_NAME_LENGTH])
     try:
         descriptor = open_regular_file_descriptor(journal_file)
     except FileNotFoundError:
-        raise BackupError(f"falta el fichero del diario {file_name} que journal_export declara") from None
+        raise BackupError(f"falta el fichero del diario {shown_name} que journal_export declara") from None
     except NotARegularFileError:
         raise BackupError(
-            f"el diario {file_name} no es un fichero corriente (enlace, directorio o dispositivo)"
+            f"el diario {shown_name} no es un fichero corriente (enlace, directorio o dispositivo)"
         ) from None
     except OSError:
-        raise BackupError(f"el diario {file_name} no se puede abrir como fichero corriente") from None
+        raise BackupError(f"el diario {shown_name} no se puede abrir como fichero corriente") from None
     # Una sola apertura: el hash se calcula sobre el descriptor ya comprobado, sin volver a resolver el nombre.
-    with os.fdopen(descriptor, "rb") as handle:
+    try:
+        handle = os.fdopen(descriptor, "rb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with handle:
         too_large = os.fstat(handle.fileno()).st_size > JOURNAL_EXPORT_MAX_BYTES
         if not too_large:
             # El tope tambien acota la lectura: el fichero puede crecer despues del `fstat`.
             sha256, size = _hash_stream(handle, JOURNAL_EXPORT_MAX_BYTES)
             too_large = size > JOURNAL_EXPORT_MAX_BYTES
     if too_large:
-        raise BackupError(f"el diario {file_name} supera el tope de {JOURNAL_EXPORT_MAX_BYTES} bytes")
+        raise BackupError(f"el diario {shown_name} supera el tope de {JOURNAL_EXPORT_MAX_BYTES} bytes")
     if sha256 != expected_sha256:
-        raise BackupError(f"el sha256 del diario {file_name} no coincide con el de journal_export")
+        raise BackupError(f"el sha256 del diario {shown_name} no coincide con el de journal_export")
     return journal_file
 
 
