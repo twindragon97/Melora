@@ -20,7 +20,7 @@ Para que el nombre `keyring` siga identificando el volumen real, el bloque `volu
 nivel superior no puede apuntar a otro volumen físico: ningún volumen distinto de `keyring`
 declara `external` ni `name`, ningún volumen declara `driver_opts` con `o` que contenga
 `bind`, y el propio `keyring` no lleva `name`, `external` ni `driver_opts`. Un origen de
-montaje con interpolación (`${...}`) podría resolverse a `keyring` en tiempo de despliegue,
+montaje con interpolación (cualquier `$` no escapado como `$$`) podría resolverse a `keyring` en tiempo de despliegue,
 así que sólo se admiten los de la lista explícita `_ALLOWED_INTERPOLATED_SOURCES`.
 
 Los composes de pruebas y de desarrollo auxiliares (`_AUXILIARY_COMPOSES`) sólo se someten a
@@ -88,9 +88,30 @@ def _source_text(mount: Any) -> str:
     if isinstance(mount, dict):
         return str(mount.get("source") or "")
     text = str(mount).strip()
-    if text.startswith("${") and "}" in text:
-        return text[: text.index("}") + 1]
-    return text.split(":")[0].strip()
+    depth = 0
+    for index, char in enumerate(text):
+        if text.startswith("${", index):
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+        elif char == ":" and depth == 0:
+            return text[:index].strip()
+    return text
+
+
+def _is_interpolated(source: str) -> bool:
+    """Compose interpola cualquier `$` (con o sin llaves); `$$` es un `$` literal escapado."""
+    return "$" in source.replace("$$", "")
+
+
+def _interpolated_source_offenders(services: dict[str, dict[str, Any]]) -> list[str]:
+    """`servicio: origen` de cada montaje con origen interpolado que no coincide exactamente con uno admitido."""
+    return sorted(
+        f"{name}: {source}"
+        for name, service in services.items()
+        for mount in service.get("volumes") or []
+        if _is_interpolated(source := _source_text(mount)) and source not in _ALLOWED_INTERPOLATED_SOURCES
+    )
 
 
 def _is_writable_mount(mount: Any) -> bool | None:
@@ -174,17 +195,43 @@ def test_top_level_volumes_cannot_alias_another_physical_volume(compose_path: Pa
 
 @_compose_params
 def test_interpolated_mount_sources_are_allow_listed(compose_path: Path) -> None:
-    offenders = sorted(
-        f"{name}: {source}"
-        for name, service in _services(compose_path).items()
-        for mount in service.get("volumes") or []
-        if "${" in (source := _source_text(mount)) and source not in _ALLOWED_INTERPOLATED_SOURCES
-    )
+    offenders = _interpolated_source_offenders(_services(compose_path))
     assert not offenders, (
         f"montajes con origen interpolado fuera de la lista de excepciones: {offenders}. Una "
         "variable puede resolverse a `keyring` al desplegar y dar escritura sin que esta prueba "
         "lo vea; si es legítimo, añadirlo a `_ALLOWED_INTERPOLATED_SOURCES` con su motivo."
     )
+
+
+def _synthetic_services(*mounts: Any) -> dict[str, dict[str, Any]]:
+    return {"evil": {"image": "x", "volumes": list(mounts)}}
+
+
+@pytest.mark.parametrize(
+    "mount",
+    [
+        "$KR:/keyring",
+        "${MELORA_BACKUP_HOST_PATH:-backups}${KR2}:/k2",
+        "${MELORA_BACKUP_HOST_PATH:-backups}x:/k",
+        "x${MELORA_BACKUP_HOST_PATH:-backups}:/k",
+        {"type": "volume", "source": "$KR", "target": "/keyring"},
+    ],
+)
+def test_interpolated_source_check_rejects_unlisted_sources(mount: Any) -> None:
+    assert _interpolated_source_offenders(_synthetic_services(mount))
+
+
+@pytest.mark.parametrize(
+    "mount",
+    [
+        "${MELORA_BACKUP_HOST_PATH:-backups}:/backups:ro",
+        {"type": "volume", "source": "${MELORA_BACKUP_HOST_PATH:-backups}", "target": "/backups"},
+        "$$literal:/x",
+        "keyring:/keyring",
+    ],
+)
+def test_interpolated_source_check_accepts_allowed_and_escaped_sources(mount: Any) -> None:
+    assert _interpolated_source_offenders(_synthetic_services(mount)) == []
 
 
 @_compose_params
