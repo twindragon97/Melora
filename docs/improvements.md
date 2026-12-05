@@ -7288,7 +7288,13 @@ aviso. Paridad pendiente.
   mezcla «repite la orden» con «copia el fichero a mano», y repetir la orden vuelve a restaurar la base. No es
   regresión.
 - **[CERRADO 2026-12-05, R3]** **Ctrl-C durante la importación automática del diario, antes de escribirlo**, salía
-  con 130 y sin mensaje, con la base ya restaurada. Ahora sale con 4 y con el estado. La red de esa fase sólo atrapa `Exception`, y la conversión a 3 sólo ocurre si el diario ya
-  tiene contenido. Lo mismo pasa sin `--key-file`. El README sólo promete el mensaje durante la restauración de la base
-  y la instalación de la clave. Arreglo posible: tratar esa fase igual que las otras dos, con salida 4 y la pista de
-  `import-from-backup`.
+  con 130 y sin mensaje, con la base ya restaurada, porque la red de esa fase sólo atrapaba `Exception`. Ahora atrapa
+  `BaseException`, relanza `SystemExit` y sale con 4 (o 3 si el diario ya tiene contenido) con el estado; el README lo
+  dice. Quedan ventanas mínimas, anotadas por la revisión:
+  - un segundo Ctrl-C dentro de la red sale con 130 sin mensaje (como antes);
+  - un Ctrl-C tras escribir la auditoría, en los `print` finales o en `_freshness_proven`, sale con 3 y «revisa el
+    estado» aunque todo terminó bien;
+  - una `CancelledError` escapada se presentaría como «Interrupción» (el código sí es correcto);
+  - un Ctrl-C a mitad de apartar el diario del destino aconseja apartarlo aunque quizá ya se apartó;
+  - si el punto de control de la copia no se puede devolver tras una interrupción, la red no lo menciona (anterior a
+    este arreglo).

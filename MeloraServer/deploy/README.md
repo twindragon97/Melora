@@ -143,7 +143,8 @@ En la máquina nueva (B), con la copia de la antigua (A):
 2. Deja la copia en `/backups`, es decir, en `MELORA_BACKUP_HOST_PATH` o en el volumen `backups`, legible por el
    usuario del servicio (PUID:PGID, `1000:1000` si no los fijaste en `.env`).
 3. Lleva la clave maestra de A, de una de estas dos formas:
-   - **Recomendado: el volumen `keyring` de A entero**, en lugar del de B y **antes** de restaurar. Además de la
+   - **Recomendado: el volumen `keyring` de A entero**, en lugar del de B y **antes** de restaurar. Llévalo por un medio tan protegido como la propia clave, que va
+     en claro dentro. Además de la
      clave lleva el punto de control del diario de A, que permite comprobar si la copia es la más reciente. Si no lo
      es, `restore` sale con 4 y el diario exige la ceremonia (tabla de abajo). Luego:
 
@@ -152,8 +153,9 @@ En la máquina nueva (B), con la copia de la antigua (A):
      ```
 
    - **Sólo el fichero `secret.key` de A**, con `--key-file`. El fichero tiene que verse dentro del contenedor, por
-     ejemplo montado en sólo lectura, y ser legible por PUID (si la ruta del anfitrión no existe, Docker monta un
-     directorio vacío y `restore` se niega con «no es un fichero regular»):
+     ejemplo montado en sólo lectura. Déjalo **de PUID y con permisos 600** (`chown <PUID>:<PGID>` y `chmod 600`),
+     no legible por todos: es la clave maestra en claro. Si la ruta del anfitrión no existe, Docker monta un
+     directorio vacío y `restore` se niega con «no es un fichero regular».
 
      ```sh
      docker compose run --rm -v /ruta/en/el/anfitrion/secret.key:/run/clave-de-a:ro restore /backups/<copia> --yes --key-file /run/clave-de-a
@@ -164,6 +166,11 @@ En la máquina nueva (B), con la copia de la antigua (A):
      borra. Como sin el punto de control de A Melora no puede saber si la copia es la más reciente, al importar el
      diario Administración muestra un aviso que se mantiene hasta que el Owner lo descarte: una cuenta borrada en A
      **después** de la copia puede haber vuelto.
+
+     Tras un código 0 la clave ya está en el volumen `keyring`: **borra la copia del anfitrión** o guárdala fuera de
+     la máquina, con las demás copias de la clave. El fichero `secret.key.set-aside-*` es la clave de B: hace falta
+     para descifrar las copias que B hizo de sí misma. Si borras esas copias, bórralo también; si no, guárdalo como
+     cualquier clave maestra.
 4. Arranca: `docker compose up -d api worker`.
 
 `--key-file` se niega (código 2, sin tocar nada) si `MELORA_SECRET_KEY` o `MELORA_SECRET_KEY_FILE` están puestas, o si
