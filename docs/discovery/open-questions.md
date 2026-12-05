@@ -4699,6 +4699,13 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-441 · M26: el servicio `restore` monta `keyring` con escritura (2026-12-05, decidida)
+
+Para `restore --key-file` (pieza 3 de ADR-0052), el owner autoriza cambiar **sólo** el montaje de `keyring` del
+servicio `restore` en `MeloraServer/docker-compose.yml`, de `keyring:/keyring:ro` a escritura. `api` y `worker` no
+cambian; el servicio sólo arranca con el perfil `restore`. Una prueba de arquitectura fija qué servicios escriben en
+`keyring`. Se descartaron dejar fuera `--key-file` y un compose de override aparte.
+
 ### D-440 · M26: aviso de frescura no probada tras restaurar (2026-12-05, decidida)
 
 Pieza 4 de ADR-0052 (el aviso persistente en Administración cuando se importa el diario sin el punto de control de
