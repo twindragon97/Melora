@@ -413,7 +413,9 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
-    new_instance_text = describe_assessment(_assess_restore_destination(settings, backup_directory, copy_instance_id))
+    assessment = _assess_restore_destination(settings, backup_directory, copy_instance_id)
+    new_instance_text = describe_assessment(assessment)
+    destination_is_new = assessment.verdict is not None and assessment.verdict.is_new_instance
 
     try:
         result = asyncio.run(restore_backup(backup_directory, settings))
@@ -446,7 +448,180 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     # 0 restaurada (aviso informativo o dejado en disco); 1 fallo ANTES de tocar la base (`pg_restore` es una sola
     # transaccion: repetible); 2 rechazada sin tocar nada; 3 la base YA se restauro y queda algo que hacer a mano:
     # ficheros sin restaurar (excepcion arriba) u obligacion de purgado sin dejar. Con 3 no se repite la restauracion.
-    return 3 if notice_unsettled else 0
+    # 4 la base esta restaurada pero el diario NO se importo (perdida de registros, validacion fallida o no se pudo
+    # apartar lo del destino): se sigue a mano con `journal import-from-backup`. Tampoco se repite la restauracion.
+    if notice_unsettled:
+        if destination_is_new:
+            print(
+                "El diario de la copia NO se ha importado porque queda una obligación de purgado sin dejar. "
+                f"{_JOURNAL_IMPORT_HINT.format(directory=backup_directory)}",
+                file=sys.stderr,
+            )
+        return 3
+    if not destination_is_new:
+        print(_JOURNAL_IMPORT_HINT.format(directory=backup_directory))
+        return 0
+    return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id)
+
+
+_EXIT_RESTORED_JOURNAL_NOT_IMPORTED = 4
+
+_JOURNAL_IMPORT_HINT = (
+    "Para importar el diario de la copia, desde un terminal: "
+    "melora journal import-from-backup {directory} --accept-journal-loss"
+)
+
+_DESTINATION_JOURNAL_ASIDE_SUFFIX = ".replaced-by-restore-"
+
+
+class _UnsettableCheckpoint(Exception):
+    """El punto de control del destino no es ni de la copia ni de otra instancia: no se sabe que es."""
+
+
+def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> list[Path]:
+    """Renombra (nunca borra) el diario de una linea del destino y, solo si es del destino, su punto de control.
+
+    El diario vive en el volumen de instancia, que no se traslada: se aparta siempre. El punto de control vive en el
+    llavero, que el operador si traslada: si es de la instancia de la copia (usable) es justo lo que permite medir
+    los registros perdidos y se deja; solo se aparta el que es de otra instancia. Cualquier otro caso inverificable
+    no se toca y se rechaza con `_UnsettableCheckpoint`.
+
+    Si un renombrado falla lanza `OSError` y lo ya apartado se queda apartado: quien llama dice donde.
+    """
+    import secrets
+    from datetime import datetime, timezone
+
+    from melora.platform.config import security_journal_checkpoint_directory, security_journal_directory
+    from melora.platform.security_journal.checkpoint import (
+        CHECKPOINT_FILE_NAME,
+        CheckpointState,
+        UnverifiableReason,
+        read_checkpoint,
+    )
+    from melora.platform.security_journal.writer import journal_path
+
+    checkpoint_file = security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
+    reading = read_checkpoint(checkpoint_file, keyring, copy_instance_id)
+    if reading.state is CheckpointState.UNVERIFIABLE and reading.reason is not UnverifiableReason.OTHER_INSTANCE:
+        raise _UnsettableCheckpoint
+    to_set_aside = [journal_path(security_journal_directory())]
+    if reading.state is CheckpointState.UNVERIFIABLE:
+        to_set_aside.append(checkpoint_file)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    moved: list[Path] = []
+    for original in to_set_aside:
+        if not original.exists():
+            continue
+        target = original.with_name(
+            f"{original.name}{_DESTINATION_JOURNAL_ASIDE_SUFFIX}{stamp}-{secrets.token_hex(2)}"
+        )
+        try:
+            original.replace(target)
+        except OSError as exc:
+            exc.moved_aside = moved  # type: ignore[attr-defined]
+            raise
+        moved.append(target)
+    return moved
+
+
+def _import_journal_after_restore(
+    settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
+) -> int:
+    """Importa el diario de la copia en un destino nuevo, sin ceremonia, solo si no se pierde ningun registro.
+
+    La unica excepcion a la regla de que las declaraciones se teclean: la copia ya se autentico con la clave y el
+    destino se evaluo como nuevo. Con perdida (`records_lost > 0`) o con cualquier fallo no se importa nada.
+    """
+    from melora.backup.errors import BackupError
+    from melora.backup.restore_plan import check_journal_export
+    from melora.platform.security_journal.checkpoint import CheckpointState
+    from melora.platform.security_journal.journal_import import JournalImportError, JournalImportRestoreFailed
+    from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
+    from melora.platform.security_journal.writer import JournalWrittenButNotClosed
+
+    from melora.platform.config import load_keyring_settings
+    from melora.platform.keyring import load_keyring_if_present
+
+    hint = _JOURNAL_IMPORT_HINT.format(directory=backup_directory)
+    not_imported = f"El diario de la copia NO se ha importado; la base está restaurada. {hint}"
+
+    # La clave se carga una vez y solo si existe: cargarla con la ruta que puede generar una dejaria una clave nueva
+    # sin que nadie la haya pedido.
+    try:
+        keyring = load_keyring_if_present(load_keyring_settings())
+    except ConfigurationError as exc:
+        print(f"No se puede leer la clave maestra ({type(exc).__name__}). {not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    if keyring is None:
+        print(f"No hay clave maestra para importar el diario. {not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+
+    try:
+        moved = _set_aside_destination_journal(keyring, copy_instance_id)
+    except _UnsettableCheckpoint:
+        print(
+            "El punto de control del destino no es verificable y no se sabe de quién es; no se ha tocado. "
+            f"{not_imported}",
+            file=sys.stderr,
+        )
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    except OSError as exc:
+        already = ", ".join(path.name for path in getattr(exc, "moved_aside", []))
+        print(
+            f"No se pudo apartar el diario o el punto de control del destino ({type(exc).__name__}); el diario de la "
+            "copia NO se ha importado."
+            + (f" Ya apartados, sin borrar: {already}." if already else "")
+            + f" La base está restaurada. {hint}",
+            file=sys.stderr,
+        )
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    if moved:
+        print("Apartados del destino (renombrados, no borrados): " + ", ".join(str(path) for path in moved))
+
+    try:
+        # Se vuelve a leer y a autenticar aqui: lo comprobado antes de `pg_restore` no se reutiliza.
+        export_file = check_journal_export(backup_directory, manifest)
+        export_block = manifest.journal_export
+        validation = asyncio.run(_validate_journal_import(settings, keyring, export_file, export_block))
+        if validation.records_lost:
+            print(
+                f"La exportación faltaría al menos {validation.records_lost} registro(s) del diario: eso exige la "
+                f"ceremonia. {not_imported}",
+                file=sys.stderr,
+            )
+            return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+        result = asyncio.run(_run_journal_import(settings, keyring, export_file, export_block, 0))
+    except JournalWrittenButNotClosed as exc:
+        print(
+            f"El diario ya está escrito pero no se cerró ({type(exc).__name__}). NO repitas la importación; "
+            "revisa el estado antes de arrancar los servicios.",
+            file=sys.stderr,
+        )
+        return 3
+    except RestoreStateNotLeftPending:
+        print(f"{_RESTORE_STATE_NOT_LEFT_MESSAGE}\n{not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    except JournalImportRestoreFailed as exc:
+        print(f"{exc}\n{not_imported}", file=sys.stderr)
+        return 3
+    except JournalImportError as exc:
+        print(f"{exc}\n{not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    except (BackupError, ConfigurationError, DatabaseUnavailableError, SQLAlchemyError, OSError) as exc:
+        print(f"Error ({type(exc).__name__}) al importar el diario. {not_imported}", file=sys.stderr)
+        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+
+    freshness = (
+        "La frescura queda atestiguada por el punto de control de la copia."
+        if result.checkpoint_state is CheckpointState.USABLE
+        else "La frescura NO se ha probado."
+    )
+    print(
+        f"Diario importado: {result.lines_imported} línea(s), hasta la generación {result.last_generation}. "
+        f"{freshness}"
+    )
+    return 3 if result.checkpoint_left_contradicting else 0
 
 
 def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> str | None:

@@ -1011,3 +1011,296 @@ async def test_the_normal_path_does_not_fire_the_last_resort(
 
     assert calls == []
     assert result.purge_notice is restore.PurgeNoticeStatus.ASSUMED_AFTER_PURGE
+
+
+class _AutoImportRun:
+    """Entorno de `melora restore` con la importacion automatica del diario: disco real en tmp_path, resto simulado."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, is_new: bool, records_lost: int) -> None:
+        from melora.backup import restore_guard, restore_plan
+        from melora.backup.new_instance_assessment import NewInstanceAssessment
+        from melora.entrypoints import cli
+        from melora.platform import config
+        from melora.platform.security_journal.checkpoint import (
+            CHECKPOINT_FILE_NAME,
+            CheckpointReading,
+            CheckpointState,
+            UnverifiableReason,
+        )
+        from melora.platform.security_journal.writer import journal_path
+
+        self.cli = cli
+        self.checkpoint_present_at_validation: bool | None = None
+        self.instance = tmp_path / "instance"
+        self.keyring_dir = tmp_path / "keyring"
+        self.instance.mkdir()
+        self.keyring_dir.mkdir()
+        self.journal = journal_path(self.instance)
+        self.checkpoint = self.keyring_dir / CHECKPOINT_FILE_NAME
+        self.journal.write_text("journal_initialized\n", encoding="utf-8")
+        self.checkpoint.write_text("checkpoint", encoding="utf-8")
+        self.imports: list[int] = []
+        self.validations = 0
+        self.purge_notice = restore.PurgeNoticeStatus.SETTLED
+        self.manifest = SimpleNamespace(
+            instance_id="x", finished_at="f", database=SimpleNamespace(alembic_revision="r"), journal_export={"lines": 1}
+        )
+        plan = SimpleNamespace(manifest=self.manifest)
+
+        monkeypatch.setattr(config, "security_journal_directory", lambda: self.instance)
+        monkeypatch.setattr(config, "security_journal_checkpoint_directory", lambda: self.keyring_dir)
+        verdict = SimpleNamespace(is_new_instance=True) if is_new else None
+        monkeypatch.setattr(cli, "_assess_restore_destination", lambda *a, **k: NewInstanceAssessment(verdict, None))
+        monkeypatch.setattr(restore_plan, "validate_backup", lambda directory: plan)
+        monkeypatch.setattr(restore_plan, "check_journal_export", lambda directory, manifest: tmp_path / "export")
+        from melora.platform import keyring as keyring_module
+        from melora.platform.security_journal import checkpoint as checkpoint_module
+
+        self.keyring: object | None = object()
+        self.keyring_loads = 0
+        self.checkpoint_reading = CheckpointReading(
+            CheckpointState.UNVERIFIABLE, reason=UnverifiableReason.OTHER_INSTANCE
+        )
+        self.checkpoint_state = CheckpointState.ABSENT
+        self.read_checkpoint_calls: list[str] = []
+
+        def fake_load_keyring_if_present(keyring_settings):
+            self.keyring_loads += 1
+            return self.keyring
+
+        def fake_read_checkpoint(path, keyring, instance_id):
+            self.read_checkpoint_calls.append(instance_id)
+            return self.checkpoint_reading
+
+        monkeypatch.setattr(keyring_module, "load_keyring_if_present", fake_load_keyring_if_present)
+        monkeypatch.setattr(config, "load_keyring_settings", lambda: object())
+        monkeypatch.setattr(checkpoint_module, "read_checkpoint", fake_read_checkpoint)
+
+        async def zero_connections(engine, settings):
+            return 0
+
+        async def fake_restore(directory, settings):
+            return SimpleNamespace(
+                plan=plan,
+                files=SimpleNamespace(media=0, artwork=0, avatars=0),
+                purge_notice=self.purge_notice,
+                purge_backup_taken_at=datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC),
+                purge_last_purge_at=datetime(2026, 11, 21, 8, 0, 0, tzinfo=UTC),
+            )
+
+        async def fake_validate(settings, keyring, export_file, export_block):
+            self.validations += 1
+            self.checkpoint_present_at_validation = self.checkpoint.exists()
+            return SimpleNamespace(records_lost=records_lost)
+
+        async def fake_import(settings, keyring, export_file, export_block, acknowledged):
+            self.imports.append(acknowledged)
+            return SimpleNamespace(
+                lines_imported=1,
+                last_generation=1,
+                checkpoint_left_contradicting=False,
+                checkpoint_state=self.checkpoint_state,
+            )
+
+        monkeypatch.setattr(restore_guard, "count_application_connections", zero_connections)
+        monkeypatch.setattr(restore, "restore_backup", fake_restore)
+        monkeypatch.setattr(cli, "_validate_journal_import", fake_validate)
+        monkeypatch.setattr(cli, "_run_journal_import", fake_import)
+
+    def run(self) -> int:
+        from argparse import Namespace
+
+        return self.cli._restore(_settings(), Namespace(backup_directory="copia", yes=True))
+
+    def set_aside_names(self, directory: Path) -> list[str]:
+        return [path.name for path in directory.iterdir() if ".replaced-by-restore-" in path.name]
+
+
+@pytest.fixture
+def auto_import(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    from melora.backup.new_instance_assessment import NewInstanceAssessment  # noqa: F401
+
+    media = tmp_path / "cli-media"
+    media.mkdir()
+    monkeypatch.setattr("melora.media.servable_audio.DEFAULT_MEDIA_ROOT", media)
+    from melora.entrypoints import cli
+
+    monkeypatch.setattr(cli, "_authenticated_copy_instance_id", lambda *args, **kwargs: "x")
+    options = getattr(request, "param", {})
+    return _AutoImportRun(
+        monkeypatch, tmp_path, is_new=options.get("is_new", True), records_lost=options.get("records_lost", 0)
+    )
+
+
+def test_a_new_instance_without_loss_imports_the_journal_and_sets_aside_the_destination_files(
+    auto_import: _AutoImportRun,
+) -> None:
+    code = auto_import.run()
+
+    assert code == 0
+    assert auto_import.imports == [0]
+    assert not auto_import.journal.exists() and not auto_import.checkpoint.exists()
+    (journal_aside,) = auto_import.set_aside_names(auto_import.instance)
+    (checkpoint_aside,) = auto_import.set_aside_names(auto_import.keyring_dir)
+    assert (auto_import.instance / journal_aside).read_text(encoding="utf-8") == "journal_initialized\n"
+    assert (auto_import.keyring_dir / checkpoint_aside).read_text(encoding="utf-8") == "checkpoint"
+
+
+@pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)
+def test_a_new_instance_with_loss_does_not_import_and_exits_4(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == []
+    assert "--accept-journal-loss" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("auto_import", [{"is_new": False}], indirect=True)
+def test_a_destination_not_proven_new_neither_sets_aside_nor_imports(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = auto_import.run()
+
+    assert code == 0
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.journal.exists() and auto_import.checkpoint.exists()
+    assert auto_import.set_aside_names(auto_import.instance) == []
+    assert "journal import-from-backup" in capsys.readouterr().out
+
+
+def test_a_failed_set_aside_does_not_import_and_says_what_was_already_set_aside(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real_replace = Path.replace
+
+    def failing_on_checkpoint(self: Path, target):
+        if self.name == auto_import.checkpoint.name:
+            raise PermissionError("denegado")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing_on_checkpoint)
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.checkpoint.exists()
+    (journal_aside,) = auto_import.set_aside_names(auto_import.instance)
+    assert journal_aside in capsys.readouterr().err
+
+
+def test_an_unsettled_purge_obligation_keeps_exit_3_and_does_not_import(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.purge_notice = restore.PurgeNoticeStatus.FAILED
+
+    code = auto_import.run()
+
+    assert code == 3
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.journal.exists() and auto_import.checkpoint.exists()
+    assert "NO se ha importado" in capsys.readouterr().err
+
+
+def test_a_checkpoint_of_the_copy_is_left_in_place_for_the_validation_to_use(auto_import: _AutoImportRun) -> None:
+    from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState
+
+    auto_import.checkpoint_reading = CheckpointReading(CheckpointState.USABLE, generation=1, sha256="a" * 64)
+
+    code = auto_import.run()
+
+    assert code == 0
+    assert auto_import.read_checkpoint_calls == ["x"]
+    assert auto_import.checkpoint_present_at_validation is True
+    assert auto_import.checkpoint.exists()
+    assert auto_import.set_aside_names(auto_import.keyring_dir) == []
+    assert not auto_import.journal.exists()
+    assert len(auto_import.set_aside_names(auto_import.instance)) == 1
+
+
+def test_a_checkpoint_of_another_instance_is_set_aside_not_deleted(auto_import: _AutoImportRun) -> None:
+    code = auto_import.run()
+
+    assert code == 0
+    assert auto_import.checkpoint_present_at_validation is False
+    (checkpoint_aside,) = auto_import.set_aside_names(auto_import.keyring_dir)
+    assert (auto_import.keyring_dir / checkpoint_aside).read_text(encoding="utf-8") == "checkpoint"
+
+
+@pytest.mark.parametrize("auto_import", [{"records_lost": 2}], indirect=True)
+def test_a_checkpoint_of_the_copy_with_lost_records_exits_4_and_does_not_import(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState
+
+    auto_import.checkpoint_reading = CheckpointReading(CheckpointState.USABLE, generation=9, sha256="b" * 64)
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == []
+    assert auto_import.validations == 1 and auto_import.checkpoint_present_at_validation is True
+    assert "ceremonia" in capsys.readouterr().err
+
+
+def test_an_unverifiable_checkpoint_of_unknown_origin_is_neither_touched_nor_imported(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState, UnverifiableReason
+
+    auto_import.checkpoint_reading = CheckpointReading(
+        CheckpointState.UNVERIFIABLE, reason=UnverifiableReason.INVALID_MAC
+    )
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.checkpoint.exists() and auto_import.journal.exists()
+    assert auto_import.set_aside_names(auto_import.keyring_dir) == []
+    assert "journal import-from-backup" in capsys.readouterr().err
+
+
+def test_without_a_master_key_nothing_is_imported_and_no_key_is_generated(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.keyring = None
+    monkeypatch.setattr(
+        auto_import.cli,
+        "_load_keyring_read_only",
+        lambda settings: pytest.fail("la importacion no debe generar una clave"),
+    )
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.keyring_loads == 1
+    assert auto_import.imports == [] and auto_import.validations == 0
+    assert auto_import.journal.exists() and auto_import.checkpoint.exists()
+    assert "journal import-from-backup" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("state_name", "expected", "unexpected"),
+    [
+        ("USABLE", "atestiguada por el punto de control", "NO se ha probado"),
+        ("ABSENT", "NO se ha probado", "atestiguada"),
+    ],
+)
+def test_the_freshness_message_follows_the_checkpoint_state(
+    auto_import: _AutoImportRun,
+    capsys: pytest.CaptureFixture[str],
+    state_name: str,
+    expected: str,
+    unexpected: str,
+) -> None:
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    auto_import.checkpoint_state = CheckpointState[state_name]
+
+    assert auto_import.run() == 0
+
+    out = capsys.readouterr().out
+    assert expected in out and unexpected not in out
