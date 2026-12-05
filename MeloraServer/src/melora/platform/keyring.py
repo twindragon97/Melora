@@ -42,8 +42,10 @@ import hmac
 import logging
 import os
 import secrets
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -479,6 +481,165 @@ def _generate_and_write_key(path: Path) -> bytes:
         path,
     )
     return key
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledKey:
+    """Resultado de instalar una clave aportada por el operador.
+
+    `key` lleva `repr=False` por el mismo motivo que `Keyring.keys_by_version`.
+    `set_aside_path` es donde quedó la clave que había antes (`None` si no había
+    ninguna): se aparta, nunca se borra, porque podría ser la única que descifra
+    algo guardado.
+    """
+
+    key: bytes = field(repr=False, compare=False)
+    set_aside_path: Path | None
+
+
+# Una clave válida ocupa 45 bytes con su salto de línea; 1 KiB da holgura de sobra y
+# evita leer un fichero arbitrario entero en memoria.
+_MAX_KEY_SOURCE_BYTES = 1024
+
+# `O_NOFOLLOW` no existe en Windows: `getattr` deja que el módulo importe allí.
+_NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
+
+
+def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
+    """Instala la clave de `source` como `destination`, apartando la que hubiera.
+
+    El proceso que llama ya corre con el usuario del servicio (el entrypoint baja
+    privilegios antes de lanzar la orden), así que el fichero nace con el
+    propietario correcto y no hace falta `chown`.
+
+    Orden pensado para no dejar nunca el llavero a medias: primero se valida el
+    origen entero sin tocar nada; después se escribe un temporal `0600` junto al
+    destino (mismo directorio, para que el `rename` sea atómico); sólo entonces se
+    aparta la clave anterior y se publica la nueva. Si algo falla antes de publicar,
+    se devuelve la anterior a su sitio.
+    """
+    key = _read_key_source(source)
+    had_previous_key = _key_file_exists(destination)
+    encoded_key = base64.b64encode(key) + b"\n"
+
+    temporary_path = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
+    set_aside_path: Path | None = None
+    published = False
+    try:
+        _write_private_file(temporary_path, encoded_key)
+        if had_previous_key:
+            set_aside_path = _unused_set_aside_path(destination)
+            os.rename(destination, set_aside_path)
+        os.replace(temporary_path, destination)
+        published = True
+        _fsync_directory(destination.parent)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        if published:
+            # La clave nueva ya está en su sitio: deshacerlo ahora sería peor.
+            previous_note = (
+                f" La clave anterior quedó en {set_aside_path}." if set_aside_path else ""
+            )
+            raise ConfigurationError(
+                f"La clave se instaló en {destination}, pero no se pudo confirmar su "
+                f"escritura en disco ({reason}).{previous_note}"
+            ) from exc
+        if set_aside_path is not None and not _put_back(set_aside_path, destination):
+            raise ConfigurationError(
+                f"No se pudo instalar la clave en {destination} ({reason}) y tampoco "
+                f"devolver la anterior a su sitio: está en {set_aside_path}. "
+                "Restáurela a mano antes de arrancar."
+            ) from exc
+        raise ConfigurationError(
+            f"No se pudo instalar la clave en {destination} ({reason}). "
+            "La clave anterior, si la había, sigue en su sitio."
+        ) from exc
+    finally:
+        _remove_leftover(temporary_path)
+
+    return InstalledKey(key=key, set_aside_path=set_aside_path)
+
+
+def _read_key_source(source: Path) -> bytes:
+    # Sin seguir enlaces: un enlace simbólico en la ruta del operador podría
+    # apuntar a cualquier fichero legible por el servicio.
+    try:
+        file_descriptor = os.open(source, os.O_RDONLY | _NO_FOLLOW_FLAG)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo abrir el fichero de clave {source} "
+            f"({exc.strerror or type(exc).__name__}); un enlace simbólico no se acepta."
+        ) from exc
+    try:
+        with os.fdopen(file_descriptor, "rb") as source_file:
+            # `fstat` sobre el descriptor ya abierto: comprobar la ruta y abrirla
+            # después dejaría una ventana para cambiarla entre medias.
+            if not stat.S_ISREG(os.fstat(source_file.fileno()).st_mode):
+                raise ConfigurationError(f"{source} no es un fichero regular.")
+            raw_content = source_file.read(_MAX_KEY_SOURCE_BYTES + 1)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo leer el fichero de clave {source} ({exc.strerror or type(exc).__name__})."
+        ) from exc
+    if len(raw_content) > _MAX_KEY_SOURCE_BYTES:
+        raise ConfigurationError(
+            f"El fichero de clave {source} supera {_MAX_KEY_SOURCE_BYTES} bytes: "
+            "no es una clave de Melora."
+        )
+    try:
+        text = raw_content.decode("ascii")
+    except UnicodeDecodeError:
+        raise ConfigurationError(f"El fichero de clave {source} no es texto ASCII.") from None
+    return _decode_key(text, origin=str(source))
+
+
+def _write_private_file(path: Path, content: bytes) -> None:
+    # `0600` desde la creación: con `chmod` después habría un instante con la
+    # clave legible según la máscara del proceso.
+    file_descriptor = os.open(
+        path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NO_FOLLOW_FLAG, _KEY_FILE_MODE
+    )
+    with os.fdopen(file_descriptor, "wb") as private_file:
+        private_file.write(content)
+        private_file.flush()
+        os.fsync(private_file.fileno())
+
+
+def _unused_set_aside_path(destination: Path) -> Path:
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return destination.with_name(
+        f"{destination.name}.set-aside-{timestamp}-{secrets.token_hex(4)}"
+    )
+
+
+def _put_back(set_aside_path: Path, destination: Path) -> bool:
+    try:
+        os.replace(set_aside_path, destination)
+    except OSError:
+        return False
+    return True
+
+
+def _fsync_directory(directory: Path) -> None:
+    # En Windows no se puede abrir un directorio para sincronizarlo.
+    if os.name != "posix":
+        return
+    directory_descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+
+
+def _remove_leftover(temporary_path: Path) -> None:
+    try:
+        temporary_path.unlink(missing_ok=True)
+    except OSError as exc:
+        _logger.warning(
+            "No se pudo borrar el fichero temporal %s (%s).",
+            temporary_path,
+            exc.strerror or type(exc).__name__,
+        )
 
 
 def _permissions_are_checkable() -> bool:
