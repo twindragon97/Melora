@@ -425,7 +425,7 @@ def test_con_la_bandera_importa_audita_y_el_mensaje_dice_el_limite_de_frescura(
 
     output = capsys.readouterr().out
     assert "5 línea(s) importada(s)" in output and "generación 5" in output
-    assert FRESHNESS_LIMIT in output and "frescura NO se ha probado" in output
+    assert FRESHNESS_LIMIT in output and "frescura NO se ha probado" in output and "atestiguada" not in output
     assert "2 línea(s) quedan por encima del espejo" in output and "generaciones 4 a 5" in output
     seams.run.assert_awaited_once()
     seams.audit.assert_awaited_once()
@@ -465,7 +465,11 @@ def _usable_result() -> JournalImportResult:
 
 
 def test_sin_frescura_probada_pone_el_aviso_con_la_marca_de_la_copia(
-    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from melora.backup.database_dump import parse_backup_mark
     from melora.backup.restore_notice_marker import RestoreNoticeState, read_restore_notice
@@ -477,6 +481,8 @@ def test_sin_frescura_probada_pone_el_aviso_con_la_marca_de_la_copia(
     notice = read_restore_notice(seams.instance_dir)
     assert notice.state is RestoreNoticeState.RAISED
     assert notice.backup_mark == parse_backup_mark(VALID_BACKUP_NAME)
+    output = capsys.readouterr().out
+    assert "NO se ha probado" in output and "atestiguada" not in output
 
 
 def test_con_el_punto_de_control_apartado_sigue_sin_frescura_probada_y_pone_el_aviso(
@@ -494,7 +500,11 @@ def test_con_el_punto_de_control_apartado_sigue_sin_frescura_probada_y_pone_el_a
 
 
 def test_con_frescura_probada_retira_el_aviso_de_una_restauracion_anterior(
-    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     from datetime import UTC, datetime
 
@@ -507,6 +517,34 @@ def test_con_frescura_probada_retira_el_aviso_de_una_restauracion_anterior(
     assert cli._journal_import_from_backup(settings, args) == 0
 
     assert read_restore_notice(seams.instance_dir).state is RestoreNoticeState.NONE
+    output = capsys.readouterr().out
+    assert "atestiguada" in output and "NO se ha probado" not in output
+    assert FRESHNESS_LIMIT in output
+
+
+def test_un_fallo_al_retirar_el_aviso_con_frescura_probada_sale_3_y_remite_al_operador(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def failing(*args, **kwargs):
+        raise OSError("detalle-secreto-de-disco")
+
+    monkeypatch.setattr(restore_notice_marker, "withdraw_restore_notice", failing)
+    seams.run.return_value = _usable_result()
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    captured = capsys.readouterr()
+    assert "OSError" in captured.err and "el operador debe retirar el fichero" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+    seams.audit.assert_awaited_once()
 
 
 def test_un_fallo_al_poner_el_aviso_sale_3_con_el_remedio_y_audita_igual(

@@ -7249,3 +7249,12 @@ decisión de producto, no un arreglo.
 **K. Las fechas del aviso no están autenticadas** (auditoría de la pieza 4). `raised_at` y `backup_mark` se leen de
 un fichero del volumen de instancia: quien escribe ahí puede falsearlas, lo que ven Owner y Admin y lo que queda en la
 fila del descarte. Exige acceso de operador, que también podría borrar el aviso. Límite conocido para PARAMETERS.
+
+**L. «Frescura probada» es más débil de lo que suena** (auditoría de S4). Un punto de control `USABLE` que va por
+detrás de la exportación se clasifica como correcto: atestigua que la copia no es más antigua que lo último firmado,
+no que no hubiera borrados de cuentas después de la copia. Es lo que el ADR define como frescura atestiguada; se anota
+para que PARAMETERS no lo venda como más.
+
+**M. La fila de auditoría de `journal import-from-backup` no dice si la frescura quedó probada** (revisión de S4). La
+de la importación automática sí registra `freshness_proven`; la manual no, aunque ahora también pone o retira el
+aviso. Paridad pendiente.

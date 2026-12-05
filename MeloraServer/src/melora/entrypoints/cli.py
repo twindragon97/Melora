@@ -607,7 +607,6 @@ def _import_journal_steps(
     """
     from melora.backup.errors import BackupError
     from melora.backup.restore_plan import check_journal_export
-    from melora.platform.security_journal.checkpoint import CheckpointState
     from melora.platform.security_journal.journal_import import JournalImportError, JournalImportRestoreFailed
     from melora.platform.security_journal.restore_pending import RestoreStateNotLeftPending
     from melora.platform.security_journal.writer import JournalWrittenButNotClosed
@@ -698,7 +697,7 @@ def _import_journal_steps(
         _exit_if_interrupted_after_journal_written(exc, journal_file)
         raise
 
-    freshness_proven = result.checkpoint_state is CheckpointState.USABLE
+    freshness_proven = _freshness_proven(result)
     notice_failure_remedy: str | None = None
     try:
         _settle_restore_notice(security_journal_directory(), freshness_proven, backup_directory)
@@ -724,20 +723,33 @@ def _import_journal_steps(
             raise SystemExit(3) from None
         return 3
 
-    freshness = (
-        "La frescura queda atestiguada por el punto de control de la copia."
-        if freshness_proven
-        else "La frescura NO se ha probado."
-    )
     print(
         f"Diario importado: {result.lines_imported} línea(s), hasta la generación {result.last_generation}. "
-        f"{freshness}"
+        f"{_freshness_sentence(freshness_proven)}"
     )
     if result.checkpoint_left_contradicting:
         print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
     if notice_failure_remedy is not None:
         print(notice_failure_remedy, file=sys.stderr)
     return 3 if result.checkpoint_left_contradicting or notice_failure_remedy is not None else 0
+
+
+def _freshness_proven(result: JournalImportResult) -> bool:
+    """El punto de control de la copia atestigua la frescura solo si es utilizable y no se aparto.
+
+    Un punto de control apartado por perdida de registros esta superado: ya no atestigua nada.
+    """
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    return result.checkpoint_state is CheckpointState.USABLE and not result.checkpoint_set_aside
+
+
+_FRESHNESS_PROVEN_SENTENCE = "La frescura queda atestiguada por el punto de control de la copia."
+_FRESHNESS_NOT_PROVEN_SENTENCE = "La frescura NO se ha probado."
+
+
+def _freshness_sentence(freshness_proven: bool) -> str:
+    return _FRESHNESS_PROVEN_SENTENCE if freshness_proven else _FRESHNESS_NOT_PROVEN_SENTENCE
 
 
 def _print_journal_written_without_audit(exc: BaseException, result: JournalImportResult) -> None:
@@ -809,7 +821,6 @@ def _journal_import_new_instance_summary(
     """Los hechos de la importacion automatica. Sin fecha si el nombre de la copia no es una marca canonica."""
     from melora.audit.entry import ChangeSummary, ImportedCheckpointState, InstanceId
     from melora.backup.database_dump import parse_backup_mark
-    from melora.platform.security_journal.checkpoint import CheckpointState
 
     return ChangeSummary.journal_imported_new_instance(
         InstanceId(copy_instance_id),
@@ -817,7 +828,7 @@ def _journal_import_new_instance_summary(
         result.lines_imported,
         result.last_generation,
         ImportedCheckpointState(result.checkpoint_state.value),
-        freshness_proven=result.checkpoint_state is CheckpointState.USABLE,
+        freshness_proven=_freshness_proven(result),
     )
 
 
@@ -1995,7 +2006,6 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     from melora.backup.errors import BackupError
     from melora.backup.restore_plan import check_directory_name, check_journal_export, read_backup_manifest
     from melora.platform.config import security_journal_directory
-    from melora.platform.security_journal.checkpoint import CheckpointState
     from melora.platform.security_journal.journal_import import (
         JournalImportError,
         JournalImportRestoreFailed,
@@ -2110,8 +2120,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         _exit_if_interrupted_after_journal_written(exc, journal_file, _journal_import_loss_leftover(records_lost))
         raise
 
-    # Con el punto de control apartado (`USABLE` pero superado) la frescura tampoco queda probada.
-    freshness_proven = result.checkpoint_state is CheckpointState.USABLE and not result.checkpoint_set_aside
+    freshness_proven = _freshness_proven(result)
     notice_failure_remedy: str | None = None
     try:
         _settle_restore_notice(security_journal_directory(), freshness_proven, backup_directory)
@@ -2144,7 +2153,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     print(
         f"Hecho: {result.lines_imported} línea(s) importada(s), hasta la generación {result.last_generation}.\n"
         f"{_describe_journal_import(result)}\n"
-        f"LÍMITE: {result.freshness_limit} La frescura NO se ha probado."
+        f"LÍMITE: {result.freshness_limit} {_freshness_sentence(freshness_proven)}"
     )
     if result.checkpoint_left_contradicting:
         print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)

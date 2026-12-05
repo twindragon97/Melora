@@ -1102,6 +1102,7 @@ class _AutoImportRun:
                 last_generation=1,
                 checkpoint_left_contradicting=self.checkpoint_left_contradicting,
                 checkpoint_state=self.checkpoint_state,
+                checkpoint_set_aside=False,
             )
 
         monkeypatch.setattr(restore_guard, "count_application_connections", zero_connections)
