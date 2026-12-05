@@ -348,7 +348,8 @@ services:
       - media:/data/media
       - artwork:/data/artwork
       - instance:/data/instance
-      - keyring:/keyring:ro
+      # Con escritura: `restore --key-file` instala la clave aportada aquí, apartando la anterior.
+      - keyring:/keyring
       # Solo lectura: una restauración no debe poder estropear la copia de la que lee.
       - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups:ro
 
