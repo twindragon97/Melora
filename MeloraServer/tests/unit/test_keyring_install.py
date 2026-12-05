@@ -11,7 +11,13 @@ import pytest
 
 from melora.platform import keyring as keyring_module
 from melora.platform.errors import ConfigurationError
-from melora.platform.keyring import KEY_LENGTH_BYTES, InstalledKey, install_key_from_file
+from melora.platform.keyring import (
+    KEY_LENGTH_BYTES,
+    InstalledKey,
+    check_key_destination_writable,
+    install_key,
+    install_key_from_file,
+)
 
 _NEW_KEY = bytes(range(100, 132))
 _OLD_KEY = bytes(range(32))
@@ -248,3 +254,115 @@ def test_si_no_se_puede_devolver_la_anterior_el_error_dice_donde_esta(
     assert set_aside[0].read_bytes() == _encoded(_OLD_KEY)
     assert str(set_aside[0]) in str(excinfo.value)
     assert not [entry for entry in destination.parent.iterdir() if entry.name.endswith(".tmp")]
+
+
+@pytest.mark.parametrize("length", [0, KEY_LENGTH_BYTES - 1, KEY_LENGTH_BYTES + 1])
+def test_install_key_rechaza_bytes_de_longitud_distinta(tmp_path: Path, length: int) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    with pytest.raises(ConfigurationError, match=f"mide {length} bytes") as excinfo:
+        install_key(b"\x07" * length, destination)
+
+    assert "\\x07" not in str(excinfo.value)
+    _assert_untouched(destination)
+
+
+def test_install_key_con_la_misma_clave_no_aparta_ni_escribe_nada(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    before = destination.stat().st_mtime_ns
+
+    result = install_key(_OLD_KEY, destination)
+
+    assert result.already_installed is True
+    assert result.set_aside_path is None
+    assert result.key == _OLD_KEY
+    assert destination.stat().st_mtime_ns == before
+    _assert_untouched(destination)
+
+
+def test_install_key_con_otra_clave_la_aparta_y_no_dice_ya_instalada(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    result = install_key(_NEW_KEY, destination)
+
+    assert result.already_installed is False
+    assert result.set_aside_path is not None
+    assert result.set_aside_path.read_bytes() == _encoded(_OLD_KEY)
+    assert destination.read_bytes() == _encoded(_NEW_KEY)
+
+
+def test_install_key_con_destino_ilegible_sigue_con_la_instalacion_normal(
+    tmp_path: Path,
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    destination.write_bytes(b"esto no es una clave\n")
+
+    result = install_key(_NEW_KEY, destination)
+
+    assert result.already_installed is False
+    assert result.set_aside_path is not None
+    assert result.set_aside_path.read_bytes() == b"esto no es una clave\n"
+    assert destination.read_bytes() == _encoded(_NEW_KEY)
+
+
+def test_check_destino_que_es_un_directorio_se_rechaza(tmp_path: Path) -> None:
+    destination = tmp_path / "secret.key"
+    destination.mkdir()
+
+    with pytest.raises(ConfigurationError, match="es un directorio"):
+        check_key_destination_writable(destination)
+
+
+def test_check_padre_inexistente_se_rechaza(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="no existe o no es un directorio"):
+        check_key_destination_writable(tmp_path / "no_hay" / "secret.key")
+
+
+def test_check_padre_que_es_un_fichero_se_rechaza(tmp_path: Path) -> None:
+    parent = tmp_path / "fichero"
+    parent.write_bytes(b"x")
+
+    with pytest.raises(ConfigurationError, match="no existe o no es un directorio"):
+        check_key_destination_writable(parent / "secret.key")
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="chmod 0500 sólo restringe en POSIX y no a root.",
+)
+def test_check_padre_de_solo_lectura_se_rechaza(tmp_path: Path) -> None:
+    parent = tmp_path / "keyring"
+    parent.mkdir()
+    parent.chmod(0o500)
+    try:
+        with pytest.raises(ConfigurationError, match="No se puede escribir"):
+            check_key_destination_writable(parent / "secret.key")
+    finally:
+        parent.chmod(0o700)
+
+
+def test_check_padre_no_escribible_se_rechaza_con_la_sonda_simulada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "keyring"
+    parent.mkdir()
+    real_open = os.open
+
+    def open_que_niega_la_sonda(path: object, *args: object, **kwargs: object) -> int:
+        if ".probe-" in Path(str(path)).name:
+            raise PermissionError(13, "Permission denied")
+        return real_open(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(keyring_module.os, "open", open_que_niega_la_sonda)
+
+    with pytest.raises(ConfigurationError, match="No se puede escribir"):
+        check_key_destination_writable(parent / "secret.key")
+
+
+def test_check_caso_bueno_no_deja_ningun_fichero(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    check_key_destination_writable(destination)
+    check_key_destination_writable(tmp_path / "keyring" / "otra.key")
+
+    _assert_untouched(destination)

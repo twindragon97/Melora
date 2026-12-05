@@ -495,6 +495,10 @@ class InstalledKey:
 
     key: bytes = field(repr=False, compare=False)
     set_aside_path: Path | None
+    # `True` cuando el destino ya tenía exactamente esta clave: no se escribió ni se
+    # apartó nada. Campo explícito (y no `set_aside_path=None`) porque `None` ya
+    # significa "no había clave anterior" y el operador debe poder distinguirlos.
+    already_installed: bool = False
 
 
 # Una clave válida ocupa 45 bytes con su salto de línea; 1 KiB da holgura de sobra y
@@ -506,20 +510,68 @@ _NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
 
 
 def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
-    """Instala la clave de `source` como `destination`, apartando la que hubiera.
+    """Lee y valida `source` e instala esa clave en `destination` (ver `install_key`)."""
+    return install_key(read_key_source(source), destination)
+
+
+def check_key_destination_writable(destination: Path) -> None:
+    """Falla pronto, sin efectos duraderos, si no se podrá instalar una clave en `destination`.
+
+    Un operador que actualiza la imagen pero conserva un compose viejo con el
+    llavero en sólo lectura debe enterarse antes de restaurar la base, no después.
+    """
+    _key_file_exists(destination)
+    parent = destination.parent
+    if not parent.is_dir():
+        raise ConfigurationError(
+            f"El directorio del llavero {parent} no existe o no es un directorio."
+        )
+    # `os.access` no ve montajes de sólo lectura ni ACL: se prueba de verdad.
+    probe_path = parent / f".{destination.name}.probe-{secrets.token_hex(8)}"
+    try:
+        file_descriptor = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _KEY_FILE_MODE)
+        os.close(file_descriptor)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se puede escribir en el directorio del llavero {parent} "
+            f"({exc.strerror or type(exc).__name__}). Monte el volumen del llavero con escritura."
+        ) from exc
+    finally:
+        _remove_leftover(probe_path)
+
+
+def _installed_key_equals(destination: Path, key: bytes) -> bool:
+    try:
+        current_key = _read_key_file(destination)
+    except ConfigurationError:
+        # Ilegible, con permisos laxos o mal formada: no es "la misma", se aparta.
+        return False
+    return hmac.compare_digest(current_key, key)
+
+
+def install_key(key: bytes, destination: Path) -> InstalledKey:
+    """Instala `key` (ya validada) como `destination`, apartando la que hubiera.
+
+    Recibe los bytes y no la ruta de origen para que lo instalado sea exactamente
+    lo que quien llama ya leyó y usó, sin una segunda lectura que pudiera cambiar.
+    Si el destino ya contiene esa misma clave no se toca nada.
 
     El proceso que llama ya corre con el usuario del servicio (el entrypoint baja
     privilegios antes de lanzar la orden), así que el fichero nace con el
     propietario correcto y no hace falta `chown`.
 
-    Orden pensado para no dejar nunca el llavero a medias: primero se valida el
-    origen entero sin tocar nada; después se escribe un temporal `0600` junto al
+    Orden pensado para no dejar nunca el llavero a medias: primero se escribe un temporal `0600` junto al
     destino (mismo directorio, para que el `rename` sea atómico); sólo entonces se
     aparta la clave anterior y se publica la nueva. Si algo falla antes de publicar,
     se devuelve la anterior a su sitio.
     """
-    key = read_key_source(source)
+    if len(key) != KEY_LENGTH_BYTES:
+        raise ConfigurationError(
+            f"La clave a instalar mide {len(key)} bytes; debe medir {KEY_LENGTH_BYTES}."
+        )
     had_previous_key = _key_file_exists(destination)
+    if had_previous_key and _installed_key_equals(destination, key):
+        return InstalledKey(key=key, set_aside_path=None, already_installed=True)
     encoded_key = base64.b64encode(key) + b"\n"
 
     temporary_path = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
