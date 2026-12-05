@@ -127,28 +127,33 @@ docker compose exec postgres cat /run/melora/db/superuser/password
   Tras restaurar, la instancia no está lista hasta que `api` reconcilia al arrancar. En una máquina nueva, los cuatro
   roles deben existir antes (los crea el script de inicialización con el volumen `pgdata` vacío).
 
-- Tras **cualquier** restauración todas las sesiones quedan revocadas: avisa a los usuarios de que tendrán que volver
-  a entrar.
-- **No pares el contenedor `restore` a mano** (`docker stop`, cerrar la ventana) mientras trabaja: una parada del contenedor lo
-  corta sin decir en qué punto quedó. (Con `--key-file`, un Ctrl-C sí deja un mensaje con el estado y sale con 3).
+- Tras **cualquier** restauración, al arrancar `api` se revocan todas las sesiones y se anulan las invitaciones y los
+  restablecimientos de contraseña pendientes: avisa a los usuarios de que tendrán que volver a entrar.
+- **No interrumpas `restore` mientras trabaja** (`docker stop`, cerrar la ventana, Ctrl-C): puede cortarlo sin decir
+  en qué punto quedó. Sólo con `--key-file`, un Ctrl-C mientras se restaura la base o se instala la clave deja un
+  mensaje con el estado y sale con 3.
 
 ### Llevar Melora a otra máquina
 
 En la máquina nueva (B), con la copia de la antigua (A):
 
-1. Instala y arranca B una vez como en los apartados 1-4. Después para `api` y `worker`.
-2. Deja la copia en `/backups`, es decir, en `MELORA_BACKUP_HOST_PATH` o en el volumen `backups`, con el propietario
-   ajustado.
+1. Instala y arranca B una vez como en los apartados 1-4. Después para `api` y `worker`. **No uses B entre medias**:
+   cambiar la contraseña del Owner, un restablecimiento o un traspaso hacen que B deje de contar como nueva, y
+   entonces el diario de seguridad de A no se importa solo (entrar o reiniciar no afecta).
+2. Deja la copia en `/backups`, es decir, en `MELORA_BACKUP_HOST_PATH` o en el volumen `backups`, legible por el
+   usuario del servicio (PUID:PGID, `1000:1000` si no los fijaste en `.env`).
 3. Lleva la clave maestra de A, de una de estas dos formas:
    - **Recomendado: el volumen `keyring` de A entero**, en lugar del de B y **antes** de restaurar. Además de la
-     clave lleva el punto de control del diario de A, que demuestra que la copia es la más reciente. Luego:
+     clave lleva el punto de control del diario de A, que permite comprobar si la copia es la más reciente. Si no lo
+     es, `restore` sale con 4 y el diario exige la ceremonia (tabla de abajo). Luego:
 
      ```sh
      docker compose run --rm restore /backups/<copia> --yes
      ```
 
    - **Sólo el fichero `secret.key` de A**, con `--key-file`. El fichero tiene que verse dentro del contenedor, por
-     ejemplo montado en sólo lectura:
+     ejemplo montado en sólo lectura, y ser legible por PUID (si la ruta del anfitrión no existe, Docker monta un
+     directorio vacío y `restore` se niega con «no es un fichero regular»):
 
      ```sh
      docker compose run --rm -v /ruta/en/el/anfitrion/secret.key:/run/clave-de-a:ro restore /backups/<copia> --yes --key-file /run/clave-de-a
@@ -156,8 +161,9 @@ En la máquina nueva (B), con la copia de la antigua (A):
 
      `restore` comprueba con esa clave que la copia es auténtica y la instala en el llavero de B **después** de
      restaurar la base. La clave que B tuviera la aparta junto a ella (`secret.key.set-aside-<fecha>-<aleatorio>`), no la
-     borra. Como sin el punto de control de A Melora no puede saber si la copia es la más reciente, Administración
-     muestra un aviso permanente: una cuenta borrada en A **después** de la copia puede haber vuelto.
+     borra. Como sin el punto de control de A Melora no puede saber si la copia es la más reciente, al importar el
+     diario Administración muestra un aviso que se mantiene hasta que el Owner lo descarte: una cuenta borrada en A
+     **después** de la copia puede haber vuelto.
 4. Arranca: `docker compose up -d api worker`.
 
 `--key-file` se niega (código 2, sin tocar nada) si `MELORA_SECRET_KEY` o `MELORA_SECRET_KEY_FILE` están puestas, o si
@@ -176,10 +182,10 @@ las borra. Se pueden borrar a mano.
 
 | código | significa | qué hacer |
 |---|---|---|
-| 0 | restaurada | arrancar `api` y `worker` |
+| 0 | restaurada | arrancar `api` y `worker`. Si la salida muestra la orden `melora journal import-from-backup`, el diario **no** se importó (B no contaba como nueva): sigue esa indicación |
 | 1 | falló; la base queda como estaba | corregir la causa y repetir |
 | 2 | se negó; no se cambió nada | leer el motivo, corregirlo y repetir |
-| 3 | la base **ya está restaurada** y queda un paso manual (p. ej. instalar la clave) | seguir el mensaje; **no repetir** la restauración |
+| 3 | la base **ya está restaurada** (tras un Ctrl-C, **puede** estarlo) y queda un paso manual (p. ej. instalar la clave) | seguir el mensaje; **no repetir** la restauración sin comprobar la base |
 | 4 | la base está restaurada, pero el diario de seguridad de la copia **no** se importó | seguir el mensaje; puede exigir la ceremonia `melora journal import-from-backup <copia> --accept-journal-loss` desde un terminal |
 
 Detalle: `docs/decisions/0044-m25-backup-and-restore.md`, `docs/specifications/m25-backup.md` y el apartado
