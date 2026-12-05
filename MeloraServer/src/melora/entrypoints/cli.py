@@ -2150,10 +2150,16 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
             raise SystemExit(3) from None
         return 3
 
+    # El límite dice que la frescura no se puede probar; con frescura atestiguada se contradiría.
+    freshness_line = (
+        _freshness_sentence(freshness_proven)
+        if freshness_proven
+        else f"LÍMITE: {result.freshness_limit} {_freshness_sentence(freshness_proven)}"
+    )
     print(
         f"Hecho: {result.lines_imported} línea(s) importada(s), hasta la generación {result.last_generation}.\n"
         f"{_describe_journal_import(result)}\n"
-        f"LÍMITE: {result.freshness_limit} {_freshness_sentence(freshness_proven)}"
+        f"{freshness_line}"
     )
     if result.checkpoint_left_contradicting:
         print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)

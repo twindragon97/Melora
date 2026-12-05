@@ -519,7 +519,7 @@ def test_con_frescura_probada_retira_el_aviso_de_una_restauracion_anterior(
     assert read_restore_notice(seams.instance_dir).state is RestoreNoticeState.NONE
     output = capsys.readouterr().out
     assert "atestiguada" in output and "NO se ha probado" not in output
-    assert FRESHNESS_LIMIT in output
+    assert FRESHNESS_LIMIT not in output and "LÍMITE" not in output
 
 
 def test_un_fallo_al_retirar_el_aviso_con_frescura_probada_sale_3_y_remite_al_operador(
