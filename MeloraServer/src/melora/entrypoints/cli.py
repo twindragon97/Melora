@@ -826,7 +826,11 @@ def _import_journal_after_restore(
     progress = _JournalImportProgress()
     try:
         return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id, progress, supplied_keyring)
-    except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
+    except BaseException as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» o 130 sin aviso serian falsos
+        if isinstance(exc, SystemExit):
+            raise
+        # Un Ctrl-C (o similar) tambien cae aqui: sin esto sale 130 y sin mensaje con la base ya restaurada.
+        what_happened = "Error inesperado" if isinstance(exc, Exception) else "Interrupción"
         journal_written = False
         # Antes de apartar el diario del destino, el contenido que haya es del propio destino y no prueba que la
         # importacion escribiera nada.
@@ -853,7 +857,7 @@ def _import_journal_after_restore(
                 )
         # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
         print(
-            f"Error inesperado ({type(exc).__name__}) al importar el diario. "
+            f"{what_happened} ({type(exc).__name__}) al importar el diario. "
             + (f"Apartados del destino (renombrados, no borrados): {already}. " if already else "")
             + advice,
             file=sys.stderr,

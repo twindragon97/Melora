@@ -1636,6 +1636,51 @@ def test_an_interrupt_after_the_journal_was_written_exits_3(
     assert "KeyboardInterrupt" in capsys.readouterr().err
 
 
+def test_an_interrupt_before_the_journal_was_written_exits_4_and_says_the_database_is_restored(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        auto_import.cli, "_run_journal_import", _failing_import(KeyboardInterrupt(), auto_import, False)
+    )
+
+    code = auto_import.run()
+
+    assert code == 4
+    err = capsys.readouterr().err
+    assert "Interrupción (KeyboardInterrupt)" in err
+    assert "La base está restaurada y el diario NO se ha importado" in err
+    assert "journal import-from-backup" in err
+
+
+def test_an_interrupt_before_anything_was_set_aside_exits_4_with_the_hint(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupted(settings, after_restore=False):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(auto_import.cli, "_application_services_block", interrupted)
+
+    code = auto_import.run()
+
+    assert code == 4
+    assert auto_import.imports == []
+    assert auto_import.journal.exists() and auto_import.checkpoint.exists()
+    err = capsys.readouterr().err
+    assert "la base está restaurada" in err.lower() and "journal import-from-backup" in err
+    assert "apártalo" in err
+
+
+def test_a_system_exit_during_the_automatic_import_keeps_its_code(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auto_import.cli, "_run_journal_import", _failing_import(SystemExit(7), auto_import, False))
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    assert raised.value.code == 7
+
+
 def test_open_application_connections_after_the_restore_set_nothing_aside_and_exit_4(
     auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

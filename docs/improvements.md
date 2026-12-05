@@ -7287,8 +7287,8 @@ aviso. Paridad pendiente.
 - **`FOREIGN_OWNER` detectado ya en la instalación** (sólo por una carrera tras la comprobación previa): el mensaje
   mezcla «repite la orden» con «copia el fichero a mano», y repetir la orden vuelve a restaurar la base. No es
   regresión.
-- **Ctrl-C durante la importación automática del diario, antes de escribirlo**, sale con 130 y sin mensaje, con la
-  base ya restaurada. La red de esa fase sólo atrapa `Exception`, y la conversión a 3 sólo ocurre si el diario ya
+- **[CERRADO 2026-12-05, R3]** **Ctrl-C durante la importación automática del diario, antes de escribirlo**, salía
+  con 130 y sin mensaje, con la base ya restaurada. Ahora sale con 4 y con el estado. La red de esa fase sólo atrapa `Exception`, y la conversión a 3 sólo ocurre si el diario ya
   tiene contenido. Lo mismo pasa sin `--key-file`. El README sólo promete el mensaje durante la restauración de la base
   y la instalación de la clave. Arreglo posible: tratar esa fase igual que las otras dos, con salida 4 y la pista de
   `import-from-backup`.

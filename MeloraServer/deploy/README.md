@@ -130,8 +130,8 @@ docker compose exec postgres cat /run/melora/db/superuser/password
 - Tras **cualquier** restauración, al arrancar `api` se revocan todas las sesiones y se anulan las invitaciones y los
   restablecimientos de contraseña pendientes: avisa a los usuarios de que tendrán que volver a entrar.
 - **No interrumpas `restore` mientras trabaja** (`docker stop`, cerrar la ventana, Ctrl-C): puede cortarlo sin decir
-  en qué punto quedó. Sólo con `--key-file`, un Ctrl-C mientras se restaura la base o se instala la clave deja un
-  mensaje con el estado y sale con 3.
+  en qué punto quedó. Un Ctrl-C mientras se importa el diario deja un mensaje con el estado y sale con 4 (o 3 si el
+  diario ya se escribió); con `--key-file`, también mientras se restaura la base o se instala la clave (sale con 3).
 
 ### Llevar Melora a otra máquina
 
