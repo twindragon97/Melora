@@ -1,8 +1,8 @@
 """Lectura del destino de una restauracion contra PostgreSQL de verdad.
 
-`read_mirror_state_if_present` solo debe devolver `None` cuando la tabla del espejo no existe o no tiene su fila
-unica. Cualquier otro fallo de base (aqui, una columna ausente) tiene que propagarse: tomarlo por «destino sin
-migrar» haria pasar por instancia nueva una base que no se pudo leer.
+`read_mirror_state_if_present` solo debe devolver `None` cuando la tabla del espejo no existe. Cualquier otro fallo
+de base (una tabla sin su fila, una columna ausente, la otra tabla del espejo ausente) tiene que propagarse: tomarlo
+por «destino sin migrar» haria pasar por instancia nueva una base que no se pudo leer.
 
 Los casos sin tabla, sin fila o con tabla incompleta viven en un esquema temporal propio de cada prueba, al que el
 motor de la prueba apunta con `search_path`: no se toca la tabla real de la base compartida.
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import NoResultFound, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -114,10 +114,33 @@ async def test_reads_the_real_mirror_row(test_db_env: Settings, temporary_engine
     assert state.generation == int(row.journal_generation)
 
 
-async def test_returns_none_when_the_row_is_missing(test_db_env: Settings, temporary_engine: SchemaFactory) -> None:
+async def test_propagates_when_the_row_is_missing(test_db_env: Settings, temporary_engine: SchemaFactory) -> None:
+    # Una tabla sin su fila unica es una anomalia, no un primer arranque.
     engine = await temporary_engine("norow", "instance_id uuid NOT NULL, journal_generation bigint NOT NULL")
 
-    assert await read_mirror_state_if_present(engine) is None
+    with pytest.raises(NoResultFound):
+        await read_mirror_state_if_present(engine)
+
+
+async def test_propagates_when_only_the_entry_table_is_missing(
+    test_db_env: Settings, temporary_engine: SchemaFactory
+) -> None:
+    # Con `security_journal_state` presente pero sin `security_journal_entry` a la vista, el 42P01 no es «sin migrar».
+    engine = await temporary_engine("noentry", "instance_id uuid NOT NULL, journal_generation bigint NOT NULL")
+    async with engine.connect() as connection:
+        schema = (await connection.execute(text("SELECT current_schema()"))).scalar_one()
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO security_journal_state (instance_id, journal_generation) VALUES (:id, 1)"),
+            {"id": uuid.uuid4()},
+        )
+    isolated = _engine(test_db_env, schema)
+
+    try:
+        with pytest.raises(ProgrammingError, match="security_journal_entry"):
+            await read_mirror_state_if_present(isolated)
+    finally:
+        await isolated.dispose()
 
 
 async def test_returns_none_when_the_table_is_missing(test_db_env: Settings, temporary_engine: SchemaFactory) -> None:
@@ -157,6 +180,7 @@ def _assess_against(engine: AsyncEngine, tmp_path: Path, destination_instance_id
     return lambda: assess_new_instance(
         copy_directory=copy_directory,
         copy_instance_id=_COPY_INSTANCE_ID,
+        backup_root=tmp_path / "backups",
         keyring=_KEYRING,
         journal_file=journal_file,
         checkpoint_file=tmp_path / "journal.checkpoint",

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, NoResultFound, ProgrammingError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.engine import create_app_engine
@@ -130,24 +130,23 @@ async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
     return state
 
 
-_UNDEFINED_TABLE_SQLSTATE = "42P01"
+_STATE_TABLE_EXISTS_SQL = text("SELECT to_regclass('security_journal_state') IS NOT NULL")
 
 
 async def read_mirror_state_if_present(engine: AsyncEngine) -> MirrorState | None:
-    """Como `read_mirror_state`, pero `None` si la base aun no tiene la tabla del espejo (destino sin migrar).
+    """Como `read_mirror_state`, pero `None` solo si la tabla del espejo no existe (destino sin migrar).
 
-    Una tabla sin la fila unica tambien es `None`. Cualquier otro error de base se propaga.
+    La ausencia se comprueba de forma explicita en la misma conexion y con el `search_path` vigente. Todo lo demas
+    se propaga: una tabla sin su fila unica (`NoResultFound`) es una anomalia, no un primer arranque, y un error
+    de la otra tabla del espejo con el estado presente tampoco es un destino sin migrar.
     """
-    try:
-        return await read_mirror_state(engine)
-    except NoResultFound:
-        return None
-    except ProgrammingError as error:
-        sqlstate = getattr(error.orig, "sqlstate", None)
-        # Solo la tabla ausente: una columna ausente tambien dice «does not exist» y no es un destino sin migrar.
-        if sqlstate == _UNDEFINED_TABLE_SQLSTATE:
+    async with engine.connect() as connection:
+        if not (await connection.execute(_STATE_TABLE_EXISTS_SQL)).scalar_one():
+            await connection.rollback()
             return None
-        raise
+        state = await read_mirror_state_on(connection)
+        await connection.rollback()
+    return state
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _FileTail | None:

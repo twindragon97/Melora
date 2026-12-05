@@ -449,7 +449,9 @@ def _assess_restore_destination(
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.backup.new_instance_assessment import assess_new_instance
+    from pathlib import Path
+
+    from melora.backup.new_instance_assessment import NewInstanceAssessment, assess_new_instance
     from melora.platform.config import (
         load_keyring_settings,
         security_journal_checkpoint_directory,
@@ -469,14 +471,20 @@ def _assess_restore_destination(
 
     try:
         keyring = load_keyring_if_present(load_keyring_settings())
-    except Exception:  # noqa: BLE001 - la comprobacion de clave es otra pieza; aqui solo se informa
-        keyring = None
+        journal_file = journal_path(security_journal_directory())
+        checkpoint_file = security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
+        backup_root = Path(settings.backup_dir)
+    except Exception as error:  # noqa: BLE001 - un fallo al preparar las entradas es «no se pudo comprobar»
+        return NewInstanceAssessment(
+            None, f"no se pudieron preparar las entradas de la comprobación ({type(error).__name__})"
+        )
     return assess_new_instance(
         copy_directory=backup_directory,
         copy_instance_id=copy_instance_id,
+        backup_root=backup_root,
         keyring=keyring,
-        journal_file=journal_path(security_journal_directory()),
-        checkpoint_file=security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME,
+        journal_file=journal_file,
+        checkpoint_file=checkpoint_file,
         read_destination_state=lambda: asyncio.run(read_state()),
     )
 

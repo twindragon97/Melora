@@ -20,6 +20,7 @@ from melora.backup.new_instance import (
     judge_new_instance,
 )
 from melora.platform.keyring import Keyring
+from melora.platform.safe_read import path_presence
 from melora.platform.security_journal.checkpoint import CheckpointReading, read_checkpoint
 from melora.platform.security_journal.reconcile import read_journal_fields
 from melora.platform.security_journal.startup import MirrorState
@@ -45,14 +46,20 @@ def assess_new_instance(
     *,
     copy_directory: Path,
     copy_instance_id: str,
+    backup_root: Path,
     keyring: Keyring | None,
     journal_file: Path,
     checkpoint_file: Path,
     read_destination_state: Callable[[], MirrorState | None],
     read_journal: Callable[[Path], list[dict[str, Any]]] = read_journal_fields,
     read_checkpoint_file: Callable[[Path, Keyring, str], CheckpointReading] = read_checkpoint,
+    journal_presence: Callable[[Path], bool | None] = path_presence,
 ) -> NewInstanceAssessment:
-    """Lee las entradas reales y las juzga. No lanza por fallos de lectura: los devuelve como `could_not_check`."""
+    """Lee las entradas reales y las juzga. No lanza por fallos de lectura: los devuelve como `could_not_check`.
+
+    Las copias hermanas se listan en `backup_root/<copy_instance_id>`, no en la carpeta de la copia dada: una copia
+    movida fuera de su carpeta de instancia no vería las más recientes y pasaría por nueva.
+    """
     if keyring is None:
         return NewInstanceAssessment(None, "no se pudo cargar el llavero")
     try:
@@ -62,12 +69,19 @@ def assess_new_instance(
     destination_state = (
         None if mirror is None else DestinationJournalState(mirror.generation, mirror.instance_id)
     )
+    instance_directory = backup_root / copy_instance_id
     try:
-        sibling_names = os.listdir(copy_directory.parent)
+        resolved_instance_directory = instance_directory.resolve(strict=True)
+        sibling_names = os.listdir(instance_directory)
     except OSError as error:
         return NewInstanceAssessment(None, f"no se pudo listar las copias hermanas ({type(error).__name__})")
+    if copy_directory.is_symlink() or copy_directory.resolve().parent != resolved_instance_directory:
+        return NewInstanceAssessment(None, "la copia no está en la carpeta de copias de su instancia")
 
-    records = _read_destination_records(journal_file, read_journal)
+    journal_exists = journal_presence(journal_file)
+    if journal_exists is None:
+        return NewInstanceAssessment(None, "no se pudo comprobar si existe el fichero del diario del destino")
+    records = _read_destination_records(journal_file, journal_exists, read_journal)
     checkpoint = read_checkpoint_file(checkpoint_file, keyring, copy_instance_id)
     verdict = judge_new_instance(
         copy_instance_id=copy_instance_id,
@@ -81,15 +95,17 @@ def assess_new_instance(
 
 
 def _read_destination_records(
-    journal_file: Path, read_journal: Callable[[Path], list[dict[str, Any]]]
+    journal_file: Path, journal_exists: bool, read_journal: Callable[[Path], list[dict[str, Any]]]
 ) -> list[Mapping[str, Any]] | None:
     """`None` solo si el fichero no existe; uno que existe y no se puede leer o validar cuenta como historia.
 
     La lista vacia que se devuelve en ese caso nunca es un diario recien creado (ese tiene un registro), asi que el
-    juicio la trata como historia.
+    juicio la trata como historia. Un enlace simbolico en lugar del fichero tambien es historia: no se sigue.
     """
-    if not journal_file.exists():
+    if not journal_exists:
         return None
+    if journal_file.is_symlink():
+        return []
     try:
         return list(read_journal(journal_file))
     except Exception:  # noqa: BLE001 - ilegible, roto o vacio: no se puede decir que este recien creado

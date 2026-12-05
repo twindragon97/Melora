@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -32,8 +33,10 @@ def test_valorar_el_destino_sin_clave_no_crea_ningun_fichero_de_clave(
     monkeypatch.setattr(config_module, "security_journal_checkpoint_directory", lambda: tmp_path / "checkpoint")
     monkeypatch.setattr(new_instance_assessment, "assess_new_instance", fake_assess)
 
-    result = cli._assess_restore_destination(object(), tmp_path, "copy-instance")  # type: ignore[arg-type]
+    destination_settings = SimpleNamespace(backup_dir=str(tmp_path / "backups"))
+    result = cli._assess_restore_destination(destination_settings, tmp_path, "copy-instance")  # type: ignore[arg-type]
 
     assert result == "valoracion"
+    assert seen["backup_root"] == tmp_path / "backups"
     assert seen["keyring"] is None
     assert list(key_directory.iterdir()) == []
