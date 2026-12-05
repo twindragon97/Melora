@@ -491,6 +491,12 @@ class InstalledKey:
     `set_aside_path` es donde quedó la clave que había antes (`None` si no había
     ninguna): se aparta, nunca se borra, porque podría ser la única que descifra
     algo guardado.
+
+    `durability_confirmed` es `False` si la clave quedó publicada pero el `fsync` del
+    directorio falló: la clave está instalada, aunque un corte de luz inmediato podría
+    perder la publicación. `previous_key_was_exposed` es `True` si la clave apartada era
+    legible por grupo u otros (o no se pudo comprobar o corregir): debe valorarse como
+    comprometida. Ninguno de los dos es un error de instalación.
     """
 
     key: bytes = field(repr=False, compare=False)
@@ -499,6 +505,8 @@ class InstalledKey:
     # apartó nada. Campo explícito (y no `set_aside_path=None`) porque `None` ya
     # significa "no había clave anterior" y el operador debe poder distinguirlos.
     already_installed: bool = False
+    durability_confirmed: bool = True
+    previous_key_was_exposed: bool = False
 
 
 # Una clave válida ocupa 45 bytes con su salto de línea; 1 KiB da holgura de sobra y
@@ -508,11 +516,6 @@ _MAX_KEY_SOURCE_BYTES = 1024
 # `O_NOFOLLOW` no existe en Windows: `getattr` deja que el módulo importe allí.
 _NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
 _NON_BLOCKING_FLAG = getattr(os, "O_NONBLOCK", 0)
-
-
-def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
-    """Lee y valida `source` e instala esa clave en `destination` (ver `install_key`)."""
-    return install_key(read_key_source(source), destination)
 
 
 def check_key_destination_writable(destination: Path) -> None:
@@ -578,25 +581,13 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
 
     temporary_path = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
     set_aside_path: Path | None = None
-    published = False
     try:
         _write_private_file(temporary_path, encoded_key)
         if had_previous_key:
             set_aside_path = _set_aside_by_hard_link(destination)
         os.replace(temporary_path, destination)
-        published = True
-        _fsync_directory(destination.parent)
     except OSError as exc:
         reason = exc.strerror or type(exc).__name__
-        if published:
-            # La clave nueva ya está en su sitio: deshacerlo ahora sería peor.
-            previous_note = (
-                f" La clave anterior quedó en {set_aside_path}." if set_aside_path else ""
-            )
-            raise ConfigurationError(
-                f"La clave se instaló en {destination}, pero no se pudo confirmar su "
-                f"escritura en disco ({reason}).{previous_note}"
-            ) from exc
         if set_aside_path is not None and not _remove_set_aside_duplicate(set_aside_path):
             raise ConfigurationError(
                 f"No se pudo instalar la clave en {destination} ({reason}). La clave "
@@ -610,7 +601,58 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
     finally:
         _remove_leftover(temporary_path)
 
-    return InstalledKey(key=key, set_aside_path=set_aside_path)
+    # Desde aquí la clave nueva ya está publicada: nada de lo que sigue puede deshacerla
+    # ni hacer creer a quien llama que no se instaló.
+    durability_confirmed = _try_to_sync_directory(destination.parent)
+    previous_key_was_exposed = set_aside_path is not None and _restrict_set_aside(set_aside_path)
+    return InstalledKey(
+        key=key,
+        set_aside_path=set_aside_path,
+        durability_confirmed=durability_confirmed,
+        previous_key_was_exposed=previous_key_was_exposed,
+    )
+
+
+def _try_to_sync_directory(directory: Path) -> bool:
+    try:
+        _fsync_directory(directory)
+    except OSError as exc:
+        _logger.warning(
+            "La clave se publicó en %s pero no se pudo confirmar su escritura en disco (%s).",
+            directory,
+            exc.strerror or type(exc).__name__,
+        )
+        return False
+    return True
+
+
+def _restrict_set_aside(set_aside_path: Path) -> bool:
+    """Deja la clave apartada en `0600`; devuelve `True` si estuvo (o pudo quedar) expuesta.
+
+    Se hace después de publicar la nueva: el enlace duro comparte inodo con la clave que
+    estaba en uso, y cambiar el modo antes habría tocado el fichero en uso. La clave
+    anterior con permisos laxos no se corrige en silencio: quien llama debe avisar de que
+    pudo leerla otro usuario.
+    """
+    if not _permissions_are_checkable():
+        return False
+    try:
+        mode = os.stat(set_aside_path).st_mode
+        if not mode_exposes_key_to_group_or_others(mode):
+            return False
+        _logger.warning(
+            "La clave anterior apartada en %s era legible por grupo u otros (modo %04o).",
+            set_aside_path,
+            mode & 0o777,
+        )
+        os.chmod(set_aside_path, _KEY_FILE_MODE)
+    except OSError as exc:
+        _logger.warning(
+            "No se pudo restringir la clave apartada %s a 0600 (%s).",
+            set_aside_path,
+            exc.strerror or type(exc).__name__,
+        )
+    return True
 
 
 def read_key_source(source: Path) -> bytes:

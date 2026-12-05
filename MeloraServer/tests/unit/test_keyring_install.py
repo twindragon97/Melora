@@ -1,4 +1,4 @@
-"""Instalación de una clave maestra aportada por el operador (`install_key_from_file`)."""
+"""Instalación de una clave maestra aportada por el operador (`install_key`)."""
 
 from __future__ import annotations
 
@@ -16,11 +16,15 @@ from melora.platform.keyring import (
     InstalledKey,
     check_key_destination_writable,
     install_key,
-    install_key_from_file,
+    read_key_source,
 )
 
 _NEW_KEY = bytes(range(100, 132))
 _OLD_KEY = bytes(range(32))
+
+
+def _install_from_source(source: Path, destination: Path) -> InstalledKey:
+    return install_key(read_key_source(source), destination)
 
 
 def _encoded(key: bytes) -> bytes:
@@ -51,7 +55,7 @@ def test_instala_la_clave_cuando_no_habia_ninguna(tmp_path: Path) -> None:
     keyring_dir.mkdir()
     destination = keyring_dir / "secret.key"
 
-    result = install_key_from_file(_source(tmp_path, _encoded(_NEW_KEY)), destination)
+    result = _install_from_source(_source(tmp_path, _encoded(_NEW_KEY)), destination)
 
     assert result.key == _NEW_KEY
     assert result.set_aside_path is None
@@ -62,7 +66,7 @@ def test_instala_la_clave_cuando_no_habia_ninguna(tmp_path: Path) -> None:
 def test_aparta_la_clave_anterior_intacta_y_no_la_borra(tmp_path: Path) -> None:
     destination = _destination_with_old_key(tmp_path)
 
-    result = install_key_from_file(_source(tmp_path, _encoded(_NEW_KEY)), destination)
+    result = _install_from_source(_source(tmp_path, _encoded(_NEW_KEY)), destination)
 
     assert destination.read_bytes() == _encoded(_NEW_KEY)
     assert result.set_aside_path is not None
@@ -74,8 +78,8 @@ def test_aparta_la_clave_anterior_intacta_y_no_la_borra(tmp_path: Path) -> None:
 
 def test_dos_instalaciones_seguidas_no_se_pisan_las_claves_apartadas(tmp_path: Path) -> None:
     destination = _destination_with_old_key(tmp_path)
-    first = install_key_from_file(_source(tmp_path, _encoded(_NEW_KEY)), destination)
-    second = install_key_from_file(_source(tmp_path, _encoded(bytes(32))), destination)
+    first = _install_from_source(_source(tmp_path, _encoded(_NEW_KEY)), destination)
+    second = _install_from_source(_source(tmp_path, _encoded(bytes(32))), destination)
 
     assert first.set_aside_path != second.set_aside_path
     assert first.set_aside_path is not None and second.set_aside_path is not None
@@ -87,7 +91,7 @@ def test_dos_instalaciones_seguidas_no_se_pisan_las_claves_apartadas(tmp_path: P
 def test_el_fichero_instalado_es_0600(tmp_path: Path) -> None:
     destination = _destination_with_old_key(tmp_path)
 
-    install_key_from_file(_source(tmp_path, _encoded(_NEW_KEY)), destination)
+    _install_from_source(_source(tmp_path, _encoded(_NEW_KEY)), destination)
 
     assert stat.S_IMODE(destination.stat().st_mode) == 0o600
 
@@ -105,7 +109,7 @@ def test_rechaza_un_enlace_simbolico_como_origen(tmp_path: Path) -> None:
     destination = _destination_with_old_key(tmp_path)
 
     with pytest.raises(ConfigurationError, match="No se pudo abrir el fichero de clave"):
-        install_key_from_file(link, destination)
+        _install_from_source(link, destination)
 
     _assert_untouched(destination)
 
@@ -127,7 +131,7 @@ def test_rechaza_un_origen_que_no_es_un_fichero_regular(
     monkeypatch.setattr(keyring_module.os, "fstat", fstat_de_un_directorio)
 
     with pytest.raises(ConfigurationError, match="no es un fichero regular"):
-        install_key_from_file(source, destination)
+        _install_from_source(source, destination)
 
     _assert_untouched(destination)
 
@@ -138,7 +142,7 @@ def test_rechaza_un_directorio_como_origen(tmp_path: Path) -> None:
     destination = _destination_with_old_key(tmp_path)
 
     with pytest.raises(ConfigurationError, match="no es un fichero regular|No se pudo abrir"):
-        install_key_from_file(directory, destination)
+        _install_from_source(directory, destination)
 
     _assert_untouched(destination)
 
@@ -148,7 +152,7 @@ def test_rechaza_un_origen_demasiado_grande(tmp_path: Path) -> None:
     source = _source(tmp_path, b"A" * 5000)
 
     with pytest.raises(ConfigurationError, match="supera 1024 bytes"):
-        install_key_from_file(source, destination)
+        _install_from_source(source, destination)
 
     _assert_untouched(destination)
 
@@ -177,7 +181,7 @@ def test_rechaza_contenido_invalido_sin_tocar_el_destino(
     destination = _destination_with_old_key(tmp_path)
 
     with pytest.raises(ConfigurationError, match=expected_message):
-        install_key_from_file(_source(tmp_path, content), destination)
+        _install_from_source(_source(tmp_path, content), destination)
 
     _assert_untouched(destination)
 
@@ -189,7 +193,7 @@ def test_los_mensajes_no_contienen_la_clave(tmp_path: Path) -> None:
     source = _source(tmp_path, b"7:" + leaked_text.encode("ascii") + b"\n")
 
     with pytest.raises(ConfigurationError) as excinfo:
-        install_key_from_file(source, destination)
+        _install_from_source(source, destination)
 
     rendered = f"{excinfo.value} {excinfo.value!r} {excinfo.value.__cause__!r}"
     assert leaked_text not in rendered
@@ -208,7 +212,7 @@ def test_un_destino_que_es_un_directorio_se_rechaza(tmp_path: Path) -> None:
     destination.mkdir()
 
     with pytest.raises(ConfigurationError, match="es un directorio"):
-        install_key_from_file(_source(tmp_path, _encoded(_NEW_KEY)), destination)
+        _install_from_source(_source(tmp_path, _encoded(_NEW_KEY)), destination)
 
     assert destination.is_dir()
 
@@ -231,7 +235,7 @@ def test_si_falla_el_reemplazo_se_devuelve_la_anterior_y_no_queda_temporal(
     monkeypatch.setattr(keyring_module.os, "replace", replace_que_falla_la_primera_vez)
 
     with pytest.raises(ConfigurationError, match="La clave anterior, si la había, sigue"):
-        install_key_from_file(source, destination)
+        _install_from_source(source, destination)
 
     _assert_untouched(destination)
 
@@ -327,7 +331,7 @@ def test_una_tuberia_sin_escritor_como_origen_se_rechaza_sin_colgarse(tmp_path: 
     signal.alarm(5)
     try:
         with pytest.raises(ConfigurationError, match="no es un fichero regular"):
-            install_key_from_file(fifo, destination)
+            _install_from_source(fifo, destination)
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous_handler)
@@ -382,6 +386,147 @@ def test_install_key_con_destino_ilegible_sigue_con_la_instalacion_normal(
     assert result.set_aside_path is not None
     assert result.set_aside_path.read_bytes() == b"esto no es una clave\n"
     assert destination.read_bytes() == _encoded(_NEW_KEY)
+
+
+def test_si_falla_el_fsync_del_directorio_no_lanza_y_la_clave_queda_publicada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    def fsync_que_falla(directory: Path) -> None:
+        raise OSError(5, "fallo simulado")
+
+    monkeypatch.setattr(keyring_module, "_fsync_directory", fsync_que_falla)
+
+    with caplog.at_level("WARNING", logger=keyring_module.__name__):
+        result = install_key(_NEW_KEY, destination)
+
+    assert result.durability_confirmed is False
+    assert destination.read_bytes() == _encoded(_NEW_KEY)
+    assert result.set_aside_path is not None
+    assert result.set_aside_path.read_bytes() == _encoded(_OLD_KEY)
+    assert "fallo simulado" in caplog.text
+    assert base64.b64encode(_NEW_KEY).decode("ascii") not in caplog.text
+
+
+def test_la_instalacion_normal_confirma_la_escritura_y_no_marca_la_anterior_como_expuesta(
+    tmp_path: Path,
+) -> None:
+    result = install_key(_NEW_KEY, _destination_with_old_key(tmp_path))
+
+    assert result.durability_confirmed is True
+    assert result.previous_key_was_exposed is False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Los modos POSIX no se comprueban en Windows.")
+def test_una_clave_anterior_con_modo_laxo_se_aparta_con_0600_y_se_marca_expuesta(
+    tmp_path: Path,
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    destination.chmod(0o644)
+
+    result = install_key(_NEW_KEY, destination)
+
+    assert result.previous_key_was_exposed is True
+    assert result.set_aside_path is not None
+    assert stat.S_IMODE(result.set_aside_path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+    assert destination.read_bytes() == _encoded(_NEW_KEY)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Los modos POSIX no se comprueban en Windows.")
+def test_la_misma_clave_con_modo_laxo_se_aparta_restringida(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    destination.chmod(0o644)
+
+    result = install_key(_OLD_KEY, destination)
+
+    assert result.already_installed is False
+    assert result.previous_key_was_exposed is True
+    assert result.set_aside_path is not None
+    assert stat.S_IMODE(result.set_aside_path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Los modos POSIX no se comprueban en Windows.")
+def test_una_clave_anterior_0600_no_se_marca_expuesta(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    destination.chmod(0o600)
+
+    result = install_key(_NEW_KEY, destination)
+
+    assert result.previous_key_was_exposed is False
+
+
+def _stat_con_modo(real_stat: object, path_name: str, mode: int) -> object:
+    def fake_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        real = real_stat(path, *args, **kwargs)  # type: ignore[operator]
+        if Path(str(path)).name == path_name:
+            return os.stat_result((stat.S_IFREG | mode, *tuple(real)[1:]))
+        return real  # type: ignore[no-any-return]
+
+    return fake_stat
+
+
+def test_restringir_lo_apartado_con_modo_laxo_simulado_hace_chmod_0600(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aside = tmp_path / "secret.key.set-aside-x"
+    aside.write_bytes(_encoded(_OLD_KEY))
+    chmod_calls: list[tuple[str, int]] = []
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o644))
+    monkeypatch.setattr(
+        keyring_module.os, "chmod", lambda path, mode: chmod_calls.append((str(path), mode))
+    )
+
+    assert keyring_module._restrict_set_aside(aside) is True
+
+    assert chmod_calls == [(str(aside), 0o600)]
+
+
+def test_restringir_lo_apartado_con_0600_simulado_no_toca_nada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aside = tmp_path / "secret.key.set-aside-x"
+    aside.write_bytes(_encoded(_OLD_KEY))
+    chmod_calls: list[object] = []
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o600))
+    monkeypatch.setattr(keyring_module.os, "chmod", lambda path, mode: chmod_calls.append(path))
+
+    assert keyring_module._restrict_set_aside(aside) is False
+
+    assert chmod_calls == []
+
+
+def test_si_falla_el_chmod_de_lo_apartado_no_lanza_y_se_marca_expuesta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    aside = tmp_path / "secret.key.set-aside-x"
+    aside.write_bytes(_encoded(_OLD_KEY))
+
+    def chmod_que_falla(path: object, mode: int) -> None:
+        raise OSError(1, "fallo simulado")
+
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o644))
+    monkeypatch.setattr(keyring_module.os, "chmod", chmod_que_falla)
+
+    with caplog.at_level("WARNING", logger=keyring_module.__name__):
+        assert keyring_module._restrict_set_aside(aside) is True
+
+    assert "fallo simulado" in caplog.text
+
+
+def test_install_key_propaga_que_la_anterior_estuvo_expuesta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(keyring_module, "_restrict_set_aside", lambda path: True)
+
+    result = install_key(_NEW_KEY, destination)
+
+    assert result.previous_key_was_exposed is True
 
 
 def test_check_destino_que_es_un_directorio_se_rechaza(tmp_path: Path) -> None:
