@@ -143,10 +143,10 @@ En la máquina nueva (B), con la copia de la antigua (A):
 2. Deja la copia en `/backups`, es decir, en `MELORA_BACKUP_HOST_PATH` o en el volumen `backups`, legible por el
    usuario del servicio (PUID:PGID, `1000:1000` si no los fijaste en `.env`).
 3. Lleva la clave maestra de A, de una de estas dos formas:
-   - **Recomendado: el volumen `keyring` de A entero**, en lugar del de B y **antes** de restaurar. Llévalo por un medio tan protegido como la propia clave, que va
-     en claro dentro. Además de la
-     clave lleva el punto de control del diario de A, que permite comprobar si la copia es la más reciente. Si no lo
-     es, `restore` sale con 4 y el diario exige la ceremonia (tabla de abajo). Luego:
+   - **Recomendado: el volumen `keyring` de A entero**, en lugar del de B y **antes** de restaurar. Llévalo por un
+     medio tan protegido como la propia clave, que va en claro dentro. Además de la clave lleva el punto de control
+     del diario de A, que permite comprobar si la copia es la más reciente. Si no lo es, `restore` sale con 4 y el
+     diario exige la ceremonia (tabla de abajo). Luego:
 
      ```sh
      docker compose run --rm restore /backups/<copia> --yes
