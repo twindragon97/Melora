@@ -698,27 +698,35 @@ def _import_journal_steps(
         _exit_if_interrupted_after_journal_written(exc, journal_file)
         raise
 
+    freshness_proven = result.checkpoint_state is CheckpointState.USABLE
+    notice_failure_remedy: str | None = None
+    try:
+        _settle_restore_notice(security_journal_directory(), freshness_proven, backup_directory)
+    except Exception as exc:  # noqa: BLE001 - el diario ya esta escrito: se sigue y se avisa con el remedio
+        notice_failure_remedy = _restore_notice_failure_remedy(exc, freshness_proven, backup_directory)
+    except BaseException as exc:
+        # Ctrl-C entre importar y auditar: el diario esta entero y no hay auditoria.
+        _print_journal_written_without_audit(exc, result)
+        raise SystemExit(3) from None
+
     try:
         summary = _journal_import_new_instance_summary(copy_instance_id, backup_directory, result)
         asyncio.run(_record_journal_import_new_instance_audit(settings, summary))
     except BaseException as exc:
         # Devuelve 3 aqui mismo: la red de `_import_journal_after_restore` podria leerlo como un fallo anterior a
-        # escribir. Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
-        print(
-            f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
-            f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
-            "auditoría. NO repitas la importación y NO arranques los servicios sin dejar constancia.",
-            file=sys.stderr,
-        )
+        # escribir.
+        _print_journal_written_without_audit(exc, result)
         if result.checkpoint_left_contradicting:
             print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+        if notice_failure_remedy is not None:
+            print(notice_failure_remedy, file=sys.stderr)
         if not isinstance(exc, Exception):
             raise SystemExit(3) from None
         return 3
 
     freshness = (
         "La frescura queda atestiguada por el punto de control de la copia."
-        if result.checkpoint_state is CheckpointState.USABLE
+        if freshness_proven
         else "La frescura NO se ha probado."
     )
     print(
@@ -727,8 +735,50 @@ def _import_journal_steps(
     )
     if result.checkpoint_left_contradicting:
         print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
-        return 3
-    return 0
+    if notice_failure_remedy is not None:
+        print(notice_failure_remedy, file=sys.stderr)
+    return 3 if result.checkpoint_left_contradicting or notice_failure_remedy is not None else 0
+
+
+def _print_journal_written_without_audit(exc: BaseException, result: JournalImportResult) -> None:
+    # Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
+    print(
+        f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
+        f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
+        "auditoría. NO repitas la importación y NO arranques los servicios sin dejar constancia.",
+        file=sys.stderr,
+    )
+
+
+def _settle_restore_notice(instance_directory: Path, freshness_proven: bool, backup_directory: Path) -> None:
+    """Con la frescura sin probar pone el aviso; con ella probada retira el de una restauracion anterior."""
+    from datetime import UTC, datetime
+
+    from melora.backup.database_dump import parse_backup_mark
+    from melora.backup.restore_notice_marker import raise_restore_notice, withdraw_restore_notice
+
+    if freshness_proven:
+        withdraw_restore_notice(instance_directory)
+    else:
+        raise_restore_notice(instance_directory, datetime.now(UTC), parse_backup_mark(backup_directory.name))
+
+
+def _restore_notice_failure_remedy(exc: Exception, freshness_proven: bool, backup_directory: Path) -> str:
+    """Solo la clase de la excepcion: el texto puede llevar rutas o datos."""
+    from melora.backup.database_dump import parse_backup_mark
+
+    if freshness_proven:
+        return (
+            f"Error ({type(exc).__name__}) al retirar el aviso de frescura no probada de una restauración anterior: "
+            "sigue visible en Administración aunque esta copia sí atestigua la frescura. Puede descartarse desde "
+            "Administración."
+        )
+    mark = parse_backup_mark(backup_directory.name)
+    since = f" del {mark.isoformat()}" if mark is not None else ""
+    return (
+        f"Error ({type(exc).__name__}) al poner el aviso de frescura no probada. El aviso NO quedó puesto en "
+        f"Administración: los borrados de cuentas posteriores a la copia{since} no se conocen. Repórtalo al Owner."
+    )
 
 
 def _journal_import_new_instance_summary(

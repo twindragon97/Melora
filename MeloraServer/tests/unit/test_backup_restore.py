@@ -1197,6 +1197,140 @@ def test_a_copy_name_that_is_not_a_mark_records_no_date_instead_of_inventing_one
     assert "backup_mark" not in summary.as_json()
 
 
+def test_unproven_freshness_after_the_automatic_import_raises_the_notice_with_the_copy_mark(
+    auto_import: _AutoImportRun,
+) -> None:
+    from melora.backup.restore_notice_marker import RestoreNoticeState, read_restore_notice
+
+    auto_import.backup_name = "20261120T103005Z"
+
+    assert auto_import.run() == 0
+
+    notice = read_restore_notice(auto_import.instance)
+    assert notice.state is RestoreNoticeState.RAISED
+    assert notice.backup_mark == datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC)
+
+
+def test_unproven_freshness_with_a_copy_name_that_is_not_a_mark_raises_the_notice_without_a_date(
+    auto_import: _AutoImportRun,
+) -> None:
+    from melora.backup.restore_notice_marker import RestoreNoticeState, read_restore_notice
+
+    assert auto_import.run() == 0
+
+    notice = read_restore_notice(auto_import.instance)
+    assert notice.state is RestoreNoticeState.RAISED and notice.backup_mark is None
+
+
+def test_proven_freshness_withdraws_the_notice_of_an_earlier_restore(auto_import: _AutoImportRun) -> None:
+    from melora.backup.restore_notice_marker import RestoreNoticeState, raise_restore_notice, read_restore_notice
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    raise_restore_notice(auto_import.instance, datetime(2026, 11, 1, tzinfo=UTC), None)
+    auto_import.checkpoint_state = CheckpointState.USABLE
+
+    assert auto_import.run() == 0
+
+    assert read_restore_notice(auto_import.instance).state is RestoreNoticeState.NONE
+
+
+def test_a_failure_raising_the_notice_still_audits_exits_3_and_prints_only_the_exception_class(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def failing(*args, **kwargs):
+        raise OSError("detalle-secreto-de-disco")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", failing)
+    auto_import.backup_name = "20261120T103005Z"
+
+    code = auto_import.run()
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert len(auto_import.audit_summaries) == 1
+    assert "NO quedó puesto" in captured.err
+    assert "OSError" in captured.err
+    assert "2026-11-20" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_a_failure_withdrawing_the_notice_exits_3_and_says_it_can_be_dismissed(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_notice_marker
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    def failing(*args, **kwargs):
+        raise OSError("detalle-secreto-de-disco")
+
+    monkeypatch.setattr(restore_notice_marker, "withdraw_restore_notice", failing)
+    auto_import.checkpoint_state = CheckpointState.USABLE
+
+    code = auto_import.run()
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert len(auto_import.audit_summaries) == 1
+    assert "descartarse desde Administración" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_a_failed_notice_and_a_failed_audit_and_a_contradicting_checkpoint_print_all_three_remedies(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def failing(*args, **kwargs):
+        raise OSError("detalle-secreto-de-disco")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", failing)
+    auto_import.checkpoint_left_contradicting = True
+    auto_import.audit_failure = RuntimeError("detalle-secreto-de-postgres")
+
+    code = auto_import.run()
+
+    err = capsys.readouterr().err
+    assert code == 3
+    assert "no hay apunte de auditoría" in err
+    assert auto_import.cli._CONTRADICTING_CHECKPOINT_REMEDY in err
+    assert "NO quedó puesto" in err
+    assert "detalle-secreto" not in err
+
+
+def test_an_interruption_settling_the_notice_exits_3_as_a_journal_written_without_audit(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt("detalle-secreto")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", interrupted)
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    captured = capsys.readouterr()
+    assert raised.value.code == 3
+    assert "no hay apunte de auditoría" in captured.err
+    assert auto_import.audit_summaries == []
+    assert "detalle-secreto" not in captured.err + captured.out
+
+
+@pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)
+def test_a_refused_automatic_import_leaves_the_notice_untouched(auto_import: _AutoImportRun) -> None:
+    from melora.backup.restore_notice_marker import RESTORE_NOTICE_MARKER_NAME, raise_restore_notice
+
+    raise_restore_notice(auto_import.instance, datetime(2026, 11, 1, tzinfo=UTC), None)
+    before = (auto_import.instance / RESTORE_NOTICE_MARKER_NAME).read_bytes()
+
+    assert auto_import.run() == 4
+
+    assert (auto_import.instance / RESTORE_NOTICE_MARKER_NAME).read_bytes() == before
+
+
 @pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)
 def test_a_refused_automatic_import_records_no_audit_entry(auto_import: _AutoImportRun) -> None:
     assert auto_import.run() == 4
