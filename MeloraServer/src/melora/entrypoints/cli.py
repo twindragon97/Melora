@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
+    from melora.audit.entry import ChangeSummary
     from melora.backup.new_instance_assessment import NewInstanceAssessment
     from melora.platform.keyring import Keyring
     from melora.platform.security_journal.journal_import import JournalImportResult, JournalImportValidation
@@ -697,6 +698,22 @@ def _import_journal_steps(
         _exit_if_interrupted_after_journal_written(exc, journal_file)
         raise
 
+    try:
+        summary = _journal_import_new_instance_summary(copy_instance_id, backup_directory, result)
+        asyncio.run(_record_journal_import_new_instance_audit(settings, summary))
+    except BaseException as exc:
+        # Devuelve 3 aqui mismo: la red de `_import_journal_after_restore` podria leerlo como un fallo anterior a
+        # escribir. Solo la clase: el `DETAIL` de PostgreSQL puede llevar datos.
+        print(
+            f"Error ({type(exc).__name__}) al auditar DESPUÉS de importar: el diario ya está escrito "
+            f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
+            "auditoría. NO repitas la importación y NO arranques los servicios sin dejar constancia.",
+            file=sys.stderr,
+        )
+        if not isinstance(exc, Exception):
+            raise SystemExit(3) from None
+        return 3
+
     freshness = (
         "La frescura queda atestiguada por el punto de control de la copia."
         if result.checkpoint_state is CheckpointState.USABLE
@@ -707,6 +724,47 @@ def _import_journal_steps(
         f"{freshness}"
     )
     return 3 if result.checkpoint_left_contradicting else 0
+
+
+def _journal_import_new_instance_summary(
+    copy_instance_id: str, backup_directory: Path, result: JournalImportResult
+) -> ChangeSummary:
+    """Los hechos de la importacion automatica. Sin fecha si el nombre de la copia no es una marca canonica."""
+    from melora.audit.entry import ChangeSummary, ImportedCheckpointState, InstanceId
+    from melora.backup.database_dump import parse_backup_mark
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    return ChangeSummary.journal_imported_new_instance(
+        InstanceId(copy_instance_id),
+        parse_backup_mark(backup_directory.name),
+        result.lines_imported,
+        result.last_generation,
+        ImportedCheckpointState(result.checkpoint_state.value),
+        freshness_proven=result.checkpoint_state is CheckpointState.USABLE,
+    )
+
+
+async def _record_journal_import_new_instance_audit(settings: Settings, summary: ChangeSummary) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome
+    from melora.audit.store import record
+
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.begin() as connection:
+            await record(
+                connection,
+                AuditEntry(
+                    action=AuditAction.JOURNAL_IMPORTED_NEW_INSTANCE,
+                    outcome=AuditOutcome.SUCCEEDED,
+                    actor=AuditActor.system(),
+                    change_summary=summary,
+                ),
+            )
+    finally:
+        await engine.dispose()
 
 
 def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> str | None:

@@ -170,6 +170,7 @@ class AuditAction(StrEnum):
     #: ADR-0004 §8.7, D-403). Actor `system`, sin recurso, y un resumen de solo recuentos y banderas; lleva el
     #: reconocimiento de que los borrados posteriores a la exportacion son incognoscibles.
     JOURNAL_IMPORTED_FROM_BACKUP = "journal.imported_from_backup"
+    JOURNAL_IMPORTED_NEW_INSTANCE = "journal.imported_new_instance"
 
 
 class AuditOutcome(StrEnum):
@@ -391,6 +392,12 @@ class SummaryKey(StrEnum):
     #: El operador declaro tecleando que la base SI se restauro (`rebuild-from-db --database-was-restored`): los
     #: borrados posteriores al volcado son incognoscibles. Solo existe, siempre `True`, en ese camino.
     DATABASE_DECLARED_RESTORED = "database_declared_restored"
+    #: Identificador de la instancia que escribio la copia restaurada (`InstanceId`).
+    COPY_INSTANCE_ID = "copy_instance_id"
+    #: Instante que nombra la copia de la que se importo el diario.
+    BACKUP_MARK = "backup_mark"
+    #: `True` solo si el punto de control de la copia atesta que el diario no es anterior a lo ya firmado.
+    FRESHNESS_PROVEN = "freshness_proven"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -461,6 +468,26 @@ class CatalogRowId:
             raise TypeError("Un id de catálogo de auditoría debe ser un UUID.")
 
 
+# Misma regla que `is_safe_instance_id` de `backup/database_dump.py` (un solo componente de ruta, sin `.` ni `..`);
+# se repite porque auditoría no importa `backup`.
+_INSTANCE_ID_PATTERN = re.compile(r"(?!\.{1,2}\Z)[A-Za-z0-9._-]+")
+
+
+@dataclass(frozen=True, slots=True)
+class InstanceId:
+    """El identificador de una instancia de Melora: un id operativo, no personal.
+
+    Es un tipo propio, como `VideoId`, para no relajar la guarda de cadenas: lo que no tenga la forma de un
+    componente de ruta seguro no cabe en un resumen."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or not _INSTANCE_ID_PATTERN.fullmatch(self.value):
+            # Sin el valor rechazado: el mensaje acaba en los registros.
+            raise ValueError("Un id de instancia de auditoría debe ser un componente seguro [A-Za-z0-9._-].")
+
+
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
 _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     Role,
@@ -477,7 +504,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     CatalogKind,
 )
 
-SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId]
+SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId, InstanceId]
 
 
 def _check_summary_fact(key: object, value: object) -> None:
@@ -491,7 +518,7 @@ def _check_summary_fact(key: object, value: object) -> None:
         if value.tzinfo is None:
             raise TypeError("Un instante de auditoría debe llevar zona horaria.")
         return
-    if isinstance(value, (_ALLOWED_ENUMS, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId)):
+    if isinstance(value, (_ALLOWED_ENUMS, VideoId, AlbumBrowseId, YtdlpVersion, CatalogRowId, InstanceId)):
         return
     # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
     # rechazado puede ser justo lo que no debía estar ahí.
@@ -505,7 +532,7 @@ def _check_summary_fact(key: object, value: object) -> None:
 def _json_value(value: SummaryValue) -> object:
     if isinstance(value, CatalogRowId):
         return str(value.value)
-    if isinstance(value, (VideoId, AlbumBrowseId, YtdlpVersion)):
+    if isinstance(value, (VideoId, AlbumBrowseId, YtdlpVersion, InstanceId)):
         return value.value
     if isinstance(value, datetime):
         return value.isoformat()
@@ -777,6 +804,32 @@ class ChangeSummary:
             facts += ((SummaryKey.CHECKPOINT_GENERATION, checkpoint_generation),)
         if checkpoint_state is not None:
             facts += ((SummaryKey.CHECKPOINT_STATE_AT_IMPORT, checkpoint_state),)
+        return cls(facts=facts)
+
+    @classmethod
+    def journal_imported_new_instance(
+        cls,
+        copy_instance_id: InstanceId,
+        backup_mark: datetime | None,
+        lines_imported: int,
+        last_generation: int,
+        checkpoint_state: ImportedCheckpointState,
+        freshness_proven: bool,
+    ) -> ChangeSummary:
+        """Importacion automatica del diario de una copia en un destino nuevo (sin ceremonia ni bandera de perdida).
+
+        `backup_mark` es `None` si el nombre de la copia no es una marca canonica: entonces el hecho se omite en vez de
+        inventar una fecha. `freshness_proven` dice si el punto de control de la copia atesta la frescura; si es
+        `False`, que no haya perdida medida no prueba que no la hubiera."""
+        facts: tuple[tuple[SummaryKey, SummaryValue], ...] = (
+            (SummaryKey.COPY_INSTANCE_ID, copy_instance_id),
+            (SummaryKey.LINES_IMPORTED_COUNT, lines_imported),
+            (SummaryKey.LAST_GENERATION, last_generation),
+            (SummaryKey.CHECKPOINT_STATE_AT_IMPORT, checkpoint_state),
+            (SummaryKey.FRESHNESS_PROVEN, freshness_proven),
+        )
+        if backup_mark is not None:
+            facts += ((SummaryKey.BACKUP_MARK, backup_mark),)
         return cls(facts=facts)
 
     @classmethod

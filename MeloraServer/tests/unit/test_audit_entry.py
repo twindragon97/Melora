@@ -27,6 +27,7 @@ from melora.audit.entry import (
     AuditResourceType,
     ImportedCheckpointState,
     ChangeSummary,
+    InstanceId,
     PersonalField,
     SessionRevokeScope,
     SummaryKey,
@@ -104,6 +105,50 @@ def test_journal_imported_normal_path_is_unchanged() -> None:
         "freshness_loss_accepted": True,
         "checkpoint_generation": 4,
     }
+
+
+def test_journal_imported_new_instance_records_the_expected_facts() -> None:
+    mark = datetime(2026, 11, 20, 10, 30, 5, tzinfo=timezone.utc)
+
+    summary = ChangeSummary.journal_imported_new_instance(
+        InstanceId("inst-1.a"), mark, 7, 9, ImportedCheckpointState.USABLE, freshness_proven=True
+    )
+
+    assert summary.as_json() == {
+        "copy_instance_id": "inst-1.a",
+        "lines_imported_count": 7,
+        "last_generation": 9,
+        "checkpoint_state_at_import": ImportedCheckpointState.USABLE.value,
+        "freshness_proven": True,
+        "backup_mark": mark.isoformat(),
+    }
+
+
+def test_journal_imported_new_instance_without_a_mark_omits_the_fact_instead_of_inventing_one() -> None:
+    facts = ChangeSummary.journal_imported_new_instance(
+        InstanceId("x"), None, 1, 1, ImportedCheckpointState.ABSENT, freshness_proven=False
+    ).as_json()
+
+    assert "backup_mark" not in facts
+    assert facts["freshness_proven"] is False
+
+
+@pytest.mark.parametrize("unsafe", ["../x", "..", ".", "", "a/b", "a\nb", "a\n", "ñ"])
+def test_instance_id_rejects_an_unsafe_value(unsafe: str) -> None:
+    with pytest.raises(ValueError, match="id de instancia"):
+        InstanceId(unsafe)
+
+
+def test_the_instance_id_error_does_not_carry_the_rejected_value() -> None:
+    with pytest.raises(ValueError, match="id de instancia") as raised:
+        InstanceId("../secreto-del-operador")
+
+    assert "secreto" not in str(raised.value)
+
+
+def test_a_bare_string_is_still_rejected_as_a_summary_value() -> None:
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((SummaryKey.COPY_INSTANCE_ID, "inst-1"),))  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("state", list(ImportedCheckpointState))
@@ -391,6 +436,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "invitations.redeem",
         "invitations.revoke",
         "journal.imported_from_backup",
+        "journal.imported_new_instance",
         "journal.rebuilt_from_mirror",
         "lastfm.data_purged",
         "lastfm.link_failed",

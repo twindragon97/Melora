@@ -1107,10 +1107,21 @@ class _AutoImportRun:
         monkeypatch.setattr(cli, "_validate_journal_import", fake_validate)
         monkeypatch.setattr(cli, "_run_journal_import", fake_import)
 
+        self.backup_name = "copia"
+        self.audit_summaries: list = []
+        self.audit_failure: BaseException | None = None
+
+        async def fake_record_audit(settings, summary):
+            if self.audit_failure is not None:
+                raise self.audit_failure
+            self.audit_summaries.append(summary)
+
+        monkeypatch.setattr(cli, "_record_journal_import_new_instance_audit", fake_record_audit)
+
     def run(self) -> int:
         from argparse import Namespace
 
-        return self.cli._restore(_settings(), Namespace(backup_directory="copia", yes=True))
+        return self.cli._restore(_settings(), Namespace(backup_directory=self.backup_name, yes=True))
 
     def set_aside_names(self, directory: Path) -> list[str]:
         return [path.name for path in directory.iterdir() if ".replaced-by-restore-" in path.name]
@@ -1144,6 +1155,81 @@ def test_a_new_instance_without_loss_imports_the_journal_and_sets_aside_the_dest
     (checkpoint_aside,) = auto_import.set_aside_names(auto_import.keyring_dir)
     assert (auto_import.instance / journal_aside).read_text(encoding="utf-8") == "journal_initialized\n"
     assert (auto_import.keyring_dir / checkpoint_aside).read_text(encoding="utf-8") == "checkpoint"
+
+
+def test_a_successful_automatic_import_records_one_audit_entry_with_the_facts(auto_import: _AutoImportRun) -> None:
+    auto_import.backup_name = "20261120T103005Z"
+
+    code = auto_import.run()
+
+    assert code == 0
+    (summary,) = auto_import.audit_summaries
+    assert summary.as_json() == {
+        "copy_instance_id": "x",
+        "lines_imported_count": 1,
+        "last_generation": 1,
+        "checkpoint_state_at_import": "absent",
+        "freshness_proven": False,
+        "backup_mark": datetime(2026, 11, 20, 10, 30, 5, tzinfo=UTC).isoformat(),
+    }
+
+
+def test_a_usable_checkpoint_of_the_copy_records_the_freshness_as_proven(auto_import: _AutoImportRun) -> None:
+    from melora.platform.security_journal.checkpoint import CheckpointState
+
+    auto_import.checkpoint_state = CheckpointState.USABLE
+
+    assert auto_import.run() == 0
+
+    (summary,) = auto_import.audit_summaries
+    facts = summary.as_json()
+    assert facts["freshness_proven"] is True and facts["checkpoint_state_at_import"] == "usable"
+
+
+def test_a_copy_name_that_is_not_a_mark_records_no_date_instead_of_inventing_one(
+    auto_import: _AutoImportRun,
+) -> None:
+    assert auto_import.run() == 0
+
+    (summary,) = auto_import.audit_summaries
+    assert "backup_mark" not in summary.as_json()
+
+
+@pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)
+def test_a_refused_automatic_import_records_no_audit_entry(auto_import: _AutoImportRun) -> None:
+    assert auto_import.run() == 4
+
+    assert auto_import.audit_summaries == []
+
+
+def test_a_failure_recording_the_audit_exits_3_and_never_prints_the_exception_text(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.audit_failure = RuntimeError("detalle-secreto-de-postgres")
+
+    code = auto_import.run()
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert auto_import.imports == [0]
+    assert "no hay apunte de auditoría" in captured.err
+    assert "RuntimeError" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_an_interruption_recording_the_audit_exits_3_with_system_exit(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.audit_failure = KeyboardInterrupt("detalle-secreto")
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    captured = capsys.readouterr()
+    assert raised.value.code == 3
+    assert "no hay apunte de auditoría" in captured.err
+    assert "KeyboardInterrupt" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
 
 
 @pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)
