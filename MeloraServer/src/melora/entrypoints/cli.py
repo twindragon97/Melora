@@ -442,7 +442,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
         )
         return 2
 
-    assessment = _assess_restore_destination(settings, backup_directory, copy_instance_id)
+    assessment = _assess_restore_destination(settings, backup_directory, copy_instance_id, supplied_keyring)
     new_instance_text = describe_assessment(assessment)
     destination_is_new = assessment.verdict is not None and assessment.verdict.is_new_instance
 
@@ -496,7 +496,7 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
                 "ausente antes: apártalo (renómbralo) y repite solo esa orden."
             )
         return 0
-    return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id)
+    return _import_journal_after_restore(settings, backup_directory, manifest, copy_instance_id, supplied_keyring)
 
 
 _EXIT_RESTORED_JOURNAL_NOT_IMPORTED = 4
@@ -576,7 +576,11 @@ class _JournalImportProgress:
 
 
 def _import_journal_after_restore(
-    settings: Settings, backup_directory: Path, manifest: Any, copy_instance_id: str
+    settings: Settings,
+    backup_directory: Path,
+    manifest: Any,
+    copy_instance_id: str,
+    supplied_keyring: Keyring | None = None,
 ) -> int:
     """Red de seguridad: la base ya esta restaurada, asi que ninguna excepcion puede salir como 1 («repetible»)."""
     from melora.platform.config import security_journal_directory
@@ -584,7 +588,7 @@ def _import_journal_after_restore(
 
     progress = _JournalImportProgress()
     try:
-        return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id, progress)
+        return _import_journal_steps(settings, backup_directory, manifest, copy_instance_id, progress, supplied_keyring)
     except Exception as exc:  # noqa: BLE001 - la base ya esta restaurada: «1, repetible» seria falso
         journal_written = False
         # Antes de apartar el diario del destino, el contenido que haya es del propio destino y no prueba que la
@@ -626,6 +630,7 @@ def _import_journal_steps(
     manifest: Any,
     copy_instance_id: str,
     progress: _JournalImportProgress,
+    supplied_keyring: Keyring | None = None,
 ) -> int:
     """Importa el diario de la copia en un destino nuevo, sin ceremonia, solo si no se pierde ningun registro.
 
@@ -645,13 +650,16 @@ def _import_journal_steps(
     hint = _JOURNAL_IMPORT_HINT.format(directory=backup_directory)
     not_imported = f"El diario de la copia NO se ha importado; la base está restaurada. {hint}"
 
-    # La clave se carga una vez y solo si existe: cargarla con la ruta que puede generar una dejaria una clave nueva
-    # sin que nadie la haya pedido.
-    try:
-        keyring = load_keyring_if_present(load_keyring_settings())
-    except ConfigurationError as exc:
-        print(f"No se puede leer la clave maestra ({type(exc).__name__}). {not_imported}", file=sys.stderr)
-        return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    # La clave aportada es la de la base restaurada; el llavero del destino puede tener otra o ninguna. Sin ella, se
+    # carga una vez y solo si existe: cargarla con la ruta que puede generar una dejaria una clave nueva sin que nadie
+    # la haya pedido.
+    keyring = supplied_keyring
+    if keyring is None:
+        try:
+            keyring = load_keyring_if_present(load_keyring_settings())
+        except ConfigurationError as exc:
+            print(f"No se puede leer la clave maestra ({type(exc).__name__}). {not_imported}", file=sys.stderr)
+            return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
     if keyring is None:
         print(f"No hay clave maestra para importar el diario. {not_imported}", file=sys.stderr)
         return _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
@@ -944,9 +952,12 @@ def _authenticated_copy_instance_id(
 
 
 def _assess_restore_destination(
-    settings: Settings, backup_directory: Path, copy_instance_id: str
+    settings: Settings, backup_directory: Path, copy_instance_id: str, supplied_keyring: Keyring | None = None
 ) -> NewInstanceAssessment:
-    """Pregunta si el destino es una instancia nueva. Solo lee; un fallo aqui nunca aborta la restauracion."""
+    """Pregunta si el destino es una instancia nueva. Solo lee; un fallo aqui nunca aborta la restauracion.
+
+    Con `supplied_keyring` usa esa clave y no lee el llavero del destino, que puede estar vacio o tener otra.
+    """
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
@@ -971,7 +982,7 @@ def _assess_restore_destination(
             await engine.dispose()
 
     try:
-        keyring = load_keyring_if_present(load_keyring_settings())
+        keyring = supplied_keyring if supplied_keyring is not None else load_keyring_if_present(load_keyring_settings())
         journal_file = journal_path(security_journal_directory())
         checkpoint_file = security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
         backup_root = Path(settings.backup_dir)

@@ -82,6 +82,7 @@ class _Run:
         self.restore_calls = 0
         self.connection_counts = 0
         self.assessed_instance_ids: list[str] = []
+        self.assessed_keyrings: list[Keyring | None] = []
 
 
 @pytest.fixture
@@ -93,8 +94,11 @@ def run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, signed_copy: tuple[Path
     copy, manifest = signed_copy
     plan = SimpleNamespace(manifest=manifest)
 
-    def assess(settings: Any, directory: Path, instance_id: str) -> NewInstanceAssessment:
+    def assess(
+        settings: Any, directory: Path, instance_id: str, supplied_keyring: Keyring | None = None
+    ) -> NewInstanceAssessment:
         state.assessed_instance_ids.append(instance_id)
+        state.assessed_keyrings.append(supplied_keyring)
         return NewInstanceAssessment(None, "prueba")
 
     async def zero_connections(engine: Any, settings: Any) -> int:
@@ -451,6 +455,88 @@ def test_empty_key_variables_do_not_block_a_supplied_key(
 
     assert code == 0
     assert key_file_run.restore_calls == 1
+
+
+def test_the_assessment_gets_the_supplied_key_and_without_key_file_it_gets_none(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("melora.platform.keyring.load_keyring_if_present", lambda settings: _keyring(OTHER_KEY_BYTES))
+
+    assert _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES)) == 0
+    assert _restore(signed_copy[0]) == 2  # sin --key-file el llavero (otra clave) no autentica la copia
+
+    assert len(key_file_run.assessed_keyrings) == 1
+    assert key_file_run.assessed_keyrings[0] == _keyring(KEY_BYTES)
+
+
+def test_the_assessment_uses_the_supplied_key_and_never_reads_the_keyring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_assess(**kwargs: Any) -> str:
+        seen.update(kwargs)
+        return "valoracion"
+
+    def forbidden(settings: Any) -> None:
+        raise AssertionError("no debe leer el llavero con una clave aportada")
+
+    monkeypatch.setattr(config, "security_journal_directory", lambda: tmp_path / "journal")
+    monkeypatch.setattr(config, "security_journal_checkpoint_directory", lambda: tmp_path / "checkpoint")
+    monkeypatch.setattr("melora.backup.new_instance_assessment.assess_new_instance", fake_assess)
+    monkeypatch.setattr("melora.platform.keyring.load_keyring_if_present", forbidden)
+
+    result = cli._assess_restore_destination(
+        SimpleNamespace(backup_dir=str(tmp_path / "backups")), tmp_path, "copy", _keyring(KEY_BYTES)  # type: ignore[arg-type]
+    )
+
+    assert result == "valoracion"
+    assert seen["keyring"] == _keyring(KEY_BYTES)
+
+
+def test_the_journal_import_uses_the_supplied_key_to_set_aside_and_validate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signed_copy: tuple[Path, SimpleNamespace]
+) -> None:
+    used: dict[str, Keyring] = {}
+
+    def forbidden(settings: Any) -> None:
+        raise AssertionError("no debe leer el llavero con una clave aportada")
+
+    def set_aside(keyring: Keyring, copy_instance_id: str) -> list[Path]:
+        used["set_aside"] = keyring
+        return []
+
+    async def validate(settings: Any, keyring: Keyring, export_file: Path, export_block: Any) -> Any:
+        used["validate"] = keyring
+        return SimpleNamespace(records_lost=1)
+
+    monkeypatch.setattr(config, "security_journal_directory", lambda: tmp_path / "journal")
+    monkeypatch.setattr("melora.platform.keyring.load_keyring_if_present", forbidden)
+    monkeypatch.setattr(cli, "_application_services_block", lambda settings, after_restore: None)
+    monkeypatch.setattr(cli, "_set_aside_destination_journal", set_aside)
+    monkeypatch.setattr(restore_plan, "check_journal_export", lambda directory, manifest: tmp_path / "journal.jsonl")
+    monkeypatch.setattr(cli, "_validate_journal_import", validate)
+
+    code = cli._import_journal_steps(
+        SimpleNamespace(), signed_copy[0], signed_copy[1], INSTANCE, cli._JournalImportProgress(), _keyring(KEY_BYTES)  # type: ignore[arg-type]
+    )
+
+    assert code == cli._EXIT_RESTORED_JOURNAL_NOT_IMPORTED
+    assert used == {"set_aside": _keyring(KEY_BYTES), "validate": _keyring(KEY_BYTES)}
+
+
+def test_a_supplied_key_does_not_cover_a_key_version_other_than_the_initial_one(
+    key_file_run: _Run, signed_copy: tuple[Path, SimpleNamespace], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    signed_copy[1].journal_export["key_version"] = 2
+
+    code = _restore_with_key_file(signed_copy[0], _write_key(tmp_path, KEY_BYTES))
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert key_file_run.restore_calls == 0
+    assert "Falta la version 2 del llavero" in err
+    assert "clave maestra aportada" in err
 
 
 def test_without_yes_the_key_file_is_not_read(
