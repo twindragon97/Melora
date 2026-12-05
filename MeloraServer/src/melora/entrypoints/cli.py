@@ -710,6 +710,8 @@ def _import_journal_steps(
             "auditoría. NO repitas la importación y NO arranques los servicios sin dejar constancia.",
             file=sys.stderr,
         )
+        if result.checkpoint_left_contradicting:
+            print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
         if not isinstance(exc, Exception):
             raise SystemExit(3) from None
         return 3
@@ -723,7 +725,10 @@ def _import_journal_steps(
         f"Diario importado: {result.lines_imported} línea(s), hasta la generación {result.last_generation}. "
         f"{freshness}"
     )
-    return 3 if result.checkpoint_left_contradicting else 0
+    if result.checkpoint_left_contradicting:
+        print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+        return 3
+    return 0
 
 
 def _journal_import_new_instance_summary(

@@ -1093,12 +1093,14 @@ class _AutoImportRun:
             self.checkpoint_present_at_validation = self.checkpoint.exists()
             return SimpleNamespace(records_lost=records_lost)
 
+        self.checkpoint_left_contradicting = False
+
         async def fake_import(settings, keyring, export_file, export_block, acknowledged):
             self.imports.append(acknowledged)
             return SimpleNamespace(
                 lines_imported=1,
                 last_generation=1,
-                checkpoint_left_contradicting=False,
+                checkpoint_left_contradicting=self.checkpoint_left_contradicting,
                 checkpoint_state=self.checkpoint_state,
             )
 
@@ -1215,6 +1217,47 @@ def test_a_failure_recording_the_audit_exits_3_and_never_prints_the_exception_te
     assert "no hay apunte de auditoría" in captured.err
     assert "RuntimeError" in captured.err
     assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_a_contradicting_checkpoint_left_after_the_automatic_import_exits_3_and_prints_the_remedy(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.checkpoint_left_contradicting = True
+
+    code = auto_import.run()
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert len(auto_import.audit_summaries) == 1
+    assert auto_import.cli._CONTRADICTING_CHECKPOINT_REMEDY in captured.err
+
+
+def test_a_contradicting_checkpoint_and_a_failed_audit_exit_3_and_still_print_the_remedy(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.checkpoint_left_contradicting = True
+    auto_import.audit_failure = RuntimeError("detalle-secreto-de-postgres")
+
+    code = auto_import.run()
+
+    captured = capsys.readouterr()
+    assert code == 3
+    assert "no hay apunte de auditoría" in captured.err
+    assert auto_import.cli._CONTRADICTING_CHECKPOINT_REMEDY in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_an_interruption_with_a_contradicting_checkpoint_exits_3_and_prints_the_remedy(
+    auto_import: _AutoImportRun, capsys: pytest.CaptureFixture[str]
+) -> None:
+    auto_import.checkpoint_left_contradicting = True
+    auto_import.audit_failure = KeyboardInterrupt("detalle-secreto")
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    assert raised.value.code == 3
+    assert auto_import.cli._CONTRADICTING_CHECKPOINT_REMEDY in capsys.readouterr().err
 
 
 def test_an_interruption_recording_the_audit_exits_3_with_system_exit(

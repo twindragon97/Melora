@@ -394,7 +394,8 @@ class SummaryKey(StrEnum):
     DATABASE_DECLARED_RESTORED = "database_declared_restored"
     #: Identificador de la instancia que escribio la copia restaurada (`InstanceId`).
     COPY_INSTANCE_ID = "copy_instance_id"
-    #: Instante que nombra la copia de la que se importo el diario.
+    #: Instante declarado por el nombre de la copia; no autenticado (el MAC no lo cubre). La frescura la dice
+    #: `FRESHNESS_PROVEN`.
     BACKUP_MARK = "backup_mark"
     #: `True` solo si el punto de control de la copia atesta que el diario no es anterior a lo ya firmado.
     FRESHNESS_PROVEN = "freshness_proven"
