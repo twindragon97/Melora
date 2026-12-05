@@ -17,6 +17,7 @@ from melora.interfaces.http.capability import CAPABILITY_MARKER
 
 _STATUS_PATH = "/api/v1/admin/status/backup"
 _START_PATH = "/api/v1/admin/backups"
+_DISMISS_PATH = "/api/v1/admin/backups/restore-notice/dismiss"
 
 
 def _only_route(path: str, method: str) -> APIRoute:
@@ -43,3 +44,7 @@ def test_estado_de_copias_declara_y_exige_server_status_read() -> None:
 
 def test_lanzar_copia_declara_y_exige_server_maintenance_run() -> None:
     _assert_declares_and_enforces(_only_route(_START_PATH, "POST"), Permission.SERVER_MAINTENANCE_RUN)
+
+
+def test_descartar_el_aviso_de_restauracion_declara_y_exige_server_restore_notice_dismiss() -> None:
+    _assert_declares_and_enforces(_only_route(_DISMISS_PATH, "POST"), Permission.SERVER_RESTORE_NOTICE_DISMISS)

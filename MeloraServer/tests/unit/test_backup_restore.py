@@ -1273,7 +1273,8 @@ def test_a_failure_withdrawing_the_notice_exits_3_and_says_it_can_be_dismissed(
     captured = capsys.readouterr()
     assert code == 3
     assert len(auto_import.audit_summaries) == 1
-    assert "descartarse desde Administración" in captured.err
+    assert "Se descarta desde Administración" in captured.err
+    assert "operador" in captured.err and "volumen de instancia" in captured.err
     assert "detalle-secreto" not in captured.err + captured.out
 
 
@@ -1315,8 +1316,30 @@ def test_an_interruption_settling_the_notice_exits_3_as_a_journal_written_withou
     captured = capsys.readouterr()
     assert raised.value.code == 3
     assert "no hay apunte de auditoría" in captured.err
+    assert "puede NO haber quedado puesto" in captured.err
     assert auto_import.audit_summaries == []
     assert "detalle-secreto" not in captured.err + captured.out
+
+
+def test_an_interruption_settling_the_notice_with_a_contradicting_checkpoint_prints_its_remedy(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt("detalle-secreto")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", interrupted)
+    auto_import.checkpoint_left_contradicting = True
+
+    with pytest.raises(SystemExit) as raised:
+        auto_import.run()
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 3
+    assert auto_import.cli._CONTRADICTING_CHECKPOINT_REMEDY in err
+    assert "puede NO haber quedado puesto" in err
+    assert "detalle-secreto" not in err
 
 
 @pytest.mark.parametrize("auto_import", [{"records_lost": 3}], indirect=True)

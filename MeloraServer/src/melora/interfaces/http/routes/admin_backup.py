@@ -159,8 +159,8 @@ def build_backup_status_reader(
             configured=settings.db_backup.password is not None,
             lock_held=lock_held,
         )
-        # Derivados de configuracion, no de disco: por eso no pasan por el hilo de `_read_disk`.
         body["restore_notice"] = await asyncio.to_thread(_restore_notice_body, mark_directory)
+        # Derivados de configuracion, no de disco: por eso no pasan por el hilo de `_read_disk`.
         body["nightly_enabled"] = settings.nightly_backup_enabled
         body["nightly_run_hour"] = NIGHTLY_HOUR
         body["nightly_timezone"] = _timezone_name(settings.backup_timezone)

@@ -706,7 +706,7 @@ def _import_journal_steps(
         notice_failure_remedy = _restore_notice_failure_remedy(exc, freshness_proven, backup_directory)
     except BaseException as exc:
         # Ctrl-C entre importar y auditar: el diario esta entero y no hay auditoria.
-        _print_journal_written_without_audit(exc, result)
+        _print_interrupted_settling_notice(exc, result, freshness_proven)
         raise SystemExit(3) from None
 
     try:
@@ -750,6 +750,27 @@ def _print_journal_written_without_audit(exc: BaseException, result: JournalImpo
     )
 
 
+def _print_interrupted_settling_notice(
+    exc: BaseException, result: JournalImportResult, freshness_proven: bool, leftover: str = ""
+) -> None:
+    """Interrupcion entre importar el diario y auditar, mientras se ponia o retiraba el aviso de frescura."""
+    notice_state = (
+        "El aviso de una restauración anterior puede NO haberse retirado."
+        if freshness_proven
+        else "El aviso de frescura no probada puede NO haber quedado puesto."
+    )
+    # Solo la clase: el texto de la excepcion puede llevar rutas o datos.
+    print(
+        f"Interrumpido ({type(exc).__name__}) tras importar el diario y antes de auditar: el diario ya está escrito "
+        f"({result.lines_imported} línea(s), hasta la generación {result.last_generation}) pero no hay apunte de "
+        f"auditoría. {notice_state} NO repitas la importación y NO arranques los servicios sin dejar constancia."
+        + leftover,
+        file=sys.stderr,
+    )
+    if result.checkpoint_left_contradicting:
+        print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+
+
 def _settle_restore_notice(instance_directory: Path, freshness_proven: bool, backup_directory: Path) -> None:
     """Con la frescura sin probar pone el aviso; con ella probada retira el de una restauracion anterior."""
     from datetime import UTC, datetime
@@ -770,8 +791,9 @@ def _restore_notice_failure_remedy(exc: Exception, freshness_proven: bool, backu
     if freshness_proven:
         return (
             f"Error ({type(exc).__name__}) al retirar el aviso de frescura no probada de una restauración anterior: "
-            "sigue visible en Administración aunque esta copia sí atestigua la frescura. Puede descartarse desde "
-            "Administración."
+            "puede seguir visible en Administración aunque esta copia sí atestigua la frescura. Se descarta desde "
+            "Administración; si Administración dice que no se puede leer, el operador debe retirar el fichero del "
+            "aviso del volumen de instancia."
         )
     mark = parse_backup_mark(backup_directory.name)
     since = f" del {mark.isoformat()}" if mark is not None else ""
@@ -1973,6 +1995,7 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     from melora.backup.errors import BackupError
     from melora.backup.restore_plan import check_directory_name, check_journal_export, read_backup_manifest
     from melora.platform.config import security_journal_directory
+    from melora.platform.security_journal.checkpoint import CheckpointState
     from melora.platform.security_journal.journal_import import (
         JournalImportError,
         JournalImportRestoreFailed,
@@ -2087,6 +2110,17 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         _exit_if_interrupted_after_journal_written(exc, journal_file, _journal_import_loss_leftover(records_lost))
         raise
 
+    # Con el punto de control apartado (`USABLE` pero superado) la frescura tampoco queda probada.
+    freshness_proven = result.checkpoint_state is CheckpointState.USABLE and not result.checkpoint_set_aside
+    notice_failure_remedy: str | None = None
+    try:
+        _settle_restore_notice(security_journal_directory(), freshness_proven, backup_directory)
+    except Exception as exc:  # noqa: BLE001 - el diario ya esta escrito: se sigue y se avisa con el remedio
+        notice_failure_remedy = _restore_notice_failure_remedy(exc, freshness_proven, backup_directory)
+    except BaseException as exc:
+        _print_interrupted_settling_notice(exc, result, freshness_proven, _journal_import_loss_leftover(result.records_lost))
+        raise SystemExit(3) from None
+
     try:
         asyncio.run(_record_journal_import_audit(settings, result))
     except BaseException as exc:
@@ -2101,6 +2135,8 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
         )
         if result.checkpoint_left_contradicting:
             print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+        if notice_failure_remedy is not None:
+            print(notice_failure_remedy, file=sys.stderr)
         if not isinstance(exc, Exception):
             raise SystemExit(3) from None
         return 3
@@ -2112,6 +2148,9 @@ def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) ->
     )
     if result.checkpoint_left_contradicting:
         print(_CONTRADICTING_CHECKPOINT_REMEDY, file=sys.stderr)
+    if notice_failure_remedy is not None:
+        print(notice_failure_remedy, file=sys.stderr)
+    if result.checkpoint_left_contradicting or notice_failure_remedy is not None:
         return 3
     if not result.checkpoint_reseeded:
         print(

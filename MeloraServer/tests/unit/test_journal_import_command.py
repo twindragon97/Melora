@@ -448,6 +448,119 @@ def test_si_todo_se_contrasto_con_el_espejo_no_dice_que_queden_lineas_por_encima
     assert "frescura NO se ha probado" in output
 
 
+# --- Aviso de frescura no probada ---
+
+
+def _usable_result() -> JournalImportResult:
+    return JournalImportResult(
+        lines_imported=5,
+        last_generation=5,
+        mirror_cross_checked_through=5,
+        lines_beyond_mirror=0,
+        mac_verified=True,
+        freshness_proven=False,
+        checkpoint_state=CheckpointState.USABLE,
+        checkpoint_generation=5,
+    )
+
+
+def test_sin_frescura_probada_pone_el_aviso_con_la_marca_de_la_copia(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from melora.backup.database_dump import parse_backup_mark
+    from melora.backup.restore_notice_marker import RestoreNoticeState, read_restore_notice
+
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    notice = read_restore_notice(seams.instance_dir)
+    assert notice.state is RestoreNoticeState.RAISED
+    assert notice.backup_mark == parse_backup_mark(VALID_BACKUP_NAME)
+
+
+def test_con_el_punto_de_control_apartado_sigue_sin_frescura_probada_y_pone_el_aviso(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from melora.backup.restore_notice_marker import RestoreNoticeState, read_restore_notice
+
+    seams.run.return_value = _set_aside_result()
+    seams.validate.return_value = _validation(records_lost=4)
+    typed(INSTANCE_ID)
+
+    cli._journal_import_from_backup(settings, args)
+
+    assert read_restore_notice(seams.instance_dir).state is RestoreNoticeState.RAISED
+
+
+def test_con_frescura_probada_retira_el_aviso_de_una_restauracion_anterior(
+    settings: Settings, args: SimpleNamespace, seams: SimpleNamespace, typed: Callable[..., list[str]]
+) -> None:
+    from datetime import UTC, datetime
+
+    from melora.backup.restore_notice_marker import RestoreNoticeState, raise_restore_notice, read_restore_notice
+
+    raise_restore_notice(seams.instance_dir, datetime(2026, 11, 1, tzinfo=UTC), None)
+    seams.run.return_value = _usable_result()
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 0
+
+    assert read_restore_notice(seams.instance_dir).state is RestoreNoticeState.NONE
+
+
+def test_un_fallo_al_poner_el_aviso_sale_3_con_el_remedio_y_audita_igual(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def failing(*args, **kwargs):
+        raise OSError("detalle-secreto-de-disco")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", failing)
+    typed(INSTANCE_ID)
+
+    assert cli._journal_import_from_backup(settings, args) == 3
+
+    captured = capsys.readouterr()
+    assert "NO quedó puesto" in captured.err and "OSError" in captured.err
+    assert "detalle-secreto" not in captured.err + captured.out
+    seams.audit.assert_awaited_once()
+
+
+def test_un_ctrl_c_al_poner_el_aviso_con_punto_de_control_contradictorio_sale_3_con_los_remedios(
+    settings: Settings,
+    args: SimpleNamespace,
+    seams: SimpleNamespace,
+    typed: Callable[..., list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from melora.backup import restore_notice_marker
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt("detalle-secreto")
+
+    monkeypatch.setattr(restore_notice_marker, "raise_restore_notice", interrupted)
+    seams.run.return_value = _set_aside_result(reseeded=False, contradicting=True)
+    typed(INSTANCE_ID)
+
+    with pytest.raises(SystemExit) as raised:
+        cli._journal_import_from_backup(settings, args)
+
+    err = capsys.readouterr().err
+    assert raised.value.code == 3
+    assert cli._CONTRADICTING_CHECKPOINT_REMEDY in err
+    assert "puede NO haber quedado puesto" in err
+    assert "detalle-secreto" not in err
+    seams.audit.assert_not_called()
+
+
 def test_un_fallo_tras_el_fsync_sale_3_y_no_invita_a_repetir(
     settings: Settings,
     args: SimpleNamespace,

@@ -7239,3 +7239,13 @@ aviso de «base restaurada, no repitas» que la interrupción posterior al `fsyn
 **I. La promesa «ninguna excepción tras restaurar sale 1» no cubre las líneas de `_restore` que sólo imprimen**
 (`purge_notice_message`, `describe_assessment`, los `print` entre `pg_restore` y la importación). Una excepción ahí
 sería traza y 1. Improbable porque sólo formatean texto; se anota para no prometer más de lo que el código cubre.
+
+**J. `journal rebuild` tras restaurar no pone el aviso de frescura no probada** (revisión de la pieza 4). El aviso lo
+ponen las dos importaciones del diario de la copia (automática y `import-from-backup`), que es lo que dice el ADR
+(«si se importa sin el punto de control»). `rebuild` no importa: reconstruye el diario con su propia ceremonia de
+pérdida, y el riesgo de cuentas borradas que vuelvan es el mismo o peor. Si se quiere el aviso también ahí es una
+decisión de producto, no un arreglo.
+
+**K. Las fechas del aviso no están autenticadas** (auditoría de la pieza 4). `raised_at` y `backup_mark` se leen de
+un fichero del volumen de instancia: quien escribe ahí puede falsearlas, lo que ven Owner y Admin y lo que queda en la
+fila del descarte. Exige acceso de operador, que también podría borrar el aviso. Límite conocido para PARAMETERS.
