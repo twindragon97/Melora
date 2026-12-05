@@ -457,60 +457,73 @@ def test_una_clave_anterior_0600_no_se_marca_expuesta(tmp_path: Path) -> None:
     assert result.previous_key_was_exposed is False
 
 
-def _stat_con_modo(real_stat: object, path_name: str, mode: int) -> object:
-    def fake_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
-        real = real_stat(path, *args, **kwargs)  # type: ignore[operator]
-        if Path(str(path)).name == path_name:
-            return os.stat_result((stat.S_IFREG | mode, *tuple(real)[1:]))
-        return real  # type: ignore[no-any-return]
+def _fstat_con_tipo_y_modo(real_fstat: object, file_type: int, mode: int) -> object:
+    def fake_fstat(file_descriptor: int) -> os.stat_result:
+        real = real_fstat(file_descriptor)  # type: ignore[operator]
+        return os.stat_result((file_type | mode, *tuple(real)[1:]))
 
-    return fake_stat
+    return fake_fstat
 
 
-def test_restringir_lo_apartado_con_modo_laxo_simulado_hace_chmod_0600(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _simular_apartado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_type: int, mode: int
+) -> tuple[Path, list[tuple[int, int]]]:
     aside = tmp_path / "secret.key.set-aside-x"
     aside.write_bytes(_encoded(_OLD_KEY))
-    chmod_calls: list[tuple[str, int]] = []
+    fchmod_calls: list[tuple[int, int]] = []
     monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
-    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o644))
     monkeypatch.setattr(
-        keyring_module.os, "chmod", lambda path, mode: chmod_calls.append((str(path), mode))
+        keyring_module.os, "fstat", _fstat_con_tipo_y_modo(os.fstat, file_type, mode)
     )
+    # `fchmod` no existe en Windows.
+    monkeypatch.setattr(
+        keyring_module.os,
+        "fchmod",
+        lambda descriptor, new_mode: fchmod_calls.append((descriptor, new_mode)),
+        raising=False,
+    )
+    return aside, fchmod_calls
+
+
+def test_restringir_lo_apartado_con_modo_laxo_simulado_hace_fchmod_0600(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o644)
 
     assert keyring_module._restrict_set_aside(aside) is True
 
-    assert chmod_calls == [(str(aside), 0o600)]
+    assert [mode for _, mode in fchmod_calls] == [0o600]
 
 
 def test_restringir_lo_apartado_con_0600_simulado_no_toca_nada(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    aside = tmp_path / "secret.key.set-aside-x"
-    aside.write_bytes(_encoded(_OLD_KEY))
-    chmod_calls: list[object] = []
-    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
-    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o600))
-    monkeypatch.setattr(keyring_module.os, "chmod", lambda path, mode: chmod_calls.append(path))
+    aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o600)
 
     assert keyring_module._restrict_set_aside(aside) is False
 
-    assert chmod_calls == []
+    assert fchmod_calls == []
 
 
-def test_si_falla_el_chmod_de_lo_apartado_no_lanza_y_se_marca_expuesta(
+def test_restringir_un_apartado_que_no_es_fichero_regular_no_hace_fchmod_y_lo_marca_expuesto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFLNK, 0o777)
+
+    assert keyring_module._restrict_set_aside(aside) is True
+
+    assert fchmod_calls == []
+
+
+def test_si_falla_el_fchmod_de_lo_apartado_no_lanza_y_se_marca_expuesta(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    aside = tmp_path / "secret.key.set-aside-x"
-    aside.write_bytes(_encoded(_OLD_KEY))
+    aside, _ = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o644)
 
-    def chmod_que_falla(path: object, mode: int) -> None:
+    def fchmod_que_falla(descriptor: int, mode: int) -> None:
         raise OSError(1, "fallo simulado")
 
-    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
-    monkeypatch.setattr(keyring_module.os, "stat", _stat_con_modo(os.stat, aside.name, 0o644))
-    monkeypatch.setattr(keyring_module.os, "chmod", chmod_que_falla)
+    monkeypatch.setattr(keyring_module.os, "fchmod", fchmod_que_falla, raising=False)
 
     with caplog.at_level("WARNING", logger=keyring_module.__name__):
         assert keyring_module._restrict_set_aside(aside) is True
@@ -581,6 +594,114 @@ def test_check_padre_no_escribible_se_rechaza_con_la_sonda_simulada(
 
     with pytest.raises(ConfigurationError, match="No se puede escribir"):
         check_key_destination_writable(parent / "secret.key")
+
+
+def _lstat_con_tipo(real_lstat: object, name: str, file_type: int, uid: int | None = None) -> object:
+    def fake_lstat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        real = real_lstat(path, *args, **kwargs)  # type: ignore[operator]
+        if Path(str(path)).name != name:
+            return real  # type: ignore[no-any-return]
+        fields = list(tuple(real))
+        fields[0] = file_type | 0o600
+        if uid is not None:
+            fields[4] = uid
+        return os.stat_result(tuple(fields))
+
+    return fake_lstat
+
+
+def test_check_destino_enlace_simbolico_real_se_rechaza_sin_tocar_nada(tmp_path: Path) -> None:
+    target = tmp_path / "fuera.key"
+    target.write_bytes(_encoded(_OLD_KEY))
+    keyring_dir = tmp_path / "keyring"
+    keyring_dir.mkdir()
+    destination = keyring_dir / "secret.key"
+    try:
+        destination.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("No se pueden crear enlaces simbólicos aquí.")
+
+    with pytest.raises(ConfigurationError, match="no es un fichero regular"):
+        check_key_destination_writable(destination)
+
+    assert sorted(path.name for path in keyring_dir.iterdir()) == ["secret.key"]
+    assert target.read_bytes() == _encoded(_OLD_KEY)
+
+
+def test_check_destino_enlace_simbolico_simulado_se_rechaza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(
+        keyring_module.os, "lstat", _lstat_con_tipo(os.lstat, destination.name, stat.S_IFLNK)
+    )
+
+    with pytest.raises(ConfigurationError, match="no es un fichero regular"):
+        check_key_destination_writable(destination)
+
+    assert sorted(path.name for path in tmp_path.rglob("*") if path.is_file()) == ["secret.key"]
+
+
+def test_check_si_falla_el_enlace_duro_de_la_sonda_se_rechaza_sin_dejar_sondas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parent = tmp_path / "keyring"
+    parent.mkdir()
+
+    def link_que_falla(source: object, target: object, *args: object, **kwargs: object) -> None:
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_falla)
+
+    with pytest.raises(ConfigurationError, match="no admite enlaces duros"):
+        check_key_destination_writable(parent / "secret.key")
+
+    assert list(parent.iterdir()) == []
+
+
+def test_check_destino_de_otro_propietario_se_rechaza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(
+        keyring_module.os,
+        "lstat",
+        _lstat_con_tipo(os.lstat, destination.name, stat.S_IFREG, uid=2000),
+    )
+
+    with pytest.raises(ConfigurationError, match="pertenece a otro usuario"):
+        check_key_destination_writable(destination)
+
+
+def test_check_destino_de_otro_propietario_se_acepta_si_el_proceso_es_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(keyring_module, "_permissions_are_checkable", lambda: True)
+    monkeypatch.setattr(keyring_module.os, "getuid", lambda: 0, raising=False)
+    monkeypatch.setattr(
+        keyring_module.os,
+        "lstat",
+        _lstat_con_tipo(os.lstat, destination.name, stat.S_IFREG, uid=2000),
+    )
+
+    check_key_destination_writable(destination)
+
+
+def test_install_key_con_destino_enlace_simbolico_simulado_se_rechaza_sin_cambiar_nada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(
+        keyring_module.os, "lstat", _lstat_con_tipo(os.lstat, destination.name, stat.S_IFLNK)
+    )
+
+    with pytest.raises(ConfigurationError, match="no es un fichero regular"):
+        install_key(_NEW_KEY, destination)
+
+    _assert_untouched(destination)
 
 
 def test_check_caso_bueno_no_deja_ningun_fichero(tmp_path: Path) -> None:

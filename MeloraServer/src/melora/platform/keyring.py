@@ -525,6 +525,7 @@ def check_key_destination_writable(destination: Path) -> None:
     llavero en sólo lectura debe enterarse antes de restaurar la base, no después.
     """
     _key_file_exists(destination)
+    _refuse_unsafe_existing_destination(destination)
     parent = destination.parent
     if not parent.is_dir():
         raise ConfigurationError(
@@ -532,16 +533,58 @@ def check_key_destination_writable(destination: Path) -> None:
         )
     # `os.access` no ve montajes de sólo lectura ni ACL: se prueba de verdad.
     probe_path = parent / f".{destination.name}.probe-{secrets.token_hex(8)}"
+    probe_link_path = parent / f".{destination.name}.probe-link-{secrets.token_hex(8)}"
     try:
-        file_descriptor = os.open(probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _KEY_FILE_MODE)
-        os.close(file_descriptor)
-    except OSError as exc:
-        raise ConfigurationError(
-            f"No se puede escribir en el directorio del llavero {parent} "
-            f"({exc.strerror or type(exc).__name__}). Monte el volumen del llavero con escritura."
-        ) from exc
+        try:
+            file_descriptor = os.open(
+                probe_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _KEY_FILE_MODE
+            )
+            os.close(file_descriptor)
+        except OSError as exc:
+            raise ConfigurationError(
+                f"No se puede escribir en el directorio del llavero {parent} "
+                f"({exc.strerror or type(exc).__name__}). "
+                "Monte el volumen del llavero con escritura."
+            ) from exc
+        # La clave anterior se aparta con un enlace duro; si el sistema de ficheros no
+        # los admite, `install_key` fallaría cuando la base ya está restaurada.
+        try:
+            os.link(probe_path, probe_link_path)
+        except OSError as exc:
+            raise ConfigurationError(
+                f"El llavero {parent} no admite enlaces duros "
+                f"({exc.strerror or type(exc).__name__}). Son necesarios para apartar la "
+                "clave anterior sin dejar el llavero sin clave."
+            ) from exc
     finally:
         _remove_leftover(probe_path)
+        _remove_leftover(probe_link_path)
+
+
+def _refuse_unsafe_existing_destination(destination: Path) -> None:
+    """Rechaza un destino existente que no sea un fichero regular del usuario del proceso.
+
+    Se mira con `lstat`: un enlace simbólico haría que el enlace duro y el `chmod`
+    posteriores actuaran sobre un fichero de fuera del llavero.
+    """
+    try:
+        status = os.lstat(destination)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo inspeccionar {destination} ({exc.strerror or type(exc).__name__})."
+        ) from exc
+    if not stat.S_ISREG(status.st_mode):
+        raise ConfigurationError(
+            f"{destination} no es un fichero regular (un enlace simbólico u otro tipo "
+            "de fichero no se acepta como clave del llavero)."
+        )
+    if _permissions_are_checkable() and status.st_uid != os.getuid() and os.getuid() != 0:
+        raise ConfigurationError(
+            f"{destination} pertenece a otro usuario (uid {status.st_uid}, el proceso "
+            f"corre como {os.getuid()}): no se podría apartar de forma segura."
+        )
 
 
 def _installed_key_equals(destination: Path, key: bytes) -> bool:
@@ -575,6 +618,8 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
             f"La clave a instalar mide {len(key)} bytes; debe medir {KEY_LENGTH_BYTES}."
         )
     had_previous_key = _key_file_exists(destination)
+    # Repite la comprobación previa: el destino pudo cambiar entre ella y ahora.
+    _refuse_unsafe_existing_destination(destination)
     if had_previous_key and _installed_key_equals(destination, key):
         return InstalledKey(key=key, set_aside_path=None, already_installed=True)
     encoded_key = base64.b64encode(key) + b"\n"
@@ -637,15 +682,30 @@ def _restrict_set_aside(set_aside_path: Path) -> bool:
     if not _permissions_are_checkable():
         return False
     try:
-        mode = os.stat(set_aside_path).st_mode
-        if not mode_exposes_key_to_group_or_others(mode):
-            return False
-        _logger.warning(
-            "La clave anterior apartada en %s era legible por grupo u otros (modo %04o).",
-            set_aside_path,
-            mode & 0o777,
+        # Descriptor sin seguir enlaces y `fchmod` sobre él: con la ruta, quien pudiera
+        # escribir en el llavero cambiaría el apartado por un enlace simbólico entre
+        # la comprobación y el `chmod` y alteraría un fichero de fuera.
+        file_descriptor = os.open(
+            set_aside_path, os.O_RDONLY | _NO_FOLLOW_FLAG | _NON_BLOCKING_FLAG
         )
-        os.chmod(set_aside_path, _KEY_FILE_MODE)
+        try:
+            status = os.fstat(file_descriptor)
+            if not stat.S_ISREG(status.st_mode):
+                _logger.warning(
+                    "La clave apartada %s no es un fichero regular; no se toca.",
+                    set_aside_path,
+                )
+                return True
+            if not mode_exposes_key_to_group_or_others(status.st_mode):
+                return False
+            _logger.warning(
+                "La clave anterior apartada en %s era legible por grupo u otros (modo %04o).",
+                set_aside_path,
+                status.st_mode & 0o777,
+            )
+            os.fchmod(file_descriptor, _KEY_FILE_MODE)
+        finally:
+            os.close(file_descriptor)
     except OSError as exc:
         _logger.warning(
             "No se pudo restringir la clave apartada %s a 0600 (%s).",
