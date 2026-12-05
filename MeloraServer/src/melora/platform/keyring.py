@@ -507,6 +507,7 @@ _MAX_KEY_SOURCE_BYTES = 1024
 
 # `O_NOFOLLOW` no existe en Windows: `getattr` deja que el módulo importe allí.
 _NO_FOLLOW_FLAG = getattr(os, "O_NOFOLLOW", 0)
+_NON_BLOCKING_FLAG = getattr(os, "O_NONBLOCK", 0)
 
 
 def install_key_from_file(source: Path, destination: Path) -> InstalledKey:
@@ -561,9 +562,10 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
     propietario correcto y no hace falta `chown`.
 
     Orden pensado para no dejar nunca el llavero a medias: primero se escribe un temporal `0600` junto al
-    destino (mismo directorio, para que el `rename` sea atómico); sólo entonces se
-    aparta la clave anterior y se publica la nueva. Si algo falla antes de publicar,
-    se devuelve la anterior a su sitio.
+    destino (mismo directorio, para que el `replace` sea atómico); sólo entonces se
+    aparta la clave anterior con un enlace duro y se publica la nueva encima. La
+    clave anterior no se mueve nunca, así que ni un fallo ni una interrupción dejan
+    el destino sin clave.
     """
     if len(key) != KEY_LENGTH_BYTES:
         raise ConfigurationError(
@@ -580,8 +582,7 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
     try:
         _write_private_file(temporary_path, encoded_key)
         if had_previous_key:
-            set_aside_path = _unused_set_aside_path(destination)
-            os.rename(destination, set_aside_path)
+            set_aside_path = _set_aside_by_hard_link(destination)
         os.replace(temporary_path, destination)
         published = True
         _fsync_directory(destination.parent)
@@ -596,11 +597,11 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
                 f"La clave se instaló en {destination}, pero no se pudo confirmar su "
                 f"escritura en disco ({reason}).{previous_note}"
             ) from exc
-        if set_aside_path is not None and not _put_back(set_aside_path, destination):
+        if set_aside_path is not None and not _remove_set_aside_duplicate(set_aside_path):
             raise ConfigurationError(
-                f"No se pudo instalar la clave en {destination} ({reason}) y tampoco "
-                f"devolver la anterior a su sitio: está en {set_aside_path}. "
-                "Restáurela a mano antes de arrancar."
+                f"No se pudo instalar la clave en {destination} ({reason}). La clave "
+                f"anterior sigue en su sitio; queda un duplicado en {set_aside_path} "
+                "que puede borrar."
             ) from exc
         raise ConfigurationError(
             f"No se pudo instalar la clave en {destination} ({reason}). "
@@ -617,7 +618,8 @@ def read_key_source(source: Path) -> bytes:
     # Sin seguir enlaces: un enlace simbólico en la ruta del operador podría
     # apuntar a cualquier fichero legible por el servicio.
     try:
-        file_descriptor = os.open(source, os.O_RDONLY | _NO_FOLLOW_FLAG)
+        # Sin bloqueo: abrir una tubería sin escritor se quedaría esperando antes del `fstat`.
+        file_descriptor = os.open(source, os.O_RDONLY | _NO_FOLLOW_FLAG | _NON_BLOCKING_FLAG)
     except OSError as exc:
         raise ConfigurationError(
             f"No se pudo abrir el fichero de clave {source} "
@@ -658,16 +660,35 @@ def _write_private_file(path: Path, content: bytes) -> None:
         os.fsync(private_file.fileno())
 
 
-def _unused_set_aside_path(destination: Path) -> Path:
+def _set_aside_path_for(destination: Path) -> Path:
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     return destination.with_name(
         f"{destination.name}.set-aside-{timestamp}-{secrets.token_hex(4)}"
     )
 
 
-def _put_back(set_aside_path: Path, destination: Path) -> bool:
+def _set_aside_by_hard_link(destination: Path) -> Path:
+    """Guarda la clave actual con un enlace duro y deja `destination` donde está.
+
+    Renombrarla dejaría un instante sin `secret.key`; con el enlace, la publicación
+    posterior (`os.replace`) es atómica y `destination` nunca falta. `os.link` no
+    pisa un destino existente, así que tampoco puede sobrescribir otra clave apartada.
+    """
+    set_aside_path = _set_aside_path_for(destination)
     try:
-        os.replace(set_aside_path, destination)
+        os.link(destination, set_aside_path)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo apartar la clave anterior de {destination} "
+            f"({exc.strerror or type(exc).__name__}): no se ha cambiado nada y la "
+            "clave anterior sigue intacta."
+        ) from exc
+    return set_aside_path
+
+
+def _remove_set_aside_duplicate(set_aside_path: Path) -> bool:
+    try:
+        set_aside_path.unlink()
     except OSError:
         return False
     return True

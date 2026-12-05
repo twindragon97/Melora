@@ -122,7 +122,8 @@ def test_rechaza_un_origen_que_no_es_un_fichero_regular(
         return os.stat_result((stat.S_IFDIR | 0o755, *tuple(real)[1:]))
 
     # Un directorio no se puede abrir como fichero en Windows, así que se simula
-    # lo que `fstat` diría de un directorio o de una tubería abiertos.
+    # lo que `fstat` diría de un directorio abierto. El bloqueo de `open` ante una
+    # tubería sin escritor sólo se puede ver en POSIX: lo cubre la prueba con `mkfifo`.
     monkeypatch.setattr(keyring_module.os, "fstat", fstat_de_un_directorio)
 
     with pytest.raises(ConfigurationError, match="no es un fichero regular"):
@@ -235,25 +236,103 @@ def test_si_falla_el_reemplazo_se_devuelve_la_anterior_y_no_queda_temporal(
     _assert_untouched(destination)
 
 
-def test_si_no_se_puede_devolver_la_anterior_el_error_dice_donde_esta(
+def test_si_falla_el_enlace_de_apartado_no_se_cambia_nada_y_no_se_cita_una_ruta_apartada(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     destination = _destination_with_old_key(tmp_path)
-    source = _source(tmp_path, _encoded(_NEW_KEY))
+
+    def link_que_falla(src: object, dst: object) -> None:
+        raise OSError(5, "fallo simulado")
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_falla)
+
+    with pytest.raises(ConfigurationError, match="no se ha cambiado nada") as excinfo:
+        install_key(_NEW_KEY, destination)
+
+    assert "set-aside-" not in str(excinfo.value)
+    _assert_untouched(destination)
+
+
+def test_si_falla_el_reemplazo_tras_apartar_se_borra_el_duplicado_apartado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
 
     def replace_que_siempre_falla(src: object, dst: object) -> None:
         raise OSError(5, "fallo simulado")
 
     monkeypatch.setattr(keyring_module.os, "replace", replace_que_siempre_falla)
 
-    with pytest.raises(ConfigurationError, match=r"tampoco devolver la anterior.*set-aside-") as excinfo:
-        install_key_from_file(source, destination)
+    with pytest.raises(ConfigurationError, match="La clave anterior, si la había, sigue"):
+        install_key(_NEW_KEY, destination)
 
+    _assert_untouched(destination)
+
+
+def test_si_no_se_puede_borrar_el_duplicado_apartado_el_error_lo_dice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    def replace_que_siempre_falla(src: object, dst: object) -> None:
+        raise OSError(5, "fallo simulado")
+
+    def unlink_que_falla_con_el_apartado(self: Path, missing_ok: bool = False) -> None:
+        if "set-aside-" in self.name:
+            raise OSError(5, "fallo simulado")
+        real_unlink(self, missing_ok=missing_ok)
+
+    real_unlink = Path.unlink
+    monkeypatch.setattr(keyring_module.os, "replace", replace_que_siempre_falla)
+    monkeypatch.setattr(Path, "unlink", unlink_que_falla_con_el_apartado)
+
+    with pytest.raises(ConfigurationError, match=r"duplicado.*set-aside-"):
+        install_key(_NEW_KEY, destination)
+
+    assert destination.read_bytes() == _encoded(_OLD_KEY)
     set_aside = [entry for entry in destination.parent.iterdir() if "set-aside-" in entry.name]
     assert len(set_aside) == 1
     assert set_aside[0].read_bytes() == _encoded(_OLD_KEY)
-    assert str(set_aside[0]) in str(excinfo.value)
+
+
+def test_una_interrupcion_al_publicar_deja_la_clave_anterior_en_su_sitio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    def replace_interrumpido(src: object, dst: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(keyring_module.os, "replace", replace_interrumpido)
+
+    with pytest.raises(KeyboardInterrupt):
+        install_key(_NEW_KEY, destination)
+
+    assert destination.read_bytes() == _encoded(_OLD_KEY)
     assert not [entry for entry in destination.parent.iterdir() if entry.name.endswith(".tmp")]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo sólo existe en POSIX")
+def test_una_tuberia_sin_escritor_como_origen_se_rechaza_sin_colgarse(tmp_path: Path) -> None:
+    import signal
+
+    fifo = tmp_path / "fifo.key"
+    os.mkfifo(fifo)
+    destination = _destination_with_old_key(tmp_path)
+
+    def colgado(signum: int, frame: object) -> None:
+        raise TimeoutError("la lectura del origen se quedó bloqueada")
+
+    previous_handler = signal.signal(signal.SIGALRM, colgado)
+    signal.alarm(5)
+    try:
+        with pytest.raises(ConfigurationError, match="no es un fichero regular"):
+            install_key_from_file(fifo, destination)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous_handler)
+
+    _assert_untouched(destination)
 
 
 @pytest.mark.parametrize("length", [0, KEY_LENGTH_BYTES - 1, KEY_LENGTH_BYTES + 1])
