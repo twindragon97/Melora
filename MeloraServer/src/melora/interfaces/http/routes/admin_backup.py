@@ -31,7 +31,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -46,6 +46,11 @@ from melora.backup.failure_mark import (
     read_backup_health,
 )
 from melora.backup.nightly import NIGHTLY_HOUR, NightlyResultMemory, backup_instant, result_body
+from melora.backup.restore_notice_marker import (
+    RestoreNoticeState,
+    read_restore_notice,
+    withdraw_restore_notice,
+)
 from melora.backup.retention import (
     FUTURE_CLOCK_SLACK,
     MANIFEST_NAME_TOLERANCE,
@@ -120,6 +125,18 @@ def _read_disk(
     }
 
 
+def _restore_notice_body(instance_directory: Path) -> dict[str, Any]:
+    """Cuerpo del aviso de frescura no probada. Siempre un objeto con `state`; las fechas solo en `raised`."""
+    notice = read_restore_notice(instance_directory)
+    if notice.state is RestoreNoticeState.RAISED:
+        return {
+            "state": notice.state.value,
+            "raised_at": _isoformat(notice.raised_at),
+            "backup_mark": _isoformat(notice.backup_mark),
+        }
+    return {"state": notice.state.value}
+
+
 def _not_counted_body(item: UncountedBackup) -> dict[str, str]:
     return {"name": display_name(item.name), "reason": item.reason}
 
@@ -143,6 +160,7 @@ def build_backup_status_reader(
             lock_held=lock_held,
         )
         # Derivados de configuracion, no de disco: por eso no pasan por el hilo de `_read_disk`.
+        body["restore_notice"] = await asyncio.to_thread(_restore_notice_body, mark_directory)
         body["nightly_enabled"] = settings.nightly_backup_enabled
         body["nightly_run_hour"] = NIGHTLY_HOUR
         body["nightly_timezone"] = _timezone_name(settings.backup_timezone)
@@ -207,6 +225,12 @@ LastAttemptReader = Callable[[], Awaitable[datetime | None]]
 #: Escribe el apunte de auditoria de una pulsacion aceptada; recibe `(actor_user_id, actor_session_id)`. Estricto: si
 #: lanza `DatabaseUnavailableError`, la pasada NO arranca (sin rastro no hay copia).
 BackupRequestAuditor = Callable[[UUID, UUID], Awaitable[None]]
+#: Escribe el apunte del descarte del aviso de frescura; recibe `(actor_user_id, actor_session_id, raised_at,
+#: backup_mark)`. Estricto: si lanza `DatabaseUnavailableError`, el aviso NO se borra.
+RestoreNoticeDismissalAuditor = Callable[[UUID, UUID, datetime, datetime | None], Awaitable[None]]
+
+RESTORE_NOTICE_UNREMOVABLE_CODE = "backup.restore_notice_unremovable"
+RESTORE_NOTICE_UNVERIFIABLE_CODE = "backup.restore_notice_unverifiable"
 
 
 def _newest_good_backup_instant(backups_directory: Path, now: datetime) -> datetime | None:
@@ -463,6 +487,8 @@ def build_admin_backup_router(
     read_last_good_backup_at: LastGoodBackupReader | None = None,
     read_last_attempt_at: LastAttemptReader | None = None,
     audit_request: BackupRequestAuditor | None = None,
+    restore_notice_directory: Path | None = None,
+    audit_restore_notice_dismissal: RestoreNoticeDismissalAuditor | None = None,
 ) -> APIRouter:
     """`runner` es opcional para que la ruta de estado se pueda montar sola.
 
@@ -502,8 +528,77 @@ def build_admin_backup_router(
     Con `runner`, la ruta de estado anade `last_manual_result_in_memory` (`null` si no ha habido pasada manual desde
     que arranco `api`). SOLO EN MEMORIA: se pierde al reiniciar `api` y no cubre las pasadas nocturnas.
     Con `nightly_memory`, anade `last_nightly_result_in_memory` con la misma forma y la misma salvedad.
+
+    `POST /api/v1/admin/backups/restore-notice/dismiss` (solo el Owner) descarta el aviso de frescura no probada, y
+    se monta si llegan `restore_notice_directory` y `audit_restore_notice_dismissal` (una sin la otra => `ValueError`).
+    Sin aviso responde 204 sin auditar. Con aviso: apunte de auditoria estricto, luego borrado, 204. Si la auditoria
+    falla, 503 `unavailable` y el aviso sigue. Si el borrado falla tras auditar, 503 `backup.restore_notice_unremovable`.
+    Si hay algo con ese nombre que no se puede leer, 503 `backup.restore_notice_unverifiable` sin auditar ni borrar: sin
+    saber que se descarta no hay apunte fiel, y lo retira el operador del volumen de instancia.
     """
     router = APIRouter()
+
+    if (restore_notice_directory is None) != (audit_restore_notice_dismissal is None):
+        raise ValueError(
+            "`restore_notice_directory` y `audit_restore_notice_dismissal` van juntos: sin apunte no se descarta"
+        )
+    if restore_notice_directory is not None and audit_restore_notice_dismissal is not None:
+        notice_directory = restore_notice_directory
+        audit_dismissal = audit_restore_notice_dismissal
+
+        @router.post(
+            "/api/v1/admin/backups/restore-notice/dismiss",
+            include_in_schema=False,
+            status_code=204,
+            **requires_permission(Permission.SERVER_RESTORE_NOTICE_DISMISS),
+        )
+        async def dismiss_restore_notice(
+            request: Request, session: AuthenticatedSession = Depends(require_session)
+        ) -> Response:
+            request_id = getattr(request.state, "request_id", None)
+            notice = await asyncio.to_thread(read_restore_notice, notice_directory)
+            if notice.state is RestoreNoticeState.NONE:
+                return Response(status_code=204)
+            if notice.state is RestoreNoticeState.UNVERIFIABLE or notice.raised_at is None:
+                logger.error("admin.backup: el aviso de restauracion no se pudo leer (request_id=%s)", request_id)
+                return problem_response(
+                    status_code=503,
+                    title="Servicio no disponible",
+                    code=RESTORE_NOTICE_UNVERIFIABLE_CODE,
+                    detail=(
+                        "Hay un aviso de restauracion en el volumen de instancia que no se puede leer, asi que no "
+                        "se descarta. Revisa sus permisos y su contenido: solo lo retira el operador."
+                    ),
+                    request_id=request_id,
+                )
+            try:
+                await audit_dismissal(session.user_id, session.session_id, notice.raised_at, notice.backup_mark)
+            except DatabaseUnavailableError as error:
+                logger.error(
+                    "admin.backup: no se pudo auditar el descarte del aviso (request_id=%s, cause=%s)",
+                    request_id,
+                    type(error.__cause__).__name__,
+                )
+                return _database_unavailable_response(request_id)
+            try:
+                await asyncio.to_thread(withdraw_restore_notice, notice_directory)
+            except OSError as error:
+                logger.error(
+                    "admin.backup: no se pudo retirar el aviso de restauracion (%s) (request_id=%s)",
+                    type(error).__name__,
+                    request_id,
+                )
+                return problem_response(
+                    status_code=503,
+                    title="Servicio no disponible",
+                    code=RESTORE_NOTICE_UNREMOVABLE_CODE,
+                    detail=(
+                        "El descarte quedo apuntado pero no se pudo retirar el aviso del volumen de instancia "
+                        "(revisa sus permisos y que no sea de solo lectura). Puedes volver a intentarlo."
+                    ),
+                    request_id=request_id,
+                )
+            return Response(status_code=204)
 
     if runner is not None:
         if read_last_good_backup_at is None:

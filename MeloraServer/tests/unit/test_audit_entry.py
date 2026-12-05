@@ -449,6 +449,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "personalization.radio_on_demand.created",
         "restore.reconciled",
         "backup.manual.requested",
+        "backup.restore_notice.dismissed",
         "restore.tombstones_overridden",
         "security.refresh_reuse_detected",
         "settings.audit_retention.changed",

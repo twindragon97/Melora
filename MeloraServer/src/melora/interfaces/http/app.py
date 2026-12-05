@@ -631,6 +631,37 @@ def build_backup_request_auditor(engine: AsyncEngine) -> Callable[[UUID, UUID], 
     return audit_request
 
 
+def build_restore_notice_dismissal_auditor(
+    engine: AsyncEngine,
+) -> Callable[[UUID, UUID, datetime, datetime | None], Awaitable[None]]:
+    """El apunte del descarte del aviso de frescura no probada. Estricto, mismo molde que el de la copia manual."""
+
+    async def audit_dismissal(
+        actor_user_id: UUID, actor_session_id: UUID, raised_at: datetime, backup_mark: datetime | None
+    ) -> None:
+        try:
+            async with engine.connect() as connection:
+                async with connection.begin():
+                    actor = await load_audit_actor(
+                        connection, user_id=actor_user_id, session_id=actor_session_id
+                    )
+                    await record(
+                        connection,
+                        AuditEntry(
+                            action=AuditAction.BACKUP_RESTORE_NOTICE_DISMISSED,
+                            outcome=AuditOutcome.SUCCEEDED,
+                            actor=actor,
+                            change_summary=ChangeSummary.restore_notice_dismissed(raised_at, backup_mark),
+                        ),
+                    )
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo auditar el descarte del aviso: la base de datos no respondio o no se pudo escribir el apunte."
+            ) from exc
+
+    return audit_dismissal
+
+
 def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
     """Arranca el bucle de la copia nocturna si la puerta lo permite (M25 P7)."""
     nightly_loop = getattr(app.state, "nightly_backup_loop", None)
@@ -1599,6 +1630,8 @@ def create_app(
             read_last_good_backup_at=build_last_good_backup_reader(app_engine, resolved_settings),
             read_last_attempt_at=build_last_attempt_reader(security_journal_directory()),
             audit_request=build_backup_request_auditor(app_engine),
+            restore_notice_directory=security_journal_directory(),
+            audit_restore_notice_dismissal=build_restore_notice_dismissal_auditor(app_engine),
         )
     )
     app.include_router(

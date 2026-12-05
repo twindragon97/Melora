@@ -142,6 +142,7 @@ async def test_el_cuerpo_con_una_copia_buena_real_en_disco(
         "not_counted": [{"name": _stamp(9), "reason": "manifest_unreadable"}],
         "not_counted_total": 1,
         "lastfm_purge_pending": False,
+        "restore_notice": {"state": "none"},
         "nightly_enabled": False,
         "nightly_run_hour": NIGHTLY_HOUR,
         "nightly_timezone": "UTC",

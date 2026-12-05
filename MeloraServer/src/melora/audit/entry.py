@@ -171,6 +171,9 @@ class AuditAction(StrEnum):
     #: reconocimiento de que los borrados posteriores a la exportacion son incognoscibles.
     JOURNAL_IMPORTED_FROM_BACKUP = "journal.imported_from_backup"
     JOURNAL_IMPORTED_NEW_INSTANCE = "journal.imported_new_instance"
+    #: El Owner descarta el aviso de frescura no probada tras restaurar. Se escribe ANTES de retirar el fichero; sin
+    #: recurso, y el resumen lleva solo instantes (`raised_at` y, si existe, `backup_mark`).
+    BACKUP_RESTORE_NOTICE_DISMISSED = "backup.restore_notice.dismissed"
 
 
 class AuditOutcome(StrEnum):
@@ -399,6 +402,8 @@ class SummaryKey(StrEnum):
     BACKUP_MARK = "backup_mark"
     #: `True` solo si el punto de control de la copia atesta que el diario no es anterior a lo ya firmado.
     FRESHNESS_PROVEN = "freshness_proven"
+    #: Instante en que se levanto el aviso de frescura no probada que el Owner descarta.
+    RAISED_AT = "raised_at"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -829,6 +834,14 @@ class ChangeSummary:
             (SummaryKey.CHECKPOINT_STATE_AT_IMPORT, checkpoint_state),
             (SummaryKey.FRESHNESS_PROVEN, freshness_proven),
         )
+        if backup_mark is not None:
+            facts += ((SummaryKey.BACKUP_MARK, backup_mark),)
+        return cls(facts=facts)
+
+    @classmethod
+    def restore_notice_dismissed(cls, raised_at: datetime, backup_mark: datetime | None) -> ChangeSummary:
+        """Descarte del aviso de frescura no probada: cuando se levanto y, si la copia lo declaraba, su marca."""
+        facts: tuple[tuple[SummaryKey, SummaryValue], ...] = ((SummaryKey.RAISED_AT, raised_at),)
         if backup_mark is not None:
             facts += ((SummaryKey.BACKUP_MARK, backup_mark),)
         return cls(facts=facts)

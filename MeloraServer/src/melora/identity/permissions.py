@@ -86,6 +86,8 @@ class Permission(StrEnum):
 
     # Propietario
     OWNER_TRANSFER = "owner.transfer"
+    #: Descartar el aviso de frescura no probada tras restaurar. Sin guion bajo: el catalogo no los admite.
+    SERVER_RESTORE_NOTICE_DISMISS = "server.restore.notice.dismiss"
 
 
 _LISTENER_PACKAGE: frozenset[Permission] = frozenset(
@@ -147,7 +149,7 @@ CREATABLE_ROLES: tuple["Role", ...] = (Role.LISTENER, Role.ADMIN)
 #: regla "un Admin no se concede permisos superiores" necesita saber cuáles
 #: son, no solo que el Owner los tenga.
 OWNER_ONLY_PERMISSIONS: frozenset[Permission] = frozenset(
-    {Permission.USERS_ROLES_ASSIGN_ADMIN, Permission.OWNER_TRANSFER}
+    {Permission.USERS_ROLES_ASSIGN_ADMIN, Permission.OWNER_TRANSFER, Permission.SERVER_RESTORE_NOTICE_DISMISS}
 )
 
 #: Los identificadores del catálogo, como cadenas. Vive aquí y no repetido en

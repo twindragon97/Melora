@@ -55,12 +55,13 @@ _CATALOGO_CONGELADO = {
     "server.maintenance.run",
     "audit.read",
     "owner.transfer",
+    "server.restore.notice.dismiss",
 }
 
 
 def test_el_catalogo_es_exactamente_el_de_adr_0006() -> None:
     assert {p.value for p in Permission} == _CATALOGO_CONGELADO
-    assert len(_CATALOGO_CONGELADO) == 25
+    assert len(_CATALOGO_CONGELADO) == 26
 
 
 def test_ningun_identificador_nombra_una_pantalla() -> None:
@@ -81,6 +82,7 @@ def test_los_paquetes_de_rol_son_los_de_adr_0006() -> None:
     assert len(ROLE_PACKAGES[Role.LISTENER]) == 7
     assert len(ROLE_PACKAGES[Role.ADMIN]) == 23
     assert ROLE_PACKAGES[Role.OWNER] == frozenset(Permission)
+    assert Permission.SERVER_RESTORE_NOTICE_DISMISS not in ROLE_PACKAGES[Role.ADMIN]
 
 
 def test_admin_contiene_a_listener_y_le_faltan_exactamente_los_del_owner() -> None:

@@ -74,6 +74,7 @@ _CATALOGUED_PERMISSION_NAMES = frozenset(
         "server.maintenance.run",
         "audit.read",
         "owner.transfer",
+        "server.restore.notice.dismiss",
     }
 )
 _DIGEST_HEX = re.compile(r"^[0-9a-f]{64}$")
