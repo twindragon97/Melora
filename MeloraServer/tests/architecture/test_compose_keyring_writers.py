@@ -4,14 +4,25 @@ El llavero guarda la clave que cifra los secretos de la instancia. Quien lo mont
 escritura puede generarla o sustituirla: `api` la genera al arrancar y `restore` instala la
 aportada con `--key-file`. Cualquier otro servicio (el worker ejecuta yt-dlp) debe verlo en
 solo lectura, o podría fabricar una segunda clave en un volumen vacío.
+
+Los composes se leen con `yaml.safe_load`, así que anclas y `<<:` ya vienen resueltos y la
+sangría o el orden de las claves no importan. Se reconocen las dos formas de declarar un
+montaje (corta `origen:destino[:opciones]` y larga con `type`/`source`/`target`/`read_only`)
+y el volumen se identifica por su **nombre de origen** `keyring`, sea cual sea el destino.
+Es escritura todo lo que no sea explícitamente de solo lectura.
+
+`volumes_from` está prohibido en cualquier servicio: heredaría los montajes de otro con sus
+permisos de escritura sin que aparezca ninguna línea con `keyring`, y esta prueba no podría
+saber qué hereda.
 """
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from tests.architecture._source_tree import SRC_ROOT
 
@@ -22,44 +33,54 @@ _COMPOSES = {
 
 _EXPECTED_WRITERS = {"api", "restore"}
 
-_KEYRING_MOUNT = re.compile(r"^\s+- keyring:/keyring(:ro)?\s*$", re.M)
-
-# Cualquier mención del montaje, con la forma que tenga: la usa la comprobación de
-# exhaustividad para que una variante inesperada (`:rw`, espacios, comillas) falle en vez de
-# hacer desaparecer el servicio de la tabla.
-_KEYRING_MENTION = "keyring:/keyring"
+_KEYRING_VOLUME = "keyring"
 
 _compose_params = pytest.mark.parametrize("compose_path", list(_COMPOSES.values()), ids=list(_COMPOSES))
 
 
-def _service_blocks(compose_path: Path) -> dict[str, str]:
-    text = compose_path.read_text(encoding="utf-8")
-    services = re.search(r"^services:\n(.*?)(?=^\S)", text, re.M | re.S)
-    assert services, f"sin bloque `services:` en {compose_path}"
-    return {
-        block.group(1): block.group(2)
-        for block in re.finditer(r"^  (\w[\w-]*):\n(.*?)(?=^  \S|\Z)", services.group(1), re.M | re.S)
-    }
+def _services(compose_path: Path) -> dict[str, dict[str, Any]]:
+    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    services = document.get("services")
+    assert isinstance(services, dict) and services, f"sin bloque `services:` en {compose_path}"
+    return services
+
+
+def _is_writable_mount(mount: Any) -> bool | None:
+    """`None` si el montaje no es del volumen `keyring`; si lo es, si permite escribir."""
+    if isinstance(mount, str):
+        parts = mount.strip().split(":")
+        if parts[0].strip() != _KEYRING_VOLUME:
+            return None
+        options = parts[2].split(",") if len(parts) >= 3 else []
+        return "ro" not in (option.strip() for option in options)
+    if isinstance(mount, dict):
+        if mount.get("source") != _KEYRING_VOLUME:
+            return None
+        return mount.get("read_only") is not True
+    raise AssertionError(f"montaje con una forma inesperada: {mount!r}")
 
 
 def _keyring_mounts(compose_path: Path) -> dict[str, bool]:
-    """Devuelve `{servicio: con_escritura}` para cada servicio que monta `keyring`."""
+    """Devuelve `{servicio: con_escritura}` para cada servicio que monta el volumen `keyring`.
+
+    Un servicio con varios montajes de `keyring` cuenta como escritor si alguno escribe.
+    """
     mounts: dict[str, bool] = {}
-    for name, body in _service_blocks(compose_path).items():
-        mount = _KEYRING_MOUNT.search(body)
-        if mount:
-            mounts[name] = mount.group(1) is None
+    for name, service in _services(compose_path).items():
+        for mount in service.get("volumes") or []:
+            writable = _is_writable_mount(mount)
+            if writable is not None:
+                mounts[name] = mounts.get(name, False) or writable
     return mounts
 
 
 @_compose_params
-def test_every_service_naming_the_keyring_mount_is_in_the_table(compose_path: Path) -> None:
-    naming = {name for name, body in _service_blocks(compose_path).items() if _KEYRING_MENTION in body}
-    mounts = _keyring_mounts(compose_path)
-    assert naming == set(mounts), (
-        f"servicios que mencionan `{_KEYRING_MENTION}` sin reconocerse como `:ro` o con escritura: "
-        f"{sorted(naming - set(mounts))}. Una forma de montaje inesperada (`:rw`, espacios) "
-        "los dejaría fuera de las demás comprobaciones."
+def test_no_service_inherits_mounts_with_volumes_from(compose_path: Path) -> None:
+    offenders = sorted(name for name, service in _services(compose_path).items() if "volumes_from" in service)
+    assert not offenders, (
+        f"servicios con `volumes_from`: {offenders}. Heredar los montajes de `api` o `restore` "
+        "daría acceso de escritura al llavero sin que el servicio mencione `keyring`, y esta "
+        "comprobación no puede ver qué hereda; hay que declarar los volúmenes explícitamente."
     )
 
 
@@ -78,7 +99,7 @@ def test_exactly_the_expected_services_mount_keyring_writable(compose_path: Path
 def test_restore_mounts_keyring_writable(compose_path: Path) -> None:
     mounts = _keyring_mounts(compose_path)
     assert mounts.get("restore") is True, (
-        "`restore` debe montar `keyring:/keyring` con escritura: `restore --key-file` instala "
+        "`restore` debe montar el volumen `keyring` con escritura: `restore --key-file` instala "
         "ahí la clave aportada, apartando la anterior."
     )
 
