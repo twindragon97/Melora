@@ -118,8 +118,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build api
   runtime de JavaScript fijado, ADR-0010 §4.3). Espera a `postgres` y a que
   `api` esté `healthy`.
 - `restore` (perfil `restore`, **no arranca con `docker compose up`**): misma
-  imagen que `api`, con `media`, `artwork` e `instance` en escritura y las
-  copias (`/backups`) en solo lectura. Ver el apartado siguiente.
+  imagen que `api`, con `media`, `artwork`, `instance` y `keyring` en
+  escritura (`--key-file` instala ahí la clave aportada) y las copias
+  (`/backups`) en solo lectura. Ver el apartado siguiente.
 
 ### Restaurar una copia de seguridad
 
