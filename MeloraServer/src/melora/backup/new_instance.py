@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any
 
 from melora.backup.database_dump import PARTIAL_SUFFIX, parse_backup_mark
+from melora.backup.retention import PURGING_SUFFIX
 from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState, UnverifiableReason
 from melora.platform.security_journal.format import SUBJECTLESS_KIND
 
@@ -48,7 +49,7 @@ class DestinationJournalState:
 class NewInstanceVerdict:
     is_new_instance: bool
     reasons: tuple[NotNewInstanceReason, ...]
-    #: Nombres de las copias (completas o `.partial`) posteriores a la elegida; solo con `NEWER_BACKUP_EXISTS`.
+    #: Nombres de las copias posteriores a la elegida (completas, `.partial` o `.purging`); solo con `NEWER_BACKUP_EXISTS`.
     newer_backup_marks: tuple[str, ...]
     freshness: FreshnessEvidence
 
@@ -113,11 +114,15 @@ def judge_new_instance(
 def _sibling_instant(name: str) -> datetime | None:
     """Instante de una copia hermana, o `None` si no prueba que la instancia de origen siguiera viva.
 
-    Cuenta la copia completa y la que quedo a medias (`.partial`): esta ultima se empezo a escribir, asi que la
-    instancia seguia activa en esa marca aunque el volcado no terminara. `.purging` no cuenta: la retencion solo
-    renombra asi las copias que sobran, y las mas nuevas que la sustituyen siguen con su nombre canonico.
+    Cuenta la copia completa, la que quedo a medias (`.partial`) y la que se esta purgando (`.purging`). La que quedo
+    a medias prueba que la instancia seguia activa en esa marca aunque el volcado no terminara. La que se purga tambien: tanto la
+    retencion como el barrido de copias a medias renombran asi cualquier copia que retiran, sin mirar su antiguedad,
+    y haberla escrito prueba lo mismo. Se quita un unico sufijo: un nombre con dos o con otro no cuenta.
     """
-    return parse_backup_mark(name.removesuffix(PARTIAL_SUFFIX))
+    for suffix in (PARTIAL_SUFFIX, PURGING_SUFFIX):
+        if name.endswith(suffix):
+            return parse_backup_mark(name.removesuffix(suffix))
+    return parse_backup_mark(name)
 
 
 def _journal_is_fresh(

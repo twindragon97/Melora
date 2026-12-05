@@ -337,9 +337,10 @@ def _restore(settings: Settings, args: argparse.Namespace) -> int:
     """`melora restore <copia> --yes` (M25 P3-3, ADR-0044 P3). Rol propietario.
 
     Corre en el servicio `restore` de compose, no en `api` (que monta `media` en solo lectura). Orden de
-    las guardas: copia válida -> confirmación -> servicios parados. La validación va primero para que una
-    copia inválida se rechace sin pedir nada, y la comprobación de conexiones va tras `--yes` porque es
-    la única que abre conexión con la base.
+    las guardas: copia válida -> confirmación -> autenticación de la copia con la clave maestra -> servicios
+    parados. La validación va primero para que una copia inválida se rechace sin pedir nada, la autenticación
+    va antes de tocar la base o los ficheros, y la comprobación de conexiones va al final porque es la única
+    que abre conexión con la base.
     """
     from pathlib import Path
 
@@ -477,9 +478,12 @@ def _authenticated_copy_instance_id(backup_directory: Path, manifest: Any) -> st
         lines = export_file.read_bytes().decode("utf-8").splitlines()
         signed_instance_id = authenticated_export_instance_id(lines, manifest.journal_export, keyring)
     except (BackupError, JournalImportError, OSError, UnicodeDecodeError) as exc:
+        # Los textos de `JournalImportError` que alcanza esta ruta solo llevan numeros de linea, de generacion y de
+        # version de clave, o descripciones de tipo y longitud; nunca bytes de clave ni rutas. Los demas, solo el tipo.
+        detail = f": {exc}" if isinstance(exc, JournalImportError) else ""
         print(
-            "La clave maestra no es la de la instancia de la copia, o la copia no es íntegra "
-            f"({type(exc).__name__}); no se ha hecho nada.",
+            "La exportación del diario de la copia no verifica con la clave maestra de este llavero "
+            f"({type(exc).__name__}{detail}); no se ha hecho nada.",
             file=sys.stderr,
         )
         return None

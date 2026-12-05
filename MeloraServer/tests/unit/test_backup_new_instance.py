@@ -99,9 +99,26 @@ def test_a_newer_complete_backup_is_named() -> None:
     assert verdict.newer_backup_marks == ("20261202T030000Z", "20261203T030000Z")
 
 
-def test_purging_and_unrelated_names_do_not_count() -> None:
-    names = [MARK, "20261204T030000Z.purging", "20261204T030000Z.tmp", "20261204T030000Z.partial.partial", "notas"]
+def test_unrelated_and_double_suffix_names_do_not_count() -> None:
+    names = [
+        MARK,
+        "20261204T030000Z.tmp",
+        "20261204T030000Z.partial.partial",
+        "20261204T030000Z.partial.purging",
+        "20261204T030000Z.purging.purging",
+        "notas",
+    ]
     assert _judge(sibling_backup_names=names).is_new_instance
+
+
+def test_a_newer_purging_backup_proves_the_origin_stayed_alive() -> None:
+    verdict = _judge(sibling_backup_names=[MARK, "20261204T030000Z.purging"])
+    assert verdict.reasons == (NotNewInstanceReason.NEWER_BACKUP_EXISTS,)
+    assert verdict.newer_backup_marks == ("20261204T030000Z.purging",)
+
+
+def test_an_older_purging_backup_does_not_count() -> None:
+    assert _judge(sibling_backup_names=[MARK, "20261101T030000Z.purging"]).is_new_instance
 
 
 def test_a_newer_partial_backup_proves_the_origin_stayed_alive() -> None:

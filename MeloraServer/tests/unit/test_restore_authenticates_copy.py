@@ -77,6 +77,7 @@ def signed_copy(tmp_path: Path) -> tuple[Path, SimpleNamespace]:
 class _Run:
     def __init__(self) -> None:
         self.restore_calls = 0
+        self.connection_counts = 0
         self.assessed_instance_ids: list[str] = []
 
 
@@ -94,6 +95,7 @@ def run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, signed_copy: tuple[Path
         return NewInstanceAssessment(None, "prueba")
 
     async def zero_connections(engine: Any, settings: Any) -> int:
+        state.connection_counts += 1
         return 0
 
     async def fake_restore(directory: Path, settings: Any) -> Any:
@@ -170,10 +172,12 @@ def test_another_key_refuses_with_2_and_does_not_restore(
     err = capsys.readouterr().err
     assert code == 2
     assert run.restore_calls == 0
-    assert "no es la de la instancia de la copia" in err
+    assert "no verifica con la clave maestra" in err
+    assert "JournalImportError" in err
     assert base64.b64encode(OTHER_KEY_BYTES).decode() not in err
     assert base64.b64encode(KEY_BYTES).decode() not in err
     assert run.assessed_instance_ids == []
+    assert run.connection_counts == 0
 
 
 def test_a_manifest_instance_id_that_is_not_the_signed_one_refuses_with_2(
@@ -187,23 +191,33 @@ def test_a_manifest_instance_id_that_is_not_the_signed_one_refuses_with_2(
     assert code == 2
     assert run.restore_calls == 0
     assert run.assessed_instance_ids == []
+    assert run.connection_counts == 0
     assert "no es el firmado" in err
 
 
-def test_a_missing_export_block_refuses_with_2(run: _Run, signed_copy: tuple[Path, SimpleNamespace]) -> None:
+def test_a_missing_export_block_refuses_with_2(
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], capsys: pytest.CaptureFixture[str]
+) -> None:
     signed_copy[1].journal_export = None
 
     assert _restore(signed_copy[0]) == 2
+    err = capsys.readouterr().err
     assert run.restore_calls == 0
+    assert run.connection_counts == 0
+    assert "BackupError" in err
 
 
 def test_a_key_version_the_keyring_does_not_cover_refuses_with_2(
-    run: _Run, signed_copy: tuple[Path, SimpleNamespace]
+    run: _Run, signed_copy: tuple[Path, SimpleNamespace], capsys: pytest.CaptureFixture[str]
 ) -> None:
     signed_copy[1].journal_export["key_version"] = 2
 
     assert _restore(signed_copy[0]) == 2
+    err = capsys.readouterr().err
     assert run.restore_calls == 0
+    assert run.connection_counts == 0
+    assert "JournalImportError" in err
+    assert "Falta la version 2 del llavero" in err
 
 
 def test_no_message_carries_key_bytes(
