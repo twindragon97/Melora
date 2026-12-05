@@ -1432,7 +1432,8 @@ def test_a_non_os_error_after_moving_the_journal_aside_names_it_and_does_not_say
     (journal_aside,) = auto_import.set_aside_names(auto_import.instance)
     assert "RuntimeError" in err and "secreto" not in err
     assert journal_aside in err
-    assert "no lo borres" in err
+    # Ya apartado: no se pide apartarlo otra vez.
+    assert "no lo borres" not in err
     assert "NO repitas" not in err
 
 

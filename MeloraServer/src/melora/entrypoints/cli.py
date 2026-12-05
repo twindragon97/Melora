@@ -576,7 +576,8 @@ def _import_journal_after_restore(
             advice = "La base está restaurada y el diario NO se ha importado. " + _JOURNAL_IMPORT_HINT.format(
                 directory=backup_directory
             )
-            if not progress.destination_set_aside:
+            # El diario es lo primero que se aparta: si ya hay algo apartado, el diario ya no esta y pedirlo confunde.
+            if not progress.destination_set_aside and not already:
                 advice += (
                     ". El diario del destino tiene que estar ausente antes de importar: apártalo (renómbralo), "
                     "no lo borres."
