@@ -138,6 +138,12 @@ Map<String, dynamic> _raised({bool withMark = true}) => <String, dynamic>{
   'backup_mark': withMark ? _backupMarkIso : null,
 };
 
+/// Un aviso distinto de `_raised()`: otro instante y sin marca de copia.
+Map<String, dynamic> _otherRaised() => <String, dynamic>{
+  ..._raised(withMark: false),
+  'raised_at': DateTime(2026, 11, 22, 9).toUtc().toIso8601String(),
+};
+
 Future<(_FakeBackup, _FakeDismiss)> _pump(
   WidgetTester tester, {
   required MeloraShell shell,
@@ -412,6 +418,88 @@ void main() {
           expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
         },
       );
+
+      testWidgets('fallo sobre A y el estado sigue en A: la marca sigue', (
+        tester,
+      ) async {
+        final (_FakeBackup backup, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.result = const RestoreNoticeDismissFailure(statusCode: 403);
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pumpAndSettle();
+
+        ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        ).invalidate(backupStatusProvider);
+        await tester.pumpAndSettle();
+
+        expect(backup.calls, greaterThan(1));
+        expect(find.text(AppStrings.restoreNoticeForbidden), findsOne);
+        expect(find.text(_withDateText), findsOne);
+      });
+
+      testWidgets('fallo 403 sobre A y el estado pasa directo a B: B limpio y '
+          'con botón', (tester) async {
+        final (_FakeBackup backup, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.result = const RestoreNoticeDismissFailure(statusCode: 403);
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.restoreNoticeForbidden), findsOne);
+
+        backup.notice = _otherRaised();
+        ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        ).invalidate(backupStatusProvider);
+        await tester.pumpAndSettle();
+
+        expect(find.text(_withoutDateText), findsOne);
+        expect(find.text(AppStrings.restoreNoticeForbidden), findsNothing);
+        expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+        expect(find.text(AppStrings.restoreNoticeDismiss), findsOne);
+      });
+
+      testWidgets('fallo sobre A cuando el estado ya es None: B llega limpio', (
+        tester,
+      ) async {
+        final (_FakeBackup backup, _FakeDismiss dismiss) = await _pump(
+          tester,
+          shell: shell,
+          notice: _raised(),
+        );
+        dismiss.gate = Completer<RestoreNoticeDismissResult>();
+        await tester.tap(find.text(AppStrings.restoreNoticeDismiss));
+        await tester.pump();
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        );
+        backup.notice = <String, dynamic>{'state': 'none'};
+        container.invalidate(backupStatusProvider);
+        await tester.pumpAndSettle();
+        expect(find.text(_withDateText), findsNothing);
+
+        backup.notice = _otherRaised();
+        container.invalidate(backupStatusProvider);
+        // El descarte sigue en espera: su indicador anima sin fin.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        dismiss.gate!.complete(
+          const RestoreNoticeDismissFailure(statusCode: 403),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(_withoutDateText), findsOne);
+        expect(find.text(AppStrings.restoreNoticeForbidden), findsNothing);
+        expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+        expect(find.text(AppStrings.restoreNoticeDismiss), findsOne);
+      });
 
       testWidgets('tras el 204, un aviso con otro raised_at vuelve a verse', (
         tester,

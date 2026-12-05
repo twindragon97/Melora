@@ -322,6 +322,13 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
         _isNoticeDismissed &&
         announced is RestoreNoticeRaised &&
         announced.raisedAt == _dismissedRaisedAt;
+    // La marca es del aviso que se intentó descartar: uno anunciado con otro
+    // instante es nuevo y aparece limpio, con su botón.
+    final RestoreNoticeDismissFailure? shownFailure =
+        announced is RestoreNoticeRaised &&
+            announced.raisedAt == _dismissedRaisedAt
+        ? _dismissFailure
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -331,7 +338,7 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
               : announced,
           canDismiss: canDismissNotice,
           isDismissing: _isDismissingNotice,
-          failure: _dismissFailure,
+          failure: shownFailure,
           onDismiss: _dismissNotice,
         ),
         _LastBackupCard(status: status),
