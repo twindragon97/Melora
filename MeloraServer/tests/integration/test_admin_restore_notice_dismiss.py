@@ -69,12 +69,13 @@ async def _owner_run(
 
 
 async def _clean(settings: Settings) -> None:
+    # Los apuntes de auditoria referencian al usuario (FK): hay que vaciarlos para poder borrar al Owner de
+    # prueba, que si se queda hace fallar a las pruebas que insertan el unico Owner.
+    await _owner_run(settings, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _owner_run(settings, "DELETE FROM session WHERE device_name = :device", {"device": _SESSION_DEVICE})
-    # Un usuario que ya firmo un apunte de auditoria no se puede borrar (FK): el apunte es inmutable.
     await _owner_run(
         settings,
-        "DELETE FROM app_user WHERE username LIKE :prefix "
-        "AND NOT EXISTS (SELECT 1 FROM audit_event WHERE actor_user_id = app_user.id)",
+        "DELETE FROM app_user WHERE username LIKE :prefix",
         {"prefix": f"{_USERNAME_PREFIX}%"},
     )
 
