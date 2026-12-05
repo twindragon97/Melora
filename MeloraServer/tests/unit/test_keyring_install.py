@@ -14,6 +14,7 @@ from melora.platform.errors import ConfigurationError
 from melora.platform.keyring import (
     KEY_LENGTH_BYTES,
     InstalledKey,
+    SetAsideExposure,
     check_key_destination_writable,
     install_key,
     read_key_source,
@@ -513,7 +514,7 @@ def test_restringir_lo_apartado_con_modo_laxo_simulado_hace_fchmod_0600(
 ) -> None:
     aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o644)
 
-    assert keyring_module._restrict_set_aside(aside) is True
+    assert keyring_module._restrict_set_aside(aside) is SetAsideExposure.RESTRICTED
 
     assert [mode for _, mode in fchmod_calls] == [0o600]
 
@@ -523,7 +524,7 @@ def test_restringir_lo_apartado_con_0600_simulado_no_toca_nada(
 ) -> None:
     aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o600)
 
-    assert keyring_module._restrict_set_aside(aside) is False
+    assert keyring_module._restrict_set_aside(aside) is SetAsideExposure.NOT_EXPOSED
 
     assert fchmod_calls == []
 
@@ -533,7 +534,7 @@ def test_restringir_un_apartado_que_no_es_fichero_regular_no_hace_fchmod_y_lo_ma
 ) -> None:
     aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFLNK, 0o777)
 
-    assert keyring_module._restrict_set_aside(aside) is True
+    assert keyring_module._restrict_set_aside(aside) is SetAsideExposure.EXPOSED_NOT_RESTRICTED
 
     assert fchmod_calls == []
 
@@ -549,20 +550,139 @@ def test_si_falla_el_fchmod_de_lo_apartado_no_lanza_y_se_marca_expuesta(
     monkeypatch.setattr(keyring_module.os, "fchmod", fchmod_que_falla, raising=False)
 
     with caplog.at_level("WARNING", logger=keyring_module.__name__):
-        assert keyring_module._restrict_set_aside(aside) is True
+        exposure = keyring_module._restrict_set_aside(aside)
 
+    assert exposure is SetAsideExposure.EXPOSED_NOT_RESTRICTED
     assert "fallo simulado" in caplog.text
 
 
-def test_install_key_propaga_que_la_anterior_estuvo_expuesta(
+def test_si_falla_abrir_lo_apartado_no_se_afirma_que_quedo_restringido(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    aside, fchmod_calls = _simular_apartado(tmp_path, monkeypatch, stat.S_IFREG, 0o644)
+
+    def open_que_falla(path: object, flags: int, *args: object) -> int:
+        raise OSError(13, "sin permiso simulado")
+
+    monkeypatch.setattr(keyring_module.os, "open", open_que_falla)
+
+    assert keyring_module._restrict_set_aside(aside) is SetAsideExposure.EXPOSED_NOT_RESTRICTED
+    assert fchmod_calls == []
+
+
+@pytest.mark.parametrize(
+    ("simulated", "expected_exposure"),
+    [
+        (SetAsideExposure.NOT_EXPOSED, SetAsideExposure.NOT_EXPOSED),
+        (SetAsideExposure.RESTRICTED, SetAsideExposure.RESTRICTED),
+        (SetAsideExposure.EXPOSED_NOT_RESTRICTED, SetAsideExposure.EXPOSED_NOT_RESTRICTED),
+    ],
+)
+def test_install_key_propaga_el_estado_de_exposicion_y_el_bool_derivado(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    simulated: SetAsideExposure,
+    expected_exposure: SetAsideExposure,
+) -> None:
     destination = _destination_with_old_key(tmp_path)
-    monkeypatch.setattr(keyring_module, "_restrict_set_aside", lambda path: True)
+    monkeypatch.setattr(keyring_module, "_restrict_set_aside", lambda path: simulated)
 
     result = install_key(_NEW_KEY, destination)
 
-    assert result.previous_key_was_exposed is True
+    assert result.set_aside_exposure is expected_exposure
+    assert result.previous_key_was_exposed is (simulated is not SetAsideExposure.NOT_EXPOSED)
+
+
+def test_check_con_el_llavero_vacio_acepta_aunque_link_falle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def link_que_falla(*args: object, **kwargs: object) -> None:
+        raise OSError(1, "sin enlaces duros simulado")
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_falla)
+
+    check_key_destination_writable(tmp_path / "secret.key")
+
+
+def test_check_con_destino_existente_y_link_que_falla_rechaza(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+
+    def link_que_falla(*args: object, **kwargs: object) -> None:
+        raise OSError(1, "sin enlaces duros simulado")
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_falla)
+
+    with pytest.raises(ConfigurationError, match="no admite enlaces duros"):
+        check_key_destination_writable(destination)
+
+
+def test_check_rechaza_un_destino_en_otro_dispositivo_que_su_directorio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    real_lstat = os.lstat
+    destination_path = str(destination)
+
+    def lstat_con_otro_dispositivo(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        real = real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+        if str(path) != destination_path:
+            return real
+        fields = list(real)
+        fields[2] = real.st_dev + 1
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(keyring_module.os, "lstat", lstat_con_otro_dispositivo)
+
+    with pytest.raises(ConfigurationError, match="dispositivo distinto"):
+        check_key_destination_writable(destination)
+
+
+def test_check_acepta_un_destino_en_el_mismo_dispositivo(tmp_path: Path) -> None:
+    check_key_destination_writable(_destination_with_old_key(tmp_path))
+
+
+def test_clave_instalada_que_no_es_regular_no_cuenta_como_igual_y_no_se_cuelga(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    monkeypatch.setattr(
+        keyring_module.os, "fstat", _fstat_con_tipo_y_modo(os.fstat, stat.S_IFIFO, 0o600)
+    )
+
+    assert keyring_module._installed_key_equals(destination, _OLD_KEY) is False
+
+
+def test_clave_instalada_igual_sigue_contando_como_igual(tmp_path: Path) -> None:
+    destination = _destination_with_old_key(tmp_path)
+    destination.chmod(0o600)
+
+    assert keyring_module._installed_key_equals(destination, _OLD_KEY) is True
+    assert keyring_module._installed_key_equals(destination, _NEW_KEY) is False
+
+
+@pytest.mark.parametrize("link_supports_follow", [True, False])
+def test_el_enlace_duro_no_sigue_enlaces_simbolicos_cuando_se_puede(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_supports_follow: bool
+) -> None:
+    source = tmp_path / "source"
+    source.write_bytes(b"x")
+    calls: list[dict[str, object]] = []
+
+    def link_que_anota(src: object, dst: object, **kwargs: object) -> None:
+        calls.append(kwargs)
+
+    monkeypatch.setattr(keyring_module.os, "link", link_que_anota)
+    monkeypatch.setattr(
+        keyring_module.os,
+        "supports_follow_symlinks",
+        {link_que_anota} if link_supports_follow else set(),
+    )
+
+    keyring_module._hard_link(source, tmp_path / "link")
+
+    assert calls == ([{"follow_symlinks": False}] if link_supports_follow else [{}])
 
 
 def test_check_destino_que_es_un_directorio_se_rechaza(tmp_path: Path) -> None:
@@ -668,8 +788,7 @@ def test_check_destino_enlace_simbolico_simulado_se_rechaza(
 def test_check_si_falla_el_enlace_duro_de_la_sonda_se_rechaza_sin_dejar_sondas(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    parent = tmp_path / "keyring"
-    parent.mkdir()
+    destination = _destination_with_old_key(tmp_path)
 
     def link_que_falla(source: object, target: object, *args: object, **kwargs: object) -> None:
         raise OSError(1, "Operation not permitted")
@@ -677,9 +796,9 @@ def test_check_si_falla_el_enlace_duro_de_la_sonda_se_rechaza_sin_dejar_sondas(
     monkeypatch.setattr(keyring_module.os, "link", link_que_falla)
 
     with pytest.raises(ConfigurationError, match="no admite enlaces duros"):
-        check_key_destination_writable(parent / "secret.key")
+        check_key_destination_writable(destination)
 
-    assert list(parent.iterdir()) == []
+    assert [entry.name for entry in destination.parent.iterdir()] == ["secret.key"]
 
 
 def test_check_destino_de_otro_propietario_se_rechaza(

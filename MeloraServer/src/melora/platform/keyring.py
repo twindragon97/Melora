@@ -483,6 +483,14 @@ def _generate_and_write_key(path: Path) -> bytes:
     return key
 
 
+class SetAsideExposure(StrEnum):
+    """Estado de la clave apartada: ¿estuvo legible por otros y se pudo corregir?"""
+
+    NOT_EXPOSED = "not_exposed"
+    RESTRICTED = "restricted"
+    EXPOSED_NOT_RESTRICTED = "exposed_not_restricted"
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledKey:
     """Resultado de instalar una clave aportada por el operador.
@@ -494,9 +502,12 @@ class InstalledKey:
 
     `durability_confirmed` es `False` si la clave quedó publicada pero el `fsync` del
     directorio falló: la clave está instalada, aunque un corte de luz inmediato podría
-    perder la publicación. `previous_key_was_exposed` es `True` si la clave apartada era
-    legible por grupo u otros (o no se pudo comprobar o corregir): debe valorarse como
-    comprometida. Ninguno de los dos es un error de instalación.
+    perder la publicación. `set_aside_exposure` distingue si la clave apartada estaba
+    protegida, si estaba expuesta y se dejó en `0600`, o si estaba expuesta (o no se pudo
+    comprobar) y no se pudo restringir. `previous_key_was_exposed` es el `bool` derivado
+    de ese estado, que se conserva porque ya lo consumen quienes construyen el resultado:
+    en cualquier exposición debe valorarse la clave como comprometida. Ninguno de los
+    dos es un error de instalación.
     """
 
     key: bytes = field(repr=False, compare=False)
@@ -507,6 +518,7 @@ class InstalledKey:
     already_installed: bool = False
     durability_confirmed: bool = True
     previous_key_was_exposed: bool = False
+    set_aside_exposure: SetAsideExposure = SetAsideExposure.NOT_EXPOSED
 
 
 # Una clave válida ocupa 45 bytes con su salto de línea; 1 KiB da holgura de sobra y
@@ -531,6 +543,9 @@ def check_key_destination_writable(destination: Path) -> None:
         raise ConfigurationError(
             f"El directorio del llavero {parent} no existe o no es un directorio."
         )
+    destination_exists = os.path.lexists(destination)
+    if destination_exists:
+        _refuse_destination_on_other_device(destination)
     # `os.access` no ve montajes de sólo lectura ni ACL: se prueba de verdad.
     probe_path = parent / f".{destination.name}.probe-{secrets.token_hex(8)}"
     probe_link_path = parent / f".{destination.name}.probe-link-{secrets.token_hex(8)}"
@@ -547,18 +562,53 @@ def check_key_destination_writable(destination: Path) -> None:
                 "Monte el volumen del llavero con escritura."
             ) from exc
         # La clave anterior se aparta con un enlace duro; si el sistema de ficheros no
-        # los admite, `install_key` fallaría cuando la base ya está restaurada.
-        try:
-            os.link(probe_path, probe_link_path)
-        except OSError as exc:
-            raise ConfigurationError(
-                f"El llavero {parent} no admite enlaces duros "
-                f"({exc.strerror or type(exc).__name__}). Son necesarios para apartar la "
-                "clave anterior sin dejar el llavero sin clave."
-            ) from exc
+        # los admite, `install_key` fallaría cuando la base ya está restaurada. Sin clave
+        # anterior no se enlaza nada, así que un llavero vacío no necesita la sonda.
+        if destination_exists:
+            try:
+                _hard_link(probe_path, probe_link_path)
+            except OSError as exc:
+                raise ConfigurationError(
+                    f"El llavero {parent} no admite enlaces duros "
+                    f"({exc.strerror or type(exc).__name__}). Son necesarios para apartar la "
+                    "clave anterior sin dejar el llavero sin clave."
+                ) from exc
     finally:
         _remove_leftover(probe_path)
         _remove_leftover(probe_link_path)
+
+
+def _hard_link(source: Path, link_path: Path) -> None:
+    """`os.link` sin seguir enlaces simbólicos donde el sistema lo permite.
+
+    Sin ello, un enlace simbólico puesto entre la comprobación y el enlace haría que
+    éste actuara sobre un fichero de fuera del llavero.
+    """
+    if os.link in os.supports_follow_symlinks:
+        os.link(source, link_path, follow_symlinks=False)
+    else:
+        os.link(source, link_path)
+
+
+def _refuse_destination_on_other_device(destination: Path) -> None:
+    """Rechaza un `secret.key` que esté en otro dispositivo que su directorio.
+
+    Es el caso de un montaje por bind de un fichero suelto: el enlace duro daría
+    EXDEV y el `replace` EBUSY, ya con la base restaurada.
+    """
+    try:
+        destination_device = os.lstat(destination).st_dev
+        parent_device = os.stat(destination.parent).st_dev
+    except OSError as exc:
+        raise ConfigurationError(
+            f"No se pudo inspeccionar {destination} ({exc.strerror or type(exc).__name__})."
+        ) from exc
+    if destination_device != parent_device:
+        raise ConfigurationError(
+            f"{destination} está en un dispositivo distinto al de su directorio (¿montaje "
+            "de un fichero suelto?). No se puede apartar ni reemplazar: monte el "
+            "directorio del llavero entero."
+        )
 
 
 def _refuse_unsafe_existing_destination(destination: Path) -> None:
@@ -588,10 +638,19 @@ def _refuse_unsafe_existing_destination(destination: Path) -> None:
 
 
 def _installed_key_equals(destination: Path, key: bytes) -> bool:
+    # Ilegible, no regular, con permisos laxos, de otro usuario o mal formada: no es
+    # "la misma", se aparta y se avisa.
+    loaded = _read_regular_file_bounded(destination)
+    if loaded is None:
+        return False
+    status, raw_content = loaded
+    if _permissions_are_checkable():
+        is_foreign = status.st_uid != os.getuid() and os.getuid() != 0
+        if is_foreign or mode_exposes_key_to_group_or_others(status.st_mode):
+            return False
     try:
-        current_key = _read_key_file(destination)
-    except ConfigurationError:
-        # Ilegible, con permisos laxos o mal formada: no es "la misma", se aparta.
+        current_key = _decode_key(raw_content.decode("ascii"), origin="clave instalada")
+    except (UnicodeDecodeError, ConfigurationError):
         return False
     return hmac.compare_digest(current_key, key)
 
@@ -649,12 +708,17 @@ def install_key(key: bytes, destination: Path) -> InstalledKey:
     # Desde aquí la clave nueva ya está publicada: nada de lo que sigue puede deshacerla
     # ni hacer creer a quien llama que no se instaló.
     durability_confirmed = _try_to_sync_directory(destination.parent)
-    previous_key_was_exposed = set_aside_path is not None and _restrict_set_aside(set_aside_path)
+    exposure = (
+        _restrict_set_aside(set_aside_path)
+        if set_aside_path is not None
+        else SetAsideExposure.NOT_EXPOSED
+    )
     return InstalledKey(
         key=key,
         set_aside_path=set_aside_path,
         durability_confirmed=durability_confirmed,
-        previous_key_was_exposed=previous_key_was_exposed,
+        previous_key_was_exposed=exposure is not SetAsideExposure.NOT_EXPOSED,
+        set_aside_exposure=exposure,
     )
 
 
@@ -671,8 +735,12 @@ def _try_to_sync_directory(directory: Path) -> bool:
     return True
 
 
-def _restrict_set_aside(set_aside_path: Path) -> bool:
-    """Deja la clave apartada en `0600`; devuelve `True` si estuvo (o pudo quedar) expuesta.
+def _restrict_set_aside(set_aside_path: Path) -> SetAsideExposure:
+    """Deja la clave apartada en `0600` e indica si estuvo expuesta y si se pudo corregir.
+
+    `RESTRICTED` sólo se devuelve si el `fchmod` se hizo de verdad; si no se pudo
+    comprobar o corregir (apartado no regular, fallo al abrir o al cambiar el modo) es
+    `EXPOSED_NOT_RESTRICTED`, para que quien llama no afirme un `0600` que no existe.
 
     Se hace después de publicar la nueva: el enlace duro comparte inodo con la clave que
     estaba en uso, y cambiar el modo antes habría tocado el fichero en uso. La clave
@@ -680,7 +748,7 @@ def _restrict_set_aside(set_aside_path: Path) -> bool:
     pudo leerla otro usuario.
     """
     if not _permissions_are_checkable():
-        return False
+        return SetAsideExposure.NOT_EXPOSED
     try:
         # Descriptor sin seguir enlaces y `fchmod` sobre él: con la ruta, quien pudiera
         # escribir en el llavero cambiaría el apartado por un enlace simbólico entre
@@ -695,9 +763,9 @@ def _restrict_set_aside(set_aside_path: Path) -> bool:
                     "La clave apartada %s no es un fichero regular; no se toca.",
                     set_aside_path,
                 )
-                return True
+                return SetAsideExposure.EXPOSED_NOT_RESTRICTED
             if not mode_exposes_key_to_group_or_others(status.st_mode):
-                return False
+                return SetAsideExposure.NOT_EXPOSED
             _logger.warning(
                 "La clave anterior apartada en %s era legible por grupo u otros (modo %04o).",
                 set_aside_path,
@@ -712,7 +780,8 @@ def _restrict_set_aside(set_aside_path: Path) -> bool:
             set_aside_path,
             exc.strerror or type(exc).__name__,
         )
-    return True
+        return SetAsideExposure.EXPOSED_NOT_RESTRICTED
+    return SetAsideExposure.RESTRICTED
 
 
 def read_key_source(source: Path) -> bytes:
@@ -756,20 +825,37 @@ def read_set_aside_key(path: Path) -> bytes | None:
     Sirve para comparar la clave apartada con la instalada cuando estaba expuesta, que es justo el caso en que la
     lectura normal la rechazaría. Nunca lanza ni deja bytes de clave en un mensaje.
     """
+    loaded = _read_regular_file_bounded(path)
+    if loaded is None:
+        return None
+    try:
+        return _decode_key(loaded[1].decode("ascii"), origin="clave apartada")
+    except (UnicodeDecodeError, ConfigurationError):
+        return None
+
+
+def _read_regular_file_bounded(path: Path) -> tuple[os.stat_result, bytes] | None:
+    """Lee un fichero regular sin seguir enlaces, sin bloquearse y con tope de tamaño.
+
+    Devuelve su `fstat` y su contenido, o `None` ante cualquier fallo. El `fstat` va
+    sobre el descriptor ya abierto: mirar la ruta y abrirla después dejaría una ventana
+    para cambiarle el tipo entre medias.
+    """
     try:
         file_descriptor = os.open(path, os.O_RDONLY | _NO_FOLLOW_FLAG | _NON_BLOCKING_FLAG)
     except OSError:
         return None
     try:
-        with os.fdopen(file_descriptor, "rb") as set_aside_file:
-            if not stat.S_ISREG(os.fstat(set_aside_file.fileno()).st_mode):
+        with os.fdopen(file_descriptor, "rb") as opened_file:
+            status = os.fstat(opened_file.fileno())
+            if not stat.S_ISREG(status.st_mode):
                 return None
-            raw_content = set_aside_file.read(_MAX_KEY_SOURCE_BYTES + 1)
-        if len(raw_content) > _MAX_KEY_SOURCE_BYTES:
-            return None
-        return _decode_key(raw_content.decode("ascii"), origin="clave apartada")
-    except (OSError, UnicodeDecodeError, ConfigurationError):
+            raw_content = opened_file.read(_MAX_KEY_SOURCE_BYTES + 1)
+    except OSError:
         return None
+    if len(raw_content) > _MAX_KEY_SOURCE_BYTES:
+        return None
+    return status, raw_content
 
 
 def _write_private_file(path: Path, content: bytes) -> None:
@@ -800,7 +886,7 @@ def _set_aside_by_hard_link(destination: Path) -> Path:
     """
     set_aside_path = _set_aside_path_for(destination)
     try:
-        os.link(destination, set_aside_path)
+        _hard_link(destination, set_aside_path)
     except OSError as exc:
         raise ConfigurationError(
             f"No se pudo apartar la clave anterior de {destination} "
