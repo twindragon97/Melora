@@ -11,9 +11,26 @@ montaje (corta `origen:destino[:opciones]` y larga con `type`/`source`/`target`/
 y el volumen se identifica por su **nombre de origen** `keyring`, sea cual sea el destino.
 Es escritura todo lo que no sea explícitamente de solo lectura.
 
-`volumes_from` está prohibido en cualquier servicio: heredaría los montajes de otro con sus
-permisos de escritura sin que aparezca ninguna línea con `keyring`, y esta prueba no podría
-saber qué hereda.
+`volumes_from` y `extends` están prohibidos en cualquier servicio, e `include` en el nivel
+superior: heredan montajes (o servicios enteros) de otro sitio con sus permisos de escritura
+sin que aparezca ninguna línea con `keyring`, y `yaml.safe_load` no los resuelve, así que esta
+prueba no podría saber qué heredan.
+
+Para que el nombre `keyring` siga identificando el volumen real, el bloque `volumes:` del
+nivel superior no puede apuntar a otro volumen físico: ningún volumen distinto de `keyring`
+declara `external` ni `name`, ningún volumen declara `driver_opts` con `o` que contenga
+`bind`, y el propio `keyring` no lleva `name`, `external` ni `driver_opts`. Un origen de
+montaje con interpolación (`${...}`) podría resolverse a `keyring` en tiempo de despliegue,
+así que sólo se admiten los de la lista explícita `_ALLOWED_INTERPOLATED_SOURCES`.
+
+Los composes de pruebas y de desarrollo auxiliares (`_AUXILIARY_COMPOSES`) sólo se someten a
+las prohibiciones y a la regla de que nadie salvo `api` y `restore` escribe en `keyring`;
+no se les exige montarlo.
+
+Queda fuera de esta prueba un montaje de tipo bind a la ruta del volumen en el anfitrión
+(por ejemplo `/var/lib/docker/volumes/<proyecto>_keyring/_data:/keyring`): desde el propio
+compose no se puede saber a qué volumen corresponde esa ruta. Tampoco se ve una variable de
+entorno que, al desplegar, resuelva una interpolación permitida a la ruta del llavero.
 """
 
 from __future__ import annotations
@@ -26,23 +43,54 @@ import yaml
 
 from tests.architecture._source_tree import SRC_ROOT
 
-_COMPOSES = {
-    "desarrollo": SRC_ROOT.parents[1] / "docker-compose.yml",
-    "publicado": SRC_ROOT.parents[1] / "deploy" / "docker-compose.yml",
+_SERVER_ROOT = SRC_ROOT.parents[1]
+
+_FULL_COMPOSES = {
+    "desarrollo": _SERVER_ROOT / "docker-compose.yml",
+    "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
 }
+
+_AUXILIARY_COMPOSES = {
+    "desarrollo-auxiliar": _SERVER_ROOT / "docker-compose.dev.yml",
+    "pruebas-e2e": _SERVER_ROOT / "tests" / "e2e" / "compose.override.yml",
+}
+
+_COMPOSES = {**_FULL_COMPOSES, **_AUXILIARY_COMPOSES}
 
 _EXPECTED_WRITERS = {"api", "restore"}
 
 _KEYRING_VOLUME = "keyring"
 
+# Orígenes interpolados admitidos, con su motivo. Ruta de copias de seguridad en el anfitrión
+# (valor por defecto: volumen `backups`); no es el llavero y `restore` la monta en solo lectura.
+_ALLOWED_INTERPOLATED_SOURCES = {"${MELORA_BACKUP_HOST_PATH:-backups}"}
+
 _compose_params = pytest.mark.parametrize("compose_path", list(_COMPOSES.values()), ids=list(_COMPOSES))
+_full_compose_params = pytest.mark.parametrize(
+    "compose_path", list(_FULL_COMPOSES.values()), ids=list(_FULL_COMPOSES)
+)
+
+
+def _document(compose_path: Path) -> dict[str, Any]:
+    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{compose_path} no es un mapa YAML"
+    return document
 
 
 def _services(compose_path: Path) -> dict[str, dict[str, Any]]:
-    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-    services = document.get("services")
+    services = _document(compose_path).get("services")
     assert isinstance(services, dict) and services, f"sin bloque `services:` en {compose_path}"
     return services
+
+
+def _source_text(mount: Any) -> str:
+    """Origen del montaje tal como está escrito, sin partirlo por los `:` de una interpolación."""
+    if isinstance(mount, dict):
+        return str(mount.get("source") or "")
+    text = str(mount).strip()
+    if text.startswith("${") and "}" in text:
+        return text[: text.index("}") + 1]
+    return text.split(":")[0].strip()
 
 
 def _is_writable_mount(mount: Any) -> bool | None:
@@ -85,6 +133,69 @@ def test_no_service_inherits_mounts_with_volumes_from(compose_path: Path) -> Non
 
 
 @_compose_params
+def test_no_service_uses_extends(compose_path: Path) -> None:
+    offenders = sorted(name for name, service in _services(compose_path).items() if "extends" in service)
+    assert not offenders, (
+        f"servicios con `extends`: {offenders}. `yaml.safe_load` no lo resuelve: un servicio que "
+        "extienda a `api` heredaría su escritura sobre `keyring` sin mencionarlo, y esta "
+        "comprobación no puede ver qué hereda; hay que declarar los montajes explícitamente."
+    )
+
+
+@_compose_params
+def test_compose_has_no_top_level_include(compose_path: Path) -> None:
+    assert "include" not in _document(compose_path), (
+        "`include` trae servicios y volúmenes de otros ficheros que esta prueba no lee: podrían "
+        "montar `keyring` con escritura sin aparecer aquí."
+    )
+
+
+@_compose_params
+def test_top_level_volumes_cannot_alias_another_physical_volume(compose_path: Path) -> None:
+    volumes = _document(compose_path).get("volumes") or {}
+    problems: list[str] = []
+    for name, spec in volumes.items():
+        spec = spec or {}
+        driver_opts = spec.get("driver_opts") or {}
+        if "bind" in str(driver_opts.get("o", "")):
+            problems.append(f"`{name}` declara `driver_opts` con `o: bind`")
+        if name == _KEYRING_VOLUME:
+            for key in ("name", "external", "driver_opts"):
+                if key in spec:
+                    problems.append(f"`keyring` declara `{key}`")
+        else:
+            for key in ("name", "external"):
+                if key in spec:
+                    problems.append(f"`{name}` declara `{key}` y podría apuntar al mismo volumen físico que `keyring`")
+    assert not problems, (
+        f"volúmenes que pueden hacer que el nombre `keyring` deje de identificar el volumen real: {problems}."
+    )
+
+
+@_compose_params
+def test_interpolated_mount_sources_are_allow_listed(compose_path: Path) -> None:
+    offenders = sorted(
+        f"{name}: {source}"
+        for name, service in _services(compose_path).items()
+        for mount in service.get("volumes") or []
+        if "${" in (source := _source_text(mount)) and source not in _ALLOWED_INTERPOLATED_SOURCES
+    )
+    assert not offenders, (
+        f"montajes con origen interpolado fuera de la lista de excepciones: {offenders}. Una "
+        "variable puede resolverse a `keyring` al desplegar y dar escritura sin que esta prueba "
+        "lo vea; si es legítimo, añadirlo a `_ALLOWED_INTERPOLATED_SOURCES` con su motivo."
+    )
+
+
+@_compose_params
+def test_no_unexpected_service_mounts_keyring_writable(compose_path: Path) -> None:
+    writers = {name for name, writable in _keyring_mounts(compose_path).items() if writable}
+    assert writers <= _EXPECTED_WRITERS, (
+        f"escritores del llavero: {sorted(writers)}, sólo se admiten {sorted(_EXPECTED_WRITERS)}."
+    )
+
+
+@_full_compose_params
 def test_exactly_the_expected_services_mount_keyring_writable(compose_path: Path) -> None:
     mounts = _keyring_mounts(compose_path)
     writers = {name for name, writable in mounts.items() if writable}
@@ -95,7 +206,7 @@ def test_exactly_the_expected_services_mount_keyring_writable(compose_path: Path
     )
 
 
-@_compose_params
+@_full_compose_params
 def test_restore_mounts_keyring_writable(compose_path: Path) -> None:
     mounts = _keyring_mounts(compose_path)
     assert mounts.get("restore") is True, (
@@ -104,7 +215,7 @@ def test_restore_mounts_keyring_writable(compose_path: Path) -> None:
     )
 
 
-@_compose_params
+@_full_compose_params
 def test_worker_mounts_keyring_read_only(compose_path: Path) -> None:
     mounts = _keyring_mounts(compose_path)
     assert mounts.get("worker") is False, (
