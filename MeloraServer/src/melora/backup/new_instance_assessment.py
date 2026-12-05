@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from melora.backup.database_dump import parse_backup_mark
+from melora.backup.database_dump import is_safe_instance_id, parse_backup_mark
 from melora.backup.new_instance import (
     DestinationJournalState,
     NewInstanceVerdict,
@@ -70,10 +70,14 @@ def assess_new_instance(
     destination_state = (
         None if mirror is None else DestinationJournalState(mirror.generation, mirror.instance_id)
     )
+    if not is_safe_instance_id(copy_instance_id):
+        return NewInstanceAssessment(None, "identificador de instancia no válido")
     instance_directory = backup_root / copy_instance_id
     try:
         resolved_instance_directory = instance_directory.resolve(strict=True)
-        sibling_names = os.listdir(instance_directory)
+        if resolved_instance_directory.parent != backup_root.resolve():
+            return NewInstanceAssessment(None, "la carpeta de la instancia no está directamente bajo la raíz de copias")
+        sibling_names = os.listdir(resolved_instance_directory)
     except OSError as error:
         return NewInstanceAssessment(None, f"no se pudo listar las copias hermanas ({type(error).__name__})")
     if copy_directory.is_symlink() or copy_directory.resolve().parent != resolved_instance_directory:

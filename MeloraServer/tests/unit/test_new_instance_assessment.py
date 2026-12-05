@@ -38,13 +38,14 @@ def _assess(
     journal_reader=None,
     checkpoint: CheckpointReading = _OTHER_INSTANCE,
     presence=path_presence,
+    instance_id: str = COPY_ID,
 ):
     def unused(_path: Path) -> list[dict[str, Any]]:
         raise AssertionError("no se debia leer el diario")
 
     return assess_new_instance(
         copy_directory=copy_directory,
-        copy_instance_id=COPY_ID,
+        copy_instance_id=instance_id,
         backup_root=tmp_path / "backups",
         journal_presence=presence,
         keyring=keyring,
@@ -115,6 +116,62 @@ def test_newer_sibling_is_reported_with_its_mark(tmp_path: Path) -> None:
     assert result.verdict.reasons == (NotNewInstanceReason.NEWER_BACKUP_EXISTS,)
     text = describe_assessment(result)
     assert newer in text and "NO se reconoció" in text
+
+
+@pytest.mark.parametrize("unsafe_id", [".", "..", "/abs", "a/b", "C:\\x", ""])
+def test_an_instance_id_that_is_not_one_path_component_gives_no_verdict(
+    unsafe_id: str, copy_directory: Path, tmp_path: Path
+) -> None:
+    # Una carpeta que, de listarse, haria salir «es nueva»: ninguna copia posterior a la elegida.
+    trap = tmp_path / "trap"
+    (trap / COPY_MARK).mkdir(parents=True)
+
+    result = _assess(copy_directory, tmp_path, instance_id=unsafe_id)
+
+    assert result.verdict is None
+    assert result.could_not_check == "identificador de instancia no válido"
+
+
+def test_an_absolute_or_climbing_id_never_lists_the_folder_it_points_to(
+    copy_directory: Path, tmp_path: Path
+) -> None:
+    trap = tmp_path / "trap"
+    (trap / COPY_MARK).mkdir(parents=True)
+
+    for hostile_id in (str(trap), "../trap"):
+        result = _assess(trap / COPY_MARK, tmp_path, instance_id=hostile_id)
+
+        assert result.verdict is None
+        assert result.could_not_check == "identificador de instancia no válido"
+
+
+def test_an_instance_directory_that_resolves_outside_the_backup_root_gives_no_verdict(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    (outside / COPY_MARK).mkdir(parents=True)
+    root = tmp_path / "backups"
+    root.mkdir()
+    try:
+        (root / COPY_ID).symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("no se pueden crear enlaces simbolicos aqui")
+
+    result = _assess(outside / COPY_MARK, tmp_path)
+
+    assert result.verdict is None
+    assert "bajo la raíz" in (result.could_not_check or "")
+
+
+def test_a_newer_partial_sibling_counts_as_a_newer_backup(tmp_path: Path) -> None:
+    parent = tmp_path / "backups" / COPY_ID
+    newer_partial = "20261202T100000Z.partial"
+    for name in (COPY_MARK, newer_partial):
+        (parent / name).mkdir(parents=True)
+
+    result = _assess(parent / COPY_MARK, tmp_path)
+
+    assert result.verdict is not None
+    assert result.verdict.reasons == (NotNewInstanceReason.NEWER_BACKUP_EXISTS,)
+    assert result.verdict.newer_backup_marks == (newer_partial,)
 
 
 def test_the_copy_itself_and_older_siblings_are_not_newer(copy_directory: Path, tmp_path: Path) -> None:

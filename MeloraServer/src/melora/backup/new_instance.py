@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from melora.backup.database_dump import parse_backup_mark
+from melora.backup.database_dump import PARTIAL_SUFFIX, parse_backup_mark
 from melora.platform.security_journal.checkpoint import CheckpointReading, CheckpointState, UnverifiableReason
 from melora.platform.security_journal.format import SUBJECTLESS_KIND
 
@@ -47,7 +48,7 @@ class DestinationJournalState:
 class NewInstanceVerdict:
     is_new_instance: bool
     reasons: tuple[NotNewInstanceReason, ...]
-    #: Marcas de las copias completas posteriores a la elegida; solo con `NEWER_BACKUP_EXISTS`.
+    #: Nombres de las copias (completas o `.partial`) posteriores a la elegida; solo con `NEWER_BACKUP_EXISTS`.
     newer_backup_marks: tuple[str, ...]
     freshness: FreshnessEvidence
 
@@ -63,7 +64,7 @@ def judge_new_instance(
 ) -> NewInstanceVerdict:
     """Aplica las comprobaciones de destino.
 
-    `destination_state` es `None` si la tabla no existe o no tiene fila. `destination_journal_records` es `None` si el
+    `destination_state` es `None` solo si la tabla no existe. `destination_journal_records` es `None` si el
     diario esta ausente. `copy_instance_checkpoint` es el punto de control de `/keyring` leido con el `instance_id` de
     la copia: `OTHER_INSTANCE` significa que es de otra instancia (lo esperado en un destino nuevo).
     """
@@ -87,7 +88,7 @@ def judge_new_instance(
         sorted(
             name
             for name in sibling_backup_names
-            if (sibling_instant := parse_backup_mark(name)) is not None and sibling_instant > copy_instant
+            if (sibling_instant := _sibling_instant(name)) is not None and sibling_instant > copy_instant
         )
     )
     if newer_marks:
@@ -107,6 +108,16 @@ def judge_new_instance(
         newer_backup_marks=newer_marks,
         freshness=freshness,
     )
+
+
+def _sibling_instant(name: str) -> datetime | None:
+    """Instante de una copia hermana, o `None` si no prueba que la instancia de origen siguiera viva.
+
+    Cuenta la copia completa y la que quedo a medias (`.partial`): esta ultima se empezo a escribir, asi que la
+    instancia seguia activa en esa marca aunque el volcado no terminara. `.purging` no cuenta: la retencion solo
+    renombra asi las copias que sobran, y las mas nuevas que la sustituyen siguen con su nombre canonico.
+    """
+    return parse_backup_mark(name.removesuffix(PARTIAL_SUFFIX))
 
 
 def _journal_is_fresh(
