@@ -7222,7 +7222,10 @@ el caso normal. Manipularlo equivale a borrarlo: frescura no probada y aviso en 
 La cubre el e2e en Linux.
 
 **[CERRADO 2026-12-05, R5: lee con `read_regular_file_capped` y el tope `JOURNAL_EXPORT_MAX_BYTES`; ninguna prueba
-unitaria ve el `limit` que se pasa al lector, sólo el rechazo posterior por tamaño.]**
+unitaria ve el `limit` que se pasa al lector, sólo el rechazo posterior por tamaño. Anotado en la revisión (PASS):
+el pico de memoria es varias veces el tope (bytes + `decode` + `splitlines`); la lectura reabre por nombre tras el
+sha256 de `check_journal_export` (lo leído sí se autentica con la cadena y el MAC); `export.py:61,99` siguen con
+`read_bytes()` sobre la copia recién creada con `O_EXCL`; sin prueba propia de enlace ni FIFO en esta ruta.]**
 **F. `journal import-from-backup` lee la exportación entera con `read_bytes()`** (`journal_import.py:~128`). Ya gana
 la comprobación de tipo y tamaño de `check_journal_export`, pero su propia lectura no está acotada. Se cierra en la
 pieza de importación automática, que pasa por ese camino.
