@@ -493,7 +493,8 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
     los registros perdidos y se deja; solo se aparta el que es de otra instancia. Cualquier otro caso inverificable
     no se toca y se rechaza con `_UnsettableCheckpoint`.
 
-    Si un renombrado falla lanza `OSError` y lo ya apartado se queda apartado: quien llama dice donde.
+    Si un renombrado falla lanza la excepcion con `moved_aside` (lo ya apartado, que se queda apartado): quien llama
+    dice donde.
     """
     import secrets
     from datetime import datetime, timezone
@@ -531,7 +532,8 @@ def _set_aside_destination_journal(keyring: Keyring, copy_instance_id: str) -> l
             if not presence:
                 continue
             original.replace(target)
-        except OSError as exc:
+        except Exception as exc:
+            # Cualquier fallo, no solo `OSError`: lo ya renombrado no debe quedar sin avisar.
             exc.moved_aside = moved  # type: ignore[attr-defined]
             raise
         moved.append(target)
@@ -564,16 +566,26 @@ def _import_journal_after_restore(
                 journal_written = _journal_has_content(journal_path(security_journal_directory()))
             except Exception:  # noqa: BLE001 - sin poder mirar el diario se asume que no hay nada que proteger
                 journal_written = False
+        already = ", ".join(path.name for path in getattr(exc, "moved_aside", []))
+        if journal_written:
+            advice = (
+                "El diario ya tiene contenido: NO repitas la importación y revisa el estado antes de arrancar los "
+                "servicios."
+            )
+        else:
+            advice = "La base está restaurada y el diario NO se ha importado. " + _JOURNAL_IMPORT_HINT.format(
+                directory=backup_directory
+            )
+            if not progress.destination_set_aside:
+                advice += (
+                    ". El diario del destino tiene que estar ausente antes de importar: apártalo (renómbralo), "
+                    "no lo borres."
+                )
         # Solo el nombre del tipo: `str(exc)` puede llevar datos de la entrada.
         print(
             f"Error inesperado ({type(exc).__name__}) al importar el diario. "
-            + (
-                "El diario ya tiene contenido: NO repitas la importación y revisa el estado antes de arrancar los "
-                "servicios."
-                if journal_written
-                else "La base está restaurada y el diario NO se ha importado. "
-                + _JOURNAL_IMPORT_HINT.format(directory=backup_directory)
-            ),
+            + (f"Apartados del destino (renombrados, no borrados): {already}. " if already else "")
+            + advice,
             file=sys.stderr,
         )
         return 3 if journal_written else _EXIT_RESTORED_JOURNAL_NOT_IMPORTED
@@ -1210,9 +1222,10 @@ _CONTRADICTING_CHECKPOINT_REMEDY = (
 
 
 def _journal_has_content(journal_file: Path) -> bool:
-    """Si el diario esta escrito. Se usa SOLO tras una interrupcion, y es fiable en esa situacion: la primitiva
-    (`writer._write_new_journal`) trunca a 0 antes de relanzar cualquier fallo anterior al `fsync` (y ademas lo borra),
-    asi que un fichero con contenido solo puede ser uno ya sincronizado. La orden comprobo antes que no existia."""
+    """Si el diario tiene contenido. Se usa tras una interrupcion o un fallo, nunca como comprobacion general: solo
+    es fiable si el diario no tenia contenido antes de empezar (la orden lo comprobo o lo aparto) y depende de que la
+    primitiva (`writer._write_new_journal`) trunque a 0 antes de relanzar cualquier fallo anterior al `fsync` (y ademas
+    lo borra), asi que un fichero con contenido solo puede ser uno ya sincronizado."""
     try:
         return journal_file.stat().st_size > 0
     except OSError:

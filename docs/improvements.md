@@ -7229,3 +7229,13 @@ pieza de importación automática, que pasa por ese camino.
 `O_NONBLOCK`. La exportación del diario ya se hashea sobre un descriptor abierto con `open_regular_file_descriptor`
 (F5c); el volcado, dentro de `validate_backup`, no. Cambiar una FIFO o un enlace a `/dev/zero` en esa ventana cuelga
 `restore`: sólo denegación de servicio, y exige escribir en la carpeta de la copia.
+
+**H. Un Ctrl-C mientras se aparta el diario del destino sale 130 con traza** (anterior a F6, visto en la auditoría
+de F6b/F6c). Entre los dos renombrados, o entre el apartado y el `try` de la importación, la interrupción no pasa por
+ningún aviso: no dice que la base está restaurada ni qué quedó renombrado. No se pierde nada (se renombra, nunca se
+borra), pero el operador puede creer que nada ocurrió y repetir `restore`. Remedio: cubrir ese tramo con el mismo
+aviso de «base restaurada, no repitas» que la interrupción posterior al `fsync`.
+
+**I. La promesa «ninguna excepción tras restaurar sale 1» no cubre las líneas de `_restore` que sólo imprimen**
+(`purge_notice_message`, `describe_assessment`, los `print` entre `pg_restore` y la importación). Una excepción ahí
+sería traza y 1. Improbable porque sólo formatean texto; se anota para no prometer más de lo que el código cubre.

@@ -1407,7 +1407,33 @@ def test_a_permission_error_loading_the_key_after_the_restore_exits_4(
     err = capsys.readouterr().err
     assert "PermissionError" in err and "ruta-secreta" not in err
     assert "NO repitas" not in err
+    assert "no lo borres" in err
     assert auto_import.imports == []
+
+
+def test_a_non_os_error_after_moving_the_journal_aside_names_it_and_does_not_say_repeat(
+    auto_import: _AutoImportRun, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from melora.platform import safe_read
+
+    real_presence = safe_read.path_presence
+
+    def breaking_for_the_checkpoint(path: Path) -> bool | None:
+        if path.name == auto_import.checkpoint.name:
+            raise RuntimeError("secreto")
+        return real_presence(path)
+
+    monkeypatch.setattr(safe_read, "path_presence", breaking_for_the_checkpoint)
+
+    code = auto_import.run()
+
+    assert code == 4
+    err = capsys.readouterr().err
+    (journal_aside,) = auto_import.set_aside_names(auto_import.instance)
+    assert "RuntimeError" in err and "secreto" not in err
+    assert journal_aside in err
+    assert "no lo borres" in err
+    assert "NO repitas" not in err
 
 
 def test_a_non_os_error_counting_connections_after_the_restore_exits_4(
