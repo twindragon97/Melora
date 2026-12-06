@@ -1,4 +1,4 @@
-"""Hub por usuario de «mis descargas» (M19 S8b/S8c, spec m19 §1.5, SA-3 de R6).
+"""Hub por usuario de «mis descargas».
 
 Un `UserHub` vive mientras el usuario tenga algún suscriptor. Guarda lo último
 que envió (versión, filas por clave de `merge_download_rows`, lotes vivos) y,
@@ -11,18 +11,18 @@ Quién marca sucio:
   también la reconexión de la escucha). Los avisos se **agrupan**: como mucho
   una comparación de versiones cada `MIN_INTERVAL_SECONDS`, con una sola
   consulta para todos los hubs, así que un chorro de avisos falsos o una
-  reconexión no multiplican las lecturas (SA-3). Si la consulta de versiones
+  reconexión no multiplican las lecturas. Si la consulta de versiones
   falla se reintenta con espera creciente, con jitter y con tope; no se marca
-  todo sucio (R11-M1).
+  todo sucio.
 - Las relecturas de todos los hubs comparten un semáforo
   (`MAX_CONCURRENT_HUB_READS`), muy por debajo del pool de conexiones.
 
 El hub no conoce HTTP ni SQL: lee a través de un `DownloadsReader` inyectado
 (`interfaces/http/downloads_feed_reader.py`) y entrega por `Subscriber.deliver`,
-que cada stream de `GET /events` implementa con `StreamQueue` (S9a). Relojes y esperas son
+que cada stream de `GET /events` implementa con `StreamQueue`. Relojes y esperas son
 inyectables para probar los 250 ms sin esperarlos.
 
-Decisiones propias de esta pieza (el spec no las fija):
+Decisiones de diseño del hub:
 
 - Una relectura cuya versión supera la última enviada **siempre** emite, aunque
   el delta de filas esté vacío: lleva `summary` y `bulks`, y sube el suelo de
@@ -80,7 +80,7 @@ from melora.realtime.listener import (
 
 logger = logging.getLogger(__name__)
 
-#: Elementos por evento `artwork.changed` (spec m27 §2.5): ~450 B cada uno, muy por debajo del
+#: Elementos por evento `artwork.changed`: ~450 B cada uno, muy por debajo del
 #: tope de 64 KiB del cliente.
 ARTWORK_ITEMS_PER_EVENT = 50
 _FINAL_ARTWORK_STATES = frozenset({"available", "unavailable"})
@@ -100,20 +100,20 @@ MAX_CONCURRENT_HUB_READS = 4
 DOWNLOADS_CHANGED = "downloads.changed"
 DOWNLOADS_SNAPSHOT = "downloads.snapshot"
 DOWNLOAD_PROGRESS = "download.progress"
-#: Efímero y sin repetición (ADR-0009, enmienda): quien lo pierde recurre a la renovación.
+#: Efímero y sin repetición: quien lo pierde recurre a la renovación.
 ARTWORK_CHANGED = "artwork.changed"
-#: Aviso de que una importación de playlist cambió (spec m20 §1.9): sólo ids y estado, el
+#: Aviso de que una importación de playlist cambió: sólo ids y estado, el
 #: cliente relee con su sesión. Efímero como `artwork.changed`; al reconectar relee `?active=true`.
 PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
-#: Aviso de que la vinculación de una cuenta externa cambió (spec m21 §2.8). Sin datos de la
+#: Aviso de que la vinculación de una cuenta externa cambió. Sin datos de la
 #: cuenta: `state` es una pista y el cliente relee. Efímero; al reconectar el cliente relee.
 ACCOUNT_LINK_CHANGED = "account.link_changed"
 ACCOUNT_LINK_PROVIDER_LASTFM = "lastfm"
 LASTFM_SCROBBLING_CHANGED = "lastfm.scrobbling_changed"
-#: Cambio de la sincronización de loved (M22b S7-5): `{state}` releído de la base, sin `user_id`.
+#: Cambio de la sincronización de loved: `{state}` releído de la base, sin `user_id`.
 #: Efímero; el cliente relee `GET .../lastfm` al reconectar.
 LASTFM_LOVED_SYNC_CHANGED = "lastfm.loved_sync.changed"
-#: Cambio del estado publicado de personalización (M23a S13): `{state, reason_code}` releído de la
+#: Cambio del estado publicado de personalización: `{state, reason_code}` releído de la
 #: base, sin `user_id`. Efímero; el cliente relee `GET .../lastfm` al reconectar.
 PERSONALIZATION_STATUS_CHANGED = "personalization.status_changed"
 PERSONALIZATION_INVALIDATED = "personalization.invalidated"
@@ -140,13 +140,13 @@ class HubEvent:
 
 class Subscriber(Protocol):
     def deliver(self, event: HubEvent) -> None:
-        """Recibe un evento. No debe bloquear ni lanzar: S9 lo implementa
+        """Recibe un evento. No debe bloquear ni lanzar: se implementa
         encolando en una cola acotada."""
 
 
 @dataclass(frozen=True, slots=True)
 class DownloadsReading:
-    """Una relectura consistente (una sola transacción de §1.2)."""
+    """Una relectura consistente (una sola transacción)."""
 
     version: int
     rows: Mapping[RowKey, RowBody]
@@ -159,7 +159,7 @@ class DownloadsReading:
     #: `row_state` de las filas de la foto anterior que ya no están.
     removed_row_states: Mapping[RowKey, str]
     #: Intento abierto en la base de cada job de una fila `downloading`: con él
-    #: se valida un aviso de progreso (SA-1) sin releer.
+    #: se valida un aviso de progreso sin releer.
     open_attempts: Mapping[uuid.UUID, int] = field(default_factory=dict)
     #: `user_scheduler_state.paused_at IS NOT NULL` en la misma foto; viaja en
     #: `snapshot` y `changed` para que otro dispositivo cambie la etiqueta sin
@@ -346,7 +346,7 @@ class UserHub:
         return not self._subscribers and self._joining == 0
 
     async def subscribe(self, subscriber: Subscriber) -> None:
-        """Alta atómica bajo el lock de lectura (R11-M2): relee, manda el
+        """Alta atómica bajo el lock de lectura: relee, manda el
         `downloads.changed` a los suscriptores que ya estaban (delta respecto a
         lo último enviado), añade al nuevo, le manda su `downloads.snapshot` y
         fija la base. Si la lectura falla, el suscriptor no se añade."""
@@ -358,7 +358,7 @@ class UserHub:
 
     async def resend_snapshot(self, subscriber: Subscriber) -> None:
         """Una foto nueva para un suscriptor que ya está dado de alta y perdió
-        eventos (su cola desbordó, S9a). Misma lectura atómica que `subscribe`,
+        eventos (su cola desbordó). Misma lectura atómica que `subscribe`,
         sin volver a añadirlo."""
         await self._read_and_announce(subscriber, joining=False)
 
@@ -423,12 +423,12 @@ class UserHub:
     def deliver_progress(self, notice: ProgressNotice) -> None:
         """`download.progress` a los suscriptores si el aviso es de un job
         `downloading` de este usuario. Lleva sólo campos reserializados desde la
-        proyección SA-1 (intento igual al abierto en la base, nunca por debajo
+        proyección (intento igual al abierto en la base, nunca por debajo
         de lo conocido), nunca el payload."""
         job = self._live_jobs.get(notice.job_id)
         if job is None or not self._subscribers:
             return
-        # Defensa en profundidad: hoy una fila «Paused by you» se proyecta
+        # Defensa en profundidad: una fila «Paused by you» se proyecta
         # `queued` y `_live_job_of` ya la descarta, pero si algún día entrara aquí
         # el progreso (y la velocidad/ETA) del job real, que es de otros, le
         # llegaría a quien lo tiene en pausa. Mejor no emitir nada.
@@ -559,7 +559,7 @@ class HubRegistry:
     interest: ArtworkInterest | None = None
     #: Sesiones de admin que esperan eventos de la cola de descargas.
     admin_queue_interest: AdminQueueInterest | None = None
-    #: Sesiones de admin que esperan eventos de una cuenta concreta de la cola (M24c-4 S5b).
+    #: Sesiones de admin que esperan eventos de una cuenta concreta de la cola.
     admin_account_interest: AdminAccountInterest | None = None
     #: Lector de la cola de admin. Sin él (o sin interés) no hay hub de admin.
     admin_queue_read: "Callable[[], Awaitable[AdminQueueSnapshot]] | None" = None
@@ -588,7 +588,7 @@ class HubRegistry:
         `UserHub.subscribe`). Si la lectura falla, la excepción sale y no queda
         ni suscriptor ni hub.
 
-        **Condición para S9 (SA-cond): `user_id` debe salir únicamente del
+        **`user_id` debe salir únicamente del
         principal autenticado** (la sesión que validó la dependencia de auth),
         nunca de un parámetro, cabecera o cuerpo de la petición: el hub entrega
         las descargas de ese usuario sin volver a comprobar quién pregunta."""
@@ -616,7 +616,7 @@ class HubRegistry:
     async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> bool:
         """Nueva `downloads.snapshot` para un stream ya suscrito. Devuelve
         `False` si su hub ya no existe (el servidor se apaga): el stream no tiene
-        a quién pedirle la foto y debe terminar, no reintentar (R12-M2)."""
+        a quién pedirle la foto y debe terminar, no reintentar."""
         hub = self._hubs.get(user_id)
         if hub is None:
             return False
@@ -648,8 +648,8 @@ class HubRegistry:
         """Aviso `melora_scheduler` (pausa, paralelismo o freno cambiaron). Síncrono.
 
         Cuenta el aviso (para las pruebas) y marca sucio el hub de admin en el acto (tiene su propia
-        ventana). Los hubs de usuario también dependen de la pausa y del freno (`queue_wait`, spec
-        m24c 1.2 y 2.5), pero cada marcado son N relecturas: se agrupan en `_run_scheduler_coalescer`."""
+        ventana). Los hubs de usuario también dependen de la pausa y del freno (`queue_wait`),
+        pero cada marcado son N relecturas: se agrupan en `_run_scheduler_coalescer`."""
         self.scheduler_notices += 1
         self.mark_scheduler_state_dirty()
 
@@ -675,7 +675,7 @@ class HubRegistry:
             self._admin_account_hub.notify_progress(notice)
 
     def notify_artwork_changes(self, changes: Sequence[ArtworkChange]) -> None:
-        """Lote de carátulas releídas (S11a). Síncrono: lo llama el listener.
+        """Lote de carátulas releídas. Síncrono: lo llama el listener.
 
         Cada sesión recibe **sólo** los ids que anotó (el pedido o su superviviente), con el id
         anotado como `artwork_id` —es el que el cliente tiene— y el estado de la superviviente.
@@ -826,7 +826,7 @@ class HubRegistry:
 
     def notify_all_lastfm_reread(self) -> None:
         """Tras una caída de la escucha pudieron perderse avisos de vínculo y de scrobbling:
-        todos los conectados releen. `state: null` es «relee» (DM-24); sin datos de usuario."""
+        todos los conectados releen. `state: null` es «relee»; sin datos de usuario."""
         for hub in tuple(self._hubs.values()):
             hub.deliver_event(
                 HubEvent(

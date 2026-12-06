@@ -1,10 +1,10 @@
-"""El worker no trabaja con la compuerta de restauración cerrada (ADR-0010 3.3.2).
+"""El worker no trabaja con la compuerta de restauración cerrada.
 
 El worker nunca reconcilia: sólo espera a que `api` abra la compuerta. Con ella cerrada no
 reclama jobs, no ejecuta el scheduler, no escribe en `/data/media` y no llama a proveedores;
 simplemente no ha construido nada de eso todavía. Late con estado `gated` y reevalúa.
 
-Backoff de 5 a 30 s (decisión del owner-orquestador, 2026-11-21): con la compuerta cerrada
+Backoff de 5 a 30 s: con la compuerta cerrada
 `api` tampoco sirve, así que el usuario no ve un worker lento, no ve nada; reaccionar pronto a
 la apertura importa más que ahorrar una consulta cada 30 s.
 """

@@ -1,4 +1,4 @@
-"""La ruta de espacio libre (M16 S3) **está** en el registro de AT-4/6/7 y declara `server.status.read`."""
+"""La ruta de espacio libre **está** en el registro de AT-4/6/7 y declara `server.status.read`."""
 
 from __future__ import annotations
 

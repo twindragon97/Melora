@@ -1,4 +1,4 @@
-"""Registro de interés de admin en la cola de descargas (M24c-1b S2b, spec m24c-downloads §1.5/§1.6).
+"""Registro de interés de admin en la cola de descargas.
 
 Dice qué sesiones esperan los eventos de la cola de admin. Lo anota `GET /admin/downloads/queue`
 (sólo tras pasar el permiso `downloads.queue.read`) y lo consume el hub de admin.

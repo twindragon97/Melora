@@ -1,4 +1,4 @@
-"""Núcleo del stream `GET /api/v1/events` (M19 S9a, spec m19 §1.6 y §2).
+"""Núcleo del stream `GET /api/v1/events`.
 
 Sin HTTP ni SQL: la ruta (`interfaces/http/routes/events.py`) lo convierte en
 bloques SSE y la vivacidad de la sesión se inyecta (`StreamLiveness`). Así los
@@ -17,7 +17,7 @@ trama final y sin pasar por la cola:
 - el servidor se apaga (`shutdown`): `stream_closing` igual que con la base caída;
 - el cliente se va o el servidor cancela: la baja del hub va en el `finally`.
 
-S9b: los plazos (token, revalidación) y el desplazamiento por otro stream de la
+Los plazos (token, revalidación) y el desplazamiento por otro stream de la
 misma sesión (`stream_closing {"reason":"superseded","retryable":false}`) los
 gobierna `supervise_event_stream` con tareas propias, no el generador: ver su
 docstring. `run_event_stream` sólo produce las tramas de datos.
@@ -74,13 +74,13 @@ class StreamFrame:
 
 
 def format_timestamp(moment: datetime) -> str:
-    """UTC con milisegundos y `Z`, como el ejemplo del spec (`…18:00:00.250Z`)."""
+    """UTC con milisegundos y `Z`, p. ej. `…18:00:00.250Z`."""
     utc = moment.astimezone(timezone.utc)
     return utc.strftime("%Y-%m-%dT%H:%M:%S.") + f"{utc.microsecond // 1000:03d}Z"
 
 
 def envelope_json(frame: StreamFrame, moment: datetime) -> str:
-    """El `data:` de un evento: compacto y en **una** línea (spec §2, tamaño)."""
+    """El `data:` de un evento: compacto y en **una** línea."""
     return json.dumps(
         {
             "v": EVENT_SCHEMA_VERSION,
@@ -90,7 +90,7 @@ def envelope_json(frame: StreamFrame, moment: datetime) -> str:
         },
         separators=(",", ":"),
         # Sin escapar los no ASCII: `\uXXXX` infla 6-12 unidades por carácter frente
-        # al tope del cliente (R12-M1). CR y LF siguen escapados por JSON.
+        # al tope del cliente. CR y LF siguen escapados por JSON.
         ensure_ascii=False,
     )
 
@@ -124,9 +124,8 @@ async def run_event_stream(
     """Las tramas de datos: `hello`, la foto y los eventos del hub. No mira
     plazos (los gobierna `supervise_event_stream`).
 
-    `user_id` es el del principal autenticado y nada más (condición de la
-    auditoría de S8b): el hub entrega las descargas de ese usuario sin volver a
-    comprobar quién pregunta."""
+    `user_id` es el del principal autenticado y nada más: el hub entrega las
+    descargas de ese usuario sin volver a comprobar quién pregunta."""
     queue = StreamQueue(queue_capacity)
     yield StreamFrame(
         HELLO,
@@ -161,7 +160,7 @@ async def run_event_stream(
                     return
                 if not resent:
                     # Sin hub (apagado): `wait_for_activity` no cede mientras la
-                    # foto siga pedida, y esto sería un bucle activo (R12-M2).
+                    # foto siga pedida, y esto sería un bucle activo.
                     logger.info("Stream sin hub al pedir la foto; se cierra")
                     yield _server_unavailable()
                     return

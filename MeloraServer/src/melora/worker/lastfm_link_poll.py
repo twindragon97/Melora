@@ -1,7 +1,7 @@
-"""Sondeo y purga de las vinculaciones pendientes con Last.fm (M21 S7, spec §2.7, ADR-0033 punto 9).
+"""Sondeo y purga de las vinculaciones pendientes con Last.fm.
 
 Un turno cada 5 s: cierra los pendientes vencidos (`expired`), atiende hasta 10 con `next_poll_at`
-cumplido por el mismo camino que el botón y el *callback* (`confirm_pending`, DM-2) y purga los
+cumplido por el mismo camino que el botón y el *callback* (`confirm_pending`) y purga los
 terminados hace más de 24 h. Un 14 (aún sin autorizar) lo reprograma `confirm_pending` a +5 s (pendiente de menos de 5 min) o +30 s.
 
 Logs: sólo el hecho, el usuario de Melora y el tipo de la excepción. Nunca el mensaje de una

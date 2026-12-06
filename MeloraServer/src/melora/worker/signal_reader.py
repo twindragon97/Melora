@@ -1,4 +1,4 @@
-"""Bucle del worker que lee las señales de Last.fm de cada usuario (M23a S7, spec m23a-signals §3, §5.1, §6).
+"""Bucle del worker que lee las señales de Last.fm de cada usuario.
 
 Un turno es de un usuario `linked` con trabajo vencido y hasta `calls_per_turn` llamadas. Toda lectura
 sale por `LastFmClient.read` y por el `LastFmPacer`: se pide permiso antes de cada llamada y, si se
@@ -6,8 +6,8 @@ deniega, el turno acaba sin esperar. El disyuntor abierto o la parada de instanc
 antes de empezar. Ningún error cambia `lastfm_link`.
 
 Logs: sólo el usuario de Melora, la señal y los códigos. Nunca el nombre de Last.fm ni lo leído.
-El grafo compartido por artista (S8) se lee con lo que sobra del presupuesto del turno, tras las señales del
-usuario, y por el mismo camino de permiso y errores. Al acabar el turno se llama al evaluador de readiness (S10), que
+El grafo compartido por artista se lee con lo que sobra del presupuesto del turno, tras las señales del
+usuario, y por el mismo camino de permiso y errores. Al acabar el turno se llama al evaluador de readiness, que
 sólo lee la base y decide por su propio `next_eval_at`.
 """
 
@@ -90,20 +90,20 @@ from melora.providers.lastfm_signal_parsers import (
 
 logger = logging.getLogger(__name__)
 
-#: Fallos seguidos tras los que una semilla deja de esperarse para dar por hecho el barrido inicial (CF5).
-#: Con el retroceso de §6 son ~3,5 min de intentos: bastan para no confundir un fallo pasajero con uno persistente.
+#: Fallos seguidos tras los que una semilla deja de esperarse para dar por hecho el barrido inicial.
+#: Con el retroceso son ~3,5 min de intentos: bastan para no confundir un fallo pasajero con uno persistente.
 GRAPH_STALLED_AFTER_FAILURES = 3
 
 TRACK_GET_INFO = "track.getInfo"
 TAG_GET_TOP_TRACKS = "tag.getTopTracks"
-#: Filas que se piden por etiqueta (spec m23b-generation §3.6).
+#: Filas que se piden por etiqueta.
 TAG_TOP_TRACKS_LIMIT = "50"
 #: Reposo de un usuario con demanda de mixes cuando no hay duración que pedir; acota los turnos vacíos del claim.
 DURATION_IDLE = timedelta(minutes=10)
 
 
 def _log_dropped(signal: str, dropped: int) -> None:
-    """Filas que el parser descartó (CF1, §5.3): sólo el recuento, nunca nombres."""
+    """Filas que el parser descartó: sólo el recuento, nunca nombres."""
     if dropped:
         logger.info("signals.rows_dropped signal=%s dropped=%d", signal, dropped)
 
@@ -177,7 +177,7 @@ class QuotaPort(Protocol):
 
 
 class GracePurgePort(Protocol):
-    """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia (S14)."""
+    """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia."""
 
     async def purge_expired(self, now: datetime) -> int: ...
 
@@ -214,7 +214,7 @@ class SignalReader:
         self._quota = quota
         self._radio_demand = radio_demand
         self._on_loved_read = on_loved_read
-        # D-64: se consulta una vez por turno; con la cuota agotada ese turno no pide ni guarda de la categoría.
+        # Se consulta una vez por turno; con la cuota agotada ese turno no pide ni guarda de la categoría.
         self._graph_frozen = False
         self._charts_frozen = False
         self._tag_demand = tag_demand
@@ -232,7 +232,7 @@ class SignalReader:
         self._graph = graph
         self._readiness = readiness
         self._graph_deferred: dict[tuple[str, str], datetime] = {}
-        # Fallos seguidos por (artista, kind); como el aplazamiento, se pierde al reiniciar (CF5).
+        # Fallos seguidos por (artista, kind); como el aplazamiento, se pierde al reiniciar.
         self._graph_failures: dict[tuple[str, str], int] = {}
         self._unknown_streak = 0
         self._autocorrect_moved_count = 0
@@ -276,8 +276,8 @@ class SignalReader:
             else:
                 # Las señales del usuario van primero, luego el grafo de las semillas, los `top_tracks` del pool de
                 # Discovery, las etiquetas del relleno y al final las duraciones de los mixes: las de
-                # Discovery necesitan esas pistas y las filas de las etiquetas aportan duraciones (DM-64).
-                # La semilla de una radio `on_demand` en llenado va antes que las del perfil (m23c §4.5). Tras leer
+                # Discovery necesitan esas pistas y las filas de las etiquetas aportan duraciones.
+                # La semilla de una radio `on_demand` en llenado va antes que las del perfil. Tras leer
                 # su `similar` se vuelve a pedir la demanda: sólo entonces se conocen los similares.
                 if pending_radio is None:
                     pending_radio = await self._pending_radio_work(turn)
@@ -320,7 +320,7 @@ class SignalReader:
         self._charts_frozen = await self._quota.over_quota(CATEGORY_CHARTS)
 
     async def _purge_expired_if_due(self) -> None:
-        """S14: `auth_error` y `unknown_user` pasada la gracia de 7 d. Una vez por `PURGE_INTERVAL`."""
+        """`auth_error` y `unknown_user` pasada la gracia de 7 d. Una vez por `PURGE_INTERVAL`."""
         if self._purger is None:
             return
         now = self._clock()
@@ -333,10 +333,10 @@ class SignalReader:
             logger.error("signals.grace_purge_failed (%s)", type(error).__name__)
 
     async def _evaluate_readiness(self, turn: SignalTurn, *, reads_made: bool) -> None:
-        """Al final del turno, con lo ya leído. DM-12: en cada turno con llamadas hasta el barrido inicial.
+        """Al final del turno, con lo ya leído: en cada turno con llamadas hasta el barrido inicial.
 
         Un turno sin llamadas sólo evalúa si `next_eval_at` venció (el plazo de 6 h o el adelanto de
-        `PUT settings`); no cuenta como lectura, o una semilla aplazada haría evaluar en cada ciclo (CF5).
+        `PUT settings`); no cuenta como lectura, o una semilla aplazada haría evaluar en cada ciclo.
         """
         if self._readiness is None:
             return
@@ -372,7 +372,7 @@ class SignalReader:
         except StatementError as error:
             if not _is_data_error(error):
                 raise
-            # CF3: un valor que la base rechaza se trata como `malformed`; si no, el turno nunca
+            # Un valor que la base rechaza se trata como `malformed`; si no, el turno nunca
             # avanzaría `next_due_at` y repetiría la llamada a Last.fm en cada ciclo.
             logger.error("signals.store_rejected_data signal=%s (%s)", due.signal, type(error).__name__)
             return await self._record_rejected_data(guard, due, request.method)
@@ -410,7 +410,7 @@ class SignalReader:
         async with self._pacer.permit(priority) as granted:
             if not granted:
                 return None
-            # La única lectura del módulo, dentro del permiso (prueba de arquitectura A-L2).
+            # La única lectura del módulo, dentro del permiso (lo comprueba una prueba de arquitectura).
             try:
                 return await asyncio.to_thread(self._client.read, method, params)
             except LastFmReadError as error:
@@ -504,7 +504,7 @@ class SignalReader:
         return _Outcome.CONTINUE
 
     async def _defer_tag(self, turn: SignalTurn, tag_key: str, error: LastFmReadError) -> _Outcome:
-        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el plan de §6."""
+        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el mismo plan."""
         failures = self._tag_failures.get(tag_key, 0)
         plan = plan_read_error(error, now=self._clock(), consecutive_failures=failures, jitter_fraction=self._jitter())
         if plan.counts_as_failure:
@@ -520,7 +520,7 @@ class SignalReader:
         return _Outcome.STOP_TURN if plan.ends_turn else _Outcome.CONTINUE
 
     async def _pending_durations(self, turn: SignalTurn, *, may_idle: bool = True) -> list[DurationRequest]:
-        """Duraciones que pedir en este turno (ADR-0036 punto 14). Vacío: el usuario queda en reposo `DURATION_IDLE`.
+        """Duraciones que pedir en este turno. Vacío: el usuario queda en reposo `DURATION_IDLE`.
 
         `may_idle` es falso si este turno pidió `top_tracks` del pool: sus duraciones aún no se habían podido calcular.
         """
@@ -570,7 +570,7 @@ class SignalReader:
         return _Outcome.CONTINUE
 
     async def _defer_duration(self, turn: SignalTurn, request: DurationRequest, error: LastFmReadError) -> _Outcome:
-        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el plan de §6."""
+        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el mismo plan."""
         failures = self._duration_failures.get(request.key, 0)
         plan = plan_read_error(error, now=self._clock(), consecutive_failures=failures, jitter_fraction=self._jitter())
         if plan.counts_as_failure:
@@ -605,7 +605,7 @@ class SignalReader:
         self._unknown_streak = 0
         _log_dropped(work.kind, page.dropped)
         if autocorrect_moved(work.seed.artist_key, page.queried_artist, page.row_artist_names):
-            # DM-31: son datos de otro artista. Ni filas ni su nombre: se anota como desconocido (7 d).
+            # Son datos de otro artista. Ni filas ni su nombre: se anota como desconocido (7 d).
             self._autocorrect_moved_count += 1
             logger.info("signals.autocorrect_moved kind=%s count=%d", work.kind, self._autocorrect_moved_count)
             next_due_at = next_due_for(STATUS_UNKNOWN, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
@@ -623,7 +623,7 @@ class SignalReader:
         queried_name: str | None,
         next_due_at: datetime,
     ) -> _Outcome:
-        """Guarda la lectura del grafo. Un valor que la base rechaza se aplaza en memoria (CF3)."""
+        """Guarda la lectura del grafo. Un valor que la base rechaza se aplaza en memoria."""
         assert self._graph is not None
         try:
             applied = await self._graph.record(
@@ -658,7 +658,7 @@ class SignalReader:
         now = self._clock()
         key = (work.seed.artist_key, work.kind)
         failures = self._graph_failures.get(key, 0)
-        # §6: `min(6 h, 60 s · 2^(n-1))` por (artista, kind). Los 29 y los rechazos de instancia no suman.
+        # `min(6 h, 60 s · 2^(n-1))` por (artista, kind). Los 29 y los rechazos de instancia no suman.
         plan = plan_read_error(error, now=now, consecutive_failures=failures, jitter_fraction=self._jitter())
         if plan.counts_as_failure:
             self._graph_failures[key] = failures + 1
@@ -701,7 +701,7 @@ class SignalReader:
             assert sweep_pass is not None
             loved = parse_loved_tracks(body)
             _log_dropped(signal, loved.dropped)
-            # CF2: sin `@attr` no se sabe si es la última página, y cerrar borraría lo no visto.
+            # Sin `@attr` no se sabe si es la última página, y cerrar borraría lo no visto.
             if loved.total is None or loved.total_pages is None:
                 raise LastFmReadError(LastFmReadErrorKind.MALFORMED, "user.getLovedTracks")
             sweep = await self._signals.record_loved_page(
@@ -777,7 +777,7 @@ class SignalReader:
             logger.error("signals.gate_signal_failed code=%s (%s)", plan.gate_error_code, type(error).__name__)
 
 def _is_data_error(error: StatementError) -> bool:
-    """Datos que la base rechaza (CF3). Caída de base, SQL mal hecho y demás defectos siguen subiendo."""
+    """Datos que la base rechaza. Caída de base, SQL mal hecho y demás defectos siguen subiendo."""
     if isinstance(error, (DataError, IntegrityError)):
         return not error.connection_invalidated
     if not isinstance(error, DBAPIError):

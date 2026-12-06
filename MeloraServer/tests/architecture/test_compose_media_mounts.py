@@ -1,12 +1,12 @@
 """El audio es de solo lectura para `api`; las carátulas tienen su propio volumen.
 
 `api` escribe las carátulas en `/data/artwork`, un volumen `artwork` aparte. Montar
-`media` en lectura y escritura rompería la separación de ADR-0010; anidar el volumen
+`media` en lectura y escritura rompería la separación entre audio y carátulas; anidar el volumen
 bajo `/data/media` (con `subpath` o como volumen) falla en Docker con
 `mkdirat ...: read-only file system` (medido en Engine 29.8.0).
 
-Las mismas garantías se exigen al compose de despliegue (`deploy/docker-compose.yml`,
-ADR-0046 §4), que usa imágenes publicadas en vez de construirlas.
+Las mismas garantías se exigen al compose de despliegue (`deploy/docker-compose.yml`),
+que usa imágenes publicadas en vez de construirlas.
 """
 
 from __future__ import annotations

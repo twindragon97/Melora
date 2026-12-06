@@ -1,6 +1,6 @@
-"""Bucle del worker que genera los mixes (M23b S12f, spec m23b §4).
+"""Bucle del worker que genera los mixes.
 
-Un solo bucle por worker y secuencial: la spec pide un turno cada vez. Cada ronda empieza con un barrido barato
+Un solo bucle por worker y secuencial: un turno cada vez. Cada ronda empieza con un barrido barato
 (da demanda inicial a quien ya era `ready` y no tiene fila, y promueve las regeneraciones vencidas) y encadena turnos
 mientras `run_once()` devuelva `True`; cuando devuelve `False` duerme `GENERATION_IDLE_SECONDS` y vuelve a empezar.
 """

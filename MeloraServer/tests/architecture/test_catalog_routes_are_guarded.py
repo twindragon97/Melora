@@ -4,10 +4,9 @@ AT-4, AT-6 y AT-7 recorren las rutas de la app y afirman que no hay
 violaciones. Eso es necesario y no es suficiente: **una ruta que no está
 registrada no puede violar nada**, así que "cero violaciones" se cumple igual
 de bien con la app vacía. Es la forma más pura del defecto que este proyecto
-lleva siete veces cazando -- una comprobación que aprueba porque no está
-mirando nada -- y la auditoría de seguridad de M6 lo dejó como su único punto
-abierto sobre estas rutas: no pudo confirmar que aparecieran en el registro
-recorrido.
+ha cazado varias veces -- una comprobación que aprueba porque no está
+mirando nada. Sin esta prueba nada confirma que las rutas aparezcan en el
+registro recorrido.
 
 Aquí se confirma nombrándolas. Si mañana alguien dejara de registrar el router
 de catálogo, AT-4 seguiría en verde y esta prueba se pondría roja.
@@ -61,9 +60,9 @@ def test_las_tres_rutas_de_catalogo_estan_en_el_registro_auditado() -> None:
 def test_las_tres_declaran_session_only_y_no_un_permiso() -> None:
     """Y declaran exactamente `session-only`, no "alguna" capacidad.
 
-    Leer el catálogo no exige ninguno de los 25 permisos congelados (ADR-0006
-    §1 no tiene `catalog.read`). Si alguien le pusiera un permiso encima, la
-    ruta dejaría de funcionar para las cuentas que hoy la leen, y la prueba de
+    Leer el catálogo no exige ninguno de los permisos del catálogo cerrado
+    (no existe `catalog.read`). Si alguien le pusiera un permiso encima, la
+    ruta dejaría de funcionar para las cuentas que la leen, y la prueba de
     AT-4 no lo notaría: para ella, declarar un permiso también es declarar.
     """
     declared = _audited_paths()

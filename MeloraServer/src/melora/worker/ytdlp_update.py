@@ -1,6 +1,6 @@
 """Programación de la pasada del actualizador de yt-dlp en el worker.
 
-ADR-0010 §4.2 punto 3: primera pasada al arrancar y luego cada 24 h, con un
+Primera pasada al arrancar y luego cada 24 h, con un
 solo instalador aunque haya varias réplicas (advisory lock de sesión, clase 6).
 
 Corre como tarea aparte dentro del `gather` de `worker.main.run`, no dentro de

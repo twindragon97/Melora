@@ -1,7 +1,7 @@
-"""Bucle del worker que envía los scrobbles del outbox a Last.fm (M22 S6c, spec m22 §4-5).
+"""Bucle del worker que envía los scrobbles del outbox a Last.fm.
 
-Junta la puerta (S4), el plan puro (S6a) y el SQL (S6b). Una petición cada vez, y un lote por turno y
-usuario. El ritmo lo da el `LastFmPacer` (M23a S5): sin permiso no se reclama nada, y el que lo obtiene
+Junta la puerta, el plan puro y el SQL. Una petición cada vez, y un lote por turno y
+usuario. El ritmo lo da el `LastFmPacer`: sin permiso no se reclama nada, y el que lo obtiene
 retiene el cerrojo hasta acabar la llamada. La `sk` se descifra fuera de toda
 transacción y nunca se registra.
 
@@ -320,7 +320,7 @@ class ScrobbleSender:
             return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED)
 
     async def _probe_signature(self) -> ProbeResult:
-        """`auth.getToken` tras un 13: ¿falla también la firma de una llamada sin sesión? (DM-13)."""
+        """`auth.getToken` tras un 13: ¿falla también la firma de una llamada sin sesión?"""
         try:
             await asyncio.to_thread(self._client.get_token)
         except LastFmError as error:
@@ -359,7 +359,7 @@ class ScrobbleSender:
             return
         if not changed:
             return
-        # La alerta al admin es hoy este registro.
+        # La alerta al admin es este registro.
         logger.error("scrobble.session_revoked user=%s code=9", user_id)
         if self._on_link_changed is None:
             return

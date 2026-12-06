@@ -3,7 +3,7 @@
 A diferencia de AT-1..AT-3, aquí sí se importa la aplicación: AT-4 recorre
 objetos `fastapi.routing.APIRoute` ya registrados en `app.routes`, no el
 árbol de ficheros en disco. Una sola prueba que solo comprobara la app real
-de M1 (con únicamente `/healthz`, que es pública) no demostraría que el
+(donde no hay nada que encontrar) no demostraría que el
 mecanismo detecta nada: pasaría igual si la comprobación estuviera rota. El
 resto de pruebas fuerza casos donde sí debería encontrar algo, o donde una
 excepción legítima no debe convertirse en un agujero.
@@ -35,13 +35,13 @@ def _app() -> FastAPI:
     `/docs`, `/redoc` y `/openapi.json`; `create_app` las desactiva. Mientras
     las pruebas usaron el constructor desnudo, la comprobación tuvo que cargar
     una exención para esas cuatro rutas -- y esa exención, que no eximía nada
-    en la app real, fue justo por donde la auditoría de M4 la burló. El
+    en la app real, fue justo por donde se pudo burlar. El
     andamiaje se adapta a producción, no al revés.
     """
     return FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def test_at4_the_real_app_has_no_undeclared_routes() -> None:
-    """La app de M1 solo registra /healthz, pública: AT-4 no debe encontrar nada."""
+    """La app real no tiene rutas sin declarar: AT-4 no debe encontrar nada."""
     app = create_app()
     assert find_routes_without_capability(app) == []
 
@@ -74,7 +74,7 @@ def test_at4_detects_a_route_that_forgot_to_declare_its_capability() -> None:
 def test_at4_accepts_a_route_that_declares_its_capability() -> None:
     """Con `requires_permission`, la misma ruta deja de ser una violación.
 
-    Desde M5 la declaración es un identificador del catálogo congelado
+    La declaración es un identificador del catálogo congelado
     y no una cadena inventada, y viene acompañada de la
     dependencia que lo exige: salen de la misma llamada.
     """
@@ -112,13 +112,12 @@ def test_at4_detects_a_route_anidada_bajo_un_prefijo() -> None:
 
 
 def test_at4_websocket_incluido_con_include_router_es_violacion() -> None:
-    """F1: un WebSocket montado con `include_router` no tiene canal de declaración.
+    """Un WebSocket montado con `include_router` no tiene canal de declaración.
 
     `effective_route_contexts()` devuelve para él un contexto sin `path` ni
-    `methods`, con la ruta real (ya con prefijo) en `starlette_route`. Antes
-    de F1, la guarda de `path` vacío lo descartaba sin más: AT-4 no veía el
-    primer WebSocket real de la aplicación (el canal de eventos de
-    ADR-0009).
+    `methods`, con la ruta real (ya con prefijo) en `starlette_route`. Antes,
+    la guarda de `path` vacío lo descartaba sin más: AT-4 no veía el
+    primer WebSocket real de la aplicación (el canal de eventos).
     """
     router = APIRouter()
 
@@ -135,9 +134,9 @@ def test_at4_websocket_incluido_con_include_router_es_violacion() -> None:
 
 
 def test_at4_ruta_starlette_añadida_a_mano_es_violacion() -> None:
-    """F2: una `starlette.routing.Route` colada en `app.router.routes` no elude AT-4.
+    """Una `starlette.routing.Route` colada en `app.router.routes` no elude AT-4.
 
-    Antes de F2, la comprobación solo miraba `APIRoute`/`APIWebSocketRoute`
+    Antes, la comprobación solo miraba `APIRoute`/`APIWebSocketRoute`
     (o algo con `openapi_extra`): una `Route` de Starlette pura no es
     ninguna de las dos y se colaba sin declarar nada.
     """
@@ -158,11 +157,11 @@ def test_at4_ruta_starlette_añadida_a_mano_es_violacion() -> None:
 
 
 def test_at4_activar_la_documentacion_de_fastapi_es_una_violacion() -> None:
-    """Lo contrario de lo que esta prueba afirmaba hasta la auditoría de M4.
+    """Activar la documentación de FastAPI deja rutas sin declarar.
 
     Antes había una exención para las cuatro rutas que FastAPI añade sola,
     decidida comparando `endpoint.__module__` con `"fastapi.applications"`.
-    La auditoría la burló asignando esa cadena a un endpoint propio
+    Se podía burlar asignando esa cadena a un endpoint propio
     (`__module__` se puede escribir), y además la exención no eximía nada,
     porque `create_app` desactiva la documentación. Se retiró entera.
 
@@ -178,7 +177,7 @@ def test_at4_activar_la_documentacion_de_fastapi_es_una_violacion() -> None:
 
 
 def test_at4_no_se_puede_fingir_procedencia_de_fastapi_escribiendo_module() -> None:
-    """Regresión del bypass verificado en la auditoría de M4.
+    """Regresión de un bypass verificado.
 
     `__module__` es una cadena mutable. Mientras la exención lo consultara,
     dos líneas convertían una ruta de dominio en "infraestructura de FastAPI"
@@ -199,7 +198,7 @@ def test_at4_no_se_puede_fingir_procedencia_de_fastapi_escribiendo_module() -> N
 
 
 def test_at4_un_host_es_montaje_no_auditable() -> None:
-    """Regresión del segundo bypass de la auditoría de M4.
+    """Regresión de un segundo bypass verificado.
 
     `Host` direcciona por autoridad y no tiene `.path`. Al descender por sus
     rutas, el prefijo acumulado quedaba vacío y una sub-app con `/healthz`
@@ -226,7 +225,7 @@ async def _raw_asgi_app(scope: object, receive: object, send: object) -> None:  
 
 
 def test_at4_un_mount_en_la_raiz_sobre_asgi_crudo_es_montaje_no_auditable() -> None:
-    """S1: `Mount("/", app=<ASGI crudo>)` no puede eludir AT-4.
+    """`Mount("/", app=<ASGI crudo>)` no puede eludir AT-4.
 
     Starlette normaliza `Mount.path` con `rstrip("/")`, así que un montaje en
     `/` queda con `path == ''`. Antes, la guarda `if not path: continue` lo
@@ -246,7 +245,7 @@ def test_at4_un_mount_en_la_raiz_sobre_asgi_crudo_es_montaje_no_auditable() -> N
 
 
 def test_at4_un_mount_sobre_staticfiles_es_montaje_no_auditable(tmp_path: Path) -> None:
-    """S1: `StaticFiles` tampoco expone `.routes`, así que tampoco se puede auditar."""
+    """`StaticFiles` tampoco expone `.routes`, así que tampoco se puede auditar."""
     app = _app()
     app.router.routes.append(Mount("/files", app=StaticFiles(directory=str(tmp_path))))
 
@@ -258,7 +257,7 @@ def test_at4_un_mount_sobre_staticfiles_es_montaje_no_auditable(tmp_path: Path) 
 
 
 def test_at4_una_ruta_docs_escrita_a_mano_es_violacion() -> None:
-    """S2: aterrizar en `/docs` no exime de nada.
+    """Aterrizar en `/docs` no exime de nada.
 
     Contra la implementación que eximía **por camino**, esta prueba falla: una
     `Route("/docs", handler)` escrita a mano caía en uno de los cuatro caminos
@@ -282,7 +281,7 @@ def test_at4_una_ruta_docs_escrita_a_mano_es_violacion() -> None:
 
 
 def test_at4_una_subapp_montada_se_evalua_con_el_prefijo_del_mount() -> None:
-    """S3: una ruta interna `/healthz` de una sub-app montada en `/admin` se
+    """Una ruta interna `/healthz` de una sub-app montada en `/admin` se
     sirve de verdad en `/admin/healthz`, y esa ruta no está en la lista
     pública cerrada (solo `/healthz` a secas lo está).
     """

@@ -1,4 +1,4 @@
-"""Escucha de `melora_downloads` y `melora_progress` (M19 S6a, spec §1.4).
+"""Escucha de `melora_downloads` y `melora_progress`.
 
 Una conexión asyncpg **dedicada, fuera del pool de SQLAlchemy, que nunca abre
 una transacción**: sólo `LISTEN`. Una transacción abierta en una conexión que
@@ -52,42 +52,42 @@ from melora.platform.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# Ventana de agrupación de avisos de carátulas (spec m27 §1.10).
+# Ventana de agrupación de avisos de carátulas.
 ARTWORK_BATCH_SECONDS = 0.25
 # Cota de ids pendientes entre dos relecturas; el resto se descarta y lo
-# recupera el cliente por la renovación (R-M4).
+# recupera el cliente por la renovación.
 MAX_PENDING_ARTWORK_IDS = 5000
-# Ventana de agrupación de avisos de importaciones (spec m20 §1.9: como mucho un evento cada
+# Ventana de agrupación de avisos de importaciones (como mucho un evento cada
 # 2 s por importación) y cota de pares pendientes entre dos relecturas.
 IMPORT_BATCH_SECONDS = 2.0
 MAX_PENDING_IMPORTS = 1000
 MAX_IMPORT_PAYLOAD_BYTES = 200
 _CANONICAL_UUID_LENGTH = 36
-# Avisos de vinculación de cuenta (M21 S8): una ráfaga de un mismo usuario se funde en el último.
+# Avisos de vinculación de cuenta: una ráfaga de un mismo usuario se funde en el último.
 ACCOUNT_LINK_BATCH_SECONDS = 0.5
 MAX_PENDING_ACCOUNT_LINKS = 1000
 MAX_ACCOUNT_LINK_PAYLOAD_BYTES = 120
-# Avisos de cambios en el scrobbling (M22 S13): una ráfaga de un mismo usuario se funde en un evento.
+# Avisos de cambios en el scrobbling: una ráfaga de un mismo usuario se funde en un evento.
 SCROBBLING_BATCH_SECONDS = 0.5
 MAX_PENDING_SCROBBLING_USERS = 1000
 MAX_SCROBBLING_PAYLOAD_BYTES = 80
-# Avisos de la sincronización de loved (M22b S7-5): una ráfaga de un mismo usuario se funde en un evento.
+# Avisos de la sincronización de loved: una ráfaga de un mismo usuario se funde en un evento.
 LOVED_SYNC_BATCH_SECONDS = 0.5
 MAX_PENDING_LOVED_SYNC_USERS = 1000
 MAX_LOVED_SYNC_PAYLOAD_BYTES = 80
-# Avisos de estado de personalización (M23a S13): el último par de un usuario gana en una ráfaga.
+# Avisos de estado de personalización: el último par de un usuario gana en una ráfaga.
 PERSONALIZATION_BATCH_SECONDS = 0.5
 MAX_PENDING_PERSONALIZATION = 1000
 MAX_PERSONALIZATION_PAYLOAD_BYTES = 200
 MAX_PERSONALIZATION_FIELD_LENGTH = 64
-# Avisos de mixes invalidados (M23b S11b): una ráfaga de un usuario se funde y `all` gana a `mixes`.
+# Avisos de mixes invalidados: una ráfaga de un usuario se funde y `all` gana a `mixes`.
 MIX_INVALIDATION_BATCH_SECONDS = 0.5
 MAX_PENDING_MIX_INVALIDATIONS = 1000
 MAX_MIX_INVALIDATION_PAYLOAD_BYTES = 100
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
-# Aviso sin carga del planificador de descargas (migracion 0066, spec m24c 1.2).
+# Aviso sin carga del planificador de descargas (migracion 0066).
 SCHEDULER_CHANNEL = "melora_scheduler"
 
 MAX_PROGRESS_PAYLOAD_BYTES = 300
@@ -128,7 +128,7 @@ class ProgressNotice:
 
 @dataclass(frozen=True)
 class ArtworkChange:
-    """Costura hacia S11b: una carátula releída de la base y con el alias resuelto.
+    """Costura hacia el hub: una carátula releída de la base y con el alias resuelto.
 
     `requested_id` es el id avisado (el que un cliente pudo anotar); `artwork_id`
     es el de la superviviente, que es el que se firma y se sirve.
@@ -192,7 +192,7 @@ _STATUS_DISABLED = "disabled"
 
 
 def parse_account_event_payload(payload: object) -> AccountEvent | None:
-    """El evento de un aviso de `melora_account_events`, o `None` si no es exactamente el que emite S5."""
+    """El evento de un aviso de `melora_account_events`, o `None` si no es exactamente el esperado."""
     if type(payload) is not str or len(payload) > MAX_ACCOUNT_EVENT_PAYLOAD_BYTES:
         return None
     try:
@@ -334,7 +334,7 @@ def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
 
 
 def parse_loved_sync_payload(payload: object) -> uuid.UUID | None:
-    """El `user_id` de un aviso de `melora_loved_sync`, o `None` (A26).
+    """El `user_id` de un aviso de `melora_loved_sync`, o `None`.
 
     `NOTIFY` no está autenticado: el `user_id` sólo decide a qué usuario releer; el `state` nunca
     viaja en el aviso. Una sola clave, UUID canónico; cualquier otra cosa se descarta.
@@ -409,7 +409,7 @@ def parse_artwork_payload(payload: object) -> uuid.UUID | None:
 
 
 def is_valid_downloads_payload(payload: object) -> bool:
-    """`melora_downloads` sólo admite el payload vacío (ADR-0027, enmienda)."""
+    """`melora_downloads` sólo admite el payload vacío."""
     return type(payload) is str and payload == ""
 
 
@@ -647,7 +647,7 @@ class RealtimeListener:
         self._last_invalid_logged_at: dict[str, float] = {}
 
     def set_artwork_sink(self, on_artwork_changes: Callable[[list[ArtworkChange]], None]) -> None:
-        """Donde S11b recibe las carátulas releídas. Sin destino no se relee nada."""
+        """Donde el hub recibe las carátulas releídas. Sin destino no se relee nada."""
         self._on_artwork_changes = on_artwork_changes
 
     def set_import_sink(self, on_import_changes: Callable[[list[ImportChange]], None]) -> None:
@@ -1000,7 +1000,7 @@ class RealtimeListener:
             raise
         except Exception as exc:
             # Se descarta el lote: reencolarlo haría un bucle caliente con la base
-            # caída, y el cliente se recupera al reabrir el stream (R-M4).
+            # caída, y el cliente se recupera al reabrir el stream.
             logger.warning("No se pudo releer un lote de carátulas (%s)", type(exc).__name__)
             return
         changes = [
@@ -1019,8 +1019,8 @@ class RealtimeListener:
         """Alias (p. ej. un `V`) de los ids avisados que alguna sesión tiene anotados.
 
         El aviso llega por la superviviente `R`, pero la sesión anotó el alias que se le sirvió;
-        sin releer el alias, el hub no encuentra a quién entregar (D-252, 2.4). Un alias sin
-        interés no se relee (C3). Un fallo de la consulta no debe perder el lote principal.
+        sin releer el alias, el hub no encuentra a quién entregar. Un alias sin
+        interés no se relee. Un fallo de la consulta no debe perder el lote principal.
         """
         if self._read_artwork_aliases is None or self._artwork_interest is None:
             return []

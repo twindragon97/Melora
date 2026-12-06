@@ -1,4 +1,4 @@
-"""Hub de admin de la ficha de una cuenta de la cola (M24c-4 S5c, spec m24c-downloads §4.3).
+"""Hub de admin de la ficha de una cuenta de la cola.
 
 Hermano de `AdminQueueHub`, con el mismo esquema (relectura como mucho una vez por ventana, marca
 limpiada antes de leer, reintento con espera, destinatarios tomados después de leer) pero con una
@@ -118,7 +118,7 @@ class AdminAccountHub:
 
     def notify_progress(self, notice: ProgressNotice) -> None:
         """Reenvía el progreso de un job a las sesiones que miran una cuenta cuya última foto enviada
-        lo tiene en `downloading` (spec m24c-downloads §4.3, tabla §4.6).
+        lo tiene en `downloading`.
 
         No usa `is_paused_by_you`: la pausa propia es privada y aquí no cuenta. No lleva `version`.
         El orden `(attempt, seq)` y los avisos repetidos los resuelve ya `ProgressCache.update`, que

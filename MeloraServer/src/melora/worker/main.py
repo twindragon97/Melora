@@ -1,15 +1,14 @@
 """Bucle principal del worker.
 
-El worker comprueba que su esquema coincide con el del código (ADR-0010
-§3.3.2) y corre dos bucles concurrentes hasta recibir una señal de apagado
-ordenado:
+El worker comprueba que su esquema coincide con el del código y corre dos
+bucles concurrentes hasta recibir una señal de apagado ordenado:
 
-- El bucle de latido/mantenimiento de M1 (`run_idle_loop`): late en el log y
+- El bucle de latido/mantenimiento (`run_idle_loop`): late en el log y
   ejecuta la purga por retención de la auditoría, que corre
   aquí y no en `api` porque `audit_purge_expired_batch` está concedida solo a
   `melora_worker`.
-- El bucle de adquisición de M13 (`AcquisitionWorker.run_forever`, ADR-0005
-  §9): reclama, descarga y publica jobs de la cola, con su reaper de leases
+- El bucle de adquisición (`AcquisitionWorker.run_forever`):
+  reclama, descarga y publica jobs de la cola, con su reaper de leases
   vencidos corriendo dentro.
 
 Los dos comparten el mismo `stop_event` y el mismo `engine`, pero son
@@ -107,8 +106,7 @@ async def check_schema_or_raise(settings: Settings) -> None:
     """Compara la versión de esquema de la base con la cabeza del código.
 
     Falla ruidosamente si no coinciden o si la base todavía no está
-    migrada: el worker nunca opera contra un esquema desconocido
-    (ADR-0010 §3.3.2).
+    migrada: el worker nunca opera contra un esquema desconocido.
     """
     expected = code_head_revision()
     try:
@@ -133,15 +131,15 @@ def _register_shutdown_handlers(loop: asyncio.AbstractEventLoop, stop_event: asy
     """Registra SIGINT/SIGTERM para un apagado ordenado.
 
     `loop.add_signal_handler` no está soportado en el bucle de eventos de
-    Windows [ADR-0010 §5: el despliegue nativo en Windows no está soportado
-    en v1, solo en contenedor]; en ese caso se usa `signal.signal` como
+    Windows (el despliegue nativo en Windows no está soportado,
+    solo en contenedor); en ese caso se usa `signal.signal` como
     alternativa para poder seguir probando `melora worker` localmente.
 
     Con el alternativo, `stop_event.set()` se llama desde el manejador de la
     señal, pero el bucle de `run()` sigue dormido en `asyncio.wait_for` hasta
     que ese `wait_for` se reevalúa: el apagado puede tardar hasta
     `worker_heartbeat_interval_seconds`, no colgarse. Es un retraso, no un
-    cuelgue, y solo afecta a la ejecución nativa en Windows, que ADR-0010 no
+    cuelgue, y solo afecta a la ejecución nativa en Windows, que no se
     soporta como forma de despliegue.
     """
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -198,7 +196,7 @@ async def run_idle_loop(
     next_purge_at = monotonic()
     while not stop_event.is_set():
         # Late aunque la cola de adquisición corra en su propio bucle,
-        # aparte: este latido es sólo el de mantenimiento de M1 (purga de
+        # aparte: este latido es sólo el de mantenimiento (purga de
         # auditoría), no un indicador de si hay jobs en curso.
         logger.info("heartbeat: mantenimiento en marcha")
 
@@ -231,7 +229,7 @@ def _lastfm_poll_loops(
     shutdown_hooks: list[Callable[[], None]] | None = None,
     gate: LastFmGate | None = None,
 ) -> list[Awaitable[None]]:
-    """El bucle de sondeo de vinculaciones de Last.fm (M21 S7), o nada sin credenciales.
+    """El bucle de sondeo de vinculaciones de Last.fm, o nada sin credenciales.
 
     Lo que haya que apagar al salir (el ejecutor del servicio) se añade a `shutdown_hooks`.
     """
@@ -336,7 +334,7 @@ def _lastfm_poll_loops(
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
         run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.idle_seconds),
-        # Mismo bucle genérico: turnos seguidos mientras haya peticiones y pausa cuando no (M23a S7).
+        # Mismo bucle genérico: turnos seguidos mientras haya peticiones y pausa cuando no.
         run_scrobble_sender_loop(stop_event, run_turn=signal_reader.run_turn, idle_seconds=signal_reader.idle_seconds),
         purge_loop,
         run_cache_usage_loop(stop_event, run_pass=cache_usage.run_pass),
@@ -360,7 +358,7 @@ async def run(settings: Settings) -> None:
 
     engine = create_worker_engine(settings)
     # Antes de construir nada que pueda trabajar: con la compuerta cerrada el worker no arranca
-    # ni la cola, ni el scheduler, ni las purgas (ADR-0010 3.3.2).
+    # ni la cola, ni el scheduler, ni las purgas.
     try:
         gate_opened = await wait_for_open_restore_gate(
             engine, stop_event, instance_directory=security_journal_directory()
@@ -378,9 +376,9 @@ async def run(settings: Settings) -> None:
             preferred_source_format=acquisition_settings.preferred_source_format
         ),
         # `load_worker_settings()` lee `heartbeat_interval_seconds` de
-        # `WorkerSettings` (ADR-0005 §9: renovación del *lease* de un job).
+        # `WorkerSettings` (renovación del *lease* de un job).
         # No confundir con `settings.worker_heartbeat_interval_seconds` de
-        # abajo (M1: el latido de *log* de `run_idle_loop`) -- nombres
+        # abajo (el latido de *log* de `run_idle_loop`) -- nombres
         # parecidos, ajustes y propósitos distintos.
         settings=worker_settings,
     )

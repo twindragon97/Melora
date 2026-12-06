@@ -1,4 +1,4 @@
-"""Validación del texto de una búsqueda en la frontera (M7, B1 e HIP-1).
+"""Validación del texto de una búsqueda en la frontera.
 
 La comparten `GET /api/v1/search`, `POST /api/v1/me/recent-searches` y el
 almacén de recientes (como defensa). Una sola función para que las tres

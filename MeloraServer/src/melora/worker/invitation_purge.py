@@ -1,4 +1,4 @@
-"""Purga de invitaciones terminales con más de 30 días (M24a-3 S8b, D-92).
+"""Purga de invitaciones terminales con más de 30 días.
 
 Una invitación es terminal si está revocada, agotada (`uses >= max_uses`) o caducada. Se borra cuando su
 momento terminal (el primero que aplicó: `revoked_at`, `redeemed_at` si está agotada, o `expires_at`)
@@ -32,7 +32,7 @@ _DELETE_OLD_TERMINAL_INVITATIONS = text(
     "OR expires_at < :cutoff"
 )
 
-# M24a-4 S5b: en la misma pasada y con la misma retención se purgan los resets de credencial terminales
+# En la misma pasada y con la misma retención se purgan los resets de credencial terminales
 # (usados, revocados o caducados). Un reset vivo no cumple ninguna rama. El módulo conserva su nombre.
 _DELETE_OLD_TERMINAL_CREDENTIAL_RESETS = text(
     "DELETE FROM credential_reset WHERE "

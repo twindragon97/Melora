@@ -1,4 +1,4 @@
-"""Caché en memoria del último punto de progreso de cada descarga (M19 S6b, spec §1.4).
+"""Caché en memoria del último punto de progreso de cada descarga.
 
 El progreso en vuelo llega por `NOTIFY melora_progress` y no se persiste en cada
 tick; las lecturas lo sirven desde aquí. Es un dato **de presentación**: nada

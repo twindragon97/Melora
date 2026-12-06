@@ -1,4 +1,4 @@
-"""Hub de admin de la cola de descargas (M24c-1b S2b, spec m24c-downloads §1.4).
+"""Hub de admin de la cola de descargas.
 
 Uno por proceso. Los disparadores llaman a `mark_dirty()`; la tarea relee la cola como mucho una
 vez por segundo y, si el cuerpo cambió respecto al último enviado, entrega

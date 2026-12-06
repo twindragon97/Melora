@@ -52,7 +52,7 @@ def test_la_ruta_de_auditoria_lleva_la_guarda_de_audit_read() -> None:
 
 
 def test_la_ruta_de_auditoria_es_de_solo_lectura() -> None:
-    """§13.6: ni editar ni borrar entradas por la API, tampoco para el Owner."""
+    """Ni editar ni borrar entradas por la API, tampoco para el Owner."""
     methods = {method for item in _audit_routes() for method in item.route.methods}
 
     assert methods <= {"GET", "HEAD"}

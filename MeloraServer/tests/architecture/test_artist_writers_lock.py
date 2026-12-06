@@ -1,4 +1,4 @@
-"""AT-M24d-S10b: solo los escritores conocidos de las columnas de artista que el merge reescribe (spec m24d §4.4).
+"""AT-M24d-S10b: solo los escritores conocidos de las columnas de artista que el merge reescribe.
 
 El merge de artistas reescribe `artist_provider_ref.artist_id`, `track.primary_artist_id`, `track_artist.artist_id`,
 `album.primary_artist_id`, `followed_artist.artist_id` y `artist.merged_into_id`. Son tablas de **catalogo
@@ -31,18 +31,18 @@ Alcance: `src/melora/**/*.py` y los `.py` de `scripts/` y `tools/` del servidor 
 escanean). Los nombres de tabla admiten `ONLY`, esquema, entrecomillado y alias (`UPDATE artist AS a SET`).
 
 Exclusiones, con motivo: `migrations/` (historia inmutable, escribe por definicion) y `catalog/demo_seed.py`
-(siembra de demo retirada el 2026-10-17: no corre contra datos reales).
+(siembra de demo retirada: no corre contra datos reales).
 
 Lo que esta primera regla NO cubre: SQL armado con la API de SQLAlchemy (la convencion es `text()`); `COPY`; SQL
 compuesto en varias variables o f-strings (el escaner mira cada literal suelto: «UPDATE artist SET » + otra variable
 con la columna no se ve); `SET (col, ..) = (..)` en forma de tupla; `INSERT INTO artist` (no bloquea nada: no tiene id
 de artista ajeno que resolver); y que la fuente que se nombra en el motivo bloquee de verdad: eso lo miden las
-pruebas de integracion de S10b-2a/2b.
+pruebas de integracion del merge.
 
-SEGUNDA REGLA (referida por `docs/improvements.md` §52): por columna, no por tabla. Es una **red de convencion, no una
+SEGUNDA REGLA: por columna, no por tabla. Es una **red de convencion, no una
 barrera**: el agujero real es de **privilegios** (la base permite insertar una fila de `artist` ya redirigida, tambien
 a `melora_app`, porque el `INSERT` es de tabla e incluye `merged_into_id`) y su cierre, un grant por columnas, esta
-decidido y APLAZADO en §52.2. Mientras tanto «solo la fusion redirige» lo sostiene el codigo revisado y este
+decidido y APLAZADO. Mientras tanto «solo la fusion redirige» lo sostiene el codigo revisado y este
 escaner, no los permisos: un `UPDATE`/`INSERT` que el escaner no vea sigue pudiendo escribir la columna.
 
 Lo que la regla caza: toda sentencia en un literal de cadena que NOMBRA `merged_into_id` al escribir, salvo en
@@ -192,7 +192,7 @@ _ALLOWED: dict[str, tuple[int, str]] = {
 
 # Segunda regla: ruta relativa -> (sentencias que nombran `merged_into_id` al escribir, motivo). Medido: la fusion y el
 # deshacer de PISTAS no estan aqui porque `catalog/track_merge.py` y `catalog/merge_undo.py` solo LEEN la columna; la
-# escritura vive en las funciones SQL de las migraciones. El merge de artistas llegara con 0074 (S11a) y se anotara.
+# escritura vive en las funciones SQL de las migraciones; la del merge de artistas, en la 0074.
 _MERGED_INTO_WRITERS: dict[str, tuple[int, str]] = {
     "catalog/search_result_materialization.py": (
         1,

@@ -1,4 +1,4 @@
-"""Almacén de las búsquedas recientes (M7 S19, migración `0019`, D-148).
+"""Almacén de las búsquedas recientes (migración `0019`).
 
 Recibe una conexión y no la abre: `record_recent` hace el upsert y la poda y
 deja el `COMMIT` al llamador, así que ambos pasos van en su transacción.

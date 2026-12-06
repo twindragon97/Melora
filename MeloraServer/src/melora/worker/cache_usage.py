@@ -1,4 +1,4 @@
-"""Bucle horario de la contabilidad de cachés de Last.fm (M23b S16, D-64). Ver `lastfm/cache_usage_store.py`."""
+"""Bucle horario de la contabilidad de cachés de Last.fm. Ver `lastfm/cache_usage_store.py`."""
 
 from __future__ import annotations
 

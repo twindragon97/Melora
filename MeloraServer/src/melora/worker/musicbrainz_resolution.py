@@ -1,4 +1,4 @@
-"""Trabajo del worker que vacia la cola `musicbrainz_lookup` (M10 S27, ADR-0025 §4).
+"""Trabajo del worker que vacia la cola `musicbrainz_lookup`.
 
 Un turno = una transaccion: toma el lock consultivo (clave 8), elige **una** fila
 vencida, pregunta a MusicBrainz, escribe el resultado y, si procede, la
@@ -13,7 +13,7 @@ estado compartido entre replicas sin migracion; el bucle de esta replica anade u
 backoff exponencial global. Solo cuentan para el tope de intentos las respuestas
 que llegaron pero no se pueden usar (`UNUSABLE`, MBID mal formado).
 
-Nunca fusiona artistas (no hay merge hasta M24): si el MBID ya es de otro
+Nunca fusiona artistas: si el MBID ya es de otro
 artista, o el artista ya tiene otro MBID, solo se cuenta. Los logs llevan
 conteos y estados, nunca ids de canal, de artista ni MBID.
 """

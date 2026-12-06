@@ -1,22 +1,21 @@
 """Adaptador de yt-dlp: el único sitio donde se sabe que esa herramienta existe.
 
-ADR-0002 §2.1/§5 y `docs/specifications/m13-download.md` §4. Traduce la
+Traduce la
 invocación de yt-dlp como subproceso a los tipos de `audio_source.py`. Fuera
 de este módulo, Melora no sabe que yt-dlp existe.
 
-**Subproceso, nunca la API de Python en proceso** (ADR-0010 §3.5 y §4.2): el
+**Subproceso, nunca la API de Python en proceso**: el
 binario vive en un entorno virtual propio y aislado, y nunca se importa. Eso
 es lo que permite que la cadena de adquisición se actualice en caliente
 sin reiniciar el proceso `worker`, y es lo que hace que la batería de
 pruebas de este módulo corra sin yt-dlp instalado: lo que se prueba es el
 parseo de texto, nunca una ejecución real.
 
-**Lo que no se copia de Downtify, a propósito** (m13-download.md §4.3):
-`nocheckcertificate` (debilita TLS, D-48 y `.claude/rules/security.md` lo
-prohíben) y `remote_components: ['ejs:github']` (ADR-0010 §4.3 lo prohíbe por
-defecto). Tampoco se adopta su orden de `player_client`: medido el
-2026-10-10, con ese orden `bestaudio` no tiene ningún formato sólo-audio para
-ofrecer y solo `bestaudio/best` "funciona" bajando un `.mp4` con un stream de
+**Lo que no se copia de Downtify, a propósito**:
+`nocheckcertificate` (debilita TLS) y `remote_components: ['ejs:github']`
+(componentes remotos, prohibidos por defecto). Tampoco se adopta su orden de
+`player_client`: con ese orden `bestaudio` no tiene ningún formato sólo-audio
+para ofrecer y solo `bestaudio/best` "funciona" bajando un `.mp4` con un stream de
 vídeo pegado -- exactamente lo que `-f bestaudio` a secas evita, al precio de
 fallar limpio (`AudioSourceError`, clasificado) en vez de bajar vídeo en
 silencio.
@@ -50,9 +49,8 @@ from melora.providers.audio_source import (
     ProbeResult,
 )
 
-#: La imagen del worker trae esta versión, fijada por hash (ADR-0010 §4.2
-#: punto 1). Es el binario de respaldo cuando no hay ninguna alternativa
-#: instalada.
+#: La imagen del worker trae esta versión, fijada por hash.
+#: Es el binario de respaldo cuando no hay ninguna alternativa instalada.
 _IMAGE_BINARY_PATH = IMAGE_BINARY_PATH
 
 #: Deno se queda siempre en la imagen: el actualizador
@@ -68,10 +66,10 @@ _AUTO_UPDATE_OFF_VALUES = frozenset({"false", "0", "no", "off"})
 _AUTO_UPDATE_ON_VALUES = frozenset({"true", "1", "yes", "on", ""})
 _UNKNOWN_VALUE_LOG_CHARS = 20
 
-#: ADR-0010 §4.2 punto 2: un administrador puede instalar una versión
+#: Un administrador puede instalar una versión
 #: alternativa en `/data/toolchain/ytdlp/<versión>/` y hacer que `current`
-#: apunte a ella. El cambio en caliente con prueba de humo y reversión es
-#: M24b, no este módulo -- aquí solo se **lee** el resultado de esa
+#: apunte a ella. El cambio en caliente con prueba de humo y reversión no es
+#: de este módulo -- aquí solo se **lee** el resultado de esa
 #: conmutación, cada vez que hace falta el binario, nunca una sola vez al
 #: construir el adaptador: cachear la ruta serviría una versión vieja hasta
 #: reiniciar el worker.
@@ -79,8 +77,8 @@ _TOOLCHAIN_ROOT = TOOLCHAIN_ROOT
 _invalid_current_warned = False
 _unknown_switch_value_warned = False
 
-#: Medido 2026-10-10 contra la imagen del worker (m13-download.md §4.4):
-#: produce líneas `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
+#: Contra la imagen del worker produce líneas
+#: `PROG|status|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta`.
 _PROGRESS_TEMPLATE = (
     "PROG|%(progress.status)s|%(progress.downloaded_bytes)s|"
     "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|"
@@ -104,12 +102,12 @@ _CODEC_LINE_PREFIX = "CODEC|"
 logger = logging.getLogger(__name__)
 
 #: `acquisition.preferred_source_format` -> selector `-f` de yt-dlp
-#: (ADR-0008 §4.4). Todos terminan en `bestaudio` y **ninguno en `/best`**:
-#: ese respaldo baja un `.mp4` con vídeo pegado (docstring del módulo y
-#: m13-download.md §4.1). El respaldo `bestaudio` es el "como hoy": si la
+#: Todos terminan en `bestaudio` y **ninguno en `/best`**:
+#: ese respaldo baja un `.mp4` con vídeo pegado (ver el docstring del módulo).
+#: El respaldo `bestaudio` es el "como hoy": si la
 #: fuente no ofrece lo preferido, se baja lo mejor que haya y `acquire` lo
 #: avisa; no se falla el trabajo ("canciones que no se pueden tener" está
-#: descartado por el owner). Convertir ese caso a AAC es D-70bis, pendiente.
+#: descartado por el owner). Convertir ese caso a AAC queda pendiente.
 #:
 #: **`aac` filtra por `acodec=mp4a.40.2` (AAC-LC), no sólo por `ext=m4a`**: el
 #: formato `139` también es M4A pero es HE-AAC (`mp4a.40.5`) a 49 kbps. Con
@@ -129,7 +127,7 @@ _AAC_LC_CONTAINER = "m4a"
 _OPUS_CODEC = "opus"
 
 #: `NA` es el literal que yt-dlp escribe cuando no sabe un valor. Convertirlo
-#: en `0` sería una barra de progreso que miente (D-37, m13-download.md §4.4).
+#: en `0` sería una barra de progreso que miente.
 _NA = "NA"
 
 #: Configuración de robustez, no expresión protegida: se toman los
@@ -192,12 +190,11 @@ def _js_runtime_flags() -> tuple[str, ...]:
     yt-dlp resuelto sea el de `current`. El subproceso lleva un `PATH` mínimo,
     así que sin esto yt-dlp reporta `JS runtimes: none` y no puede resolver
     los challenges de YouTube. Los scripts del solucionador (`yt-dlp-ejs`) van
-    instalados con yt-dlp; no se habilita ningún componente remoto
-    (ADR-0010 §4.3)."""
+    instalados con yt-dlp; no se habilita ningún componente remoto."""
     return ("--js-runtimes", f"deno:{_IMAGE_DENO_PATH}")
 
 
-#: L-2 de la auditoría: un fichero de configuración plantado (`yt-dlp.conf`)
+#: Un fichero de configuración plantado (`yt-dlp.conf`)
 #: podría activar componentes remotos. Se ignora toda configuración y se
 #: prohíben los componentes remotos explícitamente.
 _HARDENING_FLAGS: tuple[str, ...] = ("--ignore-config", "--no-remote-components")
@@ -287,7 +284,7 @@ def _preference_was_honored(
 
 def _first_error_line(stderr_text: str) -> str:
     """El mensaje más útil de un `stderr` de yt-dlp: su línea `ERROR:`, que es
-    donde vive la clase del fallo (m13-download.md §4.5). Si no hay ninguna
+    donde vive la clase del fallo. Si no hay ninguna
     -- no debería pasar con exit != 0, pero yt-dlp no lo garantiza --, la
     última línea no vacía es mejor que nada."""
     for line in stderr_text.splitlines():
@@ -300,11 +297,11 @@ def _first_error_line(stderr_text: str) -> str:
 
 
 #: 429 es el límite de peticiones; 403 y 402 los usa YouTube para lo mismo
-#: (m13-download.md §4.5.1; FAQ de yt-dlp para el 402).
+#: (según la FAQ de yt-dlp para el 402).
 _RATE_LIMIT_HTTP_CODES = ("429", "403", "402")
 
 #: Una línea de error de un extractor con id: `ERROR: [youtube] <id>: <mensaje>`.
-#: Sólo sirve para descartar las que nombran **otro** vídeo (D3-A-H.3). El id no
+#: Sólo sirve para descartar las que nombran **otro** vídeo. El id no
 #: puede llevar espacios ni `:`, así que `ERROR: [youtube] HTTP Error 429:` (sin
 #: id) no encaja y se trata como una línea `ERROR:` más.
 _YOUTUBE_ERROR_LINE = re.compile(r"^ERROR: \[youtube\] (?P<line_video_id>[^\s:]+): ")
@@ -324,10 +321,10 @@ class ClassifiedFailure:
 def _error_lines(stderr_text: str, video_id: str | None) -> str:
     """Las líneas de `stderr` que cuentan para clasificar, unidas.
 
-    Sólo las que empiezan por `ERROR:` (D2-7): un `WARNING:` u otra línea puede
+    Sólo las que empiezan por `ERROR:`: un `WARNING:` u otra línea puede
     arrastrar texto ajeno al fallo (la descripción del vídeo, p. ej.; el título
     no llega porque la plantilla de salida es `%(id)s.%(ext)s`). Con `video_id`,
-    una línea `ERROR: [youtube] <otro id>:` tampoco cuenta (D3-A-H.3). El resto
+    una línea `ERROR: [youtube] <otro id>:` tampoco cuenta. El resto
     de formas de `ERROR:` se admiten porque yt-dlp las emite así de verdad:
     `ERROR: unable to download video data: HTTP Error 403` (medido en vivo) o
     `ERROR: [generic] Unable to download webpage`.
@@ -345,16 +342,15 @@ def _error_lines(stderr_text: str, video_id: str | None) -> str:
 
 def _classify_stderr(stderr_text: str, video_id: str | None = None) -> ClassifiedFailure:
     """Clasifica un fallo de yt-dlp por el texto de `stderr` -- el código de
-    salida es `1` para todo y no discrimina nada (medido 2026-10-11,
-    m13-download.md §4.5) -- y decide la señal al freno.
+    salida es `1` para todo y no discrimina nada -- y decide la señal al freno.
 
     Sólo se mira dentro de las líneas `ERROR:` (`_error_lines`).
 
     **Cualquier cosa que no coincida con ningún patrón se clasifica
-    `UPSTREAM_CHANGED`, nunca `TRANSIENT`**: es la decisión ya tomada de
-    ADR-0005 §8 -- un texto que no se reconoce es la señal de que yt-dlp o el
-    origen cambiaron, y el lado seguro es fallar fuerte y levantar la alarma
-    de salud del proveedor. Su señal al freno es `neutral`.
+    `UPSTREAM_CHANGED`, nunca `TRANSIENT`**: un texto que
+    no se reconoce es la señal de que yt-dlp o el origen cambiaron, y el
+    lado seguro es fallar fuerte y levantar la alarma de salud
+    del proveedor. Su señal al freno es `neutral`.
 
     **Orden de evaluación, de más específico a más general:**
     1. Identidad del vídeo (`NOT_FOUND`). Sólo «video is unavailable» manda
@@ -444,8 +440,7 @@ class YouTubeMusicAudioSource:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            # H-1 (auditoría de seguridad M13), confirmado ejecutando un hijo
-            # real y preguntándole qué veía: sin `env=` explícito el hijo
+            # Sin `env=` explícito el hijo
             # hereda `os.environ` completo, incluida
             # `MELORA_DB_WORKER_PASSWORD`. Ver el docstring de
             # `minimal_subprocess_env` para por qué importa en concreto aquí
@@ -484,7 +479,7 @@ class YouTubeMusicAudioSource:
             *_HARDENING_FLAGS,
             *_js_runtime_flags(),
             "--cache-dir", str(_YTDLP_CACHE_DIR),
-            # Nunca "/best" al final: m13-download.md §4.1. Ver `_FORMAT_SELECTORS`.
+            # Nunca "/best" al final. Ver `_FORMAT_SELECTORS`.
             "-f", _FORMAT_SELECTORS[self._preferred_source_format],
             "--newline",
             "--progress",  # obligatorio: sin esto, yt-dlp no emite nada con stdout no-terminal
@@ -493,7 +488,7 @@ class YouTubeMusicAudioSource:
             "--print", _CODEC_PRINT_TEMPLATE,
             *_ROBUSTNESS_FLAGS,
             "-o", output_template,
-            # Hueco preparado para credenciales (D-29, ADR-0010 §4.3 punto 5):
+            # Hueco preparado para credenciales:
             # si algún día hace falta pasar cookies o un PO token, van por
             # fichero temporal o entrada estándar (p. ej. "--cookies <ruta>"),
             # nunca como argumento de línea de órdenes, porque los argumentos
@@ -506,7 +501,7 @@ class YouTubeMusicAudioSource:
             *argv,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            # H-1: mismo motivo que en `probe` -- ver su comentario y el
+            # Mismo motivo que en `probe` -- ver su comentario y el
             # docstring de `minimal_subprocess_env`.
             env=minimal_subprocess_env(),
         )
@@ -547,7 +542,7 @@ class YouTubeMusicAudioSource:
             _, stderr_bytes = await asyncio.gather(_read_stdout(), _read_stderr())
             returncode = await process.wait()
         except asyncio.CancelledError:
-            # El plazo global de intento (`worker.py`, m13-download.md §4.6)
+            # El plazo global de intento (`worker.py`)
             # cancela esta espera cuando yt-dlp no avanza. Dejar de esperar
             # no basta: sin matarlo aquí, el subproceso queda huérfano
             # consumiendo red y CPU -- exactamente lo que ese plazo existe
@@ -579,8 +574,8 @@ class YouTubeMusicAudioSource:
         self, video_id: str, downloaded_stream: tuple[str, str] | None
     ) -> None:
         """Deja rastro de las pistas que la pool recibió en un formato distinto
-        del preferido, para poder encontrarlas cuando exista la conversión
-        (D-70bis). La verdad definitiva queda en `audio_asset.codec`/`.container`;
+        del preferido, para poder encontrarlas cuando exista la conversión.
+        La verdad definitiva queda en `audio_asset.codec`/`.container`;
         este aviso es lo que las hace buscables en el log. Se nombra por
         `video_id` porque es lo único de la pista que conoce el adaptador (ver
         `AcquisitionRequest`)."""

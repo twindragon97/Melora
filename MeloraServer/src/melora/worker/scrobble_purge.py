@@ -1,4 +1,4 @@
-"""Bucle del worker que purga el outbox de scrobbling (M22 S7, spec m22 DM-21).
+"""Bucle del worker que purga el outbox de scrobbling.
 
 Cada pasada lleva a `dropped` lo que salió de la ventana y borra las lápidas que superaron la
 retención, por lotes de 500 hasta que un lote sale incompleto. Idempotente: repetirla no cambia

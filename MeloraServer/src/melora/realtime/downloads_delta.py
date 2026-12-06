@@ -1,4 +1,4 @@
-"""Diferencia entre dos fotos de «mis descargas» (M19 S8b, spec m19 §1.5 y §2).
+"""Diferencia entre dos fotos de «mis descargas».
 
 Función pura, sin base de datos ni reloj: recibe las filas de la última foto
 enviada y las de la relectura, ambas ya indexadas por la clave de
@@ -26,7 +26,7 @@ RowBody = Mapping[str, object]
 #: la fila.
 PROGRESS_FIELDS = frozenset({"bytes_done", "bytes_total", "percent", "speed_bps", "eta_s", "progress_seq"})
 
-#: Campos de `display_snapshot.artwork` que dependen de la sesión y del reloj (M27 R-M5): cada
+#: Campos de `display_snapshot.artwork` que dependen de la sesión y del reloj: cada
 #: firma lleva un *nonce*, así que compararlos haría un upsert por cada lectura. El cambio que
 #: importa es el de `artwork_id`, `state` o `blurhash`.
 SIGNED_ARTWORK_FIELDS = frozenset({"url", "expires_at"})

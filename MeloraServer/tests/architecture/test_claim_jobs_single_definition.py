@@ -1,4 +1,4 @@
-"""M25 P4: la 0086 hereda el cuerpo de `melora_claim_jobs` de la 0037, y eso solo es cierto mientras ninguna
+"""La 0086 hereda el cuerpo de `melora_claim_jobs` de la 0037, y eso solo es cierto mientras ninguna
 migracion intermedia toque la funcion.
 
 La 0086 reinstala el cuerpo de la 0037 (comprobando su sha256) y su `downgrade` lo restaura. Si una migracion

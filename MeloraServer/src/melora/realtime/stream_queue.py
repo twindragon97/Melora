@@ -1,4 +1,4 @@
-"""Cola acotada de un stream `GET /events` (M19 S9a, spec m19 §1.6).
+"""Cola acotada de un stream `GET /events`.
 
 Es el `Subscriber` que el stream da al hub. `deliver` es síncrono y no puede
 bloquear ni lanzar (lo llama la tarea del hub para todos sus suscriptores), así

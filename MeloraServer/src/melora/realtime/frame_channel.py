@@ -1,4 +1,4 @@
-"""Buzón de una trama entre la tarea que produce el stream y quien lo lee (M19 S9b).
+"""Buzón de una trama entre la tarea que produce el stream y quien lo lee.
 
 El productor sólo avanza cuando el lector pide la siguiente trama (`get`), así
 que un lector parado no hace que se acumule nada. A cambio, el productor puede

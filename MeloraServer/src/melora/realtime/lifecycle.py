@@ -1,10 +1,10 @@
-"""Arranque y parada de la escucha de avisos en el `lifespan` de la API (M19 S6b).
+"""Arranque y parada de la escucha de avisos en el `lifespan` de la API.
 
 Dos tareas, ambas de este proceso:
 
-- el `RealtimeListener` (S6a), que alimenta la `ProgressCache`;
+- el `RealtimeListener`, que alimenta la `ProgressCache`;
 - un sondeo periódico de `pg_notification_queue_usage()`, **sólo a registros**:
-  nunca en `/healthz` ni en rutas sin autenticar (RA-L3), porque la ocupación de
+  nunca en `/healthz` ni en rutas sin autenticar, porque la ocupación de
   la cola de avisos es información de infraestructura.
 
 Si la base no está al arrancar, el listener reintenta solo; el arranque de la
@@ -65,19 +65,19 @@ _QUEUE_MONITOR_TASK_NAME = "realtime-queue-monitor"
 @dataclass(frozen=True)
 class RealtimeRuntime:
     """Lo que `create_app` deja en `app.state.realtime` para que el `lifespan`
-    lo arranque y para que S7a (caché) y S8 (hub) lo encuentren."""
+    lo arranque y para que la caché y el hub lo encuentren."""
 
     enabled: bool
     progress_cache: ProgressCache
     listener: RealtimeListener
     read_queue_usage: Callable[[], Awaitable[float]]
-    #: Interés por sesión en carátulas (S11b): lo anotan las respuestas, lo consume el hub.
+    #: Interés por sesión en carátulas: lo anotan las respuestas, lo consume el hub.
     artwork_interest: ArtworkInterest
     #: Interés de admin en la cola de descargas: lo anota la ruta, lo consume el hub.
     admin_queue_interest: AdminQueueInterest
-    #: Interés de admin en una cuenta de la cola (M24c-4 S5b).
+    #: Interés de admin en una cuenta de la cola.
     admin_account_interest: AdminAccountInterest
-    #: Hubs por usuario (S8b). `None` cuando quien construye no aporta lector.
+    #: Hubs por usuario. `None` cuando quien construye no aporta lector.
     hubs: HubRegistry | None = None
 
 
@@ -87,7 +87,7 @@ def deliver_and_close_account_streams(
     """Entrega el cambio de cuenta a los streams del usuario y cierra los afectados al momento.
 
     - `status_changed` y `permissions_changed`: se cierran todos los streams del usuario (el cliente
-      reabre y la base decide; ADR-0009 §3).
+      reabre y la base decide).
     - `session.revoked`: se entrega a todos (otros dispositivos refrescan sus sesiones) y sólo se
       cierran los de esa sesión.
     La entrega es previa al cierre pero el cierre no la espera: la trama final `reauthorize_required`
@@ -151,7 +151,7 @@ def build_realtime_runtime(
             hubs.notify_downloads_changed()
             # Pausa y freno no suben la versión: `notify_downloads_changed` no los recuperaría.
             hubs.mark_scheduler_state_dirty()
-            # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).
+            # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo.
             hubs.notify_all_personalization_invalidated()
             hubs.notify_all_lastfm_reread()
 
@@ -258,7 +258,7 @@ def build_realtime_runtime(
             return [row[0] for row in result]
 
     async def read_loved_sync(user_ids: list[uuid.UUID]) -> list[LovedSyncChange]:
-        # Un NOTIFY no está autenticado (A26): el estado sale de la base, con la misma derivación que
+        # Un NOTIFY no está autenticado: el estado sale de la base, con la misma derivación que
         # el `GET`, y sólo para usuarios que existen y con vínculo vigente (`linked` o `auth_error`).
         changes: list[LovedSyncChange] = []
         async with engine.connect() as connection:

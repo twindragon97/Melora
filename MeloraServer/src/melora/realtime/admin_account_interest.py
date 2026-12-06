@@ -1,8 +1,8 @@
-"""Registro de interés de admin en la ficha de una cuenta de la cola (M24c-4 S5b, spec m24c-downloads §4.2).
+"""Registro de interés de admin en la ficha de una cuenta de la cola.
 
 Hermano de `AdminQueueInterest`: dice qué sesiones de admin esperan los eventos de **una cuenta
 concreta**. Lo anota `GET /admin/downloads/queue/accounts/{user_id}` (tras pasar el permiso) y lo
-consumirá el hub de admin (S5c).
+consume el hub de admin.
 
 Una sesión mira una sola cuenta a la vez: anotar otra reemplaza la anterior. Vive en la memoria de la
 instancia; cada anotación dura `ADMIN_ACCOUNT_INTEREST_TTL_SECONDS` y caduca sola.
