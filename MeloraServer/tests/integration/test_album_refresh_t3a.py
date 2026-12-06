@@ -1,4 +1,4 @@
-"""Refresco de la copia de un album (D-257 S5b2/S5c) de punta a punta contra `melora_ci`.
+"""Refresco de la copia de un album de punta a punta contra `melora_ci`.
 
 Se construye el `AlbumRefresher` real con el motor de `melora_app` (los permisos de columna
 de 0040 cuentan) y un proveedor falso cuya lectura cambia entre refrescos. Las copias se
@@ -451,7 +451,7 @@ async def test_el_presupuesto_agotado_libera_la_reserva_y_no_llama_al_proveedor(
     await engine.dispose()
 
 
-# --- T3b. Concurrencia, cerrojo, espera, tope y fila sin provider_video_id ---------------
+# --- Concurrencia, cerrojo, espera, tope y fila sin provider_video_id ---------------
 
 _AUDIT_SQL = "SELECT count(*) FROM audit_event WHERE action = :a"
 _REFRESHED = {"a": "catalog.album_import.refreshed"}

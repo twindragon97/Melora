@@ -1,9 +1,9 @@
-"""Identidad de artista (M10 S21-S24 + S28) contra PostgreSQL real, T6.
+"""Identidad de artista contra PostgreSQL real.
 
 Tres bloques: el relleno `backfill_provider_ids` con el motor de `melora_app`
 (como lo hace la CLI), la referencia que escribe una coincidencia confirmada por
-la ruta HTTP real (S28) y la reutilización del artista al materializar un
-resultado de búsqueda por clic (S23). Lo que ya cubren
+la ruta HTTP real y la reutilización del artista al materializar un
+resultado de búsqueda por clic. Lo que ya cubren
 `test_search_result_materialization*.py` no se repite aquí.
 
 Las filas ajenas se siembran con el propietario; lo que se prueba corre con la
@@ -312,7 +312,7 @@ async def test_backfill_segunda_pasada_es_idempotente(
     assert await _lookups(test_db_env) == lookups_after_first
 
 
-# --- 2. S28 por la ruta real de la coincidencia -------------------------------
+# --- 2. Por la ruta real de la coincidencia -------------------------------
 
 
 def _atv_high(video_id: str, channel: str | None) -> CandidateTrack:

@@ -1,4 +1,4 @@
-"""ADR-0010 §3.3.1: si PostgreSQL no está disponible, `api` no debe servir.
+"""Si PostgreSQL no está disponible, `api` no debe servir.
 
 Apunta deliberadamente a un puerto local que nadie escucha (rechazo de
 conexión inmediato) y comprueba que la fase de preparación de `melora api`

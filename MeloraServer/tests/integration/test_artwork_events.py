@@ -1,4 +1,4 @@
-"""M27 T3b: `artwork.changed` de punta a punta (spec m27 §1.10 y §2.5).
+"""`artwork.changed` de punta a punta.
 
 La escucha real (`LISTEN melora_artwork`), el hub, el registro de interés y el stream SSE real
 (`GET /api/v1/events`) contra `melora_ci`. El único emisor es `notify_artwork_changed`, que es lo
@@ -41,7 +41,7 @@ from melora.media.ticket import (
     verify_media_ticket,
 )
 from melora.platform.config import Settings
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     FakeImageServer,
     _artwork_row,
     _image_fetcher,
@@ -406,7 +406,7 @@ async def test_a_change_of_the_survivor_reaches_the_session_that_registered_the_
     assert _interest_count(world, session_a) == 0
 
 
-# --- 7. D-252 de punta a punta: fila sin carátula -> V -> relleno -> R disponible --------------
+# --- 7. De punta a punta: fila sin carátula -> V -> relleno -> R disponible --------------
 
 
 async def _item_for(session: _Session, wanted: uuid.UUID) -> dict[str, Any]:
@@ -443,7 +443,7 @@ async def test_a_bare_row_served_as_v_receives_v_pending_after_the_fill_and_v_av
     await ArtworkBackfillStore(app_engine, lambda: _KEYRING).fill_if_null(
         BackfillEntity.TRACK, track, real
     )
-    alias_row = await _artwork_row(world.owner, virtual)  # L4: el INSERT .. FOR SHARE valió
+    alias_row = await _artwork_row(world.owner, virtual)  # el INSERT .. FOR SHARE valió
     assert alias_row["merged_into_id"] == real
     first = await _item_for(session_a, virtual)
     assert first["state"] == "pending"

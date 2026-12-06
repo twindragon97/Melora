@@ -1,4 +1,4 @@
-"""Visibilidad de artistas (S10, ADR-0020 §3.1.2) contra PostgreSQL real.
+"""Visibilidad de artistas contra PostgreSQL real.
 
 Un artista sale en el listado y en su página directa solo si tiene audio
 `available` en alguna pista suya o aparece (en `track_artist`) en una pista

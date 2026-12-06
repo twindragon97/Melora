@@ -1,4 +1,4 @@
-"""D-252, S-live1b: el id virtual `V` donde la cadena sale vacía, contra `melora_ci`.
+"""El id virtual `V` donde la cadena sale vacía, contra `melora_ci`.
 
 Catálogo (pista, álbum, artista) por `ArtworkServing.load` y por la página real de un álbum;
 biblioteca externa por las rutas reales. Sin red: no hay proveedor de imágenes.

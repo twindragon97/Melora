@@ -1,4 +1,4 @@
-"""M27 T5: la cadena de carátulas en las consultas reales (S8a, S8b, S8c, S9a) contra `melora_ci`.
+"""La cadena de carátulas en las consultas reales contra `melora_ci`.
 
 Pista -> álbum -> artista, `permanently_unavailable` saltado, alias resuelto a la
 superviviente, álbum fijado, `touch` con su guarda de un día y, sobre todo, que el
@@ -29,7 +29,7 @@ from melora.media.ticket import (
     MediaTicketClaims,
     verify_media_ticket,
 )
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     _artwork_row,
     _count,
     _public_url,
@@ -38,7 +38,7 @@ from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y a
     owner_engine,
     server,
 )
-from tests.integration.test_artwork_route import (  # noqa: F401  (fixtures y ayudas de T2)
+from tests.integration.test_artwork_route import (  # noqa: F401  (fixtures y ayudas)
     _clean_catalog,
     make_client,
 )
@@ -220,7 +220,7 @@ async def test_the_album_page_inherits_track_then_album_then_artist_then_null(
     page_c = await _album_items(client, header, nothing_album)
     (row_c,) = [item["track"] for item in page_c["items"]]
     assert row_c["id"] == str(nothing_track)
-    # D-252: sin cadena no sale `null` sino un `V` pendiente (v8) sin URL.
+    # Sin cadena no sale `null` sino un `V` pendiente (v8) sin URL.
     for element in (row_c["artwork"], row_c["album"]["artwork"], page_c["album"]["artwork"]):
         assert uuid.UUID(element["artwork_id"]).version == 8
         assert (element["state"], element["url"], element["expires_at"]) == ("pending", None, None)
@@ -381,7 +381,7 @@ async def test_the_external_statement_count_does_not_depend_on_the_number_of_row
     assert with_one == with_fifty
 
 
-# --- 6. externo (S9a) ----------------------------------------------------------------------
+# --- 6. externo ----------------------------------------------------------------------
 
 
 async def test_an_external_image_is_registered_once_and_reused_by_a_second_request(

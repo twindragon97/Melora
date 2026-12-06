@@ -1,7 +1,7 @@
-"""D-252, S-live1b: el `V` de la biblioteca externa sin carátula, por las rutas reales (`melora_ci`).
+"""El `V` de la biblioteca externa sin carátula, por las rutas reales (`melora_ci`).
 
 Aparte de `test_artwork_virtual_serving.py` porque usa los ayudantes y la limpieza de la
-prueba de artistas externos (T4), que no se llevan bien con los de la cadena de carátulas.
+prueba de artistas externos, que no se llevan bien con los de la cadena de carátulas.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
-"""M27 T6: la carátula en «mis descargas» y su delta de tiempo real, contra PostgreSQL real.
+"""La carátula en «mis descargas» y su delta de tiempo real, contra PostgreSQL real.
 
-Cubre S9c de punta a punta: el lote externo registra la carátula del álbum y guarda su id en
+Cubre de punta a punta: el lote externo registra la carátula del álbum y guarda su id en
 el jsonb de cada item; `GET /me/downloads` la emite firmada para la sesión y **sin** el
 `artwork_id` crudo; y el delta no ve la renovación de un ticket (cada firma lleva un nonce)
 pero sí un cambio de `blurhash`.
@@ -35,7 +35,7 @@ from melora.media.ticket import MediaResource, MediaTicketClaims, verify_media_t
 from melora.platform.config import Settings
 from melora.providers.catalog import AlbumDetail, ArtistRef, CandidateTrack, ImageRef
 from melora.realtime.downloads_delta import RowsDelta, compute_delta
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     _public_url,
     _seed,
     app_engine,

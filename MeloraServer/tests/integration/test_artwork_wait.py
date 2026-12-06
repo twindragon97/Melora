@@ -1,9 +1,9 @@
-"""M27 T3a: la espera acotada a las miniaturas ([DA-2], §1.9, S10) contra `melora_ci`.
+"""La espera acotada a las miniaturas contra `melora_ci`.
 
-Se prueba por `ArtworkServing.load`, que es donde las rutas piden la espera (S9a): el motor
+Se prueba por `ArtworkServing.load`, que es donde las rutas piden la espera: el motor
 es el de `melora_app` con un *pool* de verdad (2 conexiones, sin desbordamiento), porque lo
-que se quiere ver es que esperar no retiene conexiones. El CDN es el falso de T1/T2 (nunca
-red), y la ingesta y su escritor se arrancan a mano como lo hace `app.py`, porque con
+que se quiere ver es que esperar no retiene conexiones. El CDN es el falso de las otras pruebas
+de carátulas (nunca red), y la ingesta y su escritor se arrancan a mano como lo hace `app.py`, porque con
 `ASGITransport` el `lifespan` no corre.
 
 Tolerancia de las medidas (ε = 0,35 s sobre los 0,4 s del presupuesto): lo medido incluye lo
@@ -35,7 +35,7 @@ from melora.media.artwork_wait import ArtworkWait
 from melora.media.image_cpu import ImageCpu
 from melora.media.image_host_limiter import THUMBNAIL_SLOTS, ImageHostLimiter, ImageSlotClass
 from melora.platform.config import Settings
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     FakeImageServer,
     _artwork_row,
     _image_fetcher,
@@ -47,7 +47,7 @@ from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y a
     owner_engine,
     server,
 )
-from tests.integration.test_artwork_route import SlowImageServer  # noqa: F401  (T2)
+from tests.integration.test_artwork_route import SlowImageServer  # noqa: F401
 from tests.integration.test_media_audio_endpoint import _KEYRING
 
 TIMEOUT_SECONDS = 30.0
@@ -64,7 +64,7 @@ async def _bounded[T](awaitable) -> T:
 
 
 class _CountingSlowServer(SlowImageServer):
-    """Como el lento de T2, pero cuenta las peticiones **al llegar**, no al contestar."""
+    """Como el lento de las pruebas de ruta, pero cuenta las peticiones **al llegar**, no al contestar."""
 
     def __init__(self, delay_seconds: float) -> None:
         super().__init__(delay_seconds)

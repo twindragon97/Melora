@@ -1,4 +1,4 @@
-"""R-M1 / H4: una carátula `available` sin original en disco vuelve a `pending`.
+"""Una carátula `available` sin original en disco vuelve a `pending`.
 
 Contra `melora_ci`: el `UPDATE` condicional de `ServableArtworkReader.mark_original_missing`,
 su idempotencia, su carrera, y que el claim de fondo (`ArtworkFetchStore.claim_next`) pueda
@@ -14,7 +14,7 @@ import pytest
 
 from melora.media.artwork_fetch_store import ArtworkFetchStore
 from melora.media.artwork_servable import ServableArtworkReader
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     _artwork_row,
     _seed,
     app_engine,

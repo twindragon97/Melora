@@ -275,7 +275,7 @@ async def test_two_concurrent_purges_do_not_double_count(
 async def test_shortening_the_retention_setting_does_not_shorten_existing_entries(
     test_db_env: Settings, worker_engine: AsyncEngine
 ) -> None:
-    """§13.5: caduca con `max(retention_days_at_insert, audit.retention_days)`."""
+    """Caduca con `max(retention_days_at_insert, audit.retention_days)`."""
     kept_id, _ = await _insert_event(test_db_env, age_days=300, retention_days=730)
     await _owner_execute(test_db_env, "UPDATE audit_retention_setting SET retention_days = 180")
 

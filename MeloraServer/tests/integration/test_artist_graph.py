@@ -1,4 +1,4 @@
-"""Grafo compartido por artista contra PostgreSQL real (M23a S8i).
+"""Grafo compartido por artista contra PostgreSQL real.
 
 `PostgresArtistGraphStore`, `SignalTurnStore`, `LastFmGate` y el pacer son los reales con el rol del worker;
 el propietario siembra y lee. Sólo el transporte HTTP de Last.fm es un doble (`httpx.MockTransport`) y el reloj
@@ -140,7 +140,7 @@ class GraphHarness(Harness):
             "UPDATE personalization_readiness SET engine_state = :s, next_eval_at = :d WHERE user_id = :u",
             u=guard.user_id,
             s=state,
-            d=FAR,  # CF5: una evaluación vencida también reclama turno; aquí sólo se mide el trabajo del grafo
+            d=FAR,  # Una evaluación vencida también reclama turno; aquí sólo se mide el trabajo del grafo
         )
         return guard
 
@@ -357,7 +357,7 @@ async def test_similar_y_tags_son_dimensiones_independientes(g: GraphHarness) ->
 
 
 async def test_autocorrect_guarda_el_nombre_corregido_y_la_clave_de_la_semilla(g: GraphHarness) -> None:
-    # DM-31: el nombre corregido sólo se adopta si normaliza a la clave pedida (otra grafía del mismo artista).
+    # El nombre corregido sólo se adopta si normaliza a la clave pedida (otra grafía del mismo artista).
     seed = normalize_name(g.key("sincorregir"))
     await g.seed_user([seed])
     g.corrected = seed.upper()
@@ -367,7 +367,7 @@ async def test_autocorrect_guarda_el_nombre_corregido_y_la_clave_de_la_semilla(g
 
     calls = g.artist_calls()
     assert all(p["autocorrect"] == "1" for p in calls)
-    # CF6: la primera petición va con el nombre del perfil; las siguientes, con el canónico ya guardado.
+    # La primera petición va con el nombre del perfil; las siguientes, con el canónico ya guardado.
     assert [p["artist"] for p in calls] == [seed] + [g.corrected] * (len(GRAPH_KINDS) - 1)
     row = await g.cache(seed)
     assert row["artist_key"] == seed and row["artist_name"] == g.corrected
@@ -694,7 +694,7 @@ async def test_el_turno_respeta_el_presupuesto_total_y_las_senales_del_usuario_v
     assert g.requests[2]["artist"] == keys[0]
 
 
-# 6. Canciones más escuchadas por artista (M23b S3) y la guarda DM-31 --------------------------------
+# 6. Canciones más escuchadas por artista y la guarda del nombre corregido --------------------------------
 
 
 def top_rows(*pairs: tuple[str, str, int]) -> list[ArtistTopTrackRow]:
@@ -805,7 +805,7 @@ async def test_borrar_la_fila_de_cache_borra_sus_top_tracks_en_cascada(g: GraphH
     assert await top_tracks_of(g, key) == {}
 
 
-# M23b S3d: top_tracks del pool de Discovery -----------------------------------------------------------
+# top_tracks del pool de Discovery -----------------------------------------------------------
 
 
 async def test_s3d_los_top_tracks_del_pool_quedan_guardados_y_los_vigentes_no_se_piden(g: GraphHarness) -> None:

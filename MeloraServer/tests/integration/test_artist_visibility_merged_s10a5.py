@@ -1,8 +1,8 @@
-"""S10a-5: un artista fusionado no es visible, y el canal de uno redirigido da el vivo.
+"""Un artista fusionado no es visible, y el canal de uno redirigido da el vivo.
 
 Se usa `sembrar_forma_52` y no la forma post-merge: con la segunda el absorbido ya es
 invisible por no tener `track_artist`, y la prueba seguiria verde sin la condicion
-`merged_into_id IS NULL`. En la forma §52 el absorbido conserva su pista y su audio, asi
+`merged_into_id IS NULL`. En esa forma el absorbido conserva su pista y su audio, asi
 que el unico que lo oculta es el filtro.
 """
 

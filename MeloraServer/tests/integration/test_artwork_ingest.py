@@ -1,4 +1,4 @@
-"""M27 T1: la ingesta de carátulas (pasos 1 y 2 y el colapso) contra `melora_ci`.
+"""La ingesta de carátulas (pasos 1 y 2 y el colapso) contra `melora_ci`.
 
 Lo que las pruebas unitarias no podían probar, porque necesita PostgreSQL de verdad:
 el índice único y la FK diferida de 0039, `unnest(CAST(:x AS uuid[]))` con asyncpg,
@@ -440,7 +440,7 @@ async def test_collapsing_a_row_that_already_is_an_alias_target_keeps_chains_one
     listener: _NotifyListener,
     tmp_path: Path,
 ) -> None:
-    """R-H2: A -> B ya existe y B se funde en C: A debe acabar apuntando a C."""
+    """A -> B ya existe y B se funde en C: A debe acabar apuntando a C."""
     content = _jpeg((250, 250, 10))
     content_hash = hashlib.sha256(content).hexdigest()
     server.serve("b", content)

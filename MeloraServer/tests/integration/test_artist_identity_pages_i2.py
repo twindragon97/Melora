@@ -1,4 +1,4 @@
-"""Identidad de artista en las paginas (M10 v2 S2-S5) contra PostgreSQL real (`melora_ci`).
+"""Identidad de artista en las paginas contra PostgreSQL real (`melora_ci`).
 
 `GET /artists/{id}` (`youtube_music_browse_id`, `on_your_server`), `GET /search`
 (fusion de artistas locales y externos) y `GET /external/artists/{browse_id}`
@@ -184,9 +184,8 @@ async def test_busqueda_de_artista_solo_enlazado_por_musicbrainz_sale_de_on_your
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
-    # M27: siempre presente; sin imagen del proveedor, null.
-    # D-252: el artista del catálogo sin carátula sale con id virtual pendiente;
-    # el externo sin imagen del proveedor sigue en null.
+    # Siempre presente; sin imagen del proveedor, null. El artista del catálogo sin carátula
+    # sale con id virtual pendiente; el externo sin imagen del proveedor sigue en null.
     linked, external = body["artists"]["not_on_your_server_yet"]
     assert_pending_virtual_artwork(linked.pop("artwork"))
     assert linked == {
@@ -303,7 +302,7 @@ async def test_busqueda_artista_con_canal_que_el_proveedor_devuelve_lleva_catalo
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
-    # M27: siempre presente; sin imagen del proveedor, null.
+    # Siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
         {"browse_id": _channel("a"), "name": "Zafiro Uno", "artwork": None, "catalog_artist_id": str(artist)}
     ]
@@ -321,9 +320,8 @@ async def test_busqueda_artista_con_canal_que_el_proveedor_no_devuelve_va_primer
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
-    # M27: siempre presente; sin imagen del proveedor, null.
-    # D-252: el artista del catálogo sin carátula sale con id virtual pendiente;
-    # el externo sin imagen del proveedor sigue en null.
+    # Siempre presente; sin imagen del proveedor, null. El artista del catálogo sin carátula
+    # sale con id virtual pendiente; el externo sin imagen del proveedor sigue en null.
     linked, external = body["artists"]["not_on_your_server_yet"]
     assert_pending_virtual_artwork(linked.pop("artwork"))
     assert linked == {
@@ -352,7 +350,7 @@ async def test_busqueda_resuelta_por_musicbrainz_marca_al_externo_y_quita_al_loc
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
-    # M27: siempre presente; sin imagen del proveedor, null.
+    # Siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
         {"browse_id": _channel("m"), "name": "Zafiro 1", "artwork": None, "catalog_artist_id": str(artist)}
     ]
@@ -369,7 +367,7 @@ async def test_busqueda_artista_local_sin_canal_se_queda_en_on_your_server(
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert [a["id"] for a in body["artists"]["on_your_server"]] == [str(artist)]
-    # M27: siempre presente; sin imagen del proveedor, null.
+    # Siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
         {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None}
     ]
@@ -409,7 +407,7 @@ async def test_pagina_externa_de_artista_mapeado_trae_on_your_server_con_video_i
 async def test_pagina_externa_de_artista_trae_caratulas_en_on_your_server(
     test_db_env: Settings,
 ) -> None:
-    """F16: pistas y álbumes de «On your server» llevan carátula, como en la página del catálogo."""
+    """Pistas y álbumes de «On your server» llevan carátula, como en la página del catálogo."""
     ids: dict[str, uuid.UUID] = {}
     covered, bare = uuid.uuid4(), uuid.uuid4()
 

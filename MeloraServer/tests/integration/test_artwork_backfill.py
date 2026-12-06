@@ -1,4 +1,4 @@
-"""M27 T7: carátula en la materialización y resolución perezosa (S-bf1, S-bf2) contra `melora_ci`.
+"""Carátula en la materialización y resolución perezosa contra `melora_ci`.
 
 Lo que las pruebas unitarias no ejercitaban: el SQL de `ArtworkBackfillStore.lookup` y
 `fill_if_null` sobre filas reales de las cuatro tablas, el `INSERT`/`UPDATE ... IS NULL`
@@ -40,7 +40,7 @@ from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
 from tests.integration.test_artwork_chain import _album, _artist, _track  # noqa: F401
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     _seed,
     _NotifyListener,
     app_engine,
@@ -693,7 +693,7 @@ async def test_f27_liberar_una_atv_no_libera_a_las_demas_atv_pendientes_del_álb
     assert await _artwork_of(owner_engine, "album", album) == official
 
 
-# --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
+# --- 5. barrido de arranque -----------------------------------------------
 
 
 async def test_el_barrido_recorre_los_tres_tipos_en_orden_y_sólo_lo_resoluble(
@@ -775,7 +775,7 @@ async def test_la_lectura_del_barrido_no_devuelve_lo_irresoluble(
     assert artist_no_channel not in artists
 
 
-# --- 6. alias virtual (D-252, S-live2) -----------------------------------------------------
+# --- 6. alias virtual -----------------------------------------------------
 
 _KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 

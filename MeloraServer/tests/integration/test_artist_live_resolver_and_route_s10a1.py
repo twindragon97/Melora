@@ -1,4 +1,4 @@
-"""S10a-1: `resolve_live_artist_id(s)` y la ruta 1 `GET /artists/{id}` contra `melora_ci`."""
+"""`resolve_live_artist_id(s)` y la ruta 1 `GET /artists/{id}` contra `melora_ci`."""
 
 from __future__ import annotations
 
@@ -189,7 +189,7 @@ async def test_ruta_trae_la_caratula_del_superviviente(test_db_env: Settings) ->
 async def test_la_redireccion_no_anade_claves_salvo_redirected_from(
     test_db_env: Settings,
 ) -> None:
-    """§2.6: la respuesta redirigida y la directa tienen las mismas claves, salvo la nueva."""
+    """La respuesta redirigida y la directa tienen las mismas claves, salvo la nueva."""
     app, headers, par = await _mundo(test_db_env)
 
     redirigida = (await _get(app, headers, f"/api/v1/artists/{par.absorbido}")).json()

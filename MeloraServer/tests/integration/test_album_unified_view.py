@@ -1,4 +1,4 @@
-"""`GET /api/v1/albums/{ref}` (vista unica de album; `unified-album-view.md` §2.2-§2.4) en `melora_ci`.
+"""`GET /api/v1/albums/{ref}` (vista unica de album) en `melora_ci`.
 
 Copias sembradas con el PUT real de guardado (como `test_external_albums_t5`). El album «solo del
 servidor» es una copia a la que se le quita su `album_provider_ref`.
@@ -235,7 +235,7 @@ async def test_la_fila_de_copia_lleva_todas_las_claves_de_la_de_catalogo(
     test_db_env: Settings,
 ) -> None:
     # Medido: la fila de la copia (`catalog_row`) añade `track_id` y `video_id` a la del
-    # catálogo; ninguna le falta. El cliente las lee con un solo parser (spec §2.4c).
+    # catálogo; ninguna le falta. El cliente las lee con un solo parser.
     _, app, [(_, headers)] = await _world(test_db_env)
     album_id = await _copy(app, headers)
 

@@ -1,4 +1,4 @@
-"""M27 T4: el janitor de carátulas (promoción y desalojo) contra `melora_ci`.
+"""El janitor de carátulas (promoción y desalojo) contra `melora_ci`.
 
 Es la primera vez que el SQL de `media/artwork_janitor.py` corre contra PostgreSQL: la
 consulta de referencias con el alias resuelto, la CTE `picked ... FOR UPDATE OF a SKIP
@@ -28,7 +28,7 @@ from melora.media.artwork_refs import ArtworkRefs
 from melora.platform.config import Settings
 from tests.integration.test_artwork_backfill import _user_id  # noqa: F401
 from tests.integration.test_artwork_chain import _album, _artist, _track  # noqa: F401
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     FakeImageServer,
     _artwork_row,
     _bounded,

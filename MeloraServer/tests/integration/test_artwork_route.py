@@ -1,4 +1,4 @@
-"""`GET /api/v1/media/artwork/{id}/{profile}` y la renovación de tickets de carátula (M27 T2).
+"""`GET /api/v1/media/artwork/{id}/{profile}` y la renovación de tickets de carátula.
 
 De extremo a extremo contra `melora_ci`: cuenta y login reales, renovación por
 `POST /api/v1/media/tickets` (`kind: "artwork"`), filas reales de `artwork`, un
@@ -37,7 +37,7 @@ from melora.media.ticket import (
 )
 from melora.platform.config import Settings
 from tests.integration.seed_playback import vaciar_catalogo
-from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas)
     FakeImageServer,
     _artwork_row,
     _bounded,
@@ -252,7 +252,7 @@ async def test_a_renewed_ticket_serves_a_webp_and_a_second_request_gets_304(
     assert second.headers["cache-control"].startswith("private, max-age=")
 
 
-# --- 2. Aud-C7: el ticket no sobrevive al logout ---------------------------------------
+# --- 2. El ticket no sobrevive al logout ---------------------------------------
 
 
 async def test_a_still_valid_ticket_stops_working_after_logout(

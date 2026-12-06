@@ -1,4 +1,4 @@
-"""S10a-3: `POST /me/listens` (contexto de artista) y `POST /me/radios` (artista) con un artista fusionado."""
+"""`POST /me/listens` (contexto de artista) y `POST /me/radios` (artista) con un artista fusionado."""
 
 from __future__ import annotations
 
