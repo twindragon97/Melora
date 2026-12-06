@@ -92,7 +92,7 @@ def test_varias_cabeceras_xff_se_tratan_como_una_sola_cadena() -> None:
 
 
 def test_ipv6_en_la_cadena_y_en_la_lista() -> None:
-    scope = _call(_build("172.18.0.0/16,fd00::/8"), _xff("2001:db8::5, fd00::7"))
+    scope = _call(_build("172.18.0.0/16,fd00::/16"), _xff("2001:db8::5, fd00::7"))
 
     assert scope["client"][0] == "2001:db8::5"
 
@@ -104,7 +104,7 @@ def test_ipv6_con_corchetes_y_puerto() -> None:
 
 
 def test_origen_ipv6_de_confianza() -> None:
-    scope = _call(_build("fd00::/8"), _xff("203.0.113.9"), client=("fd00::2", 1))
+    scope = _call(_build("fd00::/16"), _xff("203.0.113.9"), client=("fd00::2", 1))
 
     assert scope["client"][0] == "203.0.113.9"
 
@@ -136,7 +136,7 @@ def test_sin_cliente_en_el_scope_no_rompe() -> None:
 
 
 def test_lista_se_normaliza_y_deduplica() -> None:
-    assert parse_trusted_proxies(" 10.0.0.1 , 10.0.0.1,fd00:0::/8 ") == ("10.0.0.1", "fd00::/8")
+    assert parse_trusted_proxies(" 10.0.0.1 , 10.0.0.1,fd00:0::/16 ") == ("10.0.0.1", "fd00::/16")
 
 
 def test_vacio_o_blancos_significa_sin_proxies() -> None:
@@ -154,6 +154,23 @@ def test_valor_invalido_hace_fallar_el_arranque_con_mensaje_claro(bad: str) -> N
 def test_una_red_de_prefijo_cero_se_rechaza_por_confiar_en_cualquier_origen(everything: str) -> None:
     with pytest.raises(ConfigurationError, match="confiaría en cualquier origen"):
         parse_trusted_proxies(everything)
+
+
+@pytest.mark.parametrize("too_wide", ["0.0.0.0/1", "128.0.0.0/1", "0.0.0.0/7"])
+def test_una_red_ipv4_mas_amplia_que_8_se_rechaza(too_wide: str) -> None:
+    with pytest.raises(ConfigurationError, match="más amplia que /8"):
+        parse_trusted_proxies(too_wide)
+
+
+@pytest.mark.parametrize("too_wide", ["::/1", "::/15"])
+def test_una_red_ipv6_mas_amplia_que_16_se_rechaza(too_wide: str) -> None:
+    with pytest.raises(ConfigurationError, match="más amplia que /16"):
+        parse_trusted_proxies(too_wide)
+
+
+@pytest.mark.parametrize("allowed", ["10.0.0.0/8", "fd00::/16", "8.8.8.8", "203.0.113.7/32"])
+def test_el_tope_de_amplitud_acepta_redes_en_el_limite_e_ips_concretas(allowed: str) -> None:
+    assert parse_trusted_proxies(allowed) == (allowed,)
 
 
 def test_la_variable_llega_a_los_ajustes_al_cargarlos(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

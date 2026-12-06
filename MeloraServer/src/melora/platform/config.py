@@ -722,6 +722,9 @@ def load_settings() -> Settings:
 
 
 TRUSTED_PROXIES_ENV = f"{_ENV_PREFIX}TRUSTED_PROXIES"
+# Una red más amplia que estos prefijos confía en casi todo internet aunque no sea /0.
+_WIDEST_TRUSTED_IPV4_PREFIX = 8
+_WIDEST_TRUSTED_IPV6_PREFIX = 16
 
 
 def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
@@ -731,7 +734,8 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
     trata en silencio un elemento mal escrito como un literal que nunca coincide. El comodín
     `*` se rechaza: confiaría en cualquier origen y dejaría falsificar la IP del cliente.
     Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata. Las redes de
-    prefijo 0 (`0.0.0.0/0`, `::/0`) se rechazan por la misma razón que `*`.
+    más amplias que /8 (IPv4) o /16 (IPv6), `0.0.0.0/0` y `::/0` incluidas, se rechazan por la
+    misma razón que `*`. Una IP suelta, pública o no, no se ve afectada.
     """
     if not raw.strip():
         return ()
@@ -745,11 +749,16 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
                 f"{TRUSTED_PROXIES_ENV}: {text!r} no es una IP ni un CIDR válido "
                 "(lista separada por comas, p. ej. 172.18.0.0/16,::1)."
             ) from None
-        if isinstance(parsed, (ipaddress.IPv4Network, ipaddress.IPv6Network)) and parsed.prefixlen == 0:
-            raise ConfigurationError(
-                f"{TRUSTED_PROXIES_ENV}: {text!r} confiaría en cualquier origen y dejaría "
-                "falsificar la IP del cliente; indica la red real del proxy."
+        if isinstance(parsed, ipaddress.IPv4Network | ipaddress.IPv6Network):
+            widest_prefix = (
+                _WIDEST_TRUSTED_IPV4_PREFIX if parsed.version == 4 else _WIDEST_TRUSTED_IPV6_PREFIX
             )
+            if parsed.prefixlen < widest_prefix:
+                raise ConfigurationError(
+                    f"{TRUSTED_PROXIES_ENV}: {text!r} es más amplia que /{widest_prefix}: "
+                    "confiaría en cualquier origen y dejaría falsificar la IP del cliente; "
+                    "indica la red real del proxy."
+                )
         canonical = str(parsed)
         if canonical not in entries:
             entries.append(canonical)
