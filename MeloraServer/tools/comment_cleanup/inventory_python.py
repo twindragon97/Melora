@@ -254,7 +254,7 @@ def run(out_dir: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Inventario de comentarios y docstrings de ficheros .py")
     parser.add_argument("--out", required=True, type=Path, help="carpeta de salida (fuera del repositorio)")
     return run(parser.parse_args().out)
 

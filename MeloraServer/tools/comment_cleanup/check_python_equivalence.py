@@ -128,7 +128,10 @@ def _resolve(repo_root: Path, raw: str) -> Path:
 
 def check_file(repo_root: Path, base: str, raw_path: str) -> str | None:
     work_path = _resolve(repo_root, raw_path)
-    relative = work_path.relative_to(repo_root.resolve()).as_posix()
+    try:
+        relative = work_path.relative_to(repo_root.resolve()).as_posix()
+    except ValueError as error:
+        raise EquivalenceError("fuera del repositorio") from error
     shown = _git(repo_root, "show", f"{base}:{relative}")
     if shown.returncode != 0:
         raise EquivalenceError(f"{relative}: no existe en {base} (fichero nuevo)")
@@ -138,7 +141,7 @@ def check_file(repo_root: Path, base: str, raw_path: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Comprueba que dos versiones de un .py sólo difieren en comentarios y docstrings")
     parser.add_argument("--base", required=True, help="revisión git de referencia")
     parser.add_argument("paths", nargs="+", help="ficheros .py a comparar")
     arguments = parser.parse_args(argv)
