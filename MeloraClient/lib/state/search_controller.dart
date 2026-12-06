@@ -1,5 +1,4 @@
-/// Controlador de la búsqueda. No pinta nada: la pantalla
-/// (C4) lee [SearchState].
+/// Controlador de la búsqueda. No pinta nada: la pantalla lee [SearchState].
 ///
 /// - Consulta **al teclear**, tras una espera ([kSearchDebounce]): cada
 ///   pulsación reinicia la espera.
@@ -35,7 +34,7 @@ import 'session_controller.dart';
 /// corto para no notarse, lo bastante largo para no lanzar una por letra.
 const Duration kSearchDebounce = Duration(milliseconds: 300);
 
-/// Tope de `q` tras recortar. Si S14 lo ajusta, se cambia aquí.
+/// Tope de `q` tras recortar. Si el servidor cambia el suyo, se ajusta aquí.
 const int kSearchMaxQueryLength = 200;
 
 /// `idle`: no hay consulta válida (campo vacío o demasiado largo).
@@ -274,7 +273,7 @@ class SearchController extends Notifier<SearchState> {
         ref
             .read(artworkStoreProvider.notifier)
             .mergeAll(artworksOfSearch(response));
-        // D-195: el like de cada fila local lo manda el servidor sobre un
+        // El like de cada fila local lo manda el servidor sobre un
         // override viejo. Las externas no tienen like: no están en el catálogo.
         ref
             .read(librarySavesControllerProvider.notifier)

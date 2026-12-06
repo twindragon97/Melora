@@ -1,5 +1,4 @@
-/// Capa optimista de «tocar una fila en cola de Downloads» (M15 U3b, D-240,
-/// guia de feedback R2, R3 y R8).
+/// Capa optimista de «tocar una fila en cola de Downloads».
 ///
 /// Mismas reglas que la de Pause all (`pause_all_optimism.dart`): es una capa
 /// encima del almacen, no una escritura en el. Cada rotacion es una entrada con
@@ -89,8 +88,8 @@ class RotationOptimismController extends Notifier<List<RotationEntry>> {
   }
 
   /// Pone la capa y devuelve el token de esta rotacion. Una fila sin lote
-  /// (servidor anterior a V0) no se reordena: no hay entrada y `settle` y `clear`
-  /// con su token no hacen nada.
+  /// (`bulkId` nulo) no se reordena: no hay entrada y `settle` y `clear` con su
+  /// token no hacen nada.
   int begin(String rowKey) {
     final int token = ++_lastToken;
     final Map<String, DownloadListRow> stored = ref
@@ -233,13 +232,13 @@ List<DownloadListRow> applyRotations(
   return result;
 }
 
-/// Reproduce en [rows] lo que hace el servidor al rotar [rowKey] (ADR-0028
-/// §5.1): la fila tocada pasa al frente de la `Q` de su lote y las que iban
+/// Reproduce en [rows] lo que hace el servidor al rotar [rowKey]: la fila
+/// tocada pasa al frente de las filas en cola de su lote y las que iban
 /// delante van al final, cada grupo en su orden. Las filas de otros lotes, las
 /// sueltas y las «Paused by you» no se mueven. Las filas en cola se renumeran
 /// sobre toda la lista, en orden de pantalla; las «Matching…» no llevan `#n`.
 ///
-/// El lote es el `bulkId` de la fila (el que gobierna su rango, V0). Sin lote
+/// El lote es el `bulkId` de la fila (el que gobierna su rango). Sin lote
 /// no se reordena. Si la fila ya va la primera de su lote no cambia nada, asi
 /// que aplicarla sobre un orden que ya es el correcto es idempotente.
 List<DownloadListRow> applyRotation(List<DownloadListRow> rows, String rowKey) {

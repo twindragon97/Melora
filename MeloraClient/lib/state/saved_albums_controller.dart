@@ -1,13 +1,13 @@
-/// Lista de álbumes guardados (M10 C10, `m10-saves.md` §2.5): todas las
+/// Lista de álbumes guardados: todas las
 /// páginas de `GET /me/library/albums`, en el orden que manda el servidor (lo
 /// último guardado, arriba).
 ///
 /// Vive aparte de `LibrarySavesController` por la misma razón que
 /// `LikedSongsController`: aquél guarda el estado de cada álbum (override y
-/// vuelta atrás); esto guarda una lista que se relee al abrir el índice
-/// (D-195). Quitar «Saved» **no** muta esta lista: la pantalla filtra por el
-/// override vivo, así el álbum sale al momento y, si la escritura falla,
-/// vuelve solo. Sin sondeo: un álbum no tiene estados de descarga propios.
+/// vuelta atrás); esto guarda una lista que se relee al abrir el índice.
+/// Quitar «Saved» **no** muta esta lista: la pantalla filtra por el override
+/// vivo, así el álbum sale al momento y, si la escritura falla, vuelve solo.
+/// Sin sondeo: un álbum no tiene estados de descarga propios.
 ///
 /// Sin sesión no hay lista: se vacía al cambiar de usuario y ninguna respuesta
 /// de la sesión anterior se aplica.
@@ -105,7 +105,7 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
           ref
               .read(artworkStoreProvider.notifier)
               .mergeAll(artworksOfSavedAlbums(value.items));
-          // D-195: lo que el servidor dice manda sobre un override viejo.
+          // Lo que el servidor dice manda sobre un override viejo.
           ref
               .read(librarySavesControllerProvider.notifier)
               .adoptServerSavedAlbums(<String, bool>{

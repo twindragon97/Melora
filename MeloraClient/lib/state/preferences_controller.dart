@@ -2,7 +2,7 @@
 /// subvistas de perfil.
 ///
 /// Son **privadas del usuario**, como todo lo que no es catálogo compartido.
-/// Se guardan **en el aparato y por usuario** (D-409); la sincronización por
+/// Se guardan **en el aparato y por usuario**; la sincronización por
 /// cuenta queda para más adelante. Antes de entrar no hay usuario: la pantalla
 /// de inicio usa la copia **del aparato** (clave sin usuario).
 ///
@@ -12,7 +12,7 @@
 /// no animar es una necesidad de quien sostiene el aparato, no de una cuenta.
 /// `gaplessPlayback` y los dos avisos **no** se copian, así que **no
 /// sobreviven a cerrar sesión**. La copia refleja el último cambio hecho en
-/// cualquier cuenta, y eso es precisamente lo que D-410 acepta.
+/// cualquier cuenta, y eso se acepta.
 ///
 /// **Y la jerarquía al cargar, porque cerrar sesión borra la clave de
 /// la cuenta y entonces la cuenta vuelve a no tener valor:**
@@ -20,12 +20,12 @@
 /// 2. Si no, se **hereda** de la copia del aparato —sólo tema, idioma y
 ///    `reducedMotion`— y se persiste como valor de la cuenta.
 /// 3. Si la copia del aparato tampoco tiene, manda el valor de omisión, que
-///    desde D-411 es `system` para tema e idioma.
+///    es `system` para tema e idioma.
 ///
 /// Solo existen las preferencias que tienen función en v1. Las que el
-/// prototipo enseñaba sin función real —copias offline (`D-04`), avisos de
-/// lanzamientos (`D-12`), perfil público y compartir escuchas (`D-46`)— no
-/// están aquí ni en ninguna otra parte (`m0-client-architecture.md` §9.4).
+/// prototipo enseñaba sin función real —copias offline, avisos de
+/// lanzamientos, perfil público y compartir escuchas— no están aquí ni en
+/// ninguna otra parte.
 library;
 
 import 'dart:async';
@@ -60,11 +60,11 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
 enum AppThemeMode { dark, light, system }
 
 /// Automático: quien no ha elegido nada sigue al tema del sistema anfitrión,
-/// igual que el idioma (D-408.4). Decisión del owner, 2026-12-01.
+/// igual que el idioma.
 const AppThemeMode defaultThemeMode = AppThemeMode.system;
 
 /// Idioma forzado por el usuario. `system` sigue al del
-/// aparato (D-408.4) y es lo que ve quien no ha elegido nada.
+/// aparato y es lo que ve quien no ha elegido nada.
 enum AppLanguage { system, english, spanish }
 
 const AppLanguage defaultLanguage = AppLanguage.system;
@@ -259,8 +259,8 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       final Map<Preference, bool> decoded = raw == null
           ? defaultPreferences
           : decodePreferences(raw);
-      // Las copias anteriores a D-410 guardan los valores reales del último
-      // usuario: de la copia del aparato solo se toma lo que es del aparato.
+      // Una copia del aparato puede guardar los valores reales del último
+      // usuario: de ella solo se toma lo que es del aparato.
       final Map<Preference, bool> stored = isFirstLoadOfAccount
           ? <Preference, bool>{
               ...defaultPreferences,

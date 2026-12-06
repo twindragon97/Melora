@@ -1,14 +1,12 @@
-/// Controlador del catálogo **del servidor** (M6 §6, §7 paso 7): la entrada
-/// Catálogo → artista → álbum, la primera pantalla que pinta datos reales
-/// (`docs/specifications/m6-catalog.md`).
+/// Controlador del catálogo **del servidor**: la entrada
+/// Catálogo → artista → álbum.
 ///
-/// **Deliberadamente separado** de `catalog_controller.dart` (el mock de
-/// M0). D-100 mantiene el camino simulado vivo hasta que cada pantalla
-/// tenga su propio milestone, y un único controlador con dos fuentes --
-/// "real si vengo de Catálogo, mock si vengo de Inicio" -- es exactamente
-/// la clase de rama que en M5 acabó enseñando datos de la sesión
-/// equivocada. Dos controladores, cada uno con una sola fuente, hacen ese
-/// error imposible de escribir por accidente.
+/// **Deliberadamente separado** de `catalog_controller.dart` (el mock). El
+/// camino simulado sigue vivo hasta que cada pantalla pase a datos reales, y
+/// un único controlador con dos fuentes -- "real si vengo de Catálogo, mock
+/// si vengo de Inicio" -- es exactamente la clase de rama que acabó
+/// enseñando datos de la sesión equivocada. Dos controladores, cada uno con
+/// una sola fuente, hacen ese error imposible de escribir por accidente.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
@@ -53,10 +51,9 @@ Artist _artistFromDetail(ArtistDetailResponse response) {
   );
 }
 
-/// `AlbumKind` de M0 solo distingue `album`/`single`/`ep` -- no se reescribe
-/// el modelo aquí (m6-catalog.md §6.5) --, así que `release_type` del
-/// servidor se recorta a esos tres. `compilation` (la semilla de M6 incluye
-/// uno a propósito, §5.3) y cualquier valor no reconocido caen en `album`,
+/// `AlbumKind` solo distingue `album`/`single`/`ep` -- no se reescribe el
+/// modelo aquí --, así que `release_type` del servidor se recorta a esos
+/// tres. `compilation` y cualquier valor no reconocido caen en `album`,
 /// el más genérico de los tres: nunca un valor más específico que el
 /// servidor no confirmó.
 AlbumKind _albumKindFromReleaseType(String releaseType) {
@@ -70,7 +67,7 @@ AlbumKind _albumKindFromReleaseType(String releaseType) {
   }
 }
 
-/// Sin `release_date` no hay año que enseñar, y M6 no lo inventa.
+/// Sin `release_date` no hay año que enseñar, y no se inventa.
 ///
 /// `Album.year` es anulable justamente por esto: la versión anterior
 /// devolvía `0` como "hueco explícito", y un cero no es un hueco en
@@ -113,7 +110,7 @@ TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
 TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
   final TrackResponse track = item.track;
   final TrackArtistResponse? primaryArtist = _primaryTrackArtist(track.artists);
-  // D-126: la duración medida del fichero (`audio.duration_ms`) gana sobre
+  // La duración medida del fichero (`audio.duration_ms`) gana sobre
   // la del catálogo cuando viene -- una pista sin descargar no tiene
   // fichero del que medir, y ahí se cae a la del catálogo.
   final Duration duration = Duration(
@@ -184,12 +181,12 @@ class ServerCatalogState {
   final Artist? artistDetailArtist;
   final List<Album>? artistDetailAlbums;
 
-  /// El servidor anunció `follow_artist` (M10 C9) y lo que decía
+  /// El servidor anunció `follow_artist` y lo que decía
   /// `user_state.is_followed`. La verdad en pantalla es `override ?? isFollowed`.
   final bool artistDetailCanFollow;
   final bool artistDetailIsFollowed;
 
-  /// Canal de YouTube Music del artista cargado (M10 v2 B.1), o `null`.
+  /// Canal de YouTube Music del artista cargado, o `null`.
   final String? artistDetailBrowseId;
 
   /// Id pedido cuando el cargado es el artista en el que se fusionó, o `null`.
@@ -304,14 +301,14 @@ void realAlbumPollScheduler(Duration delay, void Function() onElapsed) {
 /// (`interfaces/http/track_row.py` en el servidor): las únicas acciones
 /// que una escritura optimista puede prometer hoy, porque son las únicas
 /// con un `POST` real detrás (`routes/downloads.py`). `trackActionsFor`
-/// conoce el vocabulario completo del prototipo M0 -- `retryDownload`,
+/// conoce el vocabulario completo del prototipo -- `retryDownload`,
 /// `reprioritise`, `like`, `play`, `addToPlaylist`... -- porque el
-/// catálogo simulado (`catalog_controller.dart`, D-100) todavía necesita
-/// ese vocabulario entero y no se toca aquí. Pero tras un resultado real
-/// del servidor, ofrecer cualquier acción fuera de este conjunto sería un
-/// botón que parece activo y no hace lo que promete -- el mismo defecto
-/// que el servidor ya evita no anunciando `try_again`. Si el servidor empieza a servir más
-/// (M14, bulk...), esta lista crece con él.
+/// catálogo simulado (`catalog_controller.dart`) todavía necesita ese
+/// vocabulario entero y no se toca aquí. Pero tras un resultado real del
+/// servidor, ofrecer cualquier acción fuera de este conjunto sería un botón
+/// que parece activo y no hace lo que promete -- el mismo defecto que el
+/// servidor ya evita no anunciando `try_again`. Si el servidor empieza a
+/// servir más, esta lista crece con él.
 const Set<TrackAction> _servedTrackActions = <TrackAction>{
   TrackAction.download,
   TrackAction.cancelDownload,
@@ -325,7 +322,7 @@ const Set<TrackAction> _servedTrackActions = <TrackAction>{
 /// sirve es que el servidor ya anunciara cualquiera de las dos. Si la anunció,
 /// se conserva la que dé `trackActionsFor` para el estado actual.
 ///
-/// `reprioritise` (`reprioritize_own`, M15) sigue la misma idea y no está en
+/// `reprioritise` (`reprioritize_own`) sigue la misma idea y no está en
 /// [_servedTrackActions]: el servidor la anuncia solo en filas en cola de un
 /// lote, no en las sueltas. Una fila optimista que acaba de pasar a `queued`
 /// no sabe de cuál de las dos es, así que la conserva solo si ya la traía.
@@ -400,7 +397,7 @@ TrackListItemResponse rowAfterDownload(
 class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// Sube cuando la sesión termina o cambia de usuario. `loadArtist` y
   /// `loadAlbum` la capturan antes del `await` y descartan su respuesta si
-  /// cambió: desde M10 lo que traen es privado (`isSaved`, `isFollowed`, el
+  /// cambió: lo que traen es privado (`isSaved`, `isFollowed`, el
   /// `userState` de cada fila), y una respuesta pedida por A que llega con B
   /// ya dentro no puede pintarse. Mismo patrón que
   /// `LikedSongsController.sessionGeneration`.
@@ -408,8 +405,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
   @override
   ServerCatalogState build() {
-    // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
-    // catálogo en sí no es secreto, pero desde M10 el detalle de
+    // Nada de lo cargado sobrevive a un cambio de sesión. El
+    // catálogo en sí no es secreto, pero el detalle de
     // artista y de álbum lleva estado privado del usuario (guardado,
     // seguido, "me gusta" por fila): un proceso de app de larga vida donde
     // un usuario cierra sesión y otro entra no debe mostrar ni aplicar lo
@@ -467,7 +464,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
         ref
             .read(artworkStoreProvider.notifier)
             .mergeAll(artworksOfArtistDetail(response));
-        // D-195: lo que el servidor dice manda sobre un override viejo.
+        // Lo que el servidor dice manda sobre un override viejo.
         if (response.canFollowArtist) {
           ref
               .read(librarySavesControllerProvider.notifier)

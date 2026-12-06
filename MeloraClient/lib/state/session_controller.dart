@@ -1,5 +1,5 @@
 /// Controlador de sesión: conexión al servidor, autenticación y
-/// dispositivos activos (`m0-client-architecture.md` §6, bloque B3a).
+/// dispositivos activos.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico. Sin
 /// `StateNotifier` ni `StateProvider` (legacy en 3.x).
@@ -126,15 +126,15 @@ class SessionState {
   final String? noticeMessage;
   final List<Session> activeSessions;
 
-  /// El access token de M3, **solo en memoria** (`docs/specifications/
-  /// m3-login.md` §6.3): nadie fuera de este estado lo persiste. `null`
-  /// mientras no haya sesión iniciada contra el servidor real.
+  /// El access token, **solo en memoria**: nadie fuera de este estado lo
+  /// persiste. `null` mientras no haya sesión iniciada contra el servidor
+  /// real.
   final AuthTokens? tokens;
 
-  /// El almacén no pudo borrar la credencial guardada al salir (M29 F4,
-  /// ADR-0017). Solo `signOut`, `revokeAllSessions` y `changeServer` lo ponen.
-  /// `copyWith` no lo conserva a propósito: desaparece en el siguiente estado
-  /// que no lo pida expresamente (connect o login).
+  /// El almacén no pudo borrar la credencial guardada al salir. Solo
+  /// `signOut`, `revokeAllSessions` y `changeServer` lo ponen. `copyWith` no
+  /// lo conserva a propósito: desaparece en el siguiente estado que no lo pida
+  /// expresamente (connect o login).
   final bool forgetFailed;
 
   /// Al arrancar, el almacén seguro no contestó en todos los plazos: **no se
@@ -213,9 +213,8 @@ class SessionState {
   String toString() => 'SessionState(phase: $phase, user: ${user?.username})';
 }
 
-/// Versión de producto mostrada tras autenticar (`D-23`: no forma parte del
-/// handshake público, solo se conoce ya con sesión). Coincide con
-/// `m0-client-architecture.md` §7 ("Servidor: music.melora.io, v1.6.2").
+/// Versión de producto mostrada tras autenticar (no forma parte del
+/// handshake público, solo se conoce ya con sesión).
 ///
 /// Nota para el owner: `mock/mock_users.dart` documenta en su cabecera que
 /// `ServerInfo` "no tiene campo propio" para esto, pero `domain/session.dart`
@@ -231,8 +230,8 @@ const Duration _logoutTimeout = Duration(seconds: 2);
 /// Controlador de conexión + autenticación.
 ///
 /// [connect] habla de verdad con el servidor por el handshake público
-/// (`GET /api/v1/server`, `docs/specifications/m2-handshake.md` §2) y mapea
-/// la respuesta a la máquina de estados aprobada según la tabla de §3.2:
+/// (`GET /api/v1/server`) y mapea la respuesta a la máquina de estados según
+/// esta tabla:
 ///
 /// | Situación | Fase resultante |
 /// |---|---|
@@ -241,18 +240,17 @@ const Duration _logoutTimeout = Duration(seconds: 2);
 /// | 200 y versión del cliente < mínima, o `api_version` no soportada, o `426 client.too_old` | `incompatible` |
 /// | No resuelve, no conecta, TLS inválido, tiempo de espera, 5xx, o `429` | `serverError` |
 ///
-/// Si [detectSecurity] resuelve `httpRemoteRejected` (`D-48`), la conexión
+/// Si [detectSecurity] resuelve `httpRemoteRejected`, la conexión
 /// **no se establece** en absoluto: la fase vuelve a `disconnected` con
 /// `errorMessage`, sin llegar a hacer ninguna petición. No existe ninguna
 /// opción de ignorar certificados ni de continuar de todos modos.
 class SessionController extends Notifier<SessionState>
     implements SessionAuthenticator {
-  /// El refresh token de la sesión viva, con o sin "Remember this device"
-  /// (`docs/specifications/m4-sessions.md` §8.3): sin "recordar" vive solo aquí
-  /// y se pierde al cerrar la app; con "recordar" también está en el almacén,
-  /// pero la memoria manda (el almacén puede estar caído o con la escritura en
-  /// vuelo). Nunca en `SessionState` -- para que ni `toString()` ni `==`
-  /// puedan volcarlo.
+  /// El refresh token de la sesión viva, con o sin "Remember this device":
+  /// sin "recordar" vive solo aquí y se pierde al cerrar la app; con
+  /// "recordar" también está en el almacén, pero la memoria manda (el almacén
+  /// puede estar caído o con la escritura en vuelo). Nunca en `SessionState`
+  /// -- para que ni `toString()` ni `==` puedan volcarlo.
   String? _inMemoryRefreshToken;
 
   /// Sube cada vez que se borra el estado de quien estaba dentro (cierre de
@@ -270,12 +268,12 @@ class SessionController extends Notifier<SessionState>
     return const SessionState.initial();
   }
 
-  /// M4 paso 8: conecta `SessionInterceptor` al `Dio` de sesión
+  /// Conecta `SessionInterceptor` al `Dio` de sesión
   /// (`sessionDioProvider`, `data/api/auth_repository.dart`) -- **nunca** al
   /// de login (`loginDioProvider`), que es justo la separación que evita que
   /// un `401 auth.invalid_credentials` de una contraseña equivocada dispare
-  /// `onSessionEnded()` (paso 7 lo dejó pendiente a propósito). Vive en
-  /// `build()`, que Riverpod llama una sola vez por contenedor.
+  /// `onSessionEnded()`. Vive en `build()`, que Riverpod llama una sola vez
+  /// por contenedor.
   SessionInterceptor? _interceptor;
 
   /// Renueva el par de tokens ahora, por el mismo camino compartido que los
@@ -302,10 +300,8 @@ class SessionController extends Notifier<SessionState>
     dio.interceptors.add(interceptor);
     // El `Dio` sobrevive al notifier: si alguien invalida este provider, sin
     // esta retirada se acumularía un segundo interceptor sobre el mismo
-    // cliente y cada `401` produciría dos refrescos -- exactamente lo que
-    // R-C1 existe para impedir, saltándoselo por fuera. Hoy nadie lo
-    // invalida; el día que alguien lo haga, no debería tener que acordarse
-    // de esto.
+    // cliente y cada `401` produciría dos refrescos. Hoy nadie lo invalida;
+    // el día que alguien lo haga, no debería tener que acordarse de esto.
     ref.onDispose(() {
       _interceptor = null;
       dio.interceptors.remove(interceptor);
@@ -354,12 +350,12 @@ class SessionController extends Notifier<SessionState>
         sessionId: tokens.sessionId,
       ),
     );
-    // CF-15: la memoria se actualiza siempre. Si la bandera quedara puesta con
+    // La memoria se actualiza siempre. Si la bandera quedara puesta con
     // otra sesion dentro, la rotacion se perderia y el siguiente refresco
     // enviaria un token gastado; con la bandera puesta y sesion saliente, la
     // memoria se vacia igualmente en el cierre.
     _inMemoryRefreshToken = tokens.refreshToken;
-    // CF-14: con el cierre en curso el almacen ya esta borrandose o borrado; un
+    // Con el cierre en curso el almacen ya esta borrandose o borrado; un
     // refresco que vuelve ahora lo reescribiria con la credencial que sale.
     if (ref.read(sessionEndingProvider)) {
       return;
@@ -426,16 +422,15 @@ class SessionController extends Notifier<SessionState>
     final Future<void> clearing = _clearStoredCredentials();
     final int epochAfterClear = _sessionEpoch;
     await clearing;
-    // CF-8 M2: el incremento de `_clearStoredCredentials` ya ocurrió. Si la
+    // El incremento de `_clearStoredCredentials` ya ocurrió. Si la
     // época avanzó más (changeServer terminó, entró otro usuario), este cierre
     // ya no es de la sesión actual y no debe pisarla.
     if (_sessionEpoch != epochAfterClear) {
       return;
     }
     _inMemoryRefreshToken = null;
-    // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
-    // 2026-09-25): vuelve al login con una explicación en el hueco de
-    // mensaje que ya existe bajo los campos, no una pantalla nueva.
+    // Vuelve al login con una explicación en el hueco de mensaje que ya
+    // existe bajo los campos, no una pantalla nueva.
     _resetToAuthRequired(errorMessage: message);
     await _sweepArtworkDisk();
   }
@@ -446,7 +441,7 @@ class SessionController extends Notifier<SessionState>
   int _appliedPermissionsEpoch = -1;
 
   /// Vuelve a pedir `GET /me/bootstrap` y aplica rol y permisos nuevos al
-  /// usuario en sesión, sin reiniciar (M24a-2 C3). Un fallo deja lo que había:
+  /// usuario en sesión, sin reiniciar. Un fallo deja lo que había:
   /// si la sesión murió, el `401` ya la cerró por el interceptor.
   Future<void> reloadPermissions() async {
     final ServerInfo? server = state.server;
@@ -497,7 +492,7 @@ class SessionController extends Notifier<SessionState>
   /// Guarda [refreshToken] según "Remember this device": en el
   /// almacén seguro si [remember] es `true`, o solo en memoria si no.
   /// Devuelve el resultado de la escritura para que quien llama pueda
-  /// avisar si el almacén no estaba disponible (ADR-0017 punto 4).
+  /// avisar si el almacén no estaba disponible.
   Future<TokenStoreWriteResult> _persistRefreshToken(
     String refreshToken, {
     required bool remember,
@@ -558,7 +553,7 @@ class SessionController extends Notifier<SessionState>
     if (state.phase == ConnectionPhase.authenticated) {
       ref.read(toastControllerProvider.notifier).dismiss();
     }
-    // B2 (revisión M3): `copyWith(errorMessage: null)` es un no-op --
+    // `copyWith(errorMessage: null)` es un no-op --
     // `copyWith` resuelve `errorMessage ?? this.errorMessage`, así que un
     // `errorMessage` de un intento anterior (por ejemplo, credenciales
     // incorrectas) sobrevivía a `checking`. Reconstruir el estado entero,
@@ -603,7 +598,7 @@ class SessionController extends Notifier<SessionState>
       }
       final _HandshakeOutcome outcome = _resolveOutcome(result, url);
       if (outcome.server != null) {
-        // D-97: la dirección se recuerda **siempre**, al margen de "Remember
+        // La dirección se recuerda **siempre**, al margen de "Remember
         // this device". No es un secreto, olvidarla no protege nada, y
         // obligaba a reescribirla en cada arranque. Solo se guarda si el
         // handshake llegó a un servidor utilizable: recordar una dirección
@@ -614,7 +609,7 @@ class SessionController extends Notifier<SessionState>
         }
       }
       // `connect` tira los tokens de quien estuviera dentro: otra época, y su
-      // refresh token en memoria no puede salir hacia este servidor (CF-6).
+      // refresh token en memoria no puede salir hacia este servidor.
       _sessionEpoch++;
       _inMemoryRefreshToken = null;
       state = SessionState(
@@ -630,12 +625,12 @@ class SessionController extends Notifier<SessionState>
       );
       return _sessionEpoch;
     } catch (_) {
-      // Red de seguridad final (B1, revisión M2, capa 3): pase lo que pase
-      // en las dos capas de abajo (parseo tolerante en `HandshakeResponse`,
-      // catch de último recurso en `fetchHandshake`), `connect` no puede
-      // dejar la fase colgada en `checking` para siempre. Mismo cubo y
-      // mismo texto que cualquier otro fallo de handshake sin código
-      // reconocible: el botón de conectar vuelve a estar disponible.
+      // Red de seguridad final: pase lo que pase en las dos capas de abajo
+      // (parseo tolerante en `HandshakeResponse`, catch de último recurso en
+      // `fetchHandshake`), `connect` no puede dejar la fase colgada en
+      // `checking` para siempre. Mismo cubo y mismo texto que cualquier otro
+      // fallo de handshake sin código reconocible: el botón de conectar vuelve
+      // a estar disponible.
       if (superseded()) {
         return null;
       }
@@ -659,9 +654,9 @@ class SessionController extends Notifier<SessionState>
       // `client.too_old` (el propio servidor rechaza esta versión de
       // cliente con 426) y `api.version_unsupported` (una mayor de API que
       // este cliente no habla) son las dos formas de "no compatible" de la
-      // tabla de §3.2; el resto de códigos (`not_found`,
+      // tabla de la cabecera de la clase; el resto de códigos (`not_found`,
       // `method_not_allowed`, `http_error`, `internal_error`...) son fallos
-      // de servidor genéricos (B4, revisión M2: antes caía aquí también).
+      // de servidor genéricos.
       final bool incompatible =
           code == 'client.too_old' || code == 'api.version_unsupported';
       return incompatible
@@ -704,8 +699,8 @@ class SessionController extends Notifier<SessionState>
 
   /// Completa una dirección escrita a medias. Sin esquema explícito se
   /// asume **https**, nunca http: si no, escribir solo el host acabaría en
-  /// una conexión en claro en cuanto exista capa de red, y `D-48` no se
-  /// habría aplicado a esa entrada.
+  /// una conexión en claro y no se aplicaría el rechazo de HTTP remoto a esa
+  /// entrada.
   String normalizeServerUrl(String url) {
     final String trimmed = url.trim();
     final String scheme = (Uri.tryParse(trimmed)?.scheme ?? '').toLowerCase();
@@ -715,7 +710,7 @@ class SessionController extends Notifier<SessionState>
     return 'https://$trimmed';
   }
 
-  /// Seguridad de la conexión (`D-48`). HTTPS es válido en cualquier
+  /// Seguridad de la conexión. HTTPS es válido en cualquier
   /// dirección. HTTP solo se permite en direcciones privadas o locales
   /// (`localhost`, `::1`, `127.x`, `10.x`, `192.168.x`, `172.16-31.x`,
   /// `.local`); HTTP remoto se rechaza.
@@ -777,8 +772,8 @@ class SessionController extends Notifier<SessionState>
     return octets;
   }
 
-  /// Login real contra el servidor (`POST /api/v1/auth/login`,
-  /// `docs/specifications/m3-login.md` §3 y §6.2). Mapeo de resultados:
+  /// Login real contra el servidor (`POST /api/v1/auth/login`). Mapeo de
+  /// resultados:
   ///
   /// | Resultado | Efecto |
   /// |---|---|
@@ -788,16 +783,13 @@ class SessionController extends Notifier<SessionState>
   /// | `LoginClientTooOld` | `phase = incompatible` |
   /// | `LoginServerError` / `LoginUnreachable` | Sigue en `authRequired`, **no** `serverError`: un corte de red de dos segundos no debe sacar al usuario de la pantalla ni borrarle lo escrito |
   ///
-  /// Los datos que el login de M3 no puede dar todavía (rol, permisos,
-  /// sesiones activas, versión de producto del servidor) siguen viniendo del
-  /// conjunto de demostración de M0 (`docs/specifications/m3-login.md` §6.4):
-  /// entrar no vacía la app, y cada pantalla pasa a datos reales en su propio
-  /// milestone.
+  /// El rol y los permisos salen del bootstrap (`GET /me/bootstrap`) y las
+  /// sesiones activas de `GET /me/sessions`; la versión de producto del
+  /// servidor sigue siendo un valor fijo.
   ///
-  /// Devuelve el [LoginResult] de dominio (B3, revisión M3) para que quien
-  /// llama -- `LoginScreen` -- decida por el tipo cerrado, no comparando el
-  /// texto de `errorMessage` contra una cadena de interfaz que un día se
-  /// traduce.
+  /// Devuelve el [LoginResult] de dominio para que quien llama --
+  /// `LoginScreen` -- decida por el tipo cerrado, no comparando el texto de
+  /// `errorMessage` contra una cadena de interfaz que un día se traduce.
   Future<LoginResult> signIn({
     required String username,
     required String password,
@@ -821,13 +813,10 @@ class SessionController extends Notifier<SessionState>
       );
     }
     if (server == null) {
-      // B1 (revisión M3): antes, sin servidor conectado, se caía a
-      // `mock_users.currentServerInfo.url`
-      // (`https://music.melora.io`, un dominio de ejemplo que este proyecto
-      // no controla) y el usuario y la contraseña viajaban hacia él. Era
-      // andamiaje de M0 sobreviviendo en el camino de las credenciales, justo
-      // lo que §6.4 manda retirar. Falla cerrado: sin servidor no se llama a
-      // nadie, y el estado refleja el error.
+      // Sin servidor conectado no se cae a una dirección de ejemplo: el
+      // usuario y la contraseña viajarían hacia un dominio que este proyecto
+      // no controla. Falla cerrado: sin servidor no se llama a nadie, y el
+      // estado refleja el error.
       const LoginResult result = LoginUnreachable();
       state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
       return result;
@@ -842,8 +831,8 @@ class SessionController extends Notifier<SessionState>
           username: username,
           password: password,
           rememberDevice: rememberDevice,
-          // B5 (revisión M3): sin esto, toda fila de `session` nacía como
-          // `'Unknown device'`/`'unknown'`, y la lista de dispositivos de M4
+          // Sin esto, toda fila de `session` nacería como
+          // `'Unknown device'`/`'unknown'`, y la lista de dispositivos
           // arrancaría inútil sobre datos ya guardados.
           deviceName: _defaultDeviceName(platformName),
           platform: platformName,
@@ -857,7 +846,7 @@ class SessionController extends Notifier<SessionState>
     );
   }
 
-  /// Registro con invitación (`POST /api/v1/auth/register`, M24a §4.3). Un
+  /// Registro con invitación (`POST /api/v1/auth/register`). Un
   /// `200` trae el mismo cuerpo que el login y termina por el **mismo**
   /// camino ([_applyLoginResult]): tokens, bootstrap, época, almacén y fase
   /// `authenticated`. «Recordar este aparato» va activado, como el valor por
@@ -911,7 +900,7 @@ class SessionController extends Notifier<SessionState>
     required int entryEpoch,
     String? profileUnavailableNotice,
   }) async {
-    // CF-8 F2 / CF-9 B-3: ni la respuesta del login, éxito o fallo, ni nada de
+    // Ni la respuesta del login, éxito o fallo, ni nada de
     // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
     // mientras esperaba: un fallo tardío no debe pisar `disconnected`.
     if (_sessionEpoch != entryEpoch) {
@@ -937,18 +926,18 @@ class SessionController extends Notifier<SessionState>
         // `state.tokens`. Pidiendo antes, la petición salía sin cabecera, el
         // servidor respondía `401 auth.token_missing`, el interceptor lo
         // tomaba por sesión muerta y borraba el refresh token recién
-        // guardado. Ocurrió en M4 y rompía "Remember this device" entero.
+        // guardado, y rompía "Remember this device" entero.
         //
         // La fase **todavía no** es `authenticated`: primero hay que saber
         // quién es el usuario. Ver abajo.
         //
-        // Abrir sesión es el instante en que empieza otra época (CF-6): las
+        // Abrir sesión es el instante en que empieza otra época: las
         // peticiones lanzadas antes, incluso sin sesión, no son de este
         // usuario. Y el refresh token en memoria que quedara es de otra
         // sesión: el de este login se guarda más abajo, tras el bootstrap.
         _sessionEpoch++;
         final int installedEpoch = _sessionEpoch;
-        // CF-15: una sesion nueva nunca hereda la bandera de un cierre previo.
+        // Una sesion nueva nunca hereda la bandera de un cierre previo.
         ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         // En memoria desde ya: si el access token caduca durante el bootstrap,
         // el interceptor refresca con él en vez de dar la sesión por muerta.
@@ -959,7 +948,7 @@ class SessionController extends Notifier<SessionState>
           rememberDevice: false,
         );
 
-        // M29 §3.6: cada retorno por época cierra la sesión que este login
+        // Cada retorno por época cierra la sesión que este login
         // abrió. El token es el último **propio**: con otra época instalada,
         // `state.tokens` es de otro usuario y nunca se usa.
         String ownAccessToken = response.accessToken;
@@ -977,17 +966,15 @@ class SessionController extends Notifier<SessionState>
           return result;
         }
         if (identified == null) {
-          // §11 P3, decidido por el owner: si el servidor no puede decir
-          // quién eres, **no se entra**. La alternativa era adivinar, y
-          // adivinar aquí producía una app que funciona, se ve bien y
+          // Si el servidor no puede decir quién eres, **no se entra**. La
+          // alternativa era adivinar, y adivinar aquí producía una app que funciona, se ve bien y
           // esconde media instancia sin explicar por qué.
           //
           // Y se cierra la sesión que el login acaba de abrir. Sin esto, el
           // servidor se queda con una sesión viva que nadie va a usar --
           // este cliente ya la descartó -- y cada reintento deja otra: el
           // usuario acaba viendo una lista de dispositivos llena de
-          // fantasmas suyos. Es la misma basura que el owner encontró en
-          // M4, entrando por otra puerta.
+          // fantasmas suyos.
           //
           // Es un intento, no un requisito: si lo que falló fue la red,
           // esto fallará también, y no debe impedir volver al login.
@@ -1007,13 +994,13 @@ class SessionController extends Notifier<SessionState>
           return result;
         }
 
-        // M29 P7a (§3.2, F3/M3): este login completó, así que la credencial
+        // Este login completó, así que la credencial
         // que hubiera de otro usuario sale del almacén, se recuerde o no a
         // este. Tras el bootstrap y no antes: si falló, la anterior sigue.
         // Directo contra el almacén: `_clearStoredCredentials` sube la época.
         final TokenStore tokenStore = ref.read(tokenStoreProvider);
         final TokenStoreClearResult cleared = await tokenStore.clear();
-        // CF-9 M-1: `changeServer` pudo terminar durante cada espera; seguir
+        // `changeServer` pudo terminar durante cada espera; seguir
         // escribiría datos de A tras el borrado.
         if (abandonIfSuperseded()) {
           return result;
@@ -1056,7 +1043,7 @@ class SessionController extends Notifier<SessionState>
             }
           }
         } else if (rememberDevice) {
-          // Sin almacén vaciado (I3): nada se escribe y el token sigue solo en
+          // Sin almacén vaciado: nada se escribe y el token sigue solo en
           // memoria, que es donde ya está desde la instalación.
           persistResult = TokenStoreWriteResult.unavailable;
         }
@@ -1082,12 +1069,11 @@ class SessionController extends Notifier<SessionState>
           return result;
         }
         state = state.copyWith(activeSessions: sessions);
-        // ADR-0017 punto 4 (decisión del owner, P4): el usuario marcó
-        // "Remember this device" pero el almacén seguro no estaba
-        // disponible -- tiene que saberlo, aunque la sesión funcione igual
-        // mientras la app siga abierta.
+        // Si el usuario marcó "Remember this device" pero el almacén seguro
+        // no estaba disponible, tiene que saberlo, aunque la sesión funcione
+        // igual mientras la app siga abierta.
         if (cleared == TokenStoreClearResult.retained) {
-          // F4: la credencial de otro usuario sigue en el aparato y A
+          // La credencial de otro usuario sigue en el aparato y A
           // puede volver a entrar al reabrir. Va antes que el aviso de «no
           // disponible»: con «recordar» marcado, ese aviso dejaba creer que
           // simplemente no se guardó nada. `partial` no avisa.
@@ -1111,8 +1097,8 @@ class SessionController extends Notifier<SessionState>
           ),
         );
       case LoginClientTooOld():
-        // B2 (revisión M3): igual que en `connect`, `copyWith(errorMessage:
-        // null)` no borraba el mensaje de un intento anterior (por ejemplo,
+        // Igual que en `connect`, `copyWith(errorMessage:
+        // null)` no borra el mensaje de un intento anterior (por ejemplo,
         // credenciales incorrectas) al pasar a `incompatible`.
         state = SessionState(
           phase: ConnectionPhase.incompatible,
@@ -1127,9 +1113,8 @@ class SessionController extends Notifier<SessionState>
         );
       case LoginServerError():
       case LoginUnreachable():
-        // Decisión de `docs/specifications/m3-login.md` §6.2: a diferencia
-        // del handshake de M2, un fallo de red aquí no saca al usuario de la
-        // pantalla de login ni le borra lo escrito.
+        // A diferencia del handshake, un fallo de red aquí no saca al usuario
+        // de la pantalla de login ni le borra lo escrito.
         state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
     }
     return result;
@@ -1167,10 +1152,9 @@ class SessionController extends Notifier<SessionState>
     };
   }
 
-  /// Nombre de dispositivo por defecto para `POST /api/v1/auth/login`
-  /// (`docs/specifications/m3-login.md` §3.1, B5 revisión M3). El cliente no
-  /// tiene forma de leer el modelo real del dispositivo sin añadir una
-  /// dependencia nueva fuera de este alcance, así que ofrece una etiqueta
+  /// Nombre de dispositivo por defecto para `POST /api/v1/auth/login`. El
+  /// cliente no tiene forma de leer el modelo real del dispositivo sin añadir
+  /// una dependencia nueva fuera de este alcance, así que ofrece una etiqueta
   /// legible por plataforma en vez de nada; el servidor ya sabe guardar
   /// `"Unknown device"` cuando `device_name` falta o llega vacío.
   ///
@@ -1198,16 +1182,16 @@ class SessionController extends Notifier<SessionState>
   /// Sin esto, sus "me gusta", playlists, historial, descargas, cola,
   /// vínculo de Last.fm, preferencias y última búsqueda sobreviven al cierre
   /// de sesión y los ve quien entre después: justo la mezcla de datos
-  /// privados que prohíben `D-03` y `D-83`. El catálogo no entra aquí porque
-  /// es de la instancia, no de nadie.
+  /// privados entre usuarios. El catálogo no entra aquí porque es de la
+  /// instancia, no de nadie.
   void _clearUserScopedState() {
     _sessionEpoch++;
     // El motor de audio real (`realAudioPlaybackProvider`) vive en el
     // contenedor raíz (`melora_app.dart`), no en `playbackControllerProvider`
     // -- invalidar éste no lo toca, así que sin esto el motor seguía con el
     // asset y la URL firmada de quien acaba de salir, y quien entra después
-    // los heredaba con solo pulsar play (auditoría de seguridad: cruce de
-    // datos privados entre usuarios, severidad media). `stop()`, no
+    // los heredaba con solo pulsar play (cruce de datos privados entre
+    // usuarios). `stop()`, no
     // `dispose()`: el motor es del proceso entero, no de esta sesión, y
     // `dispose()` es irreversible (ver su docstring en
     // `real_audio_playback.dart`) -- dejaría a quien entra después sin motor.
@@ -1258,8 +1242,8 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(adminAuditProvider)
       // Sin prueba propia a propósito: el proveedor ya vigila usuario, servidor
       // y permisos, que cambian al cerrar sesión, así que un test lo vería
-      // reconstruirse aunque se quitara esta línea. Es la invariante de §2.5
-      // (no depender de ese cambio), como en los vecinos de arriba.
+      // reconstruirse aunque se quitara esta línea. La invariante es no
+      // depender de ese cambio, como en los vecinos de arriba.
       ..invalidate(adminDownloadsQueueProvider)
       ..invalidate(adminDownloadsQueueLiveProvider)
       // Likes, álbumes guardados y artistas seguidos: cada uno ya se
@@ -1298,25 +1282,25 @@ class SessionController extends Notifier<SessionState>
       // La sesión privada es de quien la activó: quien entra después
       // no debe heredar el «no registrar» del anterior.
       ..invalidate(privateSessionControllerProvider)
-      // Segunda pasada (CF14): `_clearStoredCredentials` ya hizo estas tres
+      // Segunda pasada: `_clearStoredCredentials` ya hizo estas tres
       // invalidaciones al empezar el cierre, bajo la bandera de cierre. Aquí se
       // repiten para vaciar lo que la ventana pudiera haber reconstruido y
       // para los caminos que no pasan por ella (`changeServer`).
-      // R-L1: ids pendientes y tickets de carátula son del usuario anterior.
+      // Ids pendientes y tickets de carátula son del usuario anterior.
       ..invalidate(artworkStoreProvider)
-      // H-2: un lote encolado no debe salir tras el cierre ni arrastrar el
+      // Un lote encolado no debe salir tras el cierre ni arrastrar el
       // enfriamiento de los ids del usuario anterior.
       ..invalidate(artworkTicketRenewerProvider)
-      // H-3: el cargador viejo deja de escribir en la caché que se vacía.
+      // El cargador viejo deja de escribir en la caché que se vacía.
       ..invalidate(artworkLoaderProvider);
-    // D-249: las portadas decodificadas del usuario anterior tampoco quedan en
+    // Las portadas decodificadas del usuario anterior tampoco quedan en
     // la caché de imágenes de Flutter.
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
   }
 
-  /// CF16: quien entra empieza con un almacén que ningún usuario anterior ha
+  /// Quien entra empieza con un almacén que ningún usuario anterior ha
   /// podido tocar. Una respuesta tardía del anterior puede haberse fusionado
   /// tras bajar la bandera de cierre, y el almacén no se vacía al entrar. La
   /// reconstrucción sube la época, así que las renovaciones en vuelo del
@@ -1354,17 +1338,17 @@ class SessionController extends Notifier<SessionState>
         forgetFailed: forgetFailed,
       );
     } finally {
-      // CF14: ya no hay usuario viejo; el siguiente inicio de sesión funciona.
+      // Ya no hay usuario viejo; el siguiente inicio de sesión funciona.
       // En `finally`: si una invalidación lanza, la bandera no puede
       // quedar puesta y dejar sin carátulas a quien entre después.
       ref.read(sessionEndingProvider.notifier).set(isEnding: false);
     }
   }
 
-  /// Cierre de sesión pedido por el usuario (Ajustes → "Sign out", §8.5):
+  /// Cierre de sesión pedido por el usuario (Ajustes → "Sign out"):
   /// intenta `POST /auth/logout` en el servidor -- de la forma en que
   /// `SessionInterceptor` lo entrega, con el `Bearer` ya puesto -- y, pase lo
-  /// que pase con esa llamada (§7.3: un `401` es éxito, y ningún otro fallo
+  /// que pase con esa llamada (un `401` es éxito, y ningún otro fallo
   /// debe bloquear salir), completa el cierre en el cliente: borra la
   /// credencial persistida y vuelve a `authRequired`.
   ///
@@ -1410,7 +1394,7 @@ class SessionController extends Notifier<SessionState>
     await _sweepArtworkDisk();
   }
 
-  /// D-301: al cerrar sesión o cambiar de servidor por acción del usuario se
+  /// Al cerrar sesión o cambiar de servidor por acción del usuario se
   /// borran del aparato las escuchas sin enviar y las preferencias de vista de
   /// [userId], el usuario que sale. Se llama **después** de bajar el estado, para
   /// que la cola ya haya dejado de ser de ese usuario y una escritura en vuelo
@@ -1461,15 +1445,15 @@ class SessionController extends Notifier<SessionState>
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
   ///
-  /// Devuelve lo que quedó en el almacén y no relanza (D-300 Q3): si no puede
+  /// Devuelve lo que quedó en el almacén y no relanza: si no puede
   /// borrar, se sale igualmente y quien llama decide si avisar. Un `clear()`
   /// que lanza cuenta como `retained`.
   Future<TokenStoreClearResult> _clearStoredCredentials() async {
-    // CF-8 M1: la época sube síncronamente, antes de la primera espera. Un
+    // La época sube síncronamente, antes de la primera espera. Un
     // refresco que vuelva mientras se borra ya es de otra época y no puede
     // reescribir la credencial.
     _sessionEpoch++;
-    // CF14 (RA5-1): la bandera se pone síncronamente, antes de la primera
+    // La bandera se pone síncronamente, antes de la primera
     // espera, y la baja `_resetToAuthRequired`, el fallo del borrado (`catch`
     // de abajo) o `resume` en `RefreshSessionEnded`, que no reinicia. Hasta
     // entonces `state.user` y los tokens siguen siendo del usuario que sale, y
@@ -1523,9 +1507,9 @@ class SessionController extends Notifier<SessionState>
   }
 
   /// Borra la caché de carátulas en disco. No bloquea la salida si falla.
-  /// Se llama también al final del cierre (barrido final, RA4-1). Sube antes la
+  /// Se llama también al final del cierre (barrido final). Sube antes la
   /// generación de la caché: defensa en profundidad para toda escritura que ya
-  /// estuviera en vuelo (CF14), porque el borrado del directorio no la sube.
+  /// estuviera en vuelo, porque el borrado del directorio no la sube.
   Future<void> _sweepArtworkDisk() async {
     _cancelArtworkWrites();
     try {
@@ -1537,7 +1521,7 @@ class SessionController extends Notifier<SessionState>
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
   ///
-  /// D-297: cambiar de servidor **olvida la sesión**, como `signOut`: intenta
+  /// Cambiar de servidor **olvida la sesión**, como `signOut`: intenta
   /// el `logout` (con tope de [_logoutTimeout], porque aquí el
   /// servidor puede ser justo el que no responde), borra la credencial
   /// persistida y `SessionResumeInfo`, y olvida la dirección. El
@@ -1553,18 +1537,18 @@ class SessionController extends Notifier<SessionState>
             .logout(baseUrl: server.url)
             .timeout(_logoutTimeout);
       } catch (_) {
-        // Ni un fallo ni el tope bloquean salir (§7.3, igual que `signOut`).
+        // Ni un fallo ni el tope bloquean salir, igual que en `signOut`.
       }
     }
     // Primero el almacén, como `signOut`. Si no puede borrar, se sale igual y
-    // el estado final lleva `forgetFailed` (D-300 Q3).
+    // el estado final lleva `forgetFailed`.
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     try {
       _clearUserScopedState();
       // El refresh token de quien salía, en memoria si no recordó el aparato,
       // no es una credencial del servidor al que se vaya a conectar.
       _inMemoryRefreshToken = null;
-      // CF-9 B-1: el estado se vacía antes de esperar, para que un `signIn`
+      // El estado se vacía antes de esperar, para que un `signIn`
       // que entre durante el borrado caiga en `server == null`.
       state = SessionState(
         phase: ConnectionPhase.disconnected,
@@ -1582,7 +1566,7 @@ class SessionController extends Notifier<SessionState>
   }
 
   /// Revoca una sesión de dispositivo por su [Session.id]
-  /// (`DELETE /me/sessions/{id}`, §7.5). Si es la propia sesión actual,
+  /// (`DELETE /me/sessions/{id}`). Si es la propia sesión actual,
   /// equivale a cerrarla (el servidor ya la dio por revocada, así que no
   /// hace falta además `/auth/logout`).
   /// Devuelve `true` si el servidor confirmó la revocación y la respuesta sigue
@@ -1634,8 +1618,8 @@ class SessionController extends Notifier<SessionState>
   /// dispositivo**: la propuesta de usar la dirección MAC se descartó porque
   /// Android e iOS no la dan, porque hay una por interfaz y se aleatoriza
   /// por red -- produciría *más* duplicados, no menos -- y porque es un
-  /// identificador de hardware rastreable entre aplicaciones que ADR-0006 §5
-  /// excluye por principio.
+  /// identificador de hardware rastreable entre aplicaciones, que se excluye
+  /// por principio.
   ///
   /// Devuelve `null` si no se pudo guardar. En ese caso **no se manda**: un
   /// identificador distinto en cada arranque no arregla nada y convertiría
@@ -1652,7 +1636,7 @@ class SessionController extends Notifier<SessionState>
   }
 
   /// Cierra en el servidor una sesión recién emitida que el cliente descarta
-  /// (M29 §3.6), con **su** access token y hacia el servidor que lo emitió.
+  /// con **su** access token y hacia el servidor que lo emitió.
   ///
   /// No usa `logout`: el interceptor adjuntaría el Bearer de `state.tokens`,
   /// que está vacío o es de otra sesión, y cerraría esa otra. Nunca lanza,
@@ -1675,21 +1659,19 @@ class SessionController extends Notifier<SessionState>
   /// Pide `GET /me/bootstrap` y lo convierte en un [User], o `null` si no
   /// se pudo.
   ///
-  /// **Nunca devuelve un usuario a medias.** Es toda la decisión de §11 P3:
-  /// hasta M4, un conjunto de permisos vacío se interpretaba en ocho
-  /// pantallas como "finge que es un Listener", así que un fallo aquí
-  /// producía una app que funciona, se ve bien y esconde media instancia sin
-  /// decir por qué. O sabemos quién eres, o no se entra.
+  /// **Nunca devuelve un usuario a medias.** Un conjunto de permisos vacío
+  /// podía interpretarse en varias pantallas como "finge que es un
+  /// Listener", así que un fallo aquí producía una app que funciona, se ve
+  /// bien y esconde media instancia sin decir por qué. O sabemos quién eres,
+  /// o no se entra.
   ///
   /// `avatarArtworkId` y `trackCount` **siguen siendo datos de
   /// demostración**, y hay que decirlo: el contrato de `/me/bootstrap` no
-  /// los incluye. La foto es de M24b y el recuento de pistas sale del
-  /// catálogo, que es M6. Ninguno de los dos se pinta hoy en ninguna
-  /// pantalla, así que no engañan a nadie.
+  /// los incluye.
   ///
-  /// `memberSince` **sí** viene del servidor desde la revisión de M5. Antes
-  /// se tomaba del usuario de demostración, y eso sí se pintaba: una cuenta
-  /// recién creada veía en su perfil el año de alta de otra.
+  /// `memberSince` **sí** viene del servidor. Antes se tomaba del usuario de
+  /// demostración, y eso sí se pintaba: una cuenta recién creada veía en su
+  /// perfil el año de alta de otra.
   Future<User?> _loadBootstrap(String baseUrl) async {
     final int epoch = _sessionEpoch;
     final BootstrapResult result = await ref
@@ -1767,16 +1749,15 @@ class SessionController extends Notifier<SessionState>
     state = state.copyWith(user: user.copyWith(email: email));
   }
 
-  /// Vuelve a pedir `GET /me/sessions` (§8.5: la pantalla "se rellena con
-  /// `GET /me/sessions`"). Sin esto, la lista era la foto del instante del
-  /// login: entrar desde otro dispositivo no aparecía nunca.
+  /// Vuelve a pedir `GET /me/sessions`. Sin esto, la lista era la foto del
+  /// instante del login: entrar desde otro dispositivo no aparecía nunca.
   Future<void> refreshActiveSessions() async {
     final ServerInfo? server = state.server;
     final User? user = state.user;
     if (server == null || user == null || state.tokens == null) {
       return;
     }
-    // CF-8 F1: la época antes del `await`, y `state` leído después.
+    // La época antes del `await`, y `state` leído después.
     final int fetchEpoch = _sessionEpoch;
     final List<Session> sessions = await _fetchActiveSessions(
       baseUrl: server.url,
@@ -1788,7 +1769,7 @@ class SessionController extends Notifier<SessionState>
     state = state.copyWith(activeSessions: sessions);
   }
 
-  /// Revoca todas las sesiones salvo la actual (`scope: "others"`, §7.5).
+  /// Revoca todas las sesiones salvo la actual (`scope: "others"`).
   /// Sin control en la interfaz aprobada; queda para quien la llame.
   Future<bool> revokeAllOtherSessions() async {
     final ServerInfo? server = state.server;
@@ -1805,7 +1786,7 @@ class SessionController extends Notifier<SessionState>
     return true;
   }
 
-  /// Revoca todas las sesiones, incluida la propia (`scope: "all"`, §6.2):
+  /// Revoca todas las sesiones, incluida la propia (`scope: "all"`):
   /// "Sign out everywhere". Tras esto el portador queda fuera en el
   /// servidor; el cliente completa borrando la credencial local.
   ///
@@ -1816,7 +1797,7 @@ class SessionController extends Notifier<SessionState>
   /// y no hay nada que avisar.
   Future<bool> revokeAllSessions() {
     final Future<bool>? running = _revokeAllInFlight;
-    // CF-14: otra época es otra sesión; B no se une a la petición de A.
+    // Otra época es otra sesión; B no se une a la petición de A.
     if (running != null && _revokeAllInFlightEpoch == _sessionEpoch) {
       return running;
     }
@@ -1852,11 +1833,11 @@ class SessionController extends Notifier<SessionState>
         }
         return false;
       }
-      // CF-14: si la sesion cambio mientras el servidor contestaba (volvio
+      // Si la sesion cambio mientras el servidor contestaba (volvio
       // atras, salio, entro otro usuario), esta respuesta es de otra sesion y
       // no puede borrar el almacen ni los datos del que esta dentro ahora.
       if (_sessionEpoch != entryEpoch) {
-        // CF-15: si lo que subio la epoca fue la muerte de esta misma sesion
+        // Si lo que subio la epoca fue la muerte de esta misma sesion
         // (otra peticion recibio 401), no hay nadie dentro y la hoja prometio
         // borrar los datos del aparato; solo con otro usuario ya dentro no se
         // toca nada.
@@ -1880,10 +1861,10 @@ class SessionController extends Notifier<SessionState>
     return true;
   }
 
-  /// Reanudación al arrancar (`docs/specifications/m4-sessions.md` §8.4):
-  /// si hay una credencial guardada, entra sin pedir contraseña. Se apoya en
-  /// [connect] para el *handshake* -- "si falla, como hoy" -- y solo intenta
-  /// `POST /auth/refresh` cuando el servidor resultó alcanzable.
+  /// Reanudación al arrancar: si hay una credencial guardada, entra sin pedir
+  /// contraseña. Se apoya en [connect] para el *handshake* -- si falla, queda
+  /// el estado de [connect] -- y solo intenta `POST /auth/refresh` cuando el
+  /// servidor resultó alcanzable.
   ///
   /// | Resultado | Fase final |
   /// |---|---|
@@ -1892,7 +1873,7 @@ class SessionController extends Notifier<SessionState>
   /// | *Handshake* falla | El de [connect] (`serverError`/`incompatible`/`disconnected`) |
   /// | Refresh `200` | `authenticated`, con las sesiones y el usuario reales |
   /// | Refresh `401` (de cualquier clase) | `authRequired`, **sin** mensaje: es lo normal tras 90 días |
-  /// | Refresh sin respuesta (red) | `authRequired`, con el aviso de servidor inalcanzable, credencial conservada (R-C6) |
+  /// | Refresh sin respuesta (red) | `authRequired`, con el aviso de servidor inalcanzable, credencial conservada |
   Future<void> resume() async {
     if (state.phase == ConnectionPhase.authenticated) {
       // Ya hay una sesión viva -- llamar dos veces (por ejemplo, si algo
@@ -1963,7 +1944,7 @@ class SessionController extends Notifier<SessionState>
     if (afterHandshake != ConnectionPhase.authRequired &&
         afterHandshake != ConnectionPhase.serverOk) {
       // El handshake no llegó a un servidor utilizable: `connect` ya dejó el
-      // estado y su mensaje, "como hoy" (§8.4 paso 1).
+      // estado y su mensaje.
       return;
     }
     // Un `connect` pedido durante el refresco supera a este `resume`.
@@ -1972,7 +1953,7 @@ class SessionController extends Notifier<SessionState>
     final RefreshResult result = await ref
         .read(authRepositoryProvider)
         .refresh(baseUrl: resumeInfo.serverUrl, refreshToken: refreshToken);
-    // CF-9 M-2 / CF-10: si `changeServer` ocurrió durante el refresco, ni el
+    // Si `changeServer` ocurrió durante el refresco, ni el
     // almacén ni el estado reciben nada de esta sesión, sea cual sea el
     // resultado: un `RefreshSessionEnded` tardío borraría la credencial de
     // otro usuario y un `RefreshUnavailable` pisaría `disconnected`.
@@ -1986,7 +1967,7 @@ class SessionController extends Notifier<SessionState>
     switch (result) {
       case RefreshSuccess(:final response):
         await _persistRefreshToken(response.refreshToken, remember: true);
-        // CF-10: `changeServer` pudo terminar durante la escritura.
+        // `changeServer` pudo terminar durante la escritura.
         if (_sessionEpoch != handshakeEpoch ||
             _connectAttempt != attemptAfterHandshake) {
           _closeOrphanSession(resumeInfo.serverUrl, response.accessToken);
@@ -1994,10 +1975,10 @@ class SessionController extends Notifier<SessionState>
         }
         // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
         // autenticada necesita que el interceptor encuentre la credencial en
-        // el estado. Y aquí empieza la época de esta sesión (CF-6).
+        // el estado. Y aquí empieza la época de esta sesión.
         _sessionEpoch++;
         final int installedEpoch = _sessionEpoch;
-        // CF-15: igual que en `signIn`, la sesion nueva baja la bandera.
+        // Igual que en `signIn`, la sesion nueva baja la bandera.
         ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         state = state.copyWith(
           tokens: AuthTokens(
@@ -2005,7 +1986,7 @@ class SessionController extends Notifier<SessionState>
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
           ),
-          // B6: el token nuevo ya está guardado y `rememberDevice` dice que
+          // El token nuevo ya está guardado y `rememberDevice` dice que
           // se recuerda; la memoria sigue mandando en `currentRefreshToken`
           // y el almacén es la reserva si ésta se vacía.
           rememberDevice: true,
@@ -2016,7 +1997,7 @@ class SessionController extends Notifier<SessionState>
           return;
         }
         if (identified == null) {
-          // §11 P3. La credencial **se conserva**: el refresco funcionó, así
+          // La credencial **se conserva**: el refresco funcionó, así
           // que la sesión está viva y lo que ha fallado es otra cosa. Borrarla
           // aquí convertiría un tropiezo del servidor en tener que escribir
           // la contraseña otra vez.
@@ -2050,7 +2031,7 @@ class SessionController extends Notifier<SessionState>
           activeSessions: const <Session>[],
           tokens: state.tokens,
         );
-        // CF-8 F1: se lee `state` después del `await`, no antes (una foto
+        // Se lee `state` después del `await`, no antes (una foto
         // antigua restauraría la sesión que se cerró entretanto).
         final int fetchEpoch = _sessionEpoch;
         final List<Session> sessions = await _fetchActiveSessions(
@@ -2073,11 +2054,11 @@ class SessionController extends Notifier<SessionState>
           return;
         }
         // Al arrancar no hay usuario ni carátulas, y aquí no hay reinicio que
-        // baje la bandera de cierre (CF14).
+        // baje la bandera de cierre.
         ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         state = state.copyWith(rememberDevice: false);
       case RefreshUnavailable():
-        // R-C6: sin respuesta, la credencial se conserva y se explica que
+        // Sin respuesta, la credencial se conserva y se explica que
         // fue la red, no una sesión rechazada.
         state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
     }

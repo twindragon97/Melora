@@ -1,5 +1,5 @@
-/// Lecturas de la pantalla «Server settings» (M24b C5). Cada una es un provider
-/// propio para que el fallo de una no arrastre a la otra (06c). Se leen al
+/// Lecturas de la pantalla «Server settings». Cada una es un provider
+/// propio para que el fallo de una no arrastre a la otra. Se leen al
 /// abrir (autoDispose) y al reintentar (`ref.invalidate`).
 library;
 

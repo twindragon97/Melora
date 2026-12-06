@@ -84,8 +84,9 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
     _applyListResult(result, generation);
   }
 
-  /// Graba [rawQuery] si cumple la regla de §3.1.2; si no, no hace nada y no
-  /// toca la red. El servidor responde con la lista completa ya actualizada.
+  /// Graba [rawQuery] si no está vacía, no excede la longitud máxima y no es
+  /// un enlace de Spotify; si no, no hace nada y no toca la red. El servidor
+  /// responde con la lista completa ya actualizada.
   Future<void> record(String rawQuery) async {
     final String query = rawQuery.trim();
     if (query.isEmpty ||
@@ -135,7 +136,7 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
   }
 
   /// Graba la consulta que la pantalla de búsqueda tiene ahora, pero solo si
-  /// tiene resultados cargados en pantalla (§3.1.2: nunca una búsqueda vacía).
+  /// tiene resultados cargados en pantalla (nunca una búsqueda vacía).
   /// Es lo que llaman abrir un resultado e Intro.
   Future<void> recordCurrentSearch() {
     final SearchState search = ref.read(searchControllerProvider);

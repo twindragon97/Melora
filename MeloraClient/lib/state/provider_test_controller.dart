@@ -1,8 +1,8 @@
-/// Estado del botón «Test» de la pantalla Providers (M24b C4, marco 05/D05).
+/// Estado del botón «Test» de la pantalla Providers.
 ///
 /// Vive solo mientras la pantalla está montada: el resultado y «Last checked»
-/// son de la sesión del cliente y no se persisten (D-359.3). Un fallo se queda
-/// hasta el siguiente Test o hasta salir de la pantalla.
+/// son de la sesión del cliente y no se persisten. Un fallo se queda hasta el
+/// siguiente Test o hasta salir de la pantalla.
 library;
 
 import 'dart:async';

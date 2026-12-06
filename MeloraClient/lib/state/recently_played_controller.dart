@@ -1,4 +1,4 @@
-/// Controlador de «Recently played» de Home (M8 C10, `m8-library.md` §2.4.2).
+/// Controlador de «Recently played» de Home.
 ///
 /// - Carga al abrir sesión y se vacía al cerrarla (datos privados).
 /// - Refresco: lo pide el propio estante cada vez que Home se monta

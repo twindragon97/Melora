@@ -1,4 +1,4 @@
-/// Vista local del índice Albums (M10 C10, D-18): recientes, A-Z o por
+/// Vista local del índice Albums: recientes, A-Z o por
 /// artista.
 ///
 /// Es sólo presentación: el orden del servidor (lo último guardado, arriba) no

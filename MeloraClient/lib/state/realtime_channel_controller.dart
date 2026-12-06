@@ -1,4 +1,4 @@
-/// Dueño del [RealtimeChannel] (M19 C1): lo ata a la sesión y al ciclo de vida.
+/// Dueño del [RealtimeChannel]: lo ata a la sesión y al ciclo de vida.
 ///
 /// - **Usuario.** Observa `user?.id`; un cambio reconstruye este notifier y
 ///   `ref.onDispose` cierra el canal del usuario anterior. Sin usuario no hay

@@ -1,8 +1,8 @@
-/// Descargas reales del usuario (M14 C2): lo que dice `GET /me/downloads`,
-/// sondeado mientras alguien lo está mirando.
+/// Descargas reales del usuario: lo que dice `GET /me/downloads`, sondeado
+/// mientras alguien lo está mirando.
 ///
-/// Sustituyó a la simulación de `downloads_controller.dart`, retirada en C3b.
-/// No hay catálogo simulado.
+/// Sustituyó a la simulación anterior de descargas, ya retirada. No hay
+/// catálogo simulado.
 ///
 /// **Dos sondeos, dos pesos.** Una lista de 10k filas no viaja en cada pulso:
 /// - [serverDownloadsSummaryProvider] pide `?view=summary` (cinco contadores)
@@ -41,9 +41,8 @@ import 'server_catalog_controller.dart'
 import 'session_controller.dart';
 import 'sync_fallback_policy.dart';
 
-/// Intervalo del sondeo de respaldo de Descargas sin nada en curso (ADR-0009
-/// §1). Es lo único de los sondeos de M14 que sigue vivo: las listas y el
-/// álbum externo se alimentan del almacén (M19 C8).
+/// Intervalo del sondeo de respaldo de Descargas sin nada en curso. Las listas
+/// y el álbum externo ya no se sondean: se alimentan del almacén.
 const Duration kDownloadsIdlePollInterval = Duration(seconds: 10);
 
 /// Espera antes de releer una lectura que el almacén descartó por vieja.
@@ -122,7 +121,7 @@ class ServerDownloadsSummaryState {
   /// `version` de la lectura; `null` si el servidor no la manda.
   final int? version;
 
-  /// La cifra de la insignia (spec §5): descargándose, en cola e identificándose.
+  /// La cifra de la insignia: descargándose, en cola e identificándose.
   int get activeCount => summary.activeCount;
 }
 
@@ -326,7 +325,7 @@ abstract class _PollingController<S> extends Notifier<S> {
     return backoff > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : backoff;
   }
 
-  /// La cadencia la manda [syncFallbackPolicyProvider] (M19 C4): sin sondeo
+  /// La cadencia la manda [syncFallbackPolicyProvider]: sin sondeo
   /// (`null`) ni se programa ni se deja un temporizador viejo vivo.
   Duration? get nextDelay {
     final Duration? interval = ref.read(syncFallbackPolicyProvider).interval;
@@ -449,7 +448,7 @@ class ServerDownloadsController
   ServerDownloadsState withError(ServerDownloadsState current) =>
       current.copyWith(hasError: true);
 
-  /// Canal abierto y foto en el almacén (R14-M3): la pantalla monta con esas
+  /// Canal abierto y foto en el almacén: la pantalla monta con esas
   /// filas, ya cargadas, sin pedir `view=rows`.
   @override
   ServerDownloadsState? seedFromStore() {
@@ -507,7 +506,7 @@ class ServerDownloadsController
   }
 
   /// Cancela una fila con job. Una fila sin job (lote o externa) no se cancela
-  /// desde aquí (spec §19.1): no sale ninguna petición y devuelve `false`.
+  /// desde aquí: no sale ninguna petición y devuelve `false`.
   Future<bool> cancel(DownloadListRow row) async {
     final String? jobId = row.jobId;
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
@@ -526,8 +525,7 @@ class ServerDownloadsController
         .read(downloadsRepositoryProvider)
         .cancelDownload(baseUrl: baseUrl, jobId: jobId);
     // El servidor aplicó la acción aunque el usuario ya haya salido de la
-    // pantalla: el suelo sube con la guarda de usuario, no con la de montaje
-    // (M19 C4j).
+    // pantalla: el suelo sube con la guarda de usuario, no con la de montaje.
     if (session.signedInUserId != requesterId) {
       return false;
     }

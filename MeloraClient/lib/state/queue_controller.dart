@@ -1,6 +1,5 @@
 /// Controlador de cola de reproducción: orden de pistas, índice actual y
-/// contexto de "Playing from" (`m0-client-architecture.md` §6, bloque
-/// B3b).
+/// contexto de "Playing from".
 ///
 /// Es la **única** fuente de verdad del orden de pistas y del índice
 /// actual; `PlaybackController` la consulta y le pide cambios de índice,
@@ -100,14 +99,14 @@ class QueueController extends Notifier<QueueState> {
   /// tienen ninguna otra forma de resolver el `assetId` de la pista a la que
   /// saltan -- no existe hoy un buscador por id contra el catálogo del
   /// servidor (`ServerCatalogController` no expone uno; el único
-  /// `trackById` es el del catálogo simulado de M0, que nunca conoce una
-  /// pista real). Vive fuera de `QueueState` a propósito: no es parte del
+  /// `trackById` es el del catálogo simulado, que nunca conoce una pista
+  /// real). Vive fuera de `QueueState` a propósito: no es parte del
   /// orden ni del índice de la cola, así que reordenar/barajar/recortar
   /// `trackIds` no tiene que mantenerlo sincronizado.
   ///
   /// Solo lo rellenan quienes ya tienen la `Track` a mano al insertar
   /// (`setQueue`/`playNext`/`addToQueue`, los tres con un parámetro
-  /// opcional). Una pista que entra sin ella -- o una pista mock de M0, que
+  /// opcional). Una pista que entra sin ella -- o una pista mock, que
   /// nunca trae `assetId` -- se queda sin entrada, y [trackForTrackId]
   /// devuelve `null`: el mismo `null` que `PlaybackController.playTrack` ya
   /// tolera sin romperse.
@@ -132,7 +131,7 @@ class QueueController extends Notifier<QueueState> {
   /// [_tracksById] para que `next()`/`previous()` puedan arrancar audio real
   /// al llegar a una de estas pistas. Omitirlo dejas la cola funcionando
   /// igual que antes -- solo orden e índice -- para quien no tenga esos
-  /// datos (el catálogo simulado de M0).
+  /// datos (el catálogo simulado).
   void setQueue(
     List<String> trackIds, {
     int? startIndex,
@@ -296,8 +295,7 @@ class QueueController extends Notifier<QueueState> {
   /// El shuffle **reordena de verdad** la cola: la pista en reproducción pasa
   /// a ser la primera y todas las demás se barajan detrás. Un interruptor
   /// que se enciende sin cambiar nada sería un control que parece operativo y
-  /// no hace nada, que es justo lo que M0 prohíbe
-  /// (`m0-client-architecture.md` §1.4).
+  /// no hace nada.
   ///
   /// El orden sale de [shuffleRandomProvider]: distinto en cada barajado en
   /// producción, reproducible en las pruebas que lo sustituyen por una semilla.
@@ -345,8 +343,8 @@ class QueueController extends Notifier<QueueState> {
     // dar la vuelta, y lo que la precedía en el orden original queda del lado
     // de lo ya sonado. Si la actual era la última del orden original, "Next
     // up" queda vacío y es correcto. Antes se devolvía la cola entera al orden
-    // original con la actual en su posición de entonces (defecto del owner con
-    // Liked Songs, M10).
+    // original con la actual en su posición de entonces (visto con Liked
+    // Songs).
     //
     // Solo se restauran las pistas que sigan en la cola: entre medias el
     // usuario ha podido quitar alguna o añadir otras nuevas, y esas van al

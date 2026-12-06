@@ -19,9 +19,8 @@ import '../playback/session_volume.dart';
 import '../ui/strings/app_strings.dart';
 import 'toast_controller.dart';
 
-/// Un único `AudioPlayer` para toda la app (`real_audio_playback.dart`
-/// explica por qué uno basta para P7). Vive mientras viva el contenedor de
-/// providers raíz.
+/// Un único `AudioPlayer` para toda la app. Vive mientras viva el contenedor
+/// de providers raíz.
 final Provider<AudioEngine> audioEngineProvider = Provider<AudioEngine>((
   Ref ref,
 ) {

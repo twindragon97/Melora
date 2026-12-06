@@ -1,5 +1,5 @@
 /// Filas que hay que resaltar un momento porque acaban de pasar a descargarse
-/// primero (M15 U3a/U3b, D-240; guia de feedback R1/R8). La clave es el id de la
+/// primero. La clave es el id de la
 /// pista en una lista y `DownloadListRow.key` en Downloads.
 ///
 /// En una lista el orden visible no cambia al rotar (es el del album o la
