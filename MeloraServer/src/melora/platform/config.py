@@ -725,6 +725,24 @@ TRUSTED_PROXIES_ENV = f"{_ENV_PREFIX}TRUSTED_PROXIES"
 # Una red más amplia que estos prefijos confía en casi todo internet aunque no sea /0.
 _WIDEST_TRUSTED_IPV4_PREFIX = 8
 _WIDEST_TRUSTED_IPV6_PREFIX = 16
+# Redes IPv6 cuyos 32 bits finales son una dirección IPv4 (mapeada, compatible y NAT64): un proxy de
+# doble pila las compara con clientes IPv4, así que se juzgan por su prefijo IPv4 equivalente.
+_IPV4_EMBEDDING_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("::ffff:0:0/96"),
+    ipaddress.IPv6Network("::/96"),
+    ipaddress.IPv6Network("64:ff9b::/96"),
+)
+_IPV4_EMBEDDING_PREFIX = 96
+
+
+def _equivalent_ipv4_prefix(network: ipaddress.IPv6Network) -> int | None:
+    """Prefijo IPv4 que cubre una red IPv6 que solapa con un tramo incrustador, o `None`.
+
+    Una red más amplia que el tramo incrustador (p. ej. `::/16`) cubre todo IPv4: prefijo 0.
+    """
+    if any(network.overlaps(embedding) for embedding in _IPV4_EMBEDDING_IPV6_NETWORKS):
+        return max(network.prefixlen, _IPV4_EMBEDDING_PREFIX) - _IPV4_EMBEDDING_PREFIX
+    return None
 
 
 def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
@@ -733,9 +751,11 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
     Vacío significa «ningún proxy de confianza». Se valida aquí y no en Uvicorn porque este
     trata en silencio un elemento mal escrito como un literal que nunca coincide. El comodín
     `*` se rechaza: confiaría en cualquier origen y dejaría falsificar la IP del cliente.
-    Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata. Las redes de
+    Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata. Las redes
     más amplias que /8 (IPv4) o /16 (IPv6), `0.0.0.0/0` y `::/0` incluidas, se rechazan por la
-    misma razón que `*`. Una IP suelta, pública o no, no se ve afectada.
+    misma razón que `*`; las redes IPv6 que incrustan IPv4 (`::ffff:0:0/96`, `::/96`,
+    `64:ff9b::/96`) se juzgan por su prefijo IPv4 equivalente. Una IP suelta, pública o no, no
+    se ve afectada.
     """
     if not raw.strip():
         return ()
@@ -759,6 +779,15 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
                     "confiaría en cualquier origen y dejaría falsificar la IP del cliente; "
                     "indica la red real del proxy."
                 )
+            if isinstance(parsed, ipaddress.IPv6Network):
+                ipv4_prefix = _equivalent_ipv4_prefix(parsed)
+                if ipv4_prefix is not None and ipv4_prefix < _WIDEST_TRUSTED_IPV4_PREFIX:
+                    raise ConfigurationError(
+                        f"{TRUSTED_PROXIES_ENV}: {text!r} incrusta IPv4 y su equivalente IPv4 "
+                        f"(/{ipv4_prefix}) es más amplio que /{_WIDEST_TRUSTED_IPV4_PREFIX}: "
+                        "confiaría en cualquier origen y dejaría falsificar la IP del cliente; "
+                        "indica la red real del proxy."
+                    )
         canonical = str(parsed)
         if canonical not in entries:
             entries.append(canonical)

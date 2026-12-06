@@ -173,6 +173,23 @@ def test_el_tope_de_amplitud_acepta_redes_en_el_limite_e_ips_concretas(allowed: 
     assert parse_trusted_proxies(allowed) == (allowed,)
 
 
+@pytest.mark.parametrize(
+    "embedding",
+    ["::ffff:0:0/96", "::/96", "64:ff9b::/96", "::ffff:0:0/103", "::/16"],
+)
+def test_una_red_ipv6_que_incrusta_ipv4_se_juzga_por_su_prefijo_ipv4(embedding: str) -> None:
+    with pytest.raises(ConfigurationError, match="equivalente IPv4"):
+        parse_trusted_proxies(embedding)
+
+
+@pytest.mark.parametrize(
+    "allowed",
+    ["::ffff:10.0.0.0/104", "::ffff:203.0.113.7", "64:ff9b::cb00:7100/120", "fd00::/16", "2001:db8::/32"],
+)
+def test_las_redes_ipv6_con_ipv4_incrustado_estrecho_y_las_ajenas_se_aceptan(allowed: str) -> None:
+    assert len(parse_trusted_proxies(allowed)) == 1
+
+
 def test_la_variable_llega_a_los_ajustes_al_cargarlos(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     isolate_from_real_dotenv(monkeypatch, tmp_path)
     for password_env in (OWNER_PASSWORD_ENV, APP_PASSWORD_ENV, WORKER_PASSWORD_ENV, BACKUP_PASSWORD_ENV):

@@ -7341,10 +7341,13 @@ Abierto (bajo):
   rechaza el prefijo 0.
 - **[CERRADO 2026-12-06, P10b]** B. Faltaba la prueba del camino activado; ahora quitar `trusted_proxies` de
   `load_settings()` o de `run()` pone una prueba en rojo.
-- D. (Revisión y auditoría de D-445 y `ws="none"`, PASS las dos.) Las redes IPv6 que incrustan IPv4
-  (`::ffff:0:0/96`, `::/96`, `64:ff9b::/96`) pasan el tope /16 y confían en todo IPv4 si el proxy es de doble pila.
-  Arreglo previsto: juzgarlas por su prefijo IPv4 equivalente (`prefixlen - 96 >= 8`). `2002::/16` (6to4) queda
-  anotado: la dirección 6to4 la tiene el cliente, no la escribe nadie.
+- **[CERRADO 2026-12-06]** D. (Revisión y auditoría de D-445 y `ws="none"`, PASS las dos.) Las redes IPv6 que
+  incrustan IPv4 (`::ffff:0:0/96`, `::/96`, `64:ff9b::/96`) pasaban el tope /16 y confiaban en todo IPv4 si el proxy
+  es de doble pila. Ahora toda red IPv6 que solape con esos tramos se juzga por su prefijo IPv4 equivalente (y por
+  eso `::/16` también se rechaza). `2002::/16` (6to4) queda anotado: la dirección 6to4 la tiene el cliente.
+- G. (Revisión de P13b.) Cada corte por plazo del stream SSE deja además un ERROR de Uvicorn, «ASGI callable returned
+  without completing response.»: esperado; P19 debe decirlo. La prueba de la constante del plazo importa
+  `fastapi.sse._PING_INTERVAL`, privado: si FastAPI lo renombra, el `ImportError` tumba la recogida del fichero.
 - E. Con `ws="none"`, cada intento de upgrade escribe en `uvicorn.error` «Unsupported upgrade request.» y «No
   supported WebSocket library detected. Please use pip install…»: sin IP, pero el segundo invita a instalar algo que
   ya está y no cambiaría nada. P19 debe decir que es esperado. Ninguna parte de Melora usa WebSockets; el día que se
