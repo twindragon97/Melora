@@ -7408,3 +7408,8 @@ Revisión y auditoría de `f191edc9` (P14a): PASS las dos. Los arreglos de la re
   ningún latido. El de mantenimiento es sólo una línea de log, y el de descargas renueva `lease_expires_at` de cada
   job. Se quitó en vez de exportar un NaN permanente. Para tenerla, el worker tendría que guardar el latido, con su
   migración y su GRANT. `melora_metrics_refresh_success_timestamp_seconds` dice si los valores están viejos.
+- G. (Auditoría de P14b, PASS.) En una instancia de uno o dos usuarios, lo agregado equivale casi a lo individual.
+  Se ve cuándo hay alguien conectado (`melora_sse_connections`), si la cola falla o está llena
+  (`melora_download_jobs`) y la hora de las copias. P19 debe decir que el puerto **no se publica fuera de la red
+  interna**. `count(*) GROUP BY state` recorre `acquisition_job` entera cada 15 s: hoy es barato, y con una tabla muy
+  grande pediría un índice.

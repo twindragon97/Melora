@@ -602,6 +602,18 @@ def build_last_good_backup_at(
     return last_good_backup_at
 
 
+def build_metrics_sources(
+    engine: AsyncEngine, backup_dir: str, *, sse_connections: Callable[[], int]
+) -> MetricsSources:
+    """Las fuentes del refresco de métricas; el pool se lee del motor en cada llamada."""
+    return MetricsSources(
+        download_job_counts=build_download_job_counter(engine),
+        last_good_backup_at=build_last_good_backup_at(engine, backup_dir),
+        sse_connections=sse_connections,
+        db_pool_in_use=lambda: engine.sync_engine.pool.checkedout(),
+    )
+
+
 def build_backup_request_auditor(engine: AsyncEngine) -> Callable[[UUID, UUID], Awaitable[None]]:
     """El apunte de D-397: un admin pulso «Back up now». Estricto: si no se escribe, la pasada no arranca.
 
@@ -1878,11 +1890,10 @@ def create_app(
         if metrics is None
         else MetricsRefresher(
             metrics,
-            MetricsSources(
-                download_job_counts=build_download_job_counter(app_engine),
-                last_good_backup_at=build_last_good_backup_at(app_engine, resolved_settings.backup_dir),
+            build_metrics_sources(
+                app_engine,
+                resolved_settings.backup_dir,
                 sse_connections=lambda: len(app.state.stream_registry),
-                db_pool_in_use=lambda: app_engine.sync_engine.pool.checkedout(),
             ),
         )
     )

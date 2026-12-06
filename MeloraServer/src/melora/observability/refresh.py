@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,11 @@ from melora.observability.metrics import ApiMetrics
 logger = logging.getLogger(__name__)
 
 METRICS_REFRESH_SECONDS = 15.0
+# Menor que el intervalo: una lectura de base o disco que no contesta cuenta como fallo de esa fuente.
+READ_TIMEOUT_SECONDS = 10.0
+# Escanear las copias recorre el disco y registra un aviso por cada directorio descartado, así que
+# se hace mucho menos a menudo que el resto.
+BACKUP_REFRESH_SECONDS = 600.0
 
 _COUNT_JOBS_BY_STATE_SQL = text("SELECT state, count(*) AS total FROM acquisition_job GROUP BY state")
 
@@ -61,10 +67,16 @@ class MetricsRefresher:
         sources: MetricsSources,
         *,
         interval_seconds: float = METRICS_REFRESH_SECONDS,
+        read_timeout_seconds: float = READ_TIMEOUT_SECONDS,
+        backup_interval_seconds: float = BACKUP_REFRESH_SECONDS,
     ) -> None:
         self._metrics = metrics
         self._sources = sources
         self._interval_seconds = interval_seconds
+        self._read_timeout_seconds = read_timeout_seconds
+        self._backup_interval_seconds = backup_interval_seconds
+        self._last_backup_read: float | None = None
+        self._failing: dict[str, str] = {}
         self._task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
@@ -87,21 +99,43 @@ class MetricsRefresher:
             await asyncio.sleep(self._interval_seconds)
 
     async def refresh_once(self) -> None:
-        results = (
-            await self._read("jobs de descarga", self._refresh_download_jobs),
-            await self._read("última copia de seguridad", self._refresh_backup),
+        # Primero lo que vive en memoria: una base o un disco colgados no deben dejarlo sin actualizar.
+        results = [
             await self._read("streams SSE", self._refresh_sse),
             await self._read("pool de la base", self._refresh_pool),
-        )
-        if all(results):
+            await self._read("jobs de descarga", self._refresh_download_jobs, timeout=self._read_timeout_seconds),
+        ]
+        if self._backup_is_due():
+            results.append(
+                await self._read(
+                    "última copia de seguridad", self._refresh_backup, timeout=self._read_timeout_seconds
+                )
+            )
+        # Una fuente que falló y aún no se ha vuelto a leer (las copias) sigue contando como fallo.
+        if all(results) and not self._failing:
             self._metrics.refresh_success_timestamp.set(datetime.now(UTC).timestamp())
 
-    async def _read(self, what: str, refresh: Callable[[], Awaitable[None]]) -> bool:
-        try:
-            await refresh()
-        except Exception as exc:  # noqa: BLE001 - una lectura rota no tumba la tarea ni las demás
-            logger.warning("No se pudo refrescar la métrica de %s (%s)", what, type(exc).__name__)
+    def _backup_is_due(self) -> bool:
+        now = time.monotonic()
+        if self._last_backup_read is not None and now - self._last_backup_read < self._backup_interval_seconds:
             return False
+        self._last_backup_read = now
+        return True
+
+    async def _read(
+        self, what: str, refresh: Callable[[], Awaitable[None]], *, timeout: float | None = None
+    ) -> bool:
+        try:
+            await asyncio.wait_for(refresh(), timeout)
+        except Exception as exc:  # noqa: BLE001 - una lectura rota no tumba la tarea ni las demás
+            error_type = type(exc).__name__
+            # Una fuente que falla siempre avisaría cada pasada: sólo se avisa al cambiar el estado.
+            if self._failing.get(what) != error_type:
+                logger.warning("No se pudo refrescar la métrica de %s (%s)", what, error_type)
+            self._failing[what] = error_type
+            return False
+        if self._failing.pop(what, None) is not None:
+            logger.info("La métrica de %s vuelve a refrescarse", what)
         return True
 
     async def _refresh_download_jobs(self) -> None:

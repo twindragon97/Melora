@@ -107,6 +107,114 @@ def test_sin_copia_buena_el_instante_es_cero() -> None:
     assert _plain(metrics, "melora_backup_last_success_timestamp_seconds") == 0
 
 
+def test_si_las_copias_buenas_desaparecen_el_instante_vuelve_a_cero() -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+    refresher = MetricsRefresher(metrics, sources.as_sources(), backup_interval_seconds=0)
+    asyncio.run(refresher.refresh_once())
+    assert _plain(metrics, "melora_backup_last_success_timestamp_seconds") == _BACKUP_AT.timestamp()
+
+    sources.backup_at = None
+    asyncio.run(refresher.refresh_once())
+
+    assert _plain(metrics, "melora_backup_last_success_timestamp_seconds") == 0
+
+
+def test_las_copias_no_se_escanean_en_cada_pasada() -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+    calls = 0
+
+    async def counting_backup() -> datetime | None:
+        nonlocal calls
+        calls += 1
+        return _BACKUP_AT
+
+    refresher = MetricsRefresher(
+        metrics,
+        MetricsSources(
+            download_job_counts=sources.download_job_counts,
+            last_good_backup_at=counting_backup,
+            sse_connections=lambda: 0,
+            db_pool_in_use=lambda: 0,
+        ),
+        backup_interval_seconds=3600,
+    )
+    for _ in range(3):
+        asyncio.run(refresher.refresh_once())
+
+    assert calls == 1
+    assert _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds") > 0
+
+
+def test_una_copia_que_fallo_sigue_contando_como_fallo_en_las_pasadas_que_no_la_leen() -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+
+    async def broken_backup() -> datetime | None:
+        raise OSError("disco")
+
+    refresher = MetricsRefresher(
+        metrics,
+        MetricsSources(
+            download_job_counts=sources.download_job_counts,
+            last_good_backup_at=broken_backup,
+            sse_connections=lambda: 0,
+            db_pool_in_use=lambda: 0,
+        ),
+        backup_interval_seconds=3600,
+    )
+    for _ in range(3):
+        asyncio.run(refresher.refresh_once())
+
+    assert _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds") == 0
+
+
+def test_un_fallo_repetido_avisa_una_vez_y_al_recuperarse_informa(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+    refresher = MetricsRefresher(metrics, sources.as_sources(), backup_interval_seconds=0)
+    sources.database_down = True
+    with caplog.at_level(logging.INFO):
+        for _ in range(5):
+            asyncio.run(refresher.refresh_once())
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 2  # una por fuente rota (jobs y copias), no una por pasada
+        sources.database_down = False
+        asyncio.run(refresher.refresh_once())
+
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
+    assert len([r for r in caplog.records if r.levelno == logging.INFO]) == 2
+
+
+def test_una_lectura_de_base_colgada_no_impide_actualizar_sse_y_pool() -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+
+    async def hanging_jobs() -> Mapping[str, int]:
+        await asyncio.sleep(3600)
+        return {}
+
+    refresher = MetricsRefresher(
+        metrics,
+        MetricsSources(
+            download_job_counts=hanging_jobs,
+            last_good_backup_at=sources.last_good_backup_at,
+            sse_connections=lambda: 7,
+            db_pool_in_use=lambda: 5,
+        ),
+        read_timeout_seconds=0.05,
+    )
+
+    asyncio.run(asyncio.wait_for(refresher.refresh_once(), 2))
+
+    assert _plain(metrics, "melora_sse_connections") == 7
+    assert _plain(metrics, "melora_db_pool_in_use") == 5
+    assert _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds") == 0
+
+
 def test_si_la_base_falla_se_conservan_los_valores_y_se_avisa_sin_volcar_el_mensaje(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -177,6 +285,20 @@ def test_sin_puerto_de_metricas_la_app_no_crea_el_refresco() -> None:
 
     assert create_app().state.metrics_refresher is None
     assert isinstance(create_app(metrics=ApiMetrics(version="t")).state.metrics_refresher, MetricsRefresher)
+
+
+def test_la_fuente_del_pool_lee_los_enganchados_del_motor() -> None:
+    from types import SimpleNamespace
+
+    from melora.interfaces.http.app import build_metrics_sources
+
+    engine = SimpleNamespace(sync_engine=SimpleNamespace(pool=SimpleNamespace(checkedout=lambda: 6)))
+    metrics = ApiMetrics(version="t")
+    sources = build_metrics_sources(engine, "unused", sse_connections=lambda: 0)  # type: ignore[arg-type]
+
+    asyncio.run(MetricsRefresher(metrics, sources).refresh_once())
+
+    assert _plain(metrics, "melora_db_pool_in_use") == 6
 
 
 def test_las_fuentes_en_memoria_de_la_app_leen_el_registro_de_streams_y_el_pool() -> None:
