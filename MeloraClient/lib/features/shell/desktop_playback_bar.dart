@@ -1,4 +1,4 @@
-/// Barra de reproducción del shell de escritorio (D:L762-797): portada y
+/// Barra de reproducción del shell de escritorio: portada y
 /// título, transporte y progreso, calidad del asset, cola y volumen.
 ///
 /// También define [DesktopLikeButton], que reutiliza `desktop_right_panel.dart`
@@ -47,7 +47,7 @@ class DesktopPlaybackBar extends ConsumerWidget {
     );
     // El estado de reproducción ya trae la pista que suena cuando quien la
     // puso a sonar la tenía a mano (`playTrack(..., track: ...)`); solo si
-    // nadie se la dio se cae al catálogo simulado de M0, donde una pista del
+    // nadie se la dio se cae al catálogo simulado, donde una pista del
     // servidor nunca está. Mismo criterio que el mini-player móvil.
     final Track? track =
         playback.track ??

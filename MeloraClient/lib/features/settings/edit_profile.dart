@@ -1,12 +1,12 @@
-/// «Edit profile» (M24a-1b C3, D-334.4): nombre visible y foto. No tiene marco
-/// propio; usa la hoja inferior en móvil y el diálogo en escritorio de
+/// «Edit profile»: nombre visible y foto. No tiene pantalla
+/// propia; usa la hoja inferior en móvil y el diálogo en escritorio de
 /// `showMeloraSheet`, con «Remove photo» dentro.
 ///
 /// Elegir o quitar la foto sólo la deja preparada, con vista previa local en la
 /// hoja; «Save» lo aplica todo (primero la foto, luego el nombre) y cerrar la
 /// hoja lo descarta, como el editar-perfil de Spotify. Si la foto falla no se
 /// envía el nombre. Los errores quedan en la hoja hasta el siguiente intento, y
-/// un fallo de red o de servidor deja un aviso persistente (guía de feedback §3).
+/// un fallo de red o de servidor deja un aviso persistente.
 library;
 
 import 'dart:typed_data';
@@ -284,7 +284,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
   @override
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
-    // R11: con movimiento reducido no hay rueda; el texto «Saving…» basta.
+    // Con movimiento reducido no hay rueda; el texto «Saving…» basta.
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;

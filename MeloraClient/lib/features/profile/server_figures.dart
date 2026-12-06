@@ -1,7 +1,7 @@
-/// Cifras de la tarjeta del servidor (M24b C1, maquetas 01a-01e y D01a-D01e).
+/// Cifras de la tarjeta del servidor.
 ///
 /// Salen únicamente de `GET /server/stats`: ninguna cifra viene del mock. Las
-/// ve cualquier usuario (D-357.3). Móvil y escritorio comparten el modelo y la
+/// ve cualquier usuario. Móvil y escritorio comparten el modelo y la
 /// fila de cifras; cada shell pinta su propia tarjeta y sus textos de error.
 library;
 
@@ -49,7 +49,8 @@ class ServerCardView {
   final List<ServerFigure> figures;
 }
 
-/// Tabla de estados a-e de `m24b-instance.md` §1.
+/// Cifras y versión de la tarjeta según la fase: carga (esqueleto), fallo
+/// (guiones en gris) o estadísticas aplicadas, con o sin datos de disco.
 ServerCardView buildServerCardView(
   AsyncValue<ServerStatsResult> result, {
   required bool isDesktop,

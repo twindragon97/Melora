@@ -1,8 +1,7 @@
-/// «Change password» (marco 10 del móvil y D10 de escritorio de
-/// `docs/design/m24a-*.html`), conectado a `POST /api/v1/me/password`.
+/// «Change password», conectado a `POST /api/v1/me/password`.
 ///
 /// Los errores del servidor quedan **bajo el campo** al que se refieren y se
-/// mantienen hasta que el usuario edita ese campo (R4 de la guía de feedback):
+/// mantienen hasta que el usuario edita ese campo:
 /// la contraseña actual errónea es un `403` y no cierra la sesión, y la
 /// política incumplida llega con el texto del servidor.
 library;
@@ -40,7 +39,7 @@ class ChangePasswordScreen extends StatelessWidget {
   }
 }
 
-/// Diálogo de escritorio (D10), con «Cancel» y el botón de guardar.
+/// Diálogo de escritorio, con «Cancel» y el botón de guardar.
 Future<void> showChangePasswordDialog(BuildContext context) {
   return showDialog<void>(
     context: context,

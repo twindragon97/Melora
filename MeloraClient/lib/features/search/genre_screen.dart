@@ -1,4 +1,4 @@
-/// Página de género (M7 C7, §3.1.3): se abre desde una casilla de Browse.
+/// Página de género: se abre desde una casilla de Browse.
 ///
 /// Misma estructura que `external_album_screen.dart`: `DetailScaffold` sin
 /// Play ni Shuffle (no hay lista propia que reproducir), sin portada y

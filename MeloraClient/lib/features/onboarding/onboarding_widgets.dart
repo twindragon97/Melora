@@ -1,5 +1,5 @@
-/// Piezas comunes de las pantallas de acceso, copiadas del prototipo
-/// (M:L58-127): fondo con halo y banner de estado con punto de color. Los
+/// Piezas comunes de las pantallas de acceso, copiadas del prototipo:
+/// fondo con halo y banner de estado con punto de color. Los
 /// campos de texto están en `ui/field_box.dart`.
 library;
 
@@ -40,7 +40,7 @@ class OnboardingBackground extends StatelessWidget {
   }
 }
 
-/// Banner de estado de la conexión (M:L71-77): punto de color, título y
+/// Banner de estado de la conexión: punto de color, título y
 /// explicación, sobre un fondo teñido del mismo color.
 class StatusBanner extends StatelessWidget {
   const StatusBanner({
@@ -57,7 +57,7 @@ class StatusBanner extends StatelessWidget {
   final String? message;
 
   /// Sustituye al punto de color: para avisos que no deben depender sólo del
-  /// color (ui-feedback R10).
+  /// color.
   final IconData? icon;
 
   /// Lo anuncia el lector de pantalla al aparecer (región viva). Por defecto

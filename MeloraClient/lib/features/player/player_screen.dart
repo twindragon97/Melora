@@ -1,16 +1,17 @@
-/// Reproductor completo del móvil, copiado del prototipo (M:L723-760).
+/// Reproductor completo del móvil, copiado del prototipo.
 ///
 /// Anatomía: fondo teñido con el color de la portada; arriba, cerrar, "Now
 /// playing" y la cola; la portada a todo el ancho; título, artista y corazón;
 /// barra de progreso de 6 px con su punto brillante y los tiempos; los cinco
 /// controles con el play de 72 px; y al pie "Add to playlist" y "Queue".
 ///
-/// **En M0 no hay audio**: la posición avanza con un planificador
-/// determinista. Eso deja ver el estado visual sin fingir que suena algo.
+/// La posición la expone `PlaybackController`: en una pista real viene del
+/// motor de audio y en una pista del catálogo simulado avanza con un
+/// planificador determinista.
 ///
-/// `D-37` permite enseñar la ficha técnica real del asset; el prototipo móvil
-/// no la tiene en esta pantalla y se deja fuera para ser fiel al diseño. La
-/// ficha técnica está en el panel del escritorio.
+/// La ficha técnica real del asset no se enseña en esta pantalla: el prototipo
+/// móvil no la tiene y se deja fuera para ser fiel al diseño. Está en el panel
+/// del escritorio.
 library;
 
 import 'dart:async';
@@ -39,7 +40,7 @@ import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_scaffold.dart';
 
-/// Tope de la portada en píxeles lógicos (D-247.3): nunca hace falta más de
+/// Tope de la portada en píxeles lógicos: nunca hace falta más de
 /// 1200 px físicos, y los 400 lógicos mantienen intactos los móviles (el mayor
 /// mide 386).
 double _playerCoverCap(double devicePixelRatio) =>
@@ -64,8 +65,8 @@ class PlayerScreen extends ConsumerWidget {
     );
     // El estado de reproducción ya trae la pista que suena cuando quien la
     // puso a sonar la tenía a mano (`playTrack(..., track: ...)`); solo si
-    // nadie se la dio se cae al catálogo simulado de M0, donde una pista del
-    // servidor nunca está (D-122, mismo criterio que el mini-player móvil).
+    // nadie se la dio se cae al catálogo simulado, donde una pista del
+    // servidor nunca está (mismo criterio que el mini-player móvil).
     final Track? track =
         playback.track ??
         (playback.currentTrackId == null
@@ -239,7 +240,7 @@ class PlayerScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          // Pista externa (sin id de catálogo, D-188) o sin
+                          // Pista externa (sin id de catálogo) o sin
                           // permiso: no hay corazón, y el título ocupa el
                           // ancho.
                           if (!track.isExternal &&
@@ -280,8 +281,7 @@ class PlayerScreen extends ConsumerWidget {
                       _Transport(playback: playback, controller: controller),
                       // Distancia fija a los controles: en el prototipo los botones van
                       // al fondo (`margin-top: auto`), y en móviles más altos que su
-                      // maqueta de 812 px eso abría un hueco enorme (petición del
-                      // owner, 2026-09-22). El bloque entero se centra en su lugar.
+                      // maqueta de 812 px eso abría un hueco enorme. El bloque entero se centra en su lugar.
                       const SizedBox(height: 32),
                       Row(
                         children: <Widget>[
@@ -316,7 +316,7 @@ class PlayerScreen extends ConsumerWidget {
   }
 }
 
-/// Botón circular translúcido (M:L726, L739).
+/// Botón circular translúcido.
 class _CircleButton extends StatelessWidget {
   const _CircleButton({
     required this.icon,
@@ -356,7 +356,7 @@ class _CircleButton extends StatelessWidget {
   }
 }
 
-/// Barra de progreso (M:L741-747): pista de 6 px, relleno con degradado, punto
+/// Barra de progreso: pista de 6 px, relleno con degradado, punto
 /// blanco con brillo rosa y los tiempos debajo. Se puede tocar o arrastrar
 /// para ir a otro punto.
 class _ProgressBar extends StatelessWidget {
@@ -452,7 +452,7 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// Controles (M:L748-754): shuffle y repeat en azul cuando están activos,
+/// Controles: shuffle y repeat en azul cuando están activos,
 /// anterior y siguiente en blanco, y el play grande con degradado.
 class _Transport extends StatelessWidget {
   const _Transport({required this.playback, required this.controller});
@@ -568,7 +568,7 @@ class _TransportIcon extends StatelessWidget {
   }
 }
 
-/// Botón del pie (M:L756-757): 46 px, radio 14, relleno y borde suaves.
+/// Botón del pie: 46 px, radio 14, relleno y borde suaves.
 class _FooterButton extends StatelessWidget {
   const _FooterButton({required this.label, required this.onTap});
 

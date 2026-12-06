@@ -1,5 +1,5 @@
 /// Anatomía común de las subvistas de perfil, ajustes y administración del
-/// prototipo móvil (M:L522-618): "‹" y título, insignia de administración,
+/// prototipo móvil: "‹" y título, insignia de administración,
 /// texto de entrada, y debajo las piezas que cada subvista necesite —tarjeta
 /// de avatar, rejilla de cifras, barra de disco, grupos de filas— con el botón
 /// de acción al final.
@@ -32,7 +32,7 @@ class SubPage extends ConsumerWidget {
     super.key,
   });
 
-  /// Miga sobre el título en escritorio (`.crumb` de M24b D03+). En móvil no se
+  /// Miga sobre el título en escritorio (`.crumb` de la maqueta). En móvil no se
   /// usa: el «‹» ya vuelve a la pantalla anterior.
   final Widget? desktopBreadcrumb;
 
@@ -42,12 +42,12 @@ class SubPage extends ConsumerWidget {
   /// aunque el contenido quepa en la pantalla.
   final Future<void> Function()? onRefresh;
 
-  /// Botón a la derecha del título en escritorio (`.hdr` de D01). En móvil no
+  /// Botón a la derecha del título en escritorio (`.hdr` de la maqueta). En móvil no
   /// se usa: la acción va al final de [children].
   final Widget? desktopHeaderAction;
   final String? lead;
 
-  /// Insignia ámbar "Admin" bajo el título (M:L527-531).
+  /// Insignia ámbar "Admin" bajo el título.
   final bool isAdmin;
 
   /// Título de 23 px, el de Ajustes y Last.fm; las subvistas usan 21 px.
@@ -140,7 +140,7 @@ class SubPage extends ConsumerWidget {
   }
 }
 
-/// Insignia "ADMIN" con punto ámbar (M:L489-491).
+/// Insignia "ADMIN" con punto ámbar.
 class AdminBadge extends StatelessWidget {
   const AdminBadge({super.key});
 
@@ -178,7 +178,7 @@ class AdminBadge extends StatelessWidget {
   }
 }
 
-/// Una cifra de la rejilla de dos columnas (M:L549-556).
+/// Una cifra de la rejilla de dos columnas.
 class SubPageStat {
   const SubPageStat({
     required this.label,
@@ -271,11 +271,11 @@ enum SubPageActionStyle {
   /// Rojo sólido: "Sign out everywhere".
   destructive,
 
-  /// Rojo suave con borde: "Sign out" de Ajustes (M:L650).
+  /// Rojo suave con borde: "Sign out" de Ajustes.
   destructiveSoft,
 }
 
-/// Botón de acción al pie de una subvista: 50 px, radio 15 (M:L615).
+/// Botón de acción al pie de una subvista: 50 px, radio 15.
 class SubPageAction extends StatelessWidget {
   const SubPageAction({
     required this.label,

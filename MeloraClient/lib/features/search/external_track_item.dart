@@ -3,7 +3,7 @@
 ///
 /// No tiene `track_id`: su `Track.id` es el `video_id`. Por eso su única
 /// acción es Download, y esa **no** pasa por `handleTrackAction` sino por
-/// [requestExternalDownload] (`POST /me/downloads/search-result`, hallazgo B5).
+/// [requestExternalDownload] (`POST /me/downloads/search-result`).
 library;
 
 import 'package:flutter/widgets.dart' show BuildContext;
@@ -173,8 +173,8 @@ Future<void> handleExternalAction(
 /// en esta sesión y los permisos de quien mira.
 TrackListItem watchExternalItem(WidgetRef ref, TrackListItem item) {
   // Lo pedido en esta sesión sólo cubre la petición en vuelo: mientras vuela
-  // se pinta el optimista (R16-M2) y en cuanto vuelve, si el almacén conoce la
-  // fila, manda él (M19 C9b-M2).
+  // se pinta el optimista y en cuanto vuelve, si el almacén conoce la
+  // fila, manda él.
   final ExternalDownloadState downloads = ref.watch(
     externalDownloadControllerProvider,
   );

@@ -1,4 +1,4 @@
-/// Canjear un reset de credencial sin sesión (M24a-4 C2).
+/// Canjear un reset de credencial sin sesión.
 ///
 /// Un solo paso: código o enlace, contraseña nueva y su confirmación. Los
 /// marcos no dibujan esta pantalla (desviación): se compone con los mismos

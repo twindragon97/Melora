@@ -1,24 +1,22 @@
-/// Shell de escritorio, copiado del prototipo (`Melora App Desktop.dc.html`,
-/// D:L26-117 y D:L665-797): barra de título, sidebar de 250 px, área
-/// principal, panel derecho de 312 px y barra de reproducción.
+/// Shell de escritorio, copiado del prototipo: barra de título, sidebar de 250 px,
+/// área principal, panel derecho de 312 px y barra de reproducción.
 ///
 /// Diferencias con el prototipo, por decisión:
 /// - Windows usa su propio cromo de ventana: no se dibujan los semáforos de
 ///   macOS.
 /// - Sin los botones EN/ES de la barra de título: el idioma vive solo en
-///   Appearance y M0 entrega solo inglés (§9.3, petición del owner del
-///   2026-09-22 de no repetir ajustes).
+///   Appearance, para no repetir ajustes.
 /// - Sin la entrada "Playlist" del sidebar, que en el prototipo solo era un
 ///   atajo a una playlist de ejemplo.
 /// - Los iconos del sidebar son los mismos que los de la barra móvil (casa,
 ///   lupa…), con el mismo estado activo, en lugar de cuadrados y círculos.
-/// - La ficha de "Now playing" enseña la ficha técnica **real** del asset
-///   (`D-37`), no tamaño ni reproducciones inventados.
+/// - La ficha de "Now playing" enseña la ficha técnica **real** del asset,
+///   no tamaño ni reproducciones inventados.
 ///
 /// Este fichero solo ensambla el chasis (título, cuerpo, panel derecho
 /// flotante o en fila, barra de reproducción, toast) y el estado que
 /// comparten esas piezas. Cada región vive en su propio fichero, partido por
-/// responsabilidad y no por tamaño (F8, deuda de M0 §7):
+/// responsabilidad y no por tamaño:
 /// - `desktop_title_bar.dart`
 /// - `desktop_sidebar.dart`
 /// - `desktop_right_panel.dart`
@@ -52,7 +50,7 @@ import 'desktop_sidebar.dart';
 import 'desktop_title_bar.dart';
 
 /// Alto de la barra de título: 36 px de caja de búsqueda y 11 px arriba y
-/// abajo (D:L29). Lo usa también `desktop_title_bar.dart`.
+/// abajo. Lo usa también `desktop_title_bar.dart`.
 const double desktopTitleBarHeight = 58;
 
 /// Pestaña visible del panel derecho. Pública porque `desktop_right_panel.dart`
@@ -60,7 +58,7 @@ const double desktopTitleBarHeight = 58;
 enum DesktopRightPanelTab { nowPlaying, queue }
 
 /// Descargas activas **del usuario** según el servidor (descargándose más en
-/// cola, spec §5). Escucharlo mantiene vivo el sondeo de `GET /me/downloads`.
+/// cola). Escucharlo mantiene vivo el sondeo de `GET /me/downloads`.
 ///
 /// Compartida por la barra de título (`_DownloadsChip`) y el sidebar (la
 /// insignia de la entrada "Downloads"), así que vive aquí en vez de
@@ -198,7 +196,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
         },
         child: Focus(
           autofocus: true,
-          // Nota (2026-10-12): este `Focus` **no** era la causa del árbol de
+          // Este `Focus` **no** era la causa del árbol de
           // semántica mal formado que rompía el puente de accesibilidad de
           // Windows, aunque su nodo (`actions: focus`, `flags: isFocusable`)
           // lo señalara. Se probó `includeSemantics: false` aquí y el árbol
@@ -223,8 +221,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               // límite de semántica) se fusionaban hacia arriba en un único
               // nodo compartido -- y ese nodo terminaba siendo el padre del
               // nodo `scopesRoute` de la página, en vez de su hermano. Un nodo
-              // de control no debe parentar la ruta (D:2026-10-12, informe de
-              // accesibilidad de Windows). `explicitChildNodes` obliga a cada
+              // de control no debe parentar la ruta (puente de accesibilidad de
+              // Windows). `explicitChildNodes` obliga a cada
               // trozo de contenido a anotar su propio nodo en vez de colarse
               // en el primero que encuentre fusionable.
               //
@@ -323,7 +321,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   }
 }
 
-/// Toast de escritorio (D:L826-831).
+/// Toast de escritorio.
 class _Toast extends StatelessWidget {
   const _Toast({required this.message, required this.actions});
 

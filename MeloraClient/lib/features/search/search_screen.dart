@@ -1,4 +1,4 @@
-/// Búsqueda del móvil, copiada del prototipo (M:L220-284).
+/// Búsqueda del móvil, copiada del prototipo.
 ///
 /// En reposo: título, caja de búsqueda con su anillo, chips, "Recent searches"
 /// con el icono circular y la rejilla "Browse" de tiles de degradado. Con
@@ -6,10 +6,10 @@
 /// explicación.
 ///
 /// El reparto y el estado de cada fila los calcula `CatalogController`, que ya
-/// proyecta la disponibilidad por usuario (`D-83`): una descarga ajena aparece
+/// proyecta la disponibilidad por usuario: una descarga ajena aparece
 /// como no disponible y sin progreso. **Esta pantalla no deriva estado.**
 ///
-/// `D-30`: si lo que se pega es una URL de playlist de Spotify, en vez de
+/// Si lo que se pega es una URL de playlist de Spotify, en vez de
 /// buscar se ofrece importarla.
 library;
 
@@ -59,7 +59,7 @@ List<String> get _filterLabels => <String>[
 ];
 
 /// Degradado de cada tile de Browse, por orden, como en el prototipo
-/// (M:L1450; D-151.2 deja solo Rock, Metal y Classics).
+/// (solo Rock, Metal y Classics).
 const List<String> _browseGradients = <String>['thunder', 'puppets', 'zep'];
 
 class SearchScreen extends ConsumerStatefulWidget {
@@ -80,7 +80,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _onQueryChanged() {
     final String link = _query.text.trim();
-    // D-30: un enlace de Spotify no se busca, abre la importación. La caja
+    // Un enlace de Spotify no se busca, abre la importación. La caja
     // se vacía para que al volver no quede el enlace pegado.
     if (isSpotifyLink(link)) {
       _query.clear();
@@ -159,7 +159,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
-/// Caja de búsqueda (M:L224-230): 52 px, radio 16, borde azul, un anillo a la
+/// Caja de búsqueda: 52 px, radio 16, borde azul, un anillo a la
 /// izquierda y un botón redondo para borrar cuando hay texto.
 class _SearchBox extends StatelessWidget {
   const _SearchBox({
@@ -236,7 +236,7 @@ class _SearchBox extends StatelessWidget {
   }
 }
 
-/// Reposo (M:L238-258): búsquedas recientes y Browse.
+/// Reposo: búsquedas recientes y Browse.
 class _Idle extends ConsumerWidget {
   const _Idle({required this.onSearch});
 
@@ -342,7 +342,7 @@ class _Idle extends ConsumerWidget {
   }
 }
 
-/// Tile de Browse (M:L253): 86 px de alto, degradado, nombre abajo a la
+/// Tile de Browse: 86 px de alto, degradado, nombre abajo a la
 /// izquierda.
 class _BrowseTile extends StatelessWidget {
   const _BrowseTile({required this.tile, required this.gradientKey});
@@ -377,10 +377,10 @@ class _BrowseTile extends StatelessWidget {
   }
 }
 
-/// Resultados (M:L260-282), pintados desde `SearchController` (M7 C4).
+/// Resultados, pintados desde `SearchController`.
 ///
-/// Sin resultado destacado (D-159: el prototipo no lo tiene, aunque el
-/// contrato traiga `top_result`). Cada tipo tiene sus dos secciones, «On your
+/// Sin resultado destacado (el prototipo no lo tiene, aunque la respuesta
+/// traiga `top_result`). Cada tipo tiene sus dos secciones, «On your
 /// server» y «Not on your server yet», y un artista o álbum puede salir en
 /// las dos: no se deduplica. Con `external.status` distinto de `ok` lo
 /// local se pinta igual y la parte externa dice que no está disponible.
@@ -433,7 +433,7 @@ class _Results extends ConsumerWidget {
         (showArtists && !response.artists.isEmpty) ||
         (showAlbums && !response.albums.isEmpty);
     final ExternalStatus externalStatus = response.externalStatus;
-    // §3.1.2: la consulta se graba al actuar sobre uno de sus resultados.
+    // La consulta se graba al actuar sobre uno de sus resultados.
     void recordSearch() => ref
         .read(recentSearchesControllerProvider.notifier)
         .recordCurrentSearch();
@@ -598,7 +598,7 @@ class _TypeSection extends StatelessWidget {
   }
 }
 
-/// Pista del catálogo: la `TrackRow` de M6, con su reproducción.
+/// Pista del catálogo: la `TrackRow`, con su reproducción.
 class _LocalTrackRow extends ConsumerWidget {
   const _LocalTrackRow({required TrackListItem item}) : _item = item;
 
@@ -653,7 +653,7 @@ class _ExternalTrackRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // `watchExternalItem` ya aplica el almacén en su rama: volver a aplicarlo
-    // encima pisaría el optimista de la petición en vuelo (R17-M1).
+    // encima pisaría el optimista de la petición en vuelo.
     final TrackListItem item = watchExternalItem(
       ref,
       externalTrackListItem(row),
@@ -703,7 +703,7 @@ class _ExternalNotice extends StatelessWidget {
 }
 
 /// Rótulo de una sección de resultados: punto y texto en mayúsculas del color
-/// de la sección (M:L263-266).
+/// de la sección.
 class _ResultHeader extends StatelessWidget {
   const _ResultHeader({
     required this.label,

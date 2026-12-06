@@ -1,4 +1,4 @@
-/// Cola de reproducción del móvil, copiada del prototipo (M:L762-825): fondo
+/// Cola de reproducción del móvil, copiada del prototipo: fondo
 /// teñido con la portada, cabecera con "‹", título y "Clear"; la pista que
 /// suena en una tarjeta azul; "Next up" con asas, filas y "✕"; y la tarjeta
 /// "Playing from" al pie.
@@ -104,8 +104,8 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     // `QueueController` lleva su propia lista de ids, independiente de
     // `PlaybackController`; solo cuando los dos coinciden en qué pista suena
     // es seguro usar la `Track` que `playback` ya trae a mano, porque una
-    // pista real del servidor nunca está en el catálogo simulado de M0
-    // (D-122, mismo criterio que el mini-player móvil).
+    // pista real del servidor nunca está en el catálogo simulado
+    // (mismo criterio que el mini-player móvil).
     final Track? nowPlaying = nowPlayingId == null
         ? null
         : (nowPlayingId == playback.currentTrackId ? playback.track : null) ??
@@ -219,7 +219,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
                                       if (next != null) {
                                         // `item.track` viene de
                                         // `buildTrackListItems` contra el
-                                        // catálogo simulado de M0, que nunca
+                                        // catálogo simulado, que nunca
                                         // trae `assetId`:
                                         // `controller.trackForTrackId` es la
                                         // única fuente que sí puede conocer
@@ -286,7 +286,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
   ///
   /// `CatalogController.buildTrackListItems` descarta en silencio cualquier
   /// id que no conozca, y una pista real del servidor nunca está en el
-  /// catálogo simulado de M0 (D-136, mismo motivo que `nowPlaying`, arriba).
+  /// catálogo simulado (mismo motivo que `nowPlaying`, arriba).
   /// Por eso no se le pasa la cola entera: se le pide solo lo que sí conoce,
   /// y lo que falta se construye aquí con lo que la cola ya sabe de esa
   /// pista (`QueueController.trackForTrackId`, alimentada por
@@ -373,7 +373,7 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
   }
 }
 
-/// Cabecera (M:L764-768): "‹" de 40 px, título 20/800 y "Clear".
+/// Cabecera: "‹" de 40 px, título 20/800 y "Clear".
 class _Header extends StatelessWidget {
   const _Header({required this.onClear});
 
@@ -467,7 +467,7 @@ class _Overline extends StatelessWidget {
   }
 }
 
-/// Tarjeta azul de lo que suena (M:L770-783).
+/// Tarjeta azul de lo que suena.
 class _NowPlayingCard extends StatelessWidget {
   const _NowPlayingCard({
     required this.track,
@@ -545,7 +545,7 @@ class _NowPlayingCard extends StatelessWidget {
   }
 }
 
-/// "Next up" vacío (M:L791-796): caja discontinua con título y explicación.
+/// "Next up" vacío: caja discontinua con título y explicación.
 class _EmptyNext extends StatelessWidget {
   const _EmptyNext();
 
@@ -581,7 +581,7 @@ class _EmptyNext extends StatelessWidget {
   }
 }
 
-/// Fila de "Next up" (M:L797-808): asa de tres rayas, la fila de pista y "✕".
+/// Fila de "Next up": asa de tres rayas, la fila de pista y "✕".
 class _QueueEntry extends ConsumerWidget {
   const _QueueEntry({
     required this.index,
@@ -673,7 +673,7 @@ class _GripLine extends StatelessWidget {
   }
 }
 
-/// Tarjeta "Playing from" (M:L811-822).
+/// Tarjeta "Playing from".
 class _PlayingFromCard extends StatelessWidget {
   const _PlayingFromCard({required this.label, required this.routeTarget});
 

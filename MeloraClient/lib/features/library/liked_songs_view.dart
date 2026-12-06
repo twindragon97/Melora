@@ -1,4 +1,4 @@
-/// Cuerpo de Liked Songs que comparten las dos shells (M10 C6): barra de Play,
+/// Cuerpo de Liked Songs que comparten las dos shells: barra de Play,
 /// Shuffle y vista, y las filas que cada shell pinta a su manera.
 ///
 /// El marco (cabecera móvil, pestañas de escritorio) y las filas son de cada
@@ -88,7 +88,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView> {
       // (una vez por conexión), no sólo la cabecera.
       onResync: _reload,
     );
-    // R104: sólo con la vista montada se relee por un aviso de loved.
+    // Sólo con la vista montada se relee por un aviso de loved.
     ref.listenManual<int>(likedRereadNoticeProvider, (int? _, int _) {
       if (mounted) {
         unawaited(_likedController.refreshInPlace());

@@ -1,4 +1,4 @@
-/// Reordenar un ítem de playlist desde un `onReorder` de Flutter (M9 C9, C11).
+/// Reordenar un ítem de playlist desde un `onReorder` de Flutter.
 ///
 /// Lo comparten el editor (móvil) y la tabla de escritorio, para que la
 /// traducción del índice y el aviso de fallo no puedan divergir.
@@ -20,7 +20,7 @@ int finalPositionAfterReorder(int oldIndex, int newIndex) =>
 /// sea el 409 avisa con un toast; el 409 lo avisa el controlador.
 ///
 /// [oldIndex] y [newIndex] cuentan sólo las filas con pista, pero el servidor
-/// cuenta **todas** (m20 §1.5, [DM-1]): con [unresolved] el destino se traduce
+/// cuenta **todas**: con [unresolved] el destino se traduce
 /// al índice entre todas las filas, o la fila caería desplazada.
 Future<void> reorderPlaylistItem(
   WidgetRef ref, {

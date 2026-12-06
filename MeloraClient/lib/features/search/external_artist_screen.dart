@@ -1,11 +1,11 @@
-/// Artista del proveedor externo (M7 C11, §3.2): se abre desde una fila de
+/// Artista del proveedor externo: se abre desde una fila de
 /// artista de la búsqueda que el servidor aún no tiene, o desde "similares" de
 /// otra página externa.
 ///
-/// Misma plantilla que `external_album_screen.dart` (C10). Seguir sólo si el
-/// servidor anuncia `follow_artist` (M10 C19, D-203), por `browse_id`; sin
-/// reproducir todo ni aleatorio, y sin imagen (placeholder de D-143). Los `singles` van dentro de
-/// "Discography", después de los álbumes.
+/// Misma plantilla que `external_album_screen.dart`. Seguir sólo si el
+/// servidor anuncia `follow_artist`, por `browse_id`; sin
+/// reproducir todo ni aleatorio, y sin imagen (placeholder). Los `singles` van
+/// dentro de "Discography", después de los álbumes.
 library;
 
 import 'dart:async';
@@ -137,7 +137,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
   void initState() {
     super.initState();
     // Sin lotes: sólo cuenta la foto del canal, que relee las filas del
-    // catálogo por `video_id` (M19 §3, «Modelo de `departed`», regla c).
+    // catálogo por `video_id`.
     _headerRefresh = ListHeaderRefresh(
       ref: ref,
       source: null,
@@ -214,7 +214,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
     return DetailScaffold(
       list: list,
       kicker: AppStrings.detailKindArtist,
-      // D-52: el texto del proveedor tal cual; sin él, la línea queda vacía.
+      // El texto del proveedor tal cual; sin él, la línea queda vacía.
       meta: header.monthlyListeners ?? '',
       coverArtworkId: header.artwork?.artworkId,
       circleCover: true,

@@ -1,4 +1,4 @@
-/// Textos de los errores de la importación (spec M20 §1.4 y §1.8). Viven
+/// Textos de los errores de la importación. Viven
 /// aparte de `AppStrings` porque dependen de los códigos del repositorio, y
 /// `ui/strings` no importa la capa de datos.
 library;

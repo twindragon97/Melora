@@ -1,15 +1,15 @@
-/// Ajustes → Linked accounts → Last.fm: la tarjeta del prototipo (M:L655-682,
-/// D:L1188) con los siete estados de `m21-lastfm-link.md` §4.2.
+/// Ajustes → Linked accounts → Last.fm: la tarjeta del prototipo con los siete
+/// estados de la vinculación.
 ///
-/// `D-42`: la vinculación la gestiona **MeloraServer**; esta pantalla sólo
+/// La vinculación la gestiona **MeloraServer**; esta pantalla sólo
 /// inicia el flujo y refleja el estado que dice el servidor.
 ///
-/// `D-288`: la espera de la autorización vive **en la misma tarjeta**; las
+/// La espera de la autorización vive **en la misma tarjeta**; las
 /// ventajas salen atenuadas con «Coming soon». «Recently scrobbled»
 /// cuelga de la tarjeta y sólo se pinta con elementos.
 ///
-/// `ui-feedback-guide.md`: cada botón cambia de texto y se deshabilita al
-/// instante (R1, sin doble pulsación); los errores y avisos quedan en la
+/// Feedback: cada botón cambia de texto y se deshabilita al
+/// instante (sin doble pulsación); los errores y avisos quedan en la
 /// tarjeta, no en un toast; la espera tiene texto y movimiento propios y
 /// no se parece a una pausa; los cambios se anuncian; con
 /// movimiento reducido el indicador se queda quieto con su texto.
@@ -102,7 +102,7 @@ class _LastFmScreenState extends ConsumerState<LastFmScreen> {
 bool _hasLink(LastFmLinkState? state) =>
     state == LastFmLinkState.linked || state == LastFmLinkState.authError;
 
-/// «Recently scrobbled» (M:L675, M:L930): rótulo en mayúsculas pequeñas y las
+/// «Recently scrobbled»: rótulo en mayúsculas pequeñas y las
 /// filas de `TrackRow` con "artista · álbum", reproducibles como en History.
 class _RecentlyScrobbled extends ConsumerWidget {
   const _RecentlyScrobbled({required this.items});
@@ -236,7 +236,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     _loadStatus();
   }
 
-  /// «Try again» del aviso de lectura: relee §2.1 y §2.2 con el aviso en
+  /// «Try again» del aviso de lectura: relee el estado y los scrobbles recientes con el aviso en
   /// «Checking…» y deshabilitado. Las marcas las limpian las lecturas.
   Future<void> _rereadFailed() async {
     if (_busy != null) {
@@ -329,7 +329,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       _perform(_Action.openLink, () => _controller.openUrl(_lastFmHomeUrl));
 
   /// Pulsar «Disconnect»: el botón pasa a «Checking…» al instante
-  /// (R1), se relee el estado con un tope y se abre la hoja. Si la lectura cae
+  /// (sin esperar), se relee el estado con un tope y se abre la hoja. Si la lectura cae
   /// o agota el tope, la hoja usa el último valor conocido: el tope existe para
   /// que una red lenta no deje la pulsación sin respuesta.
   Future<void> _confirmDisconnect() async {
@@ -355,7 +355,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         !_hasLink(current.linkState)) {
       return;
     }
-    // Lectura correcta sin `scrobbling` (servidor antiguo, §2.7): no hay nada
+    // Lectura correcta sin `scrobbling` (servidor antiguo): no hay nada
     // que perder y no se inventa la frase. La genérica es sólo para cuando no
     // se pudo leer y no hay valor previo.
     final int? undelivered = current.scrobbling?.undelivered;
@@ -395,7 +395,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     );
   }
 
-  /// Pulsar «Retry»: la hoja abre al instante. D-293.3 obliga al aviso.
+  /// Pulsar «Retry»: la hoja abre al instante, y siempre avisa.
   void _confirmRetry(int count) {
     showMeloraSheet<void>(
       context: context,
@@ -426,7 +426,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         if (result.outcome == LastFmActionOutcome.done &&
             queued != null &&
             queued > 0) {
-          // R10: se anuncia sin mover el foco.
+          // Se anuncia sin mover el foco.
           unawaited(
             SemanticsService.sendAnnouncement(
               view,
@@ -494,7 +494,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         }
       },
     );
-    // R10: el cambio de estado de la sincronización de loved se anuncia sin
+    // El cambio de estado de la sincronización de loved se anuncia sin
     // mover el foco. La primera lectura (previous == null) no se anuncia.
     ref.listen<LastFmLovedSync?>(
       lastFmControllerProvider.select((LastFmStatus s) => s.lovedSync),
@@ -624,8 +624,8 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     );
   }
 
-  /// Líneas de §9.2: sólo con `linked` o `auth_error` y con recuentos. Sin
-  /// «Retry» en `auth_error` (DM-18); nada sobre `pending` (lo normal no se
+  /// Líneas de estado de scrobbling: sólo con `linked` o `auth_error` y con
+  /// recuentos. Sin «Retry» en `auth_error`; nada sobre `pending` (lo normal no se
   /// enseña).
   List<Widget> _scrobbleLines(LastFmStatus status) {
     final LastFmScrobbling? counts = status.scrobbling;
@@ -980,7 +980,7 @@ class _NoticeBox extends StatelessWidget {
 
 /// Línea de estado de scrobbling: icono y texto, no sólo color. Con
 /// [actionLabel] lleva el botón «Retry · …» al final, pegado al texto; ocupado,
-/// el botón sigue deshabilitado y sólo cambia su texto (R6: sin indicador).
+/// el botón sigue deshabilitado y sólo cambia su texto (sin indicador).
 class _ScrobbleLine extends StatelessWidget {
   const _ScrobbleLine({
     required this.icon,
@@ -1054,7 +1054,7 @@ class _ScrobbleLine extends StatelessWidget {
 }
 
 /// Ventaja de la tarjeta. [isAvailable] es si la función existe ya;
-/// las que no, llevan «Coming soon» (D-288.2). [isActive] la pinta en verde
+/// las que no, llevan «Coming soon». [isActive] la pinta en verde
 /// (`#35D6A4`, punto `rgba(53,214,164,.9)` del prototipo); el estado se dice
 /// también por semántica, para no depender sólo del color.
 class _Perk extends StatelessWidget {
@@ -1155,14 +1155,14 @@ int _lovedImportedCount(LastFmLovedSync sync) =>
     (sync.total - sync.pending).clamp(0, sync.total);
 
 /// Plazo de «Sync now» si el `429` no trae un `Retry-After` legible: el límite
-/// del servidor (M22b DM-9, una aceptada cada 5 min).
+/// del servidor (una aceptada cada 5 min).
 const Duration _syncNowDefaultWait = Duration(minutes: 5);
 
 /// Fila «Your loved tracks in sync». Sin `loved_sync` (sin vínculo o
 /// servidor que aún no lo envía) queda como una ventaja inactiva, igual que las
-/// otras filas de la tarjeta sin vínculo, pero ya sin «Coming soon» (D-293.1).
+/// otras filas de la tarjeta sin vínculo, pero ya sin «Coming soon».
 ///
-/// Guarda el estado de «Sync now» (C3): el envío optimista, el plazo de un
+/// Guarda el estado de «Sync now»: el envío optimista, el plazo de un
 /// `429` y la marca de error. [canSync] es falso si el vínculo no está en
 /// `linked` (`auth_error`: la tarjeta ya pide reconectar).
 class _LovedSyncPerk extends ConsumerStatefulWidget {
@@ -1258,7 +1258,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
     // Antes del `await`: el contexto puede no estar montado cuando conteste.
     final FlutterView view = View.of(context);
     final TextDirection textDirection = Directionality.of(context);
-    // R1: «Syncing…» deshabilitado al instante, sin esperar al servidor.
+    // «Syncing…» deshabilitado al instante, sin esperar al servidor.
     setState(() {
       _isSending = true;
       _hasSyncFailed = false;
@@ -1581,7 +1581,7 @@ class _LovedSyncLine extends StatelessWidget {
   }
 }
 
-/// Atribución obligatoria (D-65, D-288.8): texto con enlace, sin logo.
+/// Atribución obligatoria: texto con enlace, sin logo.
 class _PoweredBy extends StatelessWidget {
   const _PoweredBy({required this.onPressed});
 

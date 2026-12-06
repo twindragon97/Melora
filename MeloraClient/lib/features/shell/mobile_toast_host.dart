@@ -1,4 +1,4 @@
-/// Anfitrión del toast móvil (M:L847-852), montado una sola vez por encima
+/// Anfitrión del toast móvil, montado una sola vez por encima
 /// del `Navigator` de la app.
 ///
 /// Antes lo pintaba `MobileShell`, y cualquier ruta montada fuera del shell
@@ -58,7 +58,7 @@ class MobileToastHost extends ConsumerWidget {
             // Región viva: el lector de pantalla anuncia cada toast nuevo. No
             // hay animación de entrada que parar con `reduceMotion`.
             //
-            // Un toast con acciones sí recibe toques (M20 C5: «Open playlist»).
+            // Un toast con acciones sí recibe toques (p. ej. «Open playlist»).
             child: IgnorePointer(
               ignoring: toast.actions.isEmpty,
               child: Semantics(
@@ -79,7 +79,7 @@ class MobileToastHost extends ConsumerWidget {
   }
 }
 
-/// Toast (M:L847-852): tarjeta con un punto de degradado y el mensaje.
+/// Toast: tarjeta con un punto de degradado y el mensaje.
 class _Toast extends StatelessWidget {
   const _Toast({required this.message, required this.actions});
 

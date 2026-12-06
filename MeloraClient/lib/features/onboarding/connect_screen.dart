@@ -1,4 +1,4 @@
-/// "Connect to your server", copiada del prototipo (M:L58-92).
+/// "Connect to your server", copiada del prototipo.
 ///
 /// Anatomía: logo, título y explicación; etiqueta y caja de la URL; banner de
 /// estado; botón de avance cuyo texto cambia con la fase; separador "or" y
@@ -7,10 +7,10 @@
 /// Diferencias deliberadas con el prototipo, todas por decisión aprobada:
 /// - Los chips "Try a connection state" del prototipo **no se implementan**:
 ///   eran un atajo de la maqueta. Las fases se fuerzan desde Ajustes →
-///   M0 demo states.
+///   el panel de estados de demostración.
 /// - "Scan QR code" está **visible pero deshabilitado**, con su motivo:
-///   el QR solo contendrá la URL del servidor, nunca credenciales (`D-27`).
-/// - Seguridad de la conexión (`D-48`): HTTP hacia una dirección remota se
+///   el QR solo contendrá la URL del servidor, nunca credenciales.
+/// - Seguridad de la conexión: HTTP hacia una dirección remota se
 ///   rechaza y no hay forma de continuar; HTTP en red local se admite, con un
 ///   aviso visible. El rechazo lo decide `SessionController.connect`; esta
 ///   pantalla solo lo enseña.
@@ -43,19 +43,17 @@ class ConnectScreen extends ConsumerStatefulWidget {
 }
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
-  /// El prototipo enseña la dirección ya escrita (M:L68). M2 lo dejó vacío
-  /// porque no había ninguna dirección real que recordar; desde M5 sí
-  /// la hay: la del último servidor al que te conectaste.
+  /// El prototipo enseña la dirección ya escrita. Aquí arranca con
+  /// la del último servidor al que te conectaste, si la hay.
   final TextEditingController _urlController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    // D-97: la dirección del servidor **no es un secreto**, y olvidarla no
-    // protegía nada mientras obligaba a reescribirla en cada arranque. Lo
-    // notó el owner probando M4: entrar sin marcar "Remember this device" y
-    // volver a abrir la app no le pedía la contraseña, le pedía la
-    // dirección.
+    // La dirección del servidor **no es un secreto**, y olvidarla no
+    // protegía nada mientras obligaba a reescribirla en cada arranque: entrar
+    // sin marcar "Remember this device" y volver a abrir la app no debe pedir
+    // la contraseña, sino conservar la dirección.
     //
     // Se rellena solo si el campo sigue vacío: si el usuario ya empezó a
     // escribir, pisarle lo escrito sería peor que no recordar nada.
@@ -152,7 +150,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     ConnectionPhase.serverError => AppStrings.connectTryAgainButton,
   };
 
-  /// Banner de estado, con los colores del prototipo (M:L1152). `null` en
+  /// Banner de estado, con los colores del prototipo. `null` en
   /// reposo: todavía no hay nada que decir.
   StatusBanner? _banner(SessionState state, ConnectionPhase phase) {
     if (state.security == ConnectionSecurity.httpRemoteRejected) {
@@ -309,7 +307,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 }
 
-/// Separador "— or —" (M:L81).
+/// Separador "— or —".
 class _OrDivider extends StatelessWidget {
   const _OrDivider();
 

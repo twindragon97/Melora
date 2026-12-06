@@ -1,5 +1,5 @@
-/// Contenido de la pestaña "Queue" del panel derecho de escritorio
-/// (D:L700-757). Mismo comportamiento que la cola móvil: reordenar con el
+/// Contenido de la pestaña "Queue" del panel derecho de escritorio.
+/// Mismo comportamiento que la cola móvil: reordenar con el
 /// asa, quitar, saltar a una pista y "Clear", que vacía lo siguiente sin
 /// parar lo que suena.
 library;
@@ -38,8 +38,8 @@ class DesktopQueuePanel extends ConsumerWidget {
     // `QueueController` lleva su propia lista de ids, independiente de
     // `PlaybackController`; solo cuando los dos coinciden en qué pista suena
     // es seguro usar la `Track` que `playback` ya trae a mano, porque una
-    // pista real del servidor nunca está en el catálogo simulado de M0
-    // (D-122, mismo criterio que el mini-player móvil y la cola móvil).
+    // pista real del servidor nunca está en el catálogo simulado
+    // (mismo criterio que el mini-player móvil y la cola móvil).
     final Track? nowPlaying = nowPlayingId == null
         ? null
         : (nowPlayingId == playback.currentTrackId ? playback.track : null) ??
@@ -186,8 +186,7 @@ class DesktopQueuePanel extends ConsumerWidget {
               // `trackForTrackId` arriba). Solo cuando el catálogo simulado
               // no conoce el id en absoluto -- una pista real del servidor
               // con su propio id, nunca en el catálogo simulado -- se cae a
-              // `trackForTrackId` para no dejar la fila en blanco
-              // (D-136/desktop).
+              // `trackForTrackId` para no dejar la fila en blanco.
               final Track? track =
                   catalog.trackById(upNext[index]) ??
                   controller.trackForTrackId(upNext[index]);
@@ -201,7 +200,7 @@ class DesktopQueuePanel extends ConsumerWidget {
                   final String? next = controller.nowPlayingTrackId;
                   if (next != null) {
                     // `track`, arriba, viene de `catalog.trackById` contra
-                    // el catálogo simulado de M0, que nunca trae `assetId`:
+                    // el catálogo simulado, que nunca trae `assetId`:
                     // `controller.trackForTrackId` es la única fuente que sí
                     // puede conocer la pista real (alimentada por
                     // `playList`/`handleTrackAction`).

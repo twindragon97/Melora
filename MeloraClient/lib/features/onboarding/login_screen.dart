@@ -1,10 +1,10 @@
-/// Inicio de sesión, copiado del prototipo (M:L94-127).
+/// Inicio de sesión, copiado del prototipo.
 ///
 /// Anatomía: chip verde con el servidor y "Online"; "Welcome back" y su
 /// explicación; usuario y contraseña con "Show"; casilla "Remember this
 /// device"; botón "Sign in"; y al pie, el servidor con el enlace "Change".
 ///
-/// `D-26`: "Remember this device" solo decide si el refresh token puede
+/// "Remember this device" solo decide si el refresh token puede
 /// guardarse en el almacenamiento seguro del dispositivo. En el prototipo es
 /// una **casilla**, no un interruptor.
 library;
@@ -42,7 +42,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool _obscurePassword = true;
 
-  /// El prototipo arranca con la casilla marcada (M:L1039, `remember: true`).
+  /// El prototipo arranca con la casilla marcada (`remember: true`).
   bool _rememberDevice = true;
   bool _isSubmitting = false;
   String? _validationError;
@@ -57,9 +57,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _onSignInPressed() async {
-    // Mientras `_isSubmitting` sea `true` el botón ignora nuevas pulsaciones
-    // (`docs/specifications/m3-login.md` §6.2): sin este freno, un doble
-    // toque consumiría dos de los cinco intentos por minuto por IP.
+    // Mientras `_isSubmitting` sea `true` el botón ignora nuevas pulsaciones:
+    // sin este freno, un doble toque consumiría dos de los cinco intentos por minuto por IP.
     if (_isSubmitting) {
       return;
     }
@@ -89,12 +88,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!mounted) {
       return;
     }
-    // B3 (revisión M3): decide por el tipo cerrado de `LoginResult`, no
+    // Decide por el tipo cerrado de `LoginResult`, no
     // comparando `errorMessage` contra el texto de interfaz de
     // `AppStrings.loginInvalidCredentials` -- ese texto se puede traducir o
     // coincidir con otro sin que ninguna prueba de tipos lo detecte.
     if (result is LoginInvalidCredentials) {
-      // Credenciales incorrectas (`docs/specifications/m3-login.md` §6.2): el
+      // Credenciales incorrectas: el
       // campo de contraseña se vacía y conserva el foco, el de usuario se
       // mantiene. Rate limited y servidor inalcanzable dejan el mismo tipo de
       // estado (`authRequired` + `errorMessage`) pero no vacían nada escrito.
@@ -225,8 +224,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           onPressed: _onSignInPressed,
                         ),
                         const SizedBox(height: 8),
-                        // Sin marco propio: texto secundario bajo «Sign in»
-                        // (M24a §4.5.3).
+                        // Sin marco propio: texto secundario bajo «Sign in».
                         Align(
                           alignment: Alignment.center,
                           child: TextButton(
@@ -242,8 +240,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ),
-                        // Desviación: los marcos no dibujan esta entrada
-                        // (M24a-4 C2); mismo tratamiento que «Accept invite».
+                        // Desviación: los marcos no dibujan esta entrada;
+                        // mismo tratamiento que «Accept invite».
                         Align(
                           alignment: Alignment.center,
                           child: TextButton(
@@ -273,7 +271,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           alignment: Alignment.centerLeft,
                           child: GestureDetector(
                             onTap: () async {
-                              // CF-8 F2: con un envío en curso no se cambia de
+                              // Con un envío en curso no se cambia de
                               // servidor; el login pendiente sería de otro.
                               if (_isSubmitting) {
                                 return;
@@ -323,7 +321,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
-/// Chip verde "music.melora.io · Online" (M:L96-99).
+/// Chip verde "music.melora.io · Online".
 class _OnlineChip extends StatelessWidget {
   const _OnlineChip({required this.host});
 
@@ -362,7 +360,7 @@ class _OnlineChip extends StatelessWidget {
   }
 }
 
-/// Casilla "Remember this device" (M:L117-120): cuadrado de 22 px y radio 7,
+/// Casilla "Remember this device": cuadrado de 22 px y radio 7,
 /// relleno con degradado y con ✓ cuando está marcada.
 class _RememberCheckbox extends StatelessWidget {
   const _RememberCheckbox({required this.value, required this.onChanged});

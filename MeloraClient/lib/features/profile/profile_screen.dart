@@ -1,17 +1,17 @@
-/// Perfil del móvil, copiado del prototipo (M:L460-520): avatar y nombre,
+/// Perfil del móvil, copiado del prototipo: avatar y nombre,
 /// tarjeta del servidor, bloque de administración y la lista de accesos.
 ///
-/// `D-05` y `D-20`: el bloque de **Administración** solo se muestra si el
+/// El bloque de **Administración** solo se muestra si el
 /// usuario tiene permisos administrativos. Y conviene tenerlo claro: eso es
 /// **una decisión de UX, no una medida de seguridad**. MeloraServer valida el
 /// permiso en cada petición administrativa por su cuenta; esconder la entrada
 /// aquí no protege nada, solo evita enseñar una puerta que no se puede abrir.
 ///
 /// Diferencias con el prototipo, por decisión:
-/// - Las cifras de la tarjeta del servidor las ve cualquier usuario (D-357.3,
-///   M24b) y salen de `GET /server/stats`, no del mock de administración.
+/// - Las cifras de la tarjeta del servidor las ve cualquier usuario
+///   y salen de `GET /server/stats`, no del mock de administración.
 /// - No existe "This device": su contenido eran copias offline y caché del
-///   móvil, fuera de v1 (`D-04`).
+///   móvil, fuera de v1.
 library;
 
 import 'dart:async';
@@ -209,7 +209,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           destructive: true,
           onTap: () {
             closeMeloraSheet(context);
-            // CF-17: con la sesion ya muerta, el 401 del `logout` hace que la
+            // Con la sesion ya muerta, el 401 del `logout` hace que la
             // raiz lleve al login y desmonte Perfil; el router se captura antes
             // para ir a la conexion igualmente, o el usuario se queda en el
             // login sin servidor.
@@ -221,7 +221,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 title: AppStrings.unsentListensChangeServerTitle,
                 confirmLabel: AppStrings.unsentListensChangeServerAnyway,
                 action: () async {
-                  // D-297: el cierre puede esperar hasta 2 s al servidor; el
+                  // El cierre puede esperar hasta 2 s al servidor; el
                   // aviso responde al instante. `changeServer` lo retira
                   // al limpiar.
                   ref
@@ -255,8 +255,7 @@ bool canAdministerInstance(Set<Permission> permissions) =>
 String serverHost(String url) =>
     Uri.tryParse(url)?.host.isNotEmpty == true ? Uri.parse(url).host : url;
 
-/// Avatar de 68 px con la inicial, nombre y la línea de antigüedad
-/// (M:L462-468).
+/// Avatar de 68 px con la inicial, nombre y la línea de antigüedad.
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({required this.user, required this.likedCount});
 
@@ -293,7 +292,7 @@ class _ProfileHeader extends StatelessWidget {
   }
 }
 
-/// Tarjeta del servidor (M:L469-483, maquetas M24b 01a-01e): host con la
+/// Tarjeta del servidor: host con la
 /// versión debajo, píldora "Online" y tres cifras reales de `/server/stats`.
 /// Con error, toda la tarjeta reintenta al tocarla.
 class _ServerCard extends ConsumerWidget {
@@ -449,8 +448,7 @@ String storageEntrySubtitle(WidgetRef ref) {
 }
 
 /// Si el diario de seguridad pide atención (solo con `server.status.read`).
-/// Las filas lo pintan **junto** al subtítulo de la retención, no en su lugar
-/// (02b/D02b).
+/// Las filas lo pintan **junto** al subtítulo de la retención, no en su lugar.
 bool serverSettingsNeedsAttention(WidgetRef ref) {
   final Set<Permission> permissions = ref
       .watch(sessionControllerProvider)
@@ -516,7 +514,7 @@ String duplicatesEntrySubtitle(WidgetRef ref) {
       : AppStrings.duplicatesEntrySub(count);
 }
 
-/// Bloque ámbar de administración (M:L484-506).
+/// Bloque ámbar de administración.
 class _AdminCard extends ConsumerWidget {
   const _AdminCard();
 
@@ -577,8 +575,8 @@ class _AdminCard extends ConsumerWidget {
             onTap: () => context.push(Routes.adminSection('queue')),
           ),
           for (final ServerAdminEntry entry in visibleEntries) ...<Widget>[
-            // «Duplicates» va entre Providers y Server settings (maqueta 01a).
-            // Solo móvil: el hub de escritorio lo trae otra pieza (D-364.1).
+            // «Duplicates» va entre Providers y Server settings.
+            // Solo móvil: el hub de escritorio lo trae otra pantalla.
             if (entry.section == 'settings' && canCorrectCatalog)
               _AdminRow(
                 icon: Icons.copy_all_rounded,
@@ -711,7 +709,7 @@ class _AdminRow extends StatelessWidget {
   }
 }
 
-/// Fila de la lista del perfil (M:L509-517): icono de 34 px en su color,
+/// Fila de la lista del perfil: icono de 34 px en su color,
 /// etiqueta, valor opcional y "›".
 class _ProfileRow extends StatelessWidget {
   const _ProfileRow({

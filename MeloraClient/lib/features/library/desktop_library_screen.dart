@@ -1,14 +1,14 @@
-/// Biblioteca de escritorio, copiada del prototipo (D:L545-611): título "Your
+/// Biblioteca de escritorio, copiada del prototipo: título "Your
 /// library" con "Only yours", pestañas en chips, rejilla de 168 px para
 /// álbumes y artistas y la tabla para canciones.
 ///
-/// Todo lo de aquí es **privado del usuario** (`D-03`, `D-18`): sus playlists,
+/// Todo lo de aquí es **privado del usuario**: sus playlists,
 /// sus álbumes guardados, sus artistas seguidos, sus likes y su historial.
 ///
 /// Diferencias con el prototipo:
 /// - Una pestaña "Playlists" al principio: el prototipo las deja solo en el
 ///   sidebar, pero en Melora es donde se crean, se importan y se ordenan.
-/// - Orden "Recent" / "A–Z" en los índices (`D-18`), que el prototipo no
+/// - Orden "Recent" / "A–Z" en los índices, que el prototipo no
 ///   dibuja.
 /// - Cada pestaña es su propia ruta, para que atrás y adelante funcionen.
 library;
@@ -177,7 +177,7 @@ class _Empty extends StatelessWidget {
   }
 }
 
-/// Portada de rejilla (D:L558-567): cuadrada, con sombra, título y subtítulo.
+/// Portada de rejilla: cuadrada, con sombra, título y subtítulo.
 class _GridTile extends StatelessWidget {
   const _GridTile({
     required this.cover,
@@ -192,11 +192,11 @@ class _GridTile extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Segunda línea bajo el título. Los artistas del prototipo no la llevan (su portada
-  /// redonda ya dice lo que son, D:L533-535); los seguidos llevan «N albums».
+  /// redonda ya dice lo que son); los seguidos llevan «N albums».
   final String? subtitle;
 
   /// Nombre centrado bajo una portada redonda, como los artistas del
-  /// prototipo. Álbumes y playlists van alineados a la izquierda (D:L517).
+  /// prototipo. Álbumes y playlists van alineados a la izquierda.
   final bool centered;
 
   @override
@@ -382,7 +382,7 @@ Widget _artistTile(BuildContext context, LibraryArtistItem item) {
   );
 }
 
-/// Vista local de Albums (M10 C10): tres chips que escriben en el controlador
+/// Vista local de Albums: tres chips que escriben en el controlador
 /// de la vista recordada, no en el estado local de la pantalla.
 class _AlbumsViewChips extends ConsumerWidget {
   const _AlbumsViewChips();
@@ -482,7 +482,7 @@ class _AlbumsState extends ConsumerState<_Albums> {
   }
 }
 
-/// Vista local de Artists (M10 C11): chips Recent / A–Z que escriben en el
+/// Vista local de Artists: chips Recent / A–Z que escriben en el
 /// controlador de la vista recordada, no en el estado local de la pantalla.
 class _ArtistsViewChips extends ConsumerWidget {
   const _ArtistsViewChips();
@@ -585,7 +585,7 @@ class _ArtistsState extends ConsumerState<_Artists> {
   }
 }
 
-/// Filas de canción (D:L580-600): la tabla de escritorio sin columna `#`.
+/// Filas de canción: la tabla de escritorio sin columna `#`.
 class _TrackRows extends ConsumerWidget {
   const _TrackRows({
     required this.items,
@@ -633,7 +633,7 @@ class _TrackRows extends ConsumerWidget {
   }
 }
 
-/// Liked songs. `D-38`: las que no tienen audio en el servidor no se
+/// Liked songs: las que no tienen audio en el servidor no se
 /// esconden; salen con su estado y su botón de descarga.
 class _Liked extends ConsumerWidget {
   const _Liked();
@@ -653,8 +653,8 @@ class _Liked extends ConsumerWidget {
   }
 }
 
-/// History, agrupado en Today, Yesterday y Earlier (D:L576-579), sobre el
-/// historial real del servidor (M8 C7).
+/// History, agrupado en Today, Yesterday y Earlier, sobre el
+/// historial real del servidor.
 class _History extends ConsumerStatefulWidget {
   const _History();
 

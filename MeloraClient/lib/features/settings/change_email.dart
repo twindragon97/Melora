@@ -1,9 +1,8 @@
-/// «Change email» (marco 09b del móvil y D09b de escritorio de
-/// `docs/design/m24a-*.html`), conectado a `PATCH /api/v1/me/email`.
+/// «Change email», conectado a `PATCH /api/v1/me/email`.
 ///
 /// La contraseña errónea es un `403` y no cierra la sesión: queda bajo su campo
 /// y, además, un aviso persistente («Email not changed...») que no se va hasta
-/// el siguiente intento (R3 de la guía de feedback). Un correo vacío lo quita.
+/// el siguiente intento. Un correo vacío lo quita.
 library;
 
 import 'package:flutter/material.dart';
@@ -45,7 +44,7 @@ String _titleFor(WidgetRef ref) {
       : AppStrings.accountChangeEmail;
 }
 
-/// Diálogo de escritorio (D09b), con «Cancel» y el botón de guardar.
+/// Diálogo de escritorio, con «Cancel» y el botón de guardar.
 Future<void> showChangeEmailDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
@@ -274,7 +273,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
   }
 
   Widget _saveButton(MeloraShell shell) {
-    // R11: con movimiento reducido no hay rueda; el texto «Saving…» basta.
+    // Con movimiento reducido no hay rueda; el texto «Saving…» basta.
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;

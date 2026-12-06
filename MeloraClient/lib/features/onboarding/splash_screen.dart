@@ -1,4 +1,4 @@
-/// Splash, copiado del prototipo (M:L41-56): logo de 150 px con halo violeta,
+/// Splash, copiado del prototipo: logo de 150 px con halo violeta,
 /// "Melora" y la tagline, sobre un fondo con resplandor; al pie, 26 barras con
 /// degradado que respiran. Pasa sola a "Connect to your server" a los 2,2 s
 /// (`AppSpacing.splashDuration`).
@@ -62,7 +62,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     }
   }
 
-  /// `docs/specifications/m4-sessions.md` §8.4: si hay una credencial
+  /// Si hay una credencial
   /// guardada, intenta reanudar la sesión antes de decidir pantalla.
   /// [SessionController.resume] no hace nada si no hay nada que reanudar,
   /// así que el destino se decide siempre por la fase final del estado.
@@ -189,8 +189,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 }
 
-/// Las 26 barras del pie: alto `6 + 26·|sen(i·0,8)|` y degradado azul → rosa
-/// (M:L1367).
+/// Las 26 barras del pie: alto `6 + 26·|sen(i·0,8)|` y degradado azul → rosa.
 class _Bars extends StatelessWidget {
   const _Bars();
 

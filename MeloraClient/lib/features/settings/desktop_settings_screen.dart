@@ -1,10 +1,10 @@
-/// Ajustes de escritorio, copiados del prototipo (D:L613-660): tarjeta de
+/// Ajustes de escritorio, copiados del prototipo: tarjeta de
 /// perfil con las cifras del servidor, grupos de filas y "Sign out".
 ///
-/// En escritorio **no hay pantalla de perfil** (`D-20`): el avatar de la barra
+/// En escritorio **no hay pantalla de perfil**: el avatar de la barra
 /// de título trae aquí. Por eso esta pantalla reúne lo que en móvil está
 /// repartido entre Perfil y Ajustes: la cuenta y sus subvistas, Last.fm, el
-/// servidor, la administración (solo con permisos, `D-05`) y las
+/// servidor, la administración (solo con permisos) y las
 /// preferencias. Las subvistas son las mismas del móvil.
 ///
 /// Lo que no existe tampoco aquí: FLAC, copias offline, perfil público,
@@ -192,7 +192,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
   }
 }
 
-/// Tarjeta de perfil (D:L617-630): avatar de 62 px, nombre, línea de
+/// Tarjeta de perfil: avatar de 62 px, nombre, línea de
 /// antigüedad y las cifras del servidor.
 class _ProfileCard extends ConsumerStatefulWidget {
   const _ProfileCard();
@@ -410,7 +410,7 @@ class _AdminGroup extends ConsumerWidget {
   }
 }
 
-/// "Sign out" (D:L658): rojo suave, alineado a la izquierda.
+/// "Sign out": rojo suave, alineado a la izquierda.
 class _SignOutButton extends StatelessWidget {
   const _SignOutButton({required this.onTap});
 

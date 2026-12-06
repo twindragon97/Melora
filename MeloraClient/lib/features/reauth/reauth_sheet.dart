@@ -1,5 +1,4 @@
-/// Hoja de reautenticación (M24a-4, D-339; marco 08 del móvil y su equivalente
-/// de escritorio en `docs/design/m24a-*.html`).
+/// Hoja de reautenticación, en móvil y en escritorio.
 ///
 /// Una acción crítica responde `403 auth.reauth_required` cuando la sesión no
 /// ha confirmado la contraseña hace poco. [runWithRecentReauth] ejecuta la
@@ -186,7 +185,7 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
   }
 
   Widget _continueButton(MeloraShell shell) {
-    // R11: con movimiento reducido no hay rueda; «Checking…» basta.
+    // Con movimiento reducido no hay rueda; «Checking…» basta.
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;

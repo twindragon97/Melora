@@ -1,9 +1,9 @@
 /// Pantallas que se abren desde el hub de biblioteca.
 ///
-/// Liked songs e History copian la plantilla de lista del prototipo (`isList`,
-/// M:L429-458): botón atrás, título, insignia de privacidad, estado vacío y
+/// Liked songs e History copian la plantilla de lista del prototipo (`isList`):
+/// botón atrás, título, insignia de privacidad, estado vacío y
 /// grupos con rótulo en mayúsculas. Los índices de playlists, álbumes y
-/// artistas no existían en el prototipo —`D-18` los añadió— y usan la misma
+/// artistas no existían en el prototipo y se añadieron, y usan la misma
 /// cabecera y los mismos componentes para no parecer de otra app.
 library;
 
@@ -55,10 +55,10 @@ import '../detail/detail_scaffold.dart';
 import '../downloads/download_row_overlay.dart';
 import 'liked_songs_view.dart';
 
-/// Criterios de orden de los índices (`D-18`: recientes y alfabético como
-/// mínimo).
+/// Criterios de orden de los índices: recientes y alfabético como
+/// mínimo.
 ///
-/// `recentlyAdded` sólo lo ofrecen las playlists (M9 C7); va al final para no
+/// `recentlyAdded` sólo lo ofrecen las playlists; va al final para no
 /// mover los índices de los selectores de dos chips.
 enum LibrarySort { recent, alphabetical, recentlyAdded }
 
@@ -152,7 +152,7 @@ class _IndexEmpty extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Índices (`D-18`).
+// Índices.
 // ---------------------------------------------------------------------------
 
 /// Índice con chips de orden.
@@ -361,7 +361,7 @@ List<String> get savedAlbumsViewLabels => <String>[
   AppStrings.sortByArtist,
 ];
 
-/// Álbumes guardados del usuario (M10 C10): todas las páginas de
+/// Álbumes guardados del usuario: todas las páginas de
 /// `GET /me/library/albums`, releídas al abrir. Con la vista local
 /// recordada en el dispositivo.
 class LibraryAlbumsScreen extends ConsumerStatefulWidget {
@@ -462,9 +462,9 @@ List<String> get followedArtistsViewLabels => <String>[
   AppStrings.sortAlphabetical,
 ];
 
-/// Artistas seguidos del usuario (M10 C11): todas las páginas de
+/// Artistas seguidos del usuario: todas las páginas de
 /// `GET /me/library/artists`, releídas al abrir. Cada tarjeta lleva el
-/// nombre y «N albums» (D-193, sin oyentes mensuales). Con la vista local
+/// nombre y «N albums» (sin oyentes mensuales). Con la vista local
 /// recordada en el dispositivo.
 class LibraryArtistsScreen extends ConsumerStatefulWidget {
   const LibraryArtistsScreen({super.key});
@@ -566,7 +566,7 @@ class _LibraryArtistsScreenState extends ConsumerState<LibraryArtistsScreen> {
 // ---------------------------------------------------------------------------
 
 /// Fila de una lista: segunda línea "artista · álbum", como en el prototipo
-/// (`showAlbum: true`, M:L1130).
+/// (`showAlbum: true`).
 Widget _row(
   BuildContext context,
   WidgetRef ref,
@@ -605,9 +605,9 @@ Widget _row(
   );
 }
 
-/// Liked songs (M:L1189-1193).
+/// Liked songs.
 ///
-/// `D-38`: se puede dar like a una canción **sin audio descargado**. Esas
+/// Se puede dar like a una canción **sin audio descargado**. Esas
 /// filas no se esconden: salen con su estado y su botón de descarga, que es la
 /// forma de marcarlas como pendientes.
 class LikedSongsScreen extends ConsumerWidget {
@@ -653,7 +653,7 @@ class LikedSongsScreen extends ConsumerWidget {
   }
 }
 
-/// History (M:L1194-1201): agrupado en Today, Yesterday y Earlier this week.
+/// History: agrupado en Today, Yesterday y Earlier this week.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 

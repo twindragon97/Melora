@@ -1,9 +1,8 @@
-/// Aceptar una invitación sin sesión (M24a-3 C3, marco 04 de
-/// `docs/design/m24a-mobile.html`).
+/// Aceptar una invitación sin sesión.
 ///
 /// Dos pasos en la misma ruta: pegar el código o el enlace (sin marco, con los
-/// componentes del login) y, si `preview` dice que vale, el formulario del
-/// marco 04. «Create account» llama a [onCreateAccount] (C4: las rutas pasan
+/// componentes del login) y, si `preview` dice que vale, el formulario de
+/// registro. «Create account» llama a [onCreateAccount] (las rutas pasan
 /// [registerWithSession]) y, si hay sesión, va a Home como el login. Mientras
 /// sea `null` el botón queda deshabilitado.
 ///

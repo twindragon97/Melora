@@ -1,4 +1,4 @@
-/// Shell móvil, copiado del prototipo (M:L692-721 y L847-852): contenido con
+/// Shell móvil, copiado del prototipo: contenido con
 /// scroll, mini-player flotante y barra de navegación de cinco pestañas. El
 /// toast ya no se pinta aquí sino en `MobileToastHost`, por encima de todas
 /// las rutas (también las que se montan fuera de este shell).
@@ -47,8 +47,8 @@ class MobileShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
   /// Las cinco pestañas. El prototipo dibuja cada una como un contorno
-  /// geométrico (M:L1406); aquí se sustituyeron por iconos reconocibles a
-  /// petición del owner, conservando lo que sí comunica la selección: contorno
+  /// geométrico; aquí se sustituyeron por iconos reconocibles,
+  /// conservando lo que sí comunica la selección: contorno
   /// blanco, y relleno de degradado en la pestaña activa.
   ///
   /// Getter y no `const`: la etiqueta depende del idioma activo en cada lectura.
@@ -117,7 +117,7 @@ class _MobileTab {
   final NavGlyph glyph;
 }
 
-/// Barra de navegación (M:L707-721): 74 px, degradado a opaco, línea superior
+/// Barra de navegación: 74 px, degradado a opaco, línea superior
 /// y desenfoque del contenido que pasa por debajo.
 class _NavBar extends StatelessWidget {
   const _NavBar({
@@ -250,7 +250,7 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Mini-player flotante (M:L692-705): tarjeta de 18 px de radio, portada de
+/// Mini-player flotante: tarjeta de 18 px de radio, portada de
 /// 42 px, título y artista, corazón, botón de play con degradado y una barra
 /// de progreso de 3 px al pie.
 class _MiniPlayer extends ConsumerWidget {
@@ -267,7 +267,7 @@ class _MiniPlayer extends ConsumerWidget {
     // El estado de reproducción ya trae la pista que suena cuando quien la
     // puso a sonar la tenía a mano (`playTrack(..., track: ...)`); solo si
     // nadie se la dio (llamadas antiguas, caminos de mocks) se cae al
-    // catálogo simulado de M0. Antes se buscaba *solo* ahí, y una pista del
+    // catálogo simulado. Antes se buscaba *solo* ahí, y una pista del
     // servidor nunca está: el mini-player desaparecía en vez de dibujarse.
     final Track? track = playback.track ?? catalog.trackById(trackId);
     if (track == null) {
@@ -359,7 +359,7 @@ class _MiniPlayer extends ConsumerWidget {
                     ),
                   ),
                   // Sin `library.manage.own`, o con una pista externa (sin id de
-                  // catálogo, D-188), no hay nada que hacer: el corazón no se
+                  // catálogo), no hay nada que hacer: el corazón no se
                   // pinta. Inerte, el toque caía en el mini y abría el
                   // reproductor, y el lector de pantalla anunciaba un botón vacío.
                   if (!track.isExternal && canManageLibrary)
@@ -409,8 +409,7 @@ class _MiniPlayer extends ConsumerWidget {
                 ],
               ),
             ),
-            // El prototipo la lleva de borde a borde; por petición del owner
-            // (2026-09-22) se separa de los lados con el mismo margen que el
+            // El prototipo la lleva de borde a borde; aquí se separa de los lados con el mismo margen que el
             // contenido y el mismo aire por debajo que por encima.
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 9),

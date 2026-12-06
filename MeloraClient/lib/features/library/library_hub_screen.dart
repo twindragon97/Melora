@@ -1,13 +1,13 @@
-/// Hub de biblioteca del móvil, copiado del prototipo (M:L396-427): título con
+/// Hub de biblioteca del móvil, copiado del prototipo: título con
 /// "Only yours", cinco filas con icono en degradado y la rejilla "Recently
 /// added".
 ///
 /// Diferencias deliberadas, por decisión aprobada:
-/// - `D-03`: los contadores son **del usuario**. El prototipo ponía "186
+/// - Los contadores son **del usuario**. El prototipo ponía "186
 ///   albums", que es una estadística de la instancia y vive en Administración.
-/// - `D-18`: cada fila abre un **índice propio**, no un único elemento de
+/// - Cada fila abre un **índice propio**, no un único elemento de
 ///   ejemplo como en el prototipo.
-/// - `D-47`: "Recently added" es lo que **este usuario** añadió a **su**
+/// - "Recently added" es lo que **este usuario** añadió a **su**
 ///   biblioteca, nunca lo último descargado en la instancia.
 library;
 
@@ -82,7 +82,7 @@ class LibraryHubScreen extends ConsumerWidget {
 class _HubContent extends ConsumerStatefulWidget {
   const _HubContent({required this.empty});
 
-  /// Estado vacío forzado desde "M0 demo states": todos los contadores a cero
+  /// Estado vacío forzado desde los estados de demostración: todos los contadores a cero
   /// y sin "Recently added".
   final bool empty;
 
@@ -238,7 +238,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
   }
 }
 
-/// Fila del hub (M:L404-411): icono de 48 px en un cuadrado con degradado,
+/// Fila del hub: icono de 48 px en un cuadrado con degradado,
 /// etiqueta, subtítulo y `›`.
 class _LibraryRow extends StatelessWidget {
   const _LibraryRow({
@@ -310,9 +310,9 @@ class _LibraryRow extends StatelessWidget {
   }
 }
 
-/// "Recently added" (M:L414-425): rejilla de dos columnas con álbumes
-/// guardados, artistas seguidos y playlists creadas, la más nueva primero
-/// (D-191). Cada tarjeta abre la página real de lo que es.
+/// "Recently added": rejilla de dos columnas con álbumes
+/// guardados, artistas seguidos y playlists creadas, la más nueva primero.
+/// Cada tarjeta abre la página real de lo que es.
 class _RecentlyAddedGrid extends StatelessWidget {
   const _RecentlyAddedGrid({required this.entries});
 

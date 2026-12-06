@@ -1,15 +1,14 @@
-/// Ajustes del móvil y las subvistas de perfil, copiados del prototipo
-/// (Ajustes M:L620-653; subvistas M:L522-618 y M:L1209-1260).
+/// Ajustes del móvil y las subvistas de perfil, copiados del prototipo.
 ///
 /// Lo que **no** está aquí es tan importante como lo que está:
 /// - Sin "Keep offline copies" ni contador de copias: la reproducción offline
-///   está fuera de v1 (`D-04`). Por eso tampoco existe "This device".
-/// - Sin "New release from artists you follow" (`D-12`).
+///   está fuera de v1. Por eso tampoco existe "This device".
+/// - Sin "New release from artists you follow".
 /// - Sin "Visible to other accounts" ni "Share what I play": no hay funciones
-///   sociales, y un ajuste sin función real es peor que no tenerlo (`D-46`).
+///   sociales, y un ajuste sin función real es peor que no tenerlo.
 /// - Sin opciones de FLAC, lossless ni 24/96, ni "Auto-download liked songs":
 ///   la fuente de v1 no puede entregarlo y Melora no promete lo que no puede
-///   dar (`D-37`).
+///   dar.
 ///
 /// Ninguno de esos controles aparece tampoco deshabilitado: **no existen**.
 library;
@@ -158,7 +157,7 @@ class SettingsSectionScreen extends StatelessWidget {
   }
 }
 
-/// Edit profile (M:L1210-1217) sin "Visible to other accounts" (`D-46`) ni
+/// Edit profile sin "Visible to other accounts" ni
 /// biografía, que solo tenía sentido para un perfil público.
 class _EditProfileView extends ConsumerWidget {
   const _EditProfileView();
@@ -249,8 +248,8 @@ class _EditProfileView extends ConsumerWidget {
   }
 }
 
-/// Account and security (M:L1218-1229). Las sesiones son las reales del
-/// controlador (`D-28`): nombre, plataforma y última actividad, nunca ciudad
+/// Account and security. Las sesiones son las reales del
+/// controlador: nombre, plataforma y última actividad, nunca ciudad
 /// ni IP. Tocar una sesión que no es la actual la cierra.
 class _AccountView extends ConsumerStatefulWidget {
   const _AccountView();
@@ -265,7 +264,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
   @override
   void initState() {
     super.initState();
-    // §8.5: la lista se rellena con `GET /me/sessions`. Antes solo se pedía
+    // La lista se rellena con `GET /me/sessions`. Antes solo se pedía
     // en el login, así que era una foto de ese instante: entrar desde otro
     // dispositivo no aparecía aquí nunca. `microtask` porque `initState` no
     // puede esperar y no debe tocar providers durante la construcción.
@@ -288,7 +287,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
   }
 
   void _onToggleHistory(bool enabled) {
-    // R10: se anuncia sin mover el foco, antes del `await`.
+    // Se anuncia sin mover el foco, antes del `await`.
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -323,7 +322,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       tag: email.isEmpty
           ? AppStrings.accountAddEmail
           : AppStrings.accountEmailChangePill,
-      // D09 (escritorio): «Change» es texto azul, no píldora; móvil 09 sí.
+      // En escritorio «Change» es texto azul, no píldora; en móvil sí.
       tagColor: isDesktop ? AppColors.blueLight : AppColors.textSecondary,
       isTagPlainText: isDesktop,
       onTap: () => isDesktop
@@ -336,7 +335,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           ? unawaited(showChangePasswordDialog(context))
           : context.push(Routes.settingsSection('change-password')),
     );
-    // D-328.8: visible y atenuada; pulsarla no hace nada.
+    // Visible y atenuada; pulsarla no hace nada.
     final SettingsRow twoFactorRow = SettingsRow.label(
       label: AppStrings.accountTwoFactor,
       tag: AppStrings.accountComingSoon,
@@ -368,7 +367,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
     );
     final SettingsRow useHistoryRow = SettingsRow.toggle(
       label: AppStrings.accountUseHistory,
-      // Mientras espera no afirma valor (R6/R7), pero dice que espera.
+      // Mientras espera no afirma valor, pero dice que espera.
       subtitle: useHistory == null && !personalization.hasReadFailed
           ? AppStrings.privacyUseHistoryLoading
           : AppStrings.accountUseHistorySub,
@@ -416,7 +415,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
             rows: <SettingsRow>[emailRow, passwordRow, twoFactorRow],
           ),
         privacyGroup,
-        // R4: la marca queda hasta la siguiente pulsación; no es sólo un toast.
+        // La marca queda hasta la siguiente pulsación; no es sólo un toast.
         if (personalization.hasWriteFailed)
           StatusBanner(
             color: AppColors.error,
@@ -441,7 +440,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
               _sessionRow(ref, controller, state.activeSessions[i], i),
           ],
         ),
-        // R4: si el servidor no confirmó, la marca queda hasta el siguiente
+        // Si el servidor no confirmó, la marca queda hasta el siguiente
         // intento; no es un toast que se va.
         if (_signOutAllFailed)
           StatusBanner(
@@ -450,7 +449,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
             title: AppStrings.accountSignOutAllFailed,
             announce: true,
           ),
-        // D09 la mete en «Security»; en móvil (09) es su propia tarjeta.
+        // En escritorio va dentro de «Security»; en móvil es su propia tarjeta.
         if (!isDesktop)
           SubPageAction(
             label: _signingOutAll
@@ -479,7 +478,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
   }
 
   void _onTogglePrivateSession(bool enabled) {
-    // R10: se anuncia sin mover el foco; el cambio de estado es síncrono.
+    // Se anuncia sin mover el foco; el cambio de estado es síncrono.
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -547,7 +546,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       session.lastSeenAt,
     );
     return SettingsRow.label(
-      // D-109: una sesión que no se identificó se nombra por eso, no por el
+      // Una sesión que no se identificó se nombra por eso, no por el
       // `Unknown device` del servidor, que suena a detalle que falta en vez de
       // a «quien entró no era la app».
       label: session.identifiedItself
@@ -566,7 +565,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           ? null
           : () async {
               final bool revoked = await controller.revokeSession(session.id);
-              // CF-17: con 401 la raiz ya desmonto esta pantalla.
+              // Con 401 la raiz ya desmonto esta pantalla.
               if (!mounted) {
                 return;
               }
@@ -585,7 +584,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       platform.length < 2 ? platform : platform.substring(0, 2).toUpperCase();
 }
 
-/// Cabecera de «Your account» (M09, D09): avatar, nombre, rol y «Edit».
+/// Cabecera de «Your account»: avatar, nombre, rol y «Edit».
 class _AccountHero extends StatelessWidget {
   const _AccountHero({
     required this.user,
@@ -597,8 +596,8 @@ class _AccountHero extends StatelessWidget {
   final User? user;
   final bool isDesktop;
 
-  /// Sólo el host del servidor conectado; D09 lo muestra junto al rol en
-  /// escritorio y el 09 móvil sólo muestra el rol.
+  /// Sólo el host del servidor conectado; en escritorio se muestra junto al rol
+  /// y en móvil sólo se muestra el rol.
   final String? serverHost;
   final VoidCallback onEdit;
 
@@ -678,7 +677,7 @@ class _AccountHero extends StatelessWidget {
   }
 }
 
-/// Appearance (M:L1230-1238): tema, idioma y movimiento reducido.
+/// Appearance: tema, idioma y movimiento reducido.
 class _AppearanceView extends ConsumerWidget {
   const _AppearanceView();
 
@@ -714,7 +713,7 @@ class _AppearanceView extends ConsumerWidget {
   }
 }
 
-/// Selector de tema de tres opciones (D-408.1). El modo cambia en el mismo
+/// Selector de tema de tres opciones. El modo cambia en el mismo
 /// fotograma que el toque: la chip activa y toda la app se repintan a la vez,
 /// sin esperar al guardado.
 class _ThemeModePicker extends ConsumerWidget {
@@ -786,7 +785,7 @@ class _LanguagePicker extends ConsumerWidget {
   }
 }
 
-/// Notifications (M:L1239-1246) sin avisos de lanzamientos (`D-12`).
+/// Notifications sin avisos de lanzamientos.
 class _NotificationsView extends ConsumerWidget {
   const _NotificationsView();
 
@@ -827,8 +826,8 @@ class _NotificationsView extends ConsumerWidget {
   }
 }
 
-/// Privacy (M:L1247-1254) sin "Share what I play" (`D-46`), y con el aviso
-/// de `D-45`: en una instancia self-hosted, los administradores ven quién
+/// Privacy sin "Share what I play", y con el aviso
+/// de que, en una instancia self-hosted, los administradores ven quién
 /// pidió cada descarga, y eso se dice claramente.
 class _PrivacyView extends ConsumerStatefulWidget {
   const _PrivacyView();
@@ -886,7 +885,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
             ),
             SettingsRow.toggle(
               label: AppStrings.privacyUseHistory,
-              // Mientras espera no afirma valor (R6/R7), pero dice que espera.
+              // Mientras espera no afirma valor, pero dice que espera.
               subtitle: useHistory == null && !personalization.hasReadFailed
                   ? AppStrings.privacyUseHistoryLoading
                   : null,
@@ -905,7 +904,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
             ),
           ],
         ),
-        // R4: la marca queda hasta la siguiente pulsación; no es sólo un toast.
+        // La marca queda hasta la siguiente pulsación; no es sólo un toast.
         if (personalization.hasWriteFailed)
           StatusBanner(
             color: AppColors.error,
@@ -933,7 +932,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
   }
 
   void _onToggle(bool enabled) {
-    // R10: se anuncia sin mover el foco, antes del `await`.
+    // Se anuncia sin mover el foco, antes del `await`.
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -956,7 +955,7 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
   }
 }
 
-/// Help and about (M:L1264-1267). Las licencias abren la página real de
+/// Help and about. Las licencias abren la página real de
 /// Flutter con las licencias de todas las dependencias.
 class _HelpView extends ConsumerWidget {
   const _HelpView();
@@ -991,12 +990,12 @@ class _HelpView extends ConsumerWidget {
   }
 }
 
-/// Panel de demostración de M0.
+/// Panel de estados de demostración.
 ///
-/// **Es andamiaje**, no una feature: sin backend no hay forma honesta de
-/// enseñar *loading*, *error*, *sin permisos* o *servidor incompatible*, así
-/// que estos interruptores fuerzan cada estado. Debe **retirarse** cuando
-/// exista servidor real (`m0-client-architecture.md` §8 y §13.4).
+/// **Es andamiaje**, no una feature: estos interruptores fuerzan *loading*,
+/// *error*, *sin permisos* o *servidor incompatible* sin necesitar un
+/// servidor en ese estado. Debe **retirarse** o quedar tras un flag de
+/// compilación de desarrollo.
 class DemoStatesScreen extends ConsumerWidget {
   const DemoStatesScreen({super.key});
 

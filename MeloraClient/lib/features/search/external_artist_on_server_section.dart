@@ -1,6 +1,6 @@
-/// Sección «On your server» de la página externa de un artista (M10 v2 B.5):
+/// Sección «On your server» de la página externa de un artista:
 /// lo que el catálogo ya tiene de él, como filas de pista normales y tarjetas
-/// de álbum del catálogo. Sin «See all» (desviación de la versión).
+/// de álbum del catálogo. Sin «See all».
 library;
 
 import 'package:flutter/material.dart';

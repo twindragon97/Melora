@@ -1,15 +1,15 @@
-/// Crear y editar playlist (`m0-client-architecture.md` §9.1 #15 y #16).
+/// Crear y editar playlist.
 ///
-/// Estas dos pantallas **no existían en el prototipo**: `D-10` las incorpora
-/// al alcance de v1 junto con renombrar, describir, reordenar y borrar. Se
+/// Estas dos pantallas **no existían en el prototipo**: son parte del alcance
+/// de v1 junto con renombrar, describir, reordenar y borrar. Se
 /// componen con las piezas del prototipo: cabecera con "‹", cajas de campo,
 /// filas con asa y "✕" como las de la cola, y el botón rojo de las subvistas.
 ///
-/// `D-10` también fija que la portada es **automática**: un mosaico generado
-/// con las carátulas de las canciones. Las portadas personalizadas quedan
+/// La portada es **automática** (un mosaico generado
+/// con las carátulas de las canciones). Las portadas personalizadas quedan
 /// fuera de v1, así que aquí no hay ningún control para subir una imagen.
 ///
-/// M9 C5 (`D-179`, `D-180`): todo contra el servidor. Quitar y reordenar son
+/// Todo va contra el servidor. Quitar y reordenar son
 /// inmediatos (optimistas, con vuelta atrás en el controlador); el nombre y la
 /// descripción esperan al Save, que manda la revisión vigente como `If-Match`.
 library;
@@ -595,7 +595,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   }
 }
 
-/// Fila del editor (M:L797-808, como la de la cola): asa de tres rayas, la fila
+/// Fila del editor (como la de la cola): asa de tres rayas, la fila
 /// de pista y "✕".
 class _EditorRow extends ConsumerWidget {
   const _EditorRow({

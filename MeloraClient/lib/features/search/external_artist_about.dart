@@ -1,4 +1,4 @@
-/// Bloque «About» de la página externa de un artista (M10 v2 C6): la
+/// Bloque «About» de la página externa de un artista: la
 /// descripción del proveedor en texto plano, recortada a tres líneas. «More» /
 /// «Less» sólo aparece si el texto de verdad desborda a ese ancho, medido con
 /// `TextPainter` y no por número de caracteres.
