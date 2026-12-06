@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-450 · M26: el `postgres` de desarrollo lleva también CHOWN y FOWNER (2026-12-06, decidida)
+
+La revisión de D-449 midió que, con sólo DAC_OVERRIDE/SETGID/SETUID, el arranque oficial de la imagen no puede
+corregir un fichero de `pgdata` que no sea de `postgres` (no arranca: `chown … Operation not permitted`) y deja dos
+líneas `chmod … Operation not permitted` en cada arranque. El owner elige, con la opción recomendada, **las mismas cinco
+capacidades que el publicado** (CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID), para conservar esa autocorrección. Se
+descartó dejar el mínimo estricto y documentar el síntoma.
+
 ### D-449 · M26: `postgres` se endurece con lo mínimo medido (2026-12-06, decidida)
 
 La auditoría de D-447/D-448 (improvements §123 A) señaló que `postgres` seguía con las capacidades por defecto de

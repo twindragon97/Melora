@@ -9,8 +9,8 @@ fallar el arranque:
 - SETUID y SETGID: `setresuid` y `setresgid` al bajar de privilegios.
 - SETPCAP: vaciar el conjunto de capacidades acotadas antes del `exec`.
 
-Tambien se comprueba que `security_opt` no admite nada mas, que no hay `privileged` ni espacios de
-nombres del anfitrion, y que el `exec setpriv` del entrypoint conserva sus tres cierres.
+También se comprueba que `security_opt` no admite nada más, que no hay `privileged` ni espacios de
+nombres del anfitrión, y que el `exec setpriv` del entrypoint conserva sus tres cierres.
 
 Ampliar la lista exige medirlo y cambiar esta prueba a propósito.
 """
@@ -34,12 +34,9 @@ _ENTRYPOINT = _SERVER_ROOT / "docker" / "melora-entrypoint.sh"
 _REQUIRED_SETPRIV_ARGUMENTS = ("--no-new-privs", "--inh-caps=-all", "--bounding-set=-all")
 _HARDENED_SERVICES = ("api", "worker", "restore")
 _EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
-# `postgres` difiere entre los dos composes: el publicado pasa por un envoltorio que, en cada
-# rearranque, entrega a `postgres` un directorio temporal (CHOWN) y le cambia el modo (FOWNER).
-_EXPECTED_POSTGRES_CAP_ADD = {
-    "desarrollo": ["DAC_OVERRIDE", "SETGID", "SETUID"],
-    "publicado": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"],
-}
+# El arranque oficial de postgres corrige como root el propietario (CHOWN) y el modo (FOWNER) de
+# sus carpetas de datos; el envoltorio del publicado necesita lo mismo para su directorio temporal.
+_EXPECTED_POSTGRES_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
 
 
 def _service(compose_path: Path, name: str) -> dict[str, Any]:
@@ -55,7 +52,7 @@ def test_postgres_drops_all_capabilities_and_adds_only_the_measured_ones(compose
     assert not service.get("privileged", False)
     for host_namespace in ("pid", "ipc", "network_mode"):
         assert service.get(host_namespace) != "host", host_namespace
-    assert sorted(service.get("cap_add", [])) == _EXPECTED_POSTGRES_CAP_ADD[compose_name]
+    assert sorted(service.get("cap_add", [])) == _EXPECTED_POSTGRES_CAP_ADD
 
 
 @pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
