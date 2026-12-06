@@ -1,4 +1,4 @@
-"""Lectura de `audit_event` para `GET /api/v1/admin/audit` (ADR-0006 §13.6).
+"""Lectura de `audit_event` para `GET /api/v1/admin/audit`.
 
 Solo lectura, y solo `audit_event`. Esa segunda restricción es la que hace
 que un seudónimo no se pueda resolver a un usuario, y no es un descuido de
@@ -69,7 +69,7 @@ _ONE_MICROSECOND = timedelta(microseconds=1)
 
 
 class InvalidAuditCursorError(MeloraError):
-    """Un `cursor` de paginación no se pudo decodificar (ADR-0011 §3)."""
+    """Un `cursor` de paginación no se pudo decodificar."""
 
 
 class InvalidAuditActorFilterError(MeloraError):
@@ -314,7 +314,7 @@ class AuditReader:
             ) from exc
 
         # Una fila de más indica que hay página siguiente sin un `COUNT`: la
-        # API no devuelve totales (ADR-0011 §3), y esa fila solo aporta la
+        # API no devuelve totales, y esa fila solo aporta la
         # clave del cursor.
         has_more = len(rows) > effective_limit
         page_rows = rows[:effective_limit]

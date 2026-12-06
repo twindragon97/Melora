@@ -9,7 +9,7 @@ escribe se ignoraría.
 ## Cómo se hacen cumplir las reglas de contenido
 
 Las reglas de §13.1 existen para que seudonimizar nunca tenga que *interpretar*
-contenido (§13.3): si un email llega a `change_summary`, `pseudonymize_audit`
+contenido: si un email llega a `change_summary`, `pseudonymize_audit`
 no lo va a encontrar. Por eso no se piden por convención sino por tipo:
 
 - **Reglas 1 y 2 (nada personal, solo hechos).** `ChangeSummary` no acepta
@@ -91,9 +91,9 @@ class AuditAction(StrEnum):
     MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
-    #: Cambio de la propia contraseña (M24a §1.4). Sin valores: sólo `field=password, changed=true`.
+    #: Cambio de la propia contraseña. Sin valores: sólo `field=password, changed=true`.
     USERS_PASSWORD_CHANGED = "users.password.changed"
-    #: Cambio o borrado del propio email (M24a-1b). Sin valores: sólo `field=email, changed=true`.
+    #: Cambio o borrado del propio email. Sin valores: sólo `field=email, changed=true`.
     USERS_EMAIL_CHANGED = "users.email.changed"
     #: Cambio del propio nombre para mostrar (M24a-1b S2). Sin valores: sólo `field=display_name, changed=true`.
     USERS_PROFILE_CHANGED = "users.profile.changed"
@@ -103,10 +103,10 @@ class AuditAction(StrEnum):
     #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados (M24a-2 S4). El objetivo va en `target_user`.
     USERS_ROLE_CHANGE = "users.role.change"
     USERS_PERMISSIONS_CHANGE = "users.permissions.change"
-    #: El Owner traspasa el rol a un Admin activo (M24a-6). El nuevo Owner va en `target_user`.
+    #: El Owner traspasa el rol a un Admin activo. El nuevo Owner va en `target_user`.
     OWNER_TRANSFER = "owner.transfer"
-    #: Invitaciones con código (M24a-3). Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
-    #: Un Admin/Owner emite el reset de credencial de otra cuenta (M24a-4). Nunca lleva el código ni el enlace.
+    #: Invitaciones con código. Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
+    #: Un Admin/Owner emite el reset de credencial de otra cuenta. Nunca lleva el código ni el enlace.
     USERS_CREDENTIAL_RESET_ISSUED = "users.credential_reset.issued"
     #: El objetivo canjea el reset (M24a-4 S2). Actor = el propio objetivo; nunca lleva código ni contraseña.
     USERS_CREDENTIAL_RESET_REDEEMED = "users.credential_reset.redeemed"
@@ -120,20 +120,20 @@ class AuditAction(StrEnum):
     LASTFM_UNLINKED = "lastfm.unlinked"
     LASTFM_LINK_FAILED = "lastfm.link_failed"
     LASTFM_DATA_PURGED = "lastfm.data_purged"
-    #: El operador retira desde la consola el aviso de purgado de Last.fm pendiente (D-399). Actor `system`, sin
+    #: El operador retira desde la consola el aviso de purgado de Last.fm pendiente. Actor `system`, sin
     #: recurso, objetivo ni resumen: la consola no tiene sesion y el tipo de aviso ya queda en el fichero de retiradas.
     LASTFM_PURGE_NOTICE_DISMISSED = "lastfm.purge_notice.dismissed"
     #: Una radio `on_demand` nueva (D-325.1). Sin recurso ni resumen: la semilla es actividad privada y las
     #: filas `mix` desalojadas se borran, así que esta entrada es lo único que da el conteo del tope diario.
     PERSONALIZATION_RADIO_ON_DEMAND_CREATED = "personalization.radio_on_demand.created"
-    #: Un admin pausa o reanuda la cola global de descargas (M24c-2 §2.6). Sólo las transiciones reales: el no-op no audita.
+    #: Un admin pausa o reanuda la cola global de descargas. Sólo las transiciones reales: el no-op no audita.
     DOWNLOADS_QUEUE_PAUSED = "downloads.queue.paused"
     DOWNLOADS_QUEUE_RESUMED = "downloads.queue.resumed"
-    #: Un admin cambia cuántas descargas corren a la vez (M24c-3 §3.5). Sólo si el valor cambia: el mismo valor no audita.
+    #: Un admin cambia cuántas descargas corren a la vez. Sólo si el valor cambia: el mismo valor no audita.
     DOWNLOADS_MAX_PARALLEL_JOBS_CHANGED = "downloads.settings.max_parallel_jobs.changed"
-    #: Un admin reintenta en bloque los jobs fallidos (M24c-6 §6.4). El resumen lleva sólo conteos.
+    #: Un admin reintenta en bloque los jobs fallidos. El resumen lleva sólo conteos.
     DOWNLOADS_FAILED_JOBS_RETRIED = "downloads.failed_jobs.retried"
-    #: Un admin sube («Download next») o quita la prioridad de un job (M24c-7). Resumen vacío y SIN `target_user` a
+    #: Un admin sube («Download next») o quita la prioridad de un job. Resumen vacío y SIN `target_user` a
     #: propósito, aunque el admin actúe desde la ficha de una cuenta: registrarlo diría «la cuenta X pidió esta pista»
     #: (D-343 P10). El job se identifica por el recurso `acquisition_job`.
     DOWNLOADS_JOB_PRIORITISED = "downloads.job.prioritised"
@@ -143,12 +143,12 @@ class AuditAction(StrEnum):
     CATALOG_DUPLICATE_DISMISSED = "catalog.duplicate.dismissed"
     CATALOG_DUPLICATE_UNDISMISSED = "catalog.duplicate.undismissed"
     #: Un admin fusiona dos pistas (M24d S7a). La escribe la ruta con el `merge_id` en el resumen y la exige
-    #: `catalog_merge_tracks` (H2). El recurso es la pista absorbida; nunca ids de usuario ni recuentos (D-363.4).
+    #: `catalog_merge_tracks`. El recurso es la pista absorbida; nunca ids de usuario ni recuentos (D-363.4).
     CATALOG_TRACK_MERGED = "catalog.track.merged"
     #: Un admin deshace un merge de pistas (M24d S7b). El recurso es el `catalog_merge` (`resource_id` = `merge_id`),
     #: porque `catalog_undo_merge` localiza la fila por ahi (0072). Mismo resumen que el merge.
     CATALOG_TRACK_MERGE_UNDONE = "catalog.track.merge_undone"
-    #: Un admin fusiona dos artistas (M24d-2). La exige `catalog_merge_artists` (0074) en la misma transaccion: sin
+    #: Un admin fusiona dos artistas. La exige `catalog_merge_artists` (0074) en la misma transaccion: sin
     #: esta fila levanta `P0M20`. El recurso es el artista absorbido; nunca ids de usuario ni recuentos (D-363.4).
     CATALOG_ARTIST_MERGED = "catalog.artist.merged"
     #: Un admin deshace un merge de artistas. La exige `catalog_undo_merge`, y el recurso es el `catalog_merge`
@@ -157,7 +157,7 @@ class AuditAction(StrEnum):
     #: Cierra la reconciliacion tras restaurar (M25 P4-9, ADR-0004 §8.4 paso 8). Actor `system`, sin recurso ni
     #: objetivo, y un resumen de solo recuentos.
     RESTORE_RECONCILED = "restore.reconciled"
-    #: Un admin pulsa «Back up now» (M25 P7, D-397). Se escribe ANTES de arrancar la pasada y solo si la pulsacion se
+    #: Un admin pulsa «Back up now». Se escribe ANTES de arrancar la pasada y solo si la pulsacion se
     #: acepta: una negativa no audita. Sin recurso ni resumen: la ruta solo entrega actor y sesion, nunca rutas.
     BACKUP_MANUAL_REQUESTED = "backup.manual.requested"
     #: `melora restore-historical --ignore-tombstones` anula tombstones y deja disabled a las cuentas resucitadas
@@ -353,7 +353,7 @@ class SummaryKey(StrEnum):
     TO = "to"
     JOBS = "jobs"
     REQUESTERS = "requesters"
-    #: `merge_id` se llama así **a propósito**: `catalog_merge_tracks` lee `change_summary ->> 'merge_id'` (H2).
+    #: `merge_id` se llama así **a propósito**: `catalog_merge_tracks` lee `change_summary ->> 'merge_id'`.
     MERGE_ID = "merge_id"
     KIND = "kind"
     ABSORBED_ID = "absorbed_id"

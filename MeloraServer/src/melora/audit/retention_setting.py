@@ -1,4 +1,4 @@
-"""Leer y cambiar `audit.retention_days` (ADR-0006 §13.5).
+"""Leer y cambiar `audit.retention_days`.
 
 El valor vive en `audit_retention_setting`, una tabla de una sola fila
 (migración `0007`). **La base de datos es quien decide el mínimo**: su `CHECK`
@@ -14,7 +14,7 @@ cambiar la retención de la propia auditoría es exactamente la acción que
 no se puede escribir, la transacción entera se deshace y el valor no cambia.
 
 Acortar la retención **no acorta la vida de entradas ya escritas**: cada fila
-lleva `retention_days_at_insert` y el disparador usa el máximo (§13.5). Nada de
+lleva `retention_days_at_insert` y el disparador usa el máximo. Nada de
 este módulo interviene en eso; la prueba de integración lo demuestra de extremo
 a extremo por esta misma ruta.
 """

@@ -36,7 +36,7 @@ def unlinked_entry(actor: AuditActor) -> AuditEntry:
 
 
 def purge_notice_dismissed_entry() -> AuditEntry:
-    """Retirada del aviso de purgado desde la consola (D-399).
+    """Retirada del aviso de purgado desde la consola.
 
     Actor `system`, porque un comando de consola no tiene sesion y no se inventa una persona (mismo mecanismo que
     `lastfm.data_purged`, que tambien sale de la consola). **Que acredita:** que la retirada ocurrio, en una fila que

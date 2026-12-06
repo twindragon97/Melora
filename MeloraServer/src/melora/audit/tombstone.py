@@ -1,4 +1,4 @@
-"""Tombstone de usuario eliminado y `pseudonymize_audit` (ADR-0006 §13.2 y §13.3).
+"""Tombstone de usuario eliminado y `pseudonymize_audit`.
 
 ## Qué compra el vínculo de un solo sentido, y qué cuesta
 
@@ -29,7 +29,7 @@ resucitado.
   sí. La propiedad de "seudónimo estable" de §13.3 es justo eso.
 - El digest depende de la versión de clave que lo produjo
   (`digest_key_version`); esa versión no se puede retirar del llavero mientras
-  el tombstone exista (ADR-0006 §10).
+  el tombstone exista.
 
 Ni el `user_id` ni el digest ni la clave se escriben jamás en un log o en un
 mensaje de error de este módulo. El seudónimo sí es seguro de mostrar.
@@ -112,7 +112,7 @@ _SELECT_PSEUDONYM_SQL = text(
 async def obtain_tombstone(
     connection: AsyncConnection, keyring: Keyring, user_id: uuid.UUID
 ) -> Tombstone:
-    """El tombstone de `user_id`, creándolo solo si no existía (§13.3).
+    """El tombstone de `user_id`, creándolo solo si no existía.
 
     `INSERT ... ON CONFLICT (subject_digest) DO NOTHING` y después lectura: si
     el usuario ya tenía tombstone (resucitado por una restauración y eliminado
@@ -200,12 +200,12 @@ class PseudonymizationResult:
 async def pseudonymize_audit(
     connection: AsyncConnection, tombstone: Tombstone, *, user_id: uuid.UUID
 ) -> PseudonymizationResult:
-    """Seudonimiza en `audit_event` todas las filas de `user_id` (§13.3).
+    """Seudonimiza en `audit_event` todas las filas de `user_id`.
 
     `user_id` es el "`user_id` transitorio" del paso 1: solo vive en memoria
     durante la operación. Este paso resuelve únicamente el caso del borrado
-    normal (§3), donde es el usuario que se elimina; el recorrido por digest
-    de la reaplicación tras una restauración (§13.4) pertenece a ese flujo y
+    normal, donde es el usuario que se elimina; el recorrido por digest
+    de la reaplicación tras una restauración pertenece a ese flujo y
     no se implementa aquí.
 
     Solo anula campos de identidad y rellena el seudónimo; nunca inserta ni

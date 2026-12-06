@@ -1,4 +1,4 @@
-"""Escritura en `audit_event` (ADR-0006 §13.1) dentro de la transacción de quien
+"""Escritura en `audit_event` dentro de la transacción de quien
 audita.
 
 ## Qué pasa si la escritura de auditoría falla

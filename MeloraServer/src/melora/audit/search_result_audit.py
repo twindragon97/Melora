@@ -1,4 +1,4 @@
-"""Auditoría y tope diario de «Download sobre un resultado externo» (ADR-0020 §5.2, §6.2).
+"""Auditoría y tope diario de «Download sobre un resultado externo».
 
 Son las piezas que usa la materialización (S17); ninguna abre su propia
 transacción. Las dos escrituras reciben la conexión **del llamador** y usan
@@ -7,7 +7,7 @@ deshace la materialización entera. Afirmar una identidad sobre la pool global
 sin rastro es justo lo que ADR-0020 §5.2 prohíbe.
 
 **Una fila por clic aceptado, sea R0 o RS.** El tope cuenta las dos acciones
-sumadas; contar solo las altas dejaba un oráculo en el borde del tope (§6.2).
+sumadas; contar solo las altas dejaba un oráculo en el borde del tope.
 """
 
 from __future__ import annotations

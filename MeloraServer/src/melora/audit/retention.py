@@ -7,7 +7,7 @@ de fechas, sin identidades.
 ## Una transacción por ejecución, lotes dentro
 
 La purga corre como `melora_worker`, que tiene `INSERT` y `DELETE` sobre
-`audit_event` y ningún `SELECT` (ADR-0004 §7.1). El borrado y la lectura de lo
+`audit_event` y ningún `SELECT`. El borrado y la lectura de lo
 que se borra los hace `audit_purge_expired_batch`, una función `SECURITY
 DEFINER` (migración 0008); ver allí por qué no se le da `SELECT` al worker.
 
