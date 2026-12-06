@@ -233,6 +233,11 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         # regala a un atacante el software y la familia de versión del
         # servidor sin que tenga que preguntar.
         server_header=False,
+        # La app no tiene rutas WebSocket (el cliente usa SSE). Con una librería de WebSocket
+        # instalada, Uvicorn registraría cada intento de upgrade con la IP completa del cliente y
+        # la ruta con su query; sin protocolo, el upgrade se trata como HTTP normal y sólo pasa
+        # por el log de acceso, que recorta la IP.
+        ws="none",
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
     # Lo que hace `uvicorn.run` y que se pierde al usar la subclase directamente:

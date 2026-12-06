@@ -118,6 +118,13 @@ def test_el_log_de_acceso_de_uvicorn_redacta_el_ticket_de_medios(captured: _Capt
         assert log_config["filters"][name]["()"] is MediaTicketRedactionFilter
 
 
+def test_uvicorn_no_activa_websockets_porque_registrarian_la_ip_completa(captured: _Captured) -> None:
+    api_entrypoint.run(_settings())
+
+    assert captured.config is not None
+    assert captured.config.ws == "none"
+
+
 def test_la_app_se_pasa_construida_sin_factory_y_con_diez_segundos_de_cierre(
     captured: _Captured,
 ) -> None:
