@@ -1,4 +1,4 @@
-/// Vista local de Liked Songs (M10 C6, D-187): fecha de like, título, artista
+/// Vista local de Liked Songs: fecha de like, título, artista
 /// o álbum, invertible.
 ///
 /// Es sólo presentación, como [PlaylistViewSort]: el orden que manda el

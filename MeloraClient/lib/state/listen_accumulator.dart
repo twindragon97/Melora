@@ -1,13 +1,14 @@
-/// Acumulador de escuchas (M8 C3, `m8-library.md` §2.3.1, ADR-0022).
+/// Acumulador de escuchas.
 ///
 /// Mide cuánto suena de verdad cada reproducción y, en el instante en que
-/// alcanza el criterio de D-167, entrega **una** [CompletedListen] al sumidero
-/// [listenSinkProvider], sin esperar a que termine la reproducción (D-174, como
-/// Spotify). No sabe nada de red ni de disco: de eso se
-/// encarga la cola de envío (`listen_outbox.dart`, C4).
+/// alcanza el criterio de escucha (pista de más de 30 s, reproducida la mitad
+/// o 240 s, lo que ocurra antes), entrega **una** [CompletedListen] al sumidero
+/// [listenSinkProvider], sin esperar a que termine la reproducción. No sabe
+/// nada de red ni de disco: de eso se
+/// encarga la cola de envío (`listen_outbox.dart`).
 ///
 /// Reglas:
-/// - Solo cuentan las pistas reales (`track.assetId != null`); el mock de M0
+/// - Solo cuentan las pistas reales (`track.assetId != null`); el mock
 ///   no tiene `track_id` del servidor y nunca emite.
 /// - Se suma el avance de posición entre dos estados consecutivos de la misma
 ///   reproducción, ambos en `playing`, solo si está entre 0 (excluido) y
@@ -40,7 +41,7 @@ import 'playback_controller.dart';
 import 'private_session_controller.dart';
 import 'session_controller.dart';
 
-/// Una escucha cerrada: ya cumplió D-167 y no era privada.
+/// Una escucha cerrada: ya cumplió el criterio de escucha y no era privada.
 class CompletedListen {
   const CompletedListen({
     required this.clientListenId,
@@ -69,14 +70,14 @@ const int listenMaximumRequiredPlayedMs = 240000;
 
 typedef ListenSink = void Function(CompletedListen listen);
 
-/// Sumidero por defecto: la cola de envío de C4.
+/// Sumidero por defecto: la cola de envío.
 final Provider<ListenSink> listenSinkProvider = Provider<ListenSink>(
   (Ref ref) => ref.read(listenOutboxProvider.notifier).enqueue,
 );
 
 typedef NowPlayingSink = void Function(String trackId);
 
-/// Sumidero del aviso «Now Playing» (M22 C1): dispara y olvida. Lee la URL del
+/// Sumidero del aviso «Now Playing»: dispara y olvida. Lee la URL del
 /// servidor en el momento de llamar; sin servidor no hace nada.
 final Provider<NowPlayingSink> nowPlayingSinkProvider =
     Provider<NowPlayingSink>((Ref ref) {

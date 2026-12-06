@@ -1,6 +1,6 @@
-/// Cola de envío de escuchas (M8 C4, `m8-library.md` §2.3.3).
+/// Cola de envío de escuchas.
 ///
-/// Recibe las [CompletedListen] del acumulador (C3), las guarda en
+/// Recibe las [CompletedListen] del acumulador, las guarda en
 /// `flutter_secure_storage` (vía `ListenOutboxStore`) **por usuario** y las manda a `POST /me/listens`
 /// en lotes. Una escucha solo sale de la cola cuando el servidor contestó algo
 /// sobre ella (`recorded`, `duplicate`, `not_counted`, `rejected`...); un
@@ -51,7 +51,7 @@ const Duration forgetStoredWriteWait = Duration(seconds: 2);
 /// Estado con el que el servidor confirma que contó la escucha.
 const String recordedListenStatus = 'recorded';
 
-/// Una escucha en la cola: tiene exactamente la forma del cuerpo de §2.3.2.
+/// Una escucha en la cola: tiene exactamente la forma del cuerpo de `POST /me/listens`.
 class PendingListen {
   const PendingListen({
     required this.clientListenId,
@@ -186,7 +186,7 @@ class ListenOutbox extends Notifier<void> {
     );
   }
 
-  /// Borra del aparato la cola de [userId] (D-301: cerrar sesión o cambiar de
+  /// Borra del aparato la cola de [userId] (cerrar sesión o cambiar de
   /// servidor por acción del usuario). Se llama con el usuario ya fuera de la
   /// sesión, así que [_resetMemory] dejó obsoleta cualquier operación en vuelo y
   /// ninguna reescribe la cola tras el borrado. **No** va en la cadena

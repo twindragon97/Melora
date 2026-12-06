@@ -1,5 +1,4 @@
-/// Importaciones de Spotify en segundo plano (M20 C5, `m20-spotify-import.md`
-/// §1.9 y §4.2).
+/// Importaciones de Spotify en segundo plano.
 ///
 /// - Escucha `playlist_import.changed`, que **sólo avisa**: relee
 ///   `GET /me/spotify-imports/{id}`. Las relecturas se agrupan: como mucho una
@@ -104,7 +103,7 @@ class ImportSync extends Notifier<ImportSyncState> {
 
   /// `false` si, mientras esperaba al servidor, cambió el usuario o la sesión
   /// (el mismo usuario puede salir y volver a entrar): la respuesta
-  /// es de otra sesión y no debe tocar el estado de ésta (C-M6).
+  /// es de otra sesión y no debe tocar el estado de ésta.
   bool _isSameSession(String? userId, int epoch) =>
       ref.mounted && userId == _userId && epoch == _epoch;
 
@@ -161,7 +160,7 @@ class ImportSync extends Notifier<ImportSyncState> {
         for (final api.SpotifyImport job in value) job.id,
       };
       // Lo que seguía en `active` y ya no viene terminó o falló durante el
-      // corte: se relee para quitarlo y avisar (C-M1).
+      // corte: se relee para quitarlo y avisar.
       final List<String> missing = <String>[
         for (final String id in state.active.keys)
           if (!listed.contains(id)) id,
@@ -209,7 +208,7 @@ class ImportSync extends Notifier<ImportSyncState> {
 
   /// Una importación recién creada en este cliente (la pantalla de progreso la
   /// suelta con «Continue in background»): entra en `active` aunque no haya
-  /// canal, y el respaldo la sigue (C-M2).
+  /// canal, y el respaldo la sigue.
   void track(api.SpotifyImport job) => _apply(job);
 
   void _apply(api.SpotifyImport job) {
@@ -259,7 +258,7 @@ class ImportSync extends Notifier<ImportSyncState> {
     toast.showWithActions(AppStrings.importFinishedToast(name), <ToastAction>[
       ToastAction(label: AppStrings.importOpenPlaylist, onPressed: open),
       // No hay ruta de playlist filtrada por elecciones: abre la playlist, donde
-      // las filas «Needs your pick» son pulsables (decisión de C5).
+      // las filas «Needs your pick» son pulsables.
       if (job.counts.needsPick > 0)
         ToastAction(label: AppStrings.unresolvedNeedsPick, onPressed: open),
     ]);

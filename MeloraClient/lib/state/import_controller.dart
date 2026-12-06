@@ -1,12 +1,11 @@
-/// Controlador del flujo de importación de una playlist de Spotify (M20 C3,
-/// `m20-spotify-import.md` §1.2-§1.4 y §4.2). Habla con el servidor a través de
-/// `SpotifyImportsRepository`; ya no hay mock.
+/// Controlador del flujo de importación de una playlist de Spotify. Habla con
+/// el servidor a través de `SpotifyImportsRepository`.
 ///
 /// Un solo sondeo activo: se relee `GET /me/spotify-imports/{id}` cada
 /// [importPollInterval] con el mismo planificador inyectable de siempre
-/// (`toast_controller.dart`, `playback_controller.dart`). El evento
-/// `playlist_import.changed` llega en C5; hasta entonces el sondeo es
-/// la única fuente de progreso.
+/// (`toast_controller.dart`, `playback_controller.dart`). El seguimiento en
+/// segundo plano mediante el evento `playlist_import.changed` vive en
+/// `import_sync.dart`.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
@@ -75,15 +74,14 @@ class SpotifyImportState {
   final String url;
   final api.SpotifyImportPreview? preview;
 
-  /// «Descargar»: activa por defecto si el usuario puede (D-31, D-282.4).
+  /// «Descargar»: activa por defecto si el usuario puede.
   final bool download;
 
   /// Última lectura del trabajo en el servidor.
   final api.SpotifyImport? job;
 
-  /// Id de la importación creada. Sobrevive a «Continue in background»
-  /// (D-281.5): es lo que C5 usa para seguirla; sólo se borra al empezar de
-  /// cero.
+  /// Id de la importación creada. Sobrevive a «Continue in background»: es lo
+  /// que permite seguirla en segundo plano; sólo se borra al empezar de cero.
   final String? activeImportId;
 
   /// Fallo de la vista previa o del `POST`.
@@ -92,7 +90,7 @@ class SpotifyImportState {
   /// Fallo de la importación ya creada (`failure_class`).
   final api.SpotifyImportFailure? failure;
 
-  /// Copias existentes de este origen (D-282.3).
+  /// Copias existentes de este origen.
   final List<api.AlreadyImportedPlaylist> alreadyImported;
 
   /// Con [SpotifyImportPhase.trackFound]: la fila que devolvió el servidor.
@@ -164,7 +162,7 @@ class ImportController extends Notifier<SpotifyImportState> {
   bool _isScreenOpen = false;
 
   /// La pantalla de progreso está mirando esta importación: el aviso de
-  /// «terminada» sobra (m20 §4.2).
+  /// «terminada» sobra.
   bool get isScreenOpen => _isScreenOpen;
 
   @override
@@ -285,7 +283,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
   }
 
-  /// Enlace de canción: el servidor la busca y **no descarga** (D-282.2).
+  /// Enlace de canción: el servidor la busca y **no descarga**.
   /// `open` deja la fila a la vista; `pick` pide la hoja de versiones.
   Future<void> _linkTrack(String url, int generation) async {
     state = SpotifyImportState(
@@ -336,7 +334,7 @@ class ImportController extends Notifier<SpotifyImportState> {
   }
 
   /// El usuario eligió una candidata: se guarda por el mismo camino que el
-  /// botón de guardar de la página de álbum (`PUT` de D-257). Si falla, la
+  /// botón de guardar de la página de álbum (`PUT`). Si falla, la
   /// lista se queda con el error a la vista.
   Future<void> chooseAlbum(api.SpotifyAlbumCandidate candidate) async {
     if (state.phase != SpotifyImportPhase.chooseAlbum ||
@@ -394,7 +392,7 @@ class ImportController extends Notifier<SpotifyImportState> {
   }
 
   /// Activa o desactiva «Download». Sin permiso no hace nada: el servidor lo
-  /// rechazaría con 403 (D-282.4).
+  /// rechazaría con 403.
   void setDownload(bool value) {
     final api.SpotifyImportPreview? preview = state.preview;
     if (preview == null || !preview.canDownload) {
@@ -462,9 +460,9 @@ class ImportController extends Notifier<SpotifyImportState> {
     unawaited(_poll(++_generation));
   }
 
-  /// «Continue in background» (D-281.5): suelta la pantalla y **deja la
+  /// «Continue in background»: suelta la pantalla y **deja la
   /// importación corriendo en el servidor**. No cancela nada: conserva el id
-  /// para que C5 la siga desde la cabecera y Descargas.
+  /// para poder seguirla en segundo plano.
   void continueInBackground() {
     final api.SpotifyImport? job = state.job;
     if (job != null && job.state.isActive) {

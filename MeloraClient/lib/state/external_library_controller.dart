@@ -1,5 +1,4 @@
-/// Listas externas de la biblioteca (M10 C18, `m10-external-library.md` §7.5,
-/// §7.13) y su fusión con las del catálogo.
+/// Listas externas de la biblioteca y su fusión con las del catálogo.
 ///
 /// Mismo patrón que `FollowedArtistsController` y `SavedAlbumsController`:
 /// todas las páginas, relectura al abrir el índice, y la pantalla filtra por el

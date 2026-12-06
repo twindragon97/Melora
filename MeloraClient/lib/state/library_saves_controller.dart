@@ -1,13 +1,13 @@
-/// Controlador de las relaciones del usuario con el catálogo (M10 C2,
-/// `m10-saves.md` §2.5): pistas likeadas, álbumes guardados y artistas
-/// seguidos, respaldado por [LibrarySavesRepository].
+/// Controlador de las relaciones del usuario con el catálogo: pistas
+/// likeadas, álbumes guardados y artistas seguidos, respaldado por
+/// [LibrarySavesRepository].
 ///
 /// - **Superposición optimista por entidad**: `Map<id, bool>` por relación. La
 ///   verdad de una fila es `override ?? row.userState`; las pantallas leen el
 ///   override de aquí y el servidor sólo decide lo que el override no cubre.
 ///   El override no vive toda la sesión: cuando llega una lectura del servidor
 ///   enviada después de la última escritura de la entidad, y sin escrituras
-///   pendientes, se iguala a ella ([beginServerRead], `adoptServer*`; D-195).
+///   pendientes, se iguala a ella ([beginServerRead], `adoptServer*`).
 /// - **Vuelta atrás sólo del cambio fallido**: si una escritura falla, vuelve
 ///   la entidad al último valor que el servidor confirmó (o desaparece el
 ///   override) y se avisa. Las otras entidades no se tocan. Si hay otra
@@ -16,7 +16,7 @@
 /// - **Escrituras de una misma entidad en fila**: dos toques rápidos
 ///   like/unlike salen en orden y acaban en el estado del último toque; sin
 ///   fila, el `DELETE` podía adelantar al `PUT` y dejar el estado cruzado.
-/// - **Una escritura en vuelo gana a una relectura** (lección de M9): una
+/// - **Una escritura en vuelo gana a una relectura**: una
 ///   respuesta de resumen o de `contains` enviada antes de la escritura, o
 ///   recibida mientras hay una pendiente, se descarta. Al vaciarse la cola se
 ///   vuelve a pedir el resumen.
@@ -209,7 +209,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   }
 
   /// Pide `contains` de la pista que suena, salvo que sea externa (sin id de
-  /// catálogo, D-188) o no suene nada.
+  /// catálogo) o no suene nada.
   Future<void> _refreshLikedOfPlaying() async {
     if (!ref.mounted) {
       return;

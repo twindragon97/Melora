@@ -1,5 +1,4 @@
-/// Relectura de mixes y recomendaciones por tiempo real (M23b C7,
-/// `m23b-generation.md` §9 «Tiempo real», DM-23 y DM-24).
+/// Relectura de mixes y recomendaciones por tiempo real.
 ///
 /// - `personalization.invalidated` con `scope: mixes`: se invalidan la lista,
 ///   las recomendaciones y los detalles de **esos** mixes, al momento.
@@ -8,7 +7,7 @@
 ///   [personalizationMaxJitter], para que tras reconectar el servidor no relean
 ///   todos los clientes a la vez.
 /// - `personalization.status_changed`: lista y recomendaciones, al momento.
-/// - `hello` (el stream se abre o se reabre, DM-24): pudo perderse un aviso,
+/// - `hello` (el stream se abre o se reabre): pudo perderse un aviso,
 ///   así que se relee todo con el mismo retardo.
 ///
 /// Sólo se invalidan proveedores. La cola ya tiene las pistas del mix que suena,

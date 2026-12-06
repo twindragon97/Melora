@@ -1,11 +1,11 @@
-/// Orden de **vista** dentro de una playlist (M9 C10, D-176): por título,
+/// Orden de **vista** dentro de una playlist: por título,
 /// álbum, fecha de añadido o duración, invertible.
 ///
 /// Es sólo presentación. Nada de aquí llega al servidor y el orden guardado
 /// (el que mueve el editor) no se toca: [sortedPlaylistEntries] devuelve una
 /// copia.
 ///
-/// La preferencia es **por playlist** y se recuerda en el dispositivo (C12, D-184):
+/// La preferencia es **por playlist** y se recuerda en el dispositivo:
 /// el mapa [PlaylistViewSortController.state] se carga del
 /// [PlaylistViewSortStore] del usuario al iniciar sesión y se guarda con cada
 /// cambio. Cerrar sesión vacía la memoria (como el resto del estado por

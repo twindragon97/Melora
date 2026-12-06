@@ -1,5 +1,5 @@
-/// Proveedores de mixes y recomendaciones (M23b C1). Se refrescan con
-/// `ref.invalidate`; el evento en tiempo real es C7.
+/// Proveedores de mixes y recomendaciones. Se refrescan con
+/// `ref.invalidate`; el evento en tiempo real lo atiende `personalization_sync.dart`.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,7 +22,7 @@ T _unwrap<T>(MixesResult<T> result) => switch (result) {
 };
 
 /// Funde las carátulas de una respuesta sólo si sigue siendo de la sesión que la
-/// pidió (CF16): `ref.mounted` no basta entre una invalidación y la
+/// pidió: `ref.mounted` no basta entre una invalidación y la
 /// reconstrucción, y [epoch] (leída antes del `await`) detecta el cierre de
 /// sesión. Un Ref sustituido devuelve el valor sin tocar el almacén.
 void _mergeIfCurrent(Ref ref, int epoch, Iterable<ServerArtwork> artworks) {

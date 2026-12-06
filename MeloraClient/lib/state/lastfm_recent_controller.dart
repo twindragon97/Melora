@@ -39,7 +39,7 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
     return const <RecentScrobble>[];
   }
 
-  /// Relee §2.2. Si falla, conserva lo que había.
+  /// Relee las escuchas recientes. Si falla, conserva lo que había.
   Future<void> load() async {
     final SessionState session = ref.read(sessionControllerProvider);
     final String? userId = session.user?.id;
@@ -56,7 +56,8 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
         userId != ref.read(sessionControllerProvider).user?.id) {
       return;
     }
-    // Marca propia de §2.2: no la pisa ni pisa la de §2.1.
+    // Marca propia de las escuchas recientes: nadie más la pisa, y ella no
+    // pisa la del estado del vínculo.
     ref
         .read(lastFmRecentReadFailedProvider.notifier)
         .set(hasFailed: result is! LastFmSuccess<List<RecentScrobbleResponse>>);
@@ -76,7 +77,7 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
   }
 }
 
-/// `true` si la última lectura de §2.2 falló. Un `404` no es fallo:
+/// `true` si la última lectura de escuchas recientes falló. Un `404` no es fallo:
 /// el repositorio lo entrega como lista vacía.
 final NotifierProvider<LastFmReadFailed, bool> lastFmRecentReadFailedProvider =
     NotifierProvider<LastFmReadFailed, bool>(LastFmReadFailed.new);

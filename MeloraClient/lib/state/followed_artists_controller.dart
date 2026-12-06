@@ -1,4 +1,4 @@
-/// Lista de artistas seguidos (M10 C11, `m10-saves.md` §2.5): todas las
+/// Lista de artistas seguidos: todas las
 /// páginas de `GET /me/library/artists`, en el orden que manda el servidor (lo
 /// último seguido, arriba).
 ///
@@ -103,7 +103,7 @@ class FollowedArtistsController extends Notifier<FollowedArtistsState> {
           ref
               .read(artworkStoreProvider.notifier)
               .mergeAll(artworksOfFollowedArtists(value.items));
-          // D-195: lo que el servidor dice manda sobre un override viejo.
+          // Lo que el servidor dice manda sobre un override viejo.
           ref
               .read(librarySavesControllerProvider.notifier)
               .adoptServerFollowedArtists(<String, bool>{

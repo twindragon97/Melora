@@ -1,18 +1,17 @@
 /// Controlador de reproducción: pista actual, estado de reproducción,
-/// posición, shuffle, repeat, volumen y mute
-/// (`m0-client-architecture.md` §6, bloque B3b).
+/// posición, shuffle, repeat, volumen y mute.
 ///
-/// Este controlador sigue siendo la **única** fuente que lee la interfaz
-/// (`D-124`): lo que cambia según la pista es de dónde saca la posición, no
-/// quién la expone. Para una pista mock de M0 (`track.assetId == null`) la
+/// Este controlador sigue siendo la **única** fuente que lee la interfaz:
+/// lo que cambia según la pista es de dónde saca la posición, no
+/// quién la expone. Para una pista mock (`track.assetId == null`) la
 /// posición sigue viniendo del reloj simulado de siempre, avanzado con un
 /// planificador determinista inyectable, igual que `toast_controller.dart`.
 /// Para una pista real (`track.assetId != null`) la posición se lee de
 /// [RealAudioPlayback] (`state/real_audio_playback_provider.dart`), que es
 /// quien de verdad conoce el motor -- este controlador no vuelve a sumar el
 /// intervalo del tick por su cuenta en ese caso, para no inventar un segundo
-/// reloj que pueda discrepar del motor (ése fue el defecto `D-122`: dos
-/// mitades del mismo indicador con fuentes distintas).
+/// reloj que pueda discrepar del motor (dos mitades del mismo indicador con
+/// fuentes distintas).
 ///
 /// La duración, en cambio, nunca viene del motor (`AudioEngine` no la
 /// expone): sigue viniendo de `Track.duration` igual para pistas reales y
@@ -49,7 +48,7 @@ import 'session_controller.dart';
 /// Modo de repetición del reproductor.
 enum RepeatMode { off, all, one }
 
-/// Resultado de [PlaybackController.requestPlay] (`D-09`).
+/// Resultado de [PlaybackController.requestPlay].
 enum PlayRequestOutcome {
   /// La pista estaba disponible: se ha empezado a reproducir.
   playing,
@@ -70,12 +69,11 @@ enum PlayRequestOutcome {
 const Duration playbackTickInterval = Duration(seconds: 1);
 
 /// Tope de reintentos de la misma pista tras fallos consecutivos del motor,
-/// antes de parar y avisar (investigación del owner, 2026-10-13,
-/// `look-at-spotify-first.md`; D-140): el patrón que el sector usa para
+/// antes de parar y avisar: el patrón que el sector usa para
 /// acotar un bucle de fallos es un contador de fallos consecutivos con
 /// tope, no juzgar la primera vez que falla como si ya fuera el fallo
-/// definitivo -- eso fue el intento rechazado por el owner (un umbral de
-/// 1 segundo de reproducción, que además atacaba el síntoma equivocado).
+/// definitivo (ni un umbral de 1 segundo de reproducción, que además
+/// atacaría el síntoma equivocado).
 ///
 /// El patrón del sector sugiere ligar el tope a un tamaño grande, pero aquí
 /// no se adopta: una pista que no carga nunca (fichero corrupto, ticket
@@ -142,7 +140,7 @@ class PlaybackSessionState {
 
   /// Pista que suena ahora, si quien llamó a `playTrack` la tenía a mano.
   /// Existe para que la UI (el mini-player, sobre todo) no dependa de
-  /// volver a encontrar la pista en el catálogo simulado de M0: una pista
+  /// volver a encontrar la pista en el catálogo simulado: una pista
   /// que viene del servidor nunca está ahí, y además esto sigue funcionando
   /// después de navegar fuera de la pantalla que la cargó. `null` cuando
   /// nadie la pasó; en ese caso la UI cae al catálogo simulado, igual que
@@ -162,12 +160,12 @@ class PlaybackSessionState {
   final String? playingFromLabel;
   final String? playingFromRouteTarget;
 
-  /// Origen tipado de esta reproducción (M8 C1). A diferencia de
+  /// Origen tipado de esta reproducción. A diferencia de
   /// [playingFromLabel], no se hereda: `playTrack` sin contexto es `other`;
   /// solo el avance de cola y el reintento lo repiten a propósito.
   final PlaybackContext playbackContext;
 
-  /// Identifica cada reproduccion (M8 C3, `m8-library.md` 2.3.1): cambia en
+  /// Identifica cada reproduccion: cambia en
   /// `playTrack` (tambien avance, retroceso, encadenado y reintento), en cada
   /// vuelta de repetir-una y al terminar la ultima pista sin siguiente; no
   /// cambia con pausa, reanudar ni `seek`.
@@ -250,7 +248,7 @@ class PlaybackSessionState {
       '$currentTrackId, playbackState: $playbackState, position: $position)';
 
   /// Si [trackId] es la pista que este reproductor local tiene cargada **y**
-  /// en marcha ahora mismo (`D-122`).
+  /// en marcha ahora mismo.
   ///
   /// Es la fuente para la mitad del indicador "esto está sonando" que anima
   /// el ecualizador. Nunca debe mirarse `TrackListItem.playbackState` para
@@ -290,8 +288,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// devuelve a `false` mientras el motor, que vive en el contenedor raíz,
   /// sobrevive. Eso dejaría a `_engineHasRealAudioLoaded` diciendo `false`
   /// con el motor aún cargado con la pista del usuario anterior -- la
-  /// cadena que la auditoría de seguridad del 2026-10-13 trazó hasta que
-  /// el siguiente usuario reanudaba la pista del anterior. Lo que la cierra
+  /// cadena que acaba con el siguiente usuario reanudando la pista del
+  /// anterior. Lo que la cierra
   /// es que `SessionController._clearUserScopedState` **para el motor**
   /// antes de invalidar este provider. Si alguien añade un segundo sitio
   /// que invalide `playbackControllerProvider` sin parar el motor, la
@@ -312,7 +310,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
 
   /// Fallos de motor consecutivos sin que nada haya sonado de verdad entre
   /// medias (`maxConsecutiveRealPlaybackFailures`). Solo lo toca el camino
-  /// real: una pista mock de M0 nunca falla, así que nunca llega a
+  /// real: una pista mock nunca falla, así que nunca llega a
   /// [_handleRealPlaybackFailed].
   ///
   /// Se repone a cero en [_handleTrackEnded] -- "algo sonó bien" -- y
@@ -323,8 +321,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   ///
   /// También se repone, sin esperar a un final legítimo, en cualquier punto
   /// donde se compruebe que el tramo que se deja atrás sí llegó a sonar lo
-  /// bastante (`RealAudioPlayback.hasProgressedSignificantly`, M18 revisión,
-  /// hallazgo "parada falsa"): dentro de [_handleRealPlaybackFailed], si el fallo
+  /// bastante (`RealAudioPlayback.hasProgressedSignificantly`): dentro de
+  /// [_handleRealPlaybackFailed], si el fallo
   /// llegó después de haber sonado (el estancamiento del vigía a mitad de
   /// pista, tras minutos de audio real, no es un "fallo sin sonar"); y
   /// dentro de [playTrack], si se abandona a mano una pista real que ya
@@ -364,7 +362,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// [track], si se da, es la pista que ya tiene a mano quien llama (por
   /// ejemplo, `item.track` de una fila de `DetailScaffold`): se guarda tal
   /// cual en el estado para que la UI (el mini-player, sobre todo) no tenga
-  /// que volver a buscarla en el catálogo simulado de M0, donde una pista
+  /// que volver a buscarla en el catálogo simulado, donde una pista
   /// del servidor nunca está. Si no se da, el estado se queda sin `track` y
   /// quien lo lea decide su propio respaldo -- la duración, en cambio, sigue
   /// intentando resolverse de ese catálogo igual que antes, porque no tiene
@@ -418,14 +416,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       // Se abandona a mano una pista real sin esperar a su final -- si de
       // verdad sonó lo bastante (progreso real de posición por encima de
       // `significantPlaybackProgress`, `hasProgressedSignificantly`, no
-      // el reloj de `hasPlayedLongEnough`: ver el hallazgo alto de la
-      // revisión de M18 en `real_audio_playback.dart`, endurecido por el
-      // hallazgo medio de la auditoría de seguridad), cuenta igual que un
+      // el reloj de `hasPlayedLongEnough`), cuenta igual que un
       // final legítimo para el presupuesto de fallos consecutivos. Sin
       // esto, elegir otra pista a mano tras escuchar la actual casi entera
       // dejaba el próximo fallo gastando un presupuesto viejo que no le
-      // correspondía (M18 revisión, segunda cara del hallazgo "parada
-      // falsa"). Se pregunta antes de `stop()`, no después, aunque `stop()`
+      // correspondía. Se pregunta antes de `stop()`, no después, aunque `stop()`
       // no toque esa señal -- preguntar primero deja la lectura atada al
       // tramo que de verdad se abandona, sin depender de qué detalle
       // interno de `stop()` sobreviva mañana.
@@ -438,7 +433,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     if (newAssetId != null) {
       // Solo se toca `realAudioPlaybackProvider` para una pista real: igual
       // que `togglePlayPause`/`seek`, no hace falta construir el motor para
-      // una pista del catálogo simulado de M0 (y en pruebas que no
+      // una pista del catálogo simulado (y en pruebas que no
       // sustituyen ese provider, construirlo sin querer revienta por
       // depender de un `MethodChannel` real). El final de verdad lo señala
       // el motor -- ver `_handleRealTrackEnded`.
@@ -456,7 +451,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     _scheduleTick();
   }
 
-  /// `D-09`: decide si se puede reproducir directamente, si hace falta
+  /// Decide si se puede reproducir directamente, si hace falta
   /// pedir confirmación de descarga, o si ya hay una descarga en curso
   /// para este usuario.
   ///
@@ -558,7 +553,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// (`QueueController.trackForTrackId`), también le pide al motor que la
   /// cargue y arranque -- antes esto solo cambiaba el índice y dejaba al
   /// usuario viendo la pista nueva con el reloj clavado en 0:00 (defecto
-  /// medido, 2026-10-13).
+  /// medido).
   void next() => _advanceQueue(wrapAtEnd: state.repeat == RepeatMode.all);
 
   /// Simétrico de [next] hacia atrás: si no hay anterior (cola vacía o
@@ -569,15 +564,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// [firedByTrackEnd] distingue "la pista terminó sola" de "el usuario
   /// pulsó siguiente": [_finishWithNothingToChain] solo actúa (pausar una
   /// pista real al final natural, o parar del todo) en el primer caso. Pulsar
-  /// "siguiente" explícitamente sin que haya nada en esa dirección (owner,
-  /// 2026-10-13) deja el reproductor exactamente como estaba -- mismo
-  /// `playbackState`, misma pista, nada mandado al motor -- en vez de parar,
+  /// "siguiente" explícitamente sin que haya nada en esa dirección deja el
+  /// reproductor exactamente como estaba -- mismo `playbackState`, misma pista, nada mandado al motor -- en vez de parar,
   /// que era el defecto reportado (pulsar siguiente en el final de la cola
   /// vaciaba el reproductor).
   ///
   /// Cuando sí hay una pista siguiente, en cambio, [firedByTrackEnd] ya **no**
   /// cambia nada: se encadena audio real igual si vino de una pulsación que
-  /// si vino del final natural (owner, 2026-10-13, revierte D-125). Este
+  /// si vino del final natural. Este
   /// parámetro solo sigue existiendo para la rama de "no hay nada que
   /// encadenar", arriba.
   void _advanceQueue({required bool wrapAtEnd, bool firedByTrackEnd = false}) {
@@ -592,8 +586,8 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// encadenar (cola vacía, o última pista sin `wrapAtEnd`): deja que quien
   /// llama decida qué hacer con "nada que encadenar", porque [_advanceQueue]
   /// (final natural o "siguiente" explícito) decide qué hacer en ese caso.
-  /// Desde D-140 [_handleRealPlaybackFailed] ya no la usa: un fallo
-  /// reintenta la misma pista.
+  /// [_handleRealPlaybackFailed] no la usa: un fallo reintenta la misma
+  /// pista.
   ///
   /// La promesa de "sin tocar nada" es exacta en los dos primeros `return
   /// false` (cola vacía; última pista sin `wrapAtEnd`), los únicos que hoy
@@ -626,20 +620,13 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     final Track? nextTrack = queue.trackForTrackId(nextId);
     playTrack(nextId, track: nextTrack, context: state.playbackContext);
-    // D-125 revertida (owner, 2026-10-13): "que siga sonando la siguiente"
-    // en vez de parar al terminar una pista con otra en cola. Antes esta
-    // llamada estaba condicionada a `!firedByTrackEnd`; ahora se pide
-    // siempre, tanto si vino de una pulsación explícita de "siguiente" como
-    // del final natural de la pista -- `playTrack`, arriba, ya calló el
-    // motor viejo si hacía falta, y si `nextTrack` no tiene `assetId` (pista
-    // mock o la cola no conoce el `assetId` real, D-136) esto es un no-op y
-    // el tramo sigue por el reloj simulado de M0, igual que antes.
-    //
-    // Nota para D-138 (cola de dos listas): cuando exista una lista de
-    // "siguiente" que el usuario llenó a mano, intercalada antes del
-    // contexto de álbum/playlist, este es el punto donde esto tendría que
-    // consultarla primero en vez de `queueState.trackIds` tal cual -- hoy
-    // sigue siendo una sola lista a propósito.
+    // Que siga sonando la siguiente en vez de parar al terminar una pista
+    // con otra en cola: la llamada se pide siempre, tanto si vino de una
+    // pulsación explícita de "siguiente" como del final natural de la pista
+    // -- `playTrack`, arriba, ya calló el motor viejo si hacía falta, y si
+    // `nextTrack` no tiene `assetId` (pista mock o la cola no conoce el
+    // `assetId` real) esto es un no-op y el tramo sigue por el reloj
+    // simulado.
     startRealAudioIfAvailable(nextTrack);
     return true;
   }
@@ -678,7 +665,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   /// Pide al motor que cargue y arranque [track] si es una pista real
-  /// (`assetId` conocido). No-op para una pista mock de M0 o para una pista
+  /// (`assetId` conocido). No-op para una pista mock o para una pista
   /// real cuyo `assetId` todavía no conoce la cola (ver el docstring de
   /// `QueueController._tracksById` para cuándo pasa eso).
   ///
@@ -686,7 +673,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// no pide nada) en vez de duplicarla -- mismo motivo que
   /// `togglePlayPause` y `_playRealAudioIfAvailable` en `detail_scaffold.dart`.
   ///
-  /// Público (segunda pieza del arreglo, 2026-10-13): el Play grande de
+  /// Público: el Play grande de
   /// álbum/playlist y tocar una pista en la cola (móvil y escritorio)
   /// necesitan exactamente el mismo disparo tras llamar a [playTrack], así
   /// que reutilizan este método en vez de copiar la guarda otra vez -- el
@@ -705,15 +692,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// `RealAudioPlayback.play`), reconcilia el resultado con lo que el
   /// usuario haya pedido mientras tanto.
   ///
-  /// Cierra la ventana de la prioridad 1 (revisión M18): `RealAudioPlayback
+  /// Cierra una ventana de carrera: `RealAudioPlayback
   /// .play()` fija su pista cargada **síncronamente** y solo después espera
   /// el ticket antes de `load`/`seek`/`play` de verdad. Si en esa ventana el
   /// usuario pulsa pausa, `togglePlayPause` ya ve "hay algo cargado" (esa
   /// marca síncrona) y manda `pause()` a un motor que todavía no tiene nada
   /// que pausar -- no-op. `pause()` no incrementa la generación del motor a
-  /// propósito (riesgo 1, `m18-playback-controls.md` §4: una pausa no es un
-  /// estancamiento), así que nada invalida la carga en vuelo, y cuando el
-  /// ticket vuelve el motor se pone a sonar de todas formas, ignorando la
+  /// propósito (una pausa no es un estancamiento), así que nada invalida la
+  /// carga en vuelo, y cuando el ticket vuelve el motor se pone a sonar de todas formas, ignorando la
   /// pausa que el usuario ya había pedido.
   ///
   /// El remedio vive aquí, a nivel de controlador, sin tocar ese contrato:
@@ -816,7 +802,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// pista real se vuelve a llamar, porque el motor se crea perezosamente con
   /// su volumen por defecto.
   ///
-  /// Con sesión de volumen del sistema (Windows, ADR-0026) el volumen y el
+  /// Con sesión de volumen del sistema (Windows) el volumen y el
   /// silencio van a esa sesión -- la fila del mezclador -- y el reproductor se
   /// queda al 100 %: la curva cúbica de mpv hacía casi inaudible el 50 %.
   void _applyVolumeToEngine() {
@@ -919,9 +905,9 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     );
   }
 
-  /// Si la pista que describe el estado ahora mismo es una pista real
-  /// (`D-124`): tiene `assetId`, así que su reloj de posición lo lleva el
-  /// motor y el reloj simulado de M0 no debe tocarla.
+  /// Si la pista que describe el estado ahora mismo es una pista real:
+  /// tiene `assetId`, así que su reloj de posición lo lleva el
+  /// motor y el reloj simulado no debe tocarla.
   ///
   /// Pregunta a `state.track` -- es la única fuente de esta pregunta --
   /// nunca a `RealAudioPlayback.hasLoadedTrack`: son dos preguntas
@@ -935,7 +921,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// sola a la siguiente pista.
   bool get _isRealTrack => state.track?.assetId != null;
 
-  /// Si el motor tiene audio real cargado ahora mismo (`ADR-0011` §7.1).
+  /// Si el motor tiene audio real cargado ahora mismo.
   ///
   /// Pregunta a `RealAudioPlayback.hasLoadedTrack` -- la autoridad real --
   /// para las **órdenes** al motor (pausar, reanudar, buscar, parar): sin
@@ -992,11 +978,11 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
 
     // Mismo ritmo de tick para las dos clases de pista; lo que cambia es de
-    // dónde sale el número (`D-124`): sumar el intervalo es la simulación de
-    // M0, leer `position` es preguntarle al motor de verdad.
+    // dónde sale el número: sumar el intervalo es la simulación, leer
+    // `position` es preguntarle al motor de verdad.
     if (_isRealTrack) {
       // El final de una pista real no se infiere comparando posición con
-      // duración (D-126: la duración del catálogo no coincide con la del
+      // duración (la duración del catálogo no coincide con la del
       // audio real, así que esa comparación nunca se cumplía). Este tick
       // solo refresca el número que pinta la barra; el final de verdad
       // llega por su propio camino, ver `_handleRealTrackEnded`.
@@ -1035,15 +1021,14 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Reacciona a que el motor avisó de un fallo: ticket denegado o `401`,
   /// la secuencia `load+seek` vencida a los 15 s, o el segundo
   /// estancamiento seguido que detecta el vigía (`RealAudioPlayback`,
-  /// ADR-0018 §6 -- los errores del motor no llegan a Dart por sí solos,
+  /// los errores del motor no llegan a Dart por sí solos,
   /// así que este callback, registrado en [playTrack] vía
   /// `setOnPlaybackFailed`, es la única vía). Llega de forma asíncrona,
   /// igual que [_handleRealTrackEnded].
   ///
-  /// Antes de esto, el estado se quedaba en `playing` con el reloj clavado
-  /// (hallazgo medio de la revisión de M18): el único aviso era un toast,
-  /// y pulsar pausa o play seguía mandando órdenes a un motor que ya no
-  /// tenía nada que reanudar.
+  /// Sin este aviso, el estado se quedaría en `playing` con el reloj
+  /// clavado, y pulsar pausa o play seguiría mandando órdenes a un motor que
+  /// ya no tiene nada que reanudar.
   ///
   /// Pasa a `PlaybackState.error`, no `paused`: `paused` prometería que
   /// pulsar play reanuda el motor donde se quedó, y eso no está
@@ -1056,31 +1041,27 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// `hasLoadedTrack == true` y `togglePlayPause`/`seek` creerían que hay
   /// algo real que pausar, reanudar o reposicionar.
   ///
-  /// D-140 (owner, 2026-10-14; antes de D-140 un fallo avanzaba a la
-  /// siguiente pista de la cola): al fallar una pista el reproductor se queda
+  /// Al fallar una pista el reproductor se queda
   /// en ella y la reintenta con [_retryCurrentTrack], en **todos** los modos
   /// de repetición, no salta a la siguiente. Spotify no tiene política para
   /// esto (se ahorra el caso con `is_playable`/*relinking*, que Melora aún no
-  /// tiene; `docs/discovery/failed-track-playback-ux.md`). Un fallo aquí es
+  /// tiene). Un fallo aquí es
   /// casi siempre transitorio (red, ticket denegado), no "esta pista no
   /// existe". Acotado por `maxConsecutiveRealPlaybackFailures`: al agotarlo
   /// queda en `error` sobre esa misma pista y play la reintenta. El
   /// encadenado al *terminar con éxito* ([_tryAdvanceQueueIndex]) no cambia.
   ///
-  /// No cada fallo cuenta contra el tope (M18 revisión, hallazgo "parada
-  /// falsa"): se pregunta a `RealAudioPlayback.hasProgressedSignificantly`
-  /// --antes de pararlo con `stop()`, que no toca esa lectura pero mantiene
+  /// No cada fallo cuenta contra el tope: se pregunta a
+  /// `RealAudioPlayback.hasProgressedSignificantly` --antes de pararlo con `stop()`, que no toca esa lectura pero mantiene
   /// la pregunta pegada al tramo que falló, no a un detalle interno que
   /// podría cambiar-- si el tramo que acaba de fallar llegó a sonar lo
   /// bastante (progreso real de posición por encima de
-  /// `significantPlaybackProgress`, no un reloj de pared: ver el hallazgo
-  /// alto de la revisión de M18 en `real_audio_playback.dart`, que descartó
-  /// `hasPlayedLongEnough` para esta pregunta porque el vigía nunca puede
-  /// fallar antes de que ese reloj ya marque `true`, hubiera sonado algo o
-  /// no; y el hallazgo medio de la auditoría de seguridad, que descartó
-  /// contar cualquier avance de posición, porque un fichero que decodifica
-  /// unos segundos y se congela permanentemente también lo cumplía y dejaba
-  /// el tope inalcanzable). El vigía de estancamiento (`real_audio_playback.dart`,
+  /// `significantPlaybackProgress`, no un reloj de pared: `hasPlayedLongEnough`
+  /// no sirve para esta pregunta porque el vigía nunca puede fallar antes de
+  /// que ese reloj ya marque `true`, hubiera sonado algo o no; y contar
+  /// cualquier avance de posición tampoco, porque un fichero que decodifica
+  /// unos segundos y se congela permanentemente también lo cumpliría y
+  /// dejaría el tope inalcanzable). El vigía de estancamiento (`real_audio_playback.dart`,
   /// `audioWatchdogInterval`) puede avisar de un fallo a mitad de una pista
   /// que llevaba minutos sonando real; eso no es un "fallo sin sonar" y no
   /// debe gastar el mismo presupuesto que un fichero corrupto que nunca
@@ -1119,7 +1100,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   /// Reintenta la misma pista tras un fallo, en cualquier modo de repetición
-  /// (D-140; ver el comentario de [_handleRealPlaybackFailed]). Reutiliza
+  /// (ver el comentario de [_handleRealPlaybackFailed]). Reutiliza
   /// [playTrack] + [startRealAudioIfAvailable] -- el mismo par que
   /// [_tryAdvanceQueueIndex] usa para la pista siguiente -- en vez de
   /// duplicar esa guarda aquí; `playTrack` ya calla el motor viejo si hace
@@ -1149,10 +1130,10 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     // fallos consecutivos del motor se repone aquí, no en cada pista
     // individual que suena -- este es el único sitio al que llegan los dos
     // caminos de "terminó de verdad" (`_handleRealTrackEnded` para audio
-    // real, el tick del reloj simulado de M0 para una pista mock).
+    // real, el tick del reloj simulado para una pista mock).
     _consecutiveRealPlaybackFailures = 0;
     if (state.repeat == RepeatMode.one) {
-      // Cada vuelta de repetir-una es una reproduccion nueva (M8 C3).
+      // Cada vuelta de repetir-una es una reproduccion nueva.
       state = state.copyWith(
         position: Duration.zero,
         playbackId: state.playbackId + 1,
@@ -1160,11 +1141,10 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       if (_engineHasRealAudioLoaded) {
         // Con pista real el motor ya terminó de sonar: poner la
         // posición a cero no basta, hay que pedirle que vuelva a empezar.
-        // Con pista mock de M0 no hay motor al que pedírselo.
+        // Con pista mock no hay motor al que pedírselo.
         //
-        // `restartLoadedTrack()`, no `seek` + `resume()` (defecto
-        // confirmado, revisión de hoy): `resume()` no rearma el reloj del
-        // guard de D-139 (`RealAudioPlayback._playbackStartedAt`), así que
+        // `restartLoadedTrack()`, no `seek` + `resume()`: `resume()` no
+        // rearma el reloj del guard `RealAudioPlayback._playbackStartedAt`, así que
         // desde el segundo giro cualquier final instantáneo del motor se
         // colaba como legítimo -- ver el docstring de `restartLoadedTrack`.
         unawaited(_realAudioPlayback.restartLoadedTrack());
@@ -1182,19 +1162,19 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   }
 
   /// Qué hacer cuando [_advanceQueue] no tiene nada a lo que encadenar
-  /// (D-125 sigue sin cola propia que arranque la siguiente por su cuenta).
+  /// (el motor no tiene cola propia que arranque la siguiente por su cuenta).
   ///
   /// Si [firedByTrackEnd] es `false`, es `next()` agotando la cola por una
-  /// pulsación explícita del usuario (owner, 2026-10-13): el botón se queda
+  /// pulsación explícita del usuario: el botón se queda
   /// inerte, sin tocar `state` ni el motor, igual que "anterior" en
   /// [_retreatQueue]. Antes esto llamaba a [stop] y vaciaba el reproductor --
   /// ése era el defecto reportado.
   ///
   /// Si [firedByTrackEnd] es `true` y la pista es real (`_isRealTrack`), se
   /// queda en pantalla, pausada, en vez de desaparecer a "Nothing is playing
-  /// right now" -- medido por el owner en Android: el reproductor a pantalla
-  /// completa se quedaba sin nada que pintar justo al terminar una pista sin
-  /// cola detrás. El camino de los mocks de M0 no cambia -- sigue yendo a
+  /// right now": el reproductor a pantalla
+  /// completa se quedaría sin nada que pintar justo al terminar una pista sin
+  /// cola detrás. El camino de los mocks no cambia -- sigue yendo a
   /// [stop] tal cual, porque ese comportamiento ya tiene pruebas y pantallas
   /// que dependen de él, y el defecto medido era solo sobre pista real.
   void _finishWithNothingToChain({required bool firedByTrackEnd}) {
@@ -1215,7 +1195,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   ///
   /// La posición vuelve a cero, no se queda al final: igual que hace
   /// `RepeatMode.one` en [_handleTrackEnded], además de marcar el estado hay
-  /// que pedirle al motor que rebobine (D-126, el motor no tiene duración
+  /// que pedirle al motor que rebobine (el motor no tiene duración
   /// fiable con la que comparar solo, y `AudioEngine.playing` se queda en
   /// `true` tras terminar aunque ya no haya nada sonando). Dejarlo a cero
   /// aquí, en vez de al final, es lo que permite que pulsar play después

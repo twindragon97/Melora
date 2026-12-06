@@ -1,5 +1,4 @@
-/// Refresco del estado del vínculo con Last.fm sin reiniciar la app (M21 C4,
-/// `m21-lastfm-link.md` §4.4, D-15 y D-288.3).
+/// Refresco del estado del vínculo con Last.fm sin reiniciar la app.
 ///
 /// La vuelta de Last.fm se detecta por tiempo real, sin *deep link*. Relee el
 /// estado (`LastFmController.refresh`, que invalida los providers derivados al
@@ -125,8 +124,8 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         .listen(_onEvent);
   }
 
-  /// §2.1 y, si hay vínculo, §2.2: los recuentos y las escuchas
-  /// recientes cambian juntos. Dentro del agrupador: una ráfaga no solapa lecturas.
+  /// El estado del vínculo y, si hay vínculo, las escuchas recientes: los
+  /// recuentos y las escuchas recientes cambian juntos. Dentro del agrupador: una ráfaga no solapa lecturas.
   Future<void> _readStatusAndRecent() async {
     final int epoch = _epoch;
     await ref.read(lastFmControllerProvider.notifier).refresh();
@@ -237,7 +236,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         return;
       }
       _lastForegroundConfirm = now;
-      // D-290: Last.fm no devuelve el navegador a la app, así que al volver se
+      // Last.fm no devuelve el navegador a la app, así que al volver se
       // confirma sola. Se ignora el resultado: «aún no autorizado» no se avisa
       // (sólo el botón lo hace) y `confirm` ya descarta la llamada si hay otra
       // acción en curso o la sesión cambió.

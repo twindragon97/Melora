@@ -1,5 +1,4 @@
-/// Interruptor «Use my history for recommendations», guardado en el servidor
-/// (M23a C2, `m23a-signals.md` §8 y A3/A4).
+/// Interruptor «Use my history for recommendations», guardado en el servidor.
 ///
 /// Vive en el servidor para que sobreviva a reinstalar y vaya entre aparatos.
 /// El valor local anterior (`Preference.useHistoryForRecommendations`, sólo en
@@ -9,7 +8,7 @@
 /// cambio de usuario, así que **tras cada `await`** se comprueba usuario y
 /// generación ([_isCurrent]) y `build()` sube la generación.
 ///
-/// La pulsación es optimista (ui-feedback R1-R3). Hay un PUT en vuelo y, como
+/// La pulsación es optimista. Hay un PUT en vuelo y, como
 /// mucho, un valor pendiente (el último pulsado), así que dos escrituras nunca
 /// se cruzan. Un rechazo **4xx** significa «no se guardó» y se vuelve al último
 /// valor confirmado. Un fallo **sin respuesta útil** (red, plazo, 5xx) no dice
@@ -36,7 +35,7 @@ class PersonalizationSettingsState {
     this.hasReadFailed = false,
   });
 
-  /// `null` hasta que el servidor responde: no se afirma nada (ui-feedback R7).
+  /// `null` hasta que el servidor responde: no se afirma nada.
   final bool? useListeningHistory;
 
   /// La lectura falló y no hay ningún valor confirmado en esta sesión. Con

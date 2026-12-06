@@ -1,5 +1,5 @@
 /// Controlador de la integración con Last.fm: estado del vínculo, leído del
-/// servidor (M21 C2, `m21-lastfm-link.md` §1 y §4), y disponibilidad de
+/// servidor, y disponibilidad de
 /// señales de personalización.
 ///
 /// El estado es siempre lo que dijo el servidor. Las acciones (`link`,
@@ -12,7 +12,7 @@
 /// generación ([_isCurrent]) y `build()` sube la generación. Mismo patrón que
 /// `import_controller.dart`.
 ///
-/// `D-15`: cuando cambia el estado del vínculo se invalidan los providers
+/// Cuando cambia el estado del vínculo se invalidan los providers
 /// derivados ([_invalidateDerivedProviders]).
 library;
 
@@ -85,8 +85,8 @@ const LastFmActionResult _noConnection = LastFmActionResult(
   errorCode: LastFmErrorCode.network,
 );
 
-/// `true` mientras corre la confirmación silenciosa de la vuelta a primer plano
-/// (D-290). Comparte cerrojo con las acciones del botón, así que la tarjeta se
+/// `true` mientras corre la confirmación silenciosa de la vuelta a primer plano.
+/// Comparte cerrojo con las acciones del botón, así que la tarjeta se
 /// ve ocupada igual que con una de ellas en vez de tragarse la pulsación.
 final NotifierProvider<LastFmSilentCheck, bool> lastFmSilentCheckProvider =
     NotifierProvider<LastFmSilentCheck, bool>(LastFmSilentCheck.new);
@@ -102,10 +102,10 @@ class LastFmSilentCheck extends Notifier<bool> {
   void set({required bool isRunning}) => state = isRunning;
 }
 
-/// `true` si la última relectura de §2.1 falló con un estado ya cargado (M22
-/// §9.7). El estado mostrado se conserva; esto sólo permite a la tarjeta decir
-/// que puede estar viejo. Una lectura correcta lo apaga, aunque no traiga
-/// `scrobbling` (servidor antiguo, §2.7).
+/// `true` si la última relectura del estado falló con un estado ya cargado. El
+/// estado mostrado se conserva; esto sólo permite a la tarjeta decir que puede
+/// estar viejo. Una lectura correcta lo apaga, aunque no traiga `scrobbling`
+/// (servidor antiguo).
 final NotifierProvider<LastFmReadFailed, bool> lastFmReadFailedProvider =
     NotifierProvider<LastFmReadFailed, bool>(LastFmReadFailed.new);
 
@@ -124,7 +124,7 @@ class LastFmController extends Notifier<LastFmStatus> {
   int _generation = 0;
   bool _isActionRunning = false;
 
-  /// Numera las lecturas de §2.1 (como `LastFmRecentController.load`): sólo la
+  /// Numera las lecturas del estado (como `LastFmRecentController.load`): sólo la
   /// última lanzada, y ninguna anterior a un estado aplicado, puede escribir.
   /// Aparte de `_generation`, que las acciones suben al empezar: una lectura
   /// lanzada *durante* una acción comparte su generación y respondería con el
@@ -228,7 +228,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     return false;
   }
 
-  /// «Connect» y «Reconnect» (§1.2, DM-9: desde `authError` no se desvincula
+  /// «Connect» y «Reconnect» (desde `authError` no se desvincula
   /// antes). Pide el vínculo y abre la autorización en el navegador.
   Future<LastFmActionResult> link() async {
     final int? generation = _beginAction();
@@ -349,7 +349,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     );
   }
 
-  /// Desvincula la cuenta (§1.5, `D-66`).
+  /// Desvincula la cuenta.
   Future<LastFmActionResult> unlink() async {
     final LastFmActionResult result = await _deleteThenReload(
       (String baseUrl) => _repository.unlink(baseUrl: baseUrl),
@@ -523,7 +523,7 @@ class LastFmController extends Notifier<LastFmStatus> {
 
   void _apply(LastFmStatus status) {
     final bool hasChangedLink = status.linkState != state.linkState;
-    // Un estado fresco de §2.1 no puede quedar bajo el aviso de fallo de lectura.
+    // Un estado fresco leído del servidor no puede quedar bajo el aviso de fallo de lectura.
     ref.read(lastFmReadFailedProvider.notifier).set(hasFailed: false);
     // Cualquier lectura en vuelo es anterior a este estado.
     _readSequence++;
@@ -533,7 +533,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     }
   }
 
-  /// Fuerza la disponibilidad de señales (`D-49`). El valor real lo trae el
+  /// Fuerza la disponibilidad de señales. El valor real lo trae el
   /// servidor al leer el estado de personalización; esto sólo lo usan pruebas
   /// y capturas.
   @visibleForTesting

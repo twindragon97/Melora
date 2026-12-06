@@ -1,8 +1,5 @@
-/// Controlador del historial real (M8 C5, `m8-library.md` §2.4.1). No pinta
-/// nada: C6 y C7 leen [HistoryState] y agrupan con `groupHistoryByLocalDay`.
-///
-/// Es el controlador **real**; el historial de atrezo de `library_controller`
-/// sigue ahí hasta C8 y no se mezcla con este.
+/// Controlador del historial real. No pinta nada: las pantallas leen
+/// [HistoryState] y agrupan con `groupHistoryByLocalDay`.
 ///
 /// - Carga la primera página al abrir sesión y se vacía al cerrarla (datos
 ///   privados del usuario).
@@ -137,7 +134,7 @@ class HistoryController extends Notifier<HistoryState> {
     }
     switch (result) {
       case HistorySuccess(:final page):
-        // D-195: el like de cada fila lo manda el servidor sobre un override
+        // El like de cada fila lo manda el servidor sobre un override
         // viejo.
         ref
             .read(librarySavesControllerProvider.notifier)

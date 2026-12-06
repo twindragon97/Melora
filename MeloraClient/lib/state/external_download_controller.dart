@@ -1,9 +1,9 @@
-/// Download de un resultado externo (M7 C6): lo que la pantalla sabe de las
+/// Download de un resultado externo: lo que la pantalla sabe de las
 /// filas del proveedor que el usuario ha pedido en esta sesión.
 ///
 /// Va por su propio contrato (`POST /me/downloads/search-result`) y **nunca**
 /// por `handleTrackAction`: la fila externa rellena `Track` con el `video_id`
-/// como id y no tiene `track_id` (hallazgo B5).
+/// como id y no tiene `track_id`.
 ///
 /// El estado es local: la respuesta del servidor ya dice en qué quedó la
 /// descarga (`created`, `joined`...), y la fila lo refleja sin volver a pedir
@@ -290,7 +290,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
 
 String _successMessage(RequestDownloadResponse response, String title) =>
     switch (response.result) {
-      // `created` y `joined` ya no los manda esta ruta (auditoría H1); si un
+      // `created` y `joined` ya no los manda esta ruta; si un
       // servidor antiguo los mandara, se dice lo mismo que con `accepted`.
       DownloadResult.accepted ||
       DownloadResult.created ||

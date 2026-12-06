@@ -1,4 +1,4 @@
-/// Vista local del índice Artists (M10 C11, D-18): recientes o A-Z.
+/// Vista local del índice Artists: recientes o A-Z.
 ///
 /// Es sólo presentación: el orden del servidor (lo último seguido, arriba) no
 /// se toca, [sortedLibraryArtists] devuelve una copia. La elección se

@@ -1,6 +1,4 @@
-/// Filas de la página de un artista externo que el catálogo ya conoce (M19
-/// C7d, `docs/specifications/m19-realtime.md` §3, «Modelo de `departed`»,
-/// regla c).
+/// Filas de la página de un artista externo que el catálogo ya conoce.
 ///
 /// La página sale del proveedor y gasta cupo cada vez que se pide, así que no
 /// se vuelve a pedir. Cuando llega una foto del canal las filas se releen con
@@ -48,7 +46,7 @@ class ExternalArtistRows extends Notifier<Map<String, TrackListItemResponse>> {
         await ref
             .read(externalPageRepositoryProvider)
             .lookupTrackRows(baseUrl: baseUrl, videoIds: videoIds);
-    // CF16: `ref.mounted` sigue siendo true entre la invalidación y la
+    // `ref.mounted` sigue siendo true entre la invalidación y la
     // reconstrucción (bajo Flutter, hasta el siguiente frame), y `_sequence`
     // sólo sube al reconstruir. La sesión se lee en el momento: si ya no es de
     // quien pidió, la respuesta no fusiona carátulas en el almacén del

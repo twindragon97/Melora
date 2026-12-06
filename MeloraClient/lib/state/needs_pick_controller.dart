@@ -1,13 +1,13 @@
 /// El estado de "Needs your pick" contra el servidor real.
 ///
 /// Sustituye a los mocks de `CatalogController.candidatesOf` y al
-/// `choosePick` simulado de M0 (retirado en M14 C3b), que M0 construyó para
-/// que la pantalla existiera antes que el backend. `candidatesOf` sigue vivo
-/// para el resto del prop; esta pantalla ya no lo usa.
+/// `choosePick` simulado, que existió para que la pantalla funcionara antes
+/// que el backend. `candidatesOf` sigue vivo para el resto del prop; esta
+/// pantalla ya no lo usa.
 ///
-/// `D-33` y `D-110` punto 1: la confianza se enseña en banda, nunca como
-/// porcentaje. Este controlador no calcula ninguna: la banda la decide el
-/// servidor y aquí solo se transporta.
+/// La confianza se enseña en banda, nunca como porcentaje. Este controlador
+/// no calcula ninguna: la banda la decide el servidor y aquí solo se
+/// transporta.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,7 +64,7 @@ class NeedsPickState {
 
   final NeedsPickStatus status;
 
-  /// A qué pista pertenece lo que hay aquí (`CR-5`).
+  /// A qué pista pertenece lo que hay aquí.
   ///
   /// Sin esto, el provider es uno global sin dueño: abrir la hoja para la pista
   /// B mientras A estaba resolviendo enseñaba los candidatos de **A** creyendo
@@ -82,15 +82,15 @@ class NeedsPickState {
 
   /// El `state` que devolvio el servidor, tal cual.
   ///
-  /// `CR-4`: el cliente trataba `needs_your_pick == false` como
-  /// «identificada», y `no_candidates`, `transient_failure` e
-  /// `insufficient_metadata` tambien llegan con ese `false`. La app decia
-  /// «Melora identified this track on its own» para una cancion que no
-  /// habia encontrado, y para un fallo de red escondia que reintentar si
-  /// servia. El campo llegaba, se parseaba y no se usaba nunca.
+  /// `needs_your_pick == false` no significa «identificada»:
+  /// `no_candidates`, `transient_failure` e `insufficient_metadata` tambien
+  /// llegan con ese `false`. Tratarlo asi haria decir a la app «Melora
+  /// identified this track on its own» para una cancion que no habia
+  /// encontrado, y para un fallo de red escondería que reintentar si
+  /// serviria.
   final String? serverState;
 
-  /// `D-110` punto 4: el desplegable de descartadas nace **cerrado**. Es
+  /// El desplegable de descartadas nace **cerrado**. Es
   /// información para cuando ninguna de las ofrecidas sirve, no lo primero que
   /// hay que leer.
   final bool discardedExpanded;
@@ -152,9 +152,9 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     }
     final int generation = _generation;
     // Pedir para otra pista **sustituye** lo que hubiera, en vez de retornar en
-    // silencio si la anterior seguía resolviendo (`CR-5`). Aquel `return` mudo
-    // dejaba en el estado los candidatos de la pista anterior, y quien abría la
-    // hoja los leía como si fueran de ésta.
+    // silencio si la anterior seguía resolviendo. Un `return` mudo
+    // dejaría en el estado los candidatos de la pista anterior, y quien abriera la
+    // hoja los leería como si fueran de ésta.
     state = const NeedsPickState.initial().copyWith(
       status: NeedsPickStatus.resolving,
       trackId: trackId,
@@ -168,7 +168,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
       return;
     }
     // El servidor aplicó la acción aunque el usuario ya mirase otra pista: el
-    // suelo sube con la guarda de usuario, no con la de pista (M19 C4j).
+    // suelo sube con la guarda de usuario, no con la de pista.
     if (result case ResolutionRequestSuccess(:final response)) {
       ref
           .read(downloadSyncStoreProvider.notifier)
@@ -189,8 +189,8 @@ class NeedsPickController extends Notifier<NeedsPickState> {
           // petición para no enseñar nada. Pero **en qué quedó** se guarda:
           // `needs_your_pick == false` también lo devuelven `no_candidates`,
           // `transient_failure` e `insufficient_metadata`, y tratarlos todos
-          // como «identificada» hacía que la app dijera que había identificado
-          // una canción que no encontró (`CR-4`).
+          // como «identificada» haría que la app dijera que había identificado
+          // una canción que no encontró.
           state = state.copyWith(
             status: NeedsPickStatus.settled,
             resolutionId: response.id,
@@ -252,7 +252,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
       case ResolutionReadSuccess(:final response):
         // Un expediente que ya no está pendiente, o que al leerse se quedó sin
         // elegibles, no tiene nada que elegir: se cierra con su estado real en
-        // vez de abrir una hoja vacía (ADR-0020 §4.1.6 punto 4).
+        // vez de abrir una hoja vacía.
         if (response.state != _pendingState || response.candidates.isEmpty) {
           state = state.copyWith(
             status: NeedsPickStatus.settled,
@@ -280,8 +280,7 @@ class NeedsPickController extends Notifier<NeedsPickState> {
   /// Devuelve `true` cuando el servidor aceptó, para que la pantalla sepa si
   /// cerrar la hoja. Un `409` —alguien eligió desde otro dispositivo— **no** es
   /// un fallo que haya que reintentar: la decisión está tomada, así que la
-  /// pantalla pasa a `settled` y se cierra. Es lo único que se lo cuenta
-  /// mientras no exista el canal de eventos (`D-107`, M19).
+  /// pantalla pasa a `settled` y se cierra.
   ///
   /// Devuelve `null` (`bool?`, el cambio mínimo) cuando el resultado se **descartó** porque el estado ya
   /// no es el de esta elección (otra pista, otra sesión): la pantalla no debe
@@ -346,8 +345,8 @@ class NeedsPickController extends Notifier<NeedsPickState> {
           if (state.status == NeedsPickStatus.needsChoice) {
             state = state.copyWith(error: code);
           } else if (state.status == NeedsPickStatus.failed) {
-            // Sin ninguna otra versión no hay hoja que enseñar (ADR-0020
-            // §4.1.6 punto 4): se cierra con `expired`, conservando el 409.
+            // Sin ninguna otra versión no hay hoja que enseñar: se cierra con
+            // `expired`, conservando el 409.
             state = withoutTaken.isEmpty
                 ? state.copyWith(
                     status: NeedsPickStatus.settled,

@@ -1,8 +1,6 @@
-/// Controlador de las playlists del usuario, respaldado por el servidor
-/// (M9 C3, `m9-playlists.md` §2.2.3 y §2.4). Sustituye a las playlists de
-/// atrezo de `library_controller.dart`.
+/// Controlador de las playlists del usuario, respaldado por el servidor.
 ///
-/// - **Recarga al abrir** (D-182): [PlaylistsController.reload] y
+/// - **Recarga al abrir**: [PlaylistsController.reload] y
 ///   [PlaylistsController.openDetail] piden al servidor cada vez.
 /// - **Optimista con vuelta atrás**: quitar, mover, editar y borrar cambian el
 ///   estado al momento; si el servidor falla se restaura lo anterior y se
@@ -386,7 +384,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         ref
             .read(artworkStoreProvider.notifier)
             .mergeAll(artworksOfPlaylistDetail(value));
-        // D-195: el like de cada fila lo manda el servidor sobre un override
+        // El like de cada fila lo manda el servidor sobre un override
         // viejo.
         ref
             .read(librarySavesControllerProvider.notifier)
@@ -439,7 +437,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     return result;
   }
 
-  /// «Save as playlist» de un mix (m23c §6). La lista de la Biblioteca recibe
+  /// «Save as playlist» de un mix. La lista de la Biblioteca recibe
   /// la copia por el mismo camino que [create]; un reintento con la misma
   /// clave devuelve una playlist que ya puede estar en la lista y no se
   /// duplica.
@@ -622,7 +620,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         );
       }
       // Sin `If-Match`: añadir no depende de la posición y la revisión local
-      // puede venir de un detalle viejo (m9-playlists.md §2.2.3).
+      // puede venir de un detalle viejo.
       final PlaylistsResult<PlaylistItemAdded> result = await _repository
           .addItem(
             baseUrl: baseUrl,
@@ -1115,7 +1113,7 @@ playlistsControllerProvider =
 
 /// Quita ([removedId]) o mueve ([movedId] a [toIndex]) una fila **en el mismo
 /// espacio que el servidor**: todas las filas, con pista y sin ella, ordenadas
-/// por `position` (m20 §1.5). Después renumera ambas listas de 1 a n, como
+/// por `position`. Después renumera ambas listas de 1 a n, como
 /// hace el servidor; sin eso una fila sin pista caería en otro sitio al
 /// fusionarse por posición y saltaría al releer.
 PlaylistDetail _editedRows(

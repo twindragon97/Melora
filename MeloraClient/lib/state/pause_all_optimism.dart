@@ -1,8 +1,7 @@
-/// Capa optimista de «Pause all / Resume all» (M15 U2, D-241, guía de feedback
-/// R2 y R9).
+/// Capa optimista de «Pause all / Resume all».
 ///
 /// Es una capa **encima** del almacén, no una escritura en él. Por eso no choca
-/// con los suelos de M19: una lectura vieja que llegue mientras la petición
+/// con los suelos del almacén: una lectura vieja que llegue mientras la petición
 /// vuela entra o no en el almacén según su suelo, pero la capa tapa el botón y
 /// las filas hasta que el servidor responde, y no hay nada que revertir en el
 /// almacén si falla.
@@ -233,7 +232,7 @@ final Provider<bool?> displayedPausedByYouProvider = Provider<bool?>((Ref ref) {
       : stored;
 });
 
-/// Las filas del almacén con las capas puestas (Pause all y rotar, U3b).
+/// Las filas del almacén con las capas puestas (Pause all y rotar).
 /// Reanudar: las «Paused by you» pasan
 /// a [DownloadQueueWait.waitingToStart]. Pausar: las que esperan en cola pasan a
 /// «Paused by you». El resto no se toca.

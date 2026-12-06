@@ -1,4 +1,4 @@
-/// «Recently added» del hub móvil (M10 C12, D-191): lo último que **este
+/// «Recently added» del hub móvil: lo último que **este
 /// usuario** guardó, siguió o creó, mezclado en una sola lista por fecha.
 ///
 /// Sólo álbumes guardados, artistas seguidos y playlists creadas: las canciones
@@ -10,7 +10,7 @@ import '../data/api/playlists_repository.dart';
 import 'external_library_controller.dart';
 
 /// Tarjetas que cabe mostrar en el hub: dos filas de la rejilla de dos
-/// columnas (m10-saves.md §2.5).
+/// columnas.
 const int recentlyAddedLimit = 4;
 
 sealed class RecentlyAdded {

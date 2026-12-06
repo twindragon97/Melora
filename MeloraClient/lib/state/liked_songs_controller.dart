@@ -1,4 +1,4 @@
-/// Lista de Liked Songs (M10 C6, `m10-saves.md` §2.5): todas las páginas de
+/// Lista de Liked Songs: todas las páginas de
 /// `GET /me/library/tracks`, en el orden que manda el servidor (lo último que
 /// gustó, arriba).
 ///
@@ -10,7 +10,7 @@
 ///
 /// Download pinta la fila al momento ([LikedSongsController.applyDownloadResult]);
 /// el resto del curso de una descarga lo superpone el almacén del canal
-/// (M19), sin que esta lista pida nada.
+/// de tiempo real, sin que esta lista pida nada.
 ///
 /// Sin sesión no hay lista: se vacía al cambiar de usuario y ninguna respuesta
 /// de la sesión anterior se aplica.
@@ -51,7 +51,7 @@ class LikedSongsState {
   final bool isLoading;
   final LibrarySavesErrorCode? error;
 
-  /// Lote de "Download all" en curso de la lista entera (M14 C4b). El servidor
+  /// Lote de "Download all" en curso de la lista entera. El servidor
   /// lo repite en cada página; aquí se guarda el de la primera.
   final ActiveBulk? activeBulk;
 
@@ -201,7 +201,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
 
   /// Un aviso llegó mientras un [reload] seguía en vuelo: [_rereadInPlace] no
   /// escribe entonces (el `reload` añade páginas sobre `state.entries` y se
-  /// duplicarían filas, R112) y el `reload` la repite al terminar.
+  /// duplicarían filas) y el `reload` la repite al terminar.
   bool _isRereadDeferred = false;
 
   /// Sube con cada [applyDownloadResult]: si cambia durante una relectura, lo
