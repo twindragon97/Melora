@@ -1,4 +1,4 @@
-"""Qué duraciones hay que pedir a Last.fm para un usuario (M23b S3c-1, ADR-0036 punto 14, DM-59 a DM-62).
+"""Qué duraciones hay que pedir a Last.fm para un usuario.
 
 Las pide el bucle de señales, nunca el generador. Sólo se calcula para usuarios con demanda distinta de `none`.
 Reutiliza `prepare_turn`, o sea la misma cola que verá el turno, y descarta las pistas que ya tienen duración vigente
@@ -34,7 +34,7 @@ async def discovery_pool_for(user_id: uuid.UUID, *, state_store, profile_store, 
     """
     state = await state_store.read_state(user_id)
     _, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
-    # La demanda efectiva, no la guardada: una radio `on_demand` sin construir la vuelve `filling` (S10).
+    # La demanda efectiva, no la guardada: una radio `on_demand` sin construir la vuelve `filling`.
     if effective_demand(state.demand, snapshot.progress) == DEMAND_NONE:
         return ()
     return snapshot.discovery_pool

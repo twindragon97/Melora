@@ -1,4 +1,4 @@
-"""SQL de las superficies de recomendación (M23b S13a, spec m23b-generation §3.8). Por ahora, las Quick picks.
+"""SQL de las superficies de recomendación. Por ahora, las Quick picks.
 
 Se escribe en `recommendation_set` y `recommendation_item` con la misma guarda del vínculo que el publicador de
 mixes: `lastfm_link FOR SHARE` con la `username_key` con la que empezó el turno. Si ya no casa, no se escribe nada.
@@ -59,7 +59,7 @@ _LISTENS_SINCE = text(
     "JOIN artist ON artist.id = live.primary_artist_id "
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
-# El worker lee de `album` sólo `id`, `primary_artist_id` y `release_type` (0047, ADR-0036 punto 15).
+# El worker lee de `album` sólo `id`, `primary_artist_id` y `release_type` (0047).
 _ALBUMS_OF_ARTISTS = text(
     "SELECT album.id, artist.name_normalized AS artist_key, album.release_type FROM album "
     "JOIN artist ON artist.id = album.primary_artist_id WHERE artist.name_normalized = ANY(CAST(:keys AS text[]))"

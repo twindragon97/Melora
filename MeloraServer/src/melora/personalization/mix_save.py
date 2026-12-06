@@ -1,9 +1,9 @@
-"""Guardar un mix como playlist (M23c S8, spec m23c-mixes.md §6). Recibe la conexión; el COMMIT es del llamador.
+"""Guardar un mix como playlist. Recibe la conexión; el COMMIT es del llamador.
 
 Una sola transacción copia los `mix_item` de la generación pedida (la que el usuario ve, no la vigente) como
 `playlist_item`. La idempotencia vive en `playlist.save_request_key` (índice parcial único por usuario, que
 incluye las borradas): la misma clave con el mismo mix y generación devuelve la misma playlist, con otro
-contenido es un conflicto, y una clave nueva crea otra copia (D-322.5).
+contenido es un conflicto, y una clave nueva crea otra copia.
 
 Nunca registra títulos ni nombres: son datos privados del usuario (pueden salir de señales de Last.fm).
 """
@@ -37,7 +37,7 @@ from melora.library.rules import (
 from melora.personalization.mix_publisher_store import default_title
 from melora.platform.live_track import lock_live_track_ids
 
-# Mes en inglés y abreviado, fijo: `strftime` depende del locale del proceso y D-322.6 lo pide en inglés.
+# Mes en inglés y abreviado, fijo: `strftime` depende del locale del proceso.
 _MONTHS: Final = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _NAME_SEPARATOR: Final = " · "
 
@@ -59,10 +59,10 @@ class MixSaveOutcome:
 
 
 _GET_MIX = text("SELECT kind, slot, title, current_generation FROM mix WHERE id = :mix_id AND user_id = :user_id")
-# Se copia la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera aparición: `mix_item`
+# Se copia la pista **viva** (`COALESCE(merged_into_id, id)`) y sólo su primera aparición: `mix_item`
 # no se reescribe al fusionar, así que la lista puede llevar A y B a la vez, y aquí el duplicado se quedaría para
 # siempre en la playlist. Un solo salto a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`);
-# si apareciera `TrackAlias` (ADR-0001, no implementada) habría que revisar este sitio.
+# si apareciera `TrackAlias` (no implementada) habría que revisar este sitio.
 _GENERATION_TRACKS = text(
     "SELECT track_id FROM ("
     "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, mi.position, "

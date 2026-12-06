@@ -1,11 +1,11 @@
-"""«Go to radio» del lado de la API (M23c S10, `docs/specifications/m23c-mixes.md` §4.5).
+"""«Go to radio» del lado de la API.
 
-Solo inserta o toca la fila `mix` de la radio y marca demanda; componerla es del worker (S11). La semilla es
+Solo inserta o toca la fila `mix` de la radio y marca demanda; componerla es del worker. La semilla es
 siempre un artista: desde una pista su artista principal, desde un álbum el del álbum, desde un artista él mismo.
 La identidad es `(user_id, radio, on_demand, seed_key)`, así que dos toques convergen en la misma fila.
 
 **Privacidad.** Nada de aquí se registra: ni ids de entidad ni nombres. La única huella es una entrada de
-auditoría sin recurso ni resumen por radio creada, que es la cuenta del tope diario (D-325.1).
+auditoría sin recurso ni resumen por radio creada, que es la cuenta del tope diario.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from melora.personalization.radio_on_demand import is_closed_without_material, r
 RADIO_ON_DEMAND_MAX_PER_USER: Final = 10
 RADIO_ON_DEMAND_FRESH_FOR: Final = timedelta(hours=24)
 RADIO_ON_DEMAND_REQUESTS_PER_MINUTE: Final = 10
-#: Radios nuevas por usuario y 24 h (D-325.1); `MELORA_RADIO_ON_DEMAND_DAILY_MAX` lo cambia.
+#: Radios nuevas por usuario y 24 h; `MELORA_RADIO_ON_DEMAND_DAILY_MAX` lo cambia.
 DEFAULT_RADIO_ON_DEMAND_DAILY_MAX: Final = 20
 
 _REQUEST_LOCK_TIMEOUT_MS = 5000
@@ -71,7 +71,7 @@ _TOUCH_EXISTING = text(
     "UPDATE mix SET last_requested_at = :now, entry_kind = :entry_kind, entry_ref = :entry_ref, "
     "title = :title WHERE id = :mix_id AND user_id = :user_id"
 )
-# R-sR1 (0054): la radio cerrada sin material vuelve a «en llenado» para que el worker la construya como nueva.
+# 0054: la radio cerrada sin material vuelve a «en llenado» para que el worker la construya como nueva.
 _REOPEN_FILLING = text("UPDATE mix SET is_filling = true WHERE id = :mix_id AND user_id = :user_id")
 # El predicado es el del único parcial de 0051: sin él Postgres no infiere el índice.
 _INSERT_RADIO = text(
@@ -131,7 +131,7 @@ class RadioSeed:
 
 
 def _lock_objid(user_id: uuid.UUID) -> int:
-    """CRC32 del `user_id` como `int4` con signo; ver `advisory-lock-keys.md`."""
+    """CRC32 del `user_id` como `int4` con signo."""
     unsigned = zlib.crc32(user_id.bytes)
     return unsigned - 2**32 if unsigned >= 2**31 else unsigned
 

@@ -1,4 +1,4 @@
-"""Relleno por etiquetas dentro de un turno (M23b S7g, spec m23b-generation §3.6, DM-57).
+"""Relleno por etiquetas dentro de un turno.
 
 Sólo se ejecuta con la bandera `needs_tag_fill` puesta; sin ella el turno no lee nada de esto. Añade a cada
 `PlannedMix` de Daily o Discovery que lo necesita una lista aparte, `fill_candidates`, calculada con `tag_fill`.
@@ -109,7 +109,7 @@ async def add_tag_fill(
                 tag_tracks,
                 known_tracks=known,
                 excluded_artists=snapshot.discovery_excluded if is_discovery else frozenset(),
-                # R1-5: lo ya resuelto del mix, no los 40 candidatos (los rechazados no ocupan cupo de artista).
+                # Lo ya resuelto del mix, no los 40 candidatos (los rechazados no ocupan cupo de artista).
                 already_in_mix=[
                     key for key in mix.candidates if track_id_of(key, memory, catalog, {}) is not None
                 ],

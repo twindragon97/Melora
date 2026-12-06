@@ -1,4 +1,4 @@
-"""Cálculo puro del disyuntor del presupuesto de fondo de YouTube Music (M23b S8, spec m23b §7.2)."""
+"""Cálculo puro del disyuntor del presupuesto de fondo de YouTube Music."""
 
 from __future__ import annotations
 

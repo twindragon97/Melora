@@ -1,8 +1,8 @@
-"""Qué pide a Last.fm la semilla de una radio `on_demand` en llenado (M23c S11b, spec m23c-mixes §4.5).
+"""Qué pide a Last.fm la semilla de una radio `on_demand` en llenado.
 
 Las pide el bucle de señales, por delante del resto: sin el `similar` y los `top_tracks` de la semilla, y luego los de
 sus similares, una radio de un artista que no es semilla del perfil se queda sin material y se cierra «sin grafo».
-Con la semilla fría son unas 19 llamadas (§4.5, tabla de latencia): `similar`, `top_tracks` y los de sus similares.
+Con la semilla fría son unas 19 llamadas:`similar`, `top_tracks` y los de sus similares.
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ def radio_graph_work(
 
 
 async def radio_graph_for(user_id: uuid.UUID, *, state_store, profile_store, snapshot_store) -> tuple[GraphWork, ...]:
-    """Con la demanda **efectiva** (la guardada puede ser `none` por la carrera de S10), el trabajo de grafo de las radios."""
-    # Una consulta barata antes del snapshot completo: casi ningún usuario tiene una radio llenándose (R-sG4).
+    """Con la demanda **efectiva** (la guardada puede ser `none` por una carrera con la petición), el grafo de las radios."""
+    # Una consulta barata antes del snapshot completo: casi ningún usuario tiene una radio llenándose.
     if not await state_store.has_filling_radio(user_id):
         return ()
     state = await state_store.read_state(user_id)

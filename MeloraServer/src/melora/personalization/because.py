@@ -1,4 +1,4 @@
-"""Selección pura de «Because you played X» (M23b S13b, spec m23b-generation §3.9, D-303.3, D-306.2). Diseño propio.
+"""Selección pura de «Because you played X». Diseño propio.
 
 Sin base, sin red y sin reloj. X es la semilla con más escuchas en 30 días entre las que tienen grafo (similares en
 caché); no se repite la de la generación anterior si hay otra. Las tarjetas son álbumes del catálogo de X y de sus

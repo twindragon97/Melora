@@ -1,4 +1,4 @@
-"""Lectura de los mixes de un usuario (M23b S14, generation §8). Sólo `SELECT`.
+"""Lectura de los mixes de un usuario. Sólo `SELECT`.
 
 El mix vigente es `mix.current_generation`: sus pistas son los `mix_item` de esa generación,
 en orden de `position`. Toda consulta filtra por `mix.user_id`, así que el mix de otro usuario
@@ -32,10 +32,10 @@ _LIST_MIXES = text(
     "WHEN 'artist' THEN 3 WHEN 'genre' THEN 4 ELSE 5 END, m.slot, m.display_order, m.id"
 )
 _GET_MIX = text(f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id AND m.id = :mix_id")
-# Las dos consultas leen la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera
+# Las dos consultas leen la pista **viva** (`COALESCE(merged_into_id, id)`) y sólo su primera
 # aparición por mix: `mix_item` no se reescribe al fusionar y la lista puede llevar A y B a la vez. Un solo salto
 # a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias`
-# (ADR-0001, no implementada) habría que revisar estos sitios.
+# (no implementada) habría que revisar estos sitios.
 _CURRENT_TRACKS = text(
     "SELECT track_id FROM ("
     "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, mi.position, "

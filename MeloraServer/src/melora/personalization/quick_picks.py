@@ -1,4 +1,4 @@
-"""Selección pura de las Quick picks (M23b S13a, spec m23b-generation §3.8, DM-48). Diseño propio.
+"""Selección pura de las Quick picks. Diseño propio.
 
 Sin base, sin red y sin reloj. Candidatos: las pistas de las colas de los Daily planificados que ya tienen
 `track_id` (el llamador sólo pasa las que lo tienen en `track_ids`). Primero las que tienen audio y, si faltan, las

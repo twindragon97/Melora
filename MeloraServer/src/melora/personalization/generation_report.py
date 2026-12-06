@@ -1,4 +1,4 @@
-"""Líneas de generación de `melora personalization show` y la orden `generate` (M23b S19, spec m23b-generation §10).
+"""Líneas de generación de `melora personalization show` y la orden `generate`.
 
 Corren con el rol propietario, como el resto de la CLI de personalización. La salida lleva **sólo recuentos**: ni
 artistas, ni pistas, ni etiquetas, ni el usuario de Last.fm. Las cachés de duración y de resolución son compartidas,

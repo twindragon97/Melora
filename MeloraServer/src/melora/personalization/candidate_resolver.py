@@ -1,4 +1,4 @@
-"""Resolver un candidato de mix contra YouTube Music (M23b S9d, spec m23b §4 pasos 4 a 6).
+"""Resolver un candidato de mix contra YouTube Music.
 
 Una función, un candidato con duración. El bucle de turnos, la selección y la publicación son de
 otras piezas. Imita `matching/service.py:resolve_queued`: `rank_candidates` -> `decide` ->

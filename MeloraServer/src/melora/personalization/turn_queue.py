@@ -1,10 +1,9 @@
-"""Cola de candidatos de un turno y duraciones deseadas (M23b S7f, spec m23b-generation §4 paso 3, ADR-0014 §3.3.3).
+"""Cola de candidatos de un turno y duraciones deseadas.
 
-Pura: sin base, sin red y sin reloj. La spec fija «primero los mixes nunca publicados, después los más
-vencidos» y la deduplicación por `track_key` entre todos los mixes de la tanda antes de resolver. El
-reparto **en dos pasadas es decisión propia** (la spec no concreta el reparto dentro de la tanda),
-derivado de la publicación por etapas (DM-43): un mix nunca publicado se publica a 12 pistas y crece
-hasta 25.
+Pura: sin base, sin red y sin reloj. Orden: «primero los mixes nunca publicados, después los más
+vencidos», con deduplicación por `track_key` entre todos los mixes de la tanda antes de resolver. El
+reparto **en dos pasadas es decisión propia**, derivado de la publicación por etapas: un mix nunca
+publicado se publica a 12 pistas y crece hasta 25.
 
 1. Los mixes nunca publicados, en su orden de prioridad, aportan hasta llegar a `MIX_MIN_ITEMS`.
 2. Todos los mixes (nunca publicados primero, después por vencimiento, el más antiguo antes) aportan
@@ -32,7 +31,7 @@ DURATION_PREFETCH = 20
 
 
 def min_items(ref: MixRef) -> int:
-    """Pistas con las que se publica un mix: 12, o 5 en la radio `on_demand` (m23c §4.5)."""
+    """Pistas con las que se publica un mix: 12, o 5 en la radio `on_demand`."""
     return RADIO_ON_DEMAND_MIN_PUBLISH if is_on_demand(ref) else MIX_MIN_ITEMS
 
 
@@ -87,14 +86,14 @@ def candidate_queue(
     gastan resoluciones en lo que el turno ya no publicará.
 
     Un `Unqueried` (o ausente) sale en la cola, para que se le pida la duración, pero no consume hueco:
-    no se puede resolver todavía, así que no debe impedir que entre el siguiente con duración (spec §4,
-    «Turno vacío por duración»; así la cola y DM-63 miden lo mismo).
+    no se puede resolver todavía, así que no debe impedir que entre el siguiente con duración (así la cola y
+    la espera por duración miden lo mismo).
     """
 
     def state(mix: PlannedMix) -> MixProgress:
         return progress.get(mix.ref, _NEVER_PUBLISHED)
 
-    # La radio `on_demand` va delante de todo (m23c §4.5): la pidió el usuario y espera mirando «Building».
+    # La radio `on_demand` va delante de todo: la pidió el usuario y espera mirando «Building».
     radios = [
         mix for mix in planned
         if is_on_demand(mix.ref) and not (mix.ref in progress and is_settled(state(mix), demand, now))
@@ -115,7 +114,7 @@ def candidate_queue(
         for mix in mixes:
             count = state(mix).filled + queued_per_mix.get(mix.ref, 0)
             for key in (*mix.candidates, *mix.fill_candidates):
-                # El relleno nunca pasa de `MIX_MIN_ITEMS` (DM-57), aunque la pasada pida 25.
+                # El relleno nunca pasa de `MIX_MIN_ITEMS`, aunque la pasada pida 25.
                 limit = min(goal, MIX_MIN_ITEMS) if key in mix.fill_candidates else min(goal, target_items(mix.ref))
                 if count >= limit:
                     break

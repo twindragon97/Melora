@@ -1,4 +1,4 @@
-"""Planificador puro de la tanda de mixes de un usuario (M23b S7e, spec m23b-generation §3.2 a §3.5).
+"""Planificador puro de la tanda de mixes de un usuario.
 
 Sin base, sin red y sin reloj. Recibe el perfil y las cachés ya cargadas y devuelve, para cada mix, la
 lista ordenada de candidatos **antes** de resolver. No rellena (el relleno por tags lo pide el bucle de
@@ -7,7 +7,7 @@ turnos cuando faltan huecos) ni publica: un mix sin candidatos sale con la tupla
 Reglas de la tanda:
 - Orden de asignación: Daily por `slot`, después Discovery y después Deep Cuts. Sin semillas no hay
   Daily y Discovery y Deep Cuts salen vacíos.
-- Solape (m23c §4.6): dentro de una familia (Daily+Discovery+Deep Cuts · Artist · Genre · Radio sugerida)
+- Solape: dentro de una familia (Daily+Discovery+Deep Cuts · Artist · Genre · Radio sugerida)
   como mucho 1 pista común; entre familias, `CROSS_FAMILY_MAX_SHARED`; la radio `on_demand` no tiene regla.
   Lo que sigue describe la regla dentro de una familia. Se cumple con un
   único conjunto (los ya asignados en la tanda + los publicados de los demás mixes) y `max_shared=1`:
@@ -52,20 +52,20 @@ from melora.personalization.tag_fill import ArtistTag, TagTrack
 DAILY = "daily"
 DISCOVERY = "discovery"
 DEEP_CUTS = "deep_cuts"
-#: `mix.slot` de los mixes que no son Daily: la 0047 exige 0 (spec §6); Daily va de 1 a 6.
+#: `mix.slot` de los mixes que no son Daily: la 0047 exige 0; Daily va de 1 a 6.
 SINGLE_SLOT = 0
 
 #: Como mucho una pista común entre dos mixes del usuario.
 BATCH_MAX_SHARED = 1
-#: Candidatos por mix: más que los 25 huecos, porque no todos resolverán (H medido 64-87 %, mediciones-m23b)
-#: y un turno resuelve sólo 10 (DM-42). Propio, revisable con el `H` real de `show`.
+#: Candidatos por mix: más que los 25 huecos, porque no todos resolverán
+#: y un turno resuelve sólo 10. Propio, revisable con el `H` real de `show`.
 DEFAULT_CANDIDATE_TARGET = 40
 
-#: Pistas comunes permitidas entre dos mixes de familias distintas (m23c §4.6, `cross_family_max_shared`).
+#: Pistas comunes permitidas entre dos mixes de familias distintas (`cross_family_max_shared`).
 CROSS_FAMILY_MAX_SHARED = 5
 
 #: Identidad de un mix. Los tres antiguos: `(kind, slot)`. Los de semilla: `(kind, 0, origin, seed_key)`
-#: (m23c §2.1, `uq_mix_user_kind_seed`). La forma de dos elementos se conserva para no tocar a quien ya
+#: (`uq_mix_user_kind_seed`). La forma de dos elementos se conserva para no tocar a quien ya
 #: indexa `ref[0]` y `ref[1]`; `slot` vale 0 en los sembrados.
 MixRef = tuple[str, int] | tuple[str, int, str, str]
 
@@ -89,7 +89,7 @@ def seed_of(ref: MixRef) -> tuple[str, str] | None:
 
 
 def family_of(ref: MixRef) -> str | None:
-    """La familia de solape de un mix (m23c §4.6); `None` en la radio `on_demand`, que no tiene regla."""
+    """La familia de solape de un mix; `None` en la radio `on_demand`, que no tiene regla."""
     if len(ref) == 4 and ref[2] == MixOrigin.ON_DEMAND.value:
         return None
     return _FAMILY_OF_KIND[ref[0]]
@@ -140,7 +140,7 @@ class PlannedMix:
     candidates: tuple[TrackKey, ...]
     #: Sólo en Daily: las semillas del grupo, para que el relleno sepa de cuáles tirar.
     group_seed_keys: tuple[str, ...] = ()
-    #: Relleno por etiquetas (DM-57), aparte de `candidates`: sólo lo añade el turno cuando la bandera
+    #: Relleno por etiquetas, aparte de `candidates`: sólo lo añade el turno cuando la bandera
     #: `needs_tag_fill` está puesta. Entra al final del mix y sólo hasta `TAG_FILL_UP_TO` pistas en total.
     fill_candidates: tuple[TrackKey, ...] = ()
     #: Título, orden y semilla que escribe el publicador. Obligatoria en los mixes con semilla; `None` en los antiguos.
@@ -158,7 +158,7 @@ def genre_presentation(candidate: GenreCandidate, display_order: int) -> MixPres
 
 
 def artist_presentation(seed: Seed, display_order: int) -> MixPresentation:
-    """«<Artista> Mix» (D-322.2); `display_order` es la posición en la selección por peso."""
+    """«<Artista> Mix»; `display_order` es la posición en la selección por peso."""
     return MixPresentation(
         title=f"{seed.name} Mix", display_order=display_order, seed_kind=MixSeedKind.ARTIST.value,
         seed_name=seed.name,
@@ -207,7 +207,7 @@ def seeded_candidates(
     held_radio_seed: str | None,
     previous_radio_seed: str | None,
 ) -> frozenset[tuple[str, str]]:
-    """`(kind, seed_key)` de los mixes `system` con semilla que la selección todavía considera (D-325.2).
+    """`(kind, seed_key)` de los mixes `system` con semilla que la selección todavía considera.
 
     Es más ancho que el plan del turno a propósito: un Genre que pierde el solape o no tiene material este turno
     sigue siendo candidato, y un mix sembrado vencido sólo se borra cuando su semilla ya no lo es.
@@ -278,13 +278,13 @@ def plan_batch(
     on_demand_radios: Sequence[OnDemandRadio] = (),
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
-    # La radio `on_demand` va la primera de la tanda (m23c §4.5): la pidió el usuario.
+    # La radio `on_demand` va la primera de la tanda: la pidió el usuario.
     on_demand_by_ref: dict[MixRef, OnDemandRadio] = {radio.ref: radio for radio in on_demand_radios}
     refs: list[MixRef] = list(on_demand_by_ref)
     refs += [(DAILY, group.slot) for group in groups]
     if groups:
         refs += [(DISCOVERY, SINGLE_SLOT), (DEEP_CUTS, SINGLE_SLOT)]
-    # Artist va detrás de los antiguos y por `display_order` (m23c §4.6); no depende de que haya grupos de Daily.
+    # Artist va detrás de los antiguos y por `display_order`; no depende de que haya grupos de Daily.
     artist_seeds = {
         seeded_ref(MixKind.ARTIST.value, MixOrigin.SYSTEM.value, seed.artist_key): (seed, order)
         for order, seed in enumerate(select_artist_seeds(profile, similar, artist_mix_max=artist_mix_max))
@@ -300,7 +300,7 @@ def plan_batch(
     genre_limit = min(max(genre_mix_max, 0), GENRE_MIX_MAX_LIMIT)
     genre_raw: list[tuple[TrackKey, ...]] = []
     refs += list(genre_candidates)
-    # Radio sugerida va detrás de Genre; su semilla no puede ser la de un Artist mix (§4.1 paso 2).
+    # Radio sugerida va detrás de Genre; su semilla no puede ser la de un Artist mix.
     radio_seeds = _select_radio_seeds(
         profile, similar, radio_recent_plays or {}, radio_suggested_max,
         excluded_keys={seed.artist_key for seed, _ in artist_seeds.values()},

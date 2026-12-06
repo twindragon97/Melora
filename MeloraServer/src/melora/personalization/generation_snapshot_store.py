@@ -1,4 +1,4 @@
-"""Lectura de lo que `plan_batch` y la cola de candidatos necesitan, salvo el perfil (M23b S12b, spec m23b-generation §3).
+"""Lectura de lo que `plan_batch` y la cola de candidatos necesitan, salvo el perfil.
 
 Una sola conexión de lectura con el rol del worker; el perfil llega ya cargado (`PostgresProfileStore`). El
 orden importa: primero los similares de las semillas, con ellos las exclusiones y el pool de Discovery, y sólo
@@ -6,7 +6,7 @@ entonces las mejores pistas de las semillas y del pool. Las exclusiones reutiliz
 `profile_store` (`read_artist_signals`), sin SQL duplicado. Todas las consultas de usuario filtran por
 `user_id`; las cachés de Last.fm son compartidas y se piden por clave de artista.
 
-Generaciones (DM-54, §3.7: «las 2 generaciones anteriores» a la que se va a construir):
+Generaciones («las 2 generaciones anteriores» a la que se va a construir):
 - `published_tracks[ref]`: pistas de `current_generation` del mix.
 - `recent_tracks[ref]`: pistas de `current_generation` y `current_generation - 1`. La nueva tanda se construye
   aparte, así que las dos últimas ya publicadas son esas.
@@ -46,7 +46,7 @@ from melora.personalization.scoring import SimilarGraph
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
 
-#: Ventana de «escuchas recientes» de la radio sugerida (m23c §4.1 paso 2).
+#: Ventana de «escuchas recientes» de la radio sugerida.
 RADIO_RECENT_WINDOW = timedelta(days=7)
 # Un solo salto a propósito: ver la nota sobre `_SELECT_LOCAL_LISTENS` en `readiness_store` (las escuchas de la
 # absorbida cuentan bajo el artista de la superviviente; 0071 comprime las cadenas, revisar si hubiera largas).
@@ -97,7 +97,7 @@ _SELECT_TAG_TRACKS = text(
     "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
 )
 _NEVER_DUE = timedelta(days=36500)
-# La radio `on_demand` no vence sola (m23c §4.5): `_read_progress` aplica `radio_regeneration_requested` a estas columnas.
+# La radio `on_demand` no vence sola: `_read_progress` aplica `radio_regeneration_requested` a estas columnas.
 _SELECT_MIXES = text(
     "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, next_due_at, generated_at, "
     "last_requested_at, (SELECT count(*) FROM mix_item mi WHERE mi.mix_id = mix.id "
@@ -109,10 +109,10 @@ _SELECT_ON_DEMAND = text(
     "WHERE user_id = :user_id AND origin = 'on_demand' ORDER BY last_requested_at DESC, id"
 )
 # La pista de entrada de la radio: ya está en catálogo, y es la primera de la radio sin gastar resolución.
-# Se resuelve a la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) aquí y no en `_SELECT_ON_DEMAND`:
+# Se resuelve a la pista **viva** (`COALESCE(merged_into_id, id)`) aquí y no en `_SELECT_ON_DEMAND`:
 # `entry_ref` de una radio antigua conserva A, y este punto recibe el id ya sea el `entry_ref` de una pista o la
 # pista elegida de un álbum (que `_SELECT_ALBUM_TRACKS` ya resolvía). Un solo salto a propósito: 0071 comprime las
-# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría
+# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (no implementada) habría
 # que revisar este sitio.
 _SELECT_ENTRY_TRACK = text(
     "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track AS requested "
@@ -127,10 +127,10 @@ _SELECT_ALBUM_TRACKS = text(
 )
 # Escuchas del usuario de esas pistas (el mismo `listen` que lee la semilla de la radio sugerida).
 # Un solo salto a propósito (también en `_SELECT_ALBUM_TRACKS`): 0071 comprime las cadenas
-# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no implementada)
+# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, no implementada)
 # hay que revisar estos sitios.
-# Se agrupa por la pista **viva** (`COALESCE(merged_into_id, id)`, un salto, spec m24d §4.2): las escuchas de una
-# absorbida (A) se suman a las de su superviviente (B) aunque el álbum sólo liste B (M24d S4b-2).
+# Se agrupa por la pista **viva** (`COALESCE(merged_into_id, id)`, un salto): las escuchas de una
+# absorbida (A) se suman a las de su superviviente (B) aunque el álbum sólo liste B.
 _SELECT_ALBUM_LISTENS = text(
     "SELECT COALESCE(t.merged_into_id, t.id) AS track_id, count(*) AS listens "
     "FROM listen JOIN track t ON t.id = listen.track_id "
@@ -171,20 +171,20 @@ class GenerationSnapshot:
     #: `(artist_key, nombre)` del pool de Discovery, en el orden de `discovery_pool`: lo que el bucle de señales
     #: necesita para pedir sus `top_tracks`. Un artista sin nombre en `lastfm_similar_artist` no figura.
     discovery_pool: tuple[tuple[str, str], ...] = ()
-    #: Etiquetas de las semillas (`artist.getTopTags`), para el Genre mix (m23c §4.3).
+    #: Etiquetas de las semillas (`artist.getTopTags`), para el Genre mix.
     artist_tags: dict[str, tuple[ArtistTag, ...]] = field(default_factory=dict)
     #: `tag.getTopTracks` en caché de las etiquetas de los géneros candidatos, y los nombres para buscarlas.
     tag_tracks: dict[str, tuple[TagTrack, ...]] = field(default_factory=dict)
     tag_track_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
-    #: Escuchas por artista en los últimos 7 días, para la semilla de la radio sugerida (m23c §4.1 paso 2).
+    #: Escuchas por artista en los últimos 7 días, para la semilla de la radio sugerida.
     radio_recent_plays: dict[str, int] = field(default_factory=dict)
     #: Semilla de la radio sugerida vigente (se conserva hasta vencer) y la de la vencida (no se repite).
     held_radio_seed: str | None = None
     previous_radio_seed: str | None = None
-    #: Radios `on_demand` del usuario (m23c §4.5): la tanda las compone aunque su artista no sea semilla del perfil.
+    #: Radios `on_demand` del usuario: la tanda las compone aunque su artista no sea semilla del perfil.
     on_demand_radios: tuple[OnDemandRadio, ...] = ()
     #: Semillas de las radios `on_demand` cuyo grafo (`similar` y `top_tracks`) ya se leyó de Last.fm, con datos o sin
-    #: ellos: mientras falte, la radio no se da por «sin grafo» (m23c §4.5).
+    #: ellos: mientras falte, la radio no se da por «sin grafo».
     radio_graph_known: frozenset[str] = frozenset()
     #: Nombre con el que Last.fm listó a los similares de las semillas de radio, para pedir sus `top_tracks`.
     radio_similar_names: dict[str, str] = field(default_factory=dict)
@@ -239,7 +239,7 @@ class PostgresGenerationSnapshotStore:
             genre_tag_keys = sorted({key for genre in select_genre_tags(profile, artist_tags) for key in genre.tag_keys})
             tag_tracks, tag_track_names = await _read_tag_tracks(connection, genre_tag_keys)
             local_listens: dict[str, int] = {}
-            if use_listening_history:  # apagado: `listen` ni se lee (D-304.2)
+            if use_listening_history:  # apagado: `listen` ni se lee
                 rows = await connection.execute(
                     _SELECT_LISTENS_SINCE, {"user_id": user_id, "since": now - RADIO_RECENT_WINDOW}
                 )
@@ -288,7 +288,7 @@ async def _read_similar_known(connection: AsyncConnection, artist_keys: list[str
 async def _read_album_entry_track(
     connection: AsyncConnection, user_id: UUID, album_id: UUID, *, use_listening_history: bool
 ) -> UUID | None:
-    """La pista de entrada de una radio pedida desde un álbum. Con el historial apagado `listen` no se lee (D-304.2)."""
+    """La pista de entrada de una radio pedida desde un álbum. Con el historial apagado `listen` no se lee."""
     # Ya vienen resueltas a la viva; si el álbum lista A y B, B sale una sola vez (primera posición).
     track_ids = list(
         dict.fromkeys(row.track_id for row in await connection.execute(_SELECT_ALBUM_TRACKS, {"album_id": album_id}))

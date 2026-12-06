@@ -1,21 +1,21 @@
-"""Vocabulario de géneros del Genre mix (M23c §4.3, S4). Módulo puro: sin base de datos, red ni estrategia.
+"""Vocabulario de géneros del Genre mix. Módulo puro: sin base de datos, red ni estrategia.
 
 Entrada: una etiqueta de Last.fm. Salida: su forma canónica de género, o `None` si no es un género.
-Los umbrales (mínimo de artistas, Jaccard) son de la estrategia (S5) y no están aquí.
+Los umbrales (mínimo de artistas, Jaccard) son de la estrategia y no están aquí.
 
 Orden del filtro: normalizar y resolver alias, excluir por categoría, exigir una cabeza de género.
 
-Decisiones donde la spec no basta (medidas contra INV §6):
+Decisiones de criterio propio:
 
 - **País y gentilicio se excluyen sólo si son la etiqueta entera.** «finnish metal» y «Swedish Metal» *son* género
-  (el owner las tiene entre las 42 de género) y llevan la cabeza `metal`; «finnish», «sweden» o «germany» a secas no
+  y llevan la cabeza `metal`; «finnish», «sweden» o «germany» a secas no
   tienen cabeza y además están en la lista. Excluir por palabra suelta tiraría las dos primeras.
-- **«Progressive» a secas se descarta** (sin cabeza, lo dice la spec). «Progressive rock/metal» pasan por `rock`/`metal`.
-- **«Gothic» a secas pasa**: `gothic` está en la lista de cabezas de §4.3, y es un género en sí mismo.
+- **«Progressive» a secas se descarta** (sin cabeza). «Progressive rock/metal» pasan por `rock`/`metal`.
+- **«Gothic» a secas pasa**: `gothic` está en la lista de cabezas, y es un género en sí mismo.
 - **«Female fronted metal» se excluye** por `fronted`/`female` (voz y formación), aunque lleve la cabeza `metal`: la
   exclusión va antes que la cabeza.
-- **«dance»** no lleva ninguna cabeza de la lista y es género medido en INV §6, así que va en la tabla de alias
-  (alias de sí mismo), que §4.3 admite como alternativa a la cabeza.
+- **«dance»** no lleva ninguna cabeza de la lista y es un género, así que va en la tabla de alias
+  (alias de sí mismo) como alternativa a la cabeza.
 - Cabezas cortas y ambiguas (`emo`, `ska`, `soul`, `rap`, `house`, `country`) casan como palabra entera: «demo» o
   «trap house party» no deben pasar por contener `emo`. `pop` casa como palabra o final de palabra («synthpop»). El
   resto casa como subcadena porque los géneros se pegan: «metalcore», «trancecore», «electronicore», «synthwave».
@@ -93,7 +93,7 @@ EXCLUDED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
-# Cabezas de género de §4.3. Tres formas de casar, ver el docstring del módulo.
+# Cabezas de género. Tres formas de casar, ver el docstring del módulo.
 SUBSTRING_HEADS: tuple[str, ...] = (
     "metal", "rock", "punk", "core", "jazz", "blues", "folk", "funk", "electronic", "techno", "trance",
     "ambient", "industrial", "gothic", "grunge", "indie", "classical", "reggae", "disco", "wave", "dubstep",

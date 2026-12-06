@@ -1,4 +1,4 @@
-"""Selector puro del Genre mix «<Género> Mix» (M23c S5, spec m23c-mixes §4.3).
+"""Selector puro del Genre mix «<Género> Mix».
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
@@ -9,7 +9,7 @@ Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)
   `tag.getTopTracks` en el orden de Last.fm. Tope `GENRE_MAX_TRACKS_PER_ARTIST` por artista en el conjunto.
 - La deduplicación posterior por solape de pistas (`GENRE_MAX_TRACK_OVERLAP`) la hace quien planifica la tanda, porque
   compara mixes entre sí: aquí está `track_overlap`.
-- Rotación DM-54 en las dos mitades: lo reciente va al final de su cola.
+- Rotación en las dos mitades: lo reciente va al final de su cola.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from melora.personalization.profile import Profile, TrackKey
 from melora.personalization.scoring import ScoredArtist
 from melora.personalization.tag_fill import ArtistTag, TagTrack, select_tag_fill
 
-#: D-323: 3 por defecto, hasta 6.
+#: 3 por defecto, hasta 6.
 GENRE_MIX_MAX = 3
 GENRE_MIX_MAX_LIMIT = 6
 GENRE_MIN_USER_ARTISTS = 2
@@ -53,7 +53,7 @@ def _jaccard(first: Collection[str], second: Collection[str]) -> float:
 
 
 def track_overlap(first: Sequence[TrackKey], second: Sequence[TrackKey]) -> float:
-    """Fracción de pistas comunes respecto al mix más corto (m23c §4.3, «pistas comunes entre dos Genre mix»)."""
+    """Fracción de pistas comunes respecto al mix más corto («pistas comunes entre dos Genre mix»)."""
     shortest = min(len(set(first)), len(set(second)))
     return len(set(first) & set(second)) / shortest if shortest else 0.0
 

@@ -1,17 +1,17 @@
-"""Selector puro de los candidatos de Deep Cuts (M23b S7c, spec m23b-generation §3.5).
+"""Selector puro de los candidatos de Deep Cuts.
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
 Deep Cuts es propio de Melora: Spotify no tiene un mix equivalente.
 
-- Artistas: las semillas, por `peso(a)` (DM-52, `score_own_artists`).
+- Artistas: las semillas, por `peso(a)` (`score_own_artists`).
 - Material: los puestos `DEEP_CUTS_RANK_FROM` a `DEEP_CUTS_RANK_TO` de `artist.getTopTracks`, por `rank`.
 - Se excluyen las pistas que el usuario ya reproduce (`familiarity >= DEEP_CUTS_KNOWN_PLAYS`). Una pista
   con loved pero poco escuchada sí puede salir.
 - Filtro de calidad: fuera los títulos de otra versión (directos, acústicas, karaoke, reediciones...);
   Release Radar hace lo mismo según la fuente oficial de Spotify.
-- Sin relleno (DM-57): la lista puede quedar corta; el mínimo de 12 lo decide quien publica.
-- Rotación DM-54: las pistas recientes van al final de su cola. No se rotan artistas.
+- Sin relleno: la lista puede quedar corta; el mínimo de 12 lo decide quien publica.
+- Rotación: las pistas recientes van al final de su cola. No se rotan artistas.
 """
 
 from __future__ import annotations

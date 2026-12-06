@@ -1,13 +1,13 @@
-"""Agrupación pura de las semillas de los Daily (M23b S5, spec m23b-generation §3.3).
+"""Agrupación pura de las semillas de los Daily.
 
 Sin base, sin red y sin reloj. Los similares llegan como `artist_key -> {similar_key: match}`.
 
-Regla (D-303.6, D-309):
+Regla:
 - `afinidad(a, b) = max(match(a->b), match(b->a), jaccard(similares(a)+a, similares(b)+b))`.
 - Voraz con enlace medio: las semillas con >= `MIN_SIMILARS_TO_GROUP` similares, de mayor a menor peso
   (empate por clave), se unen al grupo de mayor afinidad media si esa media >= `affinity_threshold`;
   si no, abren un grupo.
-- Un grupo es claro con >= `min_seeds` semillas (2, D-309) y >= `min_share` del peso total.
+- Un grupo es claro con >= `min_seeds` semillas (2) y >= `min_share` del peso total.
 - Las semillas que no están en un grupo claro (no claros, sin similares o fuera del tope) se reparten por
   mayor afinidad media; si no hay ningún grupo claro, todas van a un único grupo.
 - Los grupos claros se ordenan por peso sumado y se quedan los `max_groups` primeros.
@@ -46,7 +46,7 @@ def affinity(a: str, b: str, similar: SimilarGraph) -> float:
     left = set(similar_a) | {a}
     right = set(similar_b) | {b}
     jaccard = len(left & right) / len(left | right)
-    # R1-8: un `match` no finito o fuera de 0..1 no cuenta, igual que en `scoring` y `because`.
+    # Un `match` no finito o fuera de 0..1 no cuenta, igual que en `scoring` y `because`.
     match_ab = similar_a.get(b, 0.0)
     match_ba = similar_b.get(a, 0.0)
     return max(

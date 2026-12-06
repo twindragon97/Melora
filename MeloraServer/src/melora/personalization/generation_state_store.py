@@ -1,13 +1,12 @@
-"""SQL del estado de generación por usuario (M23b S12c, spec m23b DM-27, DM-42, DM-63).
+"""SQL del estado de generación por usuario.
 
 `mix_generation_state` guarda, por usuario, la demanda pendiente, el plazo del siguiente turno y el resultado del
 último. Este almacén sólo elige a quién le toca y anota cómo terminó el turno; qué se hace en el turno es del
 generador. Sin registros: nada de aquí debe salir a un log.
 
-Orden de turno (DM-27): primero quien aún no tiene ningún mix, y a igualdad quien lleva más tiempo sin turno (`NULL`
-antes que cualquier fecha). El criterio intermedio de la spec, «sesión usada en los últimos 30 días», queda fuera:
-el worker no tiene permiso sobre `session` y leer `listen` contradiría el interruptor de historial. La spec prevé
-ese caso («si no existe el dato, queda sólo el primero»).
+Orden de turno: primero quien aún no tiene ningún mix, y a igualdad quien lleva más tiempo sin turno (`NULL`
+antes que cualquier fecha). No se usa un criterio intermedio de «sesión usada en los últimos 30 días»:
+el worker no tiene permiso sobre `session` y leer `listen` contradiría el interruptor de historial.
 """
 
 from __future__ import annotations
@@ -21,9 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_TARGET
 
-#: DM-27: separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
+#: Separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
 MIX_TURN_INTERVAL = timedelta(minutes=5)
-#: DM-42: el primer turno de quien cruza a `ready` se reparte al azar en esta ventana para no hacer una ráfaga.
+#: El primer turno de quien cruza a `ready` se reparte al azar en esta ventana para no hacer una ráfaga.
 INITIAL_GENERATION_JITTER = timedelta(minutes=30)
 #: Tanda máxima de `promote_due_regenerations`.
 REGENERATION_PROMOTION_BATCH = 50
@@ -33,7 +32,7 @@ DEMAND_INITIAL = "initial"
 DEMAND_FILLING = "filling"
 DEMAND_REGENERATION = "regeneration"
 
-# Una radio `on_demand` que se llena y aún no tiene pistas (m23c §4.5). Pone al usuario el primero (es la que el
+# Una radio `on_demand` que se llena y aún no tiene pistas. Pone al usuario el primero (es la que el
 # usuario espera ver) en el orden de `claim_next`.
 _UNBUILT_RADIO_SQL = (
     "EXISTS (SELECT 1 FROM mix r WHERE r.user_id = s.user_id AND r.origin = 'on_demand' AND r.is_filling "
@@ -155,7 +154,7 @@ class PostgresGenerationStateStore:
             return bool((await connection.execute(_HAS_FILLING_RADIO, {"user_id": user_id})).scalar())
 
     async def request_initial(self, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER) -> None:
-        """Cruce a `ready` (DM-42): pide la generación inicial si no había demanda; no pisa una demanda en curso."""
+        """Cruce a `ready`: pide la generación inicial si no había demanda; no pisa una demanda en curso."""
         async with self._engine.begin() as connection:
             await request_initial_on(connection, user_id, jitter)
 
@@ -176,7 +175,7 @@ class PostgresGenerationStateStore:
         needs_tag_fill: bool,
         reset_cycle: bool = False,
     ) -> None:
-        """Anota el fin de un turno (DM-63: `awaiting_duration` no cuenta para el ciclo).
+        """Anota el fin de un turno (`awaiting_duration` no cuenta para el ciclo).
 
         Demanda `none` reinicia el ciclo; `reset_cycle` lo reinicia con la demanda viva (el reintento tras
         `MIX_RETRY_AFTER` empieza un ciclo nuevo, con sus seis turnos de relleno).

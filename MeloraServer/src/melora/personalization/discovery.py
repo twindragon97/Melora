@@ -1,14 +1,14 @@
-"""Selector puro de los candidatos de Discovery (M23b S7b, spec m23b-generation §3.4).
+"""Selector puro de los candidatos de Discovery.
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
 - Artistas: similares de un salto de todas las semillas, por `Σ match · peso` con suelo. Se excluye todo
   artista que el usuario ya tiene: `top_artist`, `recent_artist`, loved, likes, seguidos y, con el
-  interruptor `use_listening_history` encendido, `listen` (DM-26). Las semillas se excluyen siempre.
+  interruptor `use_listening_history` encendido, `listen`. Las semillas se excluyen siempre.
 - Material: los `DISCOVERY_ARTIST_POOL` mejores; de cada uno, sus `DISCOVERY_TOP_RANK` primeras de
   `artist.getTopTracks` por `rank` que el usuario no conozca.
 - Por turnos, un artista a la vez y cada uno con su pista más representativa, hasta `DISCOVERY_TARGET`.
-- Rotación DM-54: los artistas de las dos generaciones anteriores van detrás de los que no salieron, y
+- Rotación: los artistas de las dos generaciones anteriores van detrás de los que no salieron, y
   las pistas recientes al final de su cola.
 
 La promesa de pistas «no oídas» de Spotify sólo aparece en una guía de terceros; la fuente oficial dice

@@ -1,8 +1,8 @@
-"""Lectura de las entradas del perfil de un usuario (M23b S12a, spec m23b-generation §3.1).
+"""Lectura de las entradas del perfil de un usuario.
 
 Una transacción de lectura con el rol del worker. Las sentencias que ya lee el evaluador de readiness
 se importan de `melora.lastfm.readiness_store`; aquí sólo se añaden las de pistas y nombres.
-Con `use_listening_history` apagado `listen` no se consulta en absoluto (D-304.2). Todas las consultas
+Con `use_listening_history` apagado `listen` no se consulta en absoluto. Todas las consultas
 filtran por `user_id`; sin registros.
 """
 
@@ -91,7 +91,7 @@ async def read_artist_signals(
         for row in (await connection.execute(_SELECT_FOLLOWED_EXTERNAL, params)).mappings()
     )
     local_listens: dict[str, int] = {}
-    if use_listening_history:  # apagado: `listen` ni se lee (D-304.2)
+    if use_listening_history:  # apagado: `listen` ni se lee
         local_listens = {
             r["artist_key"]: r["listens"]
             for r in (await connection.execute(_SELECT_LOCAL_LISTENS, params)).mappings()

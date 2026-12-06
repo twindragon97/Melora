@@ -1,8 +1,8 @@
-"""SQL del publicador de mixes (M23b S10, spec m23b §5, DM-43, DM-44, DM-45).
+"""SQL del publicador de mixes.
 
-Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes (S11b). Toda publicación abre su transacción
-tomando `lastfm_link FOR SHARE` con la `username_key` con la que empezó el turno (el mismo patrón que
-`signal_store`): si el vínculo cambió o ya no está `linked`, se descarta todo y se devuelve «no publicado».
+Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes. Toda publicación
+abre su transacción tomando `lastfm_link FOR SHARE` con la `username_key` con la que empezó el turno (el mismo
+patrón que `signal_store`): si el vínculo cambió o ya no está `linked`, se descarta todo y se devuelve «no publicado».
 Las pistas llegan ya seleccionadas y con el tope por artista aplicado; aquí sólo se comprueban el mínimo y el
 máximo. Sin registros: nada de aquí debe salir a un log.
 """
@@ -33,11 +33,11 @@ from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRe
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, min_items, target_items
 
-# [SUPOSICIÓN] ADR-0014 §8: cada cuánto se regenera cada tipo.
+# Suposición propia: cada cuánto se regenera cada tipo.
 DAILY_REGENERATION_INTERVAL = timedelta(hours=24)
 DISCOVERY_REGENERATION_INTERVAL = timedelta(days=7)
 DEEP_CUTS_REGENERATION_INTERVAL = timedelta(days=14)
-ARTIST_REGENERATION_INTERVAL = timedelta(days=7)  # m23c §3
+ARTIST_REGENERATION_INTERVAL = timedelta(days=7)
 GENRE_REGENERATION_INTERVAL = timedelta(days=7)
 RADIO_REGENERATION_INTERVAL = timedelta(hours=24)
 _REGENERATION_INTERVALS = {
@@ -88,7 +88,7 @@ _INSERT_MIX_VALUES = (
     ":title, :display_order, :seed_kind, :seed_key, :seed_name, :origin) "
 )
 # `FOR UPDATE` no bloquea una fila que aún no existe: dos primeras publicaciones a la vez llegan aquí las dos.
-# La segunda espera a la primera y no inserta nada (S10i).
+# La segunda espera a la primera y no inserta nada.
 # El predicado de cada `ON CONFLICT` es el de su único parcial (0051): sin él Postgres no infiere el índice.
 _INSERT_MIX_UNSEEDED = text(
     _INSERT_MIX_VALUES + "ON CONFLICT (user_id, kind, slot) WHERE seed_key IS NULL DO NOTHING RETURNING id"
@@ -98,9 +98,9 @@ _INSERT_MIX_SEEDED = text(
     + "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
 _COUNT_ITEMS = text("SELECT count(*) FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
-# Devuelve la identidad **vigente** de lo publicado (M24d S4c-1): `mix_item` no se reescribe al fusionar, así que
+# Devuelve la identidad **vigente** de lo publicado: `mix_item` no se reescribe al fusionar, así que
 # puede llevar A cuando B es la superviviente. Un solo salto a propósito: 0071 comprime las cadenas
-# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no implementada)
+# (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, no implementada)
 # habría que seguirlas. No se usa `resolve_live_track_ids`: `melora.personalization` no importa `acquisition`.
 _EXISTING_TRACKS = text(
     "SELECT COALESCE(t.merged_into_id, t.id) FROM mix_item mi JOIN track t ON t.id = mi.track_id "
@@ -129,12 +129,12 @@ _DEFER_OVERDUE = text(
     "UPDATE mix SET next_due_at = now() + make_interval(secs => CAST(:delay_seconds AS double precision)) "
     "WHERE user_id = :user_id AND origin = 'system' AND next_due_at <= now()"
 )
-# Una radio `on_demand` sin ninguna pista en la generación vigente: el worker no encontró material (m23c §4.5).
+# Una radio `on_demand` sin ninguna pista en la generación vigente: el worker no encontró material.
 _CLOSE_UNBUILT_RADIO = text(
     "UPDATE mix SET is_filling = false WHERE user_id = :user_id AND id = :mix_id AND origin = 'on_demand' "
     "AND is_filling AND NOT EXISTS (SELECT 1 FROM mix_item WHERE mix_id = mix.id AND generation = mix.current_generation)"
 )
-# Una radio `on_demand` con alguna pista que el worker dio por hecha sin llegar al objetivo (R-sG1, R-sG2): sin
+# Una radio `on_demand` con alguna pista que el worker dio por hecha sin llegar al objetivo: sin
 # cerrarla, `claim_next` la reclama cada 5 minutos por «radio a medias». Sin ninguna pista es `_CLOSE_UNBUILT_RADIO`.
 _CLOSE_DONE_RADIO = text(
     "UPDATE mix SET is_filling = false WHERE user_id = :user_id AND id = :mix_id AND origin = 'on_demand' "
@@ -148,7 +148,7 @@ _DELETE_SURPLUS_DAILY = text(
     "DELETE FROM mix WHERE user_id = :user_id AND kind = 'daily' AND NOT (slot = ANY(CAST(:keep AS integer[]))) "
     "RETURNING id"
 )
-# Sólo `system`: la radio `on_demand` caduca por su propio plazo de inactividad (m23c §4.5), no por salir de las semillas.
+# Sólo `system`: la radio `on_demand` caduca por su propio plazo de inactividad, no por salir de las semillas.
 # Vencido y fuera de `keep`: un mix no desaparece por una escucha suelta sino al llegar su `next_due_at`.
 _DELETE_DEPARTED_SEEDED = text(
     "DELETE FROM mix WHERE user_id = :user_id AND seed_key IS NOT NULL AND origin = 'system' "
@@ -291,7 +291,7 @@ class PostgresMixPublisherStore:
             return PublishResult(True, mix_id, len(tracks))
 
     async def append(self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID]) -> PublishResult:
-        """Llenado: añade al final de la vigente lo que falte hasta 25. No toca `generated_at` (DM-45)."""
+        """Llenado: añade al final de la vigente lo que falte hasta 25. No toca `generated_at`."""
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
                 return _LINK_LOST
@@ -452,7 +452,7 @@ class PostgresMixPublisherStore:
             return True
 
     async def remove_idle_radios(self, guard: LinkGuard, idle_ttl: timedelta) -> tuple[uuid.UUID, ...]:
-        """Borra las radios `on_demand` sin pedirse desde hace `idle_ttl` (m23c §4.5)."""
+        """Borra las radios `on_demand` sin pedirse desde hace `idle_ttl`."""
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
                 return ()
@@ -482,7 +482,7 @@ class PostgresMixPublisherStore:
     async def _announce(connection: AsyncConnection, guard: LinkGuard) -> None:
         """Con la escritura ya hecha y en su misma transacción: el estado publicado y el aviso a los clientes.
 
-        Ambos se entregan al confirmar, y si la transacción se deshace no sale ninguno (DM-23, §5).
+        Ambos se entregan al confirmar, y si la transacción se deshace no sale ninguno.
         """
         await publish_state(connection, guard.user_id)
         await notify_mixes_invalidated(connection, guard.user_id, SCOPE_MIXES)

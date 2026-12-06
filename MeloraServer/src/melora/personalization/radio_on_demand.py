@@ -1,6 +1,6 @@
-"""Lógica pura de la radio bajo demanda en el worker (M23c S11, spec m23c-mixes §4.5 y §4.7).
+"""Lógica pura de la radio bajo demanda en el worker.
 
-Sin base, sin red y sin reloj. La fila la crea `radio_request` (S10); aquí sólo se decide qué pistas propone el worker,
+Sin base, sin red y sin reloj. La fila la crea `radio_request`; aquí sólo se decide qué pistas propone el worker,
 cuándo se publica y cuándo se da por perdida.
 
 - Publica a `RADIO_ON_DEMAND_MIN_PUBLISH` (5) pistas y sigue llenando hasta `RADIO_ON_DEMAND_TARGET` (50).
@@ -47,7 +47,7 @@ class OnDemandRadio:
 def choose_album_entry_track(
     album_tracks: Sequence[tuple[TrackId, int]],
 ) -> TrackId | None:
-    """La pista de entrada de una radio pedida desde un álbum (m23c §4.5).
+    """La pista de entrada de una radio pedida desde un álbum.
 
     `album_tracks` viene en orden de posición (disco, pista) con las escuchas del usuario de cada una; con el
     historial apagado, o sin escuchas, todas valen 0. Gana la más escuchada y, en empate, la primera por posición
@@ -99,7 +99,7 @@ def radio_is_stale(next_due_at: datetime, *, item_count: int, is_filling: bool, 
 def is_closed_without_material(*, item_count: int, is_filling: bool) -> bool:
     """La radio cerrada sin material («Not enough music»): 0 ítems e `is_filling = false`.
 
-    Pedirla otra vez debe devolverla a «en llenado» (R-sR1): sin `is_filling` el worker no la trata como radio sin
+    Pedirla otra vez debe devolverla a «en llenado»: sin `is_filling` el worker no la trata como radio sin
     construir y el cliente sigue pintando «Not enough music».
     """
     return item_count == 0 and not is_filling
@@ -113,7 +113,7 @@ def radio_regeneration_requested(
     item_count: int,
     is_filling: bool,
 ) -> bool:
-    """Si la radio `on_demand` está vencida y la pidieron de nuevo después de generarse (R-sA4/R-sA5/R-sG5).
+    """Si la radio `on_demand` está vencida y la pidieron de nuevo después de generarse.
 
     La radio no se regenera sola: sólo cuando una petición la encontró vieja según `radio_is_stale`, que es lo que
     se reevalúa aquí con la hora de la última petición. Una petición anterior a la generación ya está atendida.
@@ -146,8 +146,9 @@ def has_partial_radio(progress: Mapping[tuple[object, ...], MixProgress]) -> boo
 def effective_demand(demand: str, progress: Mapping[tuple[object, ...], MixProgress]) -> str:
     """`filling` si el usuario tiene una radio a medio llenar aunque su demanda sea `none`.
 
-    Cubre la carrera de S10 y cualquier otro pisado de la demanda (`record_turn` escribe sin comprobar). Una radio
-    cerrada sin grafo tiene `is_filling = false` y una llena también, así que ninguna de las dos reclama.
+    Cubre la carrera con la petición de la radio y cualquier otro pisado de la demanda (`record_turn` escribe
+    sin comprobar). Una radio cerrada sin grafo tiene `is_filling = false` y una llena también, así que
+    ninguna de las dos reclama.
     """
     if demand == "none" and has_partial_radio(progress):
         return "filling"
@@ -160,7 +161,7 @@ def radio_is_done(
     """La radio ya no necesita más turnos: llena, con lo que hay decidido o sin material tras sus turnos.
 
     El abandono por turnos sólo vale con el grafo de la semilla leído (`graph_known`): los turnos del ciclo también
-    los suman otros mixes, y una radio fría no puede heredarlos antes de que Last.fm la haya leído (R-sG2).
+    los suman otros mixes, y una radio fría no puede heredarlos antes de que Last.fm la haya leído.
     """
     if count >= target:
         return True

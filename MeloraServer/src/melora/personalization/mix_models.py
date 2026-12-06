@@ -1,4 +1,4 @@
-"""Vocabulario de la tabla `mix` (M23c, `docs/specifications/m23c-mixes.md` §2.1).
+"""Vocabulario de la tabla `mix`.
 
 Los valores son los de las tuplas de la migración 0051; `tests/architecture` comprueba que
 ningún miembro lo rechace el `CHECK`.

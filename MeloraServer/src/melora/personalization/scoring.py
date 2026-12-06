@@ -1,8 +1,8 @@
-"""Puntuación pura de artistas de la regla común de los mixes (M23b S6a, spec m23b-generation §3.2).
+"""Puntuación pura de artistas de la regla común de los mixes.
 
 Sin base, sin red y sin reloj. Los similares llegan como `artist_key -> {similar_key: match}`.
 
-Regla (D-307.1):
+Regla:
 - artista similar: `puntuación(a) = Σ match(s, a) · peso(s)` sobre las semillas `s` con
   `match(s, a) >= match_floor` (0,25). Por debajo del suelo el artista no entra, aunque falten candidatos.
 - artista propio: `puntuación(a) = peso(a)`.

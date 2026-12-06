@@ -1,4 +1,4 @@
-"""Qué etiquetas hay que pedir a Last.fm para un usuario (M23b S3b-2, spec m23b-generation §3.6, DM-57, DM-58).
+"""Qué etiquetas hay que pedir a Last.fm para un usuario.
 
 Las pide el bucle de señales, nunca el generador. Sin demanda o sin la bandera `needs_tag_fill`, no se lee nada
 más que el estado. `needs_fill` son los mixes Daily y Discovery planificados con menos de `TAG_FILL_UP_TO` pistas

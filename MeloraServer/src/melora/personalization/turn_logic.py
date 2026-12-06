@@ -1,8 +1,8 @@
-"""Decisiones puras de un turno de generación (M23b S12d, spec m23b-generation §4 pasos 3 a 8).
+"""Decisiones puras de un turno de generación.
 
 Sin base, sin red y sin reloj. El ejecutor asíncrono llama a estas funciones y hace la E/S; aquí sólo se decide.
-Lo que la spec fija: la duración (sin fila se salta, fila nula cuenta como decidido), DM-63 y el fin de ciclo.
-Lo marcado «propio» son decisiones del orquestador o interpretaciones de esta pieza, revisables.
+Reglas fijas: la duración (sin fila se salta, fila nula cuenta como decidido), la espera por duración y el fin
+de ciclo. Lo marcado «propio» son decisiones o interpretaciones de esta pieza, revisables.
 """
 
 from __future__ import annotations
@@ -35,11 +35,11 @@ from melora.personalization.turn_queue import (
     target_items,
 )
 
-#: DM-42: intentos de resolución (llamadas a YouTube Music) por turno.
+#: Intentos de resolución (llamadas a YouTube Music) por turno.
 MIX_NEW_RESOLUTIONS_PER_TURN = 10
-#: Spec §4: turnos de una regeneración tras los cuales un mix cuenta como hecho aunque no esté lleno.
+#: Turnos de una regeneración tras los cuales un mix cuenta como hecho aunque no esté lleno.
 REGEN_FILL_MAX_TURNS = 6
-#: Spec §4: reintento cuando se agota el ciclo sin ningún mix publicable y sin nada publicado.
+#: Reintento cuando se agota el ciclo sin ningún mix publicable y sin nada publicado.
 MIX_RETRY_AFTER = timedelta(hours=24)
 
 OP_INITIAL = "initial"
@@ -99,8 +99,8 @@ def assemble_mix_tracks(
 
     Un candidato entra si tiene `track_id` por memoria R0 `resolved`, por R2 (`catalog_hits`, acierto exacto
     en catálogo) o por haberse resuelto en este turno. Se deduplica por `track_id` dentro del mix y se corta
-    en `MIX_TARGET_ITEMS`. Decisión del orquestador: no hay tabla intermedia; una regeneración acumula entre
-    turnos sólo por la memoria y el replanificado determinista (A36 1, DM-37).
+    en `MIX_TARGET_ITEMS`. No hay tabla intermedia: una regeneración acumula entre
+    turnos sólo por la memoria y el replanificado determinista.
     """
     result: dict[MixRef, tuple[uuid.UUID, ...]] = {}
     for mix in planned:
@@ -111,7 +111,7 @@ def assemble_mix_tracks(
             track_id = track_id_of(key, memory, catalog_hits, resolved_this_turn)
             if track_id is not None and track_id not in track_ids:
                 track_ids.append(track_id)
-        # DM-57: el relleno va después y sólo mientras el mix no llegue a `TAG_FILL_UP_TO` en total.
+        # El relleno va después y sólo mientras el mix no llegue a `TAG_FILL_UP_TO` en total.
         for key in mix.fill_candidates:
             if len(track_ids) >= TAG_FILL_UP_TO:
                 break
@@ -152,7 +152,7 @@ def publish_actions(
     - con fila y demanda `regeneration` -> `regeneration` si el mix está vencido (`due_at <= now`, o sin plazo
       conocido), que exige `MIX_MIN_ITEMS` o más; si no las tiene se conserva lo anterior. Un mix que ya no está
       vencido es uno que este ciclo ya regeneró (la regeneración le pone un plazo nuevo): se llena por el final
-      (`append`, H2) en vez de publicar otra generación en cada turno;
+      (`append`) en vez de publicar otra generación en cada turno;
     - demanda `none` no escribe nada (propio).
 
     La radio `on_demand` ya tiene fila (`published`): lo suyo es `append`, o `regeneration` si la volvieron a pedir
@@ -174,7 +174,7 @@ def publish_actions(
             if len(track_ids) >= minimum:
                 actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids, mix.presentation))
         elif demand in (DEMAND_INITIAL, DEMAND_FILLING, DEMAND_REGENERATION) and track_ids:
-            # La radio `on_demand` ya tiene fila vacía: su primera pista visible llega con `minimum` pistas (m23c §4.5).
+            # La radio `on_demand` ya tiene fila vacía: su primera pista visible llega con `minimum` pistas.
             if is_on_demand(mix.ref) and state.filled == 0 and len(track_ids) < minimum:
                 continue
             actions.append(PublishAction(mix.ref, OP_APPEND, track_ids))
@@ -187,10 +187,10 @@ def radios_to_close(
     progress: Mapping[MixRef, MixProgress],
     unread_graph_refs: Collection[MixRef] = frozenset(),
 ) -> tuple[MixRef, ...]:
-    """Radios `on_demand` sin ninguna pista publicada y sin material para publicar (m23c §4.5, «sin grafo»).
+    """Radios `on_demand` sin ninguna pista publicada y sin material para publicar («sin grafo»).
 
     Se llama cuando el turno deja el usuario sin demanda: tras sus turnos la fila queda con 0 ítems e `is_filling = false`.
-    Una radio con el grafo de su semilla aún sin leer no se cierra: no se sabe todavía que no hay material (R-sG2).
+    Una radio con el grafo de su semilla aún sin leer no se cierra: no se sabe todavía que no hay material.
     """
     return tuple(
         mix.ref
@@ -206,7 +206,7 @@ def done_radios_to_close(
     tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
     progress: Mapping[MixRef, MixProgress],
 ) -> tuple[MixRef, ...]:
-    """Radios `on_demand` que se siguen llenando, con alguna pista, cuando el turno deja al usuario sin demanda (R-sG1/R-sG2).
+    """Radios `on_demand` que se siguen llenando, con alguna pista, cuando el turno deja al usuario sin demanda.
 
     Sin demanda toda radio planificada está hecha: lo que no llegó al objetivo se queda como está (una radio corta
     terminada), y sin cerrarla `is_filling` la mantendría reclamable para siempre. La radio sin ninguna pista la cierra
@@ -281,12 +281,13 @@ def decide_turn_end(
 ) -> TurnEnd:
     """Resultado del turno, si cuenta para el ciclo y qué demanda queda.
 
-    `unread_graph_refs` son las radios `on_demand` cuya semilla aún no tiene leído su grafo en Last.fm (S11b). Un turno
-    sin resolver nada con alguna de ellas pendiente espera, como DM-63: no cuenta para el ciclo, así que el cierre «sin
-    grafo» sólo corre desde que el grafo es conocido, vacío o no.
+    `unread_graph_refs` son las radios `on_demand` cuya semilla aún no tiene leído su grafo en Last.fm. Un turno
+    sin resolver nada con alguna de ellas pendiente espera, como en `awaiting_duration`: no cuenta para el
+    ciclo, así que el cierre «sin grafo» sólo corre desde que el grafo es conocido, vacío o no.
 
     `decided` es todo lo decidido (R0, R2, resuelto o rechazado en el turno, duración nula). `cycle_turns_before`
-    son los turnos del ciclo sin éste; el turno suma uno salvo DM-63 (propio: se compara `>= 6` ya con él).
+    son los turnos del ciclo sin éste; el turno suma uno salvo en la espera por duración (propio: se compara
+    `>= 6` ya con él).
     `tag_fill_requested` es el `needs_tag_fill` que dejó un turno anterior. `published` es lo que el publicador
     confirmó: una acción planificada cuyo `append` no añadió nada nuevo no cuenta.
 
@@ -294,7 +295,7 @@ def decide_turn_end(
     regeneración, con `cycle_turns >= REGEN_FILL_MAX_TURNS`.
 
     Prioridad del resultado (propia): `published` > `budget_exhausted` / `provider_down` / `attempt_limit` (según `stop`) >
-    `awaiting_duration` > `no_candidates`. Con DM-63 exacto, `counts_toward_cycle` es falso si y sólo si en el
+    `awaiting_duration` > `no_candidates`. Con la espera por duración, `counts_toward_cycle` es falso si y sólo si en el
     turno no se resolvió nada y todo lo que queda sin decidir es `Unqueried`, aunque otra vía haya publicado.
     """
     awaiting = _is_awaiting_duration(
@@ -318,7 +319,7 @@ def decide_turn_end(
         return fully_decided(mix) and all(key in decided for key in mix.fill_candidates)
 
     def needs_fill(mix: PlannedMix) -> bool:
-        # DM-57: Deep Cuts corto no pide relleno ni bloquea; sólo Daily y Discovery.
+        # Deep Cuts corto no pide relleno ni bloquea; sólo Daily y Discovery.
         return mix.ref[0] in (DAILY, DISCOVERY) and fully_decided(mix) and count(mix) < MIX_MIN_ITEMS
 
     def is_settled_published(mix: PlannedMix) -> bool:
@@ -336,9 +337,9 @@ def decide_turn_end(
         if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired or is_settled_published(mix):
             return True
         if needs_fill(mix):
-            # Con `fill_candidates` vacío `fill_decided` es cierto de salida (R1-1). Y el relleno es asíncrono:
+            # Con `fill_candidates` vacío `fill_decided` es cierto de salida. Y el relleno es asíncrono:
             # las etiquetas llegan por el bucle de señales en turnos posteriores, así que sin candidatos de
-            # relleno se espera al tope de turnos en vez de darlo por intentado. Se agota por mix (R1-2).
+            # relleno se espera al tope de turnos en vez de darlo por intentado. Se agota por mix.
             fill_tried = bool(mix.fill_candidates) and fill_decided(mix)
             return tag_fill_requested and (fill_tried or cycle_after >= REGEN_FILL_MAX_TURNS)
         filled_up = bool(mix.fill_candidates) and count(mix) >= TAG_FILL_UP_TO
@@ -386,9 +387,9 @@ def _is_awaiting_duration(
     demand: str,
     now: datetime,
 ) -> bool:
-    """DM-63: nada resuelto y todo lo pendiente (de los mixes sin 25 y no asentados) es `Unqueried`.
+    """Espera por duración: nada resuelto y todo lo pendiente (de los mixes sin 25 y no asentados) es `Unqueried`.
 
-    Los mixes asentados no entran en la cola (`candidate_queue`), así que tampoco cuentan aquí: cola y DM-63
+    Los mixes asentados no entran en la cola (`candidate_queue`), así que tampoco cuentan aquí: cola y esta espera
     tienen que medir lo mismo.
     """
     if resolved_this_turn > 0:

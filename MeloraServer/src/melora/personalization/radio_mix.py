@@ -1,10 +1,10 @@
-"""Selector puro de la radio sugerida «<Artista> Radio» (M23c S6, spec m23c-mixes §4.1 paso 2 y §4.4).
+"""Selector puro de la radio sugerida «<Artista> Radio».
 
 Sin base, sin red y sin reloj (el instante llega como argumento). Propone pistas por clave
-`(artist_key, title_key)`; no las resuelve. Lo reutiliza la radio `on_demand` (S11): `select_radio_mix` sólo
+`(artist_key, title_key)`; no las resuelve. Lo reutiliza la radio `on_demand`: `select_radio_mix` sólo
 necesita una semilla, no sabe de dónde viene.
 
-- Semilla (§4.1 paso 2): la de más escuchas recientes con grafo, que no sea semilla de un Artist mix y distinta de la
+- Semilla: la de más escuchas recientes con grafo, que no sea semilla de un Artist mix y distinta de la
   radio anterior si hay otra. Como la identidad es la semilla y la semilla rota, mientras la radio publicada no venza se
   conserva su semilla (`held`): sin eso, cada turno elegiría otra y publicaría una radio nueva por turno.
 - Material: `RADIO_SEED_SHARE` (20 %) del propio artista y el resto de sus similares por `match`; dentro de cada
@@ -34,7 +34,7 @@ from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGra
 if TYPE_CHECKING:
     from melora.personalization.turn_queue import MixProgress
 
-#: D-323: una radio sugerida por defecto, hasta 3.
+#: Una radio sugerida por defecto, hasta 3.
 RADIO_SUGGESTED_MAX = 1
 RADIO_SUGGESTED_MAX_LIMIT = 3
 RADIO_SEED_SHARE = 0.2

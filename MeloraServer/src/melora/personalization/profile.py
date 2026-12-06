@@ -1,18 +1,18 @@
-"""Perfil puro del generador de mixes (M23b S4, spec m23b-generation §3.1).
+"""Perfil puro del generador de mixes.
 
 Datos de entrada a datos de salida: sin base, sin red y sin reloj. La lectura desde la base es otra pieza.
 
 Reglas:
-- `peso(a)` es el de M23a (`artist_weight`, `max` y no suma; DM-8).
+- `peso(a)` es el de `artist_weight` (`max` y no suma).
 - Semillas: las `seed_count` de mayor peso; en un empate, por `artist_key`. Peso 0 no es semilla.
 - Locales: suben el peso y aportan pistas conocidas, pero un artista sólo local (sin ninguna señal de
   Last.fm) no pide similares: la semilla lleva `can_expand = False`.
-- `use_listening_history = false` (D-304.2): `listen` no se lee en absoluto (ni peso, ni conocidas, ni
+- `use_listening_history = false`: `listen` no se lee en absoluto (ni peso, ni conocidas, ni
   familiaridad). Likes y seguidos siguen contando.
 - Conocidas: unión por `(artist_key, title_key)` de top_track, loved, recent_track, likes y, con el
   interruptor, listen.
 - `familiaridad`: el mayor de playcount de top_track, escuchas recientes y, con el interruptor, listen
-  (`max`, no suma; DM-8).
+  (`max`, no suma).
 """
 
 from __future__ import annotations

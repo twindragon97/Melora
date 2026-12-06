@@ -1,4 +1,4 @@
-"""Lectura de las recomendaciones de Home de un usuario (M23b S15, generation §8). Sólo `SELECT`.
+"""Lectura de las recomendaciones de Home de un usuario. Sólo `SELECT`.
 
 Toda consulta filtra por `user_id`: lo de otro usuario no se ve. Las superficies las escribe el worker
 (`recommendation_store`); aquí no se escribe nada.
@@ -18,9 +18,9 @@ from melora.catalog.queries import AlbumSummary
 SURFACE_QUICK_PICKS = "quick_picks"
 SURFACE_BECAUSE = "because_you_played"
 
-# Pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo su primera aparición: `recommendation_item`
+# Pista **viva** (`COALESCE(merged_into_id, id)`) y sólo su primera aparición: `recommendation_item`
 # no se reescribe al fusionar y la lista puede llevar A y B a la vez. Un solo salto a propósito: 0071 comprime las
-# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría
+# cadenas (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (no implementada) habría
 # que revisar este sitio.
 _QUICK_PICK_TRACKS = text(
     "SELECT track_id FROM ("

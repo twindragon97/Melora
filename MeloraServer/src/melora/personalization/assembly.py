@@ -1,12 +1,12 @@
-"""Montaje puro de la lista de un mix (M23b S6b, spec m23b-generation §3.2).
+"""Montaje puro de la lista de un mix.
 
 Sin base, sin red y sin reloj.
 
-Regla común [DM-53]:
+Regla común:
 1. Los artistas llegan ordenados de mayor a menor puntuación (`personalization.scoring`).
 2. Cada artista trae su cola de candidatos ya ordenada por quien llama: las conocidas por
    familiaridad y las demás por `rank` de Last.fm.
-3. Rotación [DM-54]: lo que estuvo en las 2 generaciones anteriores del mismo mix pasa al final de
+3. Rotación: lo que estuvo en las 2 generaciones anteriores del mismo mix pasa al final de
    su cola (orden relativo estable); sólo sale si no hay nada más. Con `rotate_artists` (Discovery),
    los artistas que salieron en esas generaciones van detrás de los que no, conservando el orden
    de puntuación dentro de cada grupo.
@@ -32,12 +32,12 @@ DEFAULT_TARGET = 25
 DAILY_MAX_TRACKS_PER_ARTIST = 3
 DISCOVERY_MAX_TRACKS_PER_ARTIST = 2
 DEEP_CUTS_MAX_TRACKS_PER_ARTIST = 2
-#: Artist mix (m23c §4.2): 10 la semilla (40 % de 25) y 2 cada similar.
+#: Artist mix: 10 la semilla (40 % de 25) y 2 cada similar.
 ARTIST_SEED_MAX_TRACKS = 10
 ARTIST_SIMILAR_MAX_TRACKS = 2
-#: Genre mix (m23c §4.3): 2 por artista.
+#: Genre mix: 2 por artista.
 GENRE_MAX_TRACKS_PER_ARTIST = 2
-#: Radio sugerida (m23c §4.4): 10 la semilla, el 20 % de 50 de la radio `on_demand`; el reparto con la sugerida
+#: Radio sugerida: 10 la semilla, el 20 % de 50 de la radio `on_demand`; el reparto con la sugerida
 #: (25) lo hace `interleave_by_share`, así que el tope vale para las dos. 2 cada similar.
 RADIO_SEED_MAX_TRACKS = 10
 RADIO_SIMILAR_MAX_TRACKS = 2
@@ -77,7 +77,7 @@ def assemble(
     excluded: Collection[TrackKey] = frozenset(),
 ) -> tuple[TrackKey, ...]:
     """`excluded`: claves ya muertas (rechazadas, sin coincidencia o sin duración). Se saltan sin contar contra el
-    tope por artista, `target` ni `max_shared`; si no, en una regeneración la rotación [DM-54] pone delante las
+    tope por artista, `target` ni `max_shared`; si no, en una regeneración la rotación pone delante las
     frescas, que son justo las que fallaron, y las muertas se comen los huecos."""
     order = _artist_order(artists, recent_artists, rotate_artists)
     pending = {key: _rotated_queue(queues.get(key, ()), recent_tracks) for key in order}

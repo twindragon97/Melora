@@ -1,13 +1,13 @@
-"""Qué etiquetas pedir a Last.fm para el relleno (M23b S3b-1, spec m23b-generation §3.6 y §7.1).
+"""Qué etiquetas pedir a Last.fm para el relleno.
 
 Puro: sin base, sin red y sin reloj.
 
-`needs_tag_fill` es una bandera por usuario en `mix_generation_state` [DM-58], así que no dice qué mix
+`needs_tag_fill` es una bandera por usuario en `mix_generation_state`, así que no dice qué mix
 necesita relleno. Quien llama pasa en `needs_fill` los `MixRef` que sí lo necesitan (Daily y Discovery
 planificados por debajo de `TAG_FILL_UP_TO`); esta función no adivina. Deep Cuts no tiene relleno y se
 ignora aunque venga en `needs_fill`.
 
-Genre (m23c §4.3, ADR-0038 §2) es la excepción: sus etiquetas son material normal y se piden siempre, por las
+Genre es la excepción: sus etiquetas son material normal y se piden siempre, por las
 `tag_keys` del propio mix planificado, sin pasar por `needs_fill`.
 
 Semillas: las del grupo en Daily (`group_seed_keys`) y todas en Discovery. Las etiquetas de cada mix son
@@ -75,7 +75,7 @@ def wanted_tags(
     wanted: dict[str, str] = {}
     for mix in planned:
         if mix.ref[0] == MixKind.GENRE.value:
-            # Genre usa la etiqueta como material normal (m23c §4.3): se pide siempre, con o sin `needs_fill`.
+            # Genre usa la etiqueta como material normal: se pide siempre, con o sin `needs_fill`.
             tag_keys: Sequence[str] = mix.tag_keys
         elif mix.ref in needs_fill and mix.ref[0] in (DAILY, DISCOVERY):
             tag_keys = choose_fill_tags(_seeds_for(profile, mix), artist_tags)

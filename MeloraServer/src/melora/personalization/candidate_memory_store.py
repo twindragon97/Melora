@@ -1,4 +1,4 @@
-"""SQL de la memoria de candidatos (M23b S9b, spec m23b §4 pasos 2 y 3).
+"""SQL de la memoria de candidatos.
 
 Tablas compartidas, sin usuario: `mix_candidate_resolution`, `lastfm_track_duration` y, para R2, lectura
 del catálogo. Las claves llegan en lote con `unnest`. `now()` es el del servidor (se lee en la misma
@@ -31,12 +31,12 @@ _SELECT_MEMORY = text(
     "JOIN mix_candidate_resolution m ON m.artist_key = k.artist_key AND m.title_key = k.title_key"
 )
 
-# R2 (DM-41): igualdad exacta de claves, sin trigramas. El artista principal es `track.primary_artist_id`
+# R2: igualdad exacta de claves, sin trigramas. El artista principal es `track.primary_artist_id`
 # (no se necesita `track_artist`). Una pista fusionada (A) **cuenta como su superviviente** (B): la clave
-# que casaba con A sigue casando, y devuelve B (M24d S4b-2; son datos del usuario: candidatos de mezclas
+# que casaba con A sigue casando, y devuelve B (son datos del usuario: candidatos de mezclas
 # y loved). Se resuelve un salto en la propia consulta (`COALESCE`), válido porque la fusión mantiene las
-# cadenas comprimidas a un salto (spec m24d §4.2). Un solo salto a propósito: 0071 comprime las cadenas y hay
-# prueba (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, ADR-0001, no
+# cadenas comprimidas a un salto. Un solo salto a propósito: 0071 comprime las cadenas y hay
+# prueba (`test_chain_is_compressed_to_one_hop`); con cadenas largas (p. ej. `TrackAlias`, no
 # implementada) hay que revisar este sitio. Si dos pistas casan, gana la más antigua (orden estable).
 _SELECT_EXACT = text(
     "SELECT DISTINCT ON (k.artist_key, k.title_key) k.artist_key, k.title_key, "

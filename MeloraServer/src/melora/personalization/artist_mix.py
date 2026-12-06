@@ -1,4 +1,4 @@
-"""Selector puro del Artist mix «<Artista> Mix» (M23c S3, spec m23c-mixes §4.1 y §4.2).
+"""Selector puro del Artist mix «<Artista> Mix».
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
@@ -7,7 +7,7 @@ Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)
 - Material: `ARTIST_MIX_SEED_SHARE` (40 %) del propio artista, conocidas por `familiaridad` y luego
   `artist.getTopTracks` por `rank`; el resto, de sus similares de un salto con suelo, por `match(semilla, a)`.
 - Tope por artista: 10 la semilla y 2 cada similar.
-- Rotación DM-54 y reglas de diversidad: las de `assemble`.
+- Rotación y reglas de diversidad: las de `assemble`.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGraph, score_similar_artists
 
-#: D-322.2 / D-323: 3 por defecto, hasta 6.
+#: 3 por defecto, hasta 6.
 ARTIST_MIX_MAX = 3
 ARTIST_MIX_MAX_LIMIT = 6
 ARTIST_MIX_SEED_SHARE = 0.4

@@ -1,4 +1,4 @@
-"""Ejecutor asíncrono de un turno de generación (M23b S12e, spec m23b-generation §4).
+"""Ejecutor asíncrono de un turno de generación.
 
 Orquesta piezas ya hechas: reclama a un usuario, carga perfil y fotografía, planifica, consulta memoria por lotes,
 resuelve hasta `MIX_NEW_RESOLUTIONS_PER_TURN` candidatos, publica y anota el resultado. Las decisiones están en
@@ -12,7 +12,8 @@ son pistas del catálogo y casi siempre llegan ya con `track_id` por R2, así qu
 sin nombre no se resuelve: cuenta como decidido en el turno.
 
 Guarda cambiada (decisión propia): el publicador devuelve `link_lost=True` cuando el vínculo de
-Last.fm ya no casa (un mix borrado no lo activa, H6). Ante eso el turno deja de publicar, no llama a `remove_surplus_daily` y
+Last.fm ya no casa (un mix borrado no lo activa). Ante eso el turno deja de publicar, no llama a
+`remove_surplus_daily` y
 registra `no_candidates` sin contar para el ciclo y con la demanda intacta, nunca `published`.
 
 Fallo a mitad de turno (decisión propia): `record_turn` va en un `finally`; si el turno lanzó, anota
@@ -166,9 +167,9 @@ class SettledPlan:
 
 
 async def settle_plan(profile: Profile, snapshot: GenerationSnapshot, memory_store) -> SettledPlan:
-    """Planifica por punto fijo descontando las claves muertas (DM-54).
+    """Planifica por punto fijo descontando las claves muertas.
 
-    La rotación de DM-54 pone delante las pistas frescas, que en una regeneración son sobre todo las que fallaron en
+    La rotación pone delante las pistas frescas, que en una regeneración son sobre todo las que fallaron en
     el ciclo anterior; si las muertas ocupan huecos y topes por artista, la tanda publica mixes cortos. Muerta es una
     clave sin `track_id` (ni `resolved` ni en catálogo) que además está `rejected` o `no_match` en memoria, tiene
     `NoDuration` o no tiene nombre buscable. Lo `resolved` y lo que está en catálogo nunca está muerto. Como mucho
@@ -219,7 +220,7 @@ async def prepare_turn(
 
     `demand` y `now` (los del turno) hacen que la cola omita los mixes publicados y llenos; sin ellos no omite.
 
-    Con `tag_fill` y un `tag_store` se añade el relleno por etiquetas (DM-57); sin ellos no se lee nada de etiquetas.
+    Con `tag_fill` y un `tag_store` se añade el relleno por etiquetas; sin ellos no se lee nada de etiquetas.
     """
     profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
     settled = await settle_plan(profile, snapshot, memory_store)
@@ -343,7 +344,7 @@ class GenerationTurnRunner:
         decided, unnamed = inputs.decided, inputs.unnamed
         demand = inputs.demand
 
-        # La radio `on_demand` publica antes de resolver nada, con lo ya materializado (m23c §4.5, «arranque inmediato»).
+        # La radio `on_demand` publica antes de resolver nada, con lo ya materializado («arranque inmediato»).
         early_refs, early_link_held, early_published = await self._publish_materialized_radios(guard, inputs)
         if not early_link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
@@ -388,7 +389,7 @@ class GenerationTurnRunner:
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
         if end.demand_after == DEMAND_NONE and inputs.seeds:
-            # D-325.2: un sembrado vencido sólo se borra si su semilla ya no es candidata (no si este turno no la
+            # Un sembrado vencido sólo se borra si su semilla ya no es candidata (no si este turno no la
             # planificó), y no depende de que haya Daily publicable. Sin semillas en el perfil el plan no es fiable.
             kept_seeds = {(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None}
             # Tampoco se borra lo que no se puede juzgar por falta de datos (grafo sin leer, etiquetas sin cargar).

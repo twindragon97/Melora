@@ -1,4 +1,4 @@
-"""Relleno puro por etiquetas (M23b S7d, spec m23b-generation §3.6, D-307.3).
+"""Relleno puro por etiquetas.
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
@@ -9,9 +9,9 @@ Regla:
 - Material: `tag.getTopTracks` de cada etiqueta. Turnos entre etiquetas, en su orden, y dentro de cada
   una por `rank` de Last.fm.
 - Fuera: pistas ya en el mix, conocidas y repetidas; `shared_with_other_mixes` mientras quede cupo;
-  artistas por encima del tope; y `excluded_artists` (en Discovery, los conocidos de §3.4; en Daily
+  artistas por encima del tope; y `excluded_artists` (en Discovery, los conocidos; en Daily
   va vacío).
-- Hasta dónde [DM-57]: como mucho `TAG_FILL_UP_TO` pistas en el mix, no `DEFAULT_TARGET`. Quien orquesta
+- Hasta dónde: como mucho `TAG_FILL_UP_TO` pistas en el mix, no `DEFAULT_TARGET`. Quien orquesta
   calcula cuántas faltan y las pasa en `limit` (puede pedir más que los huecos porque algunas no se
   resolverán). Cuándo se rellena también lo decide quien orquesta.
 
@@ -29,7 +29,7 @@ from melora.personalization.profile import Seed, TrackKey
 
 TAG_FILL_TAGS = 3
 TAG_FILL_UP_TO = 12
-#: De uso, no de estilo [SUPOSICIÓN]; S0 enseña las reales.
+#: De uso, no de estilo (suposición propia).
 TAG_FILL_DENYLIST: tuple[str, ...] = ("seen live",)
 
 

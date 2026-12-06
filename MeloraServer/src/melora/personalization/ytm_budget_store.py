@@ -1,4 +1,4 @@
-"""SQL del presupuesto de fondo de YouTube Music (M23b S8, spec m23b §7.2).
+"""SQL del presupuesto de fondo de YouTube Music.
 
 Una sola fila compartida (`ytm_background_budget`, `id = 1`): no lleva usuario. Todo el control es
 atómico en la propia sentencia, con `now()` del servidor, para que varios workers no se pisen.
@@ -16,12 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.personalization.ytm_budget import breaker_delay
 
 YTM_BACKGROUND_RESOLUTIONS_PER_HOUR = 120
-#: Capacidad del cubo común. Con el subcubo de loved (5) la ráfaga de la instancia suma 20, el tope de ADR-0014.
+#: Capacidad del cubo común. Con el subcubo de loved (5) la ráfaga de la instancia suma 20.
 YTM_BACKGROUND_CAPACITY = 15
 #: Capacidad del subcubo de loved: su valor por defecto en la migración 0048.
 YTM_BACKGROUND_LOVED_CAPACITY = 5
 YTM_BACKGROUND_MIN_INTERVAL_SECONDS = 5
-#: Parte del tope reservada a loved. La suma de los dos cubos sigue siendo el tope de ADR-0014.
+#: Parte del tope reservada a loved. La suma de los dos cubos sigue siendo el tope.
 LOVED_BULK_RESOLUTION_MIN_SHARE = 0.25
 #: Un sello de demanda caduca solo a los 2 min: un runner caído no bloquea los mixes.
 DEMAND_STAMP_TTL_SECONDS = 120
@@ -129,7 +129,10 @@ _RESET_STREAK = text("UPDATE ytm_background_budget SET rate_limited_streak = 0 W
 
 
 class PostgresYtmBudgetStore:
-    """Reserva, disyuntor y racha del fondo de YouTube Music. Los valores por defecto son los de la spec."""
+    """Reserva, disyuntor y racha del fondo de YouTube Music.
+
+    Los valores por defecto son las constantes del módulo.
+    """
 
     def __init__(
         self,

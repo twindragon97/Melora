@@ -1,8 +1,8 @@
-"""Selector puro de los candidatos de un Daily (M23b S7a, spec m23b-generation §3.3).
+"""Selector puro de los candidatos de un Daily.
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
-Regla [DM-52], para un grupo de semillas:
+Regla, para un grupo de semillas:
 - Parte conocida: los artistas del grupo por `peso(a)`; de cada uno, sus pistas conocidas por `familiaridad`.
 - Parte adyacente: los artistas del grupo por `peso(a)` y sus similares con `Σ match · peso` calculado
   sólo sobre las semillas del grupo (con suelo); de cada uno, las `DAILY_ADJACENT_TOP_RANK` primeras de
@@ -103,7 +103,7 @@ def _merge_interleaved(
         for part in cycle:
             if len(chosen) >= target:
                 break
-            # R1-4: si lo que queda de la parte choca con el tope, el hueco pasa a la otra.
+            # Si lo que queda de la parte choca con el tope, el hueco pasa a la otra.
             other = "adjacent" if part == "known" else "known"
             track = take_from(pending[part])
             if track is None:
@@ -142,7 +142,7 @@ def select_daily(
         sorted(own + similar_artists, key=lambda artist: (-artist.score, artist.artist_key))
     )
 
-    # R1-4: cada parte lleva reserva sobre el objetivo. El tope por artista y las pistas compartidas se aplican
+    # Cada parte lleva reserva sobre el objetivo. El tope por artista y las pistas compartidas se aplican
     # otra vez al juntarlas, y lo que descarten se repone con el siguiente candidato válido de cualquiera.
     part_target = target * 2
     known_keys = [artist.artist_key for artist in own]
