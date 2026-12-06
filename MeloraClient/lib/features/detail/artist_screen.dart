@@ -11,7 +11,7 @@
 /// - `D-08`: la discografía es la completa que da la fuente de metadatos, y
 ///   cada fila dice si su pista está en el servidor o hay que descargarla.
 ///
-/// M6 §6.2/§6.5 (D-100): este es el artista **simulado**. El del catálogo
+/// M6 §6.2/§6.5: este es el artista **simulado**. El del catálogo
 /// real vive en `features/catalog/catalog_artist_screen.dart` y comparte con
 /// este las secciones de `artist_sections.dart` y las cadenas de
 /// `detail_meta.dart`, para que las dos rutas no puedan pintarse distinto.

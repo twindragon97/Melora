@@ -27,7 +27,7 @@ TrackListItem albumProviderItem(
 /// La fila de la página sustituida por la de la consulta, si la hay.
 ///
 /// La consulta nunca trae `upstream` y conserva `download` en las acciones, así
-/// que una fila marcada como retirada del proveedor (D-258) conserva la marca y
+/// que una fila marcada como retirada del proveedor conserva la marca y
 /// pierde Download aunque tome el resto del estado vivo de la consulta.
 TrackListItem albumOnServerItem(
   TrackListItemResponse row,
@@ -54,7 +54,7 @@ TrackListItem albumOnServerItem(
 }
 
 /// La fila tal como la deja el POST de Download: la foto del instante en que se
-/// pidió, no progreso por byte (D-37), así que el progreso se borra en vez de
+/// pidió, no progreso por byte, así que el progreso se borra en vez de
 /// heredarse. `TrackListItem.copyWith` no sabe borrar un campo: se reconstruye.
 ///
 /// `alreadyInPool` no trae `audio`: el `asset_id` real llega con la siguiente

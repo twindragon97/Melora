@@ -74,7 +74,7 @@ const List<LibrarySort> _defaultSorts = <LibrarySort>[
   LibrarySort.alphabetical,
 ];
 
-/// Orden local de las playlists (D-176). «Recent» es el orden del servidor
+/// Orden local de las playlists. «Recent» es el orden del servidor
 /// (`updated_at DESC`) y no se toca; nada de esto llama al servidor.
 List<PlaylistSummary> sortedPlaylists(
   List<PlaylistSummary> playlists,
@@ -223,7 +223,7 @@ class _LibraryPlaylistsScreenState
   @override
   void initState() {
     super.initState();
-    // Recarga al abrir el índice (D-182); si falla, lo cargado se queda.
+    // Recarga al abrir el índice; si falla, lo cargado se queda.
     Future<void>.microtask(() {
       if (mounted) {
         unawaited(ref.read(playlistsControllerProvider.notifier).reload());
@@ -335,7 +335,7 @@ String savedAlbumRoute(SavedAlbum album) {
       : Routes.albumPage(album.id);
 }
 
-/// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de
+/// Tarjeta de Library → Artists: con `browse_id` abre la página viva de
 /// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
 Widget _artistCard(BuildContext context, LibraryArtistItem item) {
   final FollowedArtistEntry? catalog = item.catalogEntry;
@@ -362,7 +362,7 @@ List<String> get savedAlbumsViewLabels => <String>[
 ];
 
 /// Álbumes guardados del usuario (M10 C10): todas las páginas de
-/// `GET /me/library/albums`, releídas al abrir (D-195). Con la vista local
+/// `GET /me/library/albums`, releídas al abrir. Con la vista local
 /// recordada en el dispositivo.
 class LibraryAlbumsScreen extends ConsumerStatefulWidget {
   const LibraryAlbumsScreen({super.key});
@@ -463,7 +463,7 @@ List<String> get followedArtistsViewLabels => <String>[
 ];
 
 /// Artistas seguidos del usuario (M10 C11): todas las páginas de
-/// `GET /me/library/artists`, releídas al abrir (D-195). Cada tarjeta lleva el
+/// `GET /me/library/artists`, releídas al abrir. Cada tarjeta lleva el
 /// nombre y «N albums» (D-193, sin oyentes mensuales). Con la vista local
 /// recordada en el dispositivo.
 class LibraryArtistsScreen extends ConsumerStatefulWidget {

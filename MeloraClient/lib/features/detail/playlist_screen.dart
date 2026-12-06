@@ -6,7 +6,7 @@
 ///   misma pista se ven ambos (`D-175`) y cada fila se identifica por `itemId`.
 /// - **Importada de Spotify**: es una **copia**, no una sincronización
 ///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
-///   **visible pero deshabilitado**, con su motivo (§9.3).
+///   **visible pero deshabilitado**, con su motivo.
 /// - **Mix** (`MixScreen`): de **solo lectura** (`D-13`), leído de
 ///   `GET /me/mixes/{id}`. Se puede guardar como playlist (M23c C4).
 library;
@@ -86,7 +86,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       () => _playlistsController.openDetail(widget.playlistId),
     );
     _headerRefresh = _watchHeader();
-    // Recarga cada vez que se abre (D-182). No se puede tocar el estado
+    // Recarga cada vez que se abre. No se puede tocar el estado
     // durante el primer build.
     Future<void>.microtask(_open);
   }
@@ -295,7 +295,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         PlaylistViewSort.saved;
     final String owner =
         ref.watch(sessionControllerProvider).user?.username ?? '';
-    // Orden de vista (D-176): sólo cambia lo que se pinta y lo que suena desde
+    // Orden de vista: sólo cambia lo que se pinta y lo que suena desde
     // aquí; el orden guardado y lo que se manda al servidor no se tocan.
     final List<PlaylistEntry> shownEntries = sortedPlaylistEntries(
       detail.items,
@@ -559,7 +559,7 @@ class _MixScreenState extends ConsumerState<MixScreen> {
         trackListItemFromResponse(row),
     ]);
     final String title = mixDisplayTitle(mix);
-    // Una radio pedida se publica a las 5 pistas y sigue llenándose (§4.5).
+    // Una radio pedida se publica a las 5 pistas y sigue llenándose.
     final bool isBuilding =
         mix.kind == MixKind.radio &&
         mix.isFilling &&

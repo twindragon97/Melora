@@ -1,4 +1,4 @@
-/// Idioma activo y tablas de traducción detrás de [AppStrings] (ADR-0045).
+/// Idioma activo y tablas de traducción detrás de [AppStrings].
 ///
 /// Las cadenas se siguen escribiendo `AppStrings.actionPlay`; lo que cambia es
 /// que una cadena traducible se resuelve aquí en cada lectura. El texto

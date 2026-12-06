@@ -10,7 +10,7 @@ import 'active_bulk.dart';
 import 'catalog_responses.dart' show DownloadSummaryResponse;
 import 'search_responses.dart' show ExternalPageTrack, ExternalStatus;
 
-/// De dónde sirvió el servidor la página (§2.2). Un valor desconocido no
+/// De dónde sirvió el servidor la página. Un valor desconocido no
 /// rompe la pantalla: la fuente no decide ninguna acción en el cliente.
 enum AlbumPageSource {
   catalog,
@@ -84,7 +84,7 @@ class AlbumPageHeader {
     );
   }
 
-  /// `ytm:{browse_id}` o el UUID (§1.2): la identidad que el servidor da a la
+  /// `ytm:{browse_id}` o el UUID: la identidad que el servidor da a la
   /// página, que puede no ser la pedida.
   final String canonicalRef;
   final String title;
@@ -175,7 +175,7 @@ class AlbumPage {
   /// Resumen de descargas **del servidor** (§2.3); `null` si falta o está roto.
   final DownloadSummaryResponse? downloadSummary;
 
-  /// Versión de «mis descargas» (ADR-0027): la compara el sondeo de filas vivas.
+  /// Versión de «mis descargas»: la compara el sondeo de filas vivas.
   final int? version;
 
   /// El servidor decide la acción (D257 §3.2.5); el cliente sólo la lee.

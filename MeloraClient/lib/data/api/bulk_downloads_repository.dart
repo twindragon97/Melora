@@ -25,7 +25,7 @@ export '../../domain/bulk.dart';
 export 'active_bulk.dart';
 
 /// `bulk = {id, source, state, created_at, item_count, download_summary,
-/// revision}` (§4).
+/// revision}`.
 class BulkSummary {
   const BulkSummary({
     required this.id,
@@ -76,7 +76,7 @@ class BulkSummary {
   final DownloadSummaryResponse? downloadSummary;
   final int? revision;
 
-  /// `version` de la raíz de la respuesta de crear o cancelar (M19); `null` si
+  /// `version` de la raíz de la respuesta de crear o cancelar; `null` si
   /// el servidor no la manda o el lote viene de una lectura.
   final int? version;
 
@@ -111,7 +111,7 @@ class BulkNothingMissing extends StartBulkOutcome {
   final DownloadSummaryResponse? downloadSummary;
 }
 
-/// `200` de `POST /me/bulk-downloads/preview`, sin efectos (§4).
+/// `200` de `POST /me/bulk-downloads/preview`, sin efectos.
 ///
 /// [fitsToday] y [later] solo los calcula el servidor para álbumes externos
 /// (D-219); en las demás fuentes pueden venir `null`.
@@ -146,7 +146,7 @@ class BulkPreview {
 }
 
 /// Cuerpo del `409 bulk.deferral_not_acknowledged`: cuántas canciones caben
-/// hoy en el tope diario y cuántas se aplazan (D-219).
+/// hoy en el tope diario y cuántas se aplazan.
 class BulkDeferral {
   const BulkDeferral({required this.fitsToday, required this.later});
 
@@ -206,7 +206,7 @@ const String _deferralWireCode = 'bulk.deferral_not_acknowledged';
 
 abstract class BulkDownloadsRepository {
   /// `POST /me/bulk-downloads`. [acknowledgeDeferral] solo se pone a `true`
-  /// tras enseñar el aviso del tope diario (D-219).
+  /// tras enseñar el aviso del tope diario.
   Future<BulkDownloadsResult<StartBulkOutcome>> start({
     required String baseUrl,
     required BulkSource source,

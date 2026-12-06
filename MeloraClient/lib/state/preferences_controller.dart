@@ -6,7 +6,7 @@
 /// cuenta queda para más adelante. Antes de entrar no hay usuario: la pantalla
 /// de inicio usa la copia **del aparato** (clave sin usuario).
 ///
-/// **Qué va en esa copia (D-410): sólo lo que tiene efecto cuando todavía no
+/// **Qué va en esa copia: sólo lo que tiene efecto cuando todavía no
 /// hay usuario** — tema, idioma y `reducedMotion`, este último porque
 /// `ReducedMotionScope` gobierna la app entera desde antes de identificarse y
 /// no animar es una necesidad de quien sostiene el aparato, no de una cuenta.
@@ -14,8 +14,8 @@
 /// sobreviven a cerrar sesión**. La copia refleja el último cambio hecho en
 /// cualquier cuenta, y eso es precisamente lo que D-410 acepta.
 ///
-/// **Y la jerarquía al cargar (D-412), porque cerrar sesión borra la clave de
-/// la cuenta (D-301) y entonces la cuenta vuelve a no tener valor:**
+/// **Y la jerarquía al cargar, porque cerrar sesión borra la clave de
+/// la cuenta y entonces la cuenta vuelve a no tener valor:**
 /// 1. ¿La cuenta tiene valor guardado? Se usa.
 /// 2. Si no, se **hereda** de la copia del aparato —sólo tema, idioma y
 ///    `reducedMotion`— y se persiste como valor de la cuenta.
@@ -52,7 +52,7 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
   Preference.notifyServerProblems: true,
 };
 
-/// Modo de tema (M30, ADR-0045). No es un interruptor: tiene tres valores, así
+/// Modo de tema. No es un interruptor: tiene tres valores, así
 /// que no cabe en `Map<Preference, bool>`. Va en la misma copia guardada que
 /// los interruptores (una sola clave por usuario, un solo escritor) pero se
 /// expone por su propio proveedor, para no cambiar el tipo del mapa que ya
@@ -63,7 +63,7 @@ enum AppThemeMode { dark, light, system }
 /// igual que el idioma (D-408.4). Decisión del owner, 2026-12-01.
 const AppThemeMode defaultThemeMode = AppThemeMode.system;
 
-/// Idioma forzado por el usuario (M30, ADR-0045). `system` sigue al del
+/// Idioma forzado por el usuario. `system` sigue al del
 /// aparato (D-408.4) y es lo que ve quien no ha elegido nada.
 enum AppLanguage { system, english, spanish }
 
@@ -233,7 +233,7 @@ class PreferencesController extends Notifier<Map<Preference, bool>> {
       // primero pintaba un fogonazo oscuro (o animaba) al reanudar la sesión,
       // y la primera lectura del almacén seguro tarda varios segundos. Si el
       // usuario nuevo no tiene valor guardado, la lectura de abajo **hereda**
-      // los tres de la copia del aparato (D-412), no los deja en el de omisión.
+      // los tres de la copia del aparato, no los deja en el de omisión.
       state = <Preference, bool>{
         ...defaultPreferences,
         Preference.reducedMotion: state[Preference.reducedMotion] ?? false,

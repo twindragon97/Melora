@@ -414,7 +414,7 @@ List<Track> _tracksFor(_AlbumSeed album) {
         artworkId: album.artworkId,
         trackNumber: i + 1,
         isExplicit: false,
-        // Mock puro (M0): este catálogo nunca pide una descarga de verdad,
+        // Mock puro: este catálogo nunca pide una descarga de verdad,
         // así que el valor no tiene que coincidir con nada del servidor.
         variantKey: '${album.tracks[i].id}-variant-mock',
         format:

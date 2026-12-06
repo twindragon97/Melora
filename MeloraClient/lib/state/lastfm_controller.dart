@@ -165,7 +165,7 @@ class LastFmController extends Notifier<LastFmStatus> {
   bool _isCurrent(int generation, String? userId) =>
       ref.mounted && generation == _generation && userId == _userId;
 
-  /// Relee el estado del servidor (§1.1). Si falla y ya había un estado
+  /// Relee el estado del servidor. Si falla y ya había un estado
   /// conocido, lo conserva: un fallo de red no convierte «vinculado» en
   /// «desconocido».
   ///
@@ -296,7 +296,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     return LastFmActionResult(LastFmActionOutcome.notOpened, failedUrl: url);
   }
 
-  /// «I've authorized» (§1.3). [isSilent] es la confirmación de la vuelta a
+  /// «I've authorized». [isSilent] es la confirmación de la vuelta a
   /// primer plano: mientras corre, [lastFmSilentCheckProvider] está activo.
   Future<LastFmActionResult> confirm({bool isSilent = false}) async {
     final int? generation = _beginAction();
@@ -342,7 +342,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     }
   }
 
-  /// «Cancel» de la espera y «OK» de un fallo (§1.4).
+  /// «Cancel» de la espera y «OK» de un fallo.
   Future<LastFmActionResult> cancelPending() {
     return _deleteThenReload(
       (String baseUrl) => _repository.cancelPending(baseUrl: baseUrl),
@@ -355,7 +355,7 @@ class LastFmController extends Notifier<LastFmStatus> {
       (String baseUrl) => _repository.unlink(baseUrl: baseUrl),
     );
     // El servidor borró las escuchas con el vínculo: la lista vieja no puede
-    // verse al revincular (M22 §9.5).
+    // verse al revincular.
     if (result.outcome == LastFmActionOutcome.done && ref.mounted) {
       ref.invalidate(lastFmRecentProvider);
       ref.invalidate(lastFmRecentReadFailedProvider);
@@ -363,7 +363,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     return result;
   }
 
-  /// «Retry anyway» (M22 §2.3, §9.7). No es optimista: el recuento nuevo lo
+  /// «Retry anyway». No es optimista: el recuento nuevo lo
   /// trae la respuesta. Con `409 lastfm_auth_error` o `lastfm_not_linked` el
   /// estado de la tarjeta está viejo y se relee.
   Future<LastFmActionResult> retryScrobbles() async {
@@ -394,7 +394,7 @@ class LastFmController extends Notifier<LastFmStatus> {
         case LastFmSuccess<LastFmStatus>(:final value):
           _apply(value);
           // Una fila fuera de ventana pasa a `dropped(unconfirmed_expired)` y no
-          // se reintenta: aparece como aumento de `discarded` (§2.3).
+          // se reintenta: aparece como aumento de `discarded`.
           final int newlyDiscarded =
               (value.scrobbling?.discarded ?? discardedBefore) -
               discardedBefore;
@@ -411,7 +411,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     }
   }
 
-  /// «Sync now» (M22b §4.2). No es optimista aquí (lo es el botón): el `202`
+  /// «Sync now». No es optimista aquí (lo es el botón): el `202`
   /// trae el estado completo y se aplica. Con `409 lastfm_auth_error` o
   /// `lastfm_not_linked` el estado de la tarjeta está viejo y se relee.
   Future<LastFmActionResult> syncLovedNow() async {

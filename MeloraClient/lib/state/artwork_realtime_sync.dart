@@ -31,10 +31,10 @@ import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
 import 'session_ending.dart';
 
-/// Tope de ids de la relectura al reconectar (§3.6).
+/// Tope de ids de la relectura al reconectar.
 const int kArtworkRereadLimit = 200;
 
-/// Espera si el `429` no trae `Retry-After` (§3.6).
+/// Espera si el `429` no trae `Retry-After`.
 const Duration kArtworkRereadDefaultWait = Duration(seconds: 10);
 
 /// Tope de la espera: un `Retry-After` enorme no deja la relectura colgada.

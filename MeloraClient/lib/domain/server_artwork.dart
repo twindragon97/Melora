@@ -43,7 +43,7 @@ class ServerArtwork {
     );
   }
 
-  /// Un valor desconocido se trata como `pending` (§2.1).
+  /// Un valor desconocido se trata como `pending`.
   static ServerArtworkState _parseState(Object? raw) {
     return switch (raw) {
       'available' => ServerArtworkState.available,

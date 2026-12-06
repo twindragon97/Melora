@@ -15,7 +15,7 @@ import 'melora_shell.dart';
 /// `fontFamily`.
 ///
 /// Los estilos son getters y no constantes porque llevan color, y el color se
-/// resuelve contra la paleta activa (ADR-0045).
+/// resuelve contra la paleta activa.
 abstract final class AppTypography {
   AppTypography._();
 

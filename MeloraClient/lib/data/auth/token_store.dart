@@ -82,7 +82,7 @@ const String _deviceIdKey = 'melora.device_id';
 const String _lastServerUrlKey = 'melora.last_server_url';
 
 /// Lo que hace falta, además del refresh token, para reanudar la sesión al
-/// arrancar la app sin pasar por `/me/bootstrap` (M5): la URL del servidor
+/// arrancar la app sin pasar por `/me/bootstrap`: la URL del servidor
 /// contra la que se obtuvo, y la identidad mínima para pintar la app
 /// (`docs/specifications/m4-sessions.md` §8.4). Ninguno de estos campos es
 /// un secreto -- se guardan en el mismo almacén que el refresh token por
@@ -146,7 +146,7 @@ abstract class TokenStore {
   /// quedó (ver [TokenStoreClearResult]).
   Future<TokenStoreClearResult> clear();
 
-  /// Persiste [info] junto al refresh token (§8.4). Mismo criterio de
+  /// Persiste [info] junto al refresh token. Mismo criterio de
   /// nunca lanzar que [writeRefreshToken].
   Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info);
 
@@ -163,7 +163,7 @@ abstract class TokenStore {
 
   // -------------------------------------------------------------------
   // Lo que sigue **no son secretos**, y viven aquí por una razón que
-  // conviene dejar escrita (M5 §6.3 y §7).
+  // conviene dejar escrita.
   //
   // La especificación decía al principio que fueran a un almacenamiento
   // normal, separado, porque no son credenciales. Llevarlo a cabo exigía
@@ -178,13 +178,13 @@ abstract class TokenStore {
   // de verdad, esto se revisa junto con el punto 4 de ADR-0017.
   // -------------------------------------------------------------------
 
-  /// Identificador del aparato (D-96). Lo genera el cliente, no se deriva de
+  /// Identificador del aparato. Lo genera el cliente, no se deriva de
   /// nada del dispositivo y no identifica a nadie fuera de Melora.
   Future<String?> readDeviceId();
 
   Future<TokenStoreWriteResult> writeDeviceId(String deviceId);
 
-  /// La dirección del último servidor al que se conectó (D-97).
+  /// La dirección del último servidor al que se conectó.
   ///
   /// Se guarda **siempre**, al margen de "Remember this device": no es un
   /// secreto y olvidarla no protege nada, mientras que obliga a escribirla
@@ -199,7 +199,7 @@ abstract class TokenStore {
 
 /// Implementación real, respaldada por `flutter_secure_storage`: Keystore en
 /// Android, DPAPI en Windows, Keychain en iOS/macOS, Secret Service/
-/// `libsecret` en Linux (ADR-0017).
+/// `libsecret` en Linux.
 ///
 /// El [FlutterSecureStorage] inyectable existe solo para que
 /// `FlutterSecureStorage.setMockInitialValues` (el doble de pruebas oficial
@@ -244,12 +244,12 @@ class SecureTokenStore implements TokenStore {
   /// ventana de 5 s la tomaba por ausente y la app arrancaba en «Connect to
   /// your server» con la sesión intacta en disco. Tres ventanas cortas cubren
   /// ese caso (15 s) sin un plazo único largo, y la espera sigue siendo
-  /// finita (ADR-0017). Se espera la **misma** llamada en cada ventana en vez
+  /// finita. Se espera la **misma** llamada en cada ventana en vez
   /// de lanzar otra: una segunda llamada nativa se pondría en cola detrás de
   /// la lenta y expiraría igual.
   static const int _readWindows = 3;
 
-  /// Cola de operaciones (M29 §3.5): cada una espera a que termine la
+  /// Cola de operaciones: cada una espera a que termine la
   /// anterior, así que «escritura ya lanzada y luego borrado» llega al plugin
   /// en ese orden en cualquier plataforma, sin depender de cómo trate la
   /// concurrencia el almacén nativo. Cada operación conserva su plazo, así que
@@ -482,10 +482,10 @@ String playlistViewSortStoreKey(String userId) {
   return 'melora.playlist_view_sort.$userId';
 }
 
-/// Almacén del orden de vista de las playlists (D-176, D-184), por usuario y
+/// Almacén del orden de vista de las playlists, por usuario y
 /// con **una sola clave** que guarda el mapa serializado. No es dato sensible,
 /// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero
-/// (ADR-0017) y un almacén de claves libres abriría las credenciales. Mismo
+/// y un almacén de claves libres abriría las credenciales. Mismo
 /// plazo por operación que [ListenOutboxStore].
 class PlaylistViewSortStore {
   PlaylistViewSortStore([
@@ -514,7 +514,7 @@ class PlaylistViewSortStore {
 final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
     Provider<PlaylistViewSortStore>((Ref ref) => PlaylistViewSortStore());
 
-/// Clave de las preferencias de un usuario (D-409). Con `userId == null` es la
+/// Clave de las preferencias de un usuario. Con `userId == null` es la
 /// clave **del aparato**, sin usuario: la que usa la pantalla de inicio antes de
 /// entrar. Misma validación que [listenOutboxKey]. Las claves de usuario llevan
 /// el prefijo `user.`, que el patrón del `userId` no puede producir (no admite el
@@ -529,7 +529,7 @@ String preferencesStoreKey(String? userId) {
   return 'melora.preferences.user.$userId';
 }
 
-/// Almacén de las preferencias (D-409), en el aparato y **por usuario**, con una
+/// Almacén de las preferencias, en el aparato y **por usuario**, con una
 /// sola clave por usuario que guarda el mapa serializado. No es dato sensible,
 /// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero
 /// (ADR-0017). Mismo plazo por operación que [ListenOutboxStore]; quien llama
@@ -573,9 +573,9 @@ String likedViewSortStoreKey(String userId) {
   return 'melora.liked_view_sort.$userId';
 }
 
-/// Almacén de la vista local de Liked Songs (D-187, D-184): una clave por
+/// Almacén de la vista local de Liked Songs: una clave por
 /// usuario con el criterio serializado. Vive aquí por el mismo motivo que
-/// [PlaylistViewSortStore] (ADR-0017): sin claves libres.
+/// [PlaylistViewSortStore]: sin claves libres.
 class LikedViewSortStore {
   LikedViewSortStore([
     FlutterSecureStorage? storage,

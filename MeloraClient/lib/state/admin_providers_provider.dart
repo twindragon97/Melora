@@ -23,7 +23,7 @@ enum ProviderChip {
   configured,
 }
 
-/// Los chips que no cuentan como «necesita atención» en el hub (§3.4).
+/// Los chips que no cuentan como «necesita atención» en el hub.
 const Set<ProviderChip> _quietChips = <ProviderChip>{
   ProviderChip.working,
   ProviderChip.configured,

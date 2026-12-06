@@ -32,7 +32,7 @@ class UnresolvedRowSlot {
 /// orden que se pinta).
 ///
 /// Sólo en el orden guardado ([isSavedOrder]) tienen sitio por posición: con
-/// otro orden de vista (D-176) `position` ya no corresponde a lo que se ve y
+/// otro orden de vista `position` ya no corresponde a lo que se ve y
 /// van al final, en su orden de servidor.
 List<UnresolvedRowSlot> unresolvedSlotsFor({
   required List<PlaylistEntry> shown,

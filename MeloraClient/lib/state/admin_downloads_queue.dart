@@ -126,7 +126,7 @@ enum AdminQueuePauseError {
   failed,
 }
 
-/// Estado del interruptor de la pausa global (M24c-2). Es una capa sobre la
+/// Estado del interruptor de la pausa global. Es una capa sobre la
 /// lectura de la cola, no una copia de ella.
 class AdminQueuePauseState {
   const AdminQueuePauseState({
@@ -297,7 +297,7 @@ enum AdminQueueParallelError {
   failed,
 }
 
-/// Estado del selector «Maximum parallel jobs» (M24c-3): misma forma que
+/// Estado del selector «Maximum parallel jobs»: misma forma que
 /// [AdminQueuePauseState], con su propio [confirmationSeq].
 class AdminQueueParallelState {
   const AdminQueueParallelState({
@@ -456,7 +456,7 @@ class AdminQueueRetryState {
   final AdminQueueRetryError? error;
 }
 
-/// El reintento masivo (M24c-6). A diferencia de la pausa no hay valor
+/// El reintento masivo. A diferencia de la pausa no hay valor
 /// optimista que pintar: la hoja de confirmación muestra la espera y las cifras
 /// de la cola cambian al releerla.
 class AdminQueueRetryController extends Notifier<AdminQueueRetryState> {
@@ -559,7 +559,7 @@ class AdminJobPriorityState {
   final Map<String, AdminJobPriorityError> errors;
 }
 
-/// «Download next» y «Remove priority» de la ficha de una cuenta (M24c-7). Cada
+/// «Download next» y «Remove priority» de la ficha de una cuenta. Cada
 /// job tiene su propia espera y su propio error; un segundo toque sobre un job
 /// ocupado no hace otra petición.
 class AdminJobPriorityController extends Notifier<AdminJobPriorityState> {

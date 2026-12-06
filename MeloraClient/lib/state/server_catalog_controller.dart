@@ -70,7 +70,7 @@ AlbumKind _albumKindFromReleaseType(String releaseType) {
   }
 }
 
-/// Sin `release_date` no hay año que enseñar, y M6 no lo inventa (D-32).
+/// Sin `release_date` no hay año que enseñar, y M6 no lo inventa.
 ///
 /// `Album.year` es anulable justamente por esto: la versión anterior
 /// devolvía `0` como "hueco explícito", y un cero no es un hueco en
@@ -108,7 +108,7 @@ TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
 
 /// Traduce una fila de `AlbumDetailResponse.items` al `TrackListItem` de
 /// dominio. El servidor ya resolvió la precedencia de siete estados y las
-/// acciones (ADR-0011 §10.2, §10.6) -- esta función solo copia, no
+/// acciones -- esta función solo copia, no
 /// recalcula nada de eso.
 TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
   final TrackResponse track = item.track;
@@ -131,7 +131,7 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     artworkId: track.artwork?.artworkId ?? track.album?.artwork?.artworkId,
     trackNumber: item.position,
     isExplicit: track.variant.explicitness == 'explicit',
-    // Mitad de la clave de convergencia del servidor (M13): hace falta tal
+    // Mitad de la clave de convergencia del servidor: hace falta tal
     // cual para poder pedir una descarga de esta pista más adelante.
     variantKey: track.variantKey,
     format: null,
@@ -145,7 +145,7 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     playbackState: item.playbackState,
     duration: duration,
     availableActions: item.availableActions,
-    // `user_state` viaja junto al objeto de catálogo, no dentro (§6.5).
+    // `user_state` viaja junto al objeto de catálogo, no dentro.
     userState: TrackUserState(isLiked: item.userState.isLiked),
     acquisitionJob: item.acquisitionJob,
     isUpstreamUnavailable: item.upstreamAvailable == false,
@@ -362,7 +362,7 @@ List<TrackAction> servedActionsFor(
 }
 
 /// La fila tal como la deja el POST: la foto del instante en que se pidió, no
-/// progreso por byte (D-37), así que `download_progress`, `pick_ref` y
+/// progreso por byte, así que `download_progress`, `pick_ref` y
 /// `failure` se borran en vez de heredarse. `TrackListItemResponse` no tiene
 /// `copyWith`, de ahí la reconstrucción entera. La comparten las playlists y
 /// Liked Songs.
@@ -409,7 +409,7 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   @override
   ServerCatalogState build() {
     // M6 §7 paso 7: nada de lo cargado sobrevive a un cambio de sesión. El
-    // catálogo en sí no es secreto (D-03), pero desde M10 el detalle de
+    // catálogo en sí no es secreto, pero desde M10 el detalle de
     // artista y de álbum lleva estado privado del usuario (guardado,
     // seguido, "me gusta" por fila): un proceso de app de larga vida donde
     // un usuario cierra sesión y otro entra no debe mostrar ni aplicar lo

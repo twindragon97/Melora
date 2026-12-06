@@ -103,7 +103,7 @@ abstract final class Routes {
 
   static const String importSpotify = '/import/spotify';
 
-  /// Abre la importación ya con el enlace pegado (D-30): arranca sola.
+  /// Abre la importación ya con el enlace pegado: arranca sola.
   static String importSpotifyFrom(String url) => Uri(
     path: importSpotify,
     queryParameters: <String, String>{'url': url},

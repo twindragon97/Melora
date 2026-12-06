@@ -1,4 +1,4 @@
-/// Controlador de la búsqueda (M7 §3.1, D-146). No pinta nada: la pantalla
+/// Controlador de la búsqueda. No pinta nada: la pantalla
 /// (C4) lee [SearchState].
 ///
 /// - Consulta **al teclear**, tras una espera ([kSearchDebounce]): cada
@@ -35,7 +35,7 @@ import 'session_controller.dart';
 /// corto para no notarse, lo bastante largo para no lanzar una por letra.
 const Duration kSearchDebounce = Duration(milliseconds: 300);
 
-/// Tope de `q` tras recortar (§3.1). Si S14 lo ajusta, se cambia aquí.
+/// Tope de `q` tras recortar. Si S14 lo ajusta, se cambia aquí.
 const int kSearchMaxQueryLength = 200;
 
 /// `idle`: no hay consulta válida (campo vacío o demasiado largo).

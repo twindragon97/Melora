@@ -94,7 +94,7 @@ class _HubContentState extends ConsumerState<_HubContent> {
   @override
   void initState() {
     super.initState();
-    // Relee al abrir el hub (D-195): «Recently added» sale de estas tres
+    // Relee al abrir el hub: «Recently added» sale de estas tres
     // listas y los contadores, del resumen.
     Future<void>.microtask(_reload);
   }

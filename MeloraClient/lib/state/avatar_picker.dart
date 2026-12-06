@@ -1,4 +1,4 @@
-/// Costura para elegir la foto de perfil (ADR-0040). Las pruebas la
+/// Costura para elegir la foto de perfil. Las pruebas la
 /// sustituyen: ninguna toca el plugin real.
 ///
 /// Solo galería: la cámara pediría un permiso nuevo en el manifiesto de

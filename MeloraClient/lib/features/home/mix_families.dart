@@ -33,7 +33,7 @@ List<_MixFamily> get _mixFamilies => <_MixFamily>[
 ];
 
 /// Los mixes que Home puede mostrar, en cualquier familia. Las radios pedidas
-/// (`onDemand`) no salen en Home (§7) aunque el servidor no las mande.
+/// (`onDemand`) no salen en Home aunque el servidor no las mande.
 /// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
 /// cada una, por `display_order` (que el cable no repite).
 List<MixSummary> homeMixes(List<MixSummary> mixes) => <MixSummary>[
@@ -45,7 +45,7 @@ List<MixSummary> homeMixes(List<MixSummary> mixes) => <MixSummary>[
       mix,
 ];
 
-/// Las filas de Home en el orden de §7, sin las familias vacías (D-323): ni
+/// Las filas de Home en el orden de §7, sin las familias vacías: ni
 /// hueco ni encabezado.
 List<MixFamilyRow> homeMixFamilyRows(List<MixSummary> mixes) {
   final List<MixSummary> visible = homeMixes(mixes);

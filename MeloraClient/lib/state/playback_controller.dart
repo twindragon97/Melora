@@ -276,7 +276,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// sesión del controlador.
   ///
   /// Sirve solo para decidir si es seguro tocar `realAudioPlaybackProvider`
-  /// -- la primera lectura construye `JustAudioEngine` (M17 P7), que en
+  /// -- la primera lectura construye `JustAudioEngine`, que en
   /// pruebas que no sustituyen ese provider revienta por depender de un
   /// `MethodChannel` real. **No** es la autoridad sobre si hay audio real
   /// cargado ahora mismo -- esa es `RealAudioPlayback.hasLoadedTrack`
@@ -299,7 +299,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   bool _everTouchedRealAudio = false;
 
   /// Sincronía con el volumen de la sesión del sistema; `null` hasta que se
-  /// necesita, y siempre `null` donde no hay sesión (ADR-0026).
+  /// necesita, y siempre `null` donde no hay sesión.
   SessionVolumeSync? _sessionSync;
   _SessionLifecycleObserver? _lifecycleObserver;
 
@@ -441,7 +441,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
       // una pista del catálogo simulado de M0 (y en pruebas que no
       // sustituyen ese provider, construirlo sin querer revienta por
       // depender de un `MethodChannel` real). El final de verdad lo señala
-      // el motor (D-126) -- ver `_handleRealTrackEnded`.
+      // el motor -- ver `_handleRealTrackEnded`.
       _everTouchedRealAudio = true;
       _realAudioPlayback.setOnTrackEnded(_handleRealTrackEnded);
       _realAudioPlayback.setOnPlaybackFailed(_handleRealPlaybackFailed);
@@ -499,7 +499,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// Pausa si está sonando; en cualquier otro estado (o sin pista) no hace
   /// nada. Es idempotente a propósito: un botón de auricular o una
   /// notificación del sistema puede llegar dos veces, y repetir "pausa" no
-  /// debe convertirse en "reanuda" (ADR-0047 §2).
+  /// debe convertirse en "reanuda".
   void pause() {
     if (state.currentTrackId == null ||
         state.playbackState != PlaybackState.playing) {
@@ -1014,7 +1014,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     _scheduleTick();
   }
 
-  /// Reacciona a que el motor de verdad terminó la pista (D-126): se
+  /// Reacciona a que el motor de verdad terminó la pista: se
   /// registra en [build] vía `RealAudioPlayback.setOnTrackEnded`, así que
   /// llega de forma asíncrona, fuera del ciclo de [_onTick]. Se descarta si
   /// ya no describe lo que está sonando ahora (se cambió de pista, se pausó
@@ -1113,7 +1113,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
     }
     // Tope alcanzado: se repone el contador para que un reintento manual
     // posterior (`togglePlayPause` en `error`) empiece con presupuesto
-    // propio, no ya en el tope. La cola no se ha movido (D-140).
+    // propio, no ya en el tope. La cola no se ha movido.
     _consecutiveRealPlaybackFailures = 0;
     state = state.copyWith(playbackState: PlaybackState.error);
   }
@@ -1127,7 +1127,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
   /// desde `error` (`togglePlayPause`).
   ///
   /// `trackId`/`track` salen de `state`, no de la cola: el reintento no
-  /// depende de que la pista esté en una cola (D-125), solo de que sea la
+  /// depende de que la pista esté en una cola, solo de que sea la
   /// que estaba sonando.
   void _retryCurrentTrack() {
     final String? trackId = state.currentTrackId;
@@ -1158,7 +1158,7 @@ class PlaybackController extends Notifier<PlaybackSessionState> {
         playbackId: state.playbackId + 1,
       );
       if (_engineHasRealAudioLoaded) {
-        // Con pista real el motor ya terminó de sonar (D-126): poner la
+        // Con pista real el motor ya terminó de sonar: poner la
         // posición a cero no basta, hay que pedirle que vuelva a empezar.
         // Con pista mock de M0 no hay motor al que pedírselo.
         //

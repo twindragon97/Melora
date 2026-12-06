@@ -11,7 +11,7 @@ import 'state/real_audio_playback_provider.dart';
 
 Future<void> main() async {
   // Hace falta antes de `runApp` para poder registrar el backend de audio
-  // de Windows (ADR-0018 §2) antes de que nada construya un `AudioPlayer`.
+  // de Windows antes de que nada construya un `AudioPlayer`.
   WidgetsFlutterBinding.ensureInitialized();
   registerNativeLicenses();
   initializeAudioEngineForPlatform();

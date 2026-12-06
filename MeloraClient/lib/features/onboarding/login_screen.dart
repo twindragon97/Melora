@@ -280,7 +280,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               }
                               // Se espera antes de navegar: `changeServer`
                               // pasó a ser asíncrono al olvidar también la
-                              // dirección recordada (D-97), y navegar antes
+                              // dirección recordada, y navegar antes
                               // llevaría a la pantalla de conexión con el
                               // estado del servidor anterior todavía puesto.
                               await ref

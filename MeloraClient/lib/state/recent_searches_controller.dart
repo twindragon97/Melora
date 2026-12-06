@@ -1,11 +1,11 @@
-/// Controlador de las búsquedas recientes (M7 §3.1.2, D-148). No pinta nada:
+/// Controlador de las búsquedas recientes. No pinta nada:
 /// la pantalla de búsqueda lee [RecentSearchesState].
 ///
 /// - Carga la lista al abrir sesión y la vacía al cerrarla (son datos
 ///   privados del usuario).
 /// - [RecentSearchesController.record] valida **sin red**: vacío tras
 ///   recortar, de más de [kSearchMaxQueryLength] caracteres o URL de Spotify
-///   (D-30) no se graba. Quién lo llama al actuar sobre un resultado lo decide
+///   no se graba. Quién lo llama al actuar sobre un resultado lo decide
 ///   la pantalla.
 /// - `remove` y `clear` son optimistas: si el servidor falla se vuelve a pedir la
 ///   lista y mandan sus filas; si esa petición también falla, vuelve la lista
@@ -104,7 +104,7 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
     _applyListResult(result, generation);
   }
 
-  /// Intro (§3.1.2). Con resultados ya cargados graba enseguida; si la
+  /// Intro. Con resultados ya cargados graba enseguida; si la
   /// consulta aún espera o está en vuelo, la adelanta y graba cuando llegue la
   /// respuesta de esa misma generación, si trae alguna fila. Teclear, cambiar
   /// de chip o vaciar el campo antes de que llegue anula la espera.

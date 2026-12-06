@@ -72,7 +72,7 @@ typedef _AppliedDownloadResult = ({
 class AlbumScreen extends ConsumerStatefulWidget {
   const AlbumScreen({required this.albumRef, super.key});
 
-  /// Referencia pedida: `ytm:MPREb_…` o UUID (§1.1).
+  /// Referencia pedida: `ytm:MPREb_…` o UUID.
   final String albumRef;
 
   @override
@@ -83,7 +83,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
   // Observador de la pila donde vive esta pantalla; `null` si no tiene.
   RouteObserver<ModalRoute<void>>? _observer;
 
-  // La sustitución de ruta ocurre una sola vez por pantalla (§4.2).
+  // La sustitución de ruta ocurre una sola vez por pantalla.
   bool _hasRedirected = false;
 
   // Última página buena mostrada para esta referencia (C-3).
@@ -518,7 +518,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
             active: isSaved,
             onPressed: () => _toggleSaved(isSaved),
           ),
-        // Sólo catálogo (D-323): la condición es tener id de catálogo que
+        // Sólo catálogo: la condición es tener id de catálogo que
         // sembrar, sea cual sea la ref. El servidor da ref `ytm:` a todo álbum
         // con browse_id aunque también esté catalogado; uno sólo externo
         // tiene `albumId` null y no ofrece menú.
@@ -594,7 +594,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     await savedAlbums.reload();
   }
 
-  /// Contadores del servidor (§2.3). Sólo `matching` se cuenta en las filas: el
+  /// Contadores del servidor. Sólo `matching` se cuenta en las filas: el
   /// contrato no lo trae y el servidor lo suma dentro de `queued`.
   TrackListDownloadSummary _summary(List<TrackListItem> items) {
     final DownloadSummaryResponse? server = page.downloadSummary;

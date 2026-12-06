@@ -146,7 +146,7 @@ class DownloadProgressEvent extends RealtimeEvent {
   final int? etaS;
 }
 
-/// `artwork.changed` (m27-artwork §2.5). Efímero y sin repetición (ADR-0009).
+/// `artwork.changed` (m27-artwork §2.5). Efímero y sin repetición.
 class ArtworkChangedEvent extends RealtimeEvent {
   const ArtworkChangedEvent(this.items);
 
@@ -183,20 +183,20 @@ class AccountLinkChangedEvent extends RealtimeEvent {
   final String? state;
 }
 
-/// `lastfm.scrobbling_changed` (M22 §2.6): `data: {}`. Sólo **avisa**; el
+/// `lastfm.scrobbling_changed`: `data: {}`. Sólo **avisa**; el
 /// cliente relee los recuentos y las escuchas recientes.
 class LastFmScrobblingChangedEvent extends RealtimeEvent {
   const LastFmScrobblingChangedEvent();
 }
 
-/// `lastfm.loved_sync.changed` (M22b §4.3): `data: {state}`. Sólo **avisa**: el
+/// `lastfm.loved_sync.changed`: `data: {state}`. Sólo **avisa**: el
 /// estado que se pinta sale de releer `GET .../lastfm`, así que no se guarda el
 /// `state` del cable.
 class LovedSyncChangedEvent extends RealtimeEvent {
   const LovedSyncChangedEvent();
 }
 
-/// `personalization.status_changed` (M23a): `data: {state, reason_code}`. Sólo
+/// `personalization.status_changed`: `data: {state, reason_code}`. Sólo
 /// **avisa**: el estado que se pinta sale de releer `GET .../lastfm`, no del
 /// aviso (es efímero y no tiene historial).
 class PersonalizationStatusChangedEvent extends RealtimeEvent {
@@ -205,7 +205,7 @@ class PersonalizationStatusChangedEvent extends RealtimeEvent {
 
 enum PersonalizationScope { mixes, all }
 
-/// `personalization.invalidated` (M23b §9): `data: {scope, mix_ids}`. Sólo
+/// `personalization.invalidated`: `data: {scope, mix_ids}`. Sólo
 /// **avisa**: el cliente relee mixes y recomendaciones.
 class PersonalizationInvalidatedEvent extends RealtimeEvent {
   const PersonalizationInvalidatedEvent({

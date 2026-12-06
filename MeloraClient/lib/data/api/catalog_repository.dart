@@ -16,7 +16,7 @@ import 'catalog_responses.dart';
 import 'catalog_result.dart';
 
 abstract class CatalogRepository {
-  /// `GET /api/v1/artists?limit=&cursor=`. [cursor] es opaco (ADR-0011 §3):
+  /// `GET /api/v1/artists?limit=&cursor=`. [cursor] es opaco:
   /// se copia y se reenvía tal cual, nunca se construye ni se interpreta.
   Future<ArtistListResult> listArtists({
     required String baseUrl,
@@ -114,7 +114,7 @@ class DioCatalogRepository implements CatalogRepository {
         return CatalogErrorCode.unavailable;
       default:
         // Cualquier código que este cliente no reconozca todavía: fallo
-        // genérico, nunca un cubo inventado (ADR-0011 §5).
+        // genérico, nunca un cubo inventado.
         return CatalogErrorCode.network;
     }
   }

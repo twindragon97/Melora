@@ -61,7 +61,7 @@ String artistHeroMeta({required int albumCount, required int songCount}) {
 
 /// Meta del hero de álbum: "Artist · Year? · N songs · M min" (M:L1166).
 /// Sin año conocido el segmento desaparece, en vez de escribir un cero que
-/// se lee como si fuera una fecha (D-32).
+/// se lee como si fuera una fecha.
 String albumHeroMeta({
   required String artistName,
   int? year,

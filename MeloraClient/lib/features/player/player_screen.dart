@@ -330,7 +330,7 @@ class _CircleButton extends StatelessWidget {
   /// Por defecto cierra el reproductor.
   final VoidCallback? onTap;
   final double size;
-  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  /// `null` vale el texto principal de la paleta activa.
   final Color? iconColor;
 
   @override

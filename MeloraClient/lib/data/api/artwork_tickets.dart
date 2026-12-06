@@ -4,7 +4,7 @@
 /// Mismo patrón que `media_tickets_repository.dart`: reutiliza el `Dio` de
 /// sesión, así que `SessionInterceptor` adjunta el `Bearer` y refresca la
 /// sesión. La respuesta trae un elemento por id pedido, con la forma de
-/// `artwork.changed` (§2.5), y se fusiona en el [ArtworkStore]; un id
+/// `artwork.changed`, y se fusiona en el [ArtworkStore]; un id
 /// desconocido llega como `pending` y se fusiona como cualquier otro.
 ///
 /// No lanza nunca: un fallo se devuelve como [ArtworkRenewalFailure] y deja

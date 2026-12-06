@@ -23,14 +23,14 @@ sealed class RecentlyAdded {
 class RecentlyAddedAlbum extends RecentlyAdded {
   RecentlyAddedAlbum(this.item) : super(item.savedAt);
 
-  /// Del catálogo o externo (§7.13).
+  /// Del catálogo o externo.
   final LibraryAlbumItem item;
 }
 
 class RecentlyAddedArtist extends RecentlyAdded {
   RecentlyAddedArtist(this.item) : super(item.followedAt);
 
-  /// Del catálogo, externo o pareja fundida (D-205).
+  /// Del catálogo, externo o pareja fundida.
   final LibraryArtistItem item;
 }
 

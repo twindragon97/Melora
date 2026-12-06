@@ -8,10 +8,10 @@
 ///
 /// Diferencias con el prototipo, por decisión:
 /// - Sin "Clear finished": lo terminado ya sale de la lista solo. "Pause all"
-///   existe desde M15 C3 (D-229).
+///   existe desde M15 C3.
 /// - "Server free space" solo con `server.status.read` (M16 C3). Además de las del
-///   prototipo, una quinta tarjeta con las fallidas (D-271).
-/// - La barra solo en las filas que descargan (D-271).
+///   prototipo, una quinta tarjeta con las fallidas.
+/// - La barra solo en las filas que descargan.
 library;
 
 import 'dart:async';

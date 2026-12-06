@@ -1,4 +1,4 @@
-/// Repositorio de descargas reales (M13): `POST /me/downloads` y las otras
+/// Repositorio de descargas reales: `POST /me/downloads` y las otras
 /// dos rutas del mismo contrato.
 ///
 /// Mismo patrón que `matching_repository.dart`: reutiliza el `Dio` de sesión,
@@ -21,7 +21,7 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'downloads_responses.dart';
 
 /// El `origin` de una solicitud creada desde el botón Download de una pista.
-/// Única variante que M13 cablea; un bulk (M14) mandará otro valor.
+/// Única variante que M13 cablea; un bulk mandará otro valor.
 const String explicitDownloadOrigin = 'explicit_download';
 
 enum DownloadsErrorCode {
@@ -156,7 +156,7 @@ class DownloadSummarySuccess extends DownloadSummaryResult {
 
   final DownloadRowsSummary summary;
 
-  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  /// `version` de la raíz; `null` si el servidor no la manda.
   final int? version;
 }
 

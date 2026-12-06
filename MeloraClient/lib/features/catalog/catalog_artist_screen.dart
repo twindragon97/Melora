@@ -134,7 +134,7 @@ class _Loaded extends ConsumerWidget {
   /// lista completa del catálogo), no de aquí.
   final ExternalArtistOnServer? onYourServer;
 
-  /// El servidor anunció `follow_artist` (M10 §2.2.5): sin él no hay botón.
+  /// El servidor anunció `follow_artist`: sin él no hay botón.
   final bool canFollow;
 
   /// `user_state.is_followed` de la página; un override del controlador manda.
@@ -148,7 +148,7 @@ class _Loaded extends ConsumerWidget {
             saves.followedArtistOverrides[artist.id] ?? rowSaysFollowed,
       ),
     );
-    // Ningún endpoint de M6 da la lista de pistas de un artista (§4.1): la
+    // Ningún endpoint de M6 da la lista de pistas de un artista: la
     // sección de canciones sale vacía y `DetailScaffold` no dibuja nada en
     // su lugar (mismo comportamiento que el mock cuando `topTrackIds` está
     // vacío -- no hace falta un `emptyMessage` que el mock tampoco pasa).
@@ -203,7 +203,7 @@ class _Loaded extends ConsumerWidget {
             },
           ),
         // Esta pantalla es siempre de catálogo; la página viva de un artista
-        // catalogado ofrece la misma radio (M23c E3).
+        // catalogado ofrece la misma radio.
         HeroMoreButton(
           menuTitle: artist.name,
           actions: <HeroMenuAction>[

@@ -1,4 +1,4 @@
-/// Bloque de copias de seguridad de la pantalla Storage (M25 P8).
+/// Bloque de copias de seguridad de la pantalla Storage.
 ///
 /// Pinta lo que dice `GET /admin/status/backup`: la última copia según
 /// `state` (nunca comparando instantes, plan §4.1), la fila de la nocturna
@@ -642,7 +642,7 @@ class _Notice extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
 
-  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  /// `null` vale el texto principal de la paleta activa.
   final Color? titleColor;
 
   @override
@@ -891,7 +891,7 @@ class _BackupNowControl extends StatelessWidget {
   }
 }
 
-/// Una pasada manual que ya había respondido 202 y acabó sin hacerse (D-402).
+/// Una pasada manual que ya había respondido 202 y acabó sin hacerse.
 /// `done` y `running` no pintan nada: la tarjeta de la última copia y el
 /// sondeo ya lo dicen.
 class _PassResultNotice extends StatelessWidget {
@@ -1150,7 +1150,7 @@ class _InProgressNotice extends StatelessWidget {
   }
 }
 
-/// Fila de estado, no un interruptor apagado y desactivado (D-400).
+/// Fila de estado, no un interruptor apagado y desactivado.
 class _NightlyRow extends StatelessWidget {
   const _NightlyRow({required this.status});
 

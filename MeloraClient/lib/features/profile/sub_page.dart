@@ -189,7 +189,7 @@ class SubPageStat {
   final String label;
   final String value;
 
-  /// `null` vale el texto principal de la paleta activa (ADR-0045).
+  /// `null` vale el texto principal de la paleta activa.
   final Color? color;
 }
 

@@ -163,7 +163,7 @@ class HistoryController extends Notifier<HistoryState> {
     }
   }
 
-  /// Una escucha nueva entre dos páginas no se repite por el cursor (§2.4.1),
+  /// Una escucha nueva entre dos páginas no se repite por el cursor,
   /// pero quien reintenta tras un fallo ambiguo no debe ver la misma fila dos
   /// veces: `listen_id` es único.
   List<HistoryEntry> _withoutRepeats(List<HistoryEntry> entries) {

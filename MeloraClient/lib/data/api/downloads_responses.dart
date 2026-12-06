@@ -27,12 +27,12 @@ import '../../domain/server_artwork.dart';
 import '../../domain/track.dart' show Availability;
 import 'catalog_responses.dart' show TrackResponse;
 
-/// Mapea `download.state` (ADR-0005 §2) a la `Availability` que le toca
+/// Mapea `download.state` a la `Availability` que le toca
 /// pintar a la fila, con el mismo agrupamiento que usa el propio servidor
 /// para proyectar su fila (`interfaces/http/track_row.py`, `OwnJobPhase`):
 /// `requested`/`resolving` -> `matching`, `queued`/`paused` -> `queued`,
 /// `downloading`/`validating` -> `downloading`. `awaiting_pick` es un pick
-/// de **fuente** (D-70) que ningún camino de M13 produce todavía, pero se
+/// de **fuente** que ningún camino de M13 produce todavía, pero se
 /// traduce a `needsPick` igualmente para no dejar un valor del contrato sin
 /// destino. Un `state` que este cliente no reconoce cae en `matching`: es
 /// la lectura conservadora de "hay un job en marcha, fase desconocida" --
@@ -108,7 +108,7 @@ class DownloadInfoResponse {
       // (ADR-0011): este campo es el `track_id` **vigente**, que puede no
       // coincidir con el que se mandó en la petición.
       trackId: _requireString(json, 'track_id', 'DownloadInfoResponse'),
-      // `JobState` del job (ADR-0005 §2), siempre presente
+      // `JobState` del job, siempre presente
       // (`routes/downloads.py _download_body`): es lo que permite pintar la
       // fila con el estado real sin volver a preguntar nada (hallazgo del
       // owner, M13).
@@ -160,7 +160,7 @@ class RequestDownloadResponse {
 
   final DownloadResult result;
 
-  /// `version` de la raíz (M19): la del estado de descargas tras esta acción;
+  /// `version` de la raíz: la del estado de descargas tras esta acción;
   /// `null` en un servidor que no la manda.
   final int? version;
 
@@ -214,7 +214,7 @@ class CancelDownloadResponse {
 
   final String result;
 
-  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  /// `version` de la raíz; `null` si el servidor no la manda.
   final int? version;
 }
 
@@ -270,7 +270,7 @@ class DownloadListResponse {
   /// Todas las filas del servidor, con ids anulables (M14 S8).
   final List<DownloadListRow> rows;
 
-  /// Versión por usuario del estado de descargas (M19 §2); `null` si el
+  /// Versión por usuario del estado de descargas; `null` si el
   /// servidor no la manda: el almacén la trata como desconocida.
   final int? version;
 
@@ -351,7 +351,7 @@ enum DownloadRowState {
   };
 }
 
-/// `queue_wait` de una fila en cola (M15, ADR-0028 §1): por qué espera. Un
+/// `queue_wait` de una fila en cola: por qué espera. Un
 /// valor desconocido es [waitingTurn], la lectura que no promete nada; un
 /// valor ausente o que no es texto es `null`.
 enum DownloadQueueWait {
@@ -514,12 +514,12 @@ class DownloadListRow {
   final bool? reprioritizable;
 
   /// M15 F9: el lote que gobierna una fila diferida (sin job). Con 'trackId'
-  /// es lo que hace falta para rotarla (ADR-0028 §5.1). `null` si no aplica o
+  /// es lo que hace falta para rotarla. `null` si no aplica o
   /// en un servidor anterior.
   final String? bulkId;
 
   /// La misma fila con el avance de un `download.progress`. Velocidad y ETA
-  /// son los del evento: `null` los borra (M16 §1.3), no conserva los viejos.
+  /// son los del evento: `null` los borra, no conserva los viejos.
   DownloadListRow withProgress({
     required int? attempt,
     required int? progressSeq,
@@ -695,7 +695,7 @@ String downloadRowKey({
   return 'external|${externalVideoId ?? ''}';
 }
 
-/// Una entrada de `removed` (M19 §2): la fila ya no está, y [rowState] es el
+/// Una entrada de `removed`: la fila ya no está, y [rowState] es el
 /// estado final que dice el servidor (p. ej. `available`), no uno calculado.
 class RemovedDownloadRow {
   const RemovedDownloadRow({
@@ -721,7 +721,7 @@ class RemovedDownloadRow {
   final String? externalVideoId;
   final String rowState;
 
-  /// Sólo en el `removed` de un pick de importación (M20 §9.6): sin él la
+  /// Sólo en el `removed` de un pick de importación: sin él la
   /// clave saldría `external|` y la fila viva `resolution|<id>` no se quitaría.
   final String? resolutionId;
 

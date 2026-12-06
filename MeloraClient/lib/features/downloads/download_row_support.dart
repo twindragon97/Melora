@@ -76,7 +76,7 @@ String downloadRowSubtitle(DownloadListRow row) {
 }
 
 /// Fracción 0-1 de la barra de una fila, o `null` si no hay progreso medible
-/// (D-225) y toca la barra indeterminada animada. Comparte criterio con las
+/// y toca la barra indeterminada animada. Comparte criterio con las
 /// filas de listas vía [measurableDownloadFraction].
 ///
 /// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`).

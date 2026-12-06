@@ -1,4 +1,4 @@
-/// Ámbito raíz de la paleta (ADR-0045): resuelve el modo de tema —oscuro,
+/// Ámbito raíz de la paleta: resuelve el modo de tema —oscuro,
 /// claro o el del sistema— y fija la paleta activa de [AppColors].
 ///
 /// Generaliza `ReducedMotionScope`, con una diferencia que importa: aquel

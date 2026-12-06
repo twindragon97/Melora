@@ -1,4 +1,4 @@
-/// Generación del identificador de aparato (D-96, M5 §6).
+/// Generación del identificador de aparato.
 ///
 /// Un valor aleatorio de 128 bits de un CSPRNG. **No se deriva de nada del
 /// dispositivo**: no es la dirección MAC, ni el número de serie, ni una

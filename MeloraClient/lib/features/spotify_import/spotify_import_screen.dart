@@ -11,9 +11,9 @@
 /// `D-40`: si el proveedor falla se dice, con un aviso que se queda.
 ///
 /// Feedback (`ui-feedback-guide.md` §3): Import pasa a «Starting…» al
-/// instante (R1); la espera de Spotify está rotulada y no parece una pausa
-/// (R6, R7); un fallo deja `StatusBanner` persistente (R4); el cambio de fase
-/// se anuncia (R10); las animaciones se paran con movimiento reducido (R11).
+/// instante; la espera de Spotify está rotulada y no parece una pausa
+/// (R6, R7); un fallo deja `StatusBanner` persistente; el cambio de fase
+/// se anuncia; las animaciones se paran con movimiento reducido.
 library;
 
 import 'package:flutter/material.dart';
@@ -61,7 +61,7 @@ import 'import_messages.dart';
 class SpotifyImportScreen extends ConsumerStatefulWidget {
   const SpotifyImportScreen({this.initialUrl, super.key});
 
-  /// Enlace pegado en Search (D-30): si viene, el flujo arranca solo.
+  /// Enlace pegado en Search: si viene, el flujo arranca solo.
   final String? initialUrl;
 
   @override
@@ -154,7 +154,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     if (!mounted) {
       return;
     }
-    // Carrera entre la vista previa y crear (§1.3): el servidor avisa.
+    // Carrera entre la vista previa y crear: el servidor avisa.
     if (ref.read(importControllerProvider).errorCode ==
         api.SpotifyImportErrorCode.alreadyImported) {
       await _askAlreadyImported();
@@ -503,7 +503,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     ];
   }
 
-  /// Canción encontrada (§4.5): la pantalla no tiene página de pista, así que
+  /// Canción encontrada: la pantalla no tiene página de pista, así que
   /// la fila se enseña aquí con sus acciones de siempre. Nada se descargó.
   List<Widget> _trackFound(SpotifyImportState state, MeloraShell shell) {
     final TrackListItemResponse? row = state.trackRow;
@@ -593,8 +593,8 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     ];
   }
 
-  /// Candidatas como filas de álbum de búsqueda (§4.5). Mientras una se
-  /// guarda, su fila dice «Saving…» y las demás no responden (R1, R6).
+  /// Candidatas como filas de álbum de búsqueda. Mientras una se
+  /// guarda, su fila dice «Saving…» y las demás no responden.
   List<Widget> _chooseAlbum(SpotifyImportState state, MeloraShell shell) {
     final bool isSaving = state.savingBrowseId != null;
     final LibrarySavesErrorCode? saveError = state.albumSaveError;
@@ -764,7 +764,7 @@ class _ImportHeader extends StatelessWidget {
   }
 }
 
-/// Espera sin cifras: texto concreto y barra en movimiento (R6, R7).
+/// Espera sin cifras: texto concreto y barra en movimiento.
 class _WaitingBlock extends StatelessWidget {
   const _WaitingBlock({required this.label});
 
@@ -777,7 +777,7 @@ class _WaitingBlock extends StatelessWidget {
 }
 
 /// Texto + barra. Sin [fraction] es indeterminada (aún no se conoce el
-/// total); con ella, determinada y con la misma forma (R6).
+/// total); con ella, determinada y con la misma forma.
 class _ProgressCard extends StatelessWidget {
   const _ProgressCard({required this.label, required this.fraction});
 
@@ -816,7 +816,7 @@ class _ProgressCard extends StatelessWidget {
 }
 
 /// Las cifras de D-30. Cada número significa algo distinto y se enseñan por
-/// separado, con su texto y no sólo con el color (R10).
+/// separado, con su texto y no sólo con el color.
 class _CountsGrid extends StatelessWidget {
   const _CountsGrid({required this.counts, required this.includeAll});
 

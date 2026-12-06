@@ -7,7 +7,7 @@
 /// [registerWithSession]) y, si hay sesión, va a Home como el login. Mientras
 /// sea `null` el botón queda deshabilitado.
 ///
-/// Escritorio no tiene marco propio (D-334): es el mismo flujo dentro de
+/// Escritorio no tiene marco propio: es el mismo flujo dentro de
 /// `DesktopOnboardingFrame`.
 library;
 
@@ -286,8 +286,8 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         ),
         if (_errorText != null) ...<Widget>[
           const SizedBox(height: 12),
-          // Marca persistente junto al campo y anunciada (R4, R10). La espera
-          // por límite usa el color de aviso, no el de error (R7).
+          // Marca persistente junto al campo y anunciada. La espera
+          // por límite usa el color de aviso, no el de error.
           Semantics(
             liveRegion: true,
             child: Row(
@@ -494,8 +494,8 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
   }
 }
 
-/// Marca persistente con icono y texto, anunciada (R4, R10). La espera por
-/// límite usa el color de aviso, no el de error (R7).
+/// Marca persistente con icono y texto, anunciada. La espera por
+/// límite usa el color de aviso, no el de error.
 class _InlineError extends StatelessWidget {
   const _InlineError(this.text, {this.isWaiting = false});
 

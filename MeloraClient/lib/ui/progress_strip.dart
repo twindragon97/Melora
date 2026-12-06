@@ -38,10 +38,10 @@ class ProgressStrip extends StatelessWidget {
   }
 }
 
-/// Misma barra cuando aún no se conoce el total (R6): un tramo del degradado
+/// Misma barra cuando aún no se conoce el total: un tramo del degradado
 /// que entra por la izquierda y sale por la derecha, siempre en un sentido
 /// (sin saltos, como el indeterminado de Material). Con `disableAnimations` o
-/// `reduceMotion` (R11) queda quieta, a media barra, y el texto de al lado es
+/// `reduceMotion` queda quieta, a media barra, y el texto de al lado es
 /// lo que dice qué pasa.
 class IndeterminateProgressStrip extends StatefulWidget {
   const IndeterminateProgressStrip({this.height = 6, super.key});

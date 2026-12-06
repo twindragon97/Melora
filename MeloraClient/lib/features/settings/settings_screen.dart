@@ -1,7 +1,7 @@
 /// Ajustes del móvil y las subvistas de perfil, copiados del prototipo
 /// (Ajustes M:L620-653; subvistas M:L522-618 y M:L1209-1260).
 ///
-/// Lo que **no** está aquí es tan importante como lo que está (§9.4):
+/// Lo que **no** está aquí es tan importante como lo que está:
 /// - Sin "Keep offline copies" ni contador de copias: la reproducción offline
 ///   está fuera de v1 (`D-04`). Por eso tampoco existe "This device".
 /// - Sin "New release from artists you follow" (`D-12`).
@@ -114,7 +114,7 @@ class SettingsScreen extends ConsumerWidget {
             confirmLabel: AppStrings.unsentListensSignOutAnyway,
             action: () async {
               // El cierre espera hasta 2 s al servidor; el aviso responde al
-              // instante (R1) y `signOut` lo retira al limpiar.
+              // instante y `signOut` lo retira al limpiar.
               ref
                   .read(toastControllerProvider.notifier)
                   .show(AppStrings.settingsSigningOut);
@@ -504,7 +504,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
   bool _signOutAllFailed = false;
 
   /// Sin tope: aquí importa el resultado. Mientras espera, el control muestra su
-  /// estado ocupado (R1, R7); sólo se sale si el servidor confirmó (o la sesión
+  /// estado ocupado; sólo se sale si el servidor confirmó (o la sesión
   /// ya estaba muerta), y si no, se queda dentro con la marca de fallo.
   Future<void> _signOutEverywhere(SessionController controller) async {
     setState(() {

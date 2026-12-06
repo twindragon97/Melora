@@ -70,7 +70,7 @@ class ServerDownloadsState {
   /// La última lectura falló; [rows] conserva la última lista buena.
   final bool hasError;
 
-  /// `version` de la lectura (M19); `null` si el servidor no la manda.
+  /// `version` de la lectura; `null` si el servidor no la manda.
   final int? version;
 
   /// Contadores de la raíz de la respuesta; `null` si el servidor no los manda.
@@ -119,7 +119,7 @@ class ServerDownloadsSummaryState {
   final bool isLoaded;
   final bool hasError;
 
-  /// `version` de la lectura (M19); `null` si el servidor no la manda.
+  /// `version` de la lectura; `null` si el servidor no la manda.
   final int? version;
 
   /// La cifra de la insignia (spec §5): descargándose, en cola e identificándose.

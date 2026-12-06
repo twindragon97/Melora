@@ -41,7 +41,7 @@ class ServerAdminEntry {
   final String? Function(WidgetRef ref)? warning;
 }
 
-/// «All working», «⚠ {n} need attention» o «—» mientras no hay lista (§3.4).
+/// «All working», «⚠ {n} need attention» o «—» mientras no hay lista.
 String providersEntrySubtitle(WidgetRef ref) {
   final AdminProvidersResult? result = ref
       .watch(adminProvidersProvider)

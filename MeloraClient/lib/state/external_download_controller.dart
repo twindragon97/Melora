@@ -8,7 +8,7 @@
 /// El estado es local: la respuesta del servidor ya dice en qué quedó la
 /// descarga (`created`, `joined`...), y la fila lo refleja sin volver a pedir
 /// la búsqueda. Al repetir la consulta, el servidor la clasificará como
-/// «On your server» (D-149) y este estado deja de hacer falta.
+/// «On your server» y este estado deja de hacer falta.
 library;
 
 import 'dart:async';
@@ -205,9 +205,9 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   /// Devuelve `false` sin tocar la red solo si la fila ya tiene una petición
   /// en vuelo. Lo demás no se decide aquí: el botón Download solo existe cuando
   /// la fila pinta `failed` o `not_available`, y el servidor es idempotente
-  /// con una descarga viva (M19 R17-S1). El sondeo viejo de la fila se para
+  /// con una descarga viva. El sondeo viejo de la fila se para
   /// solo cuando llega una respuesta correcta, justo antes de arrancar el del
-  /// nuevo job (R17-B3); si la petición falla, el viejo sigue.
+  /// nuevo job; si la petición falla, el viejo sigue.
   Future<bool> request({
     required String videoId,
     required String title,

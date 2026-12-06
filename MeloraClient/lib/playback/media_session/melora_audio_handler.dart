@@ -5,7 +5,7 @@
 /// No decide nada de la cola ni toca el motor de audio: cada callback del
 /// sistema llama a un destino. Sin destinos enganchados (antes de `attach`,
 /// tras `detach` o `tearDown`) todo callback es inerte, que es lo que hace
-/// segura la frontera de sesión (ADR-0047 §9).
+/// segura la frontera de sesión.
 library;
 
 import 'package:audio_service/audio_service.dart';
@@ -43,7 +43,7 @@ class MeloraAudioHandler extends BaseAudioHandler {
 
   void detach() => _targets = null;
 
-  /// Desmontaje de sesión (ADR-0047 §9): desengancha, vacía la sesión del
+  /// Desmontaje de sesión: desengancha, vacía la sesión del
   /// sistema y la deja en `idle`, lo que en Android para el servicio y retira
   /// la notificación.
   void tearDown() {
@@ -109,7 +109,7 @@ class MeloraAudioHandler extends BaseAudioHandler {
   }
 
   /// Sin acciones personalizadas: `onGetRoot` de audio_service acepta a
-  /// cualquier cliente, así que cualquier nombre es inerte (D-430).
+  /// cualquier cliente, así que cualquier nombre es inerte.
   @override
   Future<dynamic> customAction(
     String name, [

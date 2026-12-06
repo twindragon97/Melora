@@ -129,7 +129,7 @@ followedExternalArtistsControllerProvider =
       FollowedExternalArtistsState
     >(FollowedExternalArtistsController.new);
 
-/// Una tarjeta de Library → Artists (D-205). [browseId] != null ⇒ abre la
+/// Una tarjeta de Library → Artists. [browseId] != null ⇒ abre la
 /// página viva de YouTube Music; si no, la del catálogo ([catalogArtistId]).
 /// Una pareja (catálogo + externo) trae los dos ids y abre la página viva.
 class LibraryArtistItem {
@@ -196,7 +196,7 @@ class CatalogLibraryAlbum extends LibraryAlbumItem {
   String? get artworkId => entry.album.artwork?.artworkId;
 }
 
-/// Fusiona los artistas seguidos (D-205), más reciente primero. Los externos
+/// Fusiona los artistas seguidos, más reciente primero. Los externos
 /// que resuelven al mismo `catalogArtistId` son una sola identidad (como cuenta
 /// el resumen del servidor) y, si el catálogo también la sigue, se funden con
 /// ella en una tarjeta: nombre del catálogo, abre la página viva del canal

@@ -1,4 +1,4 @@
-/// Tabla `{inglés: español}` de [AppCatalog] (ADR-0045).
+/// Tabla `{inglés: español}` de [AppCatalog].
 ///
 /// La clave es el texto inglés de `AppStrings`, idéntico al carácter. Las
 /// cadenas con valores llevan un marcador `{nombre}` que `AppStrings`
@@ -132,7 +132,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Genre mix': 'Mix de género',
   'Radio': 'Radio',
   // Los TÍTULOS de los mixes («Daily Mix 1», «AC/DC Mix») se quedan en inglés
-  // por decisión del owner (D-416): son nombres propios. Y hay un motivo de
+  // por decisión del owner: son nombres propios. Y hay un motivo de
   // coherencia además del de estilo: el título que se ve lo construye el
   // SERVIDOR (`mix_publisher_store.py:170`), y `mixCardTitle` es sólo la
   // reserva de cuando no llega ninguno. Traducir la reserva daría un título en

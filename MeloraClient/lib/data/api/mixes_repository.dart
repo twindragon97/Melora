@@ -1,7 +1,7 @@
 /// Repositorio de `/api/v1/me/mixes…` y `/api/v1/me/recommendations/home`
 /// (M23b C1, `m23b-generation.md` §8).
 ///
-/// Compatibilidad (§8.1): contra un servidor sin las rutas, un `404` de lista o
+/// Compatibilidad: contra un servidor sin las rutas, un `404` de lista o
 /// de recomendaciones es "vacío", no error. Un `kind` desconocido (M23c añadirá
 /// más) descarta ese mix; una fila mala descarta sólo esa fila.
 library;
@@ -14,7 +14,7 @@ import 'catalog_responses.dart'
 import 'playlists_repository.dart' show parsePlaylistArtworkTiles;
 
 /// Tipos de mix que este cliente sabe pintar. El cable es `daily`,
-/// `discovery`, `deep_cuts`, `artist`, `genre` y `radio` (M23c §5).
+/// `discovery`, `deep_cuts`, `artist`, `genre` y `radio`.
 enum MixKind {
   daily,
   discovery,
@@ -158,7 +158,7 @@ class MixDetail {
   final MixSummary summary;
   final int version;
 
-  /// Generación vigente, la que usa el guardado como playlist (§6); `null`
+  /// Generación vigente, la que usa el guardado como playlist; `null`
   /// con servidor viejo.
   final int? generation;
 

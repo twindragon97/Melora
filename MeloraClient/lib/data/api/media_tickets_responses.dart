@@ -1,10 +1,10 @@
-/// Modelos de `POST /api/v1/media/tickets` (ADR-0011 §7.2, M17 P7).
+/// Modelos de `POST /api/v1/media/tickets`.
 ///
 /// Mismo patrón de parseo tolerante a mano que `downloads_responses.dart`:
 /// sin generación de código, y un campo con forma inesperada cae al valor
 /// más conservador en vez de lanzar.
 ///
-/// El `ticket` nunca se escribe en un log (ADR-0006 §9): es una credencial,
+/// El `ticket` nunca se escribe en un log: es una credencial,
 /// no un dato de depuración.
 library;
 
@@ -38,7 +38,7 @@ class MediaTicketResponse {
 }
 
 /// Cuerpo `200` de `POST /api/v1/media/tickets`. El lote es parcial a
-/// propósito (§7.2): `tickets` puede venir vacío aunque la petición entera
+/// propósito: `tickets` puede venir vacío aunque la petición entera
 /// sea válida, y eso no es un error, es la respuesta honesta a un lote
 /// donde ningún asset era servible.
 class MediaTicketsResponse {

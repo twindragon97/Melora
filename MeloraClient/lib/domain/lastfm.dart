@@ -204,7 +204,7 @@ class LastFmStatus {
   final PersonalizationReadiness readiness;
   final String? errorMessage;
 
-  /// Campos del contrato de `GET /me/integrations/lastfm` (§1.1); `null`
+  /// Campos del contrato de `GET /me/integrations/lastfm`; `null`
   /// cuando no aplican al estado.
   final DateTime? linkedAt;
   final LastFmPending? pending;
@@ -215,7 +215,7 @@ class LastFmStatus {
   /// `null` si el servidor no lo envía (versión anterior) o no aplica.
   final LastFmScrobbling? scrobbling;
 
-  /// `null` sin vínculo o con un servidor anterior (M22b).
+  /// `null` sin vínculo o con un servidor anterior.
   final LastFmLovedSync? lovedSync;
 
   LastFmStatus copyWith({

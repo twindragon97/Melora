@@ -382,7 +382,7 @@ class _BrowseTile extends StatelessWidget {
 /// Sin resultado destacado (D-159: el prototipo no lo tiene, aunque el
 /// contrato traiga `top_result`). Cada tipo tiene sus dos secciones, «On your
 /// server» y «Not on your server yet», y un artista o álbum puede salir en
-/// las dos (D-157): no se deduplica. Con `external.status` distinto de `ok` lo
+/// las dos: no se deduplica. Con `external.status` distinto de `ok` lo
 /// local se pinta igual y la parte externa dice que no está disponible.
 class _Results extends ConsumerWidget {
   const _Results();
@@ -555,7 +555,7 @@ class _TypeSection extends StatelessWidget {
   final List<Widget> local;
   final List<Widget> external;
 
-  /// `false` para los artistas: un artista no "vive" en el servidor (D-211), así
+  /// `false` para los artistas: un artista no "vive" en el servidor, así
   /// que sus resultados van en una sola lista sin las etiquetas de servidor.
   final bool showServerLabels;
 
@@ -644,7 +644,7 @@ class _LocalTrackRow extends ConsumerWidget {
 
 /// Pista del proveedor: sin `track_id`; su Download va por su propio contrato
 /// ([requestExternalDownload]) y graba la búsqueda como cualquier acción sobre
-/// un resultado (§3.1.2).
+/// un resultado.
 class _ExternalTrackRow extends ConsumerWidget {
   const _ExternalTrackRow({required this.row});
 

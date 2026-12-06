@@ -1,4 +1,4 @@
-/// Respuesta de `POST /api/v1/invitations/preview` (ADR-0039 §2) y el
+/// Respuesta de `POST /api/v1/invitations/preview` y el
 /// resultado cerrado que el repositorio entrega a la pantalla.
 library;
 

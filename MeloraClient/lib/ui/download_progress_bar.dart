@@ -78,7 +78,7 @@ class _IndeterminateSegmentState extends State<_IndeterminateSegment>
     _syncAnimation();
   }
 
-  // «Reducir movimiento» de iOS sólo llega por AccessibilityFeatures (R11),
+  // «Reducir movimiento» de iOS sólo llega por AccessibilityFeatures,
   // y no provoca un rebuild por MediaQuery.disableAnimationsOf.
   @override
   void didChangeAccessibilityFeatures() => _syncAnimation();

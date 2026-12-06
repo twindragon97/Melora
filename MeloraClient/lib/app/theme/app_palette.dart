@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// Un juego completo de colores de Melora (ADR-0045).
+/// Un juego completo de colores de Melora.
 ///
 /// Cada campo vale por omisión el color de la paleta oscura, así que una paleta
 /// nueva solo nombra lo que cambia. Los comentarios de cada token viven en

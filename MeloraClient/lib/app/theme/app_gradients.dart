@@ -142,7 +142,7 @@ abstract final class AppGradients {
   /// Botón primario de conexión e inicio de sesión (M:L80, L121).
   ///
   /// Los degradados que llevan colores de la paleta son getters y no
-  /// `static final`, que congelaría la paleta del primer uso (ADR-0045).
+  /// `static final`, que congelaría la paleta del primer uso.
   static LinearGradient get cta => cssLinear(100, <Color>[
     AppColors.blue,
     AppColors.violet,

@@ -44,7 +44,7 @@ import '../profile/sub_page.dart';
 import 'reorder_playlist_item.dart';
 
 /// Errores de validación del formulario (`null` si el texto vale). Mismos
-/// límites que el servidor (§2.1), para no ir a que los rechace.
+/// límites que el servidor, para no ir a que los rechace.
 ({String? name, String? description}) _validate(
   String name,
   String description,
@@ -248,7 +248,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
   @override
   void initState() {
     super.initState();
-    // Recarga al abrir (D-182): la revisión que se mande en el Save tiene que
+    // Recarga al abrir: la revisión que se mande en el Save tiene que
     // ser la que el servidor tiene ahora.
     Future<void>.microtask(() {
       if (mounted) {
@@ -517,7 +517,7 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
                 itemBuilder: (BuildContext context, int index) {
                   final PlaylistEntry entry = items[index];
                   return _EditorRow(
-                    // Dos ítems de la misma pista son filas distintas (D-175).
+                    // Dos ítems de la misma pista son filas distintas.
                     key: ValueKey<String>(entry.itemId),
                     index: index,
                     item: trackListItemFromResponse(entry.row),

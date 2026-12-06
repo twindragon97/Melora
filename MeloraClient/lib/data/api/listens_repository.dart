@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_repository.dart' show sessionDioProvider;
 
-/// Lote máximo que acepta el servidor (ADR-0012 §4).
+/// Lote máximo que acepta el servidor.
 const int maxListensPerRequest = 50;
 
 sealed class ListensSendResult {
@@ -38,7 +38,7 @@ class ListensBatchRefused extends ListensSendResult {
 }
 
 abstract class ListensRepository {
-  /// [items] ya viene con la forma del cuerpo (§2.3.2), de 1 a
+  /// [items] ya viene con la forma del cuerpo, de 1 a
   /// [maxListensPerRequest] elementos.
   Future<ListensSendResult> sendListens({
     required String baseUrl,

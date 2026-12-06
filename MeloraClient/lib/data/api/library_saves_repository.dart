@@ -6,7 +6,7 @@
 ///
 /// El id de la entidad viaja **siempre en la query** (`?id=`), nunca en la
 /// ruta: la ruta sale en los logs junto a la petición y la query se tapa
-/// entera (§2.2). Va por `queryParameters`, que la codifica; no se interpola.
+/// entera. Va por `queryParameters`, que la codifica; no se interpola.
 library;
 
 import 'package:dio/dio.dart';
@@ -19,7 +19,7 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_responses.dart'
     show DownloadSummaryResponse, TrackListItemResponse;
 
-/// Máximo de ids en una consulta `contains` (§2.2.3).
+/// Máximo de ids en una consulta `contains`.
 const int maxContainsIds = 50;
 
 class LibrarySummary {
@@ -55,7 +55,7 @@ class LibrarySummary {
 
 }
 
-/// Un artista externo seguido (§7.3). [catalogArtistId] es la identidad
+/// Un artista externo seguido. [catalogArtistId] es la identidad
 /// resuelta en el catálogo, o `null` si aún no hay pareja.
 class ExternalFollowedArtist {
   const ExternalFollowedArtist({
@@ -184,7 +184,7 @@ class LibraryPage<T> {
 
   final List<T> items;
 
-  /// Solo en Liked (M14 §4): `active_bulk` y `download_summary` de la lista
+  /// Solo en Liked: `active_bulk` y `download_summary` de la lista
   /// entera, que el servidor repite en cada página. `null` en los demás
   /// listados o si el servidor no los emite.
   final ActiveBulk? activeBulk;
@@ -353,7 +353,7 @@ abstract class LibrarySavesRepository {
     int? limit,
   });
 
-  /// Idempotente. Guardar un álbum externo no toca el catálogo (§7.13); un
+  /// Idempotente. Guardar un álbum externo no toca el catálogo; un
   /// guardado nuevo puede fallar con `providerRateLimited`,
   /// `providerUnavailable` o `notFound`.
   Future<LibrarySavesResult<DateTime>> saveExternalAlbum({

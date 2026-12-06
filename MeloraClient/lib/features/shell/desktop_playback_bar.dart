@@ -479,7 +479,7 @@ class DesktopLikeButton extends ConsumerWidget {
             session.permissions.contains(Permission.libraryManageOwn),
       ),
     );
-    // Una pista externa no tiene id de catálogo (D-188): sin corazón.
+    // Una pista externa no tiene id de catálogo: sin corazón.
     if (track.isExternal || !canManageLibrary) {
       return const SizedBox.shrink();
     }

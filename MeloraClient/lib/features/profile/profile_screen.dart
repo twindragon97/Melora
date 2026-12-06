@@ -70,7 +70,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    // La cifra de Liked sale del resumen: se relee al abrir (D-195), por si
+    // La cifra de Liked sale del resumen: se relee al abrir, por si
     // cambió desde otro dispositivo.
     Future<void>.microtask(() {
       if (mounted) {
@@ -222,7 +222,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 confirmLabel: AppStrings.unsentListensChangeServerAnyway,
                 action: () async {
                   // D-297: el cierre puede esperar hasta 2 s al servidor; el
-                  // aviso responde al instante (R1). `changeServer` lo retira
+                  // aviso responde al instante. `changeServer` lo retira
                   // al limpiar.
                   ref
                       .read(toastControllerProvider.notifier)

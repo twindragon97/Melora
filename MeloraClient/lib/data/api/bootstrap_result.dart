@@ -8,7 +8,7 @@
 /// un Listener", así que un bootstrap fallido producía una app que funciona,
 /// se ve bien y esconde la administración sin decir por qué.
 ///
-/// El owner lo decidió el 2026-09-28 (§11, P3): error visible con reintentar,
+/// El owner lo decidió el 2026-09-28: error visible con reintentar,
 /// y no se entra hasta resolverlo.
 library;
 

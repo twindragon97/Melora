@@ -1,4 +1,4 @@
-/// Estado de las copias de seguridad para la pantalla Storage (M25 P8).
+/// Estado de las copias de seguridad para la pantalla Storage.
 ///
 /// Se lee al abrir la pantalla (autoDispose) y al reintentar o sondear
 /// (`ref.invalidate`).

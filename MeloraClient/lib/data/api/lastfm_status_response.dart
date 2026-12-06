@@ -32,7 +32,7 @@ LastFmStatus parseLastFmStatus(Map<String, dynamic> json) {
   );
 }
 
-/// `loved_sync` (M22b §4.1). Ausente, `null`, no-mapa o con algún recuento que
+/// `loved_sync`. Ausente, `null`, no-mapa o con algún recuento que
 /// no sea entero >= 0 da `null`. A diferencia de los recuentos, `state` y
 /// `paused_reason` son abiertos: un valor desconocido se lee como una pausa
 /// genérica y nunca lanza (un servidor más nuevo puede añadir valores).
@@ -82,7 +82,7 @@ LastFmLovedSync? _lovedSync(Object? value) {
   );
 }
 
-/// `personalization.state` (M23a). Clave ausente (servidor antiguo), tipo
+/// `personalization.state`. Clave ausente (servidor antiguo), tipo
 /// inesperado o valor desconocido caen a `insufficient`, sin lanzar.
 PersonalizationReadiness _readiness(Object? value) {
   if (value is! Map<String, dynamic>) {

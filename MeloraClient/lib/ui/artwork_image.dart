@@ -60,7 +60,7 @@ class ArtworkImage extends StatelessWidget {
 
   /// Portada del servidor (m27-artwork §3.5): lee el almacén por
   /// [artworkId] y pinta iniciales, BlurHash o la portada según el estado.
-  /// [fallbackText] da las iniciales (D-41). Un id que el almacén no conoce
+  /// [fallbackText] da las iniciales. Un id que el almacén no conoce
   /// pinta lo mismo que el constructor de siempre.
   ///
   /// Un [artworkId] `null` (el servidor no mandó carátula) no consulta el
@@ -241,7 +241,7 @@ class ArtworkImage extends StatelessWidget {
   double _defaultInitialsSize() => (size * 0.24).clamp(11, 80);
 }
 
-/// Duración del fundido de la portada sobre el BlurHash (§3.5).
+/// Duración del fundido de la portada sobre el BlurHash.
 const Duration artworkFadeDuration = Duration(milliseconds: 200);
 
 /// Clave de la capa del BlurHash; las pruebas y C6 la usan para localizarla.
@@ -251,7 +251,7 @@ const Key blurhashLayerKey = ValueKey<String>('artwork-blurhash-layer');
 /// (§3.6): una `pending` sin canal, o un fallo de una `available`.
 const int kArtworkMaxFetchTries = 3;
 
-/// Con el canal abierto, la única petición de respaldo de una `pending` (§3.6).
+/// Con el canal abierto, la única petición de respaldo de una `pending`.
 const Duration kArtworkBackupRequestDelay = Duration(seconds: 5);
 
 /// Espera de un reintento cuando el fallo no trae `Retry-After`.
@@ -305,7 +305,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   /// Hay una petición en curso o ya llegó la imagen: no se lanza otra.
   bool _isLoading = false;
 
-  /// Solo un resultado terminal (D-250) apaga el brillo y no vuelve (§3.6); un
+  /// Solo un resultado terminal apaga el brillo y no vuelve; un
   /// `pending` o un `429` con intentos restantes mantienen la ventana abierta.
   bool _hasFailed = false;
   bool _isBackupElapsed = false;
@@ -586,7 +586,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
                 (_) => _onLoadFailed(epoch, generation, error),
               );
             }
-            // Mientras queden intentos (D-250) el brillo abierto sigue; `shimmer`
+            // Mientras queden intentos el brillo abierto sigue; `shimmer`
             // ya es nulo si el fallo fue terminal.
             return shimmer ?? const SizedBox.shrink();
           },

@@ -2,7 +2,7 @@
 ///
 /// La clave es `(artworkId, perfil)` y nunca la URL: la URL lleva un
 /// `?ticket=` que se renueva, y una caché por URL volvería a descargar la
-/// portada en cada renovación (D-245). Por eso la URL ni se guarda ni forma
+/// portada en cada renovación. Por eso la URL ni se guarda ni forma
 /// parte de la identidad del [ArtworkImageProvider].
 library;
 
@@ -21,7 +21,7 @@ import '../domain/server_artwork.dart';
 /// especificación).
 const int artworkCacheMaxBytes = 200 * 1024 * 1024;
 
-/// Peticiones de bytes simultáneas como mucho (§3.6).
+/// Peticiones de bytes simultáneas como mucho.
 const int artworkMaxConcurrentFetches = 6;
 
 final RegExp _uuidPattern = RegExp(
@@ -53,7 +53,7 @@ class ArtworkDiskCache {
 
   final Directory directory;
 
-  /// Conjunto cerrado de perfiles del handshake (§2.4).
+  /// Conjunto cerrado de perfiles del handshake.
   final Set<String> profiles;
   final int maxBytes;
 
@@ -95,7 +95,7 @@ class ArtworkDiskCache {
 
   /// Ruta del fichero cacheado, o `null` si no está. Sólo lectura: no lo marca
   /// como usado ni lo crea. La usa la sesión multimedia del sistema para
-  /// publicar `file://` en vez de la URL firmada (ADR-0047 §6).
+  /// publicar `file://` en vez de la URL firmada.
   Future<String?> cachedFilePath(String artworkId, String profile) async {
     final File file = _fileFor(artworkId, profile);
     return await file.exists() ? file.path : null;
@@ -204,7 +204,7 @@ Future<void> clearArtworkCacheDirectory(Directory directory) async {
   if (await directory.exists()) await directory.delete(recursive: true);
 }
 
-/// `getApplicationCacheDirectory()/artwork` (ADR-0030).
+/// `getApplicationCacheDirectory()/artwork`.
 Future<Directory> artworkCacheDirectory() async {
   final Directory base = await getApplicationCacheDirectory();
   return Directory('${base.path}/artwork');

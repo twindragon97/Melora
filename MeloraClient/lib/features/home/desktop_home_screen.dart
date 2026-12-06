@@ -128,7 +128,7 @@ class _HomeContent extends ConsumerWidget {
         ...switch (lastFm.linkState) {
           LastFmLinkState.unknown => const <Widget>[],
           LastFmLinkState.linked =>
-            // «Calentando» es no tener todavía ningún mix publicado (D-49).
+            // «Calentando» es no tener todavía ningún mix publicado.
             (mixes.isNotEmpty || isLoadingMixes)
                 ? const <Widget>[]
                 : <Widget>[
@@ -224,7 +224,7 @@ class _Greeting extends ConsumerWidget {
   }
 
   /// "Resume": reanuda lo que hay cargado. El botón sólo se pinta si hay algo
-  /// cargado; "volver a lo último escuchado" espera a tener fuente (D-99).
+  /// cargado; "volver a lo último escuchado" espera a tener fuente.
   void _resume(WidgetRef ref) {
     final PlaybackSessionState session = ref.read(playbackControllerProvider);
     if (session.playbackState != PlaybackState.playing) {
@@ -257,7 +257,7 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
   void initState() {
     super.initState();
     // Relee los álbumes guardados y el resumen (contador de Liked) al abrir
-    // Home (D-195).
+    // Home.
     Future<void>.microtask(() {
       if (mounted) {
         unawaited(
@@ -497,7 +497,7 @@ class _MadeForYou extends StatelessWidget {
     return MadeForYouRegion(
       mixes: mixes,
       builder: (BuildContext context, List<MixSummary> mixes, openLastFm) {
-        // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
+        // Orden fijo y filas vacías ocultas: ni hueco ni encabezado.
         final List<Widget> rows = <Widget>[];
         for (final MixFamilyRow family in homeMixFamilyRows(mixes)) {
           if (rows.isNotEmpty) {

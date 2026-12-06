@@ -1,4 +1,4 @@
-/// Candado sobre el avatar mientras la sesión privada está activa (D-171).
+/// Candado sobre el avatar mientras la sesión privada está activa.
 ///
 /// Es el único indicio visible fuera de Privacy de que lo que suena no se
 /// registra. Se apaga solo al desactivar o caducar la sesión, porque el

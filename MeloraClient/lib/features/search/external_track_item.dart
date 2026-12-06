@@ -1,4 +1,4 @@
-/// Fila de pista del proveedor (M7) como `TrackListItem`, para pintarla con
+/// Fila de pista del proveedor como `TrackListItem`, para pintarla con
 /// la misma fila que el catálogo en móvil y en escritorio.
 ///
 /// No tiene `track_id`: su `Track.id` es el `video_id`. Por eso su única
@@ -91,7 +91,7 @@ TrackListItem _withoutDownloadUnlessPermitted(
   if (permissions.contains(Permission.downloadsRequest)) {
     return item;
   }
-  // Reprioritise (D-243) depende de `downloads.manage_own`, no de pedir.
+  // Reprioritise depende de `downloads.manage_own`, no de pedir.
   return item.copyWith(
     availableActions: <TrackAction>[
       for (final TrackAction action in item.availableActions)
@@ -104,7 +104,7 @@ TrackListItem _withoutDownloadUnlessPermitted(
 /// Download de una fila del proveedor.
 ///
 /// [retryFailed] sólo lo pasa el Try again: el Download de una fila
-/// `notAvailable` no reintenta en silencio un fallo previo (ADR-0005 §3.4).
+/// `notAvailable` no reintenta en silencio un fallo previo.
 Future<void> requestExternalDownload(
   WidgetRef ref,
   TrackListItem item, {
@@ -155,7 +155,7 @@ Future<void> handleExternalAction(
       }
     case TrackAction.reprioritise:
       // Una externa en «Matching…» dentro de un lote se sube por su fila del
-      // almacen (D-243); sin fila rotable no hay nada que hacer.
+      // almacen; sin fila rotable no hay nada que hacer.
       final DownloadListRow? row = rotatableStoreRowOf(ref, item);
       if (row != null) {
         await rotateListItemByStoreRow(

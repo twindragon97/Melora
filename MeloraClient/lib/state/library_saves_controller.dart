@@ -59,14 +59,14 @@ class LibrarySavesState {
   final Map<String, bool> savedAlbumOverrides;
   final Map<String, bool> followedArtistOverrides;
 
-  /// Externos (M10 §7.3, §7.13), por `browse_id` del proveedor. Mapas aparte de
+  /// Externos, por `browse_id` del proveedor. Mapas aparte de
   /// los del catálogo: un `browse_id` y un id de catálogo no comparten espacio.
   final Map<String, bool> followedExternalArtistOverrides;
   final Map<String, bool> savedExternalAlbumOverrides;
 
   /// Artistas seguidos para el contador de Library: catálogo más externos sin
   /// pareja. El servidor ya excluye de `followed_external_artists` los que son
-  /// un artista seguido del catálogo (§7.3b), así que sumar no cuenta doble.
+  /// un artista seguido del catálogo, así que sumar no cuenta doble.
   /// `null` hasta que llega el resumen.
   int? get followedArtistsTotal {
     final LibrarySummary? current = summary;
@@ -291,7 +291,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
   }
 
   /// Punto único por el que entra lo que el servidor dice de las relaciones del
-  /// usuario (D-195): quien lee ([LikedSongsController], los índices, las
+  /// usuario: quien lee ([LikedSongsController], los índices, las
   /// páginas de álbum y artista...) toma un [ServerReadTicket] **antes** de
   /// enviar la petición y, al recibir la respuesta, adopta los valores.
   ///
@@ -391,7 +391,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
 
   /// Externos: la clave es el `browse_id`. Dejar de seguir a un externo que es
   /// pareja de un artista seguido del catálogo borra las dos relaciones en el
-  /// servidor (§7.3b); las listas fusionadas lo reflejan al momento sin otra
+  /// servidor; las listas fusionadas lo reflejan al momento sin otra
   /// escritura (`mergeLibraryArtists`).
   Future<LibrarySavesErrorCode?> followExternalArtist(String browseId) =>
       _write(_Relation.followedExternalArtist, browseId, wanted: true);

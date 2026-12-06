@@ -158,7 +158,7 @@ class ListenOutbox extends Notifier<void> {
         if (previousOwner != nextOwner) {
           _resetMemory();
           // Sólo si lo sustituye otro usuario sin pasar por «sin sesión». Quedarse
-          // sin usuario NO borra (D-301): una sesión terminada por el servidor no
+          // sin usuario NO borra: una sesión terminada por el servidor no
           // la pidió el usuario y puede volver a entrar. El cierre pedido por el
           // usuario borra con [forgetStored], llamado desde `SessionController`.
           if (previousOwner != null && nextOwner != null) {

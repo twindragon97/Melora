@@ -371,7 +371,7 @@ Future<void> _choose(
   if (!requestDownloadOnChoice) {
     // Expediente de importación o enlace de canción: el servidor materializa la
     // pista, rellena las filas y, si la importación pedía descargar, la añade
-    // al lote (ADR-0032 §3). Pedir aquí una descarga duplicaría ese trabajo, y
+    // al lote. Pedir aquí una descarga duplicaría ese trabajo, y
     // el enlace de canción no descarga nunca (D-282.2).
     ref
         .read(toastControllerProvider.notifier)
@@ -462,7 +462,7 @@ class _NoneOfTheseButton extends ConsumerWidget {
 /// El razonamiento de aquella versión —«el filtro duro ya dijo por qué no
 /// encajan»— es justo el que no vale: el desplegable existe **para el caso en
 /// que el filtro se equivocó**. Quien está mirando las dos grabaciones sabe más
-/// que una heurística con los umbrales sin calibrar (D-60).
+/// que una heurística con los umbrales sin calibrar.
 ///
 /// Van en gris y con su motivo delante, que es la diferencia honesta: se
 /// ofrecen, pero se dice por qué Melora no las quería.

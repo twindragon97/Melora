@@ -14,7 +14,7 @@
 ///   pantalla de progreso de esa importación esté abierta.
 ///
 /// Los avisos de «terminada» sólo salen por el canal o por el respaldo de este
-/// notifier, nunca en la primera foto (D-274).
+/// notifier, nunca en la primera foto.
 library;
 
 import 'dart:async';

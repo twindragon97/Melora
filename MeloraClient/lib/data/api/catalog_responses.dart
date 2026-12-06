@@ -27,7 +27,7 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import 'search_responses.dart' show ExternalArtistOnServer;
 
-/// `track.availability` del recurso compartido (ADR-0011 §8, ADR-0001 §7):
+/// `track.availability` del recurso compartido:
 /// **no** es el mismo vocabulario que `track_list_item.availability`
 /// (`domain/track.dart Availability`, ADR-0011 §10.2) -- tres valores
 /// contra siete, de significado distinto (compartido y sin estado en
@@ -96,7 +96,7 @@ class ArtistListResponse {
             ),
           )
           .toList(growable: false),
-      // Cursor opaco (ADR-0011 §3): se copia tal cual, nunca se interpreta.
+      // Cursor opaco: se copia tal cual, nunca se interpreta.
       nextCursor: _optionalString(json['next_cursor']),
     );
   }
@@ -203,11 +203,11 @@ class ArtistDetailResponse {
   final ServerArtwork? artwork;
 
   /// Canal de YouTube Music del artista (M10 v2 B.1), o `null` si aún no se
-  /// conoce: sin él no hay página viva a la que ir (D-212).
+  /// conoce: sin él no hay página viva a la que ir.
   final String? youtubeMusicBrowseId;
 
   /// Pistas y álbumes del artista en el servidor (aditivo, tolerante); la
-  /// página de reserva (D-212) pinta las pistas.
+  /// página de reserva pinta las pistas.
   final ExternalArtistOnServer? onYourServer;
 
   /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
@@ -237,7 +237,7 @@ class TrackArtistResponse {
   final String artistId;
   final String name;
 
-  /// `primary` / `featured` / `remixer` / `performer` (ADR-0001 §2).
+  /// `primary` / `featured` / `remixer` / `performer`.
   final String role;
   final int position;
 }
@@ -291,14 +291,14 @@ class TrackVariantResponse {
 
   final String versionType;
 
-  /// `explicit` / `clean` / `unknown` (ADR-0001 §2).
+  /// `explicit` / `clean` / `unknown`.
   final String explicitness;
   final String? versionLabel;
   final int? remasterYear;
   final bool isOfficialAudio;
 }
 
-/// El recurso `track` compartido (ADR-0011 §8), idéntico para cualquier
+/// El recurso `track` compartido, idéntico para cualquier
 /// usuario que lo pida.
 class TrackResponse {
   const TrackResponse({
@@ -335,7 +335,7 @@ class TrackResponse {
             ),
           )
           .toList(growable: false),
-      // `album` ausente o `null` = pista sin álbum (ADR-0020 §1.1). Presente
+      // `album` ausente o `null` = pista sin álbum. Presente
       // pero que no es un objeto, o sin `album_id`, sigue siendo un error.
       album: json['album'] == null
           ? null
@@ -374,7 +374,7 @@ class TrackResponse {
   final ServerArtwork? artwork;
 }
 
-/// `audio: { "asset_id": "..." }` o `audio: null` (ADR-0011 §7.1). El
+/// `audio: { "asset_id": "..." }` o `audio: null`. El
 /// servidor pone este campo **en la fila** (`item['audio']`), no dentro de
 /// `track`, así que quien parsea esto es `TrackListItemResponse.fromJson`.
 /// Una forma que no encaje -- `audio` ausente, no siendo un objeto, o sin
@@ -490,7 +490,7 @@ bool? _upstreamAvailableFromField(Object? upstream) {
   return available is bool ? available : null;
 }
 
-/// Una fila de `TrackList` (ADR-0011 §10.1), idéntica en forma a la que
+/// Una fila de `TrackList`, idéntica en forma a la que
 /// devolverán playlist, mix, liked songs y búsqueda.
 class TrackListItemResponse {
   const TrackListItemResponse({
@@ -558,7 +558,7 @@ class TrackListItemResponse {
       // Aditivo (M14 QF3): un servidor anterior no lo manda, y entonces vale
       // `false` (la fila no se sondea rápido por una cola que no sabemos propia).
       acquisitionJob: json['acquisition_job'] == true,
-      // Aditivo (D-258): sólo las filas servidas desde la copia de un álbum
+      // Aditivo: sólo las filas servidas desde la copia de un álbum
       // externo lo traen, y sólo cuando el proveedor ya no las tiene.
       upstreamAvailable: _upstreamAvailableFromField(json['upstream']),
     );
@@ -610,17 +610,17 @@ class TrackListItemResponse {
   final TrackFailureResponse? failure;
   final List<TrackAction> availableActions;
 
-  /// `audio.asset_id` (ADR-0011 §7.1), o `null` si la fila manda `audio:
-  /// null` -- "no hay bytes a los que apuntar" (P7, M17).
+  /// `audio.asset_id`, o `null` si la fila manda `audio:
+  /// null` -- "no hay bytes a los que apuntar".
   final String? assetId;
 
-  /// `audio.duration_ms` (D-126): la duración medida del fichero, o `null`
+  /// `audio.duration_ms`: la duración medida del fichero, o `null`
   /// si la fila manda `audio: null` o no trae ese campo -- una pista sin
   /// descargar no tiene fichero del que medir.
   final int? measuredDurationMs;
 }
 
-/// `idle` / `loading` / `playing` / `paused` / `error` (ADR-0011 §10.3):
+/// `idle` / `loading` / `playing` / `paused` / `error`:
 /// los nombres del wire coinciden letra a letra con `PlaybackState.name`,
 /// así que no hace falta una tabla explícita como la de `Availability`.
 /// Un valor no reconocido cae a `idle`, el estado inerte.

@@ -12,7 +12,7 @@ class AuthTokens {
     required this.sessionId,
   });
 
-  /// Cadena opaca de 256 bits de entropía (ADR-0006 §5). Nunca se expone por
+  /// Cadena opaca de 256 bits de entropía. Nunca se expone por
   /// [toString]: un `print` de estado o un volcado en una excepción no debe
   /// entregar la credencial.
   final String accessToken;

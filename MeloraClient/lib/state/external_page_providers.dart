@@ -1,4 +1,4 @@
-/// Proveedores de las páginas externas de artista, álbum y género (M7 §3.1.1).
+/// Proveedores de las páginas externas de artista, álbum y género.
 ///
 /// `FutureProvider.family` por `browse_id`: una página es una lectura puntual
 /// sin estado propio, y `autoDispose` hace que reabrirla vuelva a pedirla (el
@@ -212,7 +212,7 @@ int albumPageRequestOrder(AlbumPage page) =>
     _albumPageRequestOrder[page] ?? albumPagesRequested + 1;
 
 /// Lee la página del álbum y deja lo que el servidor dice de «guardado» en los
-/// overrides de guardados (D-195): un álbum quitado desde otro dispositivo se
+/// overrides de guardados: un álbum quitado desde otro dispositivo se
 /// ve quitado al releerlo. El billete se toma antes de enviar la petición, así
 /// que un guardado en vuelo o posterior a la petición no se retira.
 Future<ExternalPageResult<AlbumPage>> _readAlbumPage(

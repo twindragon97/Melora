@@ -14,9 +14,9 @@
 ///   2 x [playbackTickInterval]. Un salto mayor o negativo (seek) no suma; la
 ///   pausa tampoco, porque no hay avance.
 /// - Si la sesión privada estuvo activa en cualquier momento de la
-///   reproducción, queda marcada y nunca emite (D-170); la marca no se quita
+///   reproducción, queda marcada y nunca emite; la marca no se quita
 ///   al desactivarla. Activarla después de cualificar no retira una escucha
-///   ya emitida (D-174).
+///   ya emitida.
 /// - Una escucha en curso se descarta si cambia el usuario de la sesión (su
 ///   `user?.id`, como la cola de envío): nunca se emite con el de otro. Una
 ///   fase transitoria con el mismo usuario no la descarta.
@@ -61,10 +61,10 @@ class CompletedListen {
   final PlaybackContext context;
 }
 
-/// Pista más larga que esto para poder contar (D-167).
+/// Pista más larga que esto para poder contar.
 const int listenMinimumTrackDurationMs = 30000;
 
-/// Tope del tiempo exigido, aunque la pista sea larga (D-167).
+/// Tope del tiempo exigido, aunque la pista sea larga.
 const int listenMaximumRequiredPlayedMs = 240000;
 
 typedef ListenSink = void Function(CompletedListen listen);

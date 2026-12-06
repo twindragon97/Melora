@@ -1,5 +1,5 @@
 /// Mantiene sincronizados el volumen de la app y el de la sesión del sistema
-/// operativo en los dos sentidos (ADR-0026).
+/// operativo en los dos sentidos.
 ///
 /// - App -> sistema: [request] guarda el valor deseado y lo aplica; si la
 ///   sesión no existe todavía, queda pendiente y cada sondeo lo reintenta.

@@ -1,4 +1,4 @@
-/// Cableado Riverpod de la reproducción real (M17 P7, ADR-0018).
+/// Cableado Riverpod de la reproducción real.
 ///
 /// Vive en `state/` y no en `playback/` a propósito: es el único fichero de
 /// este bloque que conoce `ToastController` y `AppStrings` -- el paquete de
@@ -81,7 +81,7 @@ Future<void> playRealAudioForAsset({
   await readPlayer().play(baseUrl: baseUrl, assetId: assetId);
 }
 
-/// Volumen de la sesión del sistema (ADR-0026). Nulo por defecto -- también en
+/// Volumen de la sesión del sistema. Nulo por defecto -- también en
 /// pruebas --; `main.dart` lo sustituye en Windows.
 final Provider<SessionVolume?> sessionVolumeProvider = Provider<SessionVolume?>(
   (Ref ref) => null,

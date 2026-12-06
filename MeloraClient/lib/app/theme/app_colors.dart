@@ -9,7 +9,7 @@ import 'app_palette.dart';
 /// Ningún widget declara un color literal: todo color visible en la app
 /// sale de aquí.
 ///
-/// Cada token se resuelve contra la paleta activa (ADR-0045), así que **no son
+/// Cada token se resuelve contra la paleta activa, así que **no son
 /// constantes de compilación**: no pueden ir dentro de una expresión `const` ni
 /// guardarse en un `static final`, que congelaría la paleta del primer uso.
 /// Solo [activate] escribe la paleta, y solo lo llaman `ThemeScope` y el

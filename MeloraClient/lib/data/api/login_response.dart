@@ -2,7 +2,7 @@
 /// (`docs/specifications/m3-login.md` §3.2). Parseo tolerante a mano
 /// (ADR-0016 punto 9: sin generación de código): un campo que este modelo no
 /// lee se ignora, y cualquier campo con un tipo inesperado cae a un valor por
-/// defecto seguro en vez de lanzar (ADR-0011 §1). `AuthRepository` decide,
+/// defecto seguro en vez de lanzar. `AuthRepository` decide,
 /// aparte, si los campos obligatorios llegaron con contenido: este modelo
 /// solo parsea, no valida (mismo reparto que `HandshakeResponse`).
 library;

@@ -1,4 +1,4 @@
-/// El estado de "Needs your pick" contra el servidor real (M12).
+/// El estado de "Needs your pick" contra el servidor real.
 ///
 /// Sustituye a los mocks de `CatalogController.candidatesOf` y al
 /// `choosePick` simulado de M0 (retirado en M14 C3b), que M0 construyó para

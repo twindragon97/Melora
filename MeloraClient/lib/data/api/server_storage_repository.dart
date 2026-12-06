@@ -3,7 +3,7 @@
 /// Solo lo pide quien tiene `server.status.read`. La tarjeta «Server free
 /// space» no enseña errores: cualquier fallo (403, 503 `storage_unavailable`,
 /// red, cuerpo raro) se traduce a `null` y la tarjeta muestra «—». Nunca se
-/// inventa un número (D-37).
+/// inventa un número.
 library;
 
 import 'package:dio/dio.dart';

@@ -5,7 +5,7 @@
 /// Misma plantilla que `external_album_screen.dart` (C10). Seguir sólo si el
 /// servidor anuncia `follow_artist` (M10 C19, D-203), por `browse_id`; sin
 /// reproducir todo ni aleatorio, y sin imagen (placeholder de D-143). Los `singles` van dentro de
-/// "Discography", después de los álbumes (D-158).
+/// "Discography", después de los álbumes.
 library;
 
 import 'dart:async';

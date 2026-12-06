@@ -4,7 +4,7 @@
 ///
 /// Vive aparte de `LibrarySavesController` porque su ciclo es otro: aquél
 /// guarda el estado de cada pista (likes, vuelta atrás); esto guarda una lista
-/// que se relee al abrir la pantalla (D-195). Quitar un like **no** muta esta
+/// que se relee al abrir la pantalla. Quitar un like **no** muta esta
 /// lista: la pantalla filtra por el estado vivo de `LibrarySavesController`,
 /// así la fila desaparece al momento y, si la escritura falla, vuelve sola.
 ///
@@ -184,7 +184,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     } while (cursor != null);
   }
 
-  /// Relectura **silenciosa** para el aviso de «loved» (R103): pide todas las
+  /// Relectura **silenciosa** para el aviso de «loved»: pide todas las
   /// páginas en local sin tocar [LikedSongsState.entries] y, al terminar, las
   /// sustituye de una vez. Con Liked abierta la lista no encoge ni salta el
   /// scroll mientras carga, que es lo que hacía [reload] a cada aviso.
@@ -205,7 +205,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   bool _isRereadDeferred = false;
 
   /// Sube con cada [applyDownloadResult]: si cambia durante una relectura, lo
-  /// que ésta trae es anterior a ese resultado y se vuelve a pedir (R113).
+  /// que ésta trae es anterior a ese resultado y se vuelve a pedir.
   int _downloadResultCount = 0;
 
   Future<void> _rereadInPlace() async {
@@ -214,7 +214,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       return;
     }
     // Antes que `hasLoaded`: un aviso que llega durante el primer `reload`,
-    // antes de su primera página, también se pospone (R117).
+    // antes de su primera página, también se pospone.
     if (state.isLoading) {
       _isRereadDeferred = true;
       return;
@@ -319,7 +319,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       ref.read(librarySavesControllerProvider.notifier);
 
   /// Lo que el servidor dice de cada fila de la página pasa a
-  /// `LibrarySavesController` (D-195): el override de un like quitado o dado
+  /// `LibrarySavesController`: el override de un like quitado o dado
   /// desde otro dispositivo no puede ocultar o mostrar la fila hasta cerrar
   /// sesión.
   /// Estar en esta lista es un like por definición, como ya da por hecho la
@@ -343,7 +343,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       return;
     }
     // Antes de la salida temprana: la pista puede estar sólo en una página que
-    // una relectura en curso ya trae congelada (R116).
+    // una relectura en curso ya trae congelada.
     _downloadResultCount++;
     if (!state.entries.any(
       (LikedTrackEntry entry) => entry.row.track.id == trackId,

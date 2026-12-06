@@ -1,4 +1,4 @@
-/// Repositorio de `POST /api/v1/media/tickets` (ADR-0011 §7.2, M17 P7).
+/// Repositorio de `POST /api/v1/media/tickets`.
 ///
 /// Mismo patrón que `matching_repository.dart` y `downloads_repository.dart`:
 /// reutiliza el `Dio` de sesión, así que `SessionInterceptor` adjunta el
@@ -16,8 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 import 'media_tickets_responses.dart';
 
-/// Perfiles aceptados en v1 (ADR-0011 §7.2): `original` y `high`, nada más.
-/// P7 solo pide `original` -- la preferencia de calidad (D-72) es de una
+/// Perfiles aceptados en v1: `original` y `high`, nada más.
+/// P7 solo pide `original` -- la preferencia de calidad es de una
 /// fase posterior.
 const String kDefaultAudioTicketProfile = 'original';
 

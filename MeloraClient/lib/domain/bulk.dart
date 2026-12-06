@@ -3,7 +3,7 @@
 /// el dominio no puede depender de `data/` (HTTP) ni de `state/`.
 library;
 
-/// Estado derivado de un lote (§4, ADR-0005 §16.10).
+/// Estado derivado de un lote.
 enum BulkState {
   inProgress('in_progress'),
   completed('completed'),
@@ -32,7 +32,7 @@ enum BulkState {
   bool get isActive => this == inProgress || this == waitingForChoices;
 }
 
-/// `active_bulk: {id, state}` de las listas (§4): decide entre "Download all"
+/// `active_bulk: {id, state}` de las listas: decide entre "Download all"
 /// y "Cancel download".
 class ActiveBulk {
   const ActiveBulk({required this.id, required this.state});
@@ -54,7 +54,7 @@ class ActiveBulk {
   }
 }
 
-/// Tipo de lista que se descarga entera (§4).
+/// Tipo de lista que se descarga entera.
 enum BulkSourceKind {
   playlist('playlist'),
   album('album'),
@@ -65,7 +65,7 @@ enum BulkSourceKind {
   /// Álbum del proveedor; el id es el `browseId` de YouTube Music.
   externalAlbum('external_album'),
 
-  /// Un mix generado para el usuario (M23b); el id es el del mix.
+  /// Un mix generado para el usuario; el id es el del mix.
   mix('mix'),
 
   /// Un `kind` que este cliente no conoce. Solo se lee, nunca se envía.

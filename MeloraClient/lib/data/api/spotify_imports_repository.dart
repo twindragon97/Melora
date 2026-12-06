@@ -57,7 +57,7 @@ class AlreadyImportedPlaylist {
   final DateTime importedAt;
 }
 
-/// Respuesta de `POST /preview` (§1.2). No lleva portada de Spotify [DM-5].
+/// Respuesta de `POST /preview`. No lleva portada de Spotify [DM-5].
 class SpotifyImportPreview {
   const SpotifyImportPreview({
     required this.spotifyId,
@@ -142,7 +142,7 @@ enum SpotifyImportState {
   };
 }
 
-/// `failure_class` (§1.4). Una clase que este cliente no conoce cae a
+/// `failure_class`. Una clase que este cliente no conoce cae a
 /// [unavailable], que es un texto genérico y honesto.
 enum SpotifyImportFailure {
   notFound,
@@ -168,7 +168,7 @@ enum SpotifyImportFailure {
   };
 }
 
-/// `counts` (§1.4). En `reading` todo vale 0 y `total` es `null`.
+/// `counts`. En `reading` todo vale 0 y `total` es `null`.
 class SpotifyImportCounts {
   const SpotifyImportCounts({
     this.total,
@@ -211,7 +211,7 @@ class SpotifyImportCounts {
   final int downloadFailed;
 }
 
-/// Un trabajo de importación (§1.4).
+/// Un trabajo de importación.
 class SpotifyImport {
   const SpotifyImport({
     required this.id,
@@ -270,7 +270,7 @@ class SpotifyImport {
   final DateTime? finishedAt;
 }
 
-/// Una candidata de álbum cuando la coincidencia no es de confianza (§1.6).
+/// Una candidata de álbum cuando la coincidencia no es de confianza.
 class SpotifyAlbumCandidate {
   const SpotifyAlbumCandidate({
     required this.browseId,
@@ -322,7 +322,7 @@ class SpotifyAlbumChoose extends SpotifyAlbumLinkOutcome {
   final List<SpotifyAlbumCandidate> candidates;
 }
 
-/// Resultado de un enlace de canción (§1.7).
+/// Resultado de un enlace de canción.
 sealed class SpotifyTrackLinkOutcome {
   const SpotifyTrackLinkOutcome();
 }
@@ -388,10 +388,10 @@ enum SpotifyImportErrorCode {
   playlistLimitReached,
 
   /// 429 `external.rate_limited`: el cupo de YouTube Music, al guardar el
-  /// álbum de un enlace (§1.6).
+  /// álbum de un enlace.
   providerRateLimited,
 
-  /// 503 `provider_unavailable`: YouTube Music no contesta (§1.6).
+  /// 503 `provider_unavailable`: YouTube Music no contesta.
   providerUnavailable,
 
   /// 422 `library.album_not_importable`.
@@ -692,7 +692,7 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
         return SpotifyImportErrorCode.alreadyImported;
       case 'playlist.limit_reached':
         return SpotifyImportErrorCode.playlistLimitReached;
-      // Códigos del guardado de álbumes externos que `linkAlbum` repite (§1.6).
+      // Códigos del guardado de álbumes externos que `linkAlbum` repite.
       case 'external.rate_limited':
         return SpotifyImportErrorCode.providerRateLimited;
       case 'provider_unavailable':

@@ -1,4 +1,4 @@
-/// Ámbito raíz del idioma (ADR-0045): fija el idioma activo de [AppCatalog] a
+/// Ámbito raíz del idioma: fija el idioma activo de [AppCatalog] a
 /// partir del que resuelve `MaterialApp` —el forzado por el usuario o, si no
 /// hay ninguno, el del sistema— y repinta lo ya construido cuando cambia.
 ///

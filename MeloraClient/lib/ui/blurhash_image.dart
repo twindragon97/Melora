@@ -18,7 +18,7 @@ class DecodedBlurHash {
   final Color averageColor;
 }
 
-/// Decodificador BlurHash propio en Dart puro (ADR-0030, D-249), con caché en
+/// Decodificador BlurHash propio en Dart puro, con caché en
 /// memoria por la cadena del hash. Igual en Windows y Android.
 class BlurHashDecoder {
   BlurHashDecoder._();

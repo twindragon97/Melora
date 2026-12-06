@@ -494,7 +494,7 @@ class _ArtistMergeConfirmDialogState
   final TextEditingController _reason = TextEditingController();
   bool _isMerging = false;
 
-  /// Persiste hasta el siguiente intento: un toast se perdería (R3).
+  /// Persiste hasta el siguiente intento: un toast se perdería.
   MergeFailure? _failure;
 
   @override

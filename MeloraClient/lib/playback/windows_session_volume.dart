@@ -1,4 +1,4 @@
-/// [SessionVolume] sobre Windows Core Audio (ADR-0026): busca, entre las
+/// [SessionVolume] sobre Windows Core Audio: busca, entre las
 /// sesiones del dispositivo de salida predeterminado, la de este proceso y
 /// usa su `ISimpleAudioVolume`, que es lo que controla la fila del mezclador.
 ///
@@ -122,7 +122,7 @@ class WindowsSessionVolume implements SessionVolume {
 
   /// Enumera las sesiones del dispositivo predeterminado y devuelve la de este
   /// proceso (una nueva referencia) con su identidad, o `null`. Se asume una
-  /// sola sesión por proceso: libmpv usa la sesión predeterminada (ADR-0026).
+  /// sola sesión por proceso: libmpv usa la sesión predeterminada.
   LocatedSession<ISimpleAudioVolume>? _findSession() {
     final int ownProcessId = GetCurrentProcessId();
     final IMMDeviceEnumerator enumerator = createInstance<IMMDeviceEnumerator>(

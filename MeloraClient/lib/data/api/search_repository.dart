@@ -1,4 +1,4 @@
-/// Repositorio de búsqueda (M7 §3.1): `GET /api/v1/search?q=&type=`.
+/// Repositorio de búsqueda: `GET /api/v1/search?q=&type=`.
 ///
 /// Session-only, igual que el catálogo: reutiliza el `Dio` de sesión
 /// (`sessionDioProvider`), que ya adjunta el `Bearer` y refresca el token.

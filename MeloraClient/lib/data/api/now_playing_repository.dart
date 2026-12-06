@@ -32,7 +32,7 @@ class DioNowPlayingRepository implements NowPlayingRepository {
       );
     } on DioException {
       // Descartado a propósito: un aviso de «ahora suena» perdido no se ve ni
-      // se reintenta (§9.6).
+      // se reintenta.
     }
   }
 }

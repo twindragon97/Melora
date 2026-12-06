@@ -72,7 +72,7 @@ class _AdminDownloadsQueueViewState
   String? _selectedAccountName;
 
   /// Última cola que llegó bien: si una relectura falla se sigue pintando con
-  /// el aviso encima, en vez de sustituir las cifras por el error (R4). El 403
+  /// el aviso encima, en vez de sustituir las cifras por el error. El 403
   /// sí la borra: ya no hay nada que la persona pueda ver. Lleva el sello de la
   /// sesión con que se leyó y solo se usa si sigue siendo la actual.
   AdminQueueReading? _lastGood;
@@ -162,7 +162,7 @@ class _AdminDownloadsQueueViewState
       _applyQueue(event.queue);
     } else if (event is RealtimeHello && !_isForbidden) {
       // El stream se abrió o reabrió: la API pudo perder la anotación, y un
-      // `GET` con `register=true` la rehace (§1.5).
+      // `GET` con `register=true` la rehace.
       ref.invalidate(adminDownloadsQueueLiveProvider);
     }
   }
@@ -1235,7 +1235,7 @@ class _PausedNote extends StatelessWidget {
 }
 
 /// Una espera no se parece a una pausa ni a un fallo (ui-feedback R7): texto
-/// propio y, salvo con `reduceMotion`, un indicador (R11).
+/// propio y, salvo con `reduceMotion`, un indicador.
 class _QueueLoading extends StatelessWidget {
   const _QueueLoading();
 
@@ -1271,7 +1271,7 @@ class _QueueLoading extends StatelessWidget {
   }
 }
 
-/// Error persistente (R4), con «Try again» si reintentar puede servir.
+/// Error persistente, con «Try again» si reintentar puede servir.
 class _QueueError extends StatelessWidget {
   const _QueueError({required this.message, this.onRetry});
 

@@ -43,7 +43,7 @@ class PersonalizationSettingsState {
   /// valor confirmado, una relectura fallida se ignora sin alarma.
   final bool hasReadFailed;
 
-  /// Marca persistente (R4): la última escritura falló. Se apaga con la
+  /// Marca persistente: la última escritura falló. Se apaga con la
   /// siguiente pulsación; una relectura no la borra.
   final bool hasWriteFailed;
 
@@ -163,7 +163,7 @@ class PersonalizationSettingsController
       }
       _confirmed = result.useListeningHistory;
       _isConfirmedDoubtful = false;
-      // La marca de fallo sobrevive a la relectura (R4): el usuario puede no
+      // La marca de fallo sobrevive a la relectura: el usuario puede no
       // haber visto el aviso. Se apaga con la siguiente pulsación. Salvo la
       // duda: esta lectura la resuelve. Si el servidor tiene lo intentado no
       // hubo fallo; si no, queda la marca con el texto de «deshecho».

@@ -220,7 +220,7 @@ GoRouter buildMobileRouter() {
           ),
           StatefulShellBranch(
             // Una rama con `AlbumScreen` necesita saber cuándo vuelve a ser la
-            // visible tras desechar la que la tapaba (ADR-0009 §1).
+            // visible tras desechar la que la tapaba.
             observers: <NavigatorObserver>[
               albumRouteObservers[libraryBranchObserver],
             ],

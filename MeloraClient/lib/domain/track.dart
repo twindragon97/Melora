@@ -6,7 +6,7 @@ library;
 /// (likes, guardados, seguidos) y del estado de reproducción.
 ///
 /// Sus siete miembros son también el vocabulario de
-/// `track_list_item.availability` (ADR-0011 §10.2, M6 §4): `wireValue`
+/// `track_list_item.availability`: `wireValue`
 /// fija esa correspondencia. **No** es el vocabulario del recurso
 /// compartido `track.availability` (ADR-0011 §8: `metadata_only` /
 /// `available` / `unavailable`, tres valores distintos, sin estado en
@@ -58,7 +58,7 @@ const Set<String> _unmeasurableDownloadPhases = <String>{
 };
 
 /// Fracción 0-1 de una barra de descarga, o `null` si no hay progreso medible
-/// (D-225) y toca la barra indeterminada. Único criterio de las filas de
+/// y toca la barra indeterminada. Único criterio de las filas de
 /// Descargas y de las filas de listas.
 ///
 /// [percentFraction] ya viene en 0-1. Si falta o no es finito se usa
@@ -286,7 +286,7 @@ class Track {
   final String variantKey;
   final AudioFormatInfo? format;
 
-  /// `track.audio.asset_id` (ADR-0011 §7.1): a qué asset de la pool
+  /// `track.audio.asset_id`: a qué asset de la pool
   /// compartida pedir el ticket de reproducción. `null` cuando no hay bytes
   /// a los que apuntar -- el catálogo simulado de M0 nunca lo rellena, y el
   /// real lo manda `null` para cualquier pista que no esté `available`.
@@ -296,7 +296,7 @@ class Track {
   /// (su [id] es el `video_id`). Se reconoce por [variantKey] vacío: el
   /// servidor exige `variant_key` en toda `TrackResponse` y el catálogo
   /// simulado lo rellena, mientras que `externalTrackListItem` lo deja `''`.
-  /// Sin id de catálogo no hay a qué dar like (D-188).
+  /// Sin id de catálogo no hay a qué dar like.
   bool get isExternal => variantKey.isEmpty;
 
   /// "Artista · Álbum", o solo el artista si la pista no tiene álbum.

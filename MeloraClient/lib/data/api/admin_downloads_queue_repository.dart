@@ -104,7 +104,7 @@ class AdminQueuePauseAuthorDeleted extends AdminQueuePauseAuthor {
   const AdminQueuePauseAuthorDeleted();
 }
 
-/// Pausa global puesta por un administrador (M24c-2).
+/// Pausa global puesta por un administrador.
 class AdminQueuePause {
   const AdminQueuePause({
     required this.isPaused,
@@ -251,7 +251,7 @@ class AdminQueuePauseFailure extends AdminQueuePauseResult {
   const AdminQueuePauseFailure();
 }
 
-/// El cuerpo de un `200` de «Maximum parallel jobs» (M24c-3).
+/// El cuerpo de un `200` de «Maximum parallel jobs».
 class AdminQueueParallelSetting {
   const AdminQueueParallelSetting({
     required this.maxParallelJobs,
@@ -474,8 +474,8 @@ class AdminAccountJob {
   );
 }
 
-/// El cuerpo de un `200` de la ficha de una cuenta (§4.2); también el del
-/// evento `admin.downloads_account.changed` (§4.3).
+/// El cuerpo de un `200` de la ficha de una cuenta; también el del
+/// evento `admin.downloads_account.changed`.
 class AdminAccountQueue {
   const AdminAccountQueue({
     required this.account,
@@ -503,13 +503,13 @@ class AdminAccountQueue {
   final List<AdminAccountJob> jobs;
   final DateTime generatedAt;
 
-  /// Si la reserva de admin es mayor que 0 (§7.3). Con concurrencia 1 o con el freno en vigor es falso, y
+  /// Si la reserva de admin es mayor que 0. Con concurrencia 1 o con el freno en vigor es falso, y
   /// «Download next» no tendría efecto (D-345 Q2, D-355).
   final bool downloadNextAvailable;
 }
 
 /// Pone [next] sobre [previous] conservando las URL de carátula ya firmadas.
-/// El evento en tiempo real lleva `artwork` sin `url` (§4.3): si el
+/// El evento en tiempo real lleva `artwork` sin `url`: si el
 /// `artwork_id` es el mismo que el del job anterior, se conserva su
 /// `urlTemplate` y su caducidad en vez de dejar la fila sin imagen.
 AdminAccountQueue mergeAccountQueueArtwork(
@@ -634,7 +634,7 @@ class AdminDownloadsQueueRepository {
     }
   }
 
-  /// Ficha de una cuenta (§4.2). [register] anota el interés de la sesión en
+  /// Ficha de una cuenta. [register] anota el interés de la sesión en
   /// esa cuenta 90 s, reemplazando el anterior.
   Future<AdminAccountQueueResult> fetchAccountQueue({
     required String baseUrl,
@@ -737,7 +737,7 @@ class AdminDownloadsQueueRepository {
     }
   }
 
-  /// `POST .../failed-jobs/retry` con `{"expected": n}` (§6.2): [expected] es
+  /// `POST .../failed-jobs/retry` con `{"expected": n}`: [expected] es
   /// el número de reintentables que el administrador vio al confirmar.
   Future<AdminRetryFailedResult> retryFailedJobs({
     required String baseUrl,
@@ -783,13 +783,13 @@ class AdminDownloadsQueueRepository {
     }
   }
 
-  /// `PUT .../jobs/{id}/priority`: «Download next» (§7.3), sin cuerpo.
+  /// `PUT .../jobs/{id}/priority`: «Download next», sin cuerpo.
   Future<AdminJobPriorityResult> setJobPriority({
     required String baseUrl,
     required String jobId,
   }) => _changeJobPriority(baseUrl, jobId, prioritise: true);
 
-  /// `DELETE .../jobs/{id}/priority`: «Remove priority» (§7.3), sin cuerpo.
+  /// `DELETE .../jobs/{id}/priority`: «Remove priority», sin cuerpo.
   Future<AdminJobPriorityResult> clearJobPriority({
     required String baseUrl,
     required String jobId,

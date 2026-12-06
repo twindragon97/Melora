@@ -154,7 +154,7 @@ class DioExternalDownloadRepository implements ExternalDownloadRepository {
         data: <String, dynamic>{
           'video_id': videoId,
           // Sin el campo el servidor usa `skip`; sólo el Try again explícito
-          // pide reencolar un fallo previo (ADR-0020 §6).
+          // pide reencolar un fallo previo.
           if (retryFailed) 'on_failed': 'retry',
         },
       );

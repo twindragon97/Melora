@@ -192,7 +192,7 @@ class _GridTile extends StatelessWidget {
   final VoidCallback onTap;
 
   /// Segunda línea bajo el título. Los artistas del prototipo no la llevan (su portada
-  /// redonda ya dice lo que son, D:L533-535); los seguidos llevan «N albums» (D-193).
+  /// redonda ya dice lo que son, D:L533-535); los seguidos llevan «N albums».
   final String? subtitle;
 
   /// Nombre centrado bajo una portada redonda, como los artistas del
@@ -250,7 +250,7 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
   @override
   void initState() {
     super.initState();
-    // Recarga al abrir la pestaña (D-182); si falla, lo cargado se queda.
+    // Recarga al abrir la pestaña; si falla, lo cargado se queda.
     Future<void>.microtask(() {
       if (mounted) {
         unawaited(ref.read(playlistsControllerProvider.notifier).reload());
@@ -336,7 +336,7 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
   }
 }
 
-/// Tarjeta de Library → Albums (§7.13): el externo abre la página viva por
+/// Tarjeta de Library → Albums: el externo abre la página viva por
 /// `browse_id`, sin portada propia (iniciales), con el artista del proveedor.
 Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
   final (String, String) target = (
@@ -357,7 +357,7 @@ Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
   );
 }
 
-/// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de
+/// Tarjeta de Library → Artists: con `browse_id` abre la página viva de
 /// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
 Widget _artistTile(BuildContext context, LibraryArtistItem item) {
   final FollowedArtistEntry? catalog = item.catalogEntry;
@@ -414,7 +414,7 @@ class _AlbumsState extends ConsumerState<_Albums> {
   @override
   void initState() {
     super.initState();
-    // Relee al abrir la pestaña (D-195); si falla, lo cargado se queda.
+    // Relee al abrir la pestaña; si falla, lo cargado se queda.
     Future<void>.microtask(_reload);
   }
 
@@ -514,7 +514,7 @@ class _ArtistsState extends ConsumerState<_Artists> {
   @override
   void initState() {
     super.initState();
-    // Relee al abrir la pestaña (D-195); si falla, lo cargado se queda.
+    // Relee al abrir la pestaña; si falla, lo cargado se queda.
     Future<void>.microtask(_reload);
   }
 

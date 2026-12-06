@@ -26,7 +26,7 @@ class TrackTableHeader extends StatelessWidget {
   final bool showCancelColumn;
 
   /// Con [onSort], las columnas #, Title, Album y Time se pulsan para ordenar
-  /// la vista (D-176) y [sort] marca la activa. «#» vuelve al orden guardado.
+  /// la vista y [sort] marca la activa. «#» vuelve al orden guardado.
   final PlaylistViewSort? sort;
   final ValueChanged<PlaylistViewSortKey>? onSort;
 

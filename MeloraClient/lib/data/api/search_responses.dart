@@ -34,7 +34,7 @@ enum SearchType {
   String get wireValue => name;
 }
 
-/// `external.status` (§3.1). Con algo distinto de [ok] los bloques
+/// `external.status`. Con algo distinto de [ok] los bloques
 /// `not_on_your_server_yet` vienen vacíos y la respuesta sigue siendo `200`
 /// con lo local: la pantalla debe poder decir que lo externo no está.
 enum ExternalStatus {
@@ -90,7 +90,7 @@ class ExternalTrackRow {
   final int? durationMs;
   final bool explicit;
 
-  /// `download_state` de las filas del álbum externo (M14 §4): `queued`,
+  /// `download_state` de las filas del álbum externo: `queued`,
   /// `matching`, `needs_pick`, `failed` o `not_available`. Ausente o
   /// desconocido es `not_available`.
   final Availability downloadState;
@@ -162,7 +162,7 @@ class ExternalAlbumRow {
 }
 
 /// Un bloque de resultados: lo que ya está en el servidor y, aparte, lo que
-/// el proveedor tiene y el servidor no (§3.1). Son dos listas con dos
+/// el proveedor tiene y el servidor no. Son dos listas con dos
 /// acciones distintas, nunca una mezclada.
 class SearchBucket<LocalRow, ExternalRow> {
   const SearchBucket({
@@ -191,7 +191,7 @@ enum TopResultKind {
   }
 }
 
-/// `top_result` (D-156). [item] es **una de las filas** del contrato, local o
+/// `top_result`. [item] es **una de las filas** del contrato, local o
 /// externa; qué tipo concreto es sale de [kind] y de la forma de la fila:
 ///
 /// - `track`: [TrackListItemResponse] (local) o [ExternalTrackRow].
@@ -410,7 +410,7 @@ List<String> _stringList(Object? value) {
   return value.whereType<String>().toList(growable: false);
 }
 
-// --- Páginas externas de artista y álbum (M7 §3.1.1, D-155) ---
+// --- Páginas externas de artista y álbum ---
 
 /// Pista de `top_tracks` / `tracks`: o la fila del catálogo (reproducible) o la
 /// fila externa (Download). Se distinguen por la clave `track`, que sólo trae
@@ -456,7 +456,7 @@ class ExternalArtistHeader {
       monthlyListeners: _optionalText(json['monthly_listeners']),
       description: _nonBlankText(json['description']),
       artwork: ServerArtwork.tryParse(json['artwork']),
-      // Aditivo (M23c E2): ausente o null = servidor anterior o artista que
+      // Aditivo: ausente o null = servidor anterior o artista que
       // el catálogo no tiene; sin id no hay radio.
       catalogArtistId: rawCatalogId is String && rawCatalogId.isNotEmpty
           ? rawCatalogId
@@ -471,7 +471,7 @@ class ExternalArtistHeader {
   final String browseId;
   final String name;
 
-  /// Texto tal cual lo manda el proveedor (D-52) o `null`.
+  /// Texto tal cual lo manda el proveedor o `null`.
   final String? monthlyListeners;
 
   /// Texto plano de «About» (párrafos separados por una línea en blanco), o
@@ -597,7 +597,7 @@ class ExternalArtistPage {
   final ExternalStatus externalStatus;
 }
 
-/// `GET /api/v1/genres/{genre}` (§3.1.3). Sin cabecera propia: el nombre del
+/// `GET /api/v1/genres/{genre}`. Sin cabecera propia: el nombre del
 /// género lo pone el cliente. Con [externalStatus] distinto de `ok` el
 /// servidor responde `200` con `tracks: []`.
 class ExternalGenrePage {

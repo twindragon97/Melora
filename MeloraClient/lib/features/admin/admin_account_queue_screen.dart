@@ -1124,7 +1124,7 @@ class _AccountQueueLoading extends StatelessWidget {
   }
 }
 
-/// Error persistente (R4), con «Try again» si reintentar puede servir.
+/// Error persistente, con «Try again» si reintentar puede servir.
 class _AccountQueueError extends StatelessWidget {
   const _AccountQueueError({required this.message, this.onRetry});
 

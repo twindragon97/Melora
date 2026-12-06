@@ -95,7 +95,7 @@ class DuplicateArtistSummary {
   });
 
   /// Un lado de la lista de candidatos. Lanza si falta un campo obligatorio,
-  /// `track_count` incluido (D-378); el repositorio lo traduce a fallo.
+  /// `track_count` incluido; el repositorio lo traduce a fallo.
   factory DuplicateArtistSummary.fromJson(Map<String, dynamic> json) =>
       DuplicateArtistSummary(
         id: json['id'] as String,
@@ -118,7 +118,7 @@ class DuplicateArtistSummary {
   final String name;
   final ServerArtwork? artwork;
 
-  /// Pistas vivas del artista (D-378). Lo calcula el servidor con la misma
+  /// Pistas vivas del artista. Lo calcula el servidor con la misma
   /// definición que la vista previa: el cliente no lo deriva de nada. `null`
   /// solo en el historial.
   final int? trackCount;
@@ -378,7 +378,7 @@ class MergeArtistDetail {
   final ServerArtwork? artwork;
   final String? youtubeChannelId;
 
-  /// Identificador efectivo (D-376): el servidor decide de dónde sale.
+  /// Identificador efectivo: el servidor decide de dónde sale.
   final String? mbid;
   final int trackCount;
   final int albumCount;

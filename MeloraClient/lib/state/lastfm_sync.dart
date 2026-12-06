@@ -7,11 +7,11 @@
 ///
 /// 1. llega `account.link_changed` de `lastfm` (el aviso no lleva datos);
 /// 2. el canal se reconecta (`hello`): pudo perderse un aviso;
-///    En 1 (de `lastfm`) y `lastfm.loved_sync.changed` (M22b) se avisa además a
+///    En 1 (de `lastfm`) y `lastfm.loved_sync.changed` se avisa además a
 ///    la vista de Liked Songs, si está montada, agrupando avisos seguidos
 ///    (el `hello` ya lo cubre la propia vista);
 /// 3. la app vuelve a primer plano con un pendiente abierto: confirma en
-///    silencio (D-290) en vez de releer;
+///    silencio en vez de releer;
 /// 4. hay un pendiente y el canal no está abierto: sondeo de respaldo cada
 ///    [lastFmBackupInterval] que se para solo al dejar de haber pendiente.
 ///
@@ -44,7 +44,7 @@ final Provider<DateTime Function()> lastFmSyncClockProvider =
     Provider<DateTime Function()>((Ref ref) => DateTime.now);
 
 /// Ventana de agrupación de las relecturas de Liked Songs por avisos de la
-/// sincronización de «loved» (D-318).
+/// sincronización de «loved».
 const Duration lovedSyncLikedRereadDelay = Duration(seconds: 1);
 
 /// Identificador de Last.fm en `account.link_changed`.
@@ -60,7 +60,7 @@ void realLastFmBackupScheduler(Duration delay, void Function() onElapsed) {
 final Provider<LastFmBackupScheduler> lastFmBackupSchedulerProvider =
     Provider<LastFmBackupScheduler>((Ref ref) => realLastFmBackupScheduler);
 
-/// Aviso «Liked cambió en el servidor» (R104): sube un contador que sólo
+/// Aviso «Liked cambió en el servidor»: sube un contador que sólo
 /// escucha la vista de Liked mientras está montada.
 final NotifierProvider<LikedRereadNotice, int> likedRereadNoticeProvider =
     NotifierProvider<LikedRereadNotice, int>(LikedRereadNotice.new);
@@ -125,7 +125,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         .listen(_onEvent);
   }
 
-  /// §2.1 y, si hay vínculo, §2.2 (M22 §2.6): los recuentos y las escuchas
+  /// §2.1 y, si hay vínculo, §2.2: los recuentos y las escuchas
   /// recientes cambian juntos. Dentro del agrupador: una ráfaga no solapa lecturas.
   Future<void> _readStatusAndRecent() async {
     final int epoch = _epoch;
@@ -194,11 +194,11 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
     }
   }
 
-  /// Liked Songs cambia cuando el servidor aplica un «loved» (D-318) o el
-  /// vínculo de Last.fm cambia sin aviso de progreso (R97). Aquí sólo se
+  /// Liked Songs cambia cuando el servidor aplica un «loved» o el
+  /// vínculo de Last.fm cambia sin aviso de progreso. Aquí sólo se
   /// publica el aviso ([likedRereadNoticeProvider]); la relectura la hace la
-  /// vista de Liked si está montada (R104). Sin vista, nadie relee: al abrirla
-  /// ya lee (D-195). El primer aviso abre una ventana de
+  /// vista de Liked si está montada. Sin vista, nadie relee: al abrirla
+  /// ya lee. El primer aviso abre una ventana de
   /// [lovedSyncLikedRereadDelay] y los demás se absorben en ella.
   void _scheduleLikedReread() {
     if (_isLikedRereadScheduled) {

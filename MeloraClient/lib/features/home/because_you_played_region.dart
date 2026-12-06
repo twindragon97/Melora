@@ -28,7 +28,7 @@ class BecauseYouPlayedRegion extends StatelessWidget {
   }
 }
 
-/// Año del álbum bajo el título; sin fecha no se inventa nada (D-32).
+/// Año del álbum bajo el título; sin fecha no se inventa nada.
 String albumYearSubtitle(DateTime? releaseDate) =>
     releaseDate?.year.toString() ?? '';
 

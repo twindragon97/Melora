@@ -25,8 +25,8 @@ class SessionListFailure extends SessionListResult {
   const SessionListFailure();
 }
 
-/// `POST /api/v1/me/sessions/revoke` (§6.2, §7.5): el conjunto cerrado y
-/// ampliable de forma aditiva que fija el contrato (ADR-0011 §5).
+/// `POST /api/v1/me/sessions/revoke`: el conjunto cerrado y
+/// ampliable de forma aditiva que fija el contrato.
 enum SessionRevokeScope {
   others,
   all;

@@ -93,14 +93,14 @@ String? resolveArtworkUrl(
   return isSameServerOrigin(resolved, base) ? resolved.toString() : null;
 }
 
-/// Vacía la caché de carátulas al cerrar sesión (D-249). Es un proveedor para
+/// Vacía la caché de carátulas al cerrar sesión. Es un proveedor para
 /// que las pruebas lo sustituyan: la implementación real usa un canal de
 /// plataforma (`getApplicationCacheDirectory`).
 final Provider<Future<void> Function()> artworkCacheClearerProvider =
     Provider<Future<void> Function()>((Ref ref) => clearArtworkCache);
 
 /// El perfil menor cuyo `maxPx` cubre [logicalSide] × [devicePixelRatio], o el
-/// mayor si ninguno llega (§3.5). `null` si no hay perfiles.
+/// mayor si ninguno llega. `null` si no hay perfiles.
 ArtworkProfile? pickArtworkProfile(
   List<ArtworkProfile> profiles,
   double logicalSide,

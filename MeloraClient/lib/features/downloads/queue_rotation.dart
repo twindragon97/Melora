@@ -170,7 +170,7 @@ Future<void> _rotate(
     unawaited(SemanticsService.sendAnnouncement(view, message, textDirection));
   }
 
-  // R1: la fila se resalta ya; la respuesta solo confirma o lo quita (R3).
+  // R1: la fila se resalta ya; la respuesta solo confirma o lo quita.
   if (highlightKey != null) {
     highlight!.mark(highlightKey);
   }

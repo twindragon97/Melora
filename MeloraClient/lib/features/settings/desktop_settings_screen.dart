@@ -7,7 +7,7 @@
 /// servidor, la administración (solo con permisos, `D-05`) y las
 /// preferencias. Las subvistas son las mismas del móvil.
 ///
-/// Lo que no existe tampoco aquí (§9.4): FLAC, copias offline, perfil público,
+/// Lo que no existe tampoco aquí: FLAC, copias offline, perfil público,
 /// "Share what I play", avisos de lanzamientos. Cada ajuste vive en un solo
 /// sitio (el idioma, en Appearance).
 library;
@@ -205,7 +205,7 @@ class _ProfileCardState extends ConsumerState<_ProfileCard> {
   @override
   void initState() {
     super.initState();
-    // La cifra de Liked sale del resumen: se relee al abrir (D-195), por si
+    // La cifra de Liked sale del resumen: se relee al abrir, por si
     // cambió desde otro dispositivo.
     Future<void>.microtask(() {
       if (mounted) {

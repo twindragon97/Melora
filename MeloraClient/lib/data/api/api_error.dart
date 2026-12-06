@@ -1,7 +1,7 @@
 /// Error de dominio traducido desde HTTP (`docs/decisions/0016-…` puntos 3 y
 /// 4). La UI decide el texto a partir de [code], nunca de [detail]: `detail`
 /// es solo diagnóstico neutro, tal y como llega del `problem+json` del
-/// servidor (ADR-0011 §2).
+/// servidor.
 library;
 
 /// Cae aquí cualquier fallo que no traiga un `code` reconocible: sin
@@ -18,7 +18,7 @@ const String kApiErrorCodeInvalidResponse = 'invalid_response';
 class ApiError {
   const ApiError({required this.code, this.status, this.detail});
 
-  /// El contrato estable (ADR-0011 §2): `client.too_old`, `rate_limited`,
+  /// El contrato estable: `client.too_old`, `rate_limited`,
   /// `api.version_unsupported`, `validation_error`, o uno de los cubos
   /// locales de arriba cuando no hay `problem+json` que traducir.
   final String code;

@@ -1,6 +1,6 @@
-/// Código de invitación: 26 caracteres Crockford (ADR-0039 §2). La app acepta
+/// Código de invitación: 26 caracteres Crockford. La app acepta
 /// el código o el enlace entero `http(s)://host[:puerto]/invite/{código}`
-/// (D-333) y lo normaliza igual que el servidor antes de preguntar nada.
+/// y lo normaliza igual que el servidor antes de preguntar nada.
 library;
 
 const int kInviteCodeLength = 26;
@@ -25,7 +25,7 @@ String extractInviteCode(String pasted) {
 }
 
 /// Mayúsculas; sin guiones ni espacios; `O` es `0` e `I` y `L` son `1`. La
-/// comparte el código de reset (M24a-4), que se normaliza igual.
+/// comparte el código de reset, que se normaliza igual.
 String canonicalizeCrockford(String text) => text
     .toUpperCase()
     .replaceAll(RegExp(r'[-\s]'), '')

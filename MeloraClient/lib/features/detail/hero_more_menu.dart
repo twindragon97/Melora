@@ -1,4 +1,4 @@
-/// Botón «…» de la cabecera de artista y de álbum (M23c D-324): abre un menú
+/// Botón «…» de la cabecera de artista y de álbum: abre un menú
 /// con las acciones de la página, hoy solo «Go to radio». Usa el mismo
 /// mecanismo que el menú de pista: hoja inferior en móvil y diálogo centrado en
 /// escritorio (`showMeloraSheet`).

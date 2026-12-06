@@ -413,7 +413,7 @@ class _LikeHeart extends ConsumerWidget {
   }
 }
 
-/// Píldora "Download" apagada de la tabla de escritorio (M6 §6.3): mismas
+/// Píldora "Download" apagada de la tabla de escritorio: mismas
 /// medidas que [_Pill], sin `onTap` y con los colores neutros de un control
 /// deshabilitado.
 class _DisabledPill extends StatelessWidget {
@@ -495,7 +495,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Etiqueta de una fila retirada del proveedor (D-258): píldora neutra, como
+/// Etiqueta de una fila retirada del proveedor: píldora neutra, como
 /// «Not on server»; el texto es la señal que no depende del color.
 class _NoLongerAvailableChip extends StatelessWidget {
   const _NoLongerAvailableChip();

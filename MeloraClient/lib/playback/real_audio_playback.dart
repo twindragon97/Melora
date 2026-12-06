@@ -1,4 +1,4 @@
-/// Reproducción real de una pista (ADR-0018, M17 P7): pide el ticket de
+/// Reproducción real de una pista: pide el ticket de
 /// audio, carga la fuente en el [AudioEngine] y la reproduce.
 ///
 /// **No** sustituye a `PlaybackController` (`state/playback_controller.dart`):
@@ -204,7 +204,7 @@ class RealAudioPlayback {
   final DateTime Function() _clock;
 
   /// Quien de verdad decide qué pasa al terminar una pista (repetir,
-  /// avanzar la cola, parar) es `PlaybackController` (D-126) -- se fija con
+  /// avanzar la cola, parar) es `PlaybackController` -- se fija con
   /// [setOnTrackEnded], no en el constructor, porque quien construye esta
   /// clase (`real_audio_playback_provider.dart`) no conoce al controlador
   /// (evita el ciclo de imports que sí conocería `PlaybackController`).
@@ -230,7 +230,7 @@ class RealAudioPlayback {
   String? _assetId;
   Duration _lastKnownPosition = Duration.zero;
 
-  /// Cuándo se emitió `play()` para el intento en curso (D-139): lo fija
+  /// Cuándo se emitió `play()` para el intento en curso: lo fija
   /// [_emitPlay], lo lee [hasPlayedLongEnough]. `null` hasta el primer
   /// intento -- un final de motor sin esto fijado no puede haber sonado
   /// nada, así que cuenta como "no tocó el mínimo".
@@ -653,7 +653,7 @@ class RealAudioPlayback {
   /// ([_hasLoadInFlight]) no se fía del motor y devuelve `_lastKnownPosition`:
   /// `play()` fija `_assetId` antes de pedir el ticket, pero el motor sigue
   /// con la fuente de la pista anterior hasta el `load()` y, en ExoPlayer, que
-  /// conserva la posición a través de `load()` (ADR-0018 §6), hasta que
+  /// conserva la posición a través de `load()`, hasta que
   /// aterriza el `seek`. Leerlo ahí pintaba la posición de otra pista. Vale 0
   /// en un `play()` nuevo y el punto de estancamiento en una recarga del
   /// vigía, que son los dos valores correctos. La ventana cubre hasta después
@@ -699,7 +699,7 @@ class RealAudioPlayback {
   }
 
   /// Registra [onTrackEnded]: se llama cuando el motor termina de verdad la
-  /// pista cargada (D-126). Lo fija `PlaybackController` para disparar su
+  /// pista cargada. Lo fija `PlaybackController` para disparar su
   /// propio `_handleTrackEnded()` -- esta clase no decide qué pasa después
   /// (repetir, avanzar la cola, parar), solo detecta y propaga el final.
   void setOnTrackEnded(void Function() onTrackEnded) {
@@ -845,7 +845,7 @@ class RealAudioPlayback {
         // lo que hace que de a igual cuál haya debajo.
         //
         // La carrera contra `timedOut` es lo que evita que un `await` colgado
-        // (ADR-0018 §3) deje esta secuencia esperando para siempre: al vencer
+        // deje esta secuencia esperando para siempre: al vencer
         // el límite se lanza como si fuera la excepción que el `catch` de
         // abajo ya sabe tratar, así que sigue el mismo camino de fallo -- sin
         // reintento nuevo, es el que ya existe el que se activa.

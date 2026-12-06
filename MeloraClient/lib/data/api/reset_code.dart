@@ -1,4 +1,4 @@
-/// Código de reset de credencial (M24a-4). La app acepta el código suelto (con
+/// Código de reset de credencial. La app acepta el código suelto (con
 /// o sin guiones) o el enlace entero `…/reset#XXXX-…`: el código es lo que va
 /// tras el último `#`, o el texto entero si no hay `#`.
 library;

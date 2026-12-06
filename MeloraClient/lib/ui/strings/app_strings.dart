@@ -16,7 +16,7 @@ import 'number_format.dart';
 /// ver `m0-client-architecture.md` §13.2). Ningún widget declara un
 /// literal de texto de UI por su cuenta.
 ///
-/// Este bloque (B1) siembra el catálogo con los textos que ya exige la
+/// Este bloque siembra el catálogo con los textos que ya exige la
 /// especificación (estados de pista, textos con divergencia móvil/desktop
 /// explícita) y con los títulos y textos de apoyo del inventario de
 /// pantallas de §9. Cada bloque de `features/` que implemente una pantalla
@@ -98,7 +98,7 @@ abstract final class AppStrings {
     return template.replaceAll('{count}', '$count');
   }
 
-  /// Etiqueta de una fila que el proveedor ya no tiene (D-258). Texto
+  /// Etiqueta de una fila que el proveedor ya no tiene. Texto
   /// revisable; es la señal que no depende del color.
   static String get trackNoLongerAvailable =>
       AppCatalog.of('No longer available');
@@ -694,7 +694,7 @@ abstract final class AppStrings {
   static String get detailKindArtist => AppCatalog.of('Artist');
   static String get detailKindPlaylist => AppCatalog.of('Playlist');
 
-  /// "Playing from" de una cola con contexto Liked Songs (M10 D-196).
+  /// "Playing from" de una cola con contexto Liked Songs.
   static String get playingFromLikedSongs => AppCatalog.of('Liked Songs');
   static String get detailKindImportedPlaylist =>
       AppCatalog.of('Imported playlist');
@@ -867,7 +867,7 @@ abstract final class AppStrings {
   // 9b. Catálogo del servidor (M6, `docs/specifications/m6-catalog.md` §6).
   // ---------------------------------------------------------------------
 
-  /// `503 unavailable` (M6 §4): la base de datos del servidor no responde.
+  /// `503 unavailable`: la base de datos del servidor no responde.
   /// Distinta a propósito de "no encontrado" -- una es transitoria y se
   /// puede reintentar, la otra no.
   static String get catalogServerUnavailable =>
@@ -1097,10 +1097,10 @@ abstract final class AppStrings {
         DownloadQueueWait.waitingToStart => AppCatalog.of('Waiting to start'),
       };
 
-  /// U2 (D-241): avisos de «Pause all / Resume all». Propuesta, revisable.
+  /// U2: avisos de «Pause all / Resume all». Propuesta, revisable.
   static String get downloadsResumed => AppCatalog.of('Downloads resumed');
 
-  /// U3a (D-240): aviso al subir una pista en cola desde una lista.
+  /// U3a: aviso al subir una pista en cola desde una lista.
   static String get downloadsNext => AppCatalog.of('Downloads next');
 
   /// El servidor rechazo rotar con 409 (`not_queued` o `not_in_bulk`): la cola
@@ -1230,7 +1230,7 @@ abstract final class AppStrings {
       codes.map(needsPickDegradation).join(' · ');
 
   /// Motivo de descarte de una version ya asignada a otra cancion del
-  /// servidor: no es un filtro, y esa fila no se puede elegir (ADR-0020).
+  /// servidor: no es un filtro, y esa fila no se puede elegir.
   static const String needsPickTakenByOtherTrack = 'taken_by_other_track';
 
   /// Por que se descarto, traducido del codigo que manda el servidor.
@@ -1309,7 +1309,7 @@ abstract final class AppStrings {
   );
 
   /// `expired`: el expediente caducó (todas las versiones quedaron ocupadas).
-  /// El siguiente Download abre una resolución nueva (ADR-0020 §4.1.3).
+  /// El siguiente Download abre una resolución nueva.
   static String get needsPickExpired => AppCatalog.of(
     'The versions found for this track are no longer available. Tap '
     'Download again to search anew.',
@@ -1627,7 +1627,7 @@ abstract final class AppStrings {
     "Couldn't sign out that device. Check your connection and try again.",
   );
 
-  /// M29 F4 (§3.3): al entrar no se pudo borrar de este aparato la credencial
+  /// M29 F4: al entrar no se pudo borrar de este aparato la credencial
   /// de otro usuario, que puede volver a entrar al reabrir la app.
   static String get accountSavedSignInNotRemoved => AppCatalog.of(
     "Couldn't remove your saved sign-in from this device. Melora may sign "
@@ -1773,7 +1773,7 @@ abstract final class AppStrings {
   static String get demoReset => AppCatalog.of('Reset all demo states');
   static String get settingsDownloads => AppCatalog.of('Downloads');
   static String get settingsGeneral => AppCatalog.of('General');
-  // Primeras cadenas resueltas contra el idioma activo (ADR-0045). El resto
+  // Primeras cadenas resueltas contra el idioma activo. El resto
   // del catálogo sigue siendo `const` hasta la pieza de traducciones.
   static String get settingsLanguage => AppCatalog.of('Language');
   static String get settingsLanguageEnglish => AppCatalog.of('English');
@@ -1790,7 +1790,7 @@ abstract final class AppStrings {
   );
   static String get settingsSignOut => AppCatalog.of('Sign out');
 
-  // Aviso previo a borrar las escuchas sin enviar (M29 P12b, D-301).
+  // Aviso previo a borrar las escuchas sin enviar.
   static String get unsentListensSignOutTitle => AppCatalog.of('Sign out?');
   static String get unsentListensSignOutEverywhereTitle =>
       AppCatalog.of('Sign out everywhere?');
@@ -1916,7 +1916,7 @@ abstract final class AppStrings {
   static String get lastFmErrorUnexpected =>
       AppCatalog.of('Something went wrong. Try again.');
 
-  // Desvincular (D-66).
+  // Desvincular.
   static String get lastFmDisconnectConfirmTitle =>
       AppCatalog.of('Disconnect Last.fm from Melora?');
   static String get lastFmDisconnectConfirmBody => AppCatalog.of(
@@ -1961,7 +1961,7 @@ abstract final class AppStrings {
 
   static String get lastFmPoweredBy => AppCatalog.of('Powered by Last.fm');
 
-  // Fila «Your loved tracks in sync» (M22b §5). Textos propios, revisables.
+  // Fila «Your loved tracks in sync». Textos propios, revisables.
   static String get lastFmLovedImportingUnknownTotal =>
       AppCatalog.of('Importing your loved tracks');
   static String get lastFmLovedSyncing => AppCatalog.of('Syncing…');
@@ -1996,7 +1996,7 @@ abstract final class AppStrings {
     'Available in {minutes} min',
   ).replaceAll('{minutes}', '$minutes');
 
-  // Línea de estado de scrobbling y reintento (M22 §9.2, §9.3, §9.7).
+  // Línea de estado de scrobbling y reintento.
   static String lastFmUnconfirmed(int count) => count == 1
       ? AppCatalog.of('1 scrobble unconfirmed')
       : AppCatalog.of(
@@ -2080,7 +2080,7 @@ abstract final class AppStrings {
   static String get spotifyImportCheckAgain => AppCatalog.of('Check again');
   static String get spotifyImportByOwner => AppCatalog.of('by');
 
-  // Avisos de la vista previa (§4.2).
+  // Avisos de la vista previa.
   static String get spotifyImportMixTitle => AppCatalog.of('Personalized mix');
   static String get spotifyImportMixMessage => AppCatalog.of(
     'Spotify makes this mix for each listener. You\'ll get the generic '
@@ -2149,7 +2149,7 @@ abstract final class AppStrings {
   static String get spotifyImportAnotherCopy =>
       AppCatalog.of('Import another copy');
 
-  // Enlace de canción (§4.5).
+  // Enlace de canción.
   static String get spotifyImportFindingTrack =>
       AppCatalog.of('Looking for the song…');
   static String get spotifyImportTrackFoundTitle => AppCatalog.of('Found it');
@@ -2167,7 +2167,7 @@ abstract final class AppStrings {
   static String get spotifyImportTrackNotFound =>
       AppCatalog.of('We couldn\'t find that song on YouTube Music.');
 
-  // Enlace de álbum (§4.5).
+  // Enlace de álbum.
   static String get spotifyImportFindingAlbum =>
       AppCatalog.of('Looking for the album…');
   static String get spotifyImportAlbumSaved =>
@@ -2188,7 +2188,7 @@ abstract final class AppStrings {
     'YouTube Music isn\'t answering. Try again in a moment.',
   );
 
-  // Resumen (D-30).
+  // Resumen.
   // Rótulos bajo un recuento: contexto 'count' (plural en español).
   static String get spotifyImportFound =>
       AppCatalog.of('Found', context: 'count');
@@ -2205,7 +2205,7 @@ abstract final class AppStrings {
   static String get spotifyImportFailed =>
       AppCatalog.of('Failed', context: 'count');
 
-  // Errores (§1.4 y §1.8).
+  // Errores.
   static String get spotifyImportErrorTitle => AppCatalog.of('Import failed');
   static String get spotifyImportNotFoundMessage =>
       AppCatalog.of('We couldn\'t find that playlist, or it isn\'t public.');
@@ -3260,7 +3260,7 @@ abstract final class AppStrings {
   static String get backupRefusedFailedDetail => AppCatalog.of(
     'It started but did not finish. Find out why before backing up again.',
   );
-  // Resultado de la pasada manual que ya había respondido 202 (D-402): se
+  // Resultado de la pasada manual que ya había respondido 202: se
   // intentó y no se hizo. Los motivos son los de las negativas de arriba.
   static String get backupPassSkippedTitle =>
       AppCatalog.of("The backup didn't run");
@@ -3789,7 +3789,7 @@ abstract final class AppStrings {
   static String get addToPlaylistFailed =>
       AppCatalog.of("Couldn't add the track to the playlist. Try again");
 
-  /// Diálogo de duplicado (D-175). Textos de foros de Spotify, revisables
+  /// Diálogo de duplicado. Textos de foros de Spotify, revisables
   /// (`playlists-research.md` §1).
   static String get addToPlaylistDuplicateTitle =>
       AppCatalog.of('Already added');
@@ -4047,7 +4047,7 @@ abstract final class AppStrings {
     'Nothing here is on your server yet. Download something first.',
   );
 
-  /// P7 (M17): el ticket de audio no llegó, o el motor no pudo cargar/
+  /// P7: el ticket de audio no llegó, o el motor no pudo cargar/
   /// reproducir la fuente tras reintentarlo una vez. Un mensaje genérico a
   /// propósito -- `D-37` prohíbe prometer un motivo que el cliente no
   /// puede distinguir todavía (ticket caducado, asset retirado, corte de
@@ -4104,7 +4104,7 @@ abstract final class AppStrings {
   /// ETA, solo los que traiga el progreso; si no hay ninguno, el porcentaje, y
   /// `null` si tampoco hay porcentaje (quien llama enseña entonces el estado).
   static String? desktopDownloadRowMeta(DownloadProgress progress) {
-    // Descargando con tamaño conocido, un dato ausente es "parada" (D-272).
+    // Descargando con tamaño conocido, un dato ausente es "parada".
     final bool isMeasurable =
         progress.downloadedBytes != null &&
         progress.totalBytes != null &&

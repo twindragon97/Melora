@@ -31,7 +31,7 @@ enum TrackAction {
   /// Traduce un identificador de `available_actions[]` (ADR-0011 §10.6,
   /// `interfaces/http/track_row.py:_ACTIONS_BY_AVAILABILITY`) a la acción de
   /// dominio equivalente, o `null` si el servidor manda algo que este
-  /// cliente no reconoce todavía. Sin lanzar (ADR-0011 §1): una acción
+  /// cliente no reconoce todavía. Sin lanzar: una acción
   /// nueva del servidor se ignora, no rompe el parseo de la fila.
   ///
   /// Cubre solo las nueve acciones que el contrato define hoy.
@@ -98,7 +98,7 @@ class TrackListItem {
     this.isUpstreamUnavailable = false,
   });
 
-  /// El servidor marcó la fila como retirada del proveedor (D-258): se pinta
+  /// El servidor marcó la fila como retirada del proveedor: se pinta
   /// apagada con su etiqueta y no ofrece Download. Si tiene audio, suena.
   final bool isUpstreamUnavailable;
 
@@ -121,7 +121,7 @@ class TrackListItem {
   final DownloadProgress? downloadProgress;
   final PlaybackState playbackState;
 
-  /// `null` = duración desconocida (D-112); nunca se sustituye por cero.
+  /// `null` = duración desconocida; nunca se sustituye por cero.
   final Duration? duration;
 
   /// De dónde salen depende de quién construye la fila, y desde M13 ya no es
@@ -384,7 +384,7 @@ class TrackList {
   final List<TrackListItem> items;
   final TrackListDownloadSummary summary;
 
-  /// `track_list.supports_bulk_download` (ADR-0011 §10.1). El mock nunca lo
+  /// `track_list.supports_bulk_download`. El mock nunca lo
   /// tuvo: por defecto es `true`, que es el comportamiento de siempre --
   /// "Download all" se deshabilita solo cuando quien construye la lista dice
   /// explícitamente que el servidor no lo sirve todavía (M6 §6.3, álbum del
@@ -488,7 +488,7 @@ class TrackList {
 ///   mientras el servidor resuelve la coincidencia.
 /// - `addToPlaylist`, `like`/`unlike`, `goToAlbum` y `goToArtist` están
 ///   siempre disponibles, sin importar el estado de audio -- salvo
-///   `goToAlbum`, que solo se ofrece si la pista tiene álbum (ADR-0020 §1.1).
+///   `goToAlbum`, que solo se ofrece si la pista tiene álbum.
 List<TrackAction> trackActionsFor(
   TrackListItem item,
   Set<Permission> permissions,

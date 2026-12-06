@@ -1,4 +1,4 @@
-/// Repositorio de "Needs your pick" (M12): las tres rutas de
+/// Repositorio de "Needs your pick": las tres rutas de
 /// `interfaces/http/routes/matching.py`.
 ///
 /// Mismo patrón que `catalog_repository.dart`: reutiliza el `Dio` de sesión, así
@@ -7,7 +7,7 @@
 /// de negocio vive aquí.
 ///
 /// Las tres rutas exigen el permiso `downloads.request`, que es retirable por
-/// usuario (ADR-0006 §1). Por eso [MatchingErrorCode.forbidden] existe como
+/// usuario. Por eso [MatchingErrorCode.forbidden] existe como
 /// código propio: "no puedes pedir descargas" es un estado real de la cuenta,
 /// no un fallo de red, y la pantalla tiene que poder decirlo.
 library;
@@ -20,7 +20,7 @@ import 'matching_responses.dart';
 
 enum MatchingErrorCode {
   /// `404 not_found`: la pista o el expediente no existen **o no son tuyos**.
-  /// El servidor no distingue las dos cosas a propósito (ADR-0011 §2), y este
+  /// El servidor no distingue las dos cosas a propósito, y este
   /// cliente tampoco debe intentar deducirlo.
   notFound,
 
@@ -31,7 +31,7 @@ enum MatchingErrorCode {
   notPending,
 
   /// `409 version_taken_by_other_track`: esa versión ya es de otra pista del
-  /// servidor (ADR-0020 §4.1.6). El cuerpo trae el estado real del expediente.
+  /// servidor. El cuerpo trae el estado real del expediente.
   versionTakenByOtherTrack,
 
   /// `422 candidate_not_offered`: ese vídeo no es uno de los candidatos.
@@ -238,7 +238,7 @@ class DioMatchingRepository implements MatchingRepository {
         return MatchingErrorCode.unavailable;
       default:
         // Cualquier código que este cliente no reconozca todavía: fallo
-        // genérico, nunca un cubo inventado (ADR-0011 §5).
+        // genérico, nunca un cubo inventado.
         return MatchingErrorCode.network;
     }
   }

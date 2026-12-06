@@ -237,8 +237,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   }
 }
 
-/// Marca persistente con icono y texto, anunciada (R4, R10). La espera por
-/// límite usa el color de aviso, no el de error (R7).
+/// Marca persistente con icono y texto, anunciada. La espera por
+/// límite usa el color de aviso, no el de error.
 class _InlineMessage extends StatelessWidget {
   const _InlineMessage(this.text, {this.isWaiting = false});
 

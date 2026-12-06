@@ -4,7 +4,7 @@
 ///
 /// Diferencias con el prototipo, por decisión:
 /// - Windows usa su propio cromo de ventana: no se dibujan los semáforos de
-///   macOS (§9.4).
+///   macOS.
 /// - Sin los botones EN/ES de la barra de título: el idioma vive solo en
 ///   Appearance y M0 entrega solo inglés (§9.3, petición del owner del
 ///   2026-09-22 de no repetir ajustes).

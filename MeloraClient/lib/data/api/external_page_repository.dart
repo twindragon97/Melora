@@ -1,4 +1,4 @@
-/// Repositorio de las páginas externas (M7 §3.1.1, D-155):
+/// Repositorio de las páginas externas:
 /// `GET /api/v1/external/artists/{browse_id}` y
 /// `GET /api/v1/external/albums/{browse_id}`.
 ///
@@ -28,7 +28,7 @@ const int maxLookupVideoIds = 200;
 bool isValidExternalArtistBrowseId(String browseId) =>
     _artistBrowseId.hasMatch(browseId);
 
-/// Los tres géneros del servidor (§3.1.3, D-151). [title] es el texto de la
+/// Los tres géneros del servidor. [title] es el texto de la
 /// casilla de Browse; [tileId] es el id de esa casilla.
 enum ExternalGenre {
   rock(wireValue: 'rock', title: 'Rock', tileId: 'genre-rock'),

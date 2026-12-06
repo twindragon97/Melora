@@ -1,4 +1,4 @@
-/// Política de contraseña (ADR-0006 §4), en caracteres. El servidor es quien
+/// Política de contraseña, en caracteres. El servidor es quien
 /// decide en último término (listas de contraseñas comunes, nombre del
 /// servidor); esto solo evita gastar un intento del límite en lo que seguro
 /// falla.

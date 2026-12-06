@@ -1,4 +1,4 @@
-/// Búsquedas recientes (M7 §3.1.2, D-148): modelo y repositorio.
+/// Búsquedas recientes: modelo y repositorio.
 ///
 /// Mismo patrón que `search_repository.dart`: session-only, reutiliza el
 /// `Dio` de sesión y traduce los fallos al vocabulario de errores del
@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_result.dart' show CatalogErrorCode;
 
-/// Tope de elementos que devuelve el servidor (§3.1.2). Se aplica también al
+/// Tope de elementos que devuelve el servidor. Se aplica también al
 /// parsear: una respuesta con más no debe llenar la pantalla.
 const int kRecentSearchesLimit = 10;
 

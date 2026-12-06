@@ -4,7 +4,7 @@
 /// `history_repository.dart`; el modelo local antiguo (`domain/playlist.dart`)
 /// sigue en pie hasta que C3 retire sus mutadores. La revisión de cada
 /// respuesta de escritura (`ETag` o `revision` del cuerpo) se expone en
-/// [PlaylistsSuccess.revision]: el llamador debe adoptarla (§2.2.3).
+/// [PlaylistsSuccess.revision]: el llamador debe adoptarla.
 library;
 
 import 'package:dio/dio.dart';
@@ -67,7 +67,7 @@ class PlaylistSummary {
   /// emite.
   final PlaylistOrigin? origin;
 
-  /// Mix del que se guardó la playlist (M23c §5.3); `null` si no es una copia
+  /// Mix del que se guardó la playlist; `null` si no es una copia
   /// de mix. Clave aparte de [origin], que es de importaciones de Spotify.
   final SavedFromMix? savedFromMix;
 
@@ -683,7 +683,7 @@ class DioPlaylistsRepository implements PlaylistsRepository {
     return '$trimmed/api/v1/me/playlists';
   }
 
-  /// El `ETag` es la revisión entre comillas (§2.2.3); `*` no se acepta.
+  /// El `ETag` es la revisión entre comillas; `*` no se acepta.
   Options _ifMatch(int revision) {
     return Options(headers: <String, Object>{'If-Match': '"$revision"'});
   }

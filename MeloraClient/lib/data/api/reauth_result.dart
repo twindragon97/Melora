@@ -1,4 +1,4 @@
-/// Resultado de `POST /api/v1/auth/reauth` (M24a-4, D-339). Mismo patrón
+/// Resultado de `POST /api/v1/auth/reauth`. Mismo patrón
 /// cerrado que `ChangeEmailResult`: esta capa traduce HTTP y la hoja decide
 /// qué mostrar.
 library;

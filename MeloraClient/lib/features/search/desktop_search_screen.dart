@@ -343,8 +343,8 @@ class _BrowseTile extends StatelessWidget {
 
 /// Resultados (D:L258-338), pintados desde `SearchController` (M7 C5).
 ///
-/// Mismas reglas que el móvil: sin resultado destacado (D-159), un artista o
-/// álbum puede salir en las dos secciones (D-157), y con `external.status`
+/// Mismas reglas que el móvil: sin resultado destacado, un artista o
+/// álbum puede salir en las dos secciones, y con `external.status`
 /// distinto de `ok` lo local se pinta y la parte externa avisa.
 class _Results extends ConsumerWidget {
   const _Results();
@@ -516,7 +516,7 @@ class _Block extends StatelessWidget {
   final List<Widget> local;
   final List<Widget> external;
 
-  /// `false` para los artistas: un artista no "vive" en el servidor (D-211), así
+  /// `false` para los artistas: un artista no "vive" en el servidor, así
   /// que sus resultados van en una sola lista sin las etiquetas de servidor.
   final bool showServerLabels;
 
@@ -615,7 +615,7 @@ class _LocalTrackRow extends ConsumerWidget {
 
 /// Pista del proveedor: texto plano, sin acciones ni toque (ver
 /// [externalTrackListItem]); su Download va por su propio contrato
-/// ([requestExternalDownload]) y graba la búsqueda (§3.1.2).
+/// ([requestExternalDownload]) y graba la búsqueda.
 class _ExternalTrackRow extends ConsumerWidget {
   const _ExternalTrackRow({required this.row});
 

@@ -1,4 +1,4 @@
-/// Arranque de `audio_service` (ADR-0047 §3). Se llama desde `main()` antes de
+/// Arranque de `audio_service`. Se llama desde `main()` antes de
 /// `runApp`.
 library;
 

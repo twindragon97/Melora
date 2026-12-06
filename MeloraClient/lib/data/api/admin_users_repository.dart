@@ -251,7 +251,7 @@ class CredentialResetFailure extends CredentialResetResult {
   const CredentialResetFailure();
 }
 
-/// Resultado de `DELETE /admin/users/{id}` (M24a-5).
+/// Resultado de `DELETE /admin/users/{id}`.
 sealed class DeleteUserResult {
   const DeleteUserResult();
 }
@@ -293,7 +293,7 @@ class DeleteUserFailure extends DeleteUserResult {
   const DeleteUserFailure();
 }
 
-/// Resultado de `POST /admin/users/{id}/owner-transfer` (M24a-6). La
+/// Resultado de `POST /admin/users/{id}/owner-transfer`. La
 /// contraseña del cuerpo ya es la reautenticación: no hay variante de reauth.
 sealed class TransferOwnershipResult {
   const TransferOwnershipResult();

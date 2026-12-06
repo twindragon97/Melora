@@ -1,4 +1,4 @@
-/// Puente App -> sistema (ADR-0047 §3-§6): observa el estado de reproducción y
+/// Puente App -> sistema: observa el estado de reproducción y
 /// escribe `mediaItem` y `playbackState` en el [MeloraAudioHandler].
 ///
 /// Es una clase plana, sin Riverpod, para poder probarla alimentándola con
@@ -18,7 +18,7 @@ import 'melora_audio_handler.dart';
 const Duration mediaSessionJumpThreshold = Duration(seconds: 2);
 
 /// Devuelve la URI de un fichero local con la carátula de [track], o `null`.
-/// Invariante (ADR-0047 §1): nunca una URL de red ni con ticket.
+/// Invariante: nunca una URL de red ni con ticket.
 typedef MediaSessionArtworkResolver = Future<Uri?> Function(domain.Track track);
 
 class MediaSessionBridge {
@@ -167,7 +167,7 @@ class MediaSessionBridge {
         title: track.title,
         artist: track.artistName,
         album: track.albumName,
-        // Sin duración no hay barra (ADR-0047 §4).
+        // Sin duración no hay barra.
         duration: _itemDuration > Duration.zero ? _itemDuration : null,
         artUri: _artUri,
       ),
@@ -197,7 +197,7 @@ class MediaSessionBridge {
         !handler.isAttached) {
       return;
     }
-    // Invariante `file://` (ADR-0047 §1): lo que no sea un fichero local no
+    // Invariante `file://`: lo que no sea un fichero local no
     // llega al sistema, ni siquiera si el resolvedor se equivoca.
     if (!_isInsideArtworkCache(uri)) return;
     _artUri = uri;

@@ -210,7 +210,7 @@ rotationOptimismProvider =
       RotationOptimismController.new,
     );
 
-/// Una diferida en «Matching…» tambien se sube (D-243): entra en la `Q` de su
+/// Una diferida en «Matching…» tambien se sube: entra en la `Q` de su
 /// lote junto a las encoladas.
 bool _isRotatable(DownloadListRow r) =>
     (r.rowState == DownloadRowState.queued ||

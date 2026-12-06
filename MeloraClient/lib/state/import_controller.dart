@@ -5,7 +5,7 @@
 /// Un solo sondeo activo: se relee `GET /me/spotify-imports/{id}` cada
 /// [importPollInterval] con el mismo planificador inyectable de siempre
 /// (`toast_controller.dart`, `playback_controller.dart`). El evento
-/// `playlist_import.changed` (§1.9) llega en C5; hasta entonces el sondeo es
+/// `playlist_import.changed` llega en C5; hasta entonces el sondeo es
 /// la única fuente de progreso.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
@@ -40,7 +40,7 @@ void realImportScheduler(Duration delay, void Function() onElapsed) {
 final Provider<ImportScheduler> importSchedulerProvider =
     Provider<ImportScheduler>((Ref ref) => realImportScheduler);
 
-/// El servidor agrega los avisos de progreso como mucho cada 2 s (§1.9): leer
+/// El servidor agrega los avisos de progreso como mucho cada 2 s: leer
 /// más a menudo no enseña nada nuevo.
 const Duration importPollInterval = Duration(seconds: 2);
 
@@ -104,7 +104,7 @@ class SpotifyImportState {
   /// El sondeo se rindió tras [importMaxPollFailures] fallos seguidos.
   final bool isConnectionLost;
 
-  /// Con [SpotifyImportPhase.chooseAlbum]: las candidatas (§1.6).
+  /// Con [SpotifyImportPhase.chooseAlbum]: las candidatas.
   final List<api.SpotifyAlbumCandidate> albumCandidates;
 
   /// Con [SpotifyImportPhase.albumSaved]: la referencia de `/albums/{ref}`.
@@ -242,7 +242,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
   }
 
-  /// Enlace de álbum (§1.6): el servidor lo busca en YouTube Music y, si está
+  /// Enlace de álbum: el servidor lo busca en YouTube Music y, si está
   /// seguro, lo guarda. [generation] es el de [start].
   Future<void> _linkAlbum(String url, int generation) async {
     state = SpotifyImportState(
@@ -285,7 +285,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
   }
 
-  /// Enlace de canción (§1.7): el servidor la busca y **no descarga** (D-282.2).
+  /// Enlace de canción: el servidor la busca y **no descarga** (D-282.2).
   /// `open` deja la fila a la vista; `pick` pide la hoja de versiones.
   Future<void> _linkTrack(String url, int generation) async {
     state = SpotifyImportState(
@@ -345,7 +345,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final int generation = ++_generation;
     final String? userId = _userId;
-    // Al instante (R1) y sin el error anterior.
+    // Al instante y sin el error anterior.
     state = _chooseState(savingBrowseId: candidate.browseId);
     final LibrarySavesErrorCode? failure = await ref
         .read(librarySavesControllerProvider.notifier)
@@ -404,7 +404,7 @@ class ImportController extends Notifier<SpotifyImportState> {
   }
 
   /// `preview` → `starting` (al instante) → `importing`. Si el `POST` falla,
-  /// vuelve a la vista previa con el error a la vista (R3, R4).
+  /// vuelve a la vista previa con el error a la vista.
   Future<void> confirm({bool allowDuplicate = false}) async {
     final api.SpotifyImportPreview? preview = state.preview;
     if (state.phase != SpotifyImportPhase.preview || preview == null) {

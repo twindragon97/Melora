@@ -7,7 +7,7 @@
 /// las filas hasta que el servidor responde, y no hay nada que revertir en el
 /// almacén si falla.
 ///
-/// Dos tiempos (R9):
+/// Dos tiempos:
 /// - al pulsar ([begin]): el botón y las filas cambian al instante;
 /// - al responder el servidor ([settle]): el botón pasa a leer el almacén (que
 ///   la respuesta ya actualizó), y cada fila afectada sigue en su estado de

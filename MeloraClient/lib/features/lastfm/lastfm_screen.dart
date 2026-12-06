@@ -5,14 +5,14 @@
 /// inicia el flujo y refleja el estado que dice el servidor.
 ///
 /// `D-288`: la espera de la autorización vive **en la misma tarjeta**; las
-/// ventajas salen atenuadas con «Coming soon». «Recently scrobbled» (M22 §9.5)
+/// ventajas salen atenuadas con «Coming soon». «Recently scrobbled»
 /// cuelga de la tarjeta y sólo se pinta con elementos.
 ///
 /// `ui-feedback-guide.md`: cada botón cambia de texto y se deshabilita al
 /// instante (R1, sin doble pulsación); los errores y avisos quedan en la
-/// tarjeta, no en un toast (R4); la espera tiene texto y movimiento propios y
-/// no se parece a una pausa (R7); los cambios se anuncian (R10); con
-/// movimiento reducido el indicador se queda quieto con su texto (R11).
+/// tarjeta, no en un toast; la espera tiene texto y movimiento propios y
+/// no se parece a una pausa; los cambios se anuncian; con
+/// movimiento reducido el indicador se queda quieto con su texto.
 library;
 
 import 'dart:async';
@@ -43,7 +43,7 @@ import '../profile/sub_page.dart';
 
 const String _lastFmHomeUrl = 'https://www.last.fm/';
 
-/// Tope de la relectura previa a la hoja de desvincular (M22 §9.4).
+/// Tope de la relectura previa a la hoja de desvincular.
 const Duration _disconnectReadLimit = Duration(seconds: 2);
 
 class LastFmScreen extends ConsumerStatefulWidget {
@@ -90,7 +90,7 @@ class _LastFmScreenState extends ConsumerState<LastFmScreen> {
       largeTitle: true,
       children: <Widget>[
         _LinkCard(status: status),
-        // Oculta sin elementos y mientras carga: ni esqueleto ni vacío (§9.7).
+        // Oculta sin elementos y mientras carga: ni esqueleto ni vacío.
         if (_hasLink(status.linkState) && recent.isNotEmpty)
           _RecentlyScrobbled(items: recent),
       ],
@@ -98,7 +98,7 @@ class _LastFmScreenState extends ConsumerState<LastFmScreen> {
   }
 }
 
-/// Las escuchas recientes se ven con `linked` y con `auth_error` (§9.1).
+/// Las escuchas recientes se ven con `linked` y con `auth_error`.
 bool _hasLink(LastFmLinkState? state) =>
     state == LastFmLinkState.linked || state == LastFmLinkState.authError;
 
@@ -236,8 +236,8 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     _loadStatus();
   }
 
-  /// «Try again» del aviso de lectura (§9.7): relee §2.1 y §2.2 con el aviso en
-  /// «Checking…» y deshabilitado (R1, R7). Las marcas las limpian las lecturas.
+  /// «Try again» del aviso de lectura: relee §2.1 y §2.2 con el aviso en
+  /// «Checking…» y deshabilitado. Las marcas las limpian las lecturas.
   Future<void> _rereadFailed() async {
     if (_busy != null) {
       return;
@@ -280,7 +280,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     switch (result.outcome) {
       case LastFmActionOutcome.failed:
         // Con estos dos el controlador ya releyó el estado y la tarjeta cambió:
-        // ese cambio es la respuesta (M22 §9.7).
+        // ese cambio es la respuesta.
         if (result.errorCode == LastFmErrorCode.authError ||
             result.errorCode == LastFmErrorCode.notLinked) {
           return null;
@@ -328,10 +328,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
   void _openLastFm() =>
       _perform(_Action.openLink, () => _controller.openUrl(_lastFmHomeUrl));
 
-  /// Pulsar «Disconnect» (M22 §9.4): el botón pasa a «Checking…» al instante
+  /// Pulsar «Disconnect»: el botón pasa a «Checking…» al instante
   /// (R1), se relee el estado con un tope y se abre la hoja. Si la lectura cae
   /// o agota el tope, la hoja usa el último valor conocido: el tope existe para
-  /// que una red lenta no deje la pulsación sin respuesta (R7).
+  /// que una red lenta no deje la pulsación sin respuesta.
   Future<void> _confirmDisconnect() async {
     if (_busy != null) {
       return;
@@ -395,7 +395,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     );
   }
 
-  /// Pulsar «Retry»: la hoja abre al instante (R1). D-293.3 obliga al aviso.
+  /// Pulsar «Retry»: la hoja abre al instante. D-293.3 obliga al aviso.
   void _confirmRetry(int count) {
     showMeloraSheet<void>(
       context: context,
@@ -480,7 +480,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     final bool isWaiting = status.linkState == LastFmLinkState.pending;
     final _Notice? failureNotice = _failureNotice(status);
     // Cambio de recuentos por tiempo real: la línea cambia sin animación y sólo
-    // se anuncia si suben (§9.7, R10). `previous == null` es la primera lectura.
+    // se anuncia si suben. `previous == null` es la primera lectura.
     final FlutterView view = View.of(context);
     final TextDirection textDirection = Directionality.of(context);
     ref.listen<LastFmScrobbling?>(
@@ -907,7 +907,7 @@ class _WaitingIndicator extends StatelessWidget {
   }
 }
 
-/// Aviso persistente: icono y texto, no sólo color (R4, R10).
+/// Aviso persistente: icono y texto, no sólo color.
 class _NoticeBox extends StatelessWidget {
   const _NoticeBox({required this.notice});
 
@@ -978,7 +978,7 @@ class _NoticeBox extends StatelessWidget {
   }
 }
 
-/// Línea de estado de scrobbling (M22 §9.2): icono y texto, no sólo color. Con
+/// Línea de estado de scrobbling: icono y texto, no sólo color. Con
 /// [actionLabel] lleva el botón «Retry · …» al final, pegado al texto; ocupado,
 /// el botón sigue deshabilitado y sólo cambia su texto (R6: sin indicador).
 class _ScrobbleLine extends StatelessWidget {
@@ -1053,7 +1053,7 @@ class _ScrobbleLine extends StatelessWidget {
   }
 }
 
-/// Ventaja de la tarjeta (M22 §9.1). [isAvailable] es si la función existe ya;
+/// Ventaja de la tarjeta. [isAvailable] es si la función existe ya;
 /// las que no, llevan «Coming soon» (D-288.2). [isActive] la pinta en verde
 /// (`#35D6A4`, punto `rgba(53,214,164,.9)` del prototipo); el estado se dice
 /// también por semántica, para no depender sólo del color.
@@ -1124,7 +1124,7 @@ class _Perk extends StatelessWidget {
   }
 }
 
-/// Subtítulo de estado de la sincronización de loved (M22b §5).
+/// Subtítulo de estado de la sincronización de loved.
 String _lovedSyncStateText(LastFmLovedSync sync) {
   switch (sync.state) {
     case LastFmLovedSyncState.importing:
@@ -1158,7 +1158,7 @@ int _lovedImportedCount(LastFmLovedSync sync) =>
 /// del servidor (M22b DM-9, una aceptada cada 5 min).
 const Duration _syncNowDefaultWait = Duration(minutes: 5);
 
-/// Fila «Your loved tracks in sync» (M22b §5). Sin `loved_sync` (sin vínculo o
+/// Fila «Your loved tracks in sync». Sin `loved_sync` (sin vínculo o
 /// servidor que aún no lo envía) queda como una ventaja inactiva, igual que las
 /// otras filas de la tarjeta sin vínculo, pero ya sin «Coming soon» (D-293.1).
 ///
@@ -1190,7 +1190,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
   }
 
   /// Un cambio de estado o de última sincronización ya es la respuesta: la
-  /// marca «no se pudo» de un intento anterior deja de ser verdad (R108).
+  /// marca «no se pudo» de un intento anterior deja de ser verdad.
   @override
   void didUpdateWidget(_LovedSyncPerk oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -1205,7 +1205,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
 
   DateTime? _availableAt() {
     // La hora es del servidor: un reloj del dispositivo atrasado no debe
-    // deshabilitar el botón más que el límite real (R105).
+    // deshabilitar el botón más que el límite real.
     final DateTime? serverTime = widget.sync?.syncNowAvailableAt;
     final DateTime cap = DateTime.now().add(_syncNowDefaultWait);
     final DateTime? fromServer = serverTime != null && serverTime.isAfter(cap)
@@ -1268,7 +1268,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
       result = await ref.read(lastFmControllerProvider.notifier).syncLovedNow();
     } on Object catch (error, stackTrace) {
       // Una excepción inesperada no deja el botón en «Syncing…»: vuelve a
-      // habilitarse con la marca de error (R110), pero no se traga (R115).
+      // habilitarse con la marca de error, pero no se traga.
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -1283,7 +1283,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
       return;
     }
     // `discarded` (cerrojo ocupado por otra acción o cambio de usuario) y lo
-    // inesperado son «no se pudo, reintenta»: nunca un revertir mudo (R107).
+    // inesperado son «no se pudo, reintenta»: nunca un revertir mudo.
     final bool isRateLimited =
         result?.outcome == LastFmActionOutcome.failed &&
         result?.errorCode == LastFmErrorCode.rateLimited;
@@ -1359,7 +1359,7 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
             children: <Widget>[
               // Sin región viva: el cambio de estado ya se anuncia una vez
               // (el `ref.listen` de `build`, que filtra por estado y motivo);
-              // una región viva lo repetiría y anunciaría cada recuento (R106).
+              // una región viva lo repetiría y anunciaría cada recuento.
               _LovedSyncStateLine(sync: sync),
               if (sync.needsPick > 0) ...<Widget>[
                 const SizedBox(height: 4),
@@ -1459,9 +1459,9 @@ class _LovedSyncButton extends StatelessWidget {
   }
 }
 
-/// Línea de estado: icono (o indicador) y texto, nunca sólo color (R10). El
+/// Línea de estado: icono (o indicador) y texto, nunca sólo color. El
 /// indicador de `syncing` gira y con movimiento reducido pasa a un icono
-/// quieto; `paused` lleva siempre su icono y nunca se anima (R7, R11).
+/// quieto; `paused` lleva siempre su icono y nunca se anima.
 class _LovedSyncStateLine extends StatelessWidget {
   const _LovedSyncStateLine({required this.sync});
 

@@ -1,4 +1,4 @@
-/// Repositorio de la cola de descargas (M15, ADR-0028 §6): rotar un item de
+/// Repositorio de la cola de descargas: rotar un item de
 /// lote, rotar un job propio, pausar y reanudar.
 ///
 /// Mismo patrón que `downloads_repository.dart`: reutiliza el `Dio` de sesión y

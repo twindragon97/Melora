@@ -263,7 +263,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
   }
 
-  /// Pide el detalle al abrir la playlist (D-182). Un error no borra lo ya
+  /// Pide el detalle al abrir la playlist. Un error no borra lo ya
   /// cargado; un 404 sí lo marca para que la pantalla diga que ya no existe.
   Future<void> openDetail(String playlistId) async {
     await _fetchDetail(playlistId);
@@ -285,7 +285,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// `ServerCatalogController.applyDownloadResult`: sin esto la fila se
   /// quedaba en su primer estado hasta salir y volver a entrar.
   ///
-  /// La misma pista puede estar dos veces en una playlist (D-175) y en varias:
+  /// La misma pista puede estar dos veces en una playlist y en varias:
   /// se recorren todas las entradas, no la primera. Cada playlist tocada sube su
   /// época de escrituras, para que un GET enviado antes del Download y
   /// respondido después no devuelva la fila a su estado anterior.

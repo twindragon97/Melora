@@ -34,10 +34,10 @@ enum LastFmErrorCode {
   /// 429 `rate_limited`.
   rateLimited,
 
-  /// 409 `lastfm_auth_error` (M22 §2.3): el vínculo está en `auth_error`.
+  /// 409 `lastfm_auth_error`: el vínculo está en `auth_error`.
   authError,
 
-  /// 409 `lastfm_not_linked` (M22 §2.3): ya no hay vínculo.
+  /// 409 `lastfm_not_linked`: ya no hay vínculo.
   notLinked,
 
   /// Sin respuesta del servidor.
@@ -69,7 +69,7 @@ class LastFmFailure<T> extends LastFmResult<T> {
   final Duration? retryAfter;
 }
 
-/// Una entrada de `GET …/scrobbles/recent` (M22 §2.2), sin traducir al dominio.
+/// Una entrada de `GET …/scrobbles/recent`, sin traducir al dominio.
 class RecentScrobbleResponse {
   const RecentScrobbleResponse({
     required this.listenId,
@@ -114,29 +114,29 @@ List<RecentScrobbleResponse> parseRecentScrobbles(Map<String, dynamic> body) {
 }
 
 abstract class LastFmRepository {
-  /// `GET` (§1.1).
+  /// `GET`.
   Future<LastFmResult<LastFmStatus>> status({required String baseUrl});
 
-  /// `POST /link` (§1.2): estado `pending` con la URL de autorización.
+  /// `POST /link`: estado `pending` con la URL de autorización.
   Future<LastFmResult<LastFmStatus>> startLink({required String baseUrl});
 
-  /// `POST /link/confirm` (§1.3): el estado puede seguir en `pending`.
+  /// `POST /link/confirm`: el estado puede seguir en `pending`.
   Future<LastFmResult<LastFmStatus>> confirmLink({required String baseUrl});
 
-  /// `DELETE /link/pending` (§1.4), idempotente.
+  /// `DELETE /link/pending`, idempotente.
   Future<LastFmResult<void>> cancelPending({required String baseUrl});
 
-  /// `DELETE /link` (§1.5), idempotente.
+  /// `DELETE /link`, idempotente.
   Future<LastFmResult<void>> unlink({required String baseUrl});
 
-  /// `POST /scrobbles/retry` (M22 §2.3): responde con el estado de §2.1.
+  /// `POST /scrobbles/retry`: responde con el estado de §2.1.
   Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl});
 
   /// `POST /loved-sync` (M22b §4.2, «Sync now»): `202` con el estado de §2.1.
   Future<LastFmResult<LastFmStatus>> syncLovedNow({required String baseUrl});
 
-  /// `GET /scrobbles/recent` (M22 §2.2). Un `404` (servidor anterior a M22) es
-  /// una lista vacía, no un fallo (§2.7).
+  /// `GET /scrobbles/recent`. Un `404` (servidor anterior a M22) es
+  /// una lista vacía, no un fallo.
   Future<LastFmResult<List<RecentScrobbleResponse>>> recentScrobbles({
     required String baseUrl,
   });

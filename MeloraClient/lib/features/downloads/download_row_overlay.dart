@@ -75,7 +75,7 @@ TrackListItem overlayDownloadState(
   final Availability? departedAvailability = departedState == null
       ? null
       : _availabilityOfDepartedState(departedState);
-  // Regla f (M19 §3): `departed` sólo corrige una página que trae la fila en
+  // Regla f: `departed` sólo corrige una página que trae la fila en
   // curso. Con un estado terminal la lectura de la página es posterior a la
   // salida (otro usuario pudo descargarla entre medias) y manda la página.
   if (departedAvailability == null || _isTerminal(item.availability)) {
@@ -190,7 +190,7 @@ TrackListItem _withState(
   final List<TrackAction> recalculated = item.track.isExternal
       ? _externalActionsFor(availability, permissions)
       : servedActionsFor(shown, permissions);
-  // Una fila retirada del proveedor no se puede volver a pedir (D-258).
+  // Una fila retirada del proveedor no se puede volver a pedir.
   return shown.copyWith(
     availableActions: item.isUpstreamUnavailable
         ? <TrackAction>[

@@ -16,7 +16,7 @@ const String kMeloraProductId = 'melora';
 
 /// Mayores de API que este cliente sabe hablar. Una sola hoy; `api_version`
 /// fuera de este conjunto es "servidor incompatible", no un error de
-/// transporte (ADR-0011 §5).
+/// transporte.
 const Set<String> kSupportedApiVersions = <String>{'v1'};
 
 class HandshakeResponse {
@@ -43,7 +43,7 @@ class HandshakeResponse {
       productId: _stringOr(json['product_id'], ''),
       apiVersion: _stringOr(json['api_version'], ''),
       minimumClientVersion: _stringOr(json['minimum_client_version'], ''),
-      // Campo opcional del contrato (§2.1): si el servidor no lo configuró,
+      // Campo opcional del contrato: si el servidor no lo configuró,
       // la clave no aparece en absoluto. Cadena vacía, nunca `null`, para no
       // ensuciar `ServerInfo.serverName` (no nulo en el dominio) con casos
       // especiales.

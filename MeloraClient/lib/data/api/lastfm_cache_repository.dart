@@ -2,7 +2,7 @@
 /// `m24b-instance.md` §2.2). Solo con `server.status.read`.
 ///
 /// El servidor suma `loved` y `profile` en `private_bytes`: el cliente no
-/// conoce ni enseña esas categorías por separado (D-358).
+/// conoce ni enseña esas categorías por separado.
 library;
 
 import 'package:dio/dio.dart';

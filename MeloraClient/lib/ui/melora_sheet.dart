@@ -245,7 +245,7 @@ class SheetRow extends StatelessWidget {
   final Widget? leading;
   final String? tag;
   /// `null` vale el azul claro de la paleta activa: un valor por omisión en el
-  /// constructor tendría que ser constante y no puede serlo (ADR-0045).
+  /// constructor tendría que ser constante y no puede serlo.
   final Color? tagColor;
   final bool destructive;
 

@@ -56,7 +56,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
   @override
   void initState() {
     super.initState();
-    // M18 (D-119) no cablea pausa/stop todavía, así que cerrar la ventana es
+    // M18 no cablea pausa/stop todavía, así que cerrar la ventana es
     // la única forma que tiene el usuario de parar el audio. Sin este
     // enganche, cerrar mientras suena destruye el motor nativo (libmpv en
     // Windows, ExoPlayer en Android) sin pasar por `RealAudioPlayback`, y un
@@ -125,7 +125,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     ref.watch(personalizationSyncProvider);
     // M24a-2 C3: permisos, desactivación y revocación por tiempo real.
     ref.watch(accountEventsSyncProvider);
-    // M31: controles de reproducción del sistema (ADR-0047).
+    // M31: controles de reproducción del sistema.
     ref.watch(mediaSessionBridgeProvider);
 
     final AppThemeMode themeMode = ref.watch(themeModeProvider);

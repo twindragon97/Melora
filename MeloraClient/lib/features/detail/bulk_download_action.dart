@@ -46,7 +46,7 @@ bool showsBulkDownloadButton(WidgetRef ref, TrackList list) {
   return canRequest && hasSomethingToDownload(list);
 }
 
-/// El botón de cabecera: "Cancel download" con un lote activo (D-218), si no
+/// El botón de cabecera: "Cancel download" con un lote activo, si no
 /// "Download all". Los llamadores lo montan solo si [showsBulkDownloadButton].
 ///
 /// Mientras una petición está en vuelo el botón queda deshabilitado: un doble
@@ -217,7 +217,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
   return result;
 }
 
-/// Aviso del tope diario (D-219) con la hoja de confirmación de la app: en
+/// Aviso del tope diario con la hoja de confirmación de la app: en
 /// móvil hoja inferior con "Cancel", en escritorio el modal, que trae el suyo.
 Future<bool> _confirmDeferral(
   BuildContext context,

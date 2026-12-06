@@ -2,7 +2,7 @@
 /// páginas de `GET /me/library/artists`, en el orden que manda el servidor (lo
 /// último seguido, arriba).
 ///
-/// Igual que `SavedAlbumsController`: se relee al abrir el índice (D-195) y
+/// Igual que `SavedAlbumsController`: se relee al abrir el índice y
 /// dejar de seguir **no** muta esta lista; la pantalla filtra por el override
 /// vivo de `LibrarySavesController`, así el artista sale al momento y, si la
 /// escritura falla, vuelve solo.

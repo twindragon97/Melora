@@ -369,7 +369,7 @@ class _LikedDot extends ConsumerWidget {
   }
 }
 
-/// Píldora "Download" apagada (M6 §6.3): mismas medidas que [_ActionPill],
+/// Píldora "Download" apagada: mismas medidas que [_ActionPill],
 /// sin `onTap` y con los colores neutros de un control deshabilitado. Nunca
 /// se confunde visualmente con la píldora que sí funciona.
 class _DisabledDownloadPill extends StatelessWidget {

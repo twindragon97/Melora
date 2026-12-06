@@ -1,4 +1,4 @@
-/// Montaje en Riverpod de la sesión multimedia del sistema (ADR-0047 §3).
+/// Montaje en Riverpod de la sesión multimedia del sistema.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -60,7 +60,7 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
         );
         // El handler no se engancha al crear el puente sino con la primera
         // pista de un usuario con sesión: al cerrar sesión `tearDown()` lo
-        // desengancha (ADR-0047 §9.1) y hasta que el siguiente usuario no
+        // desengancha y hasta que el siguiente usuario no
         // reproduzca nada, el sistema no puede actuar sobre la app ni ve
         // nada de quien salió.
         if (!handler.isAttached) {
@@ -99,7 +99,7 @@ final Provider<MediaSessionBridge> mediaSessionBridgeProvider =
     });
 
 /// Ruta local de la carátula de [track] vía `ArtworkLoader` (que la deja en
-/// disco), o `null`. Nunca una URL: el ticket no sale de la app (ADR-0047 §1).
+/// disco), o `null`. Nunca una URL: el ticket no sale de la app.
 Future<Uri?> _cachedArtworkFile(Ref ref, Track track) async {
   final String? artworkId = track.artworkId;
   final ArtworkLoader? loader = ref.read(artworkLoaderProvider);

@@ -125,7 +125,7 @@ class HeroSquareButton extends ConsumerWidget {
   /// seguido).
   final bool active;
 
-  /// Si está deshabilitado, el motivo aparece al tocarlo (§1.4).
+  /// Si está deshabilitado, el motivo aparece al tocarlo.
   final String? disabledReason;
 
   @override
@@ -309,10 +309,10 @@ class DetailScaffold extends ConsumerWidget {
   final bool showPriorityNote;
 
   /// Clave de cada fila, en el orden de [list]. Una playlist puede repetir la
-  /// pista (D-175), así que la identidad de la fila es el `itemId`, no la pista.
+  /// pista, así que la identidad de la fila es el `itemId`, no la pista.
   final List<Key>? rowKeys;
 
-  /// Playlist cuyo orden de vista se puede cambiar (D-176): enseña el selector
+  /// Playlist cuyo orden de vista se puede cambiar: enseña el selector
   /// y, en escritorio, activa los clics en la cabecera de la tabla.
   final String? viewSortPlaylistId;
 
@@ -988,7 +988,7 @@ void playList(
 }
 
 /// Si le gusta la pista de [item] ahora: lo que el usuario hizo en esta
-/// sesión manda sobre el `user_state` con el que se cargó la fila (M10 §2.5).
+/// sesión manda sobre el `user_state` con el que se cargó la fila.
 bool isRowLiked(WidgetRef ref, TrackListItem item) => ref
     .read(librarySavesControllerProvider)
     .isTrackLiked(item.track.id, rowSaysLiked: item.userState.isLiked);
@@ -1147,7 +1147,7 @@ bool _isRotatable(TrackListItem item, String? bulkId) =>
 
 /// Si la pista que acaba de pasar a "now playing" tiene un asset de verdad
 /// (`track.assetId`, ADR-0011 §7.1), pide su ticket y la reproduce con el
-/// decoder real (ADR-0018, M17 P7).
+/// decoder real.
 ///
 /// Delega en `PlaybackController.startRealAudioIfAvailable` (y de ahí en
 /// `_startRealAudioAndReconcile`) en vez de llamar a `playRealAudioForAsset`
@@ -1167,7 +1167,7 @@ void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
       .startRealAudioIfAvailable(item.track);
 }
 
-/// Identificar primero, y preguntar si Melora duda (M12).
+/// Identificar primero, y preguntar si Melora duda.
 ///
 /// El plan de M12 §2.1 dice que el disparador de la identificación es **pulsar
 /// descargar**, y el prototipo lo dibuja así. Hasta que el owner lo probó en la
@@ -1240,7 +1240,7 @@ Future<void> _identifyThenDownload(
 /// texto por eso.
 ///
 /// Pública y con parámetros escalares -- no un `TrackListItem` -- porque
-/// `needs_pick_screen.dart` la reutiliza tras una elección manual (M13): ese
+/// `needs_pick_screen.dart` la reutiliza tras una elección manual: ese
 /// camino nunca tiene la fila completa, solo lo que el expediente de matching
 /// guarda. Dos sitios decidiendo qué toast corresponde a cada respuesta del
 /// servidor habrían divergido tarde o temprano.
@@ -1315,7 +1315,7 @@ Future<void> requestRealDownload(
   switch (result) {
     case RequestDownloadSuccess(:final response):
       // La misma pista puede estar en playlists abiertas o cargadas: su
-      // controlador es independiente del de las demás listas (D-175).
+      // controlador es independiente del de las demás listas.
       ref
           .read(playlistsControllerProvider.notifier)
           .applyDownloadResult(
@@ -1543,7 +1543,7 @@ VoidCallback? externalRowTapHandler(
       )
       .firstOrNull;
   if (action == null) {
-    // Una externa en «Matching…» dentro de un lote: el toque la sube (D-243).
+    // Una externa en «Matching…» dentro de un lote: el toque la sube.
     if (shown.availableActions.contains(TrackAction.reprioritise)) {
       return () => unawaited(
         handleExternalAction(context, ref, shown, TrackAction.reprioritise),
@@ -1682,7 +1682,7 @@ void showTrackActionSheet(
 /// privadas, y al final crear una nueva.
 ///
 /// Las playlists salen del servidor (M9 C6): si aún no se han cargado se
-/// esperan; si ya estaban, se enseñan y se refrescan de fondo (D-182).
+/// esperan; si ya estaban, se enseñan y se refrescan de fondo.
 void showAddToPlaylistSheet(
   BuildContext context,
   WidgetRef ref,

@@ -1,7 +1,7 @@
-/// «Recently scrobbled» (M22 §2.2, §9.5): las últimas escuchas que Last.fm
+/// «Recently scrobbled»: las últimas escuchas que Last.fm
 /// aceptó, como filas de pista reproducibles.
 ///
-/// Un fallo de lectura no borra lo último que se leyó (§9.7); un `404` ya llega
+/// Un fallo de lectura no borra lo último que se leyó; un `404` ya llega
 /// del repositorio como lista vacía. Riverpod 3 conserva la instancia del
 /// notifier al cambiar de usuario, así que tras cada `await` se comprueba
 /// usuario y generación, como en `lastfm_controller.dart`.
@@ -76,7 +76,7 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
   }
 }
 
-/// `true` si la última lectura de §2.2 falló (M22 §9.7). Un `404` no es fallo:
+/// `true` si la última lectura de §2.2 falló. Un `404` no es fallo:
 /// el repositorio lo entrega como lista vacía.
 final NotifierProvider<LastFmReadFailed, bool> lastFmRecentReadFailedProvider =
     NotifierProvider<LastFmReadFailed, bool>(LastFmReadFailed.new);

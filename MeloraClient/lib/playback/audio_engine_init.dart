@@ -1,4 +1,4 @@
-/// Inicialización del motor de audio por plataforma (ADR-0018 §2).
+/// Inicialización del motor de audio por plataforma.
 ///
 /// **Windows**: registra `just_audio_media_kit` (libmpv) antes de que se
 /// construya el primer `AudioPlayer`. **Android no se toca aquí**: su
@@ -31,7 +31,7 @@ void initializeAudioEngineForPlatform() {
   }
 }
 
-/// Volumen de la sesión del sistema (ADR-0026): sólo existe en Windows, donde
+/// Volumen de la sesión del sistema: sólo existe en Windows, donde
 /// es la fila del mezclador. En el resto, `null` y el volumen es el del
 /// reproductor.
 SessionVolume? createSessionVolumeForPlatform() {

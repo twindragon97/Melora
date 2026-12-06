@@ -54,7 +54,7 @@ class PlaylistViewSort {
 }
 
 /// Copia de [entries] ordenada según [sort]. El empate se resuelve por el orden
-/// guardado, para que dos ítems iguales (D-175) no bailen entre repintados.
+/// guardado, para que dos ítems iguales no bailen entre repintados.
 List<PlaylistEntry> sortedPlaylistEntries(
   List<PlaylistEntry> entries,
   PlaylistViewSort sort,
@@ -84,7 +84,7 @@ List<PlaylistEntry> sortedPlaylistEntries(
   return sort.descending ? sorted.reversed.toList() : sorted;
 }
 
-/// Misma duración que enseña la fila (D-126): la medida gana a la del catálogo.
+/// Misma duración que enseña la fila: la medida gana a la del catálogo.
 int _durationMs(PlaylistEntry entry) =>
     entry.row.measuredDurationMs ?? entry.row.track.durationMs;
 

@@ -144,7 +144,7 @@ class ExternalAlbumLiveRows
     });
     // Una descarga terminada: la fila externa pasa a ser la del catálogo, con
     // su audio. Sin esta consulta la fila se pintaba reproducible por el
-    // estado de descarga pero sin `assetId`, y tocarla no pedía audio (§42).
+    // estado de descarga pero sin `assetId`, y tocarla no pedía audio.
     ref.listen<int>(externalDownloadCompletionsProvider, (
       int? previous,
       int next,

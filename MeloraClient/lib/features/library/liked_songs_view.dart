@@ -71,7 +71,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView> {
   late final ListHeaderRefresh _headerRefresh;
 
   /// Liked es del servidor y se comparte entre dispositivos: se relee cada vez
-  /// que se abre (D-195). Lo ya cargado se queda a la vista mientras tanto.
+  /// que se abre. Lo ya cargado se queda a la vista mientras tanto.
   @override
   void initState() {
     super.initState();

@@ -82,7 +82,7 @@ class _MadeForYouRegionState extends ConsumerState<MadeForYouRegion> {
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
-    // La aparición se anuncia como cambio de región (D-303) y se desvanece,
+    // La aparición se anuncia como cambio de región y se desvanece,
     // salvo con «reducir movimiento».
     return Semantics(
       key: const ValueKey<String>('madeForYouRegion'),

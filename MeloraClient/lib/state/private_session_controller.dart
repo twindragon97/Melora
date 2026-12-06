@@ -1,7 +1,7 @@
-/// Sesión privada (M8 §2.5, D-170, D-172, D-173).
+/// Sesión privada.
 ///
 /// Estado **solo en memoria** y por dispositivo: no toca disco, almacenamiento
-/// seguro ni red. Un proceso nuevo arranca sin sesión privada (D-172) porque
+/// seguro ni red. Un proceso nuevo arranca sin sesión privada porque
 /// nada se persiste.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`.
@@ -11,7 +11,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Duración de una sesión privada desde que se activa (D-170).
+/// Duración de una sesión privada desde que se activa.
 const Duration privateSessionDuration = Duration(hours: 6);
 
 /// Reloj inyectable. Las pruebas lo sustituyen para no esperar 6 h.

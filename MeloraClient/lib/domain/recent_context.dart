@@ -18,7 +18,7 @@ class RecentContext {
     this.artworkTiles = const <ServerArtwork>[],
   });
 
-  /// La tarjeta de Liked Songs (M10 D-196): no tiene id ni título propios,
+  /// La tarjeta de Liked Songs: no tiene id ni título propios,
   /// la interfaz pone el texto. `id` queda vacío.
   const RecentContext.likedSongs({required this.lastPlayedAt})
     : kind = RecentContextKind.likedSongs,
@@ -52,7 +52,7 @@ class RecentContext {
   /// respuesta no la trae: iniciales. La playlist usa [artworkTiles].
   final ServerArtwork? artwork;
 
-  /// Solo las playlists (M28): 4 teselas (mosaico 2×2), 1 (portada única) o
+  /// Solo las playlists: 4 teselas (mosaico 2×2), 1 (portada única) o
   /// vacío (iniciales).
   final List<ServerArtwork> artworkTiles;
 }

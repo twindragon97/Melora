@@ -1,5 +1,5 @@
 /// Costura para abrir la hoja de compartir del sistema con el enlace de una
-/// invitación (ADR-0041). Las pruebas la sustituyen: ninguna toca el plugin.
+/// invitación. Las pruebas la sustituyen: ninguna toca el plugin.
 ///
 /// Se comparte solo el texto del enlace; ni el código ni el rol.
 library;

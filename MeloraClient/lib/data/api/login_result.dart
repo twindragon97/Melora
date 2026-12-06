@@ -21,7 +21,7 @@ class LoginSuccess extends LoginResult {
 
 /// `401 auth.invalid_credentials`: usuario inexistente, contraseña
 /// incorrecta o cuenta no activa producen este mismo resultado, sin
-/// distinción (§3.4 R1).
+/// distinción.
 class LoginInvalidCredentials extends LoginResult {
   const LoginInvalidCredentials();
 }

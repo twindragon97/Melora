@@ -61,7 +61,7 @@ abstract class AuthRepository {
     required String refreshToken,
   });
 
-  /// `POST /api/v1/auth/logout` (§7.3), autenticado -- `SessionInterceptor`
+  /// `POST /api/v1/auth/logout`, autenticado -- `SessionInterceptor`
   /// añade el `Bearer` sobre el `Dio` de sesión. Nunca lanza y nunca
   /// devuelve un resultado que distinga el motivo: la regla es del cliente,
   /// no del servidor -- "un `401` al hacer logout se trata como éxito", y
@@ -70,7 +70,7 @@ abstract class AuthRepository {
   Future<void> logout({required String baseUrl});
 
   /// `POST /api/v1/auth/logout` con un access token **explícito**, para cerrar
-  /// una sesión recién emitida que el cliente descarta (M29 §3.6). Va por el
+  /// una sesión recién emitida que el cliente descarta. Va por el
   /// `Dio` de login, sin `SessionInterceptor`: [logout] adjuntaría el Bearer
   /// de `state.tokens`, que está vacío o es de otra sesión. Nunca lanza.
   Future<void> logoutWithToken({
@@ -78,32 +78,32 @@ abstract class AuthRepository {
     required String accessToken,
   });
 
-  /// `GET /api/v1/me/sessions` (§7.4), autenticado.
-  /// Quién eres y qué puedes hacer, en una sola llamada (M5 §4).
+  /// `GET /api/v1/me/sessions`, autenticado.
+  /// Quién eres y qué puedes hacer, en una sola llamada.
   Future<BootstrapResult> bootstrap({required String baseUrl});
 
   Future<SessionListResult> listSessions({required String baseUrl});
 
-  /// `DELETE /api/v1/me/sessions/{sessionId}` (§7.5), autenticado.
+  /// `DELETE /api/v1/me/sessions/{sessionId}`, autenticado.
   Future<RevokeSessionResult> revokeSession({
     required String baseUrl,
     required String sessionId,
   });
 
-  /// `POST /api/v1/me/sessions/revoke` (§7.5), autenticado.
+  /// `POST /api/v1/me/sessions/revoke`, autenticado.
   Future<RevokeSessionsResult> revokeSessions({
     required String baseUrl,
     required SessionRevokeScope scope,
   });
 
-  /// `POST /api/v1/me/password` (M24a §1.6), autenticado. Nunca lanza.
+  /// `POST /api/v1/me/password`, autenticado. Nunca lanza.
   Future<ChangePasswordResult> changePassword({
     required String baseUrl,
     required String currentPassword,
     required String newPassword,
   });
 
-  /// `PATCH /api/v1/me/email` (M24a §2.5), autenticado. [email] `null` quita
+  /// `PATCH /api/v1/me/email`, autenticado. [email] `null` quita
   /// el correo. Nunca lanza.
   Future<ChangeEmailResult> changeEmail({
     required String baseUrl,
@@ -111,7 +111,7 @@ abstract class AuthRepository {
     required String? email,
   });
 
-  /// `POST /api/v1/auth/reauth` (M24a-4, D-339), autenticado. La contraseña
+  /// `POST /api/v1/auth/reauth`, autenticado. La contraseña
   /// va tal cual, sin recortar. Nunca lanza.
   Future<ReauthResult> reauth({
     required String baseUrl,
@@ -190,7 +190,7 @@ class DioAuthRepository implements AuthRepository {
   }
 
   /// El cuerpo `200` de `/auth/login` y de `/auth/register`, que es el mismo.
-  /// `null` si no es un mapa o la forma no encaja con el contrato (§6.1).
+  /// `null` si no es un mapa o la forma no encaja con el contrato.
   LoginResponse? _parseSessionResponse(dynamic data) {
     final Map<String, dynamic>? body = _asJsonMap(data);
     if (body == null) {

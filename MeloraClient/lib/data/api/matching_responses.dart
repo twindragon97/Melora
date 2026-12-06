@@ -154,7 +154,7 @@ class ResolutionRequestResponse {
   /// respuesta, no una por sitio donde se compare.
   final bool needsYourPick;
 
-  /// `version` de la raíz (M19): la del estado de descargas tras la acción.
+  /// `version` de la raíz: la del estado de descargas tras la acción.
   final int? version;
 }
 
@@ -180,7 +180,7 @@ class ChoiceResponse {
   /// identidad, que es justo lo que el usuario estaba diciendo.
   final bool identityConfirmed;
 
-  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  /// `version` de la raíz; `null` si el servidor no la manda.
   final int? version;
 }
 

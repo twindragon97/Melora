@@ -6,9 +6,9 @@
 ///
 /// Diferencias deliberadas con el prototipo, todas por decisión aprobada:
 /// - Los chips "Try a connection state" del prototipo **no se implementan**:
-///   eran un atajo de la maqueta (§9.4). Las fases se fuerzan desde Ajustes →
+///   eran un atajo de la maqueta. Las fases se fuerzan desde Ajustes →
 ///   M0 demo states.
-/// - "Scan QR code" está **visible pero deshabilitado**, con su motivo (§9.3):
+/// - "Scan QR code" está **visible pero deshabilitado**, con su motivo:
 ///   el QR solo contendrá la URL del servidor, nunca credenciales (`D-27`).
 /// - Seguridad de la conexión (`D-48`): HTTP hacia una dirección remota se
 ///   rechaza y no hay forma de continuar; HTTP en red local se admite, con un
@@ -44,7 +44,7 @@ class ConnectScreen extends ConsumerStatefulWidget {
 
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   /// El prototipo enseña la dirección ya escrita (M:L68). M2 lo dejó vacío
-  /// porque no había ninguna dirección real que recordar; desde M5 (D-97) sí
+  /// porque no había ninguna dirección real que recordar; desde M5 sí
   /// la hay: la del último servidor al que te conectaste.
   final TextEditingController _urlController = TextEditingController();
 

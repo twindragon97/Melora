@@ -1,4 +1,4 @@
-/// Volumen de la sesión de audio de la app en el sistema operativo (ADR-0026).
+/// Volumen de la sesión de audio de la app en el sistema operativo.
 ///
 /// En Windows es el control que muestra el mezclador de volumen: el deslizador
 /// de la app y el del mezclador son la misma cosa, igual que en Spotify de
