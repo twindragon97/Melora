@@ -21,12 +21,15 @@ stream gobernado no libera nada.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable
 from asyncio import Event
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.routing import APIRoute
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from starlette.types import Message, Receive, Scope, Send
 
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role, has_permission
@@ -65,6 +68,13 @@ from melora.realtime.stream_registry import (
 )
 
 
+# Plazo de cada escritura hacia el cliente. Dos latidos (15 s): una escritura sana
+# vuelve al instante, y un cliente que no lee llena el búfer del socket y se queda
+# aquí, reteniendo conexión, sitio en el registro y suscripción al hub.
+SSE_WRITE_DEADLINE_SECONDS = 30.0
+
+_CLOSE_FRAMES_SCOPE_KEY = "melora.close_event_frames"
+
 _ROW_FRAME_TYPES = frozenset({DOWNLOADS_SNAPSHOT, DOWNLOADS_CHANGED})
 _DOWNLOAD_ONLY_FRAME_TYPES = frozenset({DOWNLOADS_CHANGED, DOWNLOAD_PROGRESS})
 
@@ -79,6 +89,37 @@ async def _can_request_downloads(request: Request, session: AuthenticatedSession
     except UnknownUserError as exc:
         raise PermissionDeniedError(Permission.DOWNLOADS_REQUEST) from exc
     return has_permission(effective.permissions, Permission.DOWNLOADS_REQUEST)
+
+
+class _DeadlinedStreamRoute(APIRoute):
+    """Ruta cuya respuesta escribe con plazo.
+
+    Starlette escribe el cuerpo con el `send` del ASGI, fuera del generador del
+    endpoint, así que sólo envolviendo ese `send` se cubre la escritura real. Al
+    vencer, la excepción deshace la respuesta (libera el ticket) y aquí se cierra
+    además el generador de tramas, que queda parado en su `yield` y es quien da de
+    baja la suscripción."""
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        write_timed_out = False
+
+        async def send_with_deadline(message: Message) -> None:
+            nonlocal write_timed_out
+            try:
+                await asyncio.wait_for(send(message), SSE_WRITE_DEADLINE_SECONDS)
+            except TimeoutError:
+                write_timed_out = True
+                raise
+
+        try:
+            await super().handle(scope, receive, send_with_deadline)
+        except Exception:
+            if not write_timed_out:
+                raise
+        finally:
+            close_frames = scope.get(_CLOSE_FRAMES_SCOPE_KEY)
+            if close_frames is not None:
+                await close_frames()
 
 
 def _without_downloads(frame: StreamFrame) -> StreamFrame | None:
@@ -145,7 +186,7 @@ def build_events_router(
     `registry` lo construye quien necesite verlo desde fuera (`create_app` lo
     deja en `app.state.stream_registry`); `shutdown_event` es el apagado del
     servidor, que cada stream vigila (S9c)."""
-    router = APIRouter()
+    router = APIRouter(route_class=_DeadlinedStreamRoute)
     clock = now or (lambda: datetime.now(timezone.utc))
     # `is None`, no `or`: un registro vacío es falso (`__len__`).
     if registry is None:
@@ -187,6 +228,7 @@ def build_events_router(
         **requires_session_only(),
     )
     async def events(
+        request: Request,
         admitted: tuple[HubRegistry, StreamTicket, bool] = Depends(admit_event_stream),
         session: AuthenticatedSession = Depends(require_session),
     ) -> AsyncIterator[ServerSentEvent]:
@@ -194,7 +236,7 @@ def build_events_router(
         # `require_session` siempre lo rellena; si faltara, se falla cerrado: el
         # stream caduca al instante en vez de vivir sin plazo.
         expires_at = session.access_token_expires_at or clock()
-        async for frame in supervise_event_stream(
+        frames = supervise_event_stream(
             hubs=hubs,
             liveness=liveness,
             user_id=session.user_id,
@@ -207,7 +249,9 @@ def build_events_router(
             now=clock,
             revalidation_interval_seconds=revalidation_interval_seconds,
             min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
-        ):
+        )
+        request.scope[_CLOSE_FRAMES_SCOPE_KEY] = frames.aclose
+        async for frame in frames:
             if not can_see_downloads:
                 frame = _without_downloads(frame)
                 if frame is None:
