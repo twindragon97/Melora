@@ -1,10 +1,10 @@
-/// Lote de "Download all" de la página de un álbum externo (M14 C4b).
+/// Lote de "Download all" de la página de un álbum externo.
 ///
 /// La página sale del proveedor y gasta cupo cada vez que se pide, así que no
 /// se vuelve a pedir para enterarse del lote. En su lugar el lote se adopta de
 /// la respuesta de crear o cancelar y se relee con `GET /me/bulk-downloads/{id}`
 /// (sólo base de datos) cuando la relectura de cabecera lo pide ([refresh]).
-/// No hay sondeo propio (M19 C8): los cambios del lote llegan por el almacén.
+/// No hay sondeo propio: los cambios del lote llegan por el almacén.
 library;
 
 import 'dart:async';
@@ -76,7 +76,7 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
     }
   }
 
-  /// Relee el lote conocido a petición del almacén de descargas (M19 C5b): la
+  /// Relee el lote conocido a petición del almacén de descargas: la
   /// página del proveedor no se vuelve a pedir, así que su `active_bulk` solo
   /// se actualiza leyendo el lote. En pausa, no hace nada. Sin lote conocido o
   /// con uno que ya no está activo, adopta el lote activo de este álbum que el

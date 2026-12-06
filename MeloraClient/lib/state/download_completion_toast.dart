@@ -1,5 +1,4 @@
-/// Aviso al terminar una descarga o un lote (M16 C4,
-/// `docs/specifications/m16-progress.md` §5).
+/// Aviso al terminar una descarga o un lote.
 ///
 /// Sólo mira transiciones entre dos lecturas vivas de [downloadSyncStoreProvider]:
 /// nada en la primera foto ni al resincronizar tras perder el canal. No hay

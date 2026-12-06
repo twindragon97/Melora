@@ -1,4 +1,4 @@
-/// Catálogo global (la "pool global" simulada) de M0.
+/// Catálogo global (la "pool global" simulada).
 ///
 /// Todo lo de este fichero es determinista: se construye a partir de listas
 /// literales, sin `Random()` ni `DateTime.now()`. Las funciones `buildXxx`
@@ -8,7 +8,7 @@
 /// los controladores de `state/`.
 ///
 /// Los modelos de catálogo (`Track`, `Album`, `Artist`) no llevan estado
-/// privado del usuario (M8 C9a-c, `m6-catalog.md` §6.5): el like, el álbum
+/// privado del usuario: el like, el álbum
 /// guardado y el artista seguido viven en `LibrarySavesController` y en
 /// `TrackListItem.userState`. Este fichero solo entrega los datos crudos del
 /// catálogo compartido.
@@ -64,8 +64,8 @@ class _AlbumSeed {
 }
 
 /// Estados globales que se salen de la norma ("el resto `available`").
-/// Único punto de verdad de las siete excepciones exigidas por
-/// `m0-client-architecture.md` §7: quien quiera saber qué pista representa
+/// Único punto de verdad de las siete excepciones que el mock debe
+/// cubrir: quien quiera saber qué pista representa
 /// cada estado mira este mapa.
 const Map<String, Availability> _specialAvailability = <String, Availability>{
   // Thunderstruck (AC/DC, The Razor's Edge): nadie la ha pedido todavía.
@@ -79,7 +79,7 @@ const Map<String, Availability> _specialAvailability = <String, Availability>{
   // Stairway to Heaven (Led Zeppelin, IV): descargando, pedida por joel.
   'track-stairway-to-heaven': Availability.downloading,
   // Fade to Black (Metallica, Ride the Lightning): descargando, pedida solo
-  // por marta (demuestra la proyección de privacidad de `D-83`).
+  // por marta (demuestra la proyección de privacidad).
   'track-fade-to-black': Availability.downloading,
   // The Song Remains the Same (Led Zeppelin, Houses of the Holy): matching.
   'track-the-song-remains-the-same': Availability.matching,
@@ -90,8 +90,7 @@ Availability _globalAvailabilityOf(String trackId) =>
 
 /// Ficha técnica honesta y determinista, derivada solo de la duración: el
 /// mismo id/duración siempre produce el mismo `AudioFormatInfo`. Solo se usa
-/// para pistas cuyo estado global es `available` (`m0-client-architecture.md`
-/// §7): una pista sin audio no tiene ficha técnica.
+/// para pistas cuyo estado global es `available`: una pista sin audio no tiene ficha técnica.
 AudioFormatInfo _formatFor(Duration duration) {
   const int bitrateKbps = 320;
   const int sampleRateHz = 44100;
@@ -584,7 +583,7 @@ final Map<String, Availability> initialGlobalAvailability =
     buildInitialGlobalAvailability();
 
 // ---------------------------------------------------------------------
-// Solicitantes por pista (`D-83` §1): alimenta `projectAvailabilityForUser`.
+// Solicitantes por pista: alimenta `projectAvailabilityForUser`.
 // Las pistas que no aparecen aquí no tienen solicitantes (nadie las ha
 // pedido todavía, coherente con `notAvailable`/`available`).
 // ---------------------------------------------------------------------
@@ -597,7 +596,7 @@ final Map<String, Set<String>> requestersByTrackId = <String, Set<String>>{
   // usuario.
   'track-stairway-to-heaven': <String>{'user-joel'},
   // Pedida SOLO por marta: joel debe verla como `notAvailable` hasta que la
-  // pida él mismo (proyección de privacidad de `D-83`).
+  // pida él mismo (proyección de privacidad).
   'track-fade-to-black': <String>{'user-marta'},
   'track-the-song-remains-the-same': <String>{'user-joel'},
 };
@@ -625,7 +624,7 @@ final Map<String, DownloadProgress> initialDownloadProgressByTrackId =
 
 /// Candidatos de coincidencia para la única pista en `needsPick`
 /// ("Master of Puppets", Metallica). Confianza alta/media/baja, nunca un
-/// porcentaje (`D-33`).
+/// porcentaje.
 final Map<String, List<MatchCandidate>> matchCandidatesByTrackId =
     <String, List<MatchCandidate>>{
       'track-master-of-puppets': const <MatchCandidate>[
@@ -658,14 +657,13 @@ final Map<String, List<MatchCandidate>> matchCandidatesByTrackId =
 
 // ---------------------------------------------------------------------
 // Lista de demostración que mezcla los siete estados de `Availability` a
-// la vez (`m0-client-architecture.md` §7: "debe existir al menos una lista
-// que mezcle los siete estados a la vez"). No es un álbum ni una playlist
+// la vez. No es un álbum ni una playlist
 // real del catálogo: es una selección transversal de pistas de varios
 // artistas para que el owner valide de un vistazo los siete estados.
 // Usa el estado GLOBAL de cada pista (no la proyección por usuario): quien
 // construya un `TrackList` a partir de esto para la sesión de `joel` debe
 // aplicar `projectAvailabilityForUser` él mismo si quiere ver la privacidad
-// de `D-83` en acción.
+// en acción.
 // ---------------------------------------------------------------------
 
 const String mixedStateAlbumId = 'demo-mixed-states';
@@ -683,8 +681,8 @@ const List<String> mixedStateTrackIds = <String>[
 
 // ---------------------------------------------------------------------
 // Artwork. Al menos 3 elementos del catálogo (1 artista, 2 álbumes) se
-// dejan sin entrada a propósito para poder ver el fallback de iniciales
-// (`D-41`). `intentionallyMissingArtworkIds` documenta cuáles son, para que
+// dejan sin entrada a propósito para poder ver el fallback de iniciales.
+// `intentionallyMissingArtworkIds` documenta cuáles son, para que
 // `mock_integrity_test.dart` los distinga de una referencia rota real.
 // ---------------------------------------------------------------------
 
@@ -713,9 +711,8 @@ final Map<String, Artwork> artworkById = <String, Artwork>{
       ),
 };
 
-/// Degradado e iniciales de cada portada, siguiendo el prototipo
-/// (`const G` y `CAT`, M:L880-901): cada artista tiene su degradado, y las
-/// iniciales de una pista son **las de su álbum**, no las de la canción.
+/// Degradado e iniciales de cada portada, siguiendo el prototipo:
+/// cada artista tiene su degradado, y las iniciales de una pista son **las de su álbum**, no las de la canción.
 /// Thunderstruck enseña "RE" porque es de *The Razor's Edge*.
 ///
 /// Las claves son las de `AppGradients.cover`. Los álbumes que no están en el
@@ -774,7 +771,7 @@ final Map<String, Track> _trackIndex = <String, Track>{
 
 /// Id de artwork de una pista, o `null` si la pista no existe o su artwork es
 /// uno de los ausentes a propósito (`intentionallyMissingArtworkIds`), caso en
-/// el que quien lo pinte debe caer al fallback de iniciales (`D-41`).
+/// el que quien lo pinte debe caer al fallback de iniciales.
 String? artworkIdOfTrack(String trackId) {
   final String? artworkId = _trackIndex[trackId]?.artworkId;
   if (artworkId == null || !artworkById.containsKey(artworkId)) {

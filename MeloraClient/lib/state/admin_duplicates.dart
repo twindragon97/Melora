@@ -1,4 +1,4 @@
-/// Estado de «Duplicates» (M24d C1): el recuento de la fila de entrada (01) y
+/// Estado de «Duplicates»: el recuento de la fila de entrada (01) y
 /// la lista de candidatos (02) con su descarte reversible.
 ///
 /// **La lista** de este fichero es sólo de pistas (`kind=track`); la de
@@ -14,7 +14,7 @@ import '../domain/user.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart' show toastSchedulerProvider;
 
-/// Cuánto vive el «Undo» tras descartar un par (D-364, maqueta 02f).
+/// Cuánto vive el «Undo» tras descartar un par.
 const Duration duplicateUndoWindow = Duration(seconds: 5);
 
 const int _pageSize = 25;
@@ -61,7 +61,7 @@ duplicatesCountProvider = FutureProvider.autoDispose<int?>((Ref ref) async {
 
 enum DuplicatesLoad { loading, loaded, failed }
 
-/// Marca persistente sobre una fila (guía R3/R4): se queda hasta el siguiente
+/// Marca persistente sobre una fila: se queda hasta el siguiente
 /// intento o hasta refrescar.
 enum DuplicateMark {
   /// `dismiss` falló: la fila volvió a la lista.

@@ -1,16 +1,13 @@
 /// Paquetes de permisos **de mentira**, solo para los datos de demostración.
 ///
-/// Hasta M4, este mapa vivía en `domain/user.dart` con el nombre
-/// `rolePermissions` y era lo que decidía de verdad qué veía el usuario en la
-/// app. Eso es exactamente lo que ADR-0006 §1 (criterio 4 de D-77) dice que
-/// **debe venir del servidor**: los permisos efectivos se resuelven allí y
-/// llegan en `permissions[]` de `GET /api/v1/me/bootstrap`. M5 lo retiró del
-/// dominio.
+/// Los permisos efectivos **deben venir del servidor**: se resuelven allí y
+/// llegan en `permissions[]` de `GET /api/v1/me/bootstrap`. Por eso este mapa
+/// ya no vive en el dominio.
 ///
 /// Sobrevive aquí, y solo aquí, porque los **usuarios simulados** de la
 /// pantalla de administración (`mock_admin.dart`) todavía necesitan tener
-/// permisos para pintarse, y esa pantalla no habla con el servidor hasta
-/// M24a. En cuanto lo haga, este fichero desaparece con ella.
+/// permisos para pintarse. Cuando esa pantalla deje de depender de ellos,
+/// este fichero desaparece.
 ///
 /// No lo importe nada fuera de `lib/mock/` ni de `admin_controller.dart`: un
 /// permiso de mentira usado en un camino real es un permiso que nadie
@@ -55,7 +52,7 @@ const Set<Permission> _owner = <Permission>{
   Permission.ownerTransfer,
 };
 
-/// Los mismos paquetes que ADR-0006 §1, copiados para los datos simulados.
+/// Los mismos paquetes que resuelve el servidor, copiados para los datos simulados.
 ///
 /// Que sean una copia es aceptable **porque no autorizan nada**: si se
 /// desincronizan del servidor, lo único que pasa es que un usuario de mentira

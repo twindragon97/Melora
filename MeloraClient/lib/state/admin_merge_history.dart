@@ -1,4 +1,4 @@
-/// Estado de «Merge history» (M24d C3, pantalla 05): el registro de fusiones y
+/// Estado de «Merge history»: el registro de fusiones y
 /// el deshacer de cada una.
 ///
 /// El texto de un bloqueo sale de lo que dice el servidor en el momento: el
@@ -44,7 +44,7 @@ class MergeHistoryState {
   /// `merge_id` deshechos desde esta pantalla: la fila sale resaltada.
   final Set<String> justUndone;
 
-  /// Marca persistente bajo la fila (guía R3): el motivo del último intento
+  /// Marca persistente bajo la fila: el motivo del último intento
   /// fallido. Se queda hasta el siguiente intento o hasta recargar.
   final Map<String, String> notes;
 

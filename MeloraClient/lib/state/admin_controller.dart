@@ -1,9 +1,8 @@
 /// Controlador de Administración: usuarios gestionados, invitaciones, cola
-/// global de descargas y proveedores
-/// (`m0-client-architecture.md` §6, bloque B3b).
+/// global de descargas y proveedores.
 ///
-/// Las comprobaciones de `D-24` que hace este controlador son **UX, no
-/// seguridad** (`D-05`): evitan que la UI de M0 ofrezca una acción que un
+/// Las comprobaciones de permisos entre usuarios que hace este controlador
+/// son **UX, no seguridad**: evitan que la UI ofrezca una acción que un
 /// backend real rechazaría, pero el servidor siempre vuelve a validar cada
 /// petición por su cuenta. Nada de lo que hay aquí sustituye esa
 /// validación.
@@ -26,8 +25,8 @@ enum AdminActionResult {
   applied,
 
   /// El actor no tiene permiso para actuar sobre este objetivo concreto
-  /// (`D-24`: un Admin no puede tocar a otro Admin ni al Owner; solo el
-  /// Owner concede o retira el rol Admin).
+  /// (un Admin no puede tocar a otro Admin ni al Owner; solo el Owner
+  /// concede o retira el rol Admin).
   forbidden,
 
   /// La acción dejaría la instancia sin un Owner activo, o con más de uno.
@@ -97,7 +96,7 @@ class AdminState {
 class AdminController extends Notifier<AdminState> {
   /// Contador de invitaciones creadas en esta sesión, para dar ids y
   /// códigos únicos sin depender de `DateTime.now()` (prohibido para
-  /// mantener M0 determinista).
+  /// mantener el mock determinista).
   int _nextInvitationSeq = 1;
 
   @override
@@ -121,7 +120,7 @@ class AdminController extends Notifier<AdminState> {
     return null;
   }
 
-  /// Reglas comunes de `D-24` para mutaciones sobre `target`: nunca al
+  /// Reglas comunes para mutaciones sobre `target`: nunca al
   /// Owner (usar [transferOwnership]), y a otro Admin solo si quien actúa
   /// es el Owner.
   AdminActionResult? _guardMutation(ManagedUser acting, ManagedUser target) {
@@ -256,7 +255,7 @@ class AdminController extends Notifier<AdminState> {
     }
     if (acting.user.id == target.user.id) {
       // Transferir a sí mismo no tiene sentido y no lo pide ninguna
-      // pantalla de M0.
+      // pantalla.
       return AdminActionResult.forbidden;
     }
 
@@ -289,7 +288,7 @@ class AdminController extends Notifier<AdminState> {
 
   /// Crea una invitación. La UI ya oculta este control a quien no tenga
   /// `Permission.invitationsManage`; este controlador no repite esa comprobación
-  /// porque no forma parte de las reglas de `D-24` sobre modificar a otros
+  /// porque no forma parte de las reglas sobre modificar a otros
   /// usuarios.
   Invitation createInvitation({required Role role, String? inviteeEmail}) {
     final int seq = _nextInvitationSeq++;

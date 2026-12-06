@@ -1,8 +1,8 @@
-/// Usuarios, sesiones y servidor de la instancia mock de M0.
+/// Usuarios, sesiones y servidor de la instancia mock.
 ///
 /// La versión de producto (1.6.2) vive en `ServerInfo.serverVersion` y **no**
 /// se mete dentro de `apiVersion` ni de `minimumClientVersion`, que significan
-/// otra cosa. Solo se conoce con sesión iniciada (`D-23`).
+/// otra cosa. Solo se conoce con sesión iniciada.
 library;
 
 import 'mock_clock.dart';
@@ -20,7 +20,7 @@ final User joel = User(
   permissions: mockRolePermissions[Role.owner]!,
   avatarArtworkId: null,
   memberSince: MockClock.daysAgo(420),
-  // Contador de la biblioteca DEL USUARIO (`D-03`), no de la instancia:
+  // Contador de la biblioteca DEL USUARIO, no de la instancia:
   // cifra ilustrativa, coherente en orden de magnitud con sus likes,
   // playlists y álbumes guardados de `mock_library.dart`.
   trackCount: 96,
@@ -53,8 +53,8 @@ final User luis = User(
 /// Servidor de la instancia mock.
 ///
 /// La versión de producto (1.6.2) va en `ServerInfo.serverVersion`, que es
-/// nulo mientras no haya sesión: `D-23` limita lo que el servidor expone sin
-/// autenticar a `productId`, `apiVersion`, `minimumClientVersion`,
+/// nulo mientras no haya sesión: lo que el servidor expone sin
+/// autenticar se limita a `productId`, `apiVersion`, `minimumClientVersion`,
 /// `serverName` y `authenticationRequired`.
 const ServerInfo currentServerInfo = ServerInfo(
   productId: 'melora-server',

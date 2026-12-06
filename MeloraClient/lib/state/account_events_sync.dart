@@ -1,4 +1,4 @@
-/// El cliente reacciona a los eventos de cuenta (M24a-2 C3, ADR-0039 §7).
+/// El cliente reacciona a los eventos de cuenta.
 ///
 /// - `account.permissions_changed`, o un cierre `session_invalid` con la sesión
 ///   todavía viva: se relee `/me/bootstrap` y los menús se reconstruyen solos.

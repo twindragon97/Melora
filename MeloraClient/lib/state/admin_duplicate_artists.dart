@@ -1,4 +1,4 @@
-/// Estado de la lista de duplicados de **artistas** (M24d-2 C7-2).
+/// Estado de la lista de duplicados de **artistas**.
 ///
 /// Es un controlador y un proveedor propios, paralelos a los de pistas en
 /// `admin_duplicates.dart`: con un único controlador y un `kind` mutable, una

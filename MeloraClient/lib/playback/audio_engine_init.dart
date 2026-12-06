@@ -2,8 +2,8 @@
 ///
 /// **Windows**: registra `just_audio_media_kit` (libmpv) antes de que se
 /// construya el primer `AudioPlayer`. **Android no se toca aquí**: su
-/// `setAndroidAudioAttributes()` no está implementado en media_kit (ADR-0018
-/// §6), así que Android debe quedarse en el backend por defecto de
+/// `setAndroidAudioAttributes()` no está implementado en media_kit,
+/// así que Android debe quedarse en el backend por defecto de
 /// `just_audio` (ExoPlayer). Llamar a esto en cualquier otra plataforma no
 /// hace nada -- `JustAudioMediaKit.ensureInitialized` ya es un no-op fuera de
 /// Linux/Windows --, pero la comprobación de plataforma de fuera deja la

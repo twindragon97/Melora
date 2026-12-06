@@ -1,6 +1,5 @@
 /// Adaptador fino entre los controles de reproducción del sistema (notificación,
-/// pantalla de bloqueo, auriculares, SMTC) y [PlaybackController]
-/// (ADR-0047 §2-§3).
+/// pantalla de bloqueo, auriculares, SMTC) y [PlaybackController].
 ///
 /// No decide nada de la cola ni toca el motor de audio: cada callback del
 /// sistema llama a un destino. Sin destinos enganchados (antes de `attach`,

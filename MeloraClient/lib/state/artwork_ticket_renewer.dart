@@ -1,4 +1,4 @@
-/// Renovación de tickets de carátula que caducan (m27-artwork §3.2 C2b, R-M3).
+/// Renovación de tickets de carátula que caducan.
 ///
 /// Los tickets duran 24 h: una aplicación de escritorio abierta más de un día
 /// pintaría con tickets caducados y lo que no esté ya en disco recibiría un
@@ -6,8 +6,8 @@
 /// menos de [kArtworkRenewalLeadTime] (o ya caducó) o cuando su descarga da
 /// `401`; las peticiones se juntan en un lote con un pequeño retraso y se
 /// mandan por [ArtworkTicketsRepository], que parte en trozos de 200 y fusiona
-/// el resultado en el almacén. El ticket nuevo hace recargar a la portada
-/// (CF1); la clave en disco es `(artwork_id, perfil)`, así que lo que ya está
+/// el resultado en el almacén. El ticket nuevo hace recargar a la portada;
+/// la clave en disco es `(artwork_id, perfil)`, así que lo que ya está
 /// en disco no se vuelve a descargar.
 ///
 /// Un fallo se anota y no se propaga. Para que un servidor que devuelve
@@ -115,7 +115,7 @@ final Provider<ArtworkTicketRenewer> artworkTicketRenewerProvider =
       final ArtworkTicketRenewer renewer = ArtworkTicketRenewer(
         now: ref.watch(artworkRenewalClockProvider),
         renew: (List<String> ids) async {
-          // CF14: con el cierre en curso no se renueva nada.
+          // Con el cierre en curso no se renueva nada.
           if (ref.read(sessionEndingProvider)) {
             return const ArtworkRenewalFailure(ArtworkRenewalErrorCode.network);
           }

@@ -1,10 +1,9 @@
-/// Envoltorio de `just_audio.AudioPlayer` detrás de [AudioEngine]
-/// (ADR-0018, M17 P7).
+/// Envoltorio de `just_audio.AudioPlayer` detrás de [AudioEngine].
 ///
 /// Un `AudioPlayer` por instancia de esta clase, reutilizado entre pistas
 /// (`load` reemplaza la fuente en vez de crear un reproductor nuevo): dos
 /// reproductores en paralelo competirían por el mismo dispositivo de audio,
-/// y nada de M17 necesita más de una pista sonando a la vez.
+/// y nada necesita más de una pista sonando a la vez.
 library;
 
 import 'dart:async';

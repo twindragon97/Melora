@@ -1,9 +1,9 @@
 /// Idioma de la app que se manda al servidor en las peticiones que dependen
-/// de él (hoy, la descripción del artista, M10 v2 C6).
+/// de él (la página externa de artista, con su descripción).
 ///
-/// Settings → Appearance tiene el selector deshabilitado: el único idioma es
-/// inglés. Cuando exista otro, este proveedor pasa a leer esa preferencia y
-/// las páginas que lo observan se piden de nuevo solas.
+/// Devuelve un valor fijo (`en`) y no sigue el selector de idioma de Settings.
+/// Si pasara a leer esa preferencia, las páginas que lo observan se pedirían
+/// de nuevo solas.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

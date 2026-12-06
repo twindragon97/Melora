@@ -1,5 +1,4 @@
-/// Almacén del estado de descargas del usuario (M19 C2,
-/// `docs/specifications/m19-realtime.md` §3).
+/// Almacén del estado de descargas del usuario.
 ///
 /// Una sola fuente para Downloads, la insignia y las listas. Dos ideas lo
 /// sostienen:
@@ -66,8 +65,7 @@ class DownloadSyncState {
   /// Índice secundario `external_video_id -> clave` de las filas (vivas o en
   /// [departed]) que son pista local y conocen su `video_id`: una fila externa
   /// que se identificó pasa de `external|<vid>` a `track|…` y las listas, que
-  /// siguen teniéndola por su `video_id`, la encuentran por aquí (M19 §2,
-  /// «Identidad que cambia»).
+  /// siguen teniéndola por su `video_id`, la encuentran por aquí.
   final Map<String, String> externalKeys;
 
   /// Lotes tal como los manda el servidor (`bulk_reader`), por `id`.
@@ -86,10 +84,10 @@ class DownloadSyncState {
   /// REST ni con el progreso): el canal sólo manda foto tras perder continuidad
   /// y lo ocurrido en el hueco no está en ella (una pista completada desde otro
   /// dispositivo, las filas que salieron), así que las listas visibles vuelven
-  /// a leer (M19 §3, «Modelo de `departed`», regla c).
+  /// a leer.
   final int resyncRevision;
 
-  /// El usuario tiene sus descargas en pausa, según el servidor (M15 C3, D-229):
+  /// El usuario tiene sus descargas en pausa, según el servidor:
   /// sale de la raíz de `GET /me/downloads` o de la respuesta de pausar y
   /// reanudar. `null` si el servidor no lo manda todavía; entonces no hay botón.
   final bool? pausedByYou;
@@ -130,7 +128,7 @@ downloadSyncStoreProvider =
     );
 
 class DownloadSyncStore extends Notifier<DownloadSyncState> {
-  /// M16 §1.2: pasado este plazo sin aviso del job, su velocidad y ETA dejan de
+  /// Pasado este plazo sin aviso del job, su velocidad y ETA dejan de
   /// mostrarse. Es el mismo valor que `SPEED_STALE_S` del servidor.
   static const Duration speedStaleAfter = Duration(seconds: 5);
 
@@ -278,7 +276,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// Devuelve si entró la faceta de filas, la principal de la foto.
   ///
   /// [isFromChannel] distingue el `downloads.snapshot` del canal de la lectura
-  /// REST de respaldo (M19 §3, «Modelo de `departed`»): la del canal vacía
+  /// REST de respaldo: la del canal vacía
   /// `departed` (una vez por conexión) y avisa a las listas con
   /// [DownloadSyncState.resyncRevision]; la REST lo conserva salvo las claves
   /// que reaparecen en sus filas.
@@ -339,10 +337,10 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         : before.summary;
 
     // Una foto igual a lo que ya hay no cambia nada salvo los suelos y el
-    // resumen, que se aplica siempre (la insignia no se congela; R16-B4):
+    // resumen, que se aplica siempre (la insignia no se congela):
     // los mapas conservan su identidad y `structuralRevision` no sube. Ante una
     // foto igual las listas sólo releen por la foto del canal, que sube
-    // `resyncRevision` siempre: lo ocurrido en el hueco no está en ella (regla c de la spec §3).
+    // `resyncRevision` siempre: lo ocurrido en el hueco no está en ella.
     final bool isUnchanged =
         (before.hasRowsSnapshot || !rowsAdmitted) &&
         _sameRows(admittedRows, before.rows) &&
@@ -400,7 +398,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       return false;
     }
     // En el orden del mapa: las pantallas pintan `rows.values` tal cual y la
-    // foto es lo que corrige el orden en que llegaron los deltas (R16-M3).
+    // foto es lo que corrige el orden en que llegaron los deltas.
     final Iterator<MapEntry<String, DownloadListRow>> nextEntries =
         next.entries.iterator;
     final Iterator<MapEntry<String, DownloadListRow>> currentEntries =
@@ -555,7 +553,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     }
   }
 
-  /// Respuesta de pausar o reanudar (M15 C3): sube el suelo de filas con su
+  /// Respuesta de pausar o reanudar: sube el suelo de filas con su
   /// `version`, igual que una rotación, y la etiqueta cambia con ella. Una
   /// respuesta por debajo del suelo (el canal ya trajo algo más nuevo) no la
   /// cambia.
@@ -578,7 +576,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// la conoce: la respuesta la quita de `departed` (la acción la devuelve a la
   /// lista). Solo descargar y reintentar la pasan: la respuesta de una
   /// cancelación no, porque el `removed` del canal puede llegar antes que ella y
-  /// borraría la salida (M19 C9a, A1). Sin ella no se inventa una.
+  /// borraría la salida. Sin ella no se inventa una.
   void applyActionResponse({
     required int? version,
     String? answeredKey,
@@ -676,7 +674,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     }
   }
 
-  /// M16 §1.2: por SSE no llega nada si los bytes se paran, así que la
+  /// Por SSE no llega nada si los bytes se paran, así que la
   /// velocidad recibida caduca aquí. Un aviso nuevo del job rearma el plazo.
   void _armSpeedExpiry(
     String jobId,
@@ -724,9 +722,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     }
   }
 
-  /// M19 §3, regla 4: una foto o un delta no hacen retroceder la barra. Si la
-  /// fila de memoria descarga el mismo job y su progreso es más nuevo por la
-  /// regla 5, conserva ese progreso y toma el resto de [incoming].
+  /// Una foto o un delta no hacen retroceder la barra. Si la fila de memoria
+  /// descarga el mismo job y su progreso es más nuevo por `(attempt, seq)`,
+  /// conserva ese progreso y toma el resto de [incoming].
   static DownloadListRow _keepingNewerProgress(
     DownloadListRow incoming,
     DownloadListRow? known,

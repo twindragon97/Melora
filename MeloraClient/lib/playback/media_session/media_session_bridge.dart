@@ -13,8 +13,8 @@ import '../../state/playback_controller.dart';
 import 'melora_audio_handler.dart';
 
 /// Diferencia máxima, en segundos, entre la posición recibida y la que el
-/// sistema extrapola antes de considerarlo un salto y republicar (ADR-0047 §4,
-/// umbral propio y ajustable).
+/// sistema extrapola antes de considerarlo un salto y republicar (umbral
+/// propio y ajustable).
 const Duration mediaSessionJumpThreshold = Duration(seconds: 2);
 
 /// Devuelve la URI de un fichero local con la carátula de [track], o `null`.

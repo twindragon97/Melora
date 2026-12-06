@@ -1,6 +1,6 @@
 /// Conecta el repositorio de renovación de carátulas (`data/api`) con el
 /// [ArtworkStore] (`state`). La dependencia va de `state` hacia `data`, no al
-/// revés (R4-5): el repositorio solo conoce dos funciones.
+/// revés: el repositorio solo conoce dos funciones.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

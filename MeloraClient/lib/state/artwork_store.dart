@@ -1,4 +1,4 @@
-/// Almacén de carátulas por `artwork_id` (m27-artwork §3.2, C2a).
+/// Almacén de carátulas por `artwork_id`.
 ///
 /// Solo memoria. Guarda la última versión conocida de cada [ServerArtwork] y
 /// no retrocede al fusionar. No guarda `inherited`: eso va con la fila que
@@ -65,7 +65,7 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   void merge(ServerArtwork incoming) => mergeAll(<ServerArtwork>[incoming]);
 
   void mergeAll(Iterable<ServerArtwork> incoming) {
-    // CF14: con el cierre en curso las carátulas que llegan son del usuario que
+    // Con el cierre en curso las carátulas que llegan son del usuario que
     // sale y no deben volver a llenar el almacén.
     if (ref.read(sessionEndingProvider)) return;
     final Map<String, ServerArtwork> next = Map<String, ServerArtwork>.of(
@@ -99,7 +99,7 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   }
 }
 
-/// Reglas de fusión (m27-artwork §3.2):
+/// Reglas de fusión:
 /// - `pending` nunca pisa un estado definitivo (`available`/`unavailable`);
 ///   un definitivo sí pisa a `pending` y al otro definitivo, porque es
 ///   lo último que sabe el servidor.

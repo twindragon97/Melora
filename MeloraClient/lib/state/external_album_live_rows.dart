@@ -1,4 +1,4 @@
-/// Filas del catálogo de la página de un álbum externo (M10 v2 A.5, C2).
+/// Filas del catálogo de la página de un álbum externo.
 ///
 /// La página sale del proveedor y gasta cupo de búsqueda cada vez que se pide,
 /// así que **no se vuelve a pedir**. En su lugar se consulta
@@ -6,13 +6,13 @@
 /// de las filas del proveedor: cada fila que vuelve con valor sustituye a la
 /// externa, y la pantalla recalcula resumen y reproducibles con ella.
 ///
-/// No hay sondeo propio (M19 C8): la página es proveedor, relectura por
-/// `lookup` en cada foto del canal ([reread], C7d) y el estado de descarga que
+/// No hay sondeo propio: la página es proveedor, relectura por
+/// `lookup` en cada foto del canal ([reread]) y el estado de descarga que
 /// el almacén superpone. Aparte de eso, la consulta sólo se lanza por un hecho:
 /// una descarga pedida, un lote nuevo o terminado, o volver a primer plano.
 ///
 /// Las filas que el servidor ya casó al servir la página (en el catálogo, sin
-/// audio) traen `video_id` desde S1b y también se consultan: su descarga se pide
+/// audio) traen `video_id` y también se consultan: su descarga se pide
 /// por el camino del catálogo (`POST /me/downloads`), que avisa por
 /// [catalogDownloadRequestedProvider]. Una fila sin `video_id` no se consulta.
 library;
@@ -200,7 +200,7 @@ class ExternalAlbumLiveRows
   }
 
   /// Una consulta de las filas a petición del almacén de descargas (foto del
-  /// canal, M19 C7d): `track-rows/lookup` sólo toca la base de datos.
+  /// canal): `track-rows/lookup` sólo toca la base de datos.
   void reread() => unawaited(_lookup());
 
   Future<void> _lookup() async {

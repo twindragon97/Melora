@@ -1,5 +1,5 @@
 /// Dependencias de `ArtworkImage.server` que el cableado fija y las pruebas
-/// sustituyen (m27-artwork §3.5, D-249).
+/// sustituyen.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +17,7 @@ import 'session_ending.dart';
 
 /// Perfiles de carátula que publicó el handshake del servidor de la sesión
 /// (`artwork_profiles`). Vacío sin servidor o si no los anuncia: sin perfiles
-/// no se piden imágenes y quedan el BlurHash o las iniciales (§3.1, C1h).
+/// no se piden imágenes y quedan el BlurHash o las iniciales.
 final Provider<List<ArtworkProfile>> artworkProfilesProvider =
     Provider<List<ArtworkProfile>>((Ref ref) {
       return ref.watch(
@@ -30,8 +30,8 @@ final Provider<List<ArtworkProfile>> artworkProfilesProvider =
 
 /// `true` si `artwork.changed` está llegando: el canal está abierto **y** la
 /// sincronización de carátulas lo escucha. Sin ella los eventos no alcanzan el
-/// almacén, así que esperarlos no tiene sentido y la portada pide sus bytes
-/// (§3.6). Tampoco arranca el canal: solo lo lee si ya existe.
+/// almacén, así que esperarlos no tiene sentido y la portada pide sus bytes.
+/// Tampoco arranca el canal: solo lo lee si ya existe.
 final Provider<bool> isArtworkChannelOpenProvider = Provider<bool>((Ref ref) {
   if (!ref.exists(artworkRealtimeSyncProvider)) return false;
   return ref.watch(realtimeChannelControllerProvider) is RealtimeOpen;
@@ -54,7 +54,7 @@ final FutureProvider<ArtworkDiskCache> artworkDiskCacheProvider =
 /// hay perfiles y caché; sin él no se piden imágenes.
 final Provider<ArtworkLoader?> artworkLoaderProvider = Provider<ArtworkLoader?>(
   (Ref ref) {
-    // CF14: con el cierre en curso no se descarga nada del usuario que sale.
+    // Con el cierre en curso no se descarga nada del usuario que sale.
     if (ref.watch(sessionEndingProvider)) return null;
     if (ref.watch(artworkProfilesProvider).isEmpty) return null;
     final ArtworkDiskCache? cache = ref.watch(artworkDiskCacheProvider).value;

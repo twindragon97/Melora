@@ -1,21 +1,21 @@
-/// Llegada de carátulas por el canal de eventos (m27-artwork §1.10, §3.6, C7).
+/// Llegada de carátulas por el canal de eventos.
 ///
 /// - `artwork.changed` se fusiona en el [ArtworkStore] (que no retrocede).
-/// - Al (re)abrir el canal (cada `hello`, R-M4) se relee en lote, por la
-///   renovación de C2b, las `pending` del almacén; esa llamada también vuelve
+/// - Al (re)abrir el canal (cada `hello`) se relee en lote, por la
+///   renovación de tickets, las `pending` del almacén; esa llamada también vuelve
 ///   a anotar el interés en el servidor, que lo pierde al reiniciarse. Un
 ///   `429` espera `Retry-After` y se reintenta **una** vez: no hay bucle.
 /// - No hay sondeo por carátula en ningún sitio.
 ///
-/// **Sin canal** (cerrado, o un usuario sin permiso de descargas, §1.10) este
+/// **Sin canal** (cerrado, o un usuario sin permiso de descargas) este
 /// provider no hace nada, y no hace falta: el *fetch-through* lo hace cada
 /// portada en `_ServerCoverState` (`ui/artwork_image.dart`), que pide los
 /// bytes aunque esté `pending` (hasta 3 intentos, esperando `Retry-After`) y,
-/// con el canal abierto, una sola vez a los 5 s. `ArtworkLoader` (C3) solo
+/// con el canal abierto, una sola vez a los 5 s. `ArtworkLoader` solo
 /// sirve la petición y retiene la respuesta mientras dure `Retry-After`.
 ///
 /// Es perezoso, como `downloadSyncStoreProvider`: algo debe observarlo para
-/// que escuche (lo cablean las pantallas, CW1-CW3).
+/// que escuche (lo cablean las pantallas).
 library;
 
 import 'dart:async';
@@ -64,13 +64,13 @@ class ArtworkRealtimeSync extends Notifier<void> {
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
     if (userId == null) return;
-    // CF14: con el cierre en curso `user.id` sigue siendo el del usuario que
+    // Con el cierre en curso `user.id` sigue siendo el del usuario que
     // sale; no se suscribe a su canal.
     if (ref.watch(sessionEndingProvider)) return;
     // Igual que `DownloadSyncStore`: leer el estado reconstruye el canal
     // antes de pedir `events`.
     ref.read(realtimeChannelControllerProvider);
-    // H3-a: la época del almacén al suscribirse; un evento tardío tras un
+    // La época del almacén al suscribirse; un evento tardío tras un
     // cierre de sesión (almacén reconstruido) no se fusiona.
     final int subscribedEpoch = ref.read(artworkStoreProvider.notifier).epoch;
     _subscription = ref

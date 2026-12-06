@@ -10,7 +10,7 @@
 /// del dominio.
 ///
 /// Los proveedores ya no salen de aquí: los lee `admin_providers_provider.dart`
-/// de `GET /admin/providers` (M24b C3).
+/// de `GET /admin/providers`.
 library;
 
 import 'mock_clock.dart';

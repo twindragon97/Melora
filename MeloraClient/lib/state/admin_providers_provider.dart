@@ -1,8 +1,8 @@
 /// Estado de los proveedores de la instancia (`GET /admin/providers`) y el
-/// chip que el cliente calcula con él (spec `m24b-instance.md` §3.4).
+/// chip que el cliente calcula con él.
 ///
 /// El servidor no manda el chip: lo decide esta tabla. El provider se relee al
-/// abrir, al reintentar y cada 30 s mientras la pantalla está visible (D-359.4);
+/// abrir, al reintentar y cada 30 s mientras la pantalla está visible;
 /// no hay empuje en tiempo real.
 library;
 
@@ -41,7 +41,7 @@ bool _isAfterLastSuccess(ProviderReport report) {
   return success == null || failure.at.isAfter(success);
 }
 
-/// Tabla de verdad del §3.4, en el orden de la especificación.
+/// Tabla de verdad del chip, evaluada en orden.
 ProviderChip providerChip(ProviderReport report) {
   switch (report.kind) {
     case ProviderKind.youtubeMusic:

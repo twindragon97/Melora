@@ -1,9 +1,8 @@
-/// Reloj fijo para que todo el mock sea determinista (`m0-client-architecture.md`
-/// §7). Ninguna fecha del mock se construye contra `DateTime.now()`: todas
+/// Reloj fijo para que todo el mock sea determinista. Ninguna fecha del mock se construye contra `DateTime.now()`: todas
 /// se derivan de [MockClock.now] o de uno de sus helpers relativos.
 ///
 /// El instante `2026-09-16T09:41:00Z` no es arbitrario: explica también el
-/// "9:41" de la barra de estado del prototipo (`ui-map.md`).
+/// "9:41" de la barra de estado del prototipo.
 library;
 
 abstract final class MockClock {

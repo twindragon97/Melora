@@ -1,4 +1,4 @@
-/// Importación de una playlist de Spotify (`m20-spotify-import.md` §4.2).
+/// Importación de una playlist de Spotify.
 ///
 /// No hay prototipo de esta pantalla: se monta con piezas que ya existen
 /// (`SubPage`, `PlaylistCover`, `StatusBanner`, `SettingsGroup`,
@@ -6,14 +6,14 @@
 /// control genérico de Material. En escritorio `SubPage` monta la columna
 /// central de `DesktopColumnPage`, no la página móvil.
 ///
-/// `D-30`: URL → vista previa → confirmar → progreso → resumen.
-/// `D-31`: lo importado es una copia, no una sincronización.
-/// `D-40`: si el proveedor falla se dice, con un aviso que se queda.
+/// Flujo: URL → vista previa → confirmar → progreso → resumen.
+/// Lo importado es una copia, no una sincronización.
+/// Si el proveedor falla se dice, con un aviso que se queda.
 ///
-/// Feedback (`ui-feedback-guide.md` §3): Import pasa a «Starting…» al
-/// instante; la espera de Spotify está rotulada y no parece una pausa
-/// (R6, R7); un fallo deja `StatusBanner` persistente; el cambio de fase
-/// se anuncia; las animaciones se paran con movimiento reducido.
+/// Feedback: Import pasa a «Starting…» al instante; la espera de Spotify
+/// está rotulada y no parece una pausa; un fallo deja `StatusBanner`
+/// persistente; el cambio de fase se anuncia; las animaciones se paran con
+/// movimiento reducido.
 library;
 
 import 'package:flutter/material.dart';
@@ -129,8 +129,8 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     context.pushReplacement(Routes.playlist(playlistId));
   }
 
-  /// El álbum quedó guardado: se sustituye esta pantalla por su página única
-  /// (ADR-0031); el aviso «Saved to your library» ya lo puso el controlador.
+  /// El álbum quedó guardado: se sustituye esta pantalla por su página única.
+  /// El aviso «Saved to your library» ya lo puso el controlador.
   void _openSavedAlbum() {
     final String? albumRef = ref.read(importControllerProvider).albumRef;
     if (albumRef == null) {
@@ -161,7 +161,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     }
   }
 
-  /// D-282.3: abrir la que ya existe o importar otra vez como copia.
+  /// Abrir la que ya existe o importar otra vez como copia.
   Future<void> _askAlreadyImported() {
     final List<api.AlreadyImportedPlaylist> copies = ref
         .read(importControllerProvider)
@@ -338,7 +338,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
           ),
         ],
       ),
-      // R4: el fallo del `POST` se queda a la vista, junto al botón.
+      // El fallo del `POST` se queda a la vista, junto al botón.
       if (errorCode != null &&
           errorCode != api.SpotifyImportErrorCode.alreadyImported)
         StatusBanner(
@@ -702,8 +702,7 @@ class _UrlForm extends StatelessWidget {
   }
 }
 
-/// Portada (caso 0 de M28: degradado con iniciales, nunca la de Spotify, D-283.4
-/// y [DM-5]), nombre, propietario y número de canciones.
+/// Portada (degradado con iniciales, nunca la de Spotify), nombre, propietario y número de canciones.
 class _ImportHeader extends StatelessWidget {
   const _ImportHeader({
     required this.name,
@@ -815,7 +814,7 @@ class _ProgressCard extends StatelessWidget {
   }
 }
 
-/// Las cifras de D-30. Cada número significa algo distinto y se enseñan por
+/// Las cifras del resumen. Cada número significa algo distinto y se enseñan por
 /// separado, con su texto y no sólo con el color.
 class _CountsGrid extends StatelessWidget {
   const _CountsGrid({required this.counts, required this.includeAll});
@@ -874,7 +873,7 @@ class _CountsGrid extends StatelessWidget {
 
 /// Fila de la canción abierta desde un enlace: la misma `TrackRow` que Search,
 /// sin grabar ninguna búsqueda. Tocarla reproduce (o pide confirmar la
-/// descarga si no está, D-09); abrir no descarga nada por sí solo.
+/// descarga si no está); abrir no descarga nada por sí solo.
 class _FoundTrackRow extends ConsumerWidget {
   const _FoundTrackRow({required this.item});
 

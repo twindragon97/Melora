@@ -1,6 +1,6 @@
 /// Controlador de catálogo: fuente de verdad de la disponibilidad
-/// **global** y punto donde se aplica la proyección de privacidad de
-/// `D-83` §1 (`m0-client-architecture.md` §6, bloque B3a).
+/// **global** y punto donde se aplica la proyección de privacidad: un usuario
+/// no ve la descarga que ha pedido otro.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
@@ -18,9 +18,9 @@ import '../domain/user_state.dart';
 import '../domain/user.dart';
 import '../mock/mock_catalog.dart' as mock_catalog;
 
-/// Estado inmutable del catálogo global. Solo el bloque de descargas
-/// (fuera de alcance de B3a) muta `globalAvailability`,
-/// `requestersByTrackId` y `progressByTrackId`; este bloque solo lee.
+/// Estado inmutable del catálogo global. Este controlador solo lee
+/// `globalAvailability`, `requestersByTrackId` y `progressByTrackId`; no los
+/// modifica.
 class CatalogState {
   const CatalogState({
     required this.globalAvailability,
@@ -138,7 +138,7 @@ class CatalogController extends Notifier<CatalogState> {
   /// [viewerUserId]: aplica `projectAvailabilityForUser`, el like del
   /// usuario, el estado de reproducción y las acciones derivadas.
   ///
-  /// Regla crítica de privacidad (`D-83` §1): si la disponibilidad
+  /// Regla crítica de privacidad: si la disponibilidad
   /// proyectada difiere de la global (porque se ocultó una descarga
   /// ajena), el `DownloadProgress` **no se adjunta**, aunque exista en
   /// `progressByTrackId`. Adjuntarlo sería la misma fuga por otra vía.
@@ -218,7 +218,7 @@ class CatalogController extends Notifier<CatalogState> {
               provisional,
               viewerPermissions,
             ))
-              // Estas filas son del catálogo simulado de M0: su id no existe en
+              // Estas filas son del catálogo simulado: su id no existe en
               // el servidor y un `PUT` de like acabaría en 404. El like sólo lo
               // ofrecen las filas reales (las del servidor, o las de la cola,
               // que lo derivan en `QueueScreen`).
@@ -234,8 +234,8 @@ class CatalogController extends Notifier<CatalogState> {
 
   /// Construye una [TrackList] completa, con el resumen agregado calculado
   /// **sobre los estados ya proyectados** (nunca sobre `globalAvailability`
-  /// directamente): de lo contrario el recuento filtraría la privacidad de
-  /// `D-83` por otra vía.
+  /// directamente): de lo contrario el recuento filtraría la privacidad
+  /// por otra vía.
   TrackList buildTrackList({
     required String id,
     required TrackListKind kind,
@@ -273,7 +273,7 @@ class CatalogController extends Notifier<CatalogState> {
 
   Artist? artistById(String id) => _artistsById[id];
 
-  /// Ruta de la página de un artista. Este catálogo es el simulado de M0 y
+  /// Ruta de la página de un artista. Este catálogo es el simulado y
   /// nunca conoce un id del servidor (misma convención que `trackById`), así
   /// que un id que no está aquí es del servidor y va a la página real.
   String artistRoute(String id) =>
@@ -323,7 +323,7 @@ class CatalogController extends Notifier<CatalogState> {
   /// `domain/track_list.dart`), así que el resultado de "¿está en mi
   /// servidor?" es idéntico proyectado o sin proyectar. No hace falta
   /// contexto de usuario aquí y no se filtra ninguna información de
-  /// `D-83` (esa función solo protege *quién* la está descargando, no si
+  /// privacidad (esa función solo protege *quién* la está descargando, no si
   /// el audio existe).
   /// Busca en el catálogo y reparte los resultados entre "On your server" y
   /// "Not on your server yet".
@@ -332,14 +332,14 @@ class CatalogController extends Notifier<CatalogState> {
   /// comodidad:
   ///
   /// 1. Una fila de resultados tiene que enseñar su estado y su acción igual
-  ///    que cualquier otra lista (`D-82` §4). Si aquí devolviéramos `Track`
+  ///    que cualquier otra lista. Si aquí devolviéramos `Track`
   ///    pelado, la pantalla de búsqueda tendría que volver a derivar estado y
-  ///    acciones por su cuenta, que es justo lo que la especificación prohíbe.
+  ///    acciones por su cuenta.
   /// 2. El reparto se hace sobre la disponibilidad **proyectada**, no sobre la
   ///    global. Una pista que está descargando otro usuario cae en "Not on your
   ///    server yet" sin progreso, y la misma pista, si la pediste tú, cae ahí
   ///    pero mostrando su descarga. Repartir por el estado global filtraría
-  ///    actividad ajena (`D-83` §1).
+  ///    actividad ajena.
   CatalogSearchResults searchTracks(
     String query, {
     required String viewerUserId,
@@ -391,7 +391,7 @@ class CatalogController extends Notifier<CatalogState> {
 
   /// Álbumes cuyo título o artista contiene [query], sin distinguir
   /// mayúsculas. Sin contexto de usuario: un álbum del catálogo no revela
-  /// actividad de nadie (`D-83` solo protege quién descarga qué).
+  /// actividad de nadie (la privacidad solo protege quién descarga qué).
   List<Album> searchAlbums(String query) {
     final String normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
@@ -418,7 +418,7 @@ class CatalogController extends Notifier<CatalogState> {
   }
 
   // Lecturas del trabajo global de adquisición. Las escrituras las hacía la
-  // simulación de descargas, retirada en M14 C3b: el estado real vive en
+  // simulación de descargas, ya retirada: el estado real vive en
   // `ServerDownloadsController`.
 
   /// Disponibilidad global actual de [trackId] (`notAvailable` si no hay
