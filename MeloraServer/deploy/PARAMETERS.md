@@ -412,8 +412,160 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 
 ## 16. ZimaOS paso a paso
 
-(pendiente)
+El compose publicado lleva al principio un bloque `x-casaos` con los datos que la tienda de apps de ZimaOS/CasaOS
+muestra, y ZimaOS permite editar desde su interfaz las variables que el compose lista. Los nombres exactos de menús y
+botones cambian entre versiones: donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de ZimaOS).
+
+1. **Importa el compose.** Instala una app personalizada a partir del contenido de `deploy/docker-compose.yml`
+   (compruébalo en tu versión de ZimaOS). Debe conservar todo el fichero, incluidos los servicios `postgres`, `api` y
+   `worker` y los volúmenes.
+2. **Rellena el Owner antes del primer arranque.** En la configuración de la app, en las variables de entorno,
+   define `MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL` y `MELORA_OWNER_PASSWORD` (apartado 6) con valores reales, no
+   con los marcadores `<...>`. Sin ellas `api` no arranca la primera vez.
+3. **Pon la dirección pública.** `MELORA_PUBLIC_URL` con el formato `http://<IP-del-NAS>:8000` (o `https://...` si
+   publicas con proxy). Sin comillas, sin barra ni ruta al final, sin usuario ni parámetros (apartado 17 si se rechaza).
+4. **Elige las carpetas.** Por defecto las pistas y las copias viven en volúmenes con nombre de Docker. Si quieres
+   que estén en una carpeta de tu NAS, define `MELORA_MEDIA_HOST_PATH` (pistas) y, si quieres, `MELORA_BACKUP_HOST_PATH`
+   (copias) con la ruta **absoluta** de la carpeta del anfitrión. Debe existir antes de arrancar.
+5. **Pon `PUID` y `PGID` del dueño de esa carpeta.** El contenedor no cambia el propietario de una carpeta del
+   anfitrión montada en `/data/media` o `/backups` (apartado 12): si la carpeta es de otro usuario (por ejemplo la de
+   un usuario concreto de ZimaOS) y `PUID`/`PGID` no coinciden con su dueño, el arranque se niega con el mensaje
+   «No se puede leer ...» o «No se puede escribir en ...» (apartado 17). Con acceso por SSH, `id -u <usuario>` e
+   `id -g <usuario>` dan los valores; también se ven con `ls -ln <carpeta>`.
+6. **Primer arranque.** Arranca la app y mira el registro de `api`. La primera vez genera la clave maestra y lo
+   avisa. Si el arranque falla, el registro dice por qué: busca el texto en el apartado 17.
+7. **Copia la clave maestra.** Guarda `/keyring/secret.key` (volumen `keyring`) fuera del NAS (apartado 7): las copias
+   no la incluyen y sin ella no se pueden descifrar los secretos guardados.
+8. **Entra desde la app** con la cuenta Owner del paso 2 e invita al resto de usuarios.
+9. **Actualizar.** Descarga las imágenes nuevas y recrea la app desde la interfaz (compruébalo en tu versión de
+   ZimaOS), o con `docker compose pull` y `docker compose up -d` por SSH. Si cambias variables, recrea la app: reiniciar
+   no las relee. Los pasos de actualización completos están en «Actualizar» en `README.md`.
+
+**Aviso de red.** `x-casaos` declara `port_map: "8000"` y ZimaOS puede publicar ese puerto en todas las interfaces.
+Si pones un proxy inverso delante, revisa el apartado 5: el puerto de `api` no debe ser alcanzable sin pasar por él.
 
 ## 17. Solución de problemas por mensaje
 
-(pendiente)
+Cada entrada es: lo que ves en el registro (`docker compose logs api`, o `worker`), por qué pasa y cómo se arregla. Lo
+que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el registro empieza con
+`Configuración inválida (N errores):` y lista una por línea: arregla todas antes de reiniciar.
+
+### Carpeta de pistas o de copias sin permiso
+
+- `No se puede leer /data/media (<motivo>). La carpeta: propietario <uid>:<gid>, modo <modo>. Usuario efectivo del proceso: <uid>:<gid>. Opción 1, en el compose: PUID=<uid> PGID=<gid>. Opción 2, en el anfitrión: chown <uid>:<gid> <carpeta del anfitrión montada en /data/media>`
+  (`api`), o `No se puede escribir en /data/media ...` (`worker`, y `api` para `/backups`).
+  - Causa: la carpeta del anfitrión pertenece a otro usuario que el del proceso. Ninguno de los dos contenedores
+    cambia el propietario de una carpeta del anfitrión.
+  - Arreglo: la «Opción 1» (poner `PUID` y `PGID` con los números que da el propio mensaje) o la «Opción 2». Aplica
+    una de las dos y recrea los servicios. Para `/backups` el aviso no impide arrancar, pero las copias fallarán.
+- `No se puede leer /data/media (<motivo>). La carpeta: no existe. ... Crea la carpeta del anfitrión montada en /data/media ...`
+  - Causa: `MELORA_MEDIA_HOST_PATH` (o `MELORA_BACKUP_HOST_PATH`) apunta a una ruta que no existe.
+  - Arreglo: crea la carpeta, o corrige la ruta.
+- `No se puede escribir en /data/media ...` al restaurar: `restore` imprime el mismo texto seguido de
+  `No se ha hecho nada.` Se arregla igual.
+
+### PUID o PGID inválido
+
+- `melora-entrypoint: PUID debe ser un entero entre 1 y 2147483647, y es '<valor>'` (igual con `PGID`).
+  - Causa: valor vacío, cero, con letras o demasiado grande.
+  - Arreglo: un número entero positivo. `0` (root) no se admite.
+- `melora-entrypoint: no se puede asignar <carpeta> a <uid>:<gid>; arranca el contenedor con user: "<uid>:<gid>" en el compose y deja la carpeta con ese propietario`
+  (o `no se puede preparar <carpeta> para <uid>:<gid>; ...`, o `no se puede ajustar el usuario melora a <uid>:<gid>; ...`).
+  - Causa: el entorno no permite reasignar el propietario de una carpeta de datos.
+  - Arreglo: lo que dice el mensaje: arrancar con `user: "<uid>:<gid>"` y dejar la carpeta con ese propietario.
+
+### `MELORA_PUBLIC_URL` inválida
+
+- `MELORA_PUBLIC_URL no es válida (<motivo>); recibido <<valor>>; esperaba algo como http://192.168.1.10:8000`
+  - Motivos posibles: `el esquema debe ser http o https`, `falta el host`, `no se puede interpretar`,
+    `el host no puede llevar `%``, `no puede llevar usuario ni contraseña`, `no puede llevar credenciales ni `@``,
+    `no puede llevar parámetros, query ni fragmento`.
+  - Arreglo: usa `http://<IP o nombre>:<puerto>` o `https://<nombre>`, sin ruta con parámetros ni `?`, `#`, `@`. Las
+    comillas rodeando el valor se aceptan, pero es mejor quitarlas.
+  - Si el valor lleva `@` o algo que podría ser una credencial, el mensaje no lo muestra entero (verás `<http://***>`).
+
+### Marcador sin editar
+
+- `<variable> parece un marcador de env.example sin editar (llegaron <N> caracteres); sustitúyelo por un valor real.`
+  - Causa: dejaste un valor tipo `<...>` de `env.example`. Se comprueba el usuario y el correo del Owner y la clave
+    maestra.
+  - Arreglo: pon un valor real. El mensaje no muestra el valor.
+
+### Variable obligatoria o Owner que falta
+
+- `No se pudo completar el arranque: No existe ningún Owner activo y faltan variables de arranque obligatorias: <variables> (o su variante `_FILE`). ...`
+  - Causa: primer arranque sin `MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL` o `MELORA_OWNER_PASSWORD`.
+  - Arreglo: define las que nombra el mensaje (apartado 6) y recrea `api`.
+- `<variable> y <variable>_FILE están definidas a la vez. Usa solo una de las dos vías para este valor.`
+  - Causa: la variable y su variante `_FILE` a la vez.
+  - Arreglo: deja sólo una.
+- `Falta la variable de entorno obligatoria <variable>`
+  - Arreglo: defínela (apartado 1).
+- `<MELORA_OWNER_PASSWORD> no cumple la política mínima: ...` y `<MELORA_OWNER_USERNAME|EMAIL> ...`: la contraseña, el
+  usuario o el correo del Owner no son válidos; el texto que sigue dice por qué.
+
+### Last.fm con una sola clave
+
+- `Last.fm: MELORA_LASTFM_SHARED_SECRET está definida pero falta MELORA_LASTFM_API_KEY; define las dos o ninguna`
+  (y la inversa: `Last.fm: MELORA_LASTFM_API_KEY está definida pero falta MELORA_LASTFM_SHARED_SECRET; ...`).
+  - Arreglo: define las dos o deja las dos vacías (apartado 10).
+
+### Otras variables inválidas
+
+- `<variable> no es un entero válido (llegaron <N> caracteres).`, `<variable> no es un número válido (llegaron <N> caracteres).`
+  y `<variable>=<valor> está por debajo del mínimo permitido (<mínimo>).`: corrige el valor (apartado 15 da los rangos).
+- `MELORA_LOG_LEVEL no es un nivel de log válido (llegaron <N> caracteres); valores admitidos: ...` (apartado 13).
+- `MELORA_TRUSTED_PROXIES: '<valor>' no es una IP ni un CIDR válido (lista separada por comas, p. ej. 172.18.0.0/16,::1).`
+  o `... es más amplia que /<prefijo>: confiaría en cualquier origen ...`: pon sólo la IP real del proxy (apartado 5).
+- `MELORA_METRICS_PORT=<valor> no es un puerto TCP válido (1-65535).` o
+  `MELORA_METRICS_PORT=<valor> coincide con el puerto de la API: las métricas van en un puerto aparte.`: elige otro
+  puerto, o vacía la variable para apagar las métricas (apartado 14).
+
+### Código de salida 5: credencial rechazada o base inexistente
+
+- `PostgreSQL rechazó la conexión: PostgreSQL rechazó la autenticación al conectar con <el rol «<rol>» | alguno de los roles ...>: revisa el usuario (<variable>) y su contraseña (<variable>). Reintentar no lo arregla.`
+  - Causa: PostgreSQL no acepta el rol o su contraseña (el mismo error sale si el rol no existe). Lo habitual:
+    el volumen `dbsecret-<rol>` se borró o se recreó, o `pgdata` es de otra instalación con otras contraseñas.
+  - Arreglo: comprueba que los volúmenes `dbsecret-*` y `pgdata` son los de la misma instalación (apartado 8).
+    No los borres a ciegas: borrar `pgdata` borra la base.
+- `PostgreSQL rechazó la conexión: PostgreSQL no autoriza conectar con <el rol ...> desde este equipo (falta una entrada en pg_hba.conf o el rol no tiene permiso LOGIN). Reintentar no lo arregla.`
+- `PostgreSQL rechazó la conexión: La base de datos «<nombre>» no existe en PostgreSQL. Revisa la variable MELORA_DB_NAME; reintentar no lo arregla.`
+  - Arreglo: deja `MELORA_DB_NAME` como en el compose, o pon el nombre de una base que exista.
+- En los tres casos el proceso termina con el código **5** y no reintenta.
+
+### Base inalcanzable
+
+- `PostgreSQL no está disponible: <motivo>` (código de salida 1).
+  - Causa: PostgreSQL aún arranca, está parado o no se alcanza. Es normal durante unos segundos al arrancar todo a la vez.
+  - Arreglo: espera; si persiste, mira el registro de `postgres` y comprueba que `MELORA_DB_HOST` y `MELORA_DB_PORT` no
+    se han cambiado (apartado 8).
+- `No se pudieron aplicar las migraciones: <motivo>`: la base responde pero una migración falló; el motivo lo dice.
+
+### Contraseñas internas que no coinciden o faltan
+
+- `Este proceso no recibió la contraseña del rol '<rol>' (<variable>). ...`
+  - Causa: el servicio no tiene montado el volumen `dbsecret-<rol>` ni la variable correspondiente.
+  - Arreglo: restaura el compose publicado sin recortarlo; cada servicio monta sólo los volúmenes de sus roles
+    (apartado 8).
+- `No se pudo leer la contrasena del rol <rol> (<variable>_FILE=<ruta>).` y
+  `El fichero de contrasena del rol <rol> esta vacio (<variable>_FILE=<ruta>).`
+  - Causa: el fichero de contraseña no existe, no se puede leer o está vacío.
+  - Arreglo: comprueba que el volumen `dbsecret-<rol>` está montado y que `postgres` ya arrancó y escribió su fichero.
+- `error: <ruta> no existe o está vacío y <carpeta> no es escribible` (registro de `postgres`, y sale con código 1): el
+  volumen de contraseñas no es escribible; revisa que no lo hayas montado en sólo lectura en `postgres`.
+- `error: el socket local de PostgreSQL no admite al superusuario '<usuario>' sin contraseña.` (registro de `postgres`):
+  `pg_hba.conf` no permite `trust` o `peer` por socket local, o ese rol no existe en el clúster (revisa
+  `POSTGRES_USER`). Sin eso no se pueden alinear las contraseñas con sus ficheros.
+
+### Clave maestra
+
+- `El fichero de clave <ruta> es legible por grupo u otros (modo <modo>). Se niega a arrancar: restrinja el acceso (`chmod 600`) y valore si la clave debe considerarse comprometida.`
+  - Arreglo: `chmod 600 <fichero>`. Si otros usuarios pudieron leerlo, considera la clave comprometida.
+- `El fichero de clave <ruta> pertenece a otro usuario (uid <uid>, el proceso corre como <uid>). Se niega a arrancar: ...`
+  - Arreglo: que el fichero sea de `PUID:PGID` (`chown <PUID>:<PGID> <fichero>`) con modo `0600`.
+- `MELORA_SECRET_KEY_FILE apunta a <ruta>, que no existe, y MELORA_SECRET_KEY también está definida. Deje solo una de las dos.`
+- `<ruta> es un directorio, no un fichero de clave. Si es un montaje de Docker, el fichero del anfitrión no existía cuando se creó el contenedor.`
+  - Arreglo: crea el fichero en el anfitrión, borra el directorio que Docker creó y recrea el contenedor.
+- `No se pudo escribir la clave maestra en <ruta> (<motivo>). Monte un volumen escribible ahí, o defina MELORA_SECRET_KEY_FILE o MELORA_SECRET_KEY.`
+- `La clave maestra de <origen> no es base64 válido ...` y `La clave maestra de <origen> mide <N> bytes; debe medir ...`: el
+  contenido no es una clave de Melora. Restaura la copia original (apartado 7).
