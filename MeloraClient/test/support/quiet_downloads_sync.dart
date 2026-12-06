@@ -1,5 +1,5 @@
 // Apaga el temporizador del aviso «canal caído» para las pruebas de shell que
-// no hablan del sincronizado (M19 C4c): las insignias de los shells hacen vivir
+// no hablan del sincronizado: las insignias de los shells hacen vivir
 // la política de respaldo mientras hay sesión, y su aviso a los 3 minutos no
 // debe dejar un temporizador real vivo al terminar la prueba. El sondeo del
 // resumen ya lo apagan esas pruebas con `serverDownloadsPollSchedulerProvider`.
@@ -14,16 +14,16 @@ import 'package:melora_client/state/server_downloads_controller.dart';
 
 final List<Override> quietDownloadsSync = <Override>[
   realtimeSchedulerProvider.overrideWithValue((_, _) => () {}),
-  // Home pide los mixes: sin esto llamaría al Dio real (M23b C2).
+  // Home pide los mixes: sin esto llamaría al Dio real.
   mixesProvider.overrideWith((ref) async => const <MixSummary>[]),
-  // Y los Quick picks (M23b C5).
+  // Y los Quick picks.
   homeRecommendationsProvider.overrideWith(
     (ref) async => HomeRecommendations.empty,
   ),
 ];
 
 /// Lista vacía para las pruebas de páginas de lista: la superposición del
-/// almacén mantiene vivo el lector de `view=rows` (M19 C8a-2) y sin doble
+/// almacén mantiene vivo el lector de `view=rows` y sin doble
 /// llamaría al Dio real.
 class EmptyDownloadRows implements DownloadRowsRepository {
   @override

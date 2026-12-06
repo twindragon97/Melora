@@ -1,5 +1,5 @@
-// M8 C9a: `user_state.is_liked` de la fila llega a `TrackListItem.userState`
-// y no al objeto de catálogo `Track` (`m6-catalog.md` §6.5).
+// `user_state.is_liked` de la fila llega a `TrackListItem.userState`
+// y no al objeto de catálogo `Track`.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';

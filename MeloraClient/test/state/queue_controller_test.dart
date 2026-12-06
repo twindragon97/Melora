@@ -1,4 +1,4 @@
-// Pruebas de `QueueController` (bloque B3b): `playNext`, `addToQueue`,
+// Pruebas de `QueueController`: `playNext`, `addToQueue`,
 // `reorder` con la semántica de `ReorderableListView`, `clear` y `jumpTo`.
 
 import 'dart:math';
@@ -193,7 +193,7 @@ void main() {
       expect(other.read(queueControllerProvider).trackIds, first);
     });
 
-    // Escenario del owner: Liked Songs, pulsar una pista, aleatorio,
+    // Escenario: Liked Songs, pulsar una pista, aleatorio,
     // sonar unas cuantas, quitar el aleatorio. Como Spotify, "Next up" es lo
     // que sigue a la actual en el orden original, sin dar la vuelta.
     test('desactivarlo tras sonar varias deja Next up con lo que sigue a la '
@@ -265,7 +265,7 @@ void main() {
     });
 
     // Anterior debe recorrer lo que de verdad sonó, no lo que quedó por detrás
-    // tras barajar (revisión M10, M1).
+    // tras barajar.
     test(
       'tras sonar 1..4 y activar el aleatorio en 5, Anterior vuelve a 4 y 3',
       () {

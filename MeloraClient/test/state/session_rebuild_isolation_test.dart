@@ -1,4 +1,4 @@
-// M10, re-revisión: aislamiento entre usuarios al reconstruirse los
+// Aislamiento entre usuarios al reconstruirse los
 // controladores.
 //
 // Cerrar sesión invalida los providers (`ref.container.invalidate`) **antes** de

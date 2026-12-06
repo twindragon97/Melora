@@ -1,5 +1,4 @@
-// M29 T-a (`docs/specifications/m29-session-hardening.md` §0 y §5, ST-1, ST-2,
-// PE-2): la sesión de punta a punta con `SessionController`,
+// La sesión de punta a punta con `SessionController`,
 // `SessionInterceptor` y `DioAuthRepository` reales sobre un adaptador en
 // memoria. Usa `test`, no `testWidgets`: el reloj falso de éste cuelga las
 // llamadas de `Dio`.
@@ -309,7 +308,7 @@ void main() {
   });
 
   group('Riesgo de P7b: rotación mientras signIn escribe la credencial', () {
-    // Regresión de P7c: la rotación ocurre con `state.rememberDevice == false`
+    // Regresión: la rotación ocurre con `state.rememberDevice == false`
     // (signIn lo fija hasta el final), así que antes `onTokensRefreshed` dejaba
     // `refresh-joel-r1` sólo en memoria y el guardado de signIn conservaba el
     // gastado `refresh-joel`. Ahora el rotado llega también al almacén.

@@ -1,4 +1,4 @@
-// Doble del repositorio de ajustes de personalización (M23a C2): responde al
+// Doble del repositorio de ajustes de personalización: responde al
 // instante con el valor que se le dé, sin red. Los `testWidgets` que abren
 // Privacy lo usan para no dejar a Dio con temporizadores pendientes.
 

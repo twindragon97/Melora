@@ -1,5 +1,5 @@
-// M20 CF3: mover y quitar en una playlist con filas sin pista. Lo optimista
-// tiene que dar exactamente lo que devuelve el servidor (m20 §1.5: `to_index`
+// Mover y quitar en una playlist con filas sin pista. Lo optimista
+// tiene que dar exactamente lo que devuelve el servidor (`to_index`
 // y `position` cuentan todas las filas), y quitar una «Not found» responde al
 // instante.
 

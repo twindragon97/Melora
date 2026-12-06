@@ -1,4 +1,4 @@
-// Estado que depende del usuario (M14 CF3): al cambiar de usuario no puede
+// Estado que depende del usuario : al cambiar de usuario no puede
 // quedar nada del anterior, ni claves en vuelo ni páginas con su `active_bulk`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

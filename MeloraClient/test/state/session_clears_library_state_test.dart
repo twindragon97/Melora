@@ -1,4 +1,4 @@
-// M10, arreglo de revisión (`m10-saves.md` §2.5): cerrar sesión invalida los
+// Cerrar sesión invalida los
 // siete proveedores de likes, álbumes y artistas, sin depender de que cada uno
 // se escuche a sí mismo.
 

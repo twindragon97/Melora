@@ -1,7 +1,6 @@
-// Pruebas de `SessionController` (bloque B3a): mapeo del handshake real
-// (M2, `docs/specifications/m2-handshake.md` §3.2), `detectSecurity`,
-// login correcto/incorrecto, `signOut` y gestión de sesiones activas,
-// el panel de demostración (retirado en M5).
+// Pruebas de `SessionController`: mapeo del handshake real,
+// `detectSecurity`, login correcto/incorrecto, `signOut` y gestión de
+// sesiones activas.
 //
 // `connect` habla con `HandshakeRepository`, así que todas estas pruebas le
 // inyectan un doble (`FakeHandshakeRepository`, `test/support/`): nunca
@@ -75,8 +74,8 @@ import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_real_audio_playback.dart';
 import '../support/fake_token_store.dart';
 
-/// Reemplaza a `mock_users.currentUserSessions` (retirado en M4 paso 8: la
-/// lista real viene de `GET /me/sessions`, no de un mock en memoria). Misma
+/// Lista de sesiones de prueba: la real viene de `GET /me/sessions`, no de un
+/// mock en memoria. Misma
 /// forma -- tres dispositivos, uno `isCurrent` -- para que las pruebas de
 /// gestión de sesiones sigan teniendo con qué trabajar.
 List<SessionListItemResponse> _threeSessions() {
@@ -117,7 +116,7 @@ List<SessionListItemResponse> _threeSessions() {
 /// El doble anterior devolvía siempre la misma lista pasara lo que pasara,
 /// así que revocar y volver a preguntar daba el estado de antes. Mientras el
 /// controlador editaba su lista en memoria eso no se notaba; en cuanto pasó a
-/// releer del servidor -- que es lo que pide §8.5 -- quedó claro que el doble
+/// releer del servidor quedó claro que el doble
 /// no modelaba nada. Un doble que no cambia de estado convierte "lo revoqué"
 /// en una afirmación que nadie comprueba.
 /// Sólo la primera lectura trae un mix: lo que quede en la caché tras salir es
@@ -330,7 +329,7 @@ ProviderContainer _containerWith(
         ),
       ),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
-      // D-301: salir borra estas claves. Sin plugin, la llamada al canal no se
+      // Salir borra estas claves. Sin plugin, la llamada al canal no se
       // resuelve dentro de `testWidgets` (reloj falso) y el cierre no termina.
       listenOutboxStoreProvider.overrideWithValue(_InertListenOutboxStore()),
       playlistViewSortStoreProvider.overrideWithValue(_InertPlaylistViewStore()),
@@ -468,7 +467,7 @@ Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
   return HandshakeResult.success(buildHandshakeResponse());
 }
 
-// ---- CF-6: controlador e interceptor reales juntos ------------------------
+// ---- Controlador e interceptor reales juntos -------------------------------
 
 const String _otherServerUrl = 'https://other.example';
 const String _probePath = '/api/v1/me/probe';
@@ -735,7 +734,7 @@ void main() {
 
     test('B4 (revisión M2): 426 api.version_unsupported -> incompatible, no '
         'serverError', () async {
-      // Tabla de m2-handshake.md §3.2: una mayor de API que el cliente no
+      // Una mayor de API que el cliente no
       // habla es "no compatible", el mismo cubo que `client.too_old`, no
       // un fallo de servidor genérico.
       final ProviderContainer c = _containerWith(
@@ -1309,7 +1308,7 @@ void main() {
 
       await c.read(sessionControllerProvider.notifier).signOut();
 
-      // Dos: el borrado del cierre y el barrido final (CF12).
+      // Dos: el borrado del cierre y el barrido final.
       expect(clears, 2);
     });
 
@@ -1445,7 +1444,7 @@ void main() {
           expect(state.user, isNull);
           expect(tokenStore.hasRefreshToken, isFalse);
           expect(tokenStore.clearCalls, 2);
-          // P3/§8.5 (decisión del owner, 2026-09-25): vuelve al login con
+          // Vuelve al login con
           // una explicación en el hueco de mensaje que ya existe bajo los
           // campos -- no una pantalla nueva.
           expect(state.errorMessage, AppStrings.loginSessionEnded);
@@ -1455,9 +1454,9 @@ void main() {
       test(
         'sin sesión viva no hace nada: no borra el almacén ni cambia de fase',
         () async {
-          // Contrato nuevo tras la revisión de M4. Antes esto reseteaba el
+          // Antes esto reseteaba el
           // estado y vaciaba el almacén aunque no hubiera sesión que
-          // terminar, y ese camino resultó ser destructivo de verdad: una
+          // terminar, y ese camino era destructivo: una
           // petición que salía sin credencial por un error de orden del
           // propio cliente recibía `401 auth.token_missing`, y el
           // interceptor borraba el refresh token recién guardado. Ahora es
@@ -2564,7 +2563,7 @@ void main() {
     'cerrar sesión para el motor de audio real (auditoría de seguridad: '
     'cruce de datos entre usuarios)',
     () {
-      // El defecto que la auditoría confirmó explotable: `signOut` invalidaba
+      // `signOut` invalidaba
       // `playbackControllerProvider` pero nunca tocaba
       // `realAudioPlaybackProvider`, que vive en el contenedor raíz y
       // sobrevive al cierre de sesión -- el motor seguía con el asset y la
@@ -2602,7 +2601,7 @@ void main() {
         },
       );
 
-      // M31 P8: la sesión multimedia del sistema también se
+      // La sesión multimedia del sistema también se
       // desmonta al cerrar sesión.
       group('sesión multimedia del sistema', () {
         Track trackOf(String id) => Track(
@@ -2860,8 +2859,7 @@ void main() {
   );
 
   group('§8.4 arranque de la app: resume()', () {
-    // Hasta la revisión de M4 esta parte no tenía **ninguna** prueba, y es la
-    // que decide si el usuario vuelve a escribir su contraseña.
+    // Esta parte decide si el usuario vuelve a escribir su contraseña.
     RefreshResponse refreshResponse() => const RefreshResponse(
       accessToken: 'resumed-access-token',
       tokenType: 'Bearer',
@@ -2937,7 +2935,8 @@ void main() {
       final SessionState state = c.read(sessionControllerProvider);
       expect(state.phase, isNot(ConnectionPhase.authenticated));
       expect(store.hasRefreshToken, isFalse);
-      // §8.4: "es lo normal tras 90 días". Asustar al usuario con un error
+      // Una caducidad es lo normal tras mucho tiempo sin usar la app.
+      // Asustar al usuario con un error
       // por una caducidad esperada sería un fallo de producto, no de código.
       expect(state.errorMessage, isNull);
     });
@@ -2990,10 +2989,9 @@ void main() {
     test(
       'se avisa al usuario de que "Remember this device" no se va a cumplir',
       () async {
-        // La decisión del owner era "no recordar, y decirlo". El código
-        // lo hacía y **nada lo comprobaba**: `FakeTokenStore.storageUnavailable`
-        // no se ponía a `true` en ninguna prueba. Un requisito que el owner
-        // decidió expresamente, sin una sola comprobación.
+        // Se decide "no recordar, y decirlo": con
+        // `FakeTokenStore.storageUnavailable` a `true` el aviso tiene que
+        // llegar al usuario.
         final FakeTokenStore store = FakeTokenStore()..storageUnavailable = true;
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
@@ -3036,11 +3034,8 @@ void main() {
 
   group('§4 los permisos vienen del servidor, no del usuario de demostración', () {
     test('un oyente entra con siete permisos y ninguno de administración', () async {
-      // Hasta M4, **cualquiera** que iniciara sesión heredaba los permisos
-      // de Owner del usuario de demostración: la app copiaba `mock_users.joel`
-      // y le cambiaba tres campos. No era explotable porque el servidor no
-      // autorizaba nada todavía, pero dejaba de ser inofensivo en cuanto
-      // hubiera un segundo usuario.
+      // Un oyente no debe heredar los permisos de Owner de un usuario de
+      // demostración, ni de ningún otro usuario.
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
         bootstrapHandler: ({required String baseUrl}) async =>
@@ -3096,10 +3091,9 @@ void main() {
     test(
       'si el bootstrap falla no se entra: error visible y sin sesión (P3)',
       () async {
-        // La decisión del owner del 2026-09-28. La alternativa era adivinar,
-        // y adivinar aquí producía una app que funciona, se ve bien y
-        // esconde media instancia sin explicar por qué -- la misma forma del
-        // fallo de M4.
+        // La alternativa era adivinar, y adivinar aquí produciría una app que
+        // funciona, se ve bien y esconde media instancia sin explicar por
+        // qué.
         final FakeTokenStore store = FakeTokenStore();
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
@@ -3131,8 +3125,7 @@ void main() {
         // Sin esto, el servidor se queda con una sesión viva que nadie va a
         // usar -- este cliente ya la descartó -- y **cada reintento deja
         // otra**. El usuario acaba viendo su lista de dispositivos llena de
-        // fantasmas suyos: la misma basura que el owner encontró en M4,
-        // entrando por otra puerta.
+        // fantasmas suyos.
         int logouts = 0;
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
@@ -3193,9 +3186,8 @@ void main() {
     test(
       'un conjunto de permisos vacío es vacío, no "finge que eres oyente"',
       () async {
-        // Ocho pantallas hacían esa suposición hasta M5. Con permisos de
-        // mentira no se notaba; con permisos reales, convertía un usuario
-        // sin permisos en uno que parece tenerlos.
+        // Suponer permisos de mentira no se notaba; con permisos reales,
+        // convertiría un usuario sin permisos en uno que parece tenerlos.
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
           bootstrapHandler: ({required String baseUrl}) async => BootstrapSuccess(
@@ -3296,7 +3288,7 @@ void main() {
     test('cerrar sesión no borra el identificador del aparato', () async {
       // No es un dato de la sesión, es del dispositivo. Borrarlo al salir
       // haría que el mismo aparato contara como uno nuevo cada vez, que es
-      // exactamente el problema que D-96 resuelve.
+      // exactamente el problema que se evita.
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -3786,7 +3778,7 @@ void main() {
       expectInitial(c);
     });
 
-    // CF-9 (M-1, M-2, B-1, B-3): los tramos que CF-8 dejó sin comprobar.
+    // Deja en el almacén una sesión que `resume` puede recuperar.
     Future<void> storeResumable(FakeTokenStore store) async {
       await store.writeRefreshToken('stored-refresh-token');
       await store.writeResumeInfo(
@@ -4044,7 +4036,7 @@ void main() {
     });
   });
 
-  // D-297: cambiar de servidor olvida la sesión (antes se medía lo contrario).
+  // Cambiar de servidor olvida la sesión.
   group('CF-6 punto 4 (medición): changeServer y la credencial recordada', () {
     Future<RefreshResult> Function({
       required String baseUrl,
@@ -4240,7 +4232,7 @@ void main() {
   });
 }
 
-/// `FakeTokenStore` con dos esperas retenibles (CF-9): la escritura del refresh
+/// `FakeTokenStore` con dos esperas retenibles: la escritura del refresh
 /// token y el borrado de la dirección. Cada una avisa al entrar.
 class _GatedTokenStore extends FakeTokenStore {
   bool holdRefreshWrite = false;

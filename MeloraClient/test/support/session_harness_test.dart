@@ -1,4 +1,4 @@
-// HA-1: el arnés es de verdad lo que dice ser -- controlador,
+// El arnés es de verdad lo que dice ser -- controlador,
 // interceptor y repositorio reales -- y un mismo usuario no pierde nada:
 // login, petición con Bearer, `401 auth.token_expired` que refresca y
 // reintenta, y cierre de sesión.
@@ -42,7 +42,7 @@ void main() {
       'GET /api/v1/me/probe access-joel-r1',
     ]);
 
-    // R0: el mismo usuario sigue dentro, con el par nuevo y persistido.
+    // El mismo usuario sigue dentro, con el par nuevo y persistido.
     expect(harness.state.phase, ConnectionPhase.authenticated);
     expect(harness.state.user?.username, 'joel');
     expect(harness.state.tokens?.accessToken, 'access-joel-r1');

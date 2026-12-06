@@ -1,5 +1,4 @@
-// M29 P9 (`docs/specifications/m29-session-hardening.md` §3.6, OL-1 y OL-2):
-// un par de tokens recién emitido que el cliente descarta se cierra en el
+// Un par de tokens recién emitido que el cliente descarta se cierra en el
 // servidor con **su** access token, por el `Dio` de login, y sin tocar la
 // sesión de otro usuario.
 

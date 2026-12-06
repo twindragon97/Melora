@@ -1,4 +1,4 @@
-// Doble en memoria de `TokenStore` (ADR-0017, `token_store_test.dart` prueba
+// Doble en memoria de `TokenStore` (`token_store_test.dart` prueba
 // el contrato real contra el doble oficial de `flutter_secure_storage`; este
 // doble es para las pruebas de `SessionController`, que no deben depender de
 // un canal de plataforma).
@@ -101,7 +101,8 @@ class FakeTokenStore implements TokenStore {
     return StoredSessionFound(refreshToken: token, resumeInfo: info);
   }
 
-  // D-96 y D-97: no son credenciales, y **no** los borra `clear()`.
+  // El identificador del aparato y la última dirección: no son credenciales,
+  // y **no** los borra `clear()`.
   String? _deviceId;
   String? _lastServerUrl;
 

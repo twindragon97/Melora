@@ -1,4 +1,4 @@
-// Download de playlist frente a la sesión (re-auditoría de M9): una respuesta
+// Download de playlist frente a la sesión: una respuesta
 // de Download de la sesión anterior no se pinta en la siguiente.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

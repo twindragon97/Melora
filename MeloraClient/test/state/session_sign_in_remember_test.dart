@@ -1,4 +1,3 @@
-// M29 P7b (`docs/specifications/m29-session-hardening.md` §3.2, SI-3, SI-6):
 // `signIn` deja `rememberDevice` en lo que de verdad se guardó, persiste el
 // token vigente y avisa cuando no pudo.
 

@@ -1,4 +1,4 @@
-// M30 A2a: el modo de tema es una preferencia de tres valores que
+// El modo de tema es una preferencia de tres valores que
 // viaja en la misma copia guardada que los interruptores.
 
 import 'dart:async';

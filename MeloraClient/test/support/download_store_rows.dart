@@ -1,5 +1,5 @@
 // Filas del almacén de descargas y los dos gestos del canal que las pruebas de
-// lista necesitan (M19 C8a-3b): la foto que le da autoridad y un
+// lista necesitan: la foto que le da autoridad y un
 // `downloads.changed`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

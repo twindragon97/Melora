@@ -1,4 +1,4 @@
-// M29 CF-11: el refresh token vive en memoria durante toda la ejecución, no
+// El refresh token vive en memoria durante toda la ejecución, no
 // sale hacia otro servidor tras `connect`, y el logout de un login descartado
 // lleva el access token vigente.
 

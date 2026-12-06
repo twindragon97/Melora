@@ -63,7 +63,7 @@ typedef RevokeSessionsHandler =
       required SessionRevokeScope scope,
     });
 
-/// Ninguna prueba que exista antes de M4 refresca nada: este doble por
+/// Este doble por
 /// defecto falla con un mensaje claro si alguna acaba llamando a `refresh`
 /// sin que quien construyó el doble lo haya previsto, en vez de devolver un
 /// resultado silencioso que ocultaría el olvido.
@@ -90,9 +90,8 @@ Future<SessionListResult> _emptySessionList({required String baseUrl}) async {
   );
 }
 
-/// Bootstrap por defecto: el Owner con **los 25 permisos del catálogo
-/// real**. Antes de M5 las pruebas heredaban los permisos del usuario de
-/// demostración; ahora vienen de donde vienen en producción, que es una
+/// Bootstrap por defecto: el Owner con **todos los permisos del catálogo
+/// real**. Los permisos vienen de donde vienen en producción, que es una
 /// respuesta del servidor.
 Future<BootstrapResult> _ownerBootstrap({required String baseUrl}) async =>
     BootstrapSuccess(buildBootstrapResponse());
@@ -154,8 +153,8 @@ class FakeAuthRepository implements AuthRepository {
     deviceId: deviceId,
   );
 
-  /// Cuerpos de `register` recibidos, para las pruebas del registro (M24a-3
-  /// C4). Sin handler, registrar falla de forma visible.
+  /// Cuerpos de `register` recibidos, para las pruebas del registro. Sin
+  /// handler, registrar falla de forma visible.
   final List<Map<String, Object?>> registerCalls = <Map<String, Object?>>[];
   RegisterHandler? registerHandler;
 
@@ -244,7 +243,7 @@ class FakeAuthRepository implements AuthRepository {
   }) async => const ReauthSuccess();
 }
 
-/// Cuerpo `200` válido por defecto (`docs/specifications/m3-login.md` §3.2),
+/// Cuerpo `200` válido por defecto,
 /// con la identidad de `mock_users.joel`: las pruebas que no ejercitan el
 /// mapeo del login en sí (navegación, descargas, sesiones activas...) solo
 /// necesitan llegar a `authenticated` de forma fiable y reconocible.
@@ -276,8 +275,8 @@ LoginResponse buildLoginResponse({
 
 /// `LoginHandler` que ignora lo que se le manda y siempre devuelve
 /// [result]: azúcar para las pruebas de `SessionController.signIn` que
-/// ejercitan un único resultado de dominio (`docs/specifications/
-/// m3-login.md` §6.1) sin repetir la firma completa del `typedef` en cada
+/// ejercitan un único resultado de dominio sin repetir la firma completa del
+/// `typedef` en cada
 /// caso.
 LoginHandler alwaysReturning(LoginResult result) {
   return ({
@@ -307,7 +306,7 @@ AuthRepository alwaysSucceedingAuthRepository({Role role = Role.owner}) {
 ///
 /// Por defecto, el Owner con el catálogo entero. `permissions` se pasa
 /// explícito cuando la prueba quiere comprobar que **con menos permisos se
-/// ve menos**, que es la mitad de M5 que importa.
+/// ve menos**.
 BootstrapResponse buildBootstrapResponse({
   String userId = 'user-joel',
   String username = 'joel',

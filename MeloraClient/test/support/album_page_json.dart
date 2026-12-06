@@ -1,4 +1,4 @@
-// Cuerpos de `GET /api/v1/albums/{ref}` (unified-album-view.md §2.3) para las
+// Cuerpos de `GET /api/v1/albums/{ref}` para las
 // pruebas de cliente. Las filas son las mismas de la página externa.
 
 import '../data/external_page_responses_test.dart'

@@ -1,5 +1,4 @@
-// M29 P7a (`docs/specifications/m29-session-hardening.md` §3.2, SI-1, SI-2,
-// SI-4, SI-5): `signIn` vacía el almacén tras el bootstrap y escribe primero la
+// `signIn` vacía el almacén tras el bootstrap y escribe primero la
 // información de reanudación y luego el token.
 
 import 'package:dio/dio.dart';

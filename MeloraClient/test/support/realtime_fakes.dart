@@ -1,4 +1,4 @@
-// Dobles del canal de eventos (M19 C1): un transporte SSE que la prueba
+// Dobles del canal de eventos: un transporte SSE que la prueba
 // gobierna trozo a trozo y un planificador manual con cancelación.
 
 import 'dart:async';
@@ -13,7 +13,7 @@ import 'package:melora_client/state/realtime_channel_controller.dart';
 
 Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
-/// Un evento SSE completo con el sobre de la especificación §2.
+/// Un evento SSE completo con su sobre.
 String sseEvent(String name, Map<String, Object?> data) {
   final String envelope = jsonEncode(<String, Object?>{
     'v': 1,
@@ -142,14 +142,14 @@ class StoppedRealtimeChannel extends RealtimeChannelController {
 }
 
 /// Canal que consta como abierto, sin conexión real: el almacén de descargas
-/// sólo manda sobre las listas con el canal abierto (R10-M4).
+/// sólo manda sobre las listas con el canal abierto.
 class OpenRealtimeChannel extends StoppedRealtimeChannel {
   @override
   RealtimeConnectionState build() => const RealtimeOpen();
 }
 
 /// Almacén que ya recibió una foto (sin filas ni suelo): junto con
-/// [OpenRealtimeChannel] da al almacén autoridad sobre las listas (R10-M4).
+/// [OpenRealtimeChannel] da al almacén autoridad sobre las listas.
 class SnapshotReceivedStore extends DownloadSyncStore {
   @override
   DownloadSyncState build() => super.build().copyWith(hasRowsSnapshot: true);

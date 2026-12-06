@@ -1,4 +1,4 @@
-// M29 CF-12: tres defectos de cerrar sesión.
+// Tres casos de cerrar sesión.
 //  1. «Sign out everywhere» no borra nada si el servidor no confirma.
 //  2. `signOut` no espera al servidor más que el tope, y una segunda llamada
 //     comparte el cierre.

@@ -1,5 +1,4 @@
-// M29 P8b (`docs/specifications/m29-session-hardening.md` §3.4, RS-1, RS-3,
-// RS-4): `resume` captura la época al entrar, la rama 401 comprueba la época
+// `resume` captura la época al entrar, la rama 401 comprueba la época
 // tras borrar, y dos `resume` a la vez comparten un solo refresco.
 
 import 'dart:async';

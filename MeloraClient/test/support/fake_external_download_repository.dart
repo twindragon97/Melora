@@ -1,4 +1,4 @@
-// Doble de `ExternalDownloadRepository` (M7 C6): anota los `video_id` que
+// Doble de `ExternalDownloadRepository`: anota los `video_id` que
 // recibe y responde lo que la prueba le diga, opcionalmente esperando a que
 // la prueba suelte [gate] para poder tener una petición en vuelo.
 

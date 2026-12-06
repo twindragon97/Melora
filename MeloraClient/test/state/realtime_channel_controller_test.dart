@@ -1,4 +1,4 @@
-// Dueño del canal de eventos (M19 C1): ciclo de vida móvil/escritorio y
+// Dueño del canal de eventos: ciclo de vida móvil/escritorio y
 // alcance por usuario.
 
 import 'package:dio/dio.dart';

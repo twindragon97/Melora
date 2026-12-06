@@ -1,7 +1,7 @@
 import 'dart:async';
 
 // Doble en memoria de `LibrarySavesRepository` para las pruebas de los
-// controladores y pantallas de M10 (C2 y siguientes).
+// controladores y pantallas de guardados.
 
 import 'package:melora_client/data/api/active_bulk.dart' show ActiveBulk;
 import 'package:melora_client/data/api/library_saves_repository.dart';
@@ -23,7 +23,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   final Set<String> savedAlbumIds;
   final Set<String> followedArtistIds;
 
-  /// `browse_id` de los externos seguidos / guardados (M10 C18).
+  /// `browse_id` de los externos seguidos / guardados.
   final Set<String> followedExternalBrowseIds = <String>{};
   final Set<String> savedExternalBrowseIds = <String>{};
   int playlistCount;
@@ -32,7 +32,7 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// no los tocan: una prueba que quiera un listado distinto lo reasigna.
   List<LikedTrackEntry> likedEntries;
 
-  /// El `active_bulk` que `likedTracks` repite en cada página (M14 C4b).
+  /// El `active_bulk` que `likedTracks` repite en cada página.
   ActiveBulk? likedActiveBulk;
 
   /// `track_list.supports_bulk_download` de Liked; por defecto el servidor lo

@@ -1,5 +1,5 @@
 // Dobles de `/admin/status/storage` y `/admin/status/lastfm-cache` para pruebas
-// que construyen la pantalla Storage o el hub sin querer red real (M24b C2).
+// que construyen la pantalla Storage o el hub sin querer red real.
 
 import 'package:melora_client/data/api/backup_status_repository.dart';
 import 'package:melora_client/data/api/lastfm_cache_repository.dart';
@@ -28,7 +28,7 @@ class FakeBackupStatusRepository implements BackupStatusRepository {
       const BackupStatusFailure();
 }
 
-/// Doble de los ajustes de servidor (M24b C5): nada que leer, nada que cambiar.
+/// Doble de los ajustes de servidor: nada que leer, nada que cambiar.
 class FakeServerSettingsRepository implements ServerSettingsRepository {
   @override
   Future<int?> fetchAuditRetention({required String baseUrl}) async => null;

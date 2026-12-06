@@ -1,9 +1,9 @@
-// Download dentro de una playlist (defecto del owner, prueba de M9): la fila se
+// Download dentro de una playlist: la fila se
 // quedaba en su primer estado hasta salir y volver a entrar.
 //
 // Fija: el pulso toca todas las entradas de la pista y sube la época
 // de escrituras. El curso posterior de la descarga lo superpone el almacén del
-// canal (M19 C8a): `test/widget/list_store_overlay_test.dart`.
+// canal: `test/widget/list_store_overlay_test.dart`.
 
 import 'dart:async';
 

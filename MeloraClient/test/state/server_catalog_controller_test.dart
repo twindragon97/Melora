@@ -142,7 +142,7 @@ void main() {
     });
   });
 
-  // Auditoría de M10: el detalle de álbum y de artista lleva estado privado
+  // El detalle de álbum y de artista lleva estado privado
   // (guardado, seguido). La respuesta que A pidió y que llega con B dentro
   // no puede aplicarse.
   group('respuesta tardía tras cerrar sesión (auditoría de M10)', () {
@@ -316,7 +316,7 @@ void main() {
     );
   });
 
-  // C10: `/artist/A` con A fusionado en B. El servidor devuelve B y
+  // `/artist/A` con A fusionado en B. El servidor devuelve B y
   // añade `redirected_from: "A"` sólo cuando hay redirección (la clave falta
   // si no), así que las respuestas se construyen con `fromJson` y esa forma.
   group('artista fusionado: redirected_from', () {

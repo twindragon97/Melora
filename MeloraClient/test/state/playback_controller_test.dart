@@ -1,4 +1,4 @@
-// Pruebas de `PlaybackController` (bloque B3b): `requestPlay`,
+// Pruebas de `PlaybackController`: `requestPlay`,
 // avance de posición con planificador manual, `RepeatMode`, shuffle,
 // volumen/mute y que cambiar de pista no reinicia la cola.
 
@@ -187,7 +187,7 @@ void main() {
       expect(state().currentTrackId, 'track-all-dead-all-dead');
       expect(state().playbackState, PlaybackState.playing);
       expect(state().position, Duration.zero);
-      // Pista mock de M0: no hay motor al que pedirle nada.
+      // Pista mock: no hay motor al que pedirle nada.
       expect(
         fakeRealAudio.calls.where(
           (call) => call.startsWith('seek') || call == 'resume',
@@ -318,7 +318,7 @@ void main() {
     expect(state().currentTrackId, 'track-que-no-existe');
   });
 
-  // D-122: `isPlayingTrackId` es la fuente local de la mitad del indicador
+  // `isPlayingTrackId` es la fuente local de la mitad del indicador
   // "esto está sonando" que antes salía de `TrackListItem.playbackState`
   // (la foto que manda el servidor, y que en v1 nunca refleja Play en este
   // cliente).
@@ -355,9 +355,9 @@ void main() {
     });
   });
 
-  // M18 P2: el controlador sigue siendo la única fuente que lee la
+  // El controlador es la única fuente que lee la
   // interfaz, pero el número sale del motor para una pista real y del reloj
-  // simulado para un mock de M0 -- nunca de las dos fuentes a la vez.
+  // simulado para un mock -- nunca de las dos fuentes a la vez.
   group('motor real vs. reloj simulado (M18 P2, D-124)', () {
     const Track realTrack = Track(
       id: 'server-track-real-asset',
@@ -527,13 +527,13 @@ void main() {
       expect(state().position, realTrack.duration + const Duration(seconds: 5));
     });
 
-    // Regresión M18 bugfix 2: el arreglo anterior cambió `_isRealTrack` de
+    // Regresión: `_isRealTrack` pasó de
     // "la pista es real" (`assetId != null`) a "el motor tiene algo
     // cargado" (`hasLoadedTrack`). Para una pista real cuyo motor nunca se
     // cargó -- el camino principal, el botón grande de Play de un álbum o
     // playlist en `detail_scaffold.dart`, que nunca llama a
     // `_playRealAudioIfAvailable` -- el tick caía en la rama del reloj
-    // simulado de M0: sumaba el intervalo y, al llegar a `state.duration`,
+    // simulado: sumaba el intervalo y, al llegar a `state.duration`,
     // terminaba la pista sola.
     test('pista real nunca cargada en el motor: el tick no inventa un reloj '
         'simulado (no suma el intervalo) ni termina la pista sola al llegar '
@@ -647,8 +647,8 @@ void main() {
       // Pista real: poner la posición a cero no basta, hay que pedirle al
       // motor que vuelva al principio y siga sonando, o si no la app dice
       // que suena y queda en silencio. `restartLoadedTrack`, no `seek` +
-      // `resume` (defecto confirmado, revisión de hoy): la pareja no rearma
-      // el reloj del guard de D-139 en el motor real, así que desde el
+      // `resume`: la pareja no rearma el reloj del guard de finales
+      // instantáneos en el motor real, así que desde el
       // segundo giro cualquier final instantáneo se colaría como legítimo.
       expect(fakeRealAudio.calls, contains('restart'));
     });
@@ -690,7 +690,7 @@ void main() {
     });
   });
 
-  // Defecto confirmado (M18 bugfix): pulsar "siguiente"/"anterior" con una
+  // Pulsar "siguiente"/"anterior" con una
   // pista real sonando dejaba el audio viejo sonando para siempre -- ni
   // `stop()` ni `playTrack` llamaban nunca al motor, y `_isRealTrack`
   // preguntaba a `state.track` (que ya apuntaba a la pista nueva) en vez de
@@ -756,7 +756,7 @@ void main() {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
 
-      controller().next(); // calla el motor (defecto confirmado)
+      controller().next(); // calla el motor
 
       // El usuario vuelve a pulsar play sobre otra pista real:
       // `detail_scaffold` llamaría aquí a `realAudioPlaybackProvider.play`.
@@ -804,7 +804,7 @@ void main() {
     });
   });
 
-  // Defecto medido por el owner (captura en Windows, 2026-10-13): pulsar el
+  // Pulsar el
   // Play grande, tocar siguiente/anterior, tocar en la cola o el historial
   // de escritorio cambiaban de pista sin pedir nunca audio real -- el panel
   // se actualizaba, el botón pasaba a pausa, pero el reloj se quedaba en
@@ -943,7 +943,7 @@ void main() {
     });
   });
 
-  // Owner, 2026-10-13: "siguiente"/"anterior" se siguen mostrando pero no
+  // "siguiente"/"anterior" se siguen mostrando pero no
   // hacen nada si no hay pista en esa dirección -- cola vacía, última pista
   // (siguiente) o primera pista (anterior), salvo con `RepeatMode.all`, que
   // sigue dando la vuelta.
@@ -1030,7 +1030,7 @@ void main() {
     });
   });
 
-  // Hallazgo medio confirmado (revisión de M18): un fallo del motor solo
+  // Un fallo del motor solo
   // mostraba un aviso -- `PlaybackController` nunca se enteraba, así que el
   // estado se quedaba en `playing` con el reloj clavado, y pulsar pausa o
   // play mandaba órdenes a un motor que ya no tenía nada que reanudar.
@@ -1050,7 +1050,7 @@ void main() {
       assetId: 'asset-real-1',
     );
 
-    // D-140: un fallo suelto se reintenta sobre la misma pista; `error` solo
+    // Un fallo suelto se reintenta sobre la misma pista; `error` solo
     // se alcanza al agotar el tope (`maxConsecutiveRealPlaybackFailures`).
     // Estas pruebas hablan de las propiedades del estado `error`, así que
     // llegan a él por el camino real: los fallos que faltan hasta el tope.
@@ -1121,7 +1121,7 @@ void main() {
       expect(fakeRealAudio.calls, isEmpty);
     });
 
-    // Owner, M19: un botón sin respuesta en `error` no tiene más salida que
+    // Un botón sin respuesta en `error` no tiene más salida que
     // elegir otra pista en una lista -- en el mini-player móvil, cuyo único
     // control de transporte es este botón, y en el "Resume" de la home de
     // escritorio, eso deja un botón muerto sin explicación. Pulsar play en
@@ -1198,7 +1198,7 @@ void main() {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
       // Cambia a una pista mock: `playTrack` ya calla el motor anterior
-      // (M18 bugfix previo), así que `hasLoadedTrack` vuelve a `false`.
+      // así que `hasLoadedTrack` vuelve a `false`.
       controller().playTrack('track-back-in-black');
 
       // El aviso de la pista real, en camino desde antes, llega tarde.
@@ -1223,9 +1223,8 @@ void main() {
     });
   });
 
-  // Owner, 2026-10-13: "que siga sonando la siguiente" revierte D-125. Este
-  // bloque cubre lo que el final natural de una pista real hace ahora que
-  // encadena de verdad, más allá del caso ya cubierto en el grupo de
+  // Este bloque cubre lo que el final natural de una pista real hace
+  // cuando encadena de verdad, más allá del caso ya cubierto en el grupo de
   // `next()`/`previous()` de arriba (ese solo comprobaba la carga pedida al
   // motor; aquí se cubren `RepeatMode.all`, el caso sin repetir con una cola
   // de más de una pista, y que un fallo del motor al cargar la siguiente
@@ -1341,7 +1340,7 @@ void main() {
       // El usuario pulsa pausa dentro de la ventana: `togglePlayPause` ya ve
       // la pista nueva como "cargada" (la marca síncrona), así que manda
       // `pause()` a un motor que todavía no tiene nada que callar -- esto
-      // reproduce el defecto confirmado, no lo arregla por sí solo.
+      // reproduce ese caso, no lo arregla por sí solo.
       controller().togglePlayPause();
 
       expect(state().playbackState, PlaybackState.paused);
@@ -1417,7 +1416,7 @@ void main() {
 
       fakeRealAudio.failPlayback(); // el ticket de realTrack2 se deniega
 
-      // D-140: no salta a otra pista, reintenta la misma.
+      // No salta a otra pista, reintenta la misma.
       expect(state().playbackState, PlaybackState.playing);
       expect(state().currentTrackId, realTrack2.id);
       expect(
@@ -1440,11 +1439,9 @@ void main() {
     });
   });
 
-  // Investigación del owner, 2026-10-13 (`look-at-spotify-first.md`): el
-  // umbral de 1 segundo rechazado atacaba el síntoma equivocado; el patrón
-  // del sector es un contador de fallos consecutivos con tope
-  // (`maxConsecutiveRealPlaybackFailures`, hoy 3). Estas pruebas cubren las
-  // tres condiciones de entrega del encargo: el bucle se acota, el caso
+  // El bucle de fallos se acota con un contador de fallos consecutivos con
+  // tope (`maxConsecutiveRealPlaybackFailures`, hoy 3). Estas pruebas cubren
+  // tres condiciones: el bucle se acota, el caso
   // bueno sigue encadenando sin límite, y el contador se repone al sonar
   // algo bien.
   group('contador de fallos consecutivos (patrón del sector, tope)', () {
@@ -1548,8 +1545,7 @@ void main() {
       expect(state().currentTrackId, 'chain-track-1');
     });
 
-    // Hallazgo medio de la revisión de M18 ("parada falsa"), redefinida tras
-    // el hallazgo medio de la auditoría de seguridad (umbral de
+    // Evitar la "parada falsa" (umbral de
     // `significantPlaybackProgress`, no cualquier tick con avance): el vigía
     // de `RealAudioPlayback` puede avisar de un fallo a mitad de una pista
     // que llevaba minutos sonando real (dos ticks de `audioWatchdogInterval`
@@ -1561,7 +1557,7 @@ void main() {
         'paran la cadena', () {
       setUpChainQueue(4);
 
-      // D-140: el fallo reintenta la misma pista (ya no avanza). Cada fallo
+      // El fallo reintenta la misma pista (no avanza). Cada fallo
       // simula el vigía avisando tras un estancamiento a mitad de pista --
       // la pista en curso sí llegó a progresar lo bastante (posición por
       // encima de `significantPlaybackProgress`) antes de estancarse. El
@@ -1584,7 +1580,7 @@ void main() {
       expect(fakeRealAudio.hasLoadedTrack, isTrue);
     });
 
-    // Segunda cara del mismo hallazgo: `playTrack` es la entrada de todo
+    // `playTrack` es la entrada de todo
     // play explícito del usuario (tocar una fila, los botones de
     // siguiente/anterior), y antes no tocaba el contador. Si el usuario
     // abandona a mano una pista que sí sonó de verdad (sin esperar a que
@@ -1593,8 +1589,8 @@ void main() {
     // que no le corresponde.
     test('abandonar a mano una pista real que ya sonó de verdad repone el '
         'contador: un fallo posterior no hereda un presupuesto ya gastado', () {
-      // Dos fallos sin sonar gastan 2/3 del presupuesto; con D-140 se
-      // reintenta la misma pista.
+      // Dos fallos sin sonar gastan 2/3 del presupuesto; se reintenta la
+      // misma pista.
       setUpChainQueue(5);
 
       fakeRealAudio.failPlayback(); // 1/3 sin sonar: reintenta chain-track-0
@@ -1639,11 +1635,9 @@ void main() {
       expect(state().currentTrackId, 'manual-pick');
     });
 
-    // Defecto corregido (owner, 2026-10-14, `look-at-spotify-first.md`): un
-    // fallo con `RepeatMode.one` ignoraba el modo a propósito y avanzaba a
-    // la siguiente pista, que se quedaba repitiéndose sola para siempre
-    // porque `playTrack` conserva `state.repeat`. La decisión es reintentar
-    // la misma pista, acotada por el mismo tope de siempre.
+    // Un fallo con `RepeatMode.one` no debe avanzar a la siguiente pista, que
+    // se quedaría repitiéndose sola para siempre porque `playTrack` conserva
+    // `state.repeat`. Se reintenta la misma pista, acotada por el mismo tope.
     test('con RepeatMode.one, un fallo reintenta la misma pista en vez de '
         'avanzar a la siguiente', () {
       setUpChainQueue(5, repeat: RepeatMode.one);
@@ -1667,9 +1661,8 @@ void main() {
       );
     });
 
-    // Hueco de cobertura de la revisión de D-140: ningún test ejercitaba un
-    // fallo con repetir-todo, así que reintroducir un avance con vuelta a la
-    // cola solo para `all` habría pasado en verde.
+    // Cubre el fallo con repetir-todo: reintroducir un avance con vuelta a la
+    // cola solo para `all` pasaría en verde sin esta prueba.
     test('con RepeatMode.all, un fallo reintenta la misma pista en vez de '
         'avanzar a la siguiente', () {
       setUpChainQueue(5, repeat: RepeatMode.all);
@@ -1707,10 +1700,9 @@ void main() {
       );
     });
 
-    // Hallazgo alto de la revisión de M18 (`real_audio_playback.dart`): un
-    // reloj de pared no puede distinguir "sonó minutos y se estancó" de "se
-    // emitió `play()` hace segundos y nunca sonó" -- el vigía siempre tarda
-    // más que `minimumRealPlaybackDuration` en poder fallar, así que
+    // Un reloj de pared no puede distinguir "sonó minutos y se estancó" de
+    // "se emitió `play()` hace segundos y nunca sonó" -- el vigía siempre
+    // tarda más que `minimumRealPlaybackDuration` en poder fallar, así que
     // `hasPlayedLongEnough` vale `true` en ese instante pase lo que pase.
     // `hasPlayedLongEnough = true` aquí modela justo esa lectura engañosa
     // del motor real; `hasProgressedSignificantly = false` modela el hecho real:

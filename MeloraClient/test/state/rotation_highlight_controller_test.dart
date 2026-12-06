@@ -1,4 +1,4 @@
-// M15 V2: el resaltado de una rotacion se apaga con su plazo y tambien al
+// El resaltado de una rotacion se apaga con su plazo y tambien al
 // cambiar de usuario (como las dos capas optimistas), y su plazo lo gobierna
 // optimismSchedulerProvider.
 

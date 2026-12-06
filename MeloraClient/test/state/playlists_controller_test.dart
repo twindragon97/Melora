@@ -1,5 +1,5 @@
-// M9 C3: `PlaylistsController` contra un servidor falso en memoria. Fija las
-// reglas de `m9-playlists.md` §2.2.3: vuelta atrás de lo optimista, adopción
+// `PlaylistsController` contra un servidor falso en memoria. Fija las
+// reglas: vuelta atrás de lo optimista, adopción
 // de la revisión de cada respuesta, 409 de revisión => aviso y recarga, y
 // estado vacío al cerrar sesión.
 

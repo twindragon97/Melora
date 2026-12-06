@@ -1,5 +1,4 @@
-// M29 P6 (`docs/specifications/m29-session-hardening.md` §3.2, PE-*): la
-// credencial en memoria manda sobre el almacén, y `resume` instala
+// La credencial en memoria manda sobre el almacén, y `resume` instala
 // `rememberDevice` junto a los tokens.
 
 import 'package:dio/dio.dart';

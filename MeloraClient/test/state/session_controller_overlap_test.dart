@@ -1,4 +1,4 @@
-// M24a-2 P1: carreras entre llamadas solapadas del controlador de sesión
+// Carreras entre llamadas solapadas del controlador de sesión
 // (relecturas de permisos, `verifyThenEnd`, `isSigningOut`) y datos de
 // administración tras cerrar sesión. Controlador, interceptor y repositorio
 // reales; el servidor es el del arnés de sesión.

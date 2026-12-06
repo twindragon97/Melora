@@ -1,5 +1,5 @@
-// Doble de `LastFmRepository` para las pruebas del controlador de Last.fm
-// (M21 C2). Cada llamada se resuelve con un manejador que la prueba sustituye;
+// Doble de `LastFmRepository` para las pruebas del controlador de Last.fm.
+// Cada llamada se resuelve con un manejador que la prueba sustituye;
 // por defecto el servidor dice «no vinculado».
 
 import 'dart:async';

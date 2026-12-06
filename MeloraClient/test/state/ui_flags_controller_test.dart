@@ -1,5 +1,5 @@
-// Pruebas de `UiFlagsController` (bloque B3a): fijar y limpiar cada
-// interruptor del panel `M0 demo states`, y `resetAll`.
+// Pruebas de `UiFlagsController`: fijar y limpiar cada
+// interruptor del panel de estados de demostración, y `resetAll`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

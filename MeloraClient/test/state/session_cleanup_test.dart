@@ -1,4 +1,4 @@
-// M29 CF-13: restos menores de la revisión y la auditoría. Sesión de punta a
+// Casos menores de sesión. Sesión de punta a
 // punta con el arnés real (ver `session_harness.dart`); usa `test`, no
 // `testWidgets`.
 

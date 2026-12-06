@@ -1,5 +1,5 @@
 // Respuesta de búsqueda y doble de `SearchController` compartidos por las
-// pruebas de pantalla de búsqueda, móvil y escritorio (M7 C4, C5).
+// pruebas de pantalla de búsqueda, móvil y escritorio.
 
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/state/search_controller.dart';
@@ -43,7 +43,7 @@ Map<String, dynamic> _localTrackRow() => <String, dynamic>{
 };
 
 /// Fila de pista del catálogo en el formato del contrato, para las páginas
-/// externas (M7 C10) que la mezclan con filas del proveedor.
+/// externas que la mezclan con filas del proveedor.
 Map<String, dynamic> localTrackRowFixture() => _localTrackRow();
 
 SearchResponse searchResponseFixture({String externalStatus = 'ok'}) {

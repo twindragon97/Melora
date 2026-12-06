@@ -1,5 +1,5 @@
-// Doble de `SpotifyImportsRepository` para las pruebas de la importación (M20
-// C3). Cada llamada se resuelve con un manejador que la prueba sustituye; por
+// Doble de `SpotifyImportsRepository` para las pruebas de la importación.
+// Cada llamada se resuelve con un manejador que la prueba sustituye; por
 // defecto la vista previa y el sondeo no responden nunca, así la prueba decide
 // cuándo avanza el flujo.
 

@@ -1,5 +1,4 @@
-// Doble compartido de `RealAudioPlayback` (M18 P2, extraído en el arreglo de
-// aislamiento entre usuarios de la auditoría de seguridad): registra qué se
+// Doble compartido de `RealAudioPlayback`: registra qué se
 // le pidió, sin tocar ningún motor de verdad. `implements` sobre la clase
 // concreta basta -- solo hace falta cubrir su interfaz pública (`play`,
 // `pause`, `resume`, `seek`, `position`, `stop`, `dispose`), nunca sus campos
@@ -27,7 +26,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// autoridad que `PlaybackController._engineHasRealAudioLoaded` consulta
   /// para las órdenes al motor (pausar, reanudar, buscar, parar), no
   /// `PlaybackSessionState.track` -- esa es `_isRealTrack`, y responde una
-  /// pregunta distinta (M18 bugfix 2).
+  /// pregunta distinta.
   String? _loadedAssetId;
 
   /// Callback que `PlaybackController.build()` registró con
@@ -55,7 +54,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
 
   /// Callback que `PlaybackController.build()` registró con
   /// [setOnPlaybackFailed]. El test lo dispara con [failPlayback] para
-  /// simular un fallo del motor (M18 revisión bugfix).
+  /// simular un fallo del motor.
   void Function()? _onPlaybackFailed;
 
   @override
@@ -91,8 +90,8 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// Si se fija, [play] se queda a medias tras marcar [_loadedAssetId] --
   /// igual que `RealAudioPlayback.play()`, que fija su `_assetId`
   /// **síncronamente** y solo después espera el ticket por red -- hasta que
-  /// el test complete esta puerta. Deja modelar en la batería la ventana que
-  /// la revisión de M18 (prioridad 1) encontró entre "ya se sabe qué pista
+  /// el test complete esta puerta. Deja modelar en la batería la ventana
+  /// entre "ya se sabe qué pista
   /// suena" y "el motor ya cargó de verdad": sin esta puerta, [play] síncrono
   /// no deja hueco para que el test intercale una orden (pausa, play de
   /// nuevo) a mitad de la carga. Mismo patrón que `loadGate` de
@@ -112,8 +111,8 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   bool isAudiblyPlaying = false;
 
   /// Lo que [hasPlayedLongEnough] devuelve. En el motor de verdad esto sale
-  /// de un reloj de pared comparado contra `minimumRealPlaybackDuration`
-  /// (D-139); el doble no modela tiempo real -- la prueba fija este campo
+  /// de un reloj de pared comparado contra `minimumRealPlaybackDuration`;
+  /// el doble no modela tiempo real -- la prueba fija este campo
   /// directamente antes de [failPlayback] o antes de llamar a [play] con
   /// otra pista, según qué tramo quiera simular que sí sonó de verdad.
   /// Por defecto `false`: un doble recién creado no ha hecho sonar nada,
@@ -124,9 +123,8 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// Lo que [hasProgressedSignificantly] devuelve. En el motor de verdad
   /// esto refleja si algún tick del vigía vio avanzar la posición, por
   /// encima de `significantPlaybackProgress`, desde el último [play]
-  /// público (M18 revisión, hallazgo alto: un reloj de pared no sirve para
-  /// distinguir un fallo sin sonar de un estancamiento a mitad de pista;
-  /// endurecido por el hallazgo medio de la auditoría de seguridad: ni
+  /// público (un reloj de pared no sirve para
+  /// distinguir un fallo sin sonar de un estancamiento a mitad de pista; ni
   /// cualquier avance de un tick a otro basta, tiene que alcanzar el
   /// umbral). El doble no modela el vigía -- la prueba fija este campo
   /// directamente, igual que [hasPlayedLongEnough], antes de [failPlayback]
@@ -141,7 +139,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
     _loadedAssetId = assetId;
     // Igual que `RealAudioPlayback.play()`, que fija `_playbackStartedAt =
     // null` y `_hasProgressedSignificantly = false` al principio de cada
-    // intento (D-139, M18 revisión): un intento recién arrancado no ha
+    // intento: un intento recién arrancado no ha
     // sonado ni progresado todavía. La prueba que quiera simular que sí
     // llegó a sonar fija [hasPlayedLongEnough]/[hasProgressedSignificantly]
     // en `true` después de este punto, no antes.
@@ -166,8 +164,8 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
     isAudiblyPlaying = true;
   }
 
-  /// Simula `RealAudioPlayback.restartLoadedTrack()` (defecto confirmado,
-  /// revisión de hoy): rearma [hasPlayedLongEnough] como lo haría el reloj
+  /// Simula `RealAudioPlayback.restartLoadedTrack()`:
+  /// rearma [hasPlayedLongEnough] como lo haría el reloj
   /// de pared real tras reemitir `play()` -- pero **no** toca
   /// [hasProgressedSignificantly], igual que el motor de verdad, porque esa
   /// pregunta sigue siendo "¿sonó lo bastante de esta pista desde que se pidió?",

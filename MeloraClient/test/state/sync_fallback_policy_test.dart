@@ -1,4 +1,4 @@
-// Cadencias de respaldo e indicador «Live updates paused» (M19 C3a).
+// Cadencias de respaldo e indicador «Live updates paused».
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

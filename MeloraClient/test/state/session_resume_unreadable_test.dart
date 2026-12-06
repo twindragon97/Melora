@@ -1,4 +1,4 @@
-// M30 A2a-fix2: un almacén seguro que no contesta al arrancar no es una
+// Un almacén seguro que no contesta al arrancar no es una
 // credencial ausente. `resume` no borra nada, lo señala en el estado, y un
 // reintento con el almacén ya vivo recupera la sesión.
 

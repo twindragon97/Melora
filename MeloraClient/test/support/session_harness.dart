@@ -1,8 +1,7 @@
-// Arnés de pruebas de sesión (M29 P0, `docs/specifications/m29-session-hardening.md`
-// §5): `SessionController`, `SessionInterceptor` y `DioAuthRepository`
-// **reales**, sobre `Dio` reales cuyo transporte es un adaptador en memoria.
-// Nada sale a la red. Los fallos de M22 estaban en la costura entre
-// controlador e interceptor, que los dobles de `FakeAuthRepository` no ven.
+// Arnés de pruebas de sesión: `SessionController`, `SessionInterceptor` y
+// `DioAuthRepository` **reales**, sobre `Dio` reales cuyo transporte es un
+// adaptador en memoria. Nada sale a la red. Hay fallos en la costura entre
+// controlador e interceptor que los dobles de `FakeAuthRepository` no ven.
 //
 // Sin `Dio` real contra red y sin `Dio` real dentro de `testWidgets` (cuelga
 // `flutter test`): usar con `test(...)`.

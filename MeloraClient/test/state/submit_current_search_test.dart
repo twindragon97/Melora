@@ -1,5 +1,5 @@
-// Intro graba la busqueda aunque la respuesta aun no haya llegado (M7 §3.1.2,
-// hallazgo M1 de la revision). El tiempo es de `testWidgets`: nada espera de
+// Intro graba la busqueda aunque la respuesta aun no haya llegado.
+// El tiempo es de `testWidgets`: nada espera de
 // verdad. La barra de titulo de escritorio llama al mismo
 // `submitCurrentSearch`, asi que esta logica cubre ambos shells.
 

@@ -1,4 +1,4 @@
-// Controlador real de descargas (M14 C2): sondeo con visibilidad y ciclo de
+// Controlador real de descargas: sondeo con visibilidad y ciclo de
 // vida, reinicio por sesion, insignia y acciones.
 
 import 'dart:async';

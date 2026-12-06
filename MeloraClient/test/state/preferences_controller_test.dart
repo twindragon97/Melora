@@ -1,4 +1,4 @@
-// D-409: las preferencias se guardan en el aparato, por usuario; antes de
+// Las preferencias se guardan en el aparato, por usuario; antes de
 // entrar vale la copia del aparato. Con un doble del almacén.
 
 import 'dart:async';
@@ -237,7 +237,8 @@ void main() {
 
   test('una cuenta nueva hereda del aparato solo tema, idioma y movimiento reducido', () async {
     final _MemoryStore store = _MemoryStore();
-    // Copia escrita antes de D-410: trae los valores reales del ultimo usuario.
+    // Copia escrita antes de guardar por usuario: trae los valores reales del
+    // ultimo usuario.
     store.records[null] = encodePreferences(
       <Preference, bool>{
         Preference.gaplessPlayback: !defaultPreferences[Preference.gaplessPlayback]!,
