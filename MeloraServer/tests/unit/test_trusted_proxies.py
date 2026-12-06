@@ -7,6 +7,7 @@ con los mismos argumentos que usa el entrypoint, no con una copia de su lógica.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,8 +15,16 @@ import uvicorn
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from melora.entrypoints.api_entrypoint import _proxy_header_options
-from melora.platform.config import parse_trusted_proxies
+from melora.platform.config import (
+    APP_PASSWORD_ENV,
+    BACKUP_PASSWORD_ENV,
+    OWNER_PASSWORD_ENV,
+    WORKER_PASSWORD_ENV,
+    load_settings,
+    parse_trusted_proxies,
+)
 from melora.platform.errors import ConfigurationError
+from tests.conftest import isolate_from_real_dotenv
 
 ORIGIN = ("172.18.0.2", 50000)
 
@@ -139,3 +148,18 @@ def test_vacio_o_blancos_significa_sin_proxies() -> None:
 def test_valor_invalido_hace_fallar_el_arranque_con_mensaje_claro(bad: str) -> None:
     with pytest.raises(ConfigurationError, match="MELORA_TRUSTED_PROXIES"):
         parse_trusted_proxies(bad)
+
+
+@pytest.mark.parametrize("everything", ["0.0.0.0/0", "::/0", "172.18.0.0/16,0.0.0.0/0"])
+def test_una_red_de_prefijo_cero_se_rechaza_por_confiar_en_cualquier_origen(everything: str) -> None:
+    with pytest.raises(ConfigurationError, match="confiaría en cualquier origen"):
+        parse_trusted_proxies(everything)
+
+
+def test_la_variable_llega_a_los_ajustes_al_cargarlos(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    isolate_from_real_dotenv(monkeypatch, tmp_path)
+    for password_env in (OWNER_PASSWORD_ENV, APP_PASSWORD_ENV, WORKER_PASSWORD_ENV, BACKUP_PASSWORD_ENV):
+        monkeypatch.setenv(password_env, "contrasena-de-prueba")
+    monkeypatch.setenv("MELORA_TRUSTED_PROXIES", "172.18.0.0/16")
+
+    assert load_settings().trusted_proxies == ("172.18.0.0/16",)

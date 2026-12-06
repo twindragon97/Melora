@@ -730,7 +730,8 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
     Vacío significa «ningún proxy de confianza». Se valida aquí y no en Uvicorn porque este
     trata en silencio un elemento mal escrito como un literal que nunca coincide. El comodín
     `*` se rechaza: confiaría en cualquier origen y dejaría falsificar la IP del cliente.
-    Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata.
+    Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata. Las redes de
+    prefijo 0 (`0.0.0.0/0`, `::/0`) se rechazan por la misma razón que `*`.
     """
     if not raw.strip():
         return ()
@@ -744,6 +745,11 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
                 f"{TRUSTED_PROXIES_ENV}: {text!r} no es una IP ni un CIDR válido "
                 "(lista separada por comas, p. ej. 172.18.0.0/16,::1)."
             ) from None
+        if isinstance(parsed, (ipaddress.IPv4Network, ipaddress.IPv6Network)) and parsed.prefixlen == 0:
+            raise ConfigurationError(
+                f"{TRUSTED_PROXIES_ENV}: {text!r} confiaría en cualquier origen y dejaría "
+                "falsificar la IP del cliente; indica la red real del proxy."
+            )
         canonical = str(parsed)
         if canonical not in entries:
             entries.append(canonical)

@@ -25,6 +25,7 @@ PostgreSQL.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import signal
 from pathlib import Path
 from typing import Any
@@ -93,6 +94,16 @@ def test_uvicorn_runs_with_proxy_headers_and_server_header_disabled(captured: _C
     assert captured.config is not None
     assert captured.config.proxy_headers is False
     assert captured.config.server_header is False
+
+
+def test_con_proxies_de_confianza_uvicorn_lee_las_cabeceras_solo_de_esa_lista(captured: _Captured) -> None:
+    serving_settings = dataclasses.replace(_settings(), trusted_proxies=("172.18.0.0/16", "::1"))
+
+    api_entrypoint.run(serving_settings)
+
+    assert captured.config is not None
+    assert captured.config.proxy_headers is True
+    assert captured.config.forwarded_allow_ips == "172.18.0.0/16,::1"
 
 
 def test_el_log_de_acceso_de_uvicorn_redacta_el_ticket_de_medios(captured: _Captured) -> None:

@@ -7337,9 +7337,9 @@ Revisión y auditoría de `e8eb8453..626e1bbc` (P10): PASS y PASS condicionado. 
   en el access log qué IP queda.
 
 Abierto (bajo):
-- **A. `0.0.0.0/0` y `::/0` se aceptan** y equivalen al `*` que se rechaza. Arreglo previsto tras P11: rechazar
-  prefijo 0.
-- **B. Falta la prueba del camino activado**: que `load_settings()` lee la variable y que `run()` pasa
-  `proxy_headers=True` y la lista a Uvicorn. Hoy, quitar cualquiera de los dos cables no pone nada en rojo.
+- **[CERRADO 2026-12-06, P10b]** A. `0.0.0.0/0` y `::/0` se aceptaban y equivalían al `*` que se rechaza; ahora se
+  rechaza el prefijo 0.
+- **[CERRADO 2026-12-06, P10b]** B. Faltaba la prueba del camino activado; ahora quitar `trusted_proxies` de
+  `load_settings()` o de `run()` pone una prueba en rojo.
 - C. Se aceptan IPv6 con zona (`fe80::1%eth0`), que no coinciden con nada. `pyproject` admite `uvicorn>=0.32,<1.0`:
   las 24 pruebas contra el middleware real son las que vigilan que la semántica no cambie al actualizar.
