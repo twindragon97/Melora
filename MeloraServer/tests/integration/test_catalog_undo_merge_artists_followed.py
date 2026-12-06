@@ -1,9 +1,9 @@
-"""S11b-2t: la rama `followed_artist` del undo de artistas (0074), con merge y undo REALES.
+"""La rama `followed_artist` del undo de artistas (0074), con merge y undo REALES.
 
 Una ida y vuelta sola se queda verde aunque la rama pierda su guarda (`AND followed_at = (subconsulta)`), porque
 entre el merge y el deshacer nadie cambia nada. Por eso hay dos familias:
 
-1. ida y vuelta de las tres formas (`inserted`, `updated`, `deleted`) y del empate de `followed_at` (improvements §57);
+1. ida y vuelta de las tres formas (`inserted`, `updated`, `deleted`) y del empate de `followed_at`;
 2. cambio del usuario ENTRE el merge y el undo (deja de seguir a B y lo vuelve a seguir con otra fecha), que es lo
    que de verdad ejercita la guarda.
 
@@ -166,7 +166,7 @@ async def test_dos_usuarios_el_cambio_de_uno_no_afecta_al_otro(test_db_env: Sett
     assert await _estado(test_db_env, u2) == sorted([(a, _VIEJO), (b, _NUEVO)])
 
 
-# ---------- 4. Empate de followed_at (improvements §57) ----------
+# ---------- 4. Empate de followed_at ----------
 
 
 async def test_empate_de_followed_at_ida_y_vuelta(test_db_env: Settings, actor, mundo) -> None:

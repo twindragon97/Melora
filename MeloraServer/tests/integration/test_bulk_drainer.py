@@ -1,6 +1,6 @@
-"""M14 S5-IT (parte a): `BulkDrainer` contra PostgreSQL real, sin pasos de proveedor.
+"""`BulkDrainer` contra PostgreSQL real, sin pasos de proveedor.
 
-Cubre el SQL del almacén que hasta ahora solo había corrido contra dobles
+Cubre el SQL del almacén contra la base real, no contra dobles
 (`list_settleable_items`, `list_needs_pick_items`, `list_due_deferred_items`,
 `lock_item`, `transition_item`, `list_idle_active_bulk_ids`,
 `purge_closed_bulks`, `read_user_standing`) y la clave 9.

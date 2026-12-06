@@ -1,4 +1,4 @@
-"""El escritor de auditoría y los escritores conectados (M5b pasos 3 y 6).
+"""El escritor de auditoría y los escritores conectados.
 
 Contra PostgreSQL real, con los roles reales: la restricción que da forma a
 todo el módulo (el worker no puede leer `audit_event`) y el sellado de

@@ -1,4 +1,4 @@
-"""`melora_claim_jobs` y la compuerta de restauracion (M25 P4, ADR-0010 §3.3.2 punto 4).
+"""`melora_claim_jobs` y la compuerta de restauracion.
 
 Con `restore_reconciliation.state <> 'idle'` el worker no reclama nada (fila centinela, job intacto, sin intento);
 con `idle` reclama normal. Reutiliza los ayudantes de `test_worker_scheduler`.

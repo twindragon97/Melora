@@ -1,4 +1,4 @@
-"""Contabilidad y desalojo de cachés de Last.fm contra PostgreSQL real (M23b S16, D-64). Rol del worker."""
+"""Contabilidad y desalojo de cachés de Last.fm contra PostgreSQL real. Rol del worker."""
 
 from __future__ import annotations
 
@@ -249,7 +249,7 @@ async def test_over_quota_the_reader_does_not_ask_for_graph_data(h: Harness) -> 
 
 
 async def test_graph_over_its_quota_is_evicted_by_category_and_unfreezes(h: Harness) -> None:
-    """F7-1: con el umbral global lejos, una categoria sobre su cuota baja sola y `over_quota` deja de congelarla."""
+    """Con el umbral global lejos, una categoria sobre su cuota baja sola y `over_quota` deja de congelarla."""
     prefix = f"s16q-{uuid.uuid4().hex[:6]}-"
     await h.x(
         "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, last_used_at) "

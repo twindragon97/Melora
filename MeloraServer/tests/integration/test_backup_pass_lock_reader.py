@@ -1,4 +1,4 @@
-"""M25 P7: el lector de «esta tomada la clave 15?» contra una base real.
+"""El lector de «esta tomada la clave 15?» contra una base real.
 
 Lo que importa es que lo vea **otra conexion** (otra replica) y que **no** tome la clave.
 """

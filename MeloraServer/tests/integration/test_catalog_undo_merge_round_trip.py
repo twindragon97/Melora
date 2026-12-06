@@ -1,4 +1,4 @@
-"""M24d I2d: instantanea antes/despues. Fusionar con todas las tablas sembradas y deshacer deja la base igual.
+"""Instantanea antes/despues. Fusionar con todas las tablas sembradas y deshacer deja la base igual.
 
 Las piezas anteriores prueban cada tabla por separado; esta caza lo que se haya olvidado en las doce tablas de
 `_SNAPSHOT_TABLES` (una columna que no vuelve, una fila que sobra). La instantanea usa `to_jsonb(t)`: una columna
@@ -8,7 +8,7 @@ Quedan FUERA de la foto, porque antes y despues no pueden ser iguales, y se comp
 
 - Las descargas (`acquisition_job`, `job_requester`, `bulk_download_item`): la fusion las cancela y el undo no las
   relanza. Siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
-- Las dos colas de Last.fm (`lastfm_love_queue`, `lastfm_love_sent`), por D-368: las filas que el merge BORRO (la forma
+- Las dos colas de Last.fm (`lastfm_love_queue`, `lastfm_love_sent`): las filas que el merge BORRO (la forma
   `deleted`, el duplicado) no se reponen, porque la de B ya cubre ese tema y ninguna condicion sobre `lastfm_link`
   distingue un desvinculado de una re-autorizacion. Las movidas (`updated`) si vuelven. Tras el undo: lo de antes menos
   lo que el merge borro, y la fila de B intacta.

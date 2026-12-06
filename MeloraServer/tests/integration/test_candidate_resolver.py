@@ -1,4 +1,4 @@
-"""`resolve_candidate` (M23b S9i) contra PostgreSQL real y con el rol del worker.
+"""`resolve_candidate` contra PostgreSQL real y con el rol del worker.
 
 Reales: la base, la materialización, la memoria y el presupuesto. Falsos: el proveedor (sin red) y, como en
 las unitarias, el comparador (`rank_candidates`/`decide`), que no es lo que se prueba aquí.

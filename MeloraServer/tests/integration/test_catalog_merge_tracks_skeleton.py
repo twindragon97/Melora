@@ -1,4 +1,4 @@
-"""M24d S2a: esqueleto de `catalog_merge_tracks` (0071) contra `melora_ci`.
+"""Esqueleto de `catalog_merge_tracks` (0071) contra `melora_ci`.
 
 La funcion exige una fila de auditoria de la MISMA transaccion y de la misma conexion, asi que cada llamada
 abre una transaccion con `melora_app`, escribe la auditoria y llama. Las siembras van con el propietario.

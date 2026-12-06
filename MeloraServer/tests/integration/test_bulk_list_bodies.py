@@ -1,7 +1,7 @@
-"""M14 S7-IT: los cuatro cuerpos de lista con `active_bulk`, `download_summary` y
+"""Los cuatro cuerpos de lista con `active_bulk`, `download_summary` y
 el estado por fila, por HTTP contra PostgreSQL real y con dos usuarios.
 
-Los lotes se crean con `BulkDownloadService.create_bulk` (las rutas son de S6);
+Los lotes se crean con `BulkDownloadService.create_bulk` (las rutas de lotes se prueban aparte);
 las lecturas van por la aplicación con el rol real. Siembra y servicios se
 reutilizan de `test_bulk_download_service.py`.
 """

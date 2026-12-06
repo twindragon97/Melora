@@ -1,4 +1,4 @@
-"""`catalog/queries.py:CatalogStore` contra PostgreSQL real (M6 §7 paso 3).
+"""`catalog/queries.py:CatalogStore` contra PostgreSQL real.
 
 Cursor de verdad, con datos de verdad: un recorrido completo con `limit=2` de
 una tabla con datos, un cursor corrupto que tiene que fallar limpio, y las
@@ -165,10 +165,10 @@ async def _link_track_artist(
 
 
 async def _insert_visible_artist(connection: AsyncConnection, name: str) -> uuid.UUID:
-    """Un artista visible (S10): con una pista en `album_track`, sin audio.
+    """Un artista visible: con una pista en `album_track`, sin audio.
 
     Las pruebas de paginación y de límite necesitan artistas que el listado
-    devuelva; desde S10 uno sin audio ni `album_track` queda oculto.
+    devuelva; uno sin audio ni `album_track` queda oculto.
     """
     artist_id = await _insert_artist(connection, name)
     album_id = await _insert_album(
@@ -269,7 +269,7 @@ async def test_artista_con_discografia_ordenada_por_fecha_y_titulo(
                 mas_antiguo = await _insert_album(
                     connection, artist_id, title="Más antiguo", release_date=date(2010, 1, 1)
                 )
-                # S10: sin una pista en `album_track` el artista estaría oculto.
+                # Sin una pista en `album_track` el artista estaría oculto.
                 pista = await _insert_track(connection, artist_id, title="Pista")
                 await _link_album_track(connection, mas_antiguo, pista, disc_no=1, track_no=1)
                 await _link_track_artist(connection, pista, artist_id, role="primary", position=0)

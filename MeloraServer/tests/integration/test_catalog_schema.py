@@ -1,4 +1,4 @@
-"""Migración `0006_catalog` contra PostgreSQL real (M6 §7 paso 2).
+"""Migración `0006_catalog` contra PostgreSQL real.
 
 Lo que no se puede fingir con un motor falso: las restricciones `CHECK`, la
 clave primaria de `album_track` (`(album_id, track_id)` + `UNIQUE
@@ -36,44 +36,42 @@ _CATALOG_TABLES = (
 )
 
 # Lo que `melora_app` puede leer: las siete de catálogo y medios, **no** la
-# marca de desarrollo (m6-catalog.md §2.4). La diferencia entre las dos tuplas
+# marca de desarrollo. La diferencia entre las dos tuplas
 # es exactamente el privilegio que sobraba.
 _APP_READABLE_TABLES = tuple(
     table for table in _CATALOG_TABLES if table != "demo_catalog_row"
 )
 
-#: Las tres que `melora_worker` **sí** alcanza desde M13, y por qué cada una.
+#: Las tres que `melora_worker` **sí** alcanza, y por qué cada una.
 #:
-#: En M6 no alcanzaba ninguna, y el motivo era simple: no tenía nada que hacer
-#: con el catálogo. M13 le da trabajo, así que el límite se mueve -- pero sólo
-#: hasta aquí. ADR-0004 §7.1 le prohíbe **las tablas privadas**, y estas tres
-#: son compartidas, así que el criterio del ADR se respeta.
+#: Al worker se le prohíben **las tablas privadas**, y estas tres son
+#: compartidas.
 #:
 #: - `track`: la duración canónica, para comprobar que el audio obtenido
-#:   corresponde a la pista (ADR-0005 §8, última fila).
+#:   corresponde a la pista.
 #: - `audio_asset` y `track_asset`: lo que publica. Es literalmente su trabajo.
 #:
 #: `track_recording` también, por el `video_id`, pero no está en esta tupla
 #: porque es de matching y no de catálogo.
-#: `artist` desde la 0046: el evaluador de M23a pesa los artistas seguidos, y por
+#: `artist` desde la 0046: el evaluador pesa los artistas seguidos, y por
 #: eso necesita su nombre.
 _WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset", "artist")
 
 #: Las que le siguen estando cerradas, y es la mitad que importa de la prueba:
 #: el worker no tiene nada que hacer en álbumes, relaciones ni en la marca de
-#: desarrollo, y seguir comprobándolo es lo que evita que los `GRANT` de M13 y
-#: de la 0046 se conviertan en un `GRANT` a todo.
+#: desarrollo, y seguir comprobándolo es lo que evita que los `GRANT` de
+#: lectura del worker se conviertan en un `GRANT` a todo.
 _WORKER_FORBIDDEN_TABLES = tuple(
     table
     for table in _CATALOG_TABLES
     if table not in (*_WORKER_READABLE_TABLES, "album", "album_track")
 )
 
-#: `album` desde la 0047 (M23b S13b, ADR-0036 punto 15), pero **sólo por columnas**: el generador de
+#: `album` desde la 0047, pero **sólo por columnas**: el generador de
 #: «Because you played» elige álbumes del catálogo de un artista y sus similares. Es catálogo compartido,
 #: no datos privados. Lee `id`, `primary_artist_id` y `release_type`; el resto (título, fechas, edición)
 #: no lo necesita y sigue cerrado.
-#: `album_track` desde la 0053 (M23c S11d), también por columnas: las posiciones, para sembrar la radio de un
+#: `album_track` desde la 0053, también por columnas: las posiciones, para sembrar la radio de un
 #: álbum. Qué columnas exactamente lo comprueba `test_migration_0053.py`.
 _WORKER_ALBUM_COLUMNS = ("id", "primary_artist_id", "release_type")
 _WORKER_ALBUM_CLOSED_COLUMNS = ("title", "title_normalized", "release_date", "edition", "total_tracks", "created_at")
@@ -186,7 +184,7 @@ async def test_las_ocho_tablas_existen(test_db_env: Settings) -> None:
 async def test_album_track_permite_la_misma_pista_en_dos_albumes(
     test_db_env: Settings,
 ) -> None:
-    """La relación N:M deliberada de ADR-0001 §2: original + recopilatorio."""
+    """La relación N:M deliberada: original + recopilatorio."""
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
@@ -338,7 +336,7 @@ async def test_melora_app_puede_leer_el_catalogo_y_los_medios(
 
 
 async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> None:
-    """M6 §2.4: `melora_app` sirve, no reescribe catálogo. Desde `0022`
+    """`melora_app` sirve, no reescribe catálogo. Desde `0022`
     puede **insertar** (materializar una pista) pero no
     actualizar; el `INSERT` ya no es la operación prohibida.
     """
@@ -362,14 +360,13 @@ async def test_melora_app_no_puede_leer_la_marca_de_demostracion(
     test_db_env: Settings,
 ) -> None:
     """`demo_catalog_row` no es catálogo ni medios, y el rol que sirve
-    peticiones no la lee (m6-catalog.md §2.4).
+    peticiones no la lee.
 
-    Estuvo concedida, y era un privilegio sin consumidor: ningún endpoint la
+    Un privilegio de lectura no tendría consumidor: ningún endpoint la
     lee, `melora_app` es el rol alcanzable desde HTTP, y la tabla es la marca
     de la que depende la guarda 2 de la semilla. Con lectura, cualquier
     consulta demasiado amplia desde ese rol podría enumerar qué filas del
-    catálogo son datos de demostración. Lo encontraron por separado la revisión
-    de código y la auditoría de seguridad de M6.
+    catálogo son datos de demostración.
     """
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     try:
@@ -388,11 +385,10 @@ async def test_melora_app_no_puede_leer_la_marca_de_demostracion(
 async def test_melora_worker_sigue_sin_poder_leer_el_resto_del_catalogo(
     test_db_env: Settings, table: str
 ) -> None:
-    """ADR-0004 §7.1: al worker se le cierran las tablas que no usa.
+    """Al worker se le cierran las tablas que no usa.
 
-    En M6 eran **todas**, porque el worker no tenía nada que hacer con el
-    catálogo. M13 le da trabajo -- publicar un asset y enlazarlo a su pista --
-    y el límite se mueve lo justo: `track`, `audio_asset` y `track_asset`. El
+    Su trabajo -- publicar un asset y enlazarlo a su pista -- sólo le abre lo
+    justo: `track`, `audio_asset` y `track_asset`. El
     resto sigue cerrado, y comprobarlo es lo que evita que ese movimiento se
     convierta en barra libre la próxima vez que al worker le falte un dato.
     """
@@ -451,7 +447,7 @@ async def test_melora_worker_no_lee_el_resto_de_columnas_de_album(
         await engine.dispose()
 
 
-#: Lo que el worker escribe desde la 0047 (ADR-0036 punto 15): el generador de mixes corre en el
+#: Lo que el worker escribe desde la 0047: el generador de mixes corre en el
 #: worker y materializa pistas desde allí, con actor de sistema. Todas son tablas compartidas
 #: del catálogo; ninguna es privada.
 _WORKER_NEW_WRITES = (
@@ -466,7 +462,7 @@ _WORKER_NEW_WRITES = (
     ("ytm_background_budget", "UPDATE"),
 )
 
-#: Lo que el worker NO recibe aunque el generador toque esas tablas: A-2 de la auditoría de M23b.
+#: Lo que el worker NO recibe aunque el generador toque esas tablas.
 _WORKER_NEW_DENIED = (
     ("track_recording", "UPDATE"),
     ("artwork", "UPDATE"),
@@ -537,8 +533,8 @@ async def test_melora_worker_no_puede_leer_track_artist(test_db_env: Settings) -
 async def test_melora_worker_no_puede_borrar_un_asset(
     test_db_env: Settings,
 ) -> None:
-    """Un asset cuyo fichero desaparece se marca `missing`, no se borra
-    (ADR-0004 §3): la identidad y los datos privados sobreviven y la pista
+    """Un asset cuyo fichero desaparece se marca `missing`, no se borra:
+    la identidad y los datos privados sobreviven y la pista
     puede volver a adquirirse. Así que el worker tiene `UPDATE` y no `DELETE`.
     """
     engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
@@ -602,8 +598,8 @@ async def test_melora_worker_lee_de_artwork_solo_las_columnas_concedidas(
 async def test_melora_app_solo_lee_user_id_y_demand_de_mix_generation_state_y_puede_borrar(
     test_db_env: Settings,
 ) -> None:
-    """`user_id` desde 0047 y `demand` desde 0052 (M23c S10, «Go to radio»); el resto del estado sigue
-    cerrado, y `not_before` es el que la ruta de radios estuvo a punto de necesitar (I-S10)."""
+    """`user_id` desde 0047 y `demand` desde 0052; el resto del estado sigue
+    cerrado, y `not_before` es el que la ruta de radios estuvo a punto de necesitar."""
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:

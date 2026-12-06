@@ -1,13 +1,13 @@
-"""M14 F-IT3: regresiones de equidad del drenador, interbloqueo de `create_bulk`,
+"""Regresiones de equidad del drenador, interbloqueo de `create_bulk`,
 foto de playlist y arrays de Liked, contra PostgreSQL real.
 
-- F2a/F6b: una admisión rechazada por cupo devuelve la unidad de presupuesto y el
+- Una admisión rechazada por cupo devuelve la unidad de presupuesto y el
   cursor rota al usuario de arranque entre turnos.
-- F4: dos lotes con las mismas pistas nuevas en orden cruzado se interbloquean
+- Dos lotes con las mismas pistas nuevas en orden cruzado se interbloquean
   (`40P01`); `create_bulk` repite la transacción entera y ambos terminan creados.
-- F4: la foto de la playlist se lee en transacción propia y sin bloqueo: la
+- La foto de la playlist se lee en transacción propia y sin bloqueo: la
   previsualización (solo lectura) funciona y el lote no retiene la fila.
-- F5: Liked con miles de pistas no revienta los cargadores (`= ANY(:ids)`).
+- Liked con miles de pistas no revienta los cargadores (`= ANY(:ids)`).
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ async def _active_counts(settings: Settings, users: list[uuid.UUID]) -> dict[uui
     return {user: by_user.get(user, 0) for user in users}
 
 
-# --- 1. Inanición (F2a, F6b) -------------------------------------------------
+# --- 1. Inanición ------------------------------------------------------------
 
 
 async def test_r1b_h3_usuarios_con_cupo_lleno_no_dejan_sin_turno_al_siguiente(

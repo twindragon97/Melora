@@ -1,12 +1,10 @@
-"""Los tres endpoints de catálogo contra PostgreSQL real (M6 §7 paso 5,
-ADR-0011 §8, §10.1, §10.5 y §10.6).
+"""Los tres endpoints de catálogo contra PostgreSQL real.
 
 Sigue el mismo patrón que `test_me_bootstrap.py` y `test_device_sessions.py`:
 cuenta real, login por HTTP, y la ruta bajo prueba con el token recibido. Las
 filas de catálogo se insertan a mano con el rol `melora_owner` (como
-`test_catalog_queries.py` y `test_catalog_availability.py`), porque la
-semilla de M6 §5 no es parte de este paso y `melora_app` solo tiene `SELECT`
-sobre estas tablas.
+`test_catalog_queries.py` y `test_catalog_availability.py`), porque
+`melora_app` solo tiene `SELECT` sobre estas tablas.
 """
 
 from __future__ import annotations
@@ -182,7 +180,7 @@ async def _link_track_artist(
 
 
 async def _insert_visible_artist(connection: AsyncConnection, name: str) -> uuid.UUID:
-    """Un artista visible (S10): con una pista en `album_track`, sin audio."""
+    """Un artista visible: con una pista en `album_track`, sin audio."""
     artist_id = await _insert_artist(connection, name)
     album_id = await _insert_album(connection, artist_id, title=f"Álbum de {name}")
     track_id = await _insert_track(connection, artist_id, title=f"Pista de {name}")
@@ -197,8 +195,8 @@ async def _insert_available_asset_for(
     """Un `audio_asset` `available` enlazado a `track_id`.
 
     `duration_ms_measured` es distinto por defecto del `duration_ms_canonical`
-    de `_insert_track` solo cuando el llamador lo pide explícitamente: D-126
-    exige que la fila use la duración medida del audio, no la del catálogo, y
+    de `_insert_track` solo cuando el llamador lo pide explícitamente: la fila
+    tiene que usar la duración medida del audio, no la del catálogo, y
     una prueba que siembra los dos campos con el mismo valor no puede
     distinguir cuál de los dos leyó el código.
     """
@@ -448,10 +446,10 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     # porque un cliente que distingue "falta la clave" de "vale null" acaba
     # dependiendo del estado de descarga para saber si puede reproducir.
     assert item["audio"] is None
-    # ADR-0011 §10.1: la identidad de la fila es su **posición**, y
-    # explícitamente **no** el `track_id`. Se afirma la desigualdad además de
-    # la forma: publicar el id de la pista aquí funcionaría en un álbum y se
-    # rompería en M9, donde una playlist puede repetir la misma pista.
+    # La identidad de la fila es su **posición**, y explícitamente **no** el
+    # `track_id`. Se afirma la desigualdad además de la forma: publicar el id
+    # de la pista aquí funcionaría en un álbum y se rompería en una playlist,
+    # que puede repetir la misma pista.
     assert item["item_id"] == "1-1"
     assert item["item_id"] != str(track_id)
     assert item["position"] == 1
@@ -461,11 +459,9 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert item["acquisition_job"] is False
     assert item["pick_ref"] is None
     assert item["failure"] is None
-    # M13: la cuenta de prueba es `Role.LISTENER`, que trae `downloads.request`
+    # La cuenta de prueba es `Role.LISTENER`, que trae `downloads.request`
     # de serie, y la fila está `not_available` -- la única acción que
-    # `_ACTIONS_BY_AVAILABILITY` ofrece ahí es `download`. Antes de M13 esto
-    # afirmaba `== []` porque `SERVED_ACTIONS` estaba vacío; con el segundo
-    # candado también abierto, el resultado correcto es que aparezca.
+    # `_ACTIONS_BY_AVAILABILITY` ofrece ahí es `download`, así que aparece.
     assert item["available_actions"] == ["download", "like", "add_to_playlist"]
     assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
     assert item["track"]["availability"] == "metadata_only"
@@ -477,7 +473,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
 async def test_sin_downloads_request_no_aparece_download_en_la_fila(
     test_db_env: Settings,
 ) -> None:
-    """D-05: sin `downloads.request` no aparece `download`, aunque la fila
+    """Sin `downloads.request` no aparece `download`, aunque la fila
     esté `not_available` y `download` sea una acción servida.
 
     Es el lado negativo de `test_album_sin_audio_trae_la_forma_exacta_de_
@@ -516,7 +512,7 @@ async def test_sin_downloads_request_no_aparece_download_en_la_fila(
     item = respuesta.json()["items"][0]
     assert item["availability"] == "not_available"
     assert "download" not in item["available_actions"]
-    assert item["available_actions"] == ["like", "add_to_playlist"]  # M9 S6, M10 S7: no dependen de downloads.request
+    assert item["available_actions"] == ["like", "add_to_playlist"]  # no dependen de downloads.request
 
 
 async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
@@ -536,7 +532,7 @@ async def test_album_con_asset_disponible_se_ve_available_en_track_y_en_fila(
     assert item["track"]["availability"] == "available"
     assert item["availability"] == "available"
     assert respuesta.json()["download_summary"]["available"] == 1
-    # D-126: la referencia de audio lleva la duración **medida** del fichero
+    # La referencia de audio lleva la duración **medida** del fichero
     # (`audio_asset.duration_ms_measured`), no la `duration_ms_canonical` del
     # catálogo (`_insert_track` la siembra en 200000). Se siembran distintas
     # a propósito -- 191000 frente a 200000 -- para que confundir una fuente
@@ -856,16 +852,16 @@ async def test_el_resumen_es_exactamente_la_agregacion_de_las_filas(
     """`download_summary` no puede discrepar de `items[]`.
 
     El resumen se define como la agregación de `track_list_item.availability`
-    **tal como la ve ese usuario**, y de ahí sale la garantía de privacidad de
-    D-83: si la fila está bien enmascarada, el contador no puede filtrar,
-    porque no tiene otra fuente.
+    **tal como la ve ese usuario**, y de ahí sale la garantía de
+    privacidad: si la fila está bien enmascarada, el contador no puede
+    filtrar, porque no tiene otra fuente.
 
     Esta prueba comprueba esa propiedad **desde la respuesta**, no desde el
     código: recuenta `items[]` y exige que cuadre con `download_summary`. Así
     no depende de cómo esté implementado por dentro, y caza la divergencia que
     existía cuando el resumen derivaba la disponibilidad por segunda vez en su
-    propio bloque -- dos literales idénticos hoy, y una fila `downloading` con
-    un contador a `0` el día que M13 rellenara solo uno de los dos.
+    propio bloque -- dos literales idénticos, y una fila `downloading` con
+    un contador a `0` el día que se rellenara solo uno de los dos.
     """
     _artist_id, album_id, _track_id = await _seed_album_con_una_pista(
         test_db_env, con_asset_disponible=con_asset_disponible
@@ -884,8 +880,8 @@ async def test_el_resumen_es_exactamente_la_agregacion_de_las_filas(
     filas = [item["availability"] for item in cuerpo["items"]]
 
     assert resumen["total"] == len(filas)
-    # Las claves del resumen son las mismas de §10.2, más `cancelled`, que no
-    # tiene fuente en la fila (es bookkeeping del bulk de M14).
+    # Las claves del resumen son las de la disponibilidad de la fila, más `cancelled`,
+    # que no tiene fuente en la fila (es contabilidad del lote).
     for clave in ("available", "downloading", "queued", "needs_pick", "failed"):
         assert resumen[clave] == filas.count(clave), (
             f"el contador `{clave}` no cuadra con las filas: "

@@ -1,11 +1,11 @@
-"""S11b-1t: el preambulo del undo de artistas (0074) con la funcion REAL.
+"""El preambulo del undo de artistas (0074) con la funcion REAL.
 
-1. El `FOR UPDATE` del undo sobre `artist` hace esperar al ayudante `lock_live_artist_id` (S10b): sin el, un
+1. El `FOR UPDATE` del undo sobre `artist` hace esperar al ayudante `lock_live_artist_id`: sin el, un
    `UPDATE` pelado toma `FOR NO KEY UPDATE`, que no choca con `FOR KEY SHARE`, y la proteccion es nula.
 2. Un merge de artista sin filas de diario se deshace: `merged_into_id` vuelve a NULL y `undone_at` queda puesto.
-3. Con filas de diario, el recorrido devuelve la forma (hoy una referencia de proveedor). Mientras alguna tabla no
-   tenia rama esto media el `case_not_found` del `CASE` sin `ELSE`; desde S11b-3 el `CASE` esta completo para
-   `kind = 'artist'`, asi que mide el recorrido. Las guardas y sus mutaciones son de S11b-3t.
+3. Con filas de diario, el recorrido devuelve la forma (hoy una referencia de proveedor): el `CASE` esta
+   completo para `kind = 'artist'`, asi que mide el recorrido. Las guardas y sus mutaciones las cubre
+   `test_catalog_undo_merge_artists_shared.py`.
 """
 
 from __future__ import annotations
@@ -183,9 +183,8 @@ async def test_undo_de_merge_de_artista_sin_diario(test_db_env: Settings, actor,
 async def test_undo_con_diario_devuelve_la_referencia_al_absorbido(
     test_db_env: Settings, actor, par_vivo
 ) -> None:
-    # Sucesora de la prueba del limite de S11b-1. Mientras alguna tabla de artista no tenia rama en el `CASE`, esto
-    # media que el undo levantaba `case_not_found`; desde S11b-3 el `CASE` esta completo, asi que lo que queda por
-    # medir es que el diario se recorre de verdad y la forma vuelve. Las guardas y sus mutaciones son de S11b-3t.
+    # El `CASE` esta completo para artistas, asi que lo que hay que medir es que el diario se recorre de verdad y
+    # la forma vuelve. Las guardas y sus mutaciones las cubre `test_catalog_undo_merge_artists_shared.py`.
     #
     # El canal es de `youtube_music` porque un MBID en los dos artistas lo rechazaria el paso 5 del merge (P0M11)
     # antes de llegar al diario.

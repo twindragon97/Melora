@@ -1,9 +1,9 @@
-"""S11b-3t: los siete manejadores compartidos del undo de artistas (0074) con la funcion REAL.
+"""Los siete manejadores compartidos del undo de artistas (0074) con la funcion REAL.
 
 Cada manejador tiene su ida y vuelta (merge real, undo real, el estado vuelve al de antes). Pero una ida y vuelta
-se queda verde aunque la rama pierda su guarda, porque entre el merge y el undo nadie cambia nada (medido en
-S11b-2t). Por eso, para #2 (caratula), #3 (pista), #4 (album), #6 (credito movido) y #7 (referencia) hay ademas el
-caso con un cambio posterior al merge, que es el que ve ponerse rojo la guarda. El #5 tiene la prueba de la pista
+se queda verde aunque la rama pierda su guarda, porque entre el merge y el undo nadie cambia nada (ver
+`test_catalog_undo_merge_artists_followed.py`). Por eso, para #2 (caratula), #3 (pista), #4 (album), #6 (credito
+movido) y #7 (referencia) hay ademas el caso con un cambio posterior al merge, que es el que ve ponerse rojo la guarda. El #5 tiene la prueba de la pista
 borrada, que ve la guarda `EXISTS` del reinsertado.
 """
 
@@ -147,7 +147,7 @@ async def test_caratula_ganada_despues_del_merge_no_se_toca(
 async def test_caratula_del_absorbido_cambiada_despues_del_merge_B_vuelve_a_null(
     test_db_env: Settings, actor, par_vivo, limpieza
 ) -> None:
-    """D-375: la guarda compara contra la caratula que el paso 9 copio (el diario), no contra la viva de A."""
+    """La guarda compara contra la caratula que el paso 9 copio (el diario), no contra la viva de A."""
     a, b = par_vivo
     x = await _caratula(test_db_env)
     y = await _caratula(test_db_env)
@@ -166,7 +166,7 @@ async def test_caratula_del_absorbido_cambiada_despues_del_merge_B_vuelve_a_null
 async def test_caratula_desalojada_por_el_conserje_no_hace_fallar_el_undo(
     test_db_env: Settings, actor, par_vivo, limpieza
 ) -> None:
-    """D-374: el conserje no borra la fila de `artwork` ni toca `artist`; solo la deja `pending` sin hash.
+    """El conserje no borra la fila de `artwork` ni toca `artist`; solo la deja `pending` sin hash.
 
     El peor caso real es que la caratula se vuelva a descargar sola, no que se pierda.
     """
@@ -193,9 +193,9 @@ async def test_caratula_desalojada_por_el_conserje_no_hace_fallar_el_undo(
 async def test_forma_vieja_de_la_caratula_falla_en_voz_alta(
     test_db_env: Settings, actor, par_vivo, limpieza
 ) -> None:
-    """Revision A: la rama `artist` exige `artwork_id` Y `copied_artwork_id`.
+    """La rama `artist` exige `artwork_id` Y `copied_artwork_id`.
 
-    El paso 9 escribe siempre las dos, asi que la forma anterior a D-375 (solo `artwork_id`) es inalcanzable por
+    El paso 9 escribe siempre las dos, asi que la forma con solo `artwork_id` es inalcanzable por
     el camino normal y la fila se fabrica a mano. Si alguien relaja la condicion, el undo volveria a pasar en
     silencio: no repondria nada y ademas borraria el diario.
     """

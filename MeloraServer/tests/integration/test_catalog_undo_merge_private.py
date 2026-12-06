@@ -1,4 +1,4 @@
-"""M24d I2b-2: el undo de `playlist_item`, `lastfm_loved_item`, `match_resolution` y las dos colas de Last.fm.
+"""El undo de `playlist_item`, `lastfm_loved_item`, `match_resolution` y las dos colas de Last.fm.
 
 Cada prueba siembra solo lo que necesita: si el diario llevara una tabla sin rama en `catalog_undo_merge` (0072),
 la funcion revienta a proposito y la prueba lo ve.
@@ -219,7 +219,7 @@ async def test_love_sent_updated_round_trips_with_its_values(test_db_env: Settin
 async def test_love_sent_recreated_after_the_merge_is_not_relabelled_by_the_undo(
     test_db_env: Settings, actor, users
 ) -> None:
-    """D-369: el row_key (user, track) no distingue la fila movida de una recreada; sent_at si."""
+    """El row_key (user, track) no distingue la fila movida de una recreada; sent_at si."""
     u1 = users[0]
     a, b = await _two_tracks(test_db_env)
     await _sent(test_db_env, u1, a)  # sent_at = _NOW
@@ -242,7 +242,7 @@ async def test_love_sent_recreated_after_the_merge_is_not_relabelled_by_the_undo
 async def test_love_sent_deleted_is_not_restored_and_the_survivor_row_stays(
     test_db_env: Settings, actor, users
 ) -> None:
-    """D-368: la forma `deleted` borro el duplicado; la fila de B ya cubre el tema y reponer seria un segundo love."""
+    """La forma `deleted` borro el duplicado; la fila de B ya cubre el tema y reponer seria un segundo love."""
     u1 = users[0]
     await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
@@ -298,7 +298,7 @@ async def test_love_queue_updated_keeps_the_worker_state(test_db_env: Settings, 
 async def test_love_queue_deleted_is_not_restored_and_the_survivor_row_stays(
     test_db_env: Settings, actor, users
 ) -> None:
-    """D-368: la fila de A (reclamada) no vuelve; la de B queda intacta y el undo termina bien."""
+    """La fila de A (reclamada) no vuelve; la de B queda intacta y el undo termina bien."""
     u1 = users[0]
     await _link_lastfm(test_db_env, u1)
     a, b = await _two_tracks(test_db_env)
@@ -370,7 +370,7 @@ async def test_unlinking_and_linking_again_does_not_resurrect_what_the_first_lin
 ) -> None:
     """Un vínculo nuevo no autoriza a resucitar lo que se borró con el anterior; un `love` resucitado saldría a la cuenta nueva.
 
-    Desvincular y volver a vincular con OTRA cuenta de Last.fm (nombre distinto). Desde D-368 no hay ninguna
+    Desvincular y volver a vincular con OTRA cuenta de Last.fm (nombre distinto). No hay ninguna
     condición sobre el vínculo: la forma `deleted` **no se repone nunca**, así que este caso está cubierto por
     construcción. La prueba se queda como regresión: si alguien volviera a reponerla, cae.
     """
@@ -397,7 +397,7 @@ async def test_unlinking_and_linking_again_does_not_resurrect_what_the_first_lin
 async def test_reauthorising_the_same_account_loses_nothing_silently_on_undo(
     test_db_env: Settings, actor, users
 ) -> None:
-    """D-368. Re-autorizar la MISMA cuenta tras una sesion caducada (`link_store`: DELETE de la fila del vinculo e
+    """Re-autorizar la MISMA cuenta tras una sesion caducada (`link_store`: DELETE de la fila del vinculo e
     INSERT de otra con `linked_at = now()`, sin borrar ningun dato) dejaba un `linked_at` posterior al merge; la
     condicion `linked_at <= merged_at` saltaba entonces las filas en silencio y luego se borraba el diario: perdida
     permanente. Este era el caso que perdia datos. Ahora las ramas `deleted` no reponen nada, el undo termina bien, las

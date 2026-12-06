@@ -1,4 +1,4 @@
-"""M24d I1c-1: pasos 10a y 10b de `catalog_merge_tracks` (tablas compartidas) contra `melora_ci`.
+"""Pasos 10a y 10b de `catalog_merge_tracks` (tablas compartidas) contra `melora_ci`.
 
 Importa los helpers del esqueleto en vez de copiarlos. `actor` se importa tambien para que pytest resuelva el
 fixture en este modulo.

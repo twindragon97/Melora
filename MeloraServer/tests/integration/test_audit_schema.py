@@ -1,4 +1,4 @@
-"""Migración `0007_audit` contra PostgreSQL real (M5b paso 2).
+"""Migración `0007_audit` contra PostgreSQL real.
 
 Es un control de seguridad, así que se prueba atacándolo, no leyéndolo: cada
 prueba intenta una modificación concreta y comprueba que la base de datos la
@@ -223,8 +223,8 @@ async def _create_user(settings: Settings) -> uuid.UUID:
 # `retention_days_at_insert` desde el servidor e ignora lo que mande quien
 # escribe: sin eso, un escritor comprometido antedataba una entrada con la
 # retencion minima y la borraba despues legitimamente. El propietario queda
-# exento porque ADR-0006 13.6 lo deja fuera del modelo de amenaza -- ya puede
-# desactivar el disparador --, y es quien prepara las filas de estas pruebas.
+# exento porque queda fuera del modelo de amenaza -- ya puede desactivar el
+# disparador --, y es quien prepara las filas de estas pruebas.
 async def _create_event(url: str, **overrides: Any) -> uuid.UUID:
     params = _event_params(**overrides)
     await _execute(url, _INSERT_EVENT_SQL, params)
@@ -289,7 +289,7 @@ async def test_user_tombstone_tiene_exactamente_los_cinco_campos_de_13_2(
 async def test_el_diario_de_tombstones_no_existe_y_credential_state_llega_con_la_0087(
     test_db_env: Settings,
 ) -> None:
-    """D-104: M5b dejo fuera ambos por no tener escritor. Las tablas siguen sin existir; la columna la anade la
+    """Ambos quedaron fuera por no tener escritor. Las tablas siguen sin existir; la columna la anade la
     0087, con valor por omision `ok` para no forzar a nadie."""
     url = test_db_env.owner_database_url
     for table in ("tombstone_journal_entry", "deletion_generation"):
@@ -303,7 +303,7 @@ async def test_el_diario_de_tombstones_no_existe_y_credential_state_llega_con_la
 
 
 async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:
-    """D-103: una instancia nueva empieza en 730 dias.
+    """Una instancia nueva empieza en 730 dias.
 
     **Esta prueba estaba ciega**, y su propio docstring lo decia sin darse
     cuenta: "`_reset` la deja en el valor inicial, que es el que fija la
@@ -313,7 +313,7 @@ async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:
     haber escrito 730. Con una migracion que sembrara 365 pasaba igual.
 
     Ahora el valor sembrado se lee **de la migracion**, que es quien lo fija, y
-    se compara con el numero que dice D-103 escrito aqui a mano. Si alguien
+    se compara con el numero de la decision de producto escrito aqui a mano. Si alguien
     cambia la migracion, esto falla; si cambia el fixture, tambien, porque toma
     su constante de la misma fuente.
     """
@@ -336,7 +336,7 @@ async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:
 async def test_check_rechaza_identidad_y_seudonimo_a_la_vez(
     test_db_env: Settings, side: str
 ) -> None:
-    """§13.1 regla 5."""
+    """Una fila no puede llevar a la vez el usuario y su seudónimo."""
     user_id = await _create_user(test_db_env)
     sqlstate = await _sqlstate(
         test_db_env.owner_database_url,
@@ -370,7 +370,7 @@ async def test_check_rechaza_valores_fuera_de_las_reglas_de_contenido(
 
 
 async def test_la_retencion_no_puede_bajar_del_minimo_duro(test_db_env: Settings) -> None:
-    """D-103: 180 días, aplicado por la base de datos y no solo por el servidor."""
+    """El mínimo son 180 días, aplicado por la base de datos y no solo por el servidor."""
     sqlstate = await _sqlstate(
         test_db_env.app_database_url,
         "UPDATE audit_retention_setting SET retention_days = :days",
@@ -428,7 +428,7 @@ async def test_tombstone_rechaza_digest_y_seudonimo_repetidos_o_mal_formados(
 async def test_borrar_un_usuario_con_auditoria_sin_seudonimizar_falla(
     test_db_env: Settings, side: str
 ) -> None:
-    """§13.3: si `pseudonymize_audit` no ha corrido, el borrado falla."""
+    """Si `pseudonymize_audit` no ha corrido, el borrado falla."""
     user_id = await _create_user(test_db_env)
     event_id = await _create_event(test_db_env.app_database_url, **{f"{side}_user_id": user_id}
     )
@@ -470,7 +470,7 @@ async def test_borrar_el_usuario_tras_seudonimizar_funciona_y_conserva_la_fila(
     assert row["actor_pseudonym"] == pseudonym
 
 
-# --- UPDATE: solo la transición de §13.3 -------------------------------------
+# --- UPDATE: solo la transición de seudonimización ---------------------------
 
 
 @pytest.mark.parametrize(
@@ -575,7 +575,7 @@ async def test_la_transicion_de_13_3_se_acepta(test_db_env: Settings) -> None:
 
 
 async def test_seudonimizar_solo_al_actor_conserva_reason(test_db_env: Settings) -> None:
-    """§13.3 paso 2: `reason` de una acción administrativa se conserva."""
+    """`reason` de una acción administrativa se conserva."""
     actor_id = await _create_user(test_db_env)
     event_id = await _create_event(test_db_env.app_database_url,
         actor_user_id=actor_id,
@@ -599,7 +599,7 @@ async def test_seudonimizar_solo_al_actor_conserva_reason(test_db_env: Settings)
 async def test_reaplicar_la_transicion_sobre_una_fila_ya_seudonimizada_no_cambia_nada(
     test_db_env: Settings,
 ) -> None:
-    """§13.3, idempotencia: la segunda aplicación no encuentra filas por
+    """Idempotencia: la segunda aplicación no encuentra filas por
     `user_id`; si alguien fuerza igualmente el `UPDATE` con los mismos valores
     no hay cambio que rechazar.
     """
@@ -744,7 +744,7 @@ async def test_reason_no_cambia_fuera_de_la_seudonimizacion_del_objetivo(
     test_db_env: Settings, assignment: str
 ) -> None:
     """Redactar `reason` a mano borraría justificación de una acción
-    administrativa que D-85 protege.
+    administrativa, que la auditoría protege.
     """
     event_id, _, _ = await _create_full_event(test_db_env)
 
@@ -921,7 +921,7 @@ async def test_acortar_la_retencion_no_hace_borrable_una_entrada_ya_escrita(
 async def test_alargar_la_retencion_si_alarga_la_vida_de_las_entradas_ya_escritas(
     test_db_env: Settings,
 ) -> None:
-    """La otra mitad de §13.5: `max(retention_days_at_insert, audit.retention_days)`."""
+    """La otra mitad de la retención: `max(retention_days_at_insert, audit.retention_days)`."""
     await _execute(
         test_db_env.app_database_url,
         "UPDATE audit_retention_setting SET retention_days = :days",
@@ -1021,7 +1021,7 @@ async def test_melora_app_y_worker_no_pueden_alterar_ni_desactivar_los_disparado
 async def test_ningun_rol_de_servicio_puede_saltarse_los_disparadores_con_session_replication_role(
     test_db_env: Settings, role: str
 ) -> None:
-    """Requiere superusuario: ADR-0004 §7.1."""
+    """Cambiar `session_replication_role` requiere superusuario."""
     sqlstate = await _sqlstate(
         getattr(test_db_env, f"{role}_database_url"), "SET session_replication_role = replica"
     )
@@ -1137,7 +1137,7 @@ async def test_la_aplicacion_no_puede_antedatar_ni_acortar_su_propia_entrada(
 
     Solo podría hacerlo con entradas que él mismo escribió, y ése es
     exactamente el rastro que importa cuando el atacante es la aplicación: la
-    garantía de §13.6 es que la aplicación no puede borrar el suyo.
+    garantía es que la aplicación no puede borrar el suyo.
 
     Ahora los dos valores los pone el servidor y lo que mande el llamador se
     ignora. Se ignora, no se rechaza: rechazar obligaría a cada escritor a

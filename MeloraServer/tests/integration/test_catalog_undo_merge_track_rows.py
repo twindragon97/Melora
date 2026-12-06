@@ -1,5 +1,5 @@
-"""M24d I2a-2: bloqueo `later_merge`, red de seguridad de estado y reposicion de la rama `track` de
-`public.catalog_undo_merge` (0072). Pistas sin likes, listas ni audio: las demas tablas son S3a-2 y S3b."""
+"""Bloqueo `later_merge`, red de seguridad de estado y reposicion de la rama `track` de
+`public.catalog_undo_merge` (0072). Pistas sin likes, listas ni audio: las demas tablas se prueban aparte."""
 
 from __future__ import annotations
 

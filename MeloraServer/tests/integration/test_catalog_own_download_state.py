@@ -1,28 +1,26 @@
 """`GET /api/v1/albums/{album_id}` tiene que recordar la descarga propia
-mientras sigue en vuelo, no solo cuando ya terminó (ADR-0011 §10.2, pasos 3
-y 4; D-83).
+mientras sigue en vuelo, no solo cuando ya terminó.
 
-Síntoma medido por el encargo: con un job `queued` en la base para una
+Síntoma: con un job `queued` en la base para una
 pista, salir del álbum y volver a entrarlo hacía que la fila volviera a
 proyectar `not_available` -- el servidor "olvidaba" la descarga propia en
 cuanto cambiaba de pantalla, porque `_track_list_item_body` rellenaba
-`own_active_job_phase` fijo en `None` (comentario de M6 §3.2, que decía "no
-existe todavía la descarga" -- y para M13 sí existe).
+`own_active_job_phase` fijo en `None`.
 
-Dos pruebas, las dos necesarias juntas (ninguna por separado demuestra
-D-83, mismo criterio que `test_acquisition_read_own_download_ownership.py`):
+Dos pruebas, las dos necesarias juntas (ninguna por separado demuestra el
+aislamiento entre usuarios, mismo criterio que `test_acquisition_read_own_download_ownership.py`):
 
 1. El usuario que pidió la descarga ve la fila `queued` -- el síntoma que
    se corrige.
 2. Otro usuario, sin relación con ese job, ve la misma fila `not_available`
-   -- el aislamiento que D-83 exige y que una consulta sin filtrar por
+   -- el aislamiento que se exige y que una consulta sin filtrar por
    `user_id` rompería en silencio.
 
 El mismo hueco existe para el paso 4 de la escalera
 (`own_last_attempt_failed`, alimentado por
 `acquisition/store.py::find_own_previous_failures`): tenía prueba unitaria
 de que la escalera lo usa bien (`tests/unit/test_track_row.py`), pero
-ninguna de que la ruta lo rellene. Dos pruebas más, mismo criterio D-83
+ninguna de que la ruta lo rellene. Dos pruebas más, mismo criterio
 aplicado a un intento fallido en vez de a uno en vuelo:
 
 3. El usuario con un job `failed` y un solicitante propio vivo ve la fila
@@ -433,7 +431,7 @@ async def test_retirar_la_solicitud_fallida_limpia_el_failed(
     test_db_env: Settings,
 ) -> None:
     """`find_own_previous_failures` excluye `jr.state = 'cancelled'` (regla
-    del §8: cancelar es "ya no me interesa"). Sembrar el requester
+    de la escalera: cancelar es "ya no me interesa"). Sembrar el requester
     directamente en `cancelled` -- en vez de pasar por el endpoint de
     retirada, que es ruta ya probada en otro sitio -- aísla justo esa
     cláusula del filtro SQL.

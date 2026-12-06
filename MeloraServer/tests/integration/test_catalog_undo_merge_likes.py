@@ -1,4 +1,4 @@
-"""M24d I2b-1: el undo de `track_like` (rama de `catalog_undo_merge`, 0072) contra `melora_ci`, las tres formas.
+"""El undo de `track_like` (rama de `catalog_undo_merge`, 0072) contra `melora_ci`, las tres formas.
 
 Pistas sin caratula, listas, audio ni nada privado mas: el diario solo lleva filas de `track_like`.
 """

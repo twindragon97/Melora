@@ -1,4 +1,4 @@
-"""S11a-1t: el bloqueo de `catalog_merge_artists` (0074) se ejerce con la funcion REAL.
+"""El bloqueo de `catalog_merge_artists` (0074) se ejerce con la funcion REAL.
 
 `test_live_artist_lock_concurrency.py` simula el merge con un `FOR UPDATE` escrito a mano, asi que seguiria verde con
 un 0074 defectuoso. Aqui la transaccion del merge es la llamada real a la funcion (con `melora_app`, con su

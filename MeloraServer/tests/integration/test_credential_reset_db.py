@@ -1,8 +1,8 @@
-"""Reset de credencial emitido por un admin, de extremo a extremo contra `melora_ci` (M24a-4 I1).
+"""Reset de credencial emitido por un admin, de extremo a extremo contra `melora_ci`.
 
 Emision (`POST /admin/users/{id}/credential-reset`) y canje (`POST /auth/credential-reset/redeem`) por la app real:
 sesiones y familias de refresh revocadas con el CHECK real, auditoria, linea `credential_changed` con
-`via=admin_reset` en el fichero del diario, A3 (revalidacion bajo bloqueo), revocacion al cambiar el acceso (S5a),
+`via=admin_reset` en el fichero del diario, revalidacion bajo bloqueo, revocacion al cambiar el acceso,
 "solo vale el ultimo" y purga con el rol worker.
 """
 
@@ -151,7 +151,7 @@ async def test_a3_listener_promoted_to_admin_after_issue_is_generic(env: _Env, c
     admin = await _account(env, "admin")
     target = await _account(env, "listener")
     issued = await _issue(client, env, admin, target)
-    # Cambio directo (no por la API): aisla la revalidacion del canje de la revocacion S5a.
+    # Cambio directo (no por la API): aisla la revalidacion del canje de la revocacion.
     async with env.owner_engine.begin() as connection:
         await connection.execute(
             text("UPDATE app_user SET role = 'admin' WHERE id = :id"), {"id": target.user_id}

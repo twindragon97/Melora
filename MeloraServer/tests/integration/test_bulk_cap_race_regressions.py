@@ -1,6 +1,6 @@
-"""M14 F-IT2: carreras del tope diario y de `track_recording` contra PostgreSQL real.
+"""Carreras del tope diario y de `track_recording` contra PostgreSQL real.
 
-1. R1b-H2: un clic y el drenador del mismo usuario a cap-1. Determinista, no
+1. Un clic y el drenador del mismo usuario a cap-1. Determinista, no
    repetido: se fuerza el entrelazado. El primero en llegar cuenta el tope y se
    queda esperando en `_ensure_under_cap`; el segundo se lanza despues. Con la
    clave 5 el segundo no llega a contar hasta que el primero confirma (la espera

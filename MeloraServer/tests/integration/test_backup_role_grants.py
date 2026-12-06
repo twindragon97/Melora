@@ -101,7 +101,7 @@ _WRITABLE_OBJECTS_SQL = (
 
 # Sólo `SECURITY DEFINER`, y no «ninguna función ejecutable»: PostgreSQL concede
 # `EXECUTE` a `PUBLIC` al crear una función, así que `melora_backup` ejecuta 38 de 67
-# (medido en `melora_ci`, 2026-11-20) sin que eso le dé escritura; las de disparador e
+# (medido en `melora_ci`) sin que eso le dé escritura; las de disparador e
 # `IMMUTABLE` lo conservan. Lo que sí sería escritura es una `SECURITY DEFINER` propiedad
 # de `melora_owner`, el camino canónico de escritura de este proyecto para un rol sin
 # `INSERT`/`DELETE`. Medido: 0 de 23 para `melora_backup`.
@@ -147,7 +147,7 @@ async def test_los_predicados_saben_decir_si(test_db_env: Settings):
     # Control positivo: `melora_app` ya tiene estos privilegios, así que las dos consultas
     # de «no puede» deben devolver filas contra él. Sin esto, un nombre de privilegio mal
     # escrito daría un `false` constante y las pruebas pasarían siendo vacuas. Medido en
-    # `melora_ci` el 2026-11-20: 59 objetos escribibles y 7 funciones SECURITY DEFINER
+    # `melora_ci`: 59 objetos escribibles y 7 funciones SECURITY DEFINER
     # ejecutables; un cero futuro es un defecto de la consulta, no del clúster.
     app_role = test_db_env.db_app.user
     writable = await _owner_rows(test_db_env, _WRITABLE_OBJECTS_SQL, {"role": app_role})
@@ -222,7 +222,7 @@ async def test_default_privileges_reach_future_table_and_sequence(test_db_env: S
 
 
 async def test_backup_role_cannot_read_password_verifiers(test_db_env: Settings):
-    # Aserción PRIMARIA de lo medido el 2026-11-19: `pg_authid.rolpassword`
+    # Aserción PRIMARIA: `pg_authid.rolpassword`
     # guarda los verificadores de contraseña. `test_backup_role_is_not_member_of_pg_read_all_data`
     # es un proxy: hoy equivale a esto sólo porque `PUBLIC` no tiene ese SELECT.
     rows = await _owner_rows(

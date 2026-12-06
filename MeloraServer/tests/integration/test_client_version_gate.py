@@ -1,8 +1,7 @@
 """`426 client.too_old`: puerta de versión mínima de cliente.
 
-En M2 no existe ninguna ruta real distinta del handshake y el liveness, así
-que la puerta se ejercita contra una ruta montada **solo en este módulo de
-pruebas** (`docs/specifications/m2-handshake.md` §2.5): montarla después de
+La puerta se ejercita contra una ruta montada **solo en este módulo de
+pruebas**: montarla después de
 `create_app()` no la exime de los middlewares, que envuelven el ASGI app
 completo y no dependen de en qué momento se registró la ruta.
 """
@@ -51,8 +50,8 @@ async def test_client_below_minimum_version_gets_426_on_a_non_exempt_route(
     body = response.json()
     assert body["code"] == "client.too_old"
     assert body["minimum_client_version"] == "1.0.0"
-    # A4: el 426 lo genera ClientVersionGateMiddleware, que sí queda dentro
-    # de la pila de middlewares de usuario (a diferencia del 500 de A4, ver
+    # El 426 lo genera ClientVersionGateMiddleware, que sí queda dentro
+    # de la pila de middlewares de usuario (a diferencia del 500, ver
     # test_error_handling.py), así que las cabeceras base deben llegar.
     assert response.headers.get(REQUEST_ID_HEADER)
     assert response.headers.get("Cache-Control") == "private"
@@ -147,7 +146,7 @@ async def test_unreadable_client_header_is_served_without_compatibility_concessi
 async def test_absurdly_long_version_number_is_served_without_crashing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Revisión de seguridad de M2, A1: reproducido contra el servidor vivo con
+    """Reproducido contra el servidor vivo con
     `X-Melora-Client: melora-flutter/<5000 nueves>.0.0 (win)` -> 500. La puerta
     corre antes del enrutado y sin límite de peticiones propio, así que esto
     era un vector de inundación de log accesible desde cualquier ruta.

@@ -1,4 +1,4 @@
-"""M14 S8-IT: `GET /me/downloads` y las rutas `/me/bulk-downloads`, por HTTP contra
+"""`GET /me/downloads` y las rutas `/me/bulk-downloads`, por HTTP contra
 PostgreSQL real y con dos usuarios.
 
 La siembra mezcla servicios reales (`ensure_playable` para los jobs) con SQL del
@@ -49,7 +49,7 @@ _ROW_KEYS = {
     "job_id", "track_id", "variant_key", "state", "phase", "bytes_done", "bytes_total",
     "percent", "speed_bps", "eta_s", "failure_reason", "row_state", "resolution_id",
     "failure_class", "external_video_id", "display_snapshot", "attempt", "progress_seq",
-    # M15 S8a, aditivos.
+    # Campos aditivos.
     "queue_position", "reprioritizable", "queue_wait", "bulk_id",
 }
 
@@ -427,7 +427,7 @@ async def test_cada_grupo_lleva_su_row_state_y_sus_campos(test_db_env: Settings)
         assert len(external) == 1
         assert external[0]["external_video_id"] == seed.external_video_id
         assert external[0]["row_state"] == "queued"
-        # M27: siempre presente; sin imagen del proveedor, null.
+        # Siempre presente; sin imagen del proveedor, null.
         assert external[0]["display_snapshot"] == {**seed.external_snapshot, "artwork": None}
         assert external[0]["job_id"] is None
     finally:
@@ -475,8 +475,8 @@ async def test_la_misma_pista_en_dos_lotes_y_una_peticion_da_una_fila_con_el_est
             await _insert_item(test_db_env, bulk_id, 0, state="deferred",
                                deferred_reason="quota", track_id=strong, variant_key="v0")
         # `mid`: queued (cuota) en un lote, matching (identidad) en otro -> matching: la
-        # precedencia única (F5 R1c-H2) pone el diferido matching sobre el queued, igual
-        # que la fila de la lista (antes Downloads decía queued).
+        # precedencia única pone el diferido matching sobre el queued, igual
+        # que la fila de la lista.
         await _insert_item(test_db_env, first, 1, state="deferred", deferred_reason="identity",
                            track_id=mid, variant_key="v1")
         await _insert_item(test_db_env, second, 1, state="deferred", deferred_reason="quota",
@@ -660,7 +660,7 @@ async def test_sin_downloads_request_el_post_da_403_y_con_solo_manage_own_se_can
         await services.dispose()
 
 
-# --- Download all de un mix (M23b S15) -----------------------------------------
+# --- Download all de un mix ----------------------------------------------------
 
 
 async def _insert_mix(

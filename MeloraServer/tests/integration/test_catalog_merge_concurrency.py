@@ -1,4 +1,4 @@
-"""M24d I3: concurrencia del merge (spec m24d §5.1, fila I3) contra `melora_ci`.
+"""Concurrencia del merge contra `melora_ci`.
 
 Cada solape es determinista: se espera a que `pg_locks` muestre un bloqueo sin conceder (nunca un `sleep` fijo
 como sincronizacion) y toda espera lleva tope de tiempo, porque una prueba de concurrencia colgada bloquea la
@@ -103,7 +103,7 @@ async def test_merges_cruzados_con_lock_timeout_da_busy_y_no_deja_ciclo(test_db_
     """Igual que la anterior, pero la segunda transaccion lleva `lock_timeout` (como la ruta real): `55P03`.
 
     Demuestra que la espera acotada falla limpia (el llamador la traduce a `busy`) y que la primera sigue
-    pudiendo confirmar despues. No demuestra la traduccion HTTP a `busy`: eso es de la ruta (S7a).
+    pudiendo confirmar despues. No demuestra la traduccion HTTP a `busy`: eso es de la ruta.
     """
     a, b = await _track(test_db_env), await _track(test_db_env)
     app = create_app_engine(test_db_env)
@@ -147,7 +147,7 @@ async def test_una_auditoria_ajena_confirmada_tras_el_for_update_no_vale(test_db
     bloquea las pistas y escribe la auditoria con el `merge_id` del merge; el merge se bloquea en el `FOR UPDATE`;
     la escritora confirma. Esperado: `P0M20`.
 
-    Demuestra solo esa barrera. No demuestra la primera (`delta >= 0`): esa la cubren las pruebas de I1a.
+    Demuestra solo esa barrera. No demuestra la primera (`delta >= 0`).
     """
     a, b = await _track(test_db_env), await _track(test_db_env)
     app = create_app_engine(test_db_env)
@@ -208,7 +208,7 @@ async def test_una_auditoria_ajena_confirmada_tras_el_for_update_no_vale(test_db
     assert committed[0][0] == 1, "premisa rota: la auditoria ajena debia estar confirmada"
 
 
-# --- 4. La carrera de la publicacion del worker (§4.5, hueco conocido de S7c) -----------------------------------------
+# --- 4. La carrera de la publicacion del worker ------------------------------------------------------------------------
 
 _GOOD_METADATA = json.dumps(
     {
@@ -238,7 +238,7 @@ async def published_audio_cleanup(test_db_env: Settings):
 async def test_publicacion_concurrente_con_un_merge_interbloquea_y_no_deja_audio_colgado_de_la_absorbida(
     test_db_env: Settings, actor, cancel, published_audio_cleanup, tmp_path: Path
 ) -> None:
-    """La carrera de §4.5 («queda un hueco real de carrera»), montada con las piezas reales del worker.
+    """La carrera de la publicacion del worker contra el merge, montada con las piezas reales del worker.
 
     Secuencia: el worker bloquea el job `FOR KEY SHARE` (`_publication_is_cancelled`); el merge bloquea las
     pistas, lee el audio (A no tiene) y se queda esperando el job; el worker publica sobre A (`publish_audio`).
@@ -324,7 +324,7 @@ async def test_publicacion_concurrente_con_un_merge_interbloquea_y_no_deja_audio
     assert hanging == [], f"audio colgado de una pista fusionada: {hanging}"
 
 
-# --- 1. El resto de escritores, contra el `FOR UPDATE` real del merge (S5 solapo like, borrado y admision) --------------
+# --- 1. El resto de escritores, contra el `FOR UPDATE` real del merge (solapo like, borrado y admision) ----------------
 
 
 async def _clean_writers(settings: Settings, user: uuid.UUID) -> None:
@@ -343,7 +343,7 @@ async def test_anadir_a_playlist_concurrente_con_un_merge_cae_en_la_supervivient
 ) -> None:
     """Demuestra el solape determinista de `add_item` con el merge abierto. No demuestra la importacion de
     playlist (`PlaylistImportService` abre sus propias transacciones por fases y no se puede enganchar a la
-    conexion del solape): esa solo esta cubierta en secuencial por `test_escritor_4_*` de S5, que prueba el
+    conexion del solape): esa solo esta cubierta en secuencial por `test_escritor_4_*`, que prueba el
     resultado con A ya fusionada pero no la espera.
     """
     from melora.library.playlist_store import add_item, create_playlist

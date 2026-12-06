@@ -1,7 +1,7 @@
-"""Registro por invitacion por la app HTTP real contra `melora_ci` (M24a-3, integracion I-a).
+"""Registro por invitacion por la app HTTP real contra `melora_ci`.
 
 Cubre lo que los unitarios no ven: el `INSERT INTO app_user` con el rol `melora_app` (columnas NOT NULL y
-disparadores definer de 0033/0035), el consumo de la invitacion, el contador N2 y la auditoria en la misma
+disparadores definer de 0033/0035), el consumo de la invitacion, el contador de intentos fallidos y la auditoria en la misma
 transaccion. Reutiliza el entorno de `test_me_password_end_to_end.py`.
 """
 
@@ -56,7 +56,7 @@ async def _invitation_code(client: httpx.AsyncClient, who: _Account, role: str =
 
 @pytest.fixture
 async def limited_client(env: _Env, monkeypatch: pytest.MonkeyPatch):
-    """App con tope N2 bajo; el entorno se fija antes de `create_app`, que lo lee al construirse."""
+    """App con tope de intentos fallidos bajo; el entorno se fija antes de `create_app`, que lo lee al construirse."""
     monkeypatch.setenv("MELORA_INVITATION_MAX_FAILED_ATTEMPTS", str(_MAX_FAILED_ATTEMPTS))
     application = create_app(settings=env.settings, keyring=TEST_KEYRING)
     try:

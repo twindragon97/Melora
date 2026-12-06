@@ -1,4 +1,4 @@
-"""M24d H8: el manejador `P0M23` de `catalog_undo_merge` (0072) contra `melora_ci`.
+"""El manejador `P0M23` de `catalog_undo_merge` (0072) contra `melora_ci`.
 
 El manejador es el unico sitio que garantiza que un error de integridad sale sin su `DETAIL` (`Key (user_id,
 track_id)=(...)`, `Failing row contains (...)`), que lleva datos privados. Cada prueba provoca el choque por un camino
@@ -131,7 +131,7 @@ async def _shared_asset_on_both(settings: Settings, actor) -> tuple:
     """Fusiona A y B con el MISMO asset: el diario lleva la fila de A de `track_asset` como `deleted`.
 
     Rama de catalogo (sin usuario) que repone la fila entera con `jsonb_populate_record`. Las de Last.fm ya no lo hacen
-    (D-368: no reponen nada), asi que ya no sirven para alcanzar el manejador.
+    (no reponen nada), asi que ya no sirven para alcanzar el manejador.
     """
     a, b = await _track(settings), await _track(settings)
     asset = await _asset(settings)

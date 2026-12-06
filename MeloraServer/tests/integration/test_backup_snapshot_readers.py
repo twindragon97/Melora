@@ -1,4 +1,4 @@
-"""P2b-2: los cuatro lectores `*_on` funcionan DENTRO de la transaccion de la instantanea.
+"""Los cuatro lectores `*_on` funcionan DENTRO de la transaccion de la instantanea.
 
 `create_database_backup` no se puede probar aqui (`pg_dump` no esta en esta maquina); esto
 cubre lo que si: que los lectores usan la conexion que reciben, de modo que el manifiesto
@@ -40,11 +40,10 @@ pytestmark = pytest.mark.asyncio
 # con "Can't locate revision"). El fixture autouse vuelve a aplicar la cabeza antes de cada
 # prueba, asi que se cura sola. No la cambies por un valor "bonito".
 #
-# Y esto EXIGE que la cabeza sea idempotente al reaplicarse. Al mover la sonda a la 0079 (P4,
-# 2026-11-21) la cabeza paso a ser la 0080, que creaba su funcion con `CREATE FUNCTION` a secas:
-# un kill a mitad habria dejado `melora_ci` sin poder migrar ("function already exists"). Por eso
-# la 0078 y la 0080 usan `CREATE OR REPLACE`, que ya era la forma de las otras 13 migraciones con
-# funciones. Si mueves la sonda, comprueba la forma de la nueva cabeza.
+# Y esto EXIGE que la cabeza sea idempotente al reaplicarse: con `CREATE FUNCTION` a secas, un
+# kill a mitad dejaria `melora_ci` sin poder migrar ("function already exists"). Por eso las
+# migraciones con funciones, como la 0078 y la 0080, usan `CREATE OR REPLACE`. Si mueves la
+# sonda, comprueba la forma de la nueva cabeza.
 _PROBE_REVISION = "0086_claim_jobs_restore_gate"
 _VERSIONS_DIR = Path(melora.__file__).resolve().parent / "migrations" / "versions"
 

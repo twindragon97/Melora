@@ -1,4 +1,4 @@
-"""`verify_exported_journal` de la copia con el contraste REAL contra el espejo (M25, hueco de revision).
+"""`verify_exported_journal` de la copia con el contraste REAL contra el espejo.
 
 Las pruebas unitarias de la copia sustituyen `verify_window_against_mirror` por un doble: fijan el cableado pero no
 que el contraste compare de verdad. Aqui corre sin dobles, con un fichero exportado real en disco, el `instance_id`

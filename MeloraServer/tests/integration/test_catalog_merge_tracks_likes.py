@@ -1,4 +1,4 @@
-"""M24d I1b-2: pasos 9d, 9e y 9f de `catalog_merge_tracks` (privadas que chocan por PK) contra `melora_ci`."""
+"""Pasos 9d, 9e y 9f de `catalog_merge_tracks` (privadas que chocan por PK) contra `melora_ci`."""
 
 from __future__ import annotations
 
@@ -190,11 +190,11 @@ async def test_colliding_love_sent_is_deleted_without_a_copy_of_the_row(test_db_
     assert len(journal) == 2
     assert by_action["deleted"][0] == u1
     assert by_action["deleted"][1] == {"user_id": str(u1), "track_id": str(a)}
-    # D-370: sin copia de la fila (nadie la lee desde D-368 y la purga de la ToS no limpia el diario).
+    # Sin copia de la fila: nadie la lee y la purga de la ToS no limpia el diario.
     assert by_action["deleted"][2] is None
     updated_before = by_action["updated"][2]
     assert tuple(by_action["updated"][:2]) == (u2, {"user_id": str(u2), "track_id": str(b)})
-    # D-369: el `updated` lleva track_id y el discriminador sent_at.
+    # El `updated` lleva track_id y el discriminador sent_at.
     assert set(updated_before) == {"track_id", "sent_at"}
     assert updated_before["track_id"] == str(a)
 
@@ -216,7 +216,7 @@ async def test_colliding_love_queue_is_deleted_without_a_copy_of_the_row(test_db
     user_id, row_key, before, action = journal[0]
     assert (user_id, action) == (u1, "deleted")
     assert row_key == {"user_id": str(u1), "track_id": str(a)}
-    assert before is None  # D-370
+    assert before is None
 
 
 async def test_seq_is_consecutive_across_the_six_tables(test_db_env: Settings, actor, users) -> None:

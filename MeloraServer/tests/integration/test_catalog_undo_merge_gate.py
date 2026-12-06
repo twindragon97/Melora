@@ -1,4 +1,4 @@
-"""M24d I2a-1: la puerta de entrada de `public.catalog_undo_merge` (0072).
+"""La puerta de entrada de `public.catalog_undo_merge` (0072).
 
 El undo exige su propia auditoria (`catalog.track.merge_undone`, `resource_type = 'catalog_merge'`), distinta de la
 del merge, escrita en la misma transaccion. Reutiliza los helpers del esqueleto del merge.

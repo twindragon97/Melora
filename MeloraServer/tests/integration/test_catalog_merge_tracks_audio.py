@@ -1,4 +1,4 @@
-"""M24d I1c-2: paso 11 de `catalog_merge_tracks` (audio y grabacion) contra `melora_ci`.
+"""Paso 11 de `catalog_merge_tracks` (audio y grabacion) contra `melora_ci`.
 
 Importa los helpers del esqueleto. `actor` se importa tambien para que pytest resuelva el fixture en este modulo.
 """

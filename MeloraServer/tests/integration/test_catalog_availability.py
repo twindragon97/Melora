@@ -1,9 +1,9 @@
 """Derivación de `track.availability` contra PostgreSQL real.
 
 Se prueba insertando `audio_asset`/`track_asset` de verdad en los tres
-estados y comprobando los tres resultados: es la comprobación explícita que
-m6-catalog.md §2.3 exige para que esta derivación no sea "devolver
-`metadata_only` fijo con una consulta de adorno alrededor".
+estados y comprobando los tres resultados: es la comprobación explícita de
+que esta derivación no es "devolver `metadata_only` fijo con una consulta de
+adorno alrededor".
 """
 
 from __future__ import annotations
@@ -192,7 +192,7 @@ async def test_un_asset_available_domina_sobre_otro_missing_de_la_misma_pista(
 async def test_downloading_y_validating_no_cuentan_como_available_ni_unavailable(
     test_db_env: Settings,
 ) -> None:
-    """D-83: el estado interno de adquisición en vuelo nunca se proyecta
+    """El estado interno de adquisición en vuelo nunca se proyecta
     aquí. Una pista con un asset `downloading` y nada más sigue siendo
     `metadata_only` para la disponibilidad compartida.
     """

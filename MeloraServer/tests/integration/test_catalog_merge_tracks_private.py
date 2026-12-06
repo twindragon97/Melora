@@ -1,4 +1,4 @@
-"""M24d I1b-1: pasos 9a, 9b y 9c de `catalog_merge_tracks` (tablas privadas sin colision) contra `melora_ci`.
+"""Pasos 9a, 9b y 9c de `catalog_merge_tracks` (tablas privadas sin colision) contra `melora_ci`.
 
 Importa los helpers del esqueleto (`actor`, `_merge`, `_track`, ...) en vez de copiarlos: son los mismos y una
 copia divergiria. `actor` se importa tambien para que pytest resuelva el fixture en este modulo.

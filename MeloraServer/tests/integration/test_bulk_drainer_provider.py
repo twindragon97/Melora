@@ -1,4 +1,4 @@
-"""M14 S5-IT (parte b): los pasos de proveedor del `BulkDrainer` contra PostgreSQL real.
+"""Los pasos de proveedor del `BulkDrainer` contra PostgreSQL real.
 
 El proveedor y la resolución son dobles sin red; el reloj del drenador es falso
 y su `sleep` lo adelanta, así que nada duerme de verdad. El tope diario cuenta
@@ -247,7 +247,7 @@ async def _age_audit_rows(settings: Settings, user: uuid.UUID, *, hours: int) ->
         await _owner_execute(settings, guard.format("ENABLE"))
 
 
-# --- 1. D-219 de punta a punta -------------------------------------------------
+# --- 1. Tope diario con externas, de punta a punta -----------------------------
 
 
 async def test_d219_cap_tres_con_cinco_externas_se_materializan_tres_y_dos_esperan_al_tope(
@@ -365,7 +365,7 @@ async def test_externa_que_se_mapea_mientras_espera_se_asigna_sin_proveedor_ni_a
     assert await _count(test_db_env, "track") == 1
 
 
-# --- 4. D-153 ---------------------------------------------------------------------
+# --- 4. Vídeo rechazado -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -411,7 +411,7 @@ async def test_rate_limited_corta_la_fase_de_proveedor_y_el_siguiente_turno_sigu
     assert all(i["attempts"] == 0 and i["next_attempt_at"] is None for i in before)
 
     world.provider.error = None
-    # El freno de 60 s sobrevive al turno (R1b-M3): hasta que vence no se llama.
+    # El freno de 60 s sobrevive al turno: hasta que vence no se llama.
     still_halted = await drainer.run_turn()
     assert still_halted.provider_halted is True
     assert len(world.provider.detail_calls) == 1
@@ -427,7 +427,7 @@ async def test_rate_limited_corta_la_fase_de_proveedor_y_el_siguiente_turno_sigu
 async def test_429_en_la_identidad_frena_sin_contar_intento_y_el_siguiente_turno_sigue(
     test_db_env: Settings, world: _World
 ) -> None:
-    """R1'a-N1: el 429 llega como `TRANSIENT_FAILURE` con `rate_limited`."""
+    """El 429 llega como `TRANSIENT_FAILURE` con `rate_limited`."""
     user = await _insert_user(test_db_env, "id429")
     (track,) = await _insert_tracks(test_db_env, 1)
     bulk_id, _ = await _insert_identity_item(test_db_env, user, track)

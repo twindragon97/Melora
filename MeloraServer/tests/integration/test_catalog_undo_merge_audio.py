@@ -1,4 +1,4 @@
-"""M24d I2c: el undo del audio (`track_asset`, `track_recording`) y el bloqueo `audio_changed` (P0M02) contra `melora_ci`."""
+"""El undo del audio (`track_asset`, `track_recording`) y el bloqueo `audio_changed` (P0M02) contra `melora_ci`."""
 
 from __future__ import annotations
 
