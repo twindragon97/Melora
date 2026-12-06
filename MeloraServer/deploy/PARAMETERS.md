@@ -556,8 +556,8 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
   - Causa: PostgreSQL no acepta el rol o su contraseña (el mismo error sale si el rol no existe). En cada arranque
     con `pgdata` existente, `postgres` regenera las contraseñas que falten y realinea los roles con ellas, así que
     con este compose un código 5 suele significar que `postgres` no se ha reiniciado desde que cambiaron los
-    volúmenes `dbsecret-<rol>`, que `pgdata` es de otra instalación, o que el compose se ha modificado (por ejemplo,
-    pasando una `MELORA_DB_*_PASSWORD` a un servicio y no a otro; el compose publicado no las pasa, apartado 8).
+    volúmenes `dbsecret-<rol>`, o que el compose se ha modificado (por ejemplo, pasando una
+    `MELORA_DB_*_PASSWORD` a un servicio y no a otro; el compose publicado no las pasa, apartado 8).
   - Arreglo: `docker compose up -d` de todo el stack, para que `postgres` arranque y realinee. Si modificaste el
     compose, deshaz el cambio de credenciales. No borres `pgdata` a ciegas: borra la base.
 - `PostgreSQL rechazó la conexión: PostgreSQL no autoriza conectar con <el rol ...> desde este equipo (falta una entrada en pg_hba.conf o el rol no tiene permiso LOGIN). Reintentar no lo arregla.`
