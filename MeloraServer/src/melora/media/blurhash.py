@@ -1,4 +1,4 @@
-"""Codificador de BlurHash propio (ADR-0029 §2, m27-artwork §1.4).
+"""Codificador de BlurHash propio.
 
 Portado de la referencia MIT de woltapp/blurhash (Copyright (c) 2018 Wolt
 Enterprises, https://github.com/woltapp/blurhash). Solo existe la variante que

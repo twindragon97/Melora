@@ -1,7 +1,7 @@
-"""Único emisor de `NOTIFY melora_artwork` (m27-artwork §1.10, S4b2).
+"""Único emisor de `NOTIFY melora_artwork`.
 
 Lo llaman el paso 1, el paso 2, el colapso y el paso a `permanently_unavailable`.
-La escucha es de S11a y no se confía en la carga: relee las filas. La carga es
+En la escucha no se confía en la carga: relee las filas. La carga es
 sólo el `artwork_id`, un dato compartido que no dice nada de ningún usuario.
 
 `pg_notify` entrega al confirmar la transacción de `conn`: se llama dentro de la

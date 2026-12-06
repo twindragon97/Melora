@@ -1,4 +1,4 @@
-"""Ficheros de los avatares en disco (m24a-users §2.3, B8).
+"""Ficheros de los avatares en disco.
 
 Viven en `<raíz de carátulas>/avatars/<file_key>`. La ruta se compone **sólo** con un `file_key` validado
 (`is_valid_avatar_file_key`) y esa validación se repite en cada función: escribir, leer, borrar y barrer. Un

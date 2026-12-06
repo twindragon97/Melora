@@ -1,4 +1,4 @@
-"""Ficheros de los originales de carátula en disco (m27-artwork §1.5, L5).
+"""Ficheros de los originales de carátula en disco.
 
 Los originales viven en `<raíz>/<h[0:2]>/<h>/original.<ext>`, con `h` el
 SHA-256 en hexadecimal minúscula. La ruta se construye **sólo** con un hash validado y
@@ -85,7 +85,7 @@ def publish_temp_file(temp_path: Path, destination: Path) -> bool:
     idéntico**, y entonces descarta el temporal.
 
     Un destino que existe pero difiere (truncado, o dejado a medias por una carrera con el
-    janitor, M27 R-M1) se sustituye con el renombrado atómico: no se da por bueno sólo
+    janitor) se sustituye con el renombrado atómico: no se da por bueno sólo
     porque exista.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)

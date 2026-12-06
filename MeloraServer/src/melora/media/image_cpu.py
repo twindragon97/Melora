@@ -1,4 +1,4 @@
-"""Ejecutor acotado `image_cpu` (m27-artwork [DA-7], auditoria M4).
+"""Ejecutor acotado `image_cpu`.
 
 Toda operacion de Pillow corre aqui y nunca en el bucle de eventos. El tope de
 hilos es un semaforo: el decodificador vive en el proceso de la API, asi que el
@@ -7,7 +7,7 @@ buena voluntad de quien llame.
 
 El cupo se libera cuando el **hilo** termina, no cuando termina quien espera:
 cancelar al que espera no para a Pillow, y liberar entonces dejaria correr mas
-de `threads` operaciones a la vez (R-L4).
+de `threads` operaciones a la vez.
 """
 
 from __future__ import annotations

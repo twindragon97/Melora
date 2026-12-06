@@ -1,4 +1,4 @@
-"""Derivados WebP perezosos de las carátulas (m27-artwork §1.7, S7b).
+"""Derivados WebP perezosos de las carátulas.
 
 Se generan en la primera petición desde el `original` y se guardan en
 `<h[0:2]>/<h>/<perfil>.webp`; son desechables. **Nunca se sirve el original**: esta clase
@@ -7,9 +7,9 @@ sólo devuelve bytes de derivados.
 - Todo el trabajo de Pillow va por `image_cpu`, esperando hueco como mucho 2 s.
 - *Single-flight* por `(hash, perfil)`: las peticiones simultáneas comparten una generación
   y una que se cansa no la cancela.
-- Escritura a un temporal del mismo sistema de ficheros con `O_EXCL` y `rename` (L5).
+- Escritura a un temporal del mismo sistema de ficheros con `O_EXCL` y `rename`.
 - Con el volumen por debajo del mínimo libre, o sin caber en el presupuesto tras un desalojo
-  LRU, se sirve **sin guardar** (M3). Nunca se niega servir.
+  LRU, se sirve **sin guardar**. Nunca se niega servir.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ class DerivativeUnavailableError(Exception):
 
 
 class OriginalMissingError(DerivativeUnavailableError):
-    """El original no está en disco aunque quien llama lo daba por publicado (M27 R-M1).
+    """El original no está en disco aunque quien llama lo daba por publicado.
 
     Se distingue del original ilegible porque la fila puede recuperarse volviendo a `pending`."""
 
@@ -111,7 +111,7 @@ class ArtworkDerivatives:
         return await asyncio.shield(task)
 
     async def aclose(self) -> None:
-        """Cancela y espera las generaciones en vuelo al apagar (R-L5)."""
+        """Cancela y espera las generaciones en vuelo al apagar."""
         pending = list(self._in_flight.values())
         for task in pending:
             task.cancel()

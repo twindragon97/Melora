@@ -21,7 +21,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-#: ADR-0004 §3: `storage_ref` es relativo a `/data/media` (`audio/<sha>/...`).
+#: `storage_ref` es relativo a `/data/media` (`audio/<sha>/...`).
 DEFAULT_MEDIA_ROOT = Path("/data/media")
 
 #: `container` es la extensión con la que se publicó (`acquisition/publication.py`),
@@ -106,7 +106,7 @@ def resolve_storage_path(media_root: Path, storage_ref: str) -> Path | None:
     Todo lo anterior -- normalizar separadores, rechazar `..` y absolutos --
     es solo para fallar rápido y con un motivo claro en el log; en Windows,
     `PurePosixPath` mete una ruta con `\\` en una sola parte (ni `".."` ni
-    `is_absolute()` la detectan: auditoría de seguridad M17, H2), así que un
+    `is_absolute()` la detectan), así que un
     día que alguien retire la comprobación final creyendo que el filtro
     temprano ya basta, volvería a abrir el mismo *path traversal* que esta
     comprobación cierra.
@@ -120,7 +120,7 @@ def resolve_storage_path(media_root: Path, storage_ref: str) -> Path | None:
     # `PurePosixPath("").parts` es `()`: sin esta comprobación, un
     # `storage_ref` vacío (fila corrupta) no tropezaría con ningún filtro de
     # abajo y el candidato acabaría siendo la propia raíz de medios, que sí
-    # está "dentro" de sí misma (auditoría de seguridad M17, H3).
+    # está "dentro" de sí misma.
     if not reference.parts or reference.is_absolute() or ".." in reference.parts:
         logger.error("media.audio: storage_ref fuera de la raíz de medios")
         return None

@@ -1,4 +1,4 @@
-"""Id virtual de caratula (M27, D-252, spec m27-backfill-live.md 2.3, C1).
+"""Id virtual de caratula.
 
 Una entidad sin caratula se sirve con un id virtual `V` que no apunta a ninguna
 fila de `artwork`; cuando el relleno consigue la imagen, `V` pasa a ser alias de
@@ -6,8 +6,8 @@ la real. `V` es un HMAC, asi que no se puede enumerar ni deducir de la entidad
 sin la clave del servidor.
 
 La clave `K` sale de la subclave `MEDIA` del llavero (la de los tickets) con una
-etiqueta fija: no es un secreto nuevo ni un `KeyPurpose` nuevo (los cinco los
-fija ADR-0006 10). Ni la subclave ni `K` se guardan ni se registran.
+etiqueta fija: no es un secreto nuevo ni un `KeyPurpose` nuevo (los cinco
+los fija el llavero). Ni la subclave ni `K` se guardan ni se registran.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ _UUID_BYTES = 16
 class VirtualArtworkKind(StrEnum):
     """Tipos de entidad que pueden recibir un `V`. Los valores estan congelados.
 
-    `saved_external_album` esta **retirado** (la tabla desaparece, D-265/D-268): ya no se
+    `saved_external_album` esta **retirado**: ya no se
     acuñan `V` de ese tipo y el valor no debe reutilizarse. Los `V` ya emitidos son opacos
     (HMAC) y se resuelven por su fila de `artwork`, sin consultar el tipo.
     """
@@ -73,7 +73,7 @@ def is_virtual_artwork_id(artwork_id: uuid.UUID) -> bool:
 
 
 def is_unserved_virtual(artwork_id: uuid.UUID, state: str) -> bool:
-    """Un `V` cuyo estado resuelto no es `available` no lleva URL ni ticket (H1 + C2)."""
+    """Un `V` cuyo estado resuelto no es `available` no lleva URL ni ticket."""
     return is_virtual_artwork_id(artwork_id) and state != "available"
 
 
@@ -96,7 +96,7 @@ async def attach_virtual_alias(
     entity_id: uuid.UUID,
     artwork_id: uuid.UUID,
 ) -> None:
-    """Convierte el `V` de la entidad en alias de `artwork_id` y avisa (spec 2.3, Alias).
+    """Convierte el `V` de la entidad en alias de `artwork_id` y avisa.
 
     Va en la misma transaccion que el relleno de la entidad: `pg_notify` entrega al
     confirmarla, asi que nadie recibe el aviso de un alias que luego se deshace.

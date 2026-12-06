@@ -1,16 +1,16 @@
-"""Cliente HTTP de imágenes, anti-SSRF (m27-artwork §1.3, S3).
+"""Cliente HTTP de imágenes, anti-SSRF.
 
 Sólo descarga bytes a memoria y los devuelve con su `Content-Type`; decodificar
-es de S4a y el reparto de cupos de S4b1. La URL sale siempre de un `ImageRef`
+es de `image_decode` y el reparto de cupos de `image_host_limiter`. La URL sale siempre de un `ImageRef`
 del proveedor, nunca de una petición del cliente.
 
-Defensas, con la condición de la auditoría que cubre cada una:
-- M2: sólo vale una dirección `is_global` tras desenvolver IPv4 mapeada, 6to4,
+Defensas:
+- Sólo vale una dirección `is_global` tras desenvolver IPv4 mapeada, 6to4,
   Teredo y NAT64; si falla una cualquiera de las devueltas, se rechaza el host.
-- L4: se conecta a la IP ya comprobada (`https://<ip>/`), con `Host` explícito y
+- Se conecta a la IP ya comprobada (`https://<ip>/`), con `Host` explícito y
   `sni_hostname` para que el certificado se verifique contra el nombre y no
   contra la IP. `verify` queda en el valor por defecto, nunca `False`.
-- M1: `Accept-Encoding: identity`, cualquier otro `Content-Encoding` se rechaza
+- `Accept-Encoding: identity`, cualquier otro `Content-Encoding` se rechaza
   y el tope cuenta bytes ya decodificados.
 """
 
@@ -33,7 +33,7 @@ MAX_REDIRECTS: Final = 3
 USER_AGENT: Final = "Melora/1 (image-fetch)"
 COVER_CONNECT_TIMEOUT_SECONDS: Final = 2.0
 COVER_READ_TIMEOUT_SECONDS: Final = 5.0
-# La especificación no fija plazo total; elegido aquí (auditoría L-1/plazo total).
+# La especificación no fija plazo total; se elige aquí.
 THUMBNAIL_DEADLINE_SECONDS: Final = 10.0
 COVER_DEADLINE_SECONDS: Final = 30.0
 
@@ -42,8 +42,8 @@ _HTTPS_PORT: Final = 443
 _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 _NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
-# Rangos que `is_global` ha tratado como globales según la versión de CPython (L-1:
-# `fec0::/10` lo es en 3.12 y 3.14). Se niegan por nombre para no depender de ella;
+# Rangos que `is_global` ha tratado como globales según la versión de CPython (por
+# ejemplo `fec0::/10` lo es en 3.12 y 3.14). Se niegan por nombre para no depender de ella;
 # el resto es cinturón por si una versión futura o pasada cambia su tabla.
 _DENIED_NETWORKS: Final = tuple(
     ipaddress.ip_network(text)

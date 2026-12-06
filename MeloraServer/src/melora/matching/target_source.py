@@ -1,28 +1,27 @@
 """De una pista del catálogo al objetivo que el resolvedor sabe buscar.
 
-M11 recibe un `MatchTarget` -- título, artistas, álbum, duración, explicit -- y
-nunca preguntó de dónde venía. Venía de ninguna parte: nada en producción
-llamaba a `resolve()`. Esta es la pieza que faltaba, y es de M12.
+El resolvedor recibe un `MatchTarget` -- título, artistas, álbum, duración,
+explicit -- y no sabe de dónde viene. Esta es la pieza que lo construye a
+partir de una pista del catálogo.
 
 **La duración se convierte aquí, y es el único sitio.** El catálogo la guarda en
-milisegundos (`track.duration_ms_canonical`, ADR-0001) y el resolvedor la
+milisegundos (`track.duration_ms_canonical`) y el resolvedor la
 compara en segundos con un margen de 3. Un redondeo mal hecho aquí costaría
 degradaciones que el motor no merece: el error de un segundo es la tercera parte
 del margen. Se redondea al más cercano, no se trunca.
 
 **Por qué el álbum puede faltar.** Una pista puede no estar en ningún álbum
--- un single suelto --, y entonces el objetivo va sin álbum, que es un caso que
-§5.5 contempla: el álbum solo puntúa, nunca filtra.
+-- un single suelto --, y entonces el objetivo va sin álbum, que es un caso
+previsto: el álbum solo puntúa, nunca filtra.
 
 Si la pista está en varios álbumes se toma **aquel en el que aparece más al
 principio**, con el título como desempate. Es un criterio arbitrario pero
 estable: lo único que garantiza es que dos ejecuciones devuelven lo mismo, no
-que sea la edición original. Aquí decía que lo era (CR-9), y el `ORDER BY` no
-hace eso: ordena por posición *dentro* de cada álbum, así que gana cualquier
-disco donde la pista sea la primera -- típicamente un single o un recopilatorio
-antes que el álbum de estudio. El impacto está acotado desde D-111, porque el
-álbum ya solo puntúa y no degrada; si alguna vez hace falta la edición original
-de verdad, hay que ordenar por `al.release_date`.
+que sea la edición original: el `ORDER BY` ordena por posición *dentro* de cada
+álbum, así que gana cualquier disco donde la pista sea la primera --
+típicamente un single o un recopilatorio antes que el álbum de estudio. El
+impacto está acotado, porque el álbum solo puntúa y no degrada; si alguna vez
+hace falta la edición original de verdad, hay que ordenar por `al.release_date`.
 """
 
 from __future__ import annotations
@@ -47,12 +46,12 @@ class UnknownTrackError(MeloraError):
 
 
 #: El objetivo, en una consulta. Los artistas en el orden del catálogo y con el
-#: principal primero, porque §5.4 distingue «el artista principal» de «un
+#: principal primero, porque el resolvedor distingue «el artista principal» de «un
 #: artista invitado» y el orden es lo que lo dice.
 #:
 #: `explicitness` del catálogo es un enum textual; el resolvedor quiere un
 #: booleano o nada. `unknown` tiene que llegar como `None` y no como `False`:
-#: §13.2 degrada el **desacuerdo** explicit/clean, y un `False` inventado
+#: el resolvedor degrada el **desacuerdo** explicit/clean, y un `False` inventado
 #: convertiría «no se sabe» en un desacuerdo con cualquier candidato explícito.
 _SELECT_TARGET_SQL = text(
     """
@@ -87,8 +86,8 @@ _SELECT_TARGET_SQL = text(
 class MatchTargetSource:
     """Lee el objetivo de matching del catálogo compartido.
 
-    Sin filtro por usuario, y es correcto: el catálogo es estado de instancia
-    (D-03), no privado. Lo que **sí** es privado es quién pidió resolver qué, y
+    Sin filtro por usuario, y es correcto: el catálogo es estado de instancia,
+    no privado. Lo que **sí** es privado es quién pidió resolver qué, y
     eso lo guarda el expediente (`matching/store.py`), no esto.
     """
 
@@ -114,7 +113,7 @@ class MatchTargetSource:
             artists=tuple(row["artists"] or ()),
             album=row["album"],
             # Milisegundos a segundos, al más cercano. Truncar costaría hasta un
-            # segundo de los tres que tiene el margen de §13.1.
+            # segundo de los tres que tiene el margen.
             duration_s=round(row["duration_ms_canonical"] / 1000),
             explicit=row["explicit"],
         )

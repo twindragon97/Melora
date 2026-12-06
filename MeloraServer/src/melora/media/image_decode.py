@@ -1,14 +1,13 @@
-"""Decodificador seguro de imagenes y su BlurHash (m27-artwork §1.4, S4a).
+"""Decodificador seguro de imagenes y su BlurHash.
 
 Unico modulo, con `image_cpu`, que importa Pillow. Las imagenes llegan de un
-tercero y se decodifican en el proceso de la API ([DA-7]), asi que cada defensa
-es una condicion de la auditoria M4:
+tercero y se decodifican en el proceso de la API, asi que hay varias defensas:
 - `formats=` limita los decodificadores que Pillow puede cargar;
 - la cabecera se comprueba (tope de pixeles y de lado) antes de `load()`;
 - una bomba declarada falla en `Image.open`, porque el aviso de Pillow es error;
 - nada animado ni de varias paginas;
 - el formato detectado debe coincidir con el `Content-Type`, y la extension del
-  original sale del detectado, nunca del `Content-Type` ni de la URL (L5).
+  original sale del detectado, nunca del `Content-Type` ni de la URL.
 
 El resultado no lleva metadatos de la imagen: ningun EXIF puede pasar a un
 derivado. Todo el trabajo de Pillow va por `ImageCpu`.
@@ -35,9 +34,9 @@ COVER_MAX_SIDE: Final = 2000
 DERIVATIVE_QUALITY: Final = 82
 THUMBNAIL_MAX_SIDE: Final = 128
 AVATAR_MAX_BYTES: Final = 2 * 1024 * 1024
-# Topes del avatar, medidos en la cabecera antes de `load()` (auditoria S3: F1/F2). El PNG no tiene `draft`,
+# Topes del avatar, medidos en la cabecera antes de `load()`. El PNG no tiene `draft`,
 # asi que se materializa entero y su tope es menor que el del JPEG, que baja la escala al leer.
-# Memoria por tramite (medida, RSS pico; ver M24a-1b fix A): PNG RGBA de 16 MP = 64 MiB descodificado y el
+# Memoria por tramite (medida, RSS pico): PNG RGBA de 16 MP = 64 MiB descodificado y el
 # reductor por franjas (`_reduce_square`) no lo copia, asi que el pico ronda 1x lo descodificado y no 2x;
 # con 4 ranuras de `ImageCpu` son ~256 MiB como mucho. Un JPEG progresivo guarda todos los coeficientes
 # a resolucion completa aunque haya `draft`, por eso tiene un tope propio menor.
@@ -179,7 +178,7 @@ def render_derivative_sync(source: Path, max_px: int) -> bytes:
 
 
 class AvatarRejection(StrEnum):
-    """Por que se rechaza un avatar. El valor es el codigo de error HTTP estable (m24a-users §2.3)."""
+    """Por que se rechaza un avatar. El valor es el codigo de error HTTP estable."""
 
     TOO_LARGE = "users.avatar_too_large"  # 413
     UNSUPPORTED = "users.avatar_unsupported"  # 415
@@ -207,7 +206,7 @@ async def process_avatar(image_cpu: ImageCpu, content: bytes) -> ProcessedAvatar
 
 
 def process_avatar_sync(content: bytes) -> ProcessedAvatar:
-    """Avatar subido -> cuadrado reencodificado sin metadatos (m24a-users §2.3, B8). Corre en `image_cpu`.
+    """Avatar subido -> cuadrado reencodificado sin metadatos. Corre en `image_cpu`.
 
     - El tipo sale de los **bytes** (firma PNG o JPEG); el `Content-Type` declarado no se mira.
     - Se abre la clase del plugin directamente y no `Image.open`: este comprueba el tope global de Pillow
@@ -326,7 +325,7 @@ def _square_avatar(image: Image.Image, orientation: object) -> Image.Image:
         box = (0, 0, source.width, source.height)
     else:
         # `resize(box=...)` recorta mientras reduce; el `crop` de una caja de mas de 4 MP pasaria por el tope
-        # global de Pillow (F1; Pillow mide la caja recortada, no la imagen entera).
+        # global de Pillow (Pillow mide la caja recortada, no la imagen entera).
         source, box = image, (left, top, left + side, top + side)
     square = source.resize((target, target), Image.Resampling.LANCZOS, box=box)
     transpose = _TRANSPOSE_BY_ORIENTATION.get(orientation) if isinstance(orientation, int) else None

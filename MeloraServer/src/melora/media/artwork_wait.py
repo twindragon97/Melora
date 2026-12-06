@@ -1,8 +1,8 @@
-"""Espera acotada a las miniaturas de una respuesta (m27-artwork §1.9, S10, [DA-2]).
+"""Espera acotada a las miniaturas de una respuesta.
 
 Se llama **después** de resolver las carátulas y **antes** de serializar, fuera de
 cualquier transacción: la única lectura (las fuentes de las miniaturas) devuelve su
-conexión antes de empezar a esperar (R-M1).
+conexión antes de empezar a esperar.
 
 Las peticiones **no se cancelan** al agotarse el presupuesto: se espera con
 `asyncio.wait(timeout=...)`, nunca con `wait_for`, que cancelaría el futuro del

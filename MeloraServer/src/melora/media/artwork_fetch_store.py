@@ -1,4 +1,4 @@
-"""Escrituras del paso 2 de la ingesta: la portada buena (m27-artwork §1.5, S5a).
+"""Escrituras del paso 2 de la ingesta: la portada buena.
 
 Sólo escribe `melora_app` (SELECT/INSERT/UPDATE, sin DELETE). Cada función abre su
 **propia transacción corta**; la reclamación se cierra antes de descargar, y el aviso
@@ -52,13 +52,13 @@ class PublishedOriginal:
 
 class PublishOutcome(StrEnum):
     PUBLISHED = "published"
-    #: Otra fila ya tiene ese `content_hash`: es el caso del colapso de S5b.
+    #: Otra fila ya tiene ese `content_hash`: es el caso del colapso por hash.
     DUPLICATE_HASH = "duplicate_hash"
 
 
-# Condición `reclamable` de la spec §1.5. `next_attempt_at` es NULL en una fila
+# Condición `reclamable`. `next_attempt_at` es NULL en una fila
 # nueva, así que la comparación sola nunca la reclamaría. Una fusionada no se elige.
-# Una desalojada por el janitor ([DA-4]) vuelve a `pending` con `next_attempt_at` NULL: sin la
+# Una desalojada por el janitor vuelve a `pending` con `next_attempt_at` NULL: sin la
 # última condición se re-descargaría en segundos y deshacería el desalojo. Sólo vuelve al
 # fondo cuando alguien la ha vuelto a ver (`last_accessed_at > evicted_at`).
 _CLAIM_SQL = text(
@@ -80,7 +80,7 @@ _CLAIM_SQL = text(
     """
 )
 
-# La misma condición `reclamable` sobre una fila concreta: es la del *fetch-through* (§1.7).
+# La misma condición `reclamable` sobre una fila concreta: es la del *fetch-through*.
 # Con `SKIP LOCKED` y el lease, dos peticiones o procesos no la reclaman a la vez.
 _CLAIM_ONE_SQL = text(
     """
@@ -116,7 +116,7 @@ _FIND_HASH_OWNER_SQL = text(
     "SELECT id FROM artwork WHERE content_hash = :content_hash AND id <> :artwork_id"
 )
 
-# Una portada que vuelve tras desalojarse ([DA-4]) limpia `evicted_at`: con él puesto
+# Una portada que vuelve tras desalojarse limpia `evicted_at`: con él puesto
 # la red la seguiría viendo `pending`. El BlurHash de la portada sólo entra si la fila
 # no tenía ya el de la miniatura.
 _PUBLISH_SQL = text(
@@ -155,9 +155,9 @@ _MARK_PERMANENT_SQL = text(
     "WHERE id = :artwork_id AND merged_into_id IS NULL"
 )
 
-# Colapso por hash (spec §1.5, S5b). El orden de ejecución es el de esta lista.
+# Colapso por hash. El orden de ejecución es el de esta lista.
 # 1. La superviviente se bloquea antes de tocar nada: dos colapsos sobre la misma
-#    no se bifurcan. Se lee su propio `merged_into_id` para comprobar que no es alias (L5).
+#    no se bifurcan. Se lee su propio `merged_into_id` para comprobar que no es alias.
 _LOCK_SURVIVOR_SQL = text("SELECT merged_into_id FROM artwork WHERE id = :survivor_id FOR UPDATE")
 
 # 2. La perdedora pasa a alias y suelta su lease. Nunca se borra.
@@ -172,7 +172,7 @@ _REPOINT_SOURCES_SQL = text(
     "UPDATE artwork_source SET artwork_id = :survivor_id WHERE artwork_id = :loser_id"
 )
 
-# 3. Compresión de caminos (R-H2): los alias de la perdedora pasan a apuntar a la
+# 3. Compresión de caminos: los alias de la perdedora pasan a apuntar a la
 #    superviviente, así que una cadena nunca pasa de un salto.
 _COMPRESS_ALIASES_SQL = text(
     "UPDATE artwork SET merged_into_id = :survivor_id "
@@ -238,7 +238,7 @@ class ArtworkFetchStore:
         return StorageUsage(total_bytes=int(row[0]), persistent_bytes=int(row[1]))
 
     async def find_hash_owner(self, artwork_id: UUID, content_hash: str) -> UUID | None:
-        """Otra fila con ese hash (la superviviente del colapso de S5b), si la hay."""
+        """Otra fila con ese hash (la superviviente del colapso), si la hay."""
         try:
             async with self._engine.connect() as connection:
                 row = (
@@ -296,7 +296,7 @@ class ArtworkFetchStore:
         `False` si no se pudo fusionar (la superviviente no existe o es ella misma un
         alias, o la perdedora ya no estaba libre): no se escribe nada y quien llama
         pospone la fila. Las referencias (`track.artwork_id`...) no se tocan: quien las
-        lee sigue el alias un salto (spec §1.5).
+        lee sigue el alias un salto.
         """
         parameters = {"loser_id": loser_id, "survivor_id": survivor_id}
         try:

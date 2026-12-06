@@ -1,4 +1,4 @@
-"""Escrituras de las carátulas que hace el paso 1 (m27-artwork §1.5, S4b2).
+"""Escrituras de las carátulas que hace el paso 1.
 
 Sólo escribe `melora_app` (SELECT/INSERT/UPDATE, sin DELETE). Cada función abre
 su **propia transacción de escritura**, corta: nunca va dentro de una de lectura
@@ -27,7 +27,7 @@ INGEST_PROFILE_VERSION: Final = 1
 
 # Primero la fuente, con un `uuid4` nuevo, y la fila `artwork` sólo de las que se
 # insertaron de verdad: la FK diferida (0039) permite ese orden. Quien pierde la
-# carrera no inserta nada y no deja ninguna `artwork` huérfana (R-M2).
+# carrera no inserta nada y no deja ninguna `artwork` huérfana.
 _INSERT_SOURCES_SQL = text(
     """
     WITH incoming AS (
@@ -97,7 +97,7 @@ class SourceRef:
 
 
 def largest_image_source(images: Sequence[ImageRef], kind: ArtworkKind) -> SourceRef | None:
-    """La imagen más grande que el proveedor ofrece (spec §1.5, paso 1); `None` si no hay.
+    """La imagen más grande que el proveedor ofrece; `None` si no hay.
 
     Sin dimensiones cuenta como 0: sólo gana si no hay otra con tamaño. Ante un empate
     manda la primera, que es el orden del proveedor.
@@ -118,7 +118,7 @@ class ArtworkStore:
         Las URL que el normalizador no acepta no salen en el resultado.
         """
         # El `uuid4` no es del contenido: un id derivable de una URL pública
-        # serviría de canal para saber si alguien vio esa carátula (R-M2).
+        # serviría de canal para saber si alguien vio esa carátula.
         by_canonical = {
             canonical: (uuid4(), ref.kind)
             for ref in refs
@@ -160,7 +160,7 @@ class ArtworkStore:
     async def thumbnail_sources(
         self, artwork_ids: Sequence[UUID]
     ) -> dict[UUID, ThumbnailSource]:
-        """Una lectura corta (conexión devuelta al volver) para la espera acotada de §1.9."""
+        """Una lectura corta (conexión devuelta al volver) para la espera acotada."""
         if not artwork_ids:
             return {}
         try:

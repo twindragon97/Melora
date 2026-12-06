@@ -9,7 +9,7 @@ from enum import StrEnum
 
 
 class ArtworkKind(StrEnum):
-    """`generated_mosaic` llega con los mosaicos (spec M27 §1.2)."""
+    """`generated_mosaic` lo admite la migración, pero no es un valor de este enum."""
 
     COVER = "cover"
     ARTIST = "artist"

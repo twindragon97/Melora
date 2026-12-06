@@ -20,7 +20,7 @@ ni la firma, ni la subclave.
 Verificación con la clave **activa** del llavero: un ticket firmado con una
 versión anterior de la clave maestra se rechaza como firma inválida. Con TTL
 de 6 h el coste de una rotación es que el cliente pida otra referencia
-(ADR-0008 §5, política ante `401`); no se acepta una clave retirada.
+(la política ante `401`); no se acepta una clave retirada.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ AUDIO_TICKET_TTL = timedelta(hours=6)
 #: 24 h: una carátula se cachea en el cliente y no tiene pausas.
 ARTWORK_TICKET_TTL = timedelta(hours=24)
 
-#: Valor de `prf` de los tickets de carátula (M27 §1.8, DA-1). Solo lo trata
+#: Valor de `prf` de los tickets de carátula. Solo lo trata
 #: como comodín la rama de `ARTWORK` de `verify_media_ticket`.
 ARTWORK_PROFILE = "*"
 

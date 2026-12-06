@@ -3,7 +3,7 @@
 Un asset es reproducible si su fila de `audio_asset` está en `available`: la
 misma condición que `catalog/availability.py` usa para decir `available` de
 una pista. Es dato **compartido** de la pool; la consulta no recibe ni lee
-nada de ningún usuario (frontera 3 de ADR-0003).
+nada de ningún usuario.
 """
 
 from __future__ import annotations

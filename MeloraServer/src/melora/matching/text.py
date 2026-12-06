@@ -1,9 +1,8 @@
-"""Normalización, etiquetas de versión y equivalencia de nombres (baseline §2).
+"""Normalización, etiquetas de versión y equivalencia de nombres.
 
-El baseline normaliza con **tres** operaciones y compara con una regla de
-prefijo. Esa pobreza es la causa documentada de sus falsos negativos FN-1…FN-6
-(`matching-baseline.md` §12.2): «Don't» no casa con «Don’t», «Café» no casa con
-«Cafe». §2.6 pide dos niveles y un parser de etiquetas, y eso es lo que hay aquí.
+Normalizar con pocas operaciones y comparar con una regla de prefijo da falsos
+negativos: «Don't» no casa con «Don’t», «Café» no casa con «Cafe». Por eso aquí
+hay dos niveles de normalización y un parser de etiquetas.
 
 **Dos niveles, y por qué no uno.**
 
@@ -14,20 +13,17 @@ prefijo. Esa pobreza es la causa documentada de sus falsos negativos FN-1…FN-6
   sin las etiquetas ya extraídas.
 
 Usar solo el laxo perdería las etiquetas, que son justo lo que distingue una
-grabación de otra. Usar solo el estricto devolvería al falso negativo del
-baseline.
+grabación de otra. Usar solo el estricto devolvería al falso negativo.
 
 **Qué NO se toca.** `catalog.normalization.normalize_v1` está congelada: es la
-base de `variant_key`, que no puede cambiar nunca (ADR-0001 §3, AT-8). Aquí se
+base de `variant_key`, que no puede cambiar nunca (AT-8). Aquí se
 **reutiliza** como nivel estricto, no se reimplementa -- dos copias de la misma
 regla divergen -- y no se toca.
 
 Tampoco se tocan `normalize_title` / `normalize_name`, que escriben las columnas
-`*_normalized` del catálogo. Su docstring preveía que M11 las subiría a una
-`normalize_v2`; no hace falta: el matching compara **candidatos de un proveedor**
+`*_normalized` del catálogo: el matching compara **candidatos de un proveedor**
 contra un objetivo, no filas del catálogo contra sí mismas. Cambiarlas obligaría
-a renormalizar lo ya guardado sin que M11 gane nada. Queda disponible para M7, si
-su búsqueda lo necesita.
+a renormalizar lo ya guardado sin que el matching gane nada.
 """
 
 from __future__ import annotations
@@ -44,17 +40,16 @@ class TagKind(StrEnum):
     """Las etiquetas de versión que el parser reconoce.
 
     La división en sustantivas y cosméticas es la decisión de producto que lleva
-    dentro este módulo, y viene del baseline §2.4 y §10:
+    dentro este módulo:
 
     - **Sustantiva**: marca *otra grabación*. Un desacuerdo cuesta −40 en el
       score y en la práctica descarta.
     - **Cosmética**: la misma grabación con otro envoltorio. Se tolera.
 
-    El baseline trata `remaster`, `radio edit`, `extended`, `deluxe` y
-    `mono`/`stereo` como cosméticas, y ADR-0001 §104-106 dice que Melora las
-    extrae igualmente **pero las trata igual que el baseline por defecto**, para
-    poder cambiar de política sin reimplementar. Eso es exactamente lo que
-    permite tenerlas aquí nombradas y en `COSMETIC_TAGS`.
+    `remaster`, `radio edit`, `extended`, `deluxe` y `mono`/`stereo` se tratan
+    como cosméticas por defecto, pero se extraen igualmente, para poder cambiar
+    de política sin reimplementar. Eso es lo que permite tenerlas aquí nombradas
+    y en `COSMETIC_TAGS`.
     """
 
     LIVE = "live"
@@ -79,7 +74,7 @@ class TagKind(StrEnum):
     SLOWED = "slowed"
 
 
-#: Un desacuerdo aquí significa que son grabaciones distintas (§6.3, −40).
+#: Un desacuerdo aquí significa que son grabaciones distintas (−40).
 SUBSTANTIVE_TAGS = frozenset(
     {
         TagKind.LIVE,
@@ -95,7 +90,7 @@ SUBSTANTIVE_TAGS = frozenset(
 )
 
 #: La misma grabación con otro envoltorio. Se extraen para poder cambiar de
-#: política algún día, pero por defecto se toleran como hace el baseline.
+#: política algún día, pero por defecto se toleran.
 COSMETIC_TAGS = frozenset(TagKind) - SUBSTANTIVE_TAGS
 
 #: Texto (ya normalizado en estricto) que denota cada etiqueta. El orden importa
@@ -123,16 +118,15 @@ _TAG_PATTERNS: tuple[tuple[TagKind, tuple[str, ...]], ...] = (
     (TagKind.VERSION, ("version",)),
 )
 
-#: `(...)`, `[...]` y ` - cola`: las tres sintaxis de §2.6.
+#: `(...)`, `[...]` y ` - cola`: las tres sintaxis de etiqueta.
 _BRACKETED = re.compile(r"[\(\[]([^)\]]*)[\)\]]")
 _TRAILING_DASH = re.compile(r"\s[-–—]\s(.+)$")
 
 #: `feat. X`, `ft X`, `featuring X`, `with X`. Se exige frontera de palabra para
 #: que «Daft Punk» no active «ft».
 #:
-#: Decía «`con X`» y no es lo que implementa (CR-14). El español no está
-#: soportado aquí, y escribirlo en el comentario hacía creer que sí -- que es
-#: peor que no tenerlo, porque nadie va a buscar lo que cree que ya existe.
+#: El español («`con X`») no está soportado aquí: nombrarlo en el comentario
+#: haría creer que sí, y nadie busca lo que cree que ya existe.
 _FEATURING = re.compile(
     r"\b(?:feat|feats|ft|featuring|with)\b\.?\s*(.+)$",
     re.IGNORECASE,
@@ -184,9 +178,9 @@ _ELIDED = re.compile(r"['\"]")
 _PUNCTUATION = re.compile(r"[^\w\s]", re.UNICODE)
 _WHITESPACE = re.compile(r"\s+")
 
-#: §2.3: por debajo de esto, un prefijo no es señal. Evita que «U» case con
-#: «Unplugged». Público porque `scoring.py` aplica la misma regla y tenía su
-#: propia copia (CR-18).
+#: Por debajo de esto, un prefijo no es señal. Evita que «U» case con
+#: «Unplugged». Público porque `scoring.py` aplica la misma regla y así no
+#: necesita su propia copia.
 MIN_PREFIX_LENGTH = 4
 _MIN_PREFIX_LENGTH = MIN_PREFIX_LENGTH
 
@@ -203,8 +197,8 @@ def strict(value: str) -> str:
 def lax(value: str) -> str:
     """Nivel laxo: el estricto, sin acentos y sin puntuación.
 
-    Para comparar núcleos de título. Aquí sí se quitan los acentos -- la causa
-    de FN-1 del baseline -- porque a este nivel «Café» y «Cafe» **son** la misma
+    Para comparar núcleos de título. Aquí sí se quitan los acentos, porque a
+    este nivel «Café» y «Cafe» **son** la misma
     palabra; a nivel estricto no se quitan, porque allí se está decidiendo
     identidad y no parecido.
     """
@@ -241,10 +235,9 @@ class ParsedTitle:
 def parse_title(title: str) -> ParsedTitle:
     """Parte un título en núcleo, etiquetas e invitados.
 
-    Esto es lo que resuelve de un golpe la fragilidad principal del baseline
-    (§10): allí «Song (Live)» y «Song - Live» se tratan distinto, porque la
-    regla mira «la cola sobrante» y una de las dos formas no deja cola. Aquí las
-    tres sintaxis se reconocen igual.
+    Una regla que mira «la cola sobrante» trata distinto «Song (Live)» y
+    «Song - Live», porque una de las dos formas no deja cola. Aquí las tres
+    sintaxis se reconocen igual.
     """
     normalized = strict(title)
 
@@ -290,7 +283,7 @@ def _says_something(block: str) -> bool:
 def _tags_in(block: str) -> set[TagKind]:
     """Las etiquetas de un bloque, con frontera de palabra.
 
-    La frontera es lo que impide el falso positivo clásico del baseline:
+    La frontera es lo que impide un falso positivo clásico:
     «Storm (Olive Edition)» **sí** es «Storm», porque «Olive» no es la palabra
     «live».
     """
@@ -320,12 +313,11 @@ def _featured_in(block: str, pattern: re.Pattern[str] = _FEATURING) -> list[str]
 def split_artists(value: str) -> list[str]:
     """Parte «A & B feat. C» en nombres sueltos, normalizados en laxo.
 
-    **Siempre**, no solo en la ruta de álbum. El baseline parte los invitados
-    únicamente al construir objetos de pista, nunca al filtrar candidatos
-    (§2.5), y por eso descarta el candidato correcto cuando YouTube Music
-    entrega «A & B» como un solo artista y el origen dice `["A", "B"]`. Es uno
-    de sus falsos negativos, y se corrige aquí haciéndolo en el único sitio por
-    el que pasan todas las comparaciones.
+    **Siempre**, no solo en la ruta de álbum. Partir los invitados sólo al
+    construir objetos de pista y no al filtrar candidatos descarta el candidato
+    correcto cuando YouTube Music entrega «A & B» como un solo artista y el
+    origen dice `["A", "B"]`. Se evita haciéndolo en el único sitio por el que
+    pasan todas las comparaciones.
     """
     without_featuring = _FEATURING.sub(lambda m: f", {m.group(1)}", value)
     parts = (lax(part) for part in _ARTIST_SPLIT.split(without_featuring))
@@ -357,7 +349,7 @@ def _granularities(name: str) -> set[str]:
     algunos nombres: «Tyler, The Creator». Partir siempre arregla «A, B» y
     rompe a Tyler -- quedaría `{tyler, the creator}`, que no solapa con el
     `{tyler the creator}` de un candidato que lo escriba sin coma. Es un falso
-    negativo real del baseline que partir, por sí solo, no arregla.
+    negativo real que partir, por sí solo, no arregla.
 
     Conservar las dos granularidades lo resuelve sin aflojar nada: el filtro de
     artista exige **al menos un nombre idéntico**, así que añadir el nombre
@@ -372,11 +364,11 @@ def _granularities(name: str) -> set[str]:
 
 
 def names_equivalent(left: str, right: str) -> bool:
-    """La regla de equivalencia del baseline, con su semántica exacta.
+    """La regla de equivalencia de nombres, con su semántica exacta.
 
-    Se conserva **tal cual** porque es el filtro duro de título y D-60
-    dice no cambiar el comportamiento base sin datos. Lo que Melora añade va en
-    el score, no aquí: endurecer este filtro sí cambiaría qué se descarta.
+    Se conserva **tal cual** porque es el filtro duro de título y no conviene
+    cambiar su comportamiento base sin datos. Lo que se añade va en el score,
+    no aquí: endurecer este filtro sí cambiaría qué se descarta.
 
     La única diferencia es que opera sobre el nivel estricto en vez de sobre
     casefold+espacios, lo que corrige los falsos negativos de apóstrofe y guion

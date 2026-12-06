@@ -1,4 +1,4 @@
-"""`file_key` de los avatares: formato, generacion y validacion (m24a-users §2.3, B8).
+"""`file_key` de los avatares: formato, generacion y validacion.
 
 La clave es aleatoria (128 bits en 32 hexadecimales) y se valida con `is_valid_avatar_file_key` **antes** de
 componer ninguna ruta de disco. Es la misma expresion que el CHECK de la migracion 0059.

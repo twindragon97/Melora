@@ -1,9 +1,9 @@
-"""Lectura de la carátula que sirve la ruta de bytes (M27 spec §1.7).
+"""Lectura de la carátula que sirve la ruta de bytes.
 
 Dato compartido del catálogo: no recibe ni lee nada de ningún usuario. Sigue el alias
 **un salto** (`merged_into_id`) y devuelve además si la superviviente es a su vez un
-alias, que la compresión de caminos (§1.5, paso 3) debería impedir: si ocurre, quien
-llama no debe servirla (L5).
+alias, que la compresión de caminos debería impedir: si ocurre, quien
+llama no debe servirla.
 """
 
 from __future__ import annotations

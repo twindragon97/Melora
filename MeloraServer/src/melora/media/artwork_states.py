@@ -1,8 +1,8 @@
-"""Estado de red de unas carátulas, resuelto por el alias (M27 spec §1.6, §2.2).
+"""Estado de red de unas carátulas, resuelto por el alias.
 
 Dato **compartido** del catálogo: la consulta no recibe ni lee nada de ningún
 usuario. Un id desconocido no aparece en el resultado; quien llama decide qué
-hacer con él (spec §1.8, L1: lo trata como `pending`).
+hacer con él (lo trata como `pending`).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 WireArtworkState = Literal["available", "pending", "unavailable"]
 
-#: Tabla de spec §2.2. `failed` y `missing` son `pending` en la red.
+#: `failed` y `missing` son `pending` en la red.
 _WIRE_STATE_BY_INTERNAL_STATE: Final[dict[str, WireArtworkState]] = {
     ArtworkState.AVAILABLE: "available",
     ArtworkState.PENDING: "pending",
@@ -30,7 +30,7 @@ _WIRE_STATE_BY_INTERNAL_STATE: Final[dict[str, WireArtworkState]] = {
     ArtworkState.PERMANENTLY_UNAVAILABLE: "unavailable",
 }
 
-# El alias se sigue un salto: la compresión de caminos (spec §1.5, paso 3)
+# El alias se sigue un salto: la compresión de caminos
 # garantiza que basta. El estado y el BlurHash son los de la superviviente.
 _SELECT_STATES_SQL = text(
     "SELECT a.id, s.state, s.blurhash, s.evicted_at IS NOT NULL AS is_evicted "

@@ -1,12 +1,12 @@
-"""Cadena de resolución de carátulas de una lista de pistas (M27 spec §1.6, S8a).
+"""Cadena de resolución de carátulas de una lista de pistas.
 
 `track.artwork_id -> álbum.artwork_id -> artista principal.artwork_id -> null`.
 Cada eslabón se resuelve a su superviviente **en la consulta** (`COALESCE(merged_into_id,
 id)`), y toda la lista en **una sola** sentencia: el número de consultas no depende del
-número de filas (T5). Dato compartido del catálogo: nada de aquí lee ni guarda nada de
+número de filas. Dato compartido del catálogo: nada de aquí lee ni guarda nada de
 ningún usuario; el firmante (usuario y sesión) sólo entra al construir la URL.
 
-La URL lleva un ticket por usuario y sesión (R-M6): el objeto firmado **no se puede
+La URL lleva un ticket por usuario y sesión: el objeto firmado **no se puede
 reutilizar** entre sesiones ni guardar en una caché compartida.
 """
 
@@ -36,10 +36,10 @@ logger = logging.getLogger(__name__)
 
 Inherited = Literal["none", "album", "artist"]
 
-#: Literal `{profile}`: el cliente lo sustituye por el perfil que necesita (spec §2.1).
+#: Literal `{profile}`: el cliente lo sustituye por el perfil que necesita.
 _ARTWORK_URL_TEMPLATE: Final = "/api/v1/media/artwork/{artwork_id}/{{profile}}?ticket={ticket}"
 
-#: `last_accessed_at` sólo se reescribe si tiene más de un día (spec §1.6).
+#: `last_accessed_at` sólo se reescribe si tiene más de un día.
 _TOUCH_AFTER_DAYS: Final = 1
 
 
@@ -104,13 +104,13 @@ _SELECT_PLAYLIST_TILES_SQL = text(
     "ORDER BY pi.playlist_id, pi.position"
 ).bindparams(bindparam("playlist_ids", expanding=True))
 
-# Teselas del mosaico de los mixes (M23b S14): las primeras `scan_limit` posiciones de la
+# Teselas del mosaico de los mixes: las primeras `scan_limit` posiciones de la
 # generación **vigente** de cada mix de **este** usuario. Misma cadena que las pistas.
-# La carátula sale de la pista **viva** (`COALESCE(merged_into_id, id)`, spec m24d §4.2) y sólo de su primera
+# La carátula sale de la pista **viva** (`COALESCE(merged_into_id, id)`) y sólo de su primera
 # aparición: `mix_item` no se reescribe al fusionar y A y B juntas repetirían la carátula. La deduplicación va
 # **antes** de `scan_limit` y el tope cuenta pistas vivas distintas (`live_rank`), no `position` cruda: así el
 # duplicado no gasta una de las posiciones escaneadas ni deja menos mosaicos de los pedidos. Un solo salto a propósito: 0071 comprime las cadenas
-# (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (ADR-0001, no implementada) habría que
+# (`test_chain_is_compressed_to_one_hop`); si apareciera `TrackAlias` (no implementada) habría que
 # revisar este sitio.
 _SELECT_MIX_TILES_SQL = text(
     f"SELECT mi.mix_id AS group_id, {_LINK_SELECTS} "
@@ -222,7 +222,7 @@ class _Link:
 
 @dataclass(frozen=True, slots=True)
 class ArtworkSigner:
-    """Quién pide, explícito: nunca se lee de un global (R-M6, A1).
+    """Quién pide, explícito: nunca se lee de un global.
 
     El reloj va dentro para que todas las filas de una respuesta compartan `expires_at`.
     """
@@ -259,10 +259,10 @@ def _read_link(row: dict[str, object], prefix: str) -> _Link | None:
 
 
 def pick_artwork(chain: Sequence[tuple[Inherited, _Link | None]]) -> ArtworkRef | None:
-    """El primer eslabón no nulo que no sea `permanently_unavailable` (R-L3).
+    """El primer eslabón no nulo que no sea `permanently_unavailable`.
 
-    Si todos los no nulos lo son, sale el primero con `unavailable` (§2.2: «casi nunca
-    llega»); con la cadena vacía, `None`.
+    Si todos los no nulos lo son, sale el primero con `unavailable` (caso casi
+    inexistente); con la cadena vacía, `None`.
     """
     present = [(inherited, link) for inherited, link in chain if link is not None]
     usable = [
@@ -355,7 +355,7 @@ class ArtworkRefs:
         backfill_queue: ArtworkBackfillQueue | None = None,
         keyring_provider: Callable[[], Keyring] | None = None,
     ) -> None:
-        """`keyring_provider`: sólo la instancia con cola acuña ids virtuales (spec D-252, M2)."""
+        """`keyring_provider`: sólo la instancia con cola acuña ids virtuales."""
         self._engine = engine
         self._backfill_queue = backfill_queue
         self._keyring_provider = keyring_provider

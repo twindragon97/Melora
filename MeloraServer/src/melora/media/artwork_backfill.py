@@ -1,8 +1,8 @@
-"""Resolución perezosa de carátulas de filas ya existentes (M27 spec §1.12, S-bf2).
+"""Resolución perezosa de carátulas de filas ya existentes.
 
-Las filas anteriores a S-bf1/S9b tienen `artwork_id NULL` y ningún `ImageRef` guardado.
-Cuando una respuesta sirve una de ellas, se encola aquí (en memoria, sin duplicados, con
-tope y descartando la más antigua, M5); un bucle del `lifespan` la resuelve a **una
+Las filas anteriores a la carátula persistida tienen `artwork_id NULL` y ningún `ImageRef`
+guardado. Cuando una respuesta sirve una de ellas, se encola aquí (en memoria, sin
+duplicados, con tope y descartando la más antigua); un bucle del `lifespan` la resuelve a **una
 llamada cada 2 s** contra la **API** de YouTube Music. Por eso respeta `RateLimited` y
 para 10 min (no es el `ImageHostLimiter`, que es de las descargas de imagen al CDN).
 
@@ -70,7 +70,7 @@ _FILL_SQL: Final = {
 }
 # La imagen de una canción de YouTube Music es la portada de su álbum, y los álbumes del
 # catálogo no tienen id de proveedor con el que pedirla.
-# D-255: la portada oficial es la de la grabación de audio (ATV); la de un videoclip es un
+# La portada oficial es la de la grabación de audio (ATV); la de un videoclip es un
 # fotograma. `track.is_official_audio` (ya persistido, sin migración) distingue ambas. Una
 # pista de vídeo sólo rellena el álbum si éste no tiene ninguna pista ATV con grabación a
 # la espera de su carátula; si no, queda `NULL` y la ATV lo rellenará.
@@ -85,11 +85,11 @@ _FILL_ALBUMS_FROM_TRACKS_SQL = text(
     "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL "
     "RETURNING album.id, album.artwork_id"
 )
-# F26/F27: la pasada de arranque acotada a los álbumes de una pista, para no esperar al
+# La pasada de arranque acotada a los álbumes de una pista, para no esperar al
 # próximo arranque. Es la única regla de relleno de álbum desde una pista. Una portada de
 # vídeo sólo entra si el álbum no tiene una ATV con grabación aún sin portada,
 # sin contar la ATV `:released_track_id` (la que el proveedor dejó sin imagen; NULL si no
-# se libera ninguna). Una ATV con portada ya existente (S-bf1) gana siempre por el orden.
+# se libera ninguna). Una ATV con portada ya existente gana siempre por el orden.
 _FILL_ALBUMS_OF_TRACK_FROM_TRACKS_SQL = text(
     "UPDATE album SET artwork_id = first_cover.artwork_id "
     "FROM (SELECT DISTINCT ON (at.album_id) at.album_id, t.artwork_id, t.is_official_audio "
@@ -119,8 +119,8 @@ _BROWSE_ID_SQL = {
     ),
 }
 
-# Barrido de arranque (D-251, spec §1.2): sólo filas `NULL` que el relleno sabría resolver
-# (M1), con cursor por clave. Los nombres de tabla son fijos de este módulo.
+# Barrido de arranque: sólo filas `NULL` que el relleno sabría resolver, con cursor por clave.
+# Los nombres de tabla son fijos de este módulo.
 SWEEP_PAGE_SIZE: Final = 100
 MAX_CONSECUTIVE_DATABASE_FAILURES: Final = 5
 _SWEEP_START: Final = UUID(int=0)
@@ -158,7 +158,7 @@ _SWEEP_PAGE_SQL = {
 
 
 class ArtworkBackfillQueue:
-    """Cola de dos carriles (D-251, spec §1.3) con dedup por entidad.
+    """Cola de dos carriles con dedup por entidad.
 
     `served` (lo que una respuesta acaba de servir, con tope) va siempre primero; `sweep`
     (la página del barrido de arranque) sólo se atiende cuando `served` está vacío. Cada
@@ -301,7 +301,7 @@ class ArtworkBackfillStore:
                 filled = await connection.execute(_FILL_SQL[entity], params)
                 if filled.rowcount != 1:
                     return
-                # El alias va en la misma transaccion que el relleno (spec 2.3): o hay
+                # El alias va en la misma transaccion que el relleno: o hay
                 # carátula y alias, o ninguno de los dos.
                 await attach_virtual_alias(
                     connection, keyring, VirtualArtworkKind(entity.value), entity_id, artwork_id

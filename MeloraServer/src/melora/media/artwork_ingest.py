@@ -1,6 +1,6 @@
-"""Paso 1 de la ingesta: de la miniatura al BlurHash (m27-artwork §1.5, S4b2).
+"""Paso 1 de la ingesta: de la miniatura al BlurHash.
 
-La miniatura no toca la base de datos al terminar (R-M1): se descarga, se
+La miniatura no toca la base de datos al terminar: se descarga, se
 decodifica en `image_cpu` y el BlurHash **se devuelve en memoria**. Un escritor
 único lo guarda después, en un `UPDATE` por lote, y avisa con
 `notify_artwork_changed`. Ninguna miniatura pide una conexión del pool.
@@ -71,7 +71,7 @@ _THUMBNAIL_SUFFIX: Final = {
     ArtworkKind.COVER: "=w32-h32-l90-rj",
     ArtworkKind.ARTIST: "=w32-h32-p-l90-rj",
 }
-# Perfil de ingesta (D-247.1, D-247.4): 1280 y sin ampliar. El proveedor devuelve lo
+# Perfil de ingesta: 1280 y sin ampliar. El proveedor devuelve lo
 # que tiene si la original es menor; nunca se pide `-s` ni se reescala al guardar.
 _INGEST_SUFFIX: Final = {
     ArtworkKind.COVER: "=w1280-h1280-l90-rj",
@@ -161,7 +161,7 @@ class BlurhashBatchWriter:
 
     async def _run(self) -> None:
         # Un fallo no mata el bucle: sin él `_pending` crecería y ningún BlurHash
-        # de miniatura se escribiría hasta reiniciar (R-M2). El lote fallido se
+        # de miniatura se escribiría hasta reiniciar. El lote fallido se
         # descarta; el paso 2 vuelve a calcularlo.
         while True:
             with contextlib.suppress(TimeoutError):
@@ -334,7 +334,7 @@ class ArtworkThumbnailIngest:
         return False
 
 
-# --- Paso 2: la portada buena (S5a) ---------------------------------------------------
+# --- Paso 2: la portada buena ---------------------------------------------------
 
 LEASE_SECONDS: Final = 60
 #: Espera máxima del *fetch-through* de la ruta de bytes.
@@ -357,7 +357,7 @@ _MIME_TYPE_BY_FORMAT: Final = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP":
 
 @dataclass(frozen=True, slots=True)
 class ArtworkStorageLimits:
-    """`artwork_storage_budget` y `artwork_min_free_bytes` de la spec §1.5."""
+    """`artwork_storage_budget` y `artwork_min_free_bytes` de la configuración."""
 
     storage_budget_bytes: int
     min_free_bytes: int
@@ -391,7 +391,7 @@ class ArtworkFetcher:
     """Bucle `artwork-fetcher` del *lifespan*: reclama, descarga, publica y reintenta.
 
     La API es un único proceso. Varias réplicas no se pisarían: la reclamación usa
-    `FOR UPDATE SKIP LOCKED` y un lease, y el *fetch-through* de §1.7 usa la misma
+    `FOR UPDATE SKIP LOCKED` y un lease, y el *fetch-through* usa la misma
     condición `reclamable`, así que una fila se descarga una sola vez.
     """
 
@@ -410,7 +410,7 @@ class ArtworkFetcher:
         dev_fetch_delay_seconds: float = 0.0,
         make_room: Callable[[], Awaitable[int]] | None = None,
     ) -> None:
-        # Desalojo LRU de un lote (S12): se intenta una vez antes de negarse por presupuesto.
+        # Desalojo LRU de un lote: se intenta una vez antes de negarse por presupuesto.
         self._make_room = make_room
         # Sólo para el paquete de prueba del owner: la configuración ya lo
         # deja a 0 fuera de desarrollo.
@@ -476,7 +476,7 @@ class ArtworkFetcher:
         """Adelanta la descarga de una fila `pending`/`failed` y espera `wait_seconds` como mucho.
 
         Reutiliza el paso 2 para **esa** fila: sólo si es reclamable (calendario de
-        reintentos y lease respetados, R-M3) y hay hueco de portadas para su host. Si no
+        reintentos y lease respetados) y hay hueco de portadas para su host. Si no
         llega a tiempo la descarga sigue en segundo plano (no se cancela con `wait_for`).
         Quien llama relee la fila después.
         """
@@ -646,9 +646,9 @@ class ArtworkFetcher:
             await self._on_duplicate_hash(claim, survivor_id)
 
     async def _refuses_for_budget(self, new_bytes: int) -> bool:
-        """M3: se comprueba **antes** de publicar. Un aviso en el registro, nunca silencioso.
+        """Se comprueba **antes** de publicar. Un aviso en el registro, nunca silencioso.
 
-        Si no cabe, se pide un desalojo LRU de un lote (S12) y se mide **una** vez más.
+        Si no cabe, se pide un desalojo LRU de un lote y se mide **una** vez más.
         """
         if not await self._exceeds_limits(new_bytes):
             return False
@@ -679,7 +679,7 @@ class ArtworkFetcher:
             )
 
     async def _on_duplicate_hash(self, claim: ClaimedArtwork, survivor_id: UUID | None) -> None:
-        """Colapso por hash (spec §1.5): otra fila ya tiene este contenido.
+        """Colapso por hash: otra fila ya tiene este contenido.
 
         La fila reclamada pasa a alias de la superviviente. Si no se puede (la
         superviviente desapareció entre medias o es ella misma un alias), se pospone

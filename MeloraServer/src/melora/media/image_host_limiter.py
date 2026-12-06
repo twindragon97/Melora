@@ -1,4 +1,4 @@
-"""Limitador de los hosts de imagen (m27-artwork [DA-5], S4b1).
+"""Limitador de los hosts de imagen.
 
 De la instancia (la API es un único proceso, `api_entrypoint.py:124`), en
 memoria. Es independiente del freno de 429 de YouTube Music y de los
@@ -11,10 +11,10 @@ limitadores de descargas: no los alimenta ni se alimenta de ellos.
 - Freno por host: un 429, un 403 o un 5xx (lo avisa quien descarga con
   `report_throttled`) frena ese host 30 s, y se duplica en cada repetición
   hasta 10 min. Un host frenado no recibe cupos; no se espera a que se levante.
-- `has_slot_now` y `try_acquire` no esperan nunca: la espera acotada de §1.9
+- `has_slot_now` y `try_acquire` no esperan nunca: la espera acotada
   no espera si no hay hueco inmediato.
 
-Este módulo no descarga ni sabe de `ImageFetcher`; lo cablean S4b2 y S5a.
+Este módulo no descarga ni sabe de `ImageFetcher`; lo cablean quienes lo usan.
 """
 
 from __future__ import annotations

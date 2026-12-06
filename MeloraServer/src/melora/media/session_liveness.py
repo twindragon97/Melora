@@ -2,11 +2,11 @@
 
 Distinto de `identity/session_validation.py:SessionValidator`: aquel valida un
 access token y busca por su hash; el ticket no lleva access token, lleva un
-`session_id`. "Viva" es la misma condición única de todo el servidor
-(M4 §2.1): sin `revoked_at`, sin haber llegado a `expires_at`, y con la cuenta
+`session_id`. "Viva" es la misma condición única de todo el servidor:
+sin `revoked_at`, sin haber llegado a `expires_at`, y con la cuenta
 `active`. Cerrar sesión o desactivar al usuario corta así la reproducción.
 
-Además, el usuario debe conservar `playback.use` (D-121, ADR-0006 §9 regla 13).
+Además, el usuario debe conservar `playback.use`.
 El permiso se mira al emitir el ticket, pero el ticket vive hasta 6 h: sin
 esta comprobación, retirar el permiso no cortaba nada mientras que cerrar
 sesión sí, y esa asimetría no tiene motivo. La autoridad sobre qué permisos
@@ -14,7 +14,7 @@ tiene alguien sigue siendo `resolve_permissions`; aquí solo se le dan el rol y
 las concesiones leídos en la misma consulta que la sesión, sin repetir en SQL
 el mapeo rol -> permisos.
 
-Se consulta la base en cada petición, sin caché: la garantía de ADR-0006 §9.2
+Se consulta la base en cada petición, sin caché: la garantía
 es "menos de un segundo", y una caché con TTL la rompería.
 
 El `sub` del ticket se compara con el dueño de la sesión: un ticket cuyo

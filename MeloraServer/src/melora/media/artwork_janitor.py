@@ -1,12 +1,12 @@
-"""Bucle `artwork-janitor`: promoción y desalojo de carátulas (m27-artwork §1.11, S12, [DA-3]).
+"""Bucle `artwork-janitor`: promoción y desalojo de carátulas.
 
 Sólo escribe `melora_app` (SELECT/INSERT/UPDATE, sin DELETE): la fila de `artwork`, sus
-fuentes y su BlurHash **no se borran nunca** (D-246.2). Desalojar es devolver la fila a
-`pending` con `content_hash` NULL y `evicted_at` puesto ([DA-4]); lo único que desaparece
+fuentes y su BlurHash **no se borran nunca**. Desalojar es devolver la fila a
+`pending` con `content_hash` NULL y `evicted_at` puesto; lo único que desaparece
 son los **ficheros**, y sólo **después** del `COMMIT`.
 
 La consulta de referencias lee tablas privadas de usuario (likes, historial, listas...) pero
-sólo devuelve ids de `artwork`: nada de usuarios sale de este módulo (L3), y ninguna columna
+sólo devuelve ids de `artwork`: nada de usuarios sale de este módulo, y ninguna columna
 nueva se expone en la red.
 """
 
@@ -52,7 +52,7 @@ LRU_BATCH_SIZE: Final = 50
 #: Cota de lotes por pasada, para que ni un error de datos ni una base enorme la alarguen sin fin.
 MAX_BATCHES_PER_PASS: Final = 200
 
-# --- La consulta de referencias, con el alias resuelto (R-H1) --------------------------
+# --- La consulta de referencias, con el alias resuelto --------------------------
 # Pistas con algo propio de algún usuario. Una sola definición: la usan la promoción y el
 # `NOT EXISTS` del desalojo.
 _REFERENCED_TRACKS = (
@@ -63,7 +63,7 @@ _REFERENCED_TRACKS = (
 )
 
 # Cada eslabón de la cadena de una pista referenciada (pista, álbumes, artista principal de
-# la pista y de sus álbumes): la herencia de D-246.1. `artwork_id` es el valor **crudo**, que
+# la pista y de sus álbumes): la herencia de carátula. `artwork_id` es el valor **crudo**, que
 # puede apuntar a un alias.
 _RAW_REFERENCES = f"""
     SELECT t.artwork_id AS artwork_id FROM track t
@@ -122,7 +122,7 @@ _PROMOTE_SQL = text(
 
 
 def _eviction_sql(extra_condition: str, order_by: str) -> str:
-    """La sentencia de desalojo ([DA-3]): bloquea, **y vuelve a comprobar la referencia en la
+    """La sentencia de desalojo: bloquea, **y vuelve a comprobar la referencia en la
     propia sentencia que marca la fila**, no sólo al elegirla.
 
     `RETURNING` devuelve el hash **anterior** (el de `picked`): es el de los ficheros que
@@ -160,8 +160,8 @@ _EVICT_EXPIRED_SQL = text(
 # Presupuesto: las menos recientes primero, caducadas o no.
 _EVICT_LRU_SQL = text(_eviction_sql("", "a.last_accessed_at ASC, a.id ASC"))
 
-# Tras el desalojo otra fila puede haber publicado el mismo hash (vuelta con el hash de otra,
-# §1.5): sus ficheros ya no son huérfanos.
+# Tras el desalojo otra fila puede haber publicado el mismo hash (vuelta con el hash de otra):
+# sus ficheros ya no son huérfanos.
 _HASH_IN_USE_SQL = text("SELECT 1 FROM artwork WHERE content_hash = :content_hash LIMIT 1")
 
 

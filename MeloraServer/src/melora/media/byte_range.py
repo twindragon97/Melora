@@ -1,10 +1,10 @@
-"""Decisión de `Range` / `If-Range` / `If-None-Match` de ADR-0008 §5.2.
+"""Decisión de `Range` / `If-Range` / `If-None-Match`.
 
 Pura: recibe las cabeceras ya leídas como texto y el tamaño de la entidad, y
 devuelve qué hay que responder. No conoce HTTP más allá de la gramática de
 esas tres cabeceras, para poder probarse sin servidor.
 
-Lo que **no** se implementa, por decisión del ADR:
+Lo que **no** se implementa, por decisión de diseño:
 
 - `multipart/byteranges`: un rango múltiple se responde con la entidad
   completa (RFC 9110 §14.2 lo permite: el servidor puede ignorar `Range`).

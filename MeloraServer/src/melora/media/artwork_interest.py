@@ -1,11 +1,11 @@
-"""Registro de interés por sesión en carátulas (M27 S11b, spec §1.10).
+"""Registro de interés por sesión en carátulas.
 
 Dice qué sesión espera el cambio de qué carátula, para que el *hub* mande `artwork.changed`
-**sólo** a los streams que lo anotaron (D-46/D-47/D-83: el interés de una sesión nunca provoca
+**sólo** a los streams que lo anotaron (el interés de una sesión nunca provoca
 un evento a otra sesión ni a otro usuario, ni siquiera a otra sesión del mismo usuario).
 
 Vive en la memoria de la instancia: hay un solo proceso, no hace falta tabla. Tras un
-reinicio se pierde y el cliente lo recupera al reabrir el stream (R-M4), porque la renovación
+reinicio se pierde y el cliente lo recupera al reabrir el stream, porque la renovación
 vuelve a anotar.
 
 Cada anotación dura `INTEREST_TTL_SECONDS` y cada sesión guarda como mucho

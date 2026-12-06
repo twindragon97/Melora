@@ -3,7 +3,7 @@
 Lo que se persiste no es «el resultado»: es **el razonamiento**. Invariante 4
 del contrato: *toda decisión automática debe ser reproducible a partir del
 desglose guardado*. Por eso se escriben también los candidatos descartados con
-su motivo -- §13.3.3 y §5.2 --, y el objetivo tal y como se buscó, aunque sea
+su motivo, y el objetivo tal y como se buscó, aunque sea
 redundante con el catálogo: los datos del catálogo pueden cambiar, y entonces la
 decisión dejaría de poder explicarse.
 
@@ -141,7 +141,7 @@ async def record_candidates(
     Separado de `save` para el runner de importaciones, cuyo expediente nace
     `queued` con la fila y recibe sus candidatos cuando el resolvedor lo procesa.
     """
-    # El elegido va primero, pero desde M7 S3 su `rank` es su posición en
+    # El elegido va primero, pero su `rank` es su posición en
     # `ranked` y **no** es 0 si hay ocupados por encima: al elegido lo
     # identifica `match_resolution.chosen_video_id` (migración `0015`), no el
     # `rank`.
@@ -255,14 +255,13 @@ async def record_confirmed_match(
     `ON CONFLICT` actualiza en vez de insertar otra fila: el índice único deja
     una grabación por pista, y una segunda fila dejaría la identidad ambigua.
 
-    **Y la actualización es condicional** (hallazgo F1 de la auditoría de M12).
-    Antes no lo era, y como 28 de cada 30 pistas se resuelven solas, casi nunca
-    queda un expediente pendiente que corte el camino: cada nuevo
-    `POST /resolution` volvía a resolver y sobreescribía la identidad. Un
-    `matched_manual` que una persona había revisado quedaba degradado a
-    `matched_auto` apuntando a lo que YouTube Music devolviera ese día, y
-    cualquier usuario deshacía la revisión de otro sin querer y sin dejar
-    rastro.
+    **Y la actualización es condicional.** Como casi todas las pistas se
+    resuelven solas, casi nunca queda un expediente pendiente que corte el
+    camino: sin condición, cada nuevo `POST /resolution` volvería a resolver y
+    sobreescribiría la identidad. Un `matched_manual` que una persona hubiera
+    revisado quedaría degradado a `matched_auto` apuntando a lo que YouTube
+    Music devolviera ese día, y cualquier usuario deshacería la revisión de otro
+    sin querer y sin dejar rastro.
 
     La precedencia la aplica `confidence_rank` (migración `0015`), que vive en
     la base: `asserted` > `matched_manual` > `matched_auto`. Así no depende de
@@ -316,11 +315,10 @@ async def read_state(
     """El estado de un expediente **de un usuario**, o `None`.
 
     `requested_by_user_id` es obligatorio y sin valor por defecto a propósito
-    (hallazgo M11-7). La versión anterior no lo pedía, y eso la convertía en un
-    primitivo de IDOR listo para usar: en cuanto M12 exponga un
-    `GET /resolutions/{id}`, el aislamiento de D-34 dependería de que quien
-    escriba la ruta se acuerde de añadir el filtro. Pedirlo en la firma hace que
-    olvidarlo sea un error de tipos y no un descuido.
+    para que no sea un primitivo de IDOR listo para usar: si fuera opcional, el
+    aislamiento entre usuarios dependería de que quien escriba la ruta se
+    acuerde de añadir el filtro. Pedirlo en la firma hace que olvidarlo sea un
+    error de tipos y no un descuido.
 
     `None` significa «sin dueño» -- una importación de sistema, una
     reconciliación --, y entonces solo se encuentran los expedientes sin
@@ -346,13 +344,12 @@ async def confirmed_identity_of(
     """`(video_id, confidence)` si esta pista ya tiene identidad, o `None`.
 
     Sin filtro por usuario, y es correcto: `track_recording` es la pool
-    **compartida** (D-03), no estado privado. Lo privado es quién pidió qué, y
+    **compartida**, no estado privado. Lo privado es quién pidió qué, y
     eso vive en el expediente.
 
-    Existe por el hallazgo F1: volver a resolver una pista ya identificada
-    costaba seis llamadas al proveedor para llegar al mismo sitio, y en el peor
-    caso cambiaba la identidad. Preguntar primero es más barato **y** más
-    seguro.
+    Existe porque volver a resolver una pista ya identificada cuesta seis
+    llamadas al proveedor para llegar al mismo sitio, y en el peor caso cambia
+    la identidad. Preguntar primero es más barato **y** más seguro.
     """
     row = (
         await connection.execute(_SELECT_CONFIRMED_IDENTITY_SQL, {"track_id": track_id})
@@ -363,13 +360,13 @@ async def confirmed_identity_of(
 def is_pending(state: str) -> bool:
     """Si el expediente sigue esperando a que alguien elija.
 
-    Función con nombre en vez de una comparación suelta porque M12 añadirá
-    estados (`expired`, `dismissed`) y la pregunta «¿sigue pendiente?» tiene que
-    tener **una** respuesta, no una por sitio donde se compare.
+    Función con nombre en vez de una comparación suelta para que la pregunta
+    «¿sigue pendiente?» tenga **una** respuesta, no una por sitio donde se
+    compare.
     """
     return state == ResolutionState.NEEDS_CHOICE.value
 
-#: El expediente entero, para la pantalla de M12. Los candidatos aparte, porque
+#: El expediente entero, para la pantalla del expediente. Los candidatos aparte, porque
 #: una sola consulta con `JOIN` repetiría la cabecera por cada fila.
 _SELECT_RESOLUTION_SQL = text(
     "SELECT id, track_id, target_title, target_artists, target_album, "
@@ -506,7 +503,7 @@ def mark_occupied_at_read(
 ) -> dict[str, object]:
     """Copia del expediente con los ocupados al leer marcados como descartados.
 
-    ADR-0020 §4.1.4. **Toda** fila cuyo `video_id` es ahora de otra pista sale
+    **Toda** fila cuyo `video_id` es ahora de otra pista sale
     con `taken_by_other_track`, tenga o no un motivo de filtro guardado
     (revisión (e)): si se dejara el de filtro, una descartada por palabra
     negativa -- elegible a mano -- se seguiría ofreciendo y cada toque daría
@@ -554,7 +551,7 @@ async def read_dossier(
 ) -> dict[str, object] | None:
     """El expediente y sus candidatos, **de un usuario**, o `None`.
 
-    Devuelve filas crudas y no objetos de dominio a propósito: lo que M12
+    Devuelve filas crudas y no objetos de dominio a propósito: lo que se
     enseña son los datos tal y como se decidieron, y reconstruir un
     `ScoredCandidate` aquí obligaría a inventar los campos que el candidato
     tenía y la fila no guarda. La capa HTTP les da forma; el dominio ya hizo su
@@ -583,7 +580,7 @@ async def read_dossier(
 class OpenPick:
     """Un pick abierto de este usuario: de identidad sobre una pista, o de importación sin pista.
 
-    Un pick de importación (M20 [DM-9]) no tiene `track_id` ni `variant_key`; lleva el
+    Un pick de importación no tiene `track_id` ni `variant_key`; lleva el
     `display_snapshot` de su expediente (`target_*`). Uno de identidad lo deja en `None`.
     """
 
@@ -614,7 +611,7 @@ _LIST_OWN_IMPORT_PICKS_SQL = text(
     "ORDER BY r.created_at, r.id"
 )
 
-# Picks de un `loved` de Last.fm (M22b S4e): expedientes sin pista que aún tienen su ítem en
+# Picks de un `loved` de Last.fm: expedientes sin pista que aún tienen su ítem en
 # `lastfm_loved_item` del propio usuario; el `EXISTS` deja fuera los huérfanos tras desvincular.
 _LIST_OWN_LOVED_PICKS_SQL = text(
     "SELECT r.id AS resolution_id, r.target_title, r.target_artists, r.target_duration_s "
@@ -648,7 +645,7 @@ def _import_display_snapshot(row) -> dict[str, object]:
 async def list_own_open_picks(
     connection: AsyncConnection, *, user_id: uuid.UUID
 ) -> list[OpenPick]:
-    """Los picks de identidad abiertos **pedidos por este usuario** (D-83), con
+    """Los picks de identidad abiertos **pedidos por este usuario**, con
     su `resolution_id`; versión sin acotar por pista de `find_pending_track_ids`.
     """
     rows = await connection.execute(
@@ -704,7 +701,7 @@ async def find_pending_track_ids(
     connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
 ) -> frozenset[uuid.UUID]:
     """Versión por lote de `find_pending_for_track`: qué pistas tienen un pick de
-    identidad abierto **pedido por este usuario** (nunca el de otro, D-83).
+    identidad abierto **pedido por este usuario** (nunca el de otro).
     """
     if not track_ids:
         return frozenset()
@@ -719,7 +716,7 @@ async def find_pending_track_ids(
     return frozenset(row.track_id for row in rows)
 
 
-# --- Expedientes de importación (M20 S5a) ----------------------------------------------
+# --- Expedientes de importación ----------------------------------------------
 
 _OPEN_IMPORT_STATES = "'queued', 'transient_failure'"
 
@@ -737,9 +734,8 @@ _FIND_RESOLVED_MAPPING_SQL = text(
     "ORDER BY (state = 'resolved_manual') DESC, created_at, id LIMIT 1"
 )
 
-# Rellenar la casilla de una fila ya existente NO sube `playlist.revision` (ADR-0032 §2,
-# enmienda de ADR-0023 §2): una importación grande resolviéndose en segundo plano haría
-# fallar con 409 cada edición del usuario.
+# Rellenar la casilla de una fila ya existente NO sube `playlist.revision`: una
+# importación grande resolviéndose en segundo plano haría fallar con 409 cada edición del usuario.
 _FILL_ITEMS_SQL = text(
     "UPDATE playlist_item SET track_id = :track_id, resolution_id = :target_resolution_id "
     "WHERE resolution_id = :resolution_id AND track_id IS NULL"
@@ -854,7 +850,7 @@ async def settle_chosen_trackless(
     Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba pendiente (otra elección ganó)
     y no se escribió nada. No sube `playlist.revision`.
     """
-    # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
+    # El expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
     track_id = await lock_live_track_id(connection, track_id)
     updated = await connection.execute(
         _SETTLE_CHOSEN_TRACKLESS_SQL,
@@ -880,7 +876,7 @@ async def settle_queued(
     abierto (otro camino lo resolvió) y no se escribió nada.
     """
     if track_id is not None:
-        # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
+        # El expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
         track_id = await lock_live_track_id(connection, track_id)
     updated = await connection.execute(
         _SETTLE_QUEUED_SQL,

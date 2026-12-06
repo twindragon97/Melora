@@ -1,6 +1,6 @@
 """Autoriza una petición de bytes de audio presentada con un MediaTicket.
 
-Junta las dos mitades que ADR-0006 §9 separa: la firma y el alcance
+Junta las dos mitades que se separan: la firma y el alcance
 (`verify_media_ticket`, sin base de datos) y la sesión viva
 (`MediaSessionLiveness`, con ella). Va **siempre en la aplicación** y antes de
 resolver el rango: un proxy que cacheara por
