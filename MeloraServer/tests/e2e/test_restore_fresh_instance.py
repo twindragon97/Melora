@@ -8,6 +8,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import warnings
 from pathlib import Path
 
 import pytest
@@ -84,6 +85,20 @@ def volume_key_hash(volume: str, filename: str = "secret.key") -> str:
     return output.split()[0]
 
 
+def remove_key_volume(volume: str) -> None:
+    """Retira el volumen con la copia de la clave; si no puede, lo dice en vez de dejarlo huérfano sin aviso.
+
+    Un `compose run` cortado por tiempo deja vivo su contenedor con el volumen montado, y `down -v` de la pila
+    no lo retira porque no es un volumen del proyecto.
+    """
+    holders = docker("ps", "-aq", "--filter", f"volume={volume}").stdout.split()
+    if holders:
+        subprocess.run(["docker", "rm", "-f", *holders], capture_output=True, check=False)
+    removed = subprocess.run(["docker", "volume", "rm", "-f", volume], capture_output=True, text=True, check=False)
+    if removed.returncode != 0:
+        warnings.warn(f"No se pudo retirar el volumen {volume} con la clave de prueba: {removed.stderr.strip()}")
+
+
 @pytest.fixture(scope="module")
 def source(compose_stack_factory):
     stack = compose_stack_factory()
@@ -98,8 +113,8 @@ def test_backup_of_one_instance_restores_into_a_fresh_one(source, compose_stack_
     assert any(exported.iterdir())
 
     # Paso 1 del procedimiento: B se instala y arranca una vez (genera su propia clave) y luego se paran
-    # `api` y `worker`. El Owner de B comparte usuario y contraseña con el de A sólo para poder iniciar sesión
-    # después: los datos del Owner tienen que venir de la copia, no del arranque.
+    # `api` y `worker`. Cada pila genera su propia contraseña de Owner: que la de A valga en B al final sólo
+    # puede venir de la copia. Pasarle a B la contraseña de A dejaría vacía esa comprobación.
     fresh = compose_stack_factory(start=False)
     fresh.up()
     fresh.compose("stop", "api", "worker", timeout=300)
@@ -153,7 +168,7 @@ def test_backup_of_one_instance_restores_into_a_fresh_one(source, compose_stack_
         assert volume_key_hash(f"{fresh.project}_keyring") == source_key_hash
         assert volume_key_hash(f"{fresh.project}_keyring", set_aside[0]) == own_key_hash
     finally:
-        subprocess.run(["docker", "volume", "rm", "-f", key_volume], capture_output=True, check=False)
+        remove_key_volume(key_volume)
 
     try:
         fresh.up()

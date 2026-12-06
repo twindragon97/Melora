@@ -7305,3 +7305,16 @@ aviso. Paridad pendiente.
   - un Ctrl-C a mitad de apartar el diario del destino aconseja apartarlo aunque quizá ya se apartó;
   - si el punto de control de la copia no se puede devolver tras una interrupción, la red no lo menciona (anterior a
     este arreglo).
+
+**O. La batería en Linux y la e2e del traslado: lo que se deja a propósito** (revisión y auditoría de
+`4051b33e..a178e011`, ambas PASS, 2026-12-06).
+- La batería de unidad no corre en Linux en ningún sitio de forma habitual: no hay CI con pytest. Medida a mano en un
+  contenedor (imagen e2e, uid 1000, pytest en un volumen aparte) sacó cinco rojas del llavero que Windows no veía
+  (arregladas en `a178e011`). Repetirla antes de cada release o montar un CI Linux.
+- Si el borrado del temporal falla **después** de publicar la clave (`keyring.py`, `_generate_and_write_key` e
+  `install_key`), queda una segunda copia 0600 de la clave en el llavero y sólo un aviso en el log.
+- `read_key_source`: si `os.fdopen` fallara tras el `S_ISREG` se perdería el descriptor (no ocurre con un fichero
+  regular). `O_NOFOLLOW` sólo protege el último componente de `--key-file`; la ruta la da el operador.
+- La e2e elige la copia más reciente por orden de nombre (vale con un solo directorio de instancia) y deja las copias
+  exportadas (sin clave) en el `tmp_path` de pytest. No se probó la variante del README con bind-mount de un fichero
+  del anfitrión, sólo el volumen con nombre.
