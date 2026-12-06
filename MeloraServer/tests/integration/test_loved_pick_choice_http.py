@@ -1,4 +1,4 @@
-"""M22b I-S7c: elegir un pick de loved por HTTP da el like al instante, sin turno del runner.
+"""Elegir un pick de loved por HTTP da el like al instante, sin turno del runner.
 
 `create_app` real con la ruta `POST /api/v1/resolutions/{id}/choice`. Sólo se sustituyen los bordes de red
 (la materialización de la pista) con los dobles de `test_playlist_import_choice_smoke`. Los ítems, señales
@@ -211,7 +211,7 @@ async def test_elegir_en_un_expediente_de_importacion_no_toca_ningun_item_de_lov
     assert await h.rows("SELECT 1 FROM track_like WHERE user_id = :u", u=user) == []
 
 
-# 3b. Aislamiento entre usuarios (A50) ----------------------------------------------------------------
+# 3b. Aislamiento entre usuarios ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("video_id", [VIDEO_ID, None], ids=["elegir", "descartar"])

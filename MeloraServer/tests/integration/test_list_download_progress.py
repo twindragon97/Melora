@@ -1,8 +1,7 @@
 """Las filas de lista llevan el progreso del job propio `downloading`.
 
 Un job `downloading` con bytes sembrados: quien lo pidió ve `download_progress`
-en el álbum y en su playlist; otro usuario, con las mismas pistas, ve `null`
-(D-83).
+en el álbum y en su playlist; otro usuario, con las mismas pistas, ve `null`.
 """
 
 from __future__ import annotations
@@ -152,7 +151,7 @@ async def test_album_y_playlist_llevan_el_progreso_propio_y_no_el_ajeno(
     assert owner_album_row["availability"] == "downloading"
     assert owner_album_row["download_progress"] == expected
     assert owner_playlist_row["download_progress"] == expected
-    # M14 QF3: el job propio vivo lo marca; el ajeno no.
+    # El job propio vivo lo marca; el ajeno no.
     assert owner_album_row["acquisition_job"] is True
     assert owner_playlist_row["acquisition_job"] is True
     assert stranger_album.json()["items"][0]["acquisition_job"] is False
@@ -177,7 +176,7 @@ def _notice(job_id: uuid.UUID, *, attempt_no: int) -> ProgressNotice:
 async def test_playlist_sirve_el_aviso_del_intento_actual_con_fase_y_no_el_de_otro_intento(
     test_db_env: Settings,
 ) -> None:
-    """M19 S7a2: las filas de las listas aplican la misma proyección que `view=rows`."""
+    """Las filas de las listas aplican la misma proyección que `view=rows`."""
     _, track_id, variant_key = await _seed_album_con_una_pista(test_db_env)
     owner, owner_id = await _account(test_db_env, "propia")
     job_id = await _seed_downloading_job(

@@ -1,4 +1,4 @@
-"""Álbum opcional y desempate de `load_local_track_metadata` (S14, ADR-0020 §1.1)."""
+"""Álbum opcional y desempate de `load_local_track_metadata`."""
 
 from __future__ import annotations
 

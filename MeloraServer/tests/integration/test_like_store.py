@@ -1,6 +1,4 @@
-"""Store de likes (M10 S3, `0027`) contra PostgreSQL real, con el rol `melora_app`.
-
-Es la prueba corta de S3; la integración completa del milestone es T1.
+"""Store de likes (`0027`) contra PostgreSQL real, con el rol `melora_app`.
 """
 
 from __future__ import annotations

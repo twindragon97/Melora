@@ -1,8 +1,8 @@
-"""`GET /me/library/summary` (M10 S11) contra PostgreSQL real.
+"""`GET /me/library/summary` contra PostgreSQL real.
 
-Prueba corta de S11: el borrado en blando de una playlist no cuenta, una pista
+El borrado en blando de una playlist no cuenta, una pista
 likeada sin audio sí, y el resumen de un usuario no se mueve con lo que guarda
-otro. El resto de la integración del milestone es T2.
+otro.
 """
 
 from __future__ import annotations

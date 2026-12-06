@@ -1,4 +1,4 @@
-"""Carreras de la purga de loved contra PostgreSQL real (M22b I8c), spec `m22b-s8-purge.md` §2.
+"""Carreras de la purga de loved contra PostgreSQL real.
 
 Quien purga bloquea el vínculo (`FOR UPDATE`) y después ítems -> expedientes -> sync. `open_case` y `seed_user`
 corren con el rol `api` y no deben dejar un expediente abierto sin ítem ni recrear `lastfm_loved_sync`.

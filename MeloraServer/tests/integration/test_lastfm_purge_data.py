@@ -1,4 +1,4 @@
-"""`melora lastfm purge-data` contra PostgreSQL real (M23b S16c, D-64, spec m23b-generation §10).
+"""`melora lastfm purge-data` contra PostgreSQL real.
 
 Es una purga de instancia: borra de todos los usuarios y de las cachés compartidas. Cada prueba empieza
 purgando para que los recuentos exactos no dependan de lo que dejaran otras pruebas en `melora_ci`.
@@ -58,8 +58,8 @@ def instance_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         # el primer hueco y exige que el fichero cuadre con el espejo. Al redirigir el directorio de instancia a un
         # `tmp_path` vacio, el espejo lleva las filas que siembra la propia prueba y el fichero esta vacio, asi que
         # NO PUEDE cuadrar por construccion -- no es un defecto del vaciado, es el precio de redirigir el
-        # directorio. Antes de M25 P6 esto se tragaba en silencio (`FileNotFoundError` capturado); ahora el purgado
-        # comprueba el retorno del vaciado, y por eso aqui hace falta decirlo explicitamente en vez de ignorarlo.
+        # directorio. El purgado comprueba el retorno del vaciado, y por eso aqui hace falta decirlo
+        # explicitamente en vez de ignorarlo.
         return 10**6
 
     monkeypatch.setattr(instance_purge, "flush", flush_everything)

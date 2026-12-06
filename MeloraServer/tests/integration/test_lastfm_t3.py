@@ -1,4 +1,4 @@
-"""M21 T3 (spec `m21-lastfm-link.md` §5): el *callback* público de Last.fm por HTTP real.
+"""El *callback* público de Last.fm por HTTP real.
 
 Reutiliza la pila de `test_lastfm_t2` (`create_app` real contra `melora_ci`, doble del cliente de
 Last.fm). El trabajo del callback corre como tarea posterior a la respuesta; con `ASGITransport` esa

@@ -1,9 +1,9 @@
-"""M21 T4 (spec `m21-lastfm-link.md` §5): el sondeo del worker contra `melora_ci`.
+"""El sondeo del worker contra `melora_ci`.
 
 `LinkPoller` corre con el motor del rol `melora_worker` (`create_worker_engine`), de modo que los GRANT de la
 migración 0044 se prueban de verdad: el worker lee `(user_id, status)` de `lastfm_link`, inserta y borra, y
 no puede leer `session_key_ciphertext`. Las comprobaciones de estado se hacen con el motor del propietario.
-Sólo el cliente de Last.fm es un doble (el de T2).
+Sólo el cliente de Last.fm es un doble (el de `test_lastfm_t2`).
 """
 
 from __future__ import annotations
@@ -149,7 +149,7 @@ async def test_exito_vincula_cifrado_borra_el_pendiente_y_avisa_linked(stack: St
     assert harness.changes == [(user_id, "linked")]
 
     # Desde la 0045 el worker lee la clave de sesión cifrada para poder enviar, y
-    # desde la 0046 también el nombre visible, porque las lecturas `user.*` de M23a lo necesitan.
+    # desde la 0046 también el nombre visible, porque las lecturas `user.*` lo necesitan.
     async with harness.engine.connect() as connection:
         visible = await connection.execute(
             text("SELECT user_id, status, session_key_ciphertext, lastfm_username FROM lastfm_link WHERE user_id = :u"),

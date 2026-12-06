@@ -1,4 +1,4 @@
-"""M22b I4 (spec `m22b-loved-sync.md` §4.1 y §4.2): el bloque `loved_sync` y «Sync now» por HTTP real.
+"""El bloque `loved_sync` y «Sync now» por HTTP real.
 
 Arnés de `test_lastfm_t2`: `create_app` real, rol de la aplicación para el SQL de la API y el propietario
 sólo para sembrar y leer. Los ítems y las filas de sincronización se siembran directamente.

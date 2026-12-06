@@ -1,6 +1,6 @@
-"""Encolar loves desde `PUT/DELETE` de like (M22 S11a), contra PostgreSQL real con el rol `app`.
+"""Encolar loves desde `PUT/DELETE` de like, contra PostgreSQL real con el rol `app`.
 
-Cubre spec m22 §6 (filas de ruta de like), D-294.1 y L-1/L-2 en lo que toca a encolar.
+Cubre lo que se encola en las rutas de like.
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ async def test_put_repetido_no_encola_otra_vez(
 async def test_unlike_sin_sent_ni_cola_no_encola(
     test_db_env: Settings, track_id: uuid.UUID, created_users: list[uuid.UUID]
 ) -> None:
-    # Like anterior a vincular (D-294.1): el like existe, pero Last.fm nunca lo supo.
+    # Like anterior a vincular: el like existe, pero Last.fm nunca lo supo.
     async with _client() as client:
         user, headers = await _login(test_db_env, client, created_users)
         await _put(client, headers, track_id)

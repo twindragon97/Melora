@@ -1,4 +1,4 @@
-"""Visibilidad de M8 (escuchas, historial y Recently played) contra PostgreSQL real.
+"""Visibilidad de escuchas, historial y Recently played contra PostgreSQL real.
 
 Una pista sin audio y sin solicitud viva del usuario y un artista oculto
 responden como si no existieran; el historial, en cambio, es

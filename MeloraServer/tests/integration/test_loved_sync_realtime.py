@@ -1,4 +1,4 @@
-"""M22b I2d: aviso `melora_loved_sync` real, relectura `read_loved_sync` con el rol app y listener de extremo a extremo."""
+"""Aviso `melora_loved_sync` real, relectura `read_loved_sync` con el rol app y listener de extremo a extremo."""
 
 from __future__ import annotations
 

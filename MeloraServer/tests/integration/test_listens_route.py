@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/listens` (M8 S1-S3, T1) contra PostgreSQL real.
+"""`POST /api/v1/me/listens` contra PostgreSQL real.
 
 El CHECK `ck_listen_counts` y los permisos de `app` sobre `listen` (sin UPDATE
 ni DELETE) ya los cubre `test_migrations.py::test_0023_...`; no se duplican.

@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/storage` con la aplicacion real y auth/roles reales (M16 T2).
+"""`GET /api/v1/admin/status/storage` con la aplicacion real y auth/roles reales.
 
 Mismo andamiaje que `test_admin_audit_route.py`: cuentas insertadas con el rol
 pedido y token sembrado en `session`. El `media_root` es un directorio temporal

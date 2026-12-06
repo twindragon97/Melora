@@ -1,11 +1,11 @@
-"""Fase B del `LovedSyncRunner` contra PostgreSQL real con el rol app (M22b I2b).
+"""Fase B del `LovedSyncRunner` contra PostgreSQL real con el rol app.
 
 El propietario siembra; stores, resolvedor, servicio de resolucion, cupo de YouTube Music, escritor de likes
 y runner corren con el motor de `melora_app`. Solo se falsean la busqueda en YouTube Music (`rank_candidates`)
 y la preparacion del plan (que devuelve un `MaterializationPlan` REAL), como en `test_loved_system_materialize.py`.
 Cada escenario es una llamada a `run_phase_b`.
 
-A14 (`resolve_queued(cap=0)` sin `system_actor` no materializa) ya lo cubre
+Que `resolve_queued(cap=0)` sin `system_actor` no materialice ya lo cubre
 `test_loved_system_materialize.py::test_sin_modo_sistema_el_tope_cero_impide_el_alta`; no se repite aqui.
 
 Que el sello de demanda caduca se prueba a nivel de store en `test_ytm_budget_classes.py`
@@ -59,7 +59,7 @@ _EXHAUST_BUDGET = (
 
 
 class RaisingResolver:
-    """Un resolvedor que lanza: lo que atrapa la red F1."""
+    """Un resolvedor que lanza: lo que atrapa la red."""
 
     async def resolve(self, item: LovedItem, *, now: datetime, jitter: float):
         raise RuntimeError("fallo del resolvedor")
@@ -290,7 +290,7 @@ async def test_confianza_alta_resuelve_materializa_sin_descarga_y_da_el_like_en_
     assert row["track_id"] == track_ids[0]
     jobs = await h.rows("SELECT count(*) AS n FROM acquisition_job WHERE track_id = :t", t=track_ids[0])
     assert jobs[0]["n"] == 0, "el alta de un loved no pide descarga"
-    # D-319 punto 2: el like se da en el mismo turno, con la fecha del love y sin pasar por la cola.
+    # El like se da en el mismo turno, con la fecha del love y sin pasar por la cola.
     assert [(r["track_id"], r["liked_at"]) for r in await h.likes(user)] == [(track_ids[0], LOVED_AT)]
     assert row["like_outcome"] == "imported"
     assert await h.queue(user) == []
@@ -332,7 +332,7 @@ async def test_sin_candidatos_deja_no_match(h: Harness) -> None:
     assert await h.likes(user) == []
 
 
-# 4. Red F1 -------------------------------------------------------------------------------------------
+# 4. Red ante un resolvedor que lanza -------------------------------------------------------------------------------------------
 
 
 async def test_resolvedor_que_lanza_asienta_transient_y_deja_de_ser_reservable(h: Harness) -> None:

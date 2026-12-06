@@ -1,4 +1,4 @@
-"""`PostgresSignalStore` contra PostgreSQL real (M23a S6i): el SQL de las señales de Last.fm.
+"""`PostgresSignalStore` contra PostgreSQL real: el SQL de las señales de Last.fm.
 
 El store se ejecuta con el rol del worker, que es quien lo usará: si le faltara un permiso (por
 ejemplo el `UPDATE` de columna que exige `FOR SHARE` sobre `lastfm_link`) fallaría aquí. El propietario
@@ -173,7 +173,7 @@ async def test_vinculo_no_linked_descarta(h: Harness) -> None:
     assert await h.rows(guard) == set()
 
 
-# 2. Regla del vacio (DM-7) --------------------------------------------------------------------------
+# 2. Regla del vacio --------------------------------------------------------------------------
 
 
 async def test_primer_vacio_conserva_segundo_borra(h: Harness) -> None:
@@ -479,7 +479,7 @@ async def test_barrido_vacio_sin_previos_no_escribe(h: Harness) -> None:
 async def test_alta_incremental_durante_barrido_vacio_no_borra_previos_en_un_barrido(h: Harness) -> None:
     """Previos, barrido abierto, alta incremental (se marca con la pasada vigente), pagina vacia.
 
-    Si el barrido vacio borra los amados previos de una vez, la proteccion DM-7 se ha esquivado.
+    Si el barrido vacio borra los amados previos de una vez, la regla del vacio se ha esquivado.
     """
     guard = await h.user()
     await h.seed_rows(guard, [loved("previo1", "t"), loved("previo2", "t")])
@@ -503,7 +503,7 @@ async def test_barrido_de_dos_paginas_con_la_segunda_vacia_no_es_vacio(h: Harnes
     assert sync["consecutive_empty"] == 0 and sync["observed_total"] == 1
 
 
-# 7. CF2: el barrido no borra con una lectura parcial -------------------------------------------------
+# 7. El barrido no borra con una lectura parcial -------------------------------------------------
 
 
 def many(prefix: str, count: int) -> list[SignalRow]:
@@ -569,7 +569,7 @@ async def test_cf2_tope_de_paginas_cierra_sin_borrar(h: Harness) -> None:
     assert sync["last_outcome"] == "malformed" and sync["page_cursor"] is None
 
 
-# 8. CF12: contradicciones del barrido ----------------------------------------------------------------
+# 8. Contradicciones del barrido ----------------------------------------------------------------
 
 
 async def test_cf12_cierre_con_cero_filas_y_total_positivo_no_borra(h: Harness) -> None:
@@ -596,7 +596,7 @@ async def test_cf12_las_descartadas_cuentan_como_leidas_para_el_total(h: Harness
     assert "viejo" not in {key[2] for key in await h.rows(guard)}
 
 
-# 9. CF13: el descarte masivo no borra ----------------------------------------------------------------
+# 9. El descarte masivo no borra ----------------------------------------------------------------
 
 
 async def test_cf13_una_valida_y_49_descartadas_de_50_no_borra(h: Harness) -> None:

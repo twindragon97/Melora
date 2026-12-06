@@ -1,4 +1,4 @@
-"""`PostgresPacerStore` contra PostgreSQL real (M23a S4): el SQL de la tasa adaptativa.
+"""`PostgresPacerStore` contra PostgreSQL real: el SQL de la tasa adaptativa.
 
 Se ejecuta con el rol del worker, que es quien lo usará: si le faltara un permiso sobre
 `lastfm_instance_state` fallaría aquí. La fila única se deja en 1.0 / 0 al terminar.

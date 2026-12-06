@@ -1,4 +1,4 @@
-"""M21 T2 (spec `m21-lastfm-link.md` §5): vincular Last.fm por HTTP real contra `melora_ci`.
+"""Vincular Last.fm por HTTP real contra `melora_ci`.
 
 La aplicación es una `create_app` real; sólo se sustituye el borde de red: el cliente de Last.fm
 (un doble que cuenta llamadas) y el cargador de credenciales (el real guarda el resultado en un global
@@ -353,7 +353,7 @@ async def test_fallo_terminal_cumple_los_check_y_borra_el_token(
 
 
 async def test_last_fm_caido_aplaza_60_s_y_lo_confirma(stack: Stack) -> None:
-    """SF1: el aplazamiento sobrevive aunque se propague el 502 (`make_interval` con float)."""
+    """El aplazamiento sobrevive aunque se propague el 502 (`make_interval` con float)."""
     user_id, header = await stack.login()
     await stack.start(header)
     stack.gateway.error = LastFmError(LastFmErrorKind.UNAVAILABLE)
@@ -371,7 +371,7 @@ async def test_last_fm_caido_aplaza_60_s_y_lo_confirma(stack: Stack) -> None:
     assert 50 < float(row["wait"]) <= 60
 
 
-# --- conflicto D-288.6 y carrera start/confirm ----------------------------------------------
+# --- conflicto y carrera start/confirm ----------------------------------------------
 
 
 async def test_cuenta_de_otro_usuario_no_guarda_sk_ni_revela_quien(stack: Stack) -> None:
@@ -405,7 +405,7 @@ async def test_cuenta_de_otro_usuario_no_guarda_sk_ni_revela_quien(stack: Stack)
 
 
 async def test_nombres_de_restriccion_que_supone_sf2(stack: Stack) -> None:
-    """SF2 decide por `constraint_name`: si PostgreSQL los llamase distinto, todo conflicto sería un 500."""
+    """Se decide por `constraint_name`: si PostgreSQL los llamase distinto, todo conflicto sería un 500."""
     first_id, _ = await stack.login()
     second_id, _ = await stack.login()
     await stack.seed_link(first_id, username="Nombre")

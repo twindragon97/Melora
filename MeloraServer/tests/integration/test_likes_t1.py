@@ -1,4 +1,4 @@
-"""Integración HTTP de los likes (M10 T1, S1-S7) contra PostgreSQL real.
+"""Integración HTTP de los likes contra PostgreSQL real.
 
 Cubre lo que las pruebas cortas de cada pieza (`test_like_store.py`,
 `test_library_liked_routes.py`, los `user_state` de catálogo, historial,
@@ -229,7 +229,7 @@ async def test_borrar_un_usuario_con_el_rol_app_se_lleva_sus_likes_y_no_los_de_o
     await world.like(bystander, track)
     assert sorted(await _like_rows(world, track)) == sorted([victim, bystander])
 
-    # El orden de ADR-0004 §13.3: primero se seudonimiza su rastro (como
+    # El orden de borrado de una cuenta: primero se seudonimiza su rastro (como
     # propietario; `create_user` ya escribió auditoría) y luego `DELETE FROM
     # app_user` con el rol de la aplicación, que es el que se prueba aquí.
     keyring = Keyring(active_version=1, keys_by_version={1: os.urandom(32)})

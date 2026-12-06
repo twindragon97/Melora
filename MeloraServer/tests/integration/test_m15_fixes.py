@@ -1,8 +1,8 @@
-"""M15 IT-F1: tres arreglos de la revisión final contra PostgreSQL real.
+"""Tres arreglos de la revisión final contra PostgreSQL real.
 
-- F2: el drenador relee la pausa propia bajo la clave 5 al admitir.
-- F3: cancelar un job suelto cancela también los diferidos de la misma pista.
-- F4: D-239, un `paused` sólo se reactiva con una petición suelta.
+- El drenador relee la pausa propia bajo la clave 5 al admitir.
+- Cancelar un job suelto cancela también los diferidos de la misma pista.
+- Un `paused` sólo se reactiva con una petición suelta.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ async def _requester_count(settings, user) -> int:
     return len(await _requester_states(settings, user))
 
 
-# --- F3 ---------------------------------------------------------------------------------
+# --- cancelar un job suelto ----------------------------------------------------------------------------
 
 
 async def test_cancelar_un_job_suelto_cancela_el_diferido_propio_de_la_misma_pista(
@@ -116,7 +116,7 @@ async def test_cancelar_un_job_suelto_cancela_el_diferido_propio_de_la_misma_pis
         await services.dispose()
 
 
-# --- F4 ---------------------------------------------------------------------------------
+# --- reactivar un `paused` ---------------------------------------------------------------------------
 
 
 async def _paused_requester(settings, services, app):
@@ -188,7 +188,7 @@ async def test_reintentar_un_failed_de_un_pausado_sigue_reactivando_con_download
         await _make_job_failed(test_db_env, job)
         before = await _requester_snapshot(test_db_env, user)
 
-        # D-239: DOWNLOAD_ALL sobre un paused no hace nada, aunque el job esté failed.
+        # DOWNLOAD_ALL sobre un paused no hace nada, aunque el job esté failed.
         _, acquisition = services.make()
         await acquisition.ensure_playable(
             track_id=track, variant_key="v0", user_id=user,
@@ -196,7 +196,7 @@ async def test_reintentar_un_failed_de_un_pausado_sigue_reactivando_con_download
         )
         assert await _requester_snapshot(test_db_env, user) == before
 
-        # D-238 + M24c-5: «Try again» (suelta, on_failed=retry) cierra la solicitud vieja
+        # «Try again» (suelta, on_failed=retry) cierra la solicitud vieja
         # sobre el job failed y adjunta al usuario a un job nuevo con solicitud activa.
         response = await _post(
             app, headers, _DOWNLOADS,
@@ -213,7 +213,7 @@ async def test_reintentar_un_failed_de_un_pausado_sigue_reactivando_con_download
         await services.dispose()
 
 
-# --- F2 ---------------------------------------------------------------------------------
+# --- pausa propia bajo la clave 5 -----------------------------------------------------------------
 
 
 async def test_pausar_entre_el_listado_y_la_admision_no_admite_lo_diferido(
@@ -243,14 +243,13 @@ async def test_pausar_entre_el_listado_y_la_admision_no_admite_lo_diferido(
     assert jobs[0]["n"] == 0
 
 
-# --- M-1 ----------------------------------------------------------------------------------
+# --- tope por usuario del portador -----------------------------------------------------------------
 
 
 async def test_m1_el_tope_por_usuario_lo_pone_el_portador_y_un_coosolicitante_en_su_tope_tambien_arranca(
     test_db_env: Settings, seed_world
 ) -> None:
-    """Fija el comportamiento actual de M-1 (ADR-0028, «Enmiendas de la implementación
-    y de la revisión final»): `melora_claim_jobs` (0037) sólo comprueba el tope por
+    """Fija el comportamiento actual: `melora_claim_jobs` (0037) sólo comprueba el tope por
     usuario de quien aporta la cabeza (el portador). Un job compartido elegido para
     `u` también arranca, y cobra, a un cosolicitante `v` que ya estaba en su tope.
     Si algún día el tope pasa a aplicarse a todos los solicitantes, esta prueba debe
@@ -281,13 +280,13 @@ async def test_m1_el_tope_por_usuario_lo_pone_el_portador_y_un_coosolicitante_en
     assert await _attempt_numbers(test_db_env, job_b) == [1]
 
 
-# --- F5 -----------------------------------------------------------------------------------
+# --- ventana de diferidos -------------------------------------------------------------------------
 
 
 async def test_f5_el_drenador_admite_por_position_y_a_igualdad_el_lote_mas_reciente(
     test_db_env: Settings,
 ) -> None:
-    """ADR-0028 §5.2 con `batch=1`: la ventana SQL de `list_due_deferred_items`
+    """Con `batch=1`: la ventana SQL de `list_due_deferred_items`
     (no el reordenado de Python) decide qué item de cada turno se admite.
     """
     holder = _DrainWorld(test_db_env, quota=None)

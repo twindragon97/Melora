@@ -1,4 +1,4 @@
-"""`settle_resolved_picks`, `close_abandoned_picks` y `reconcile_removed_locally` contra PostgreSQL real (M22b I-S6).
+"""`settle_resolved_picks`, `close_abandoned_picks` y `reconcile_removed_locally` contra PostgreSQL real.
 
 El propietario siembra; los metodos corren con el motor del rol `api` (`melora_app`).
 """
@@ -331,7 +331,7 @@ async def test_ciclo_pick_resuelto_like_quitado_y_vuelto_no_viola_los_checks(h: 
     assert row["removed_locally_at"] is not None
 
 
-# 4. Orden settle -> close como lo ejecuta el runner (R46, R48, A22) ----------------------------------
+# 4. Orden settle -> close como lo ejecuta el runner ----------------------------------
 
 
 async def _settle_then_close(h: Harness, user: uuid.UUID) -> None:

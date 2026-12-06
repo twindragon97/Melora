@@ -1,8 +1,6 @@
-"""`PUT /me/library/artists` (M10 S9) contra PostgreSQL real.
+"""`PUT /me/library/artists` contra PostgreSQL real.
 
-Prueba corta de S9: seguir un artista oculto responde **igual** que uno
-inexistente (`m10-saves.md` §2.2.3, D-193). El resto de la integración del
-milestone es T2.
+Seguir un artista oculto responde **igual** que uno inexistente.
 """
 
 from __future__ import annotations

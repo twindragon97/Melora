@@ -1,7 +1,7 @@
-"""Los tres caminos que purgan lo importado de los loved de un usuario, contra PostgreSQL real (M22b I8b).
+"""Los tres caminos que purgan lo importado de los loved de un usuario, contra PostgreSQL real.
 
-P1 desvincular (rol `api`), P2 cambio de cuenta (roles `worker` y `api`) y P3 gracia de `auth_error` (rol `worker`),
-spec `m22b-s8-purge.md` §1.4 y §1.3.1. Los `track_like` son biblioteca y no se tocan; los datos de otro usuario tampoco.
+P1 desvincular (rol `api`), P2 cambio de cuenta (roles `worker` y `api`) y P3 gracia de `auth_error` (rol `worker`).
+Los `track_like` son biblioteca y no se tocan; los datos de otro usuario tampoco.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
-"""Contexto `liked_songs` en escuchas, historial y Recently played (M10 T3, S12-S13) contra PostgreSQL real.
+"""Contexto `liked_songs` en escuchas, historial y Recently played contra PostgreSQL real.
 
-S12: `POST /me/listens` con `context: {"kind": "liked_songs"}` se guarda y el
+Guardar y leer: `POST /me/listens` con `context: {"kind": "liked_songs"}` se guarda y el
 historial lo devuelve con `id: null`; con un `id` es un contexto mal formado
 (`rejected/invalid_context` por ítem, el resto del lote se guarda).
-S13: `GET /me/recently-played` muestra **una** tarjeta de Liked por usuario con
+Recently played: `GET /me/recently-played` muestra **una** tarjeta de Liked por usuario con
 `track_count` de los likes del propio usuario (0 incluido) y la escucha de Liked
 nunca sale como el álbum de la pista.
 """
@@ -76,7 +76,7 @@ def _instant(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-# --- S12: guardar y leer ------------------------------------------------------
+# --- guardar y leer ------------------------------------------------------
 
 
 async def test_escucha_liked_songs_se_guarda_y_el_historial_la_devuelve_con_id_null(
@@ -111,7 +111,7 @@ async def test_liked_songs_con_id_se_rechaza_por_item_y_el_resto_del_lote_se_gua
     assert [i["listen_id"] is not None for i in history] == [True]
 
 
-# --- S13: Recently played -----------------------------------------------------
+# --- Recently played -----------------------------------------------------
 
 
 async def test_dos_escuchas_de_liked_dan_una_tarjeta_con_la_hora_de_la_mas_reciente(

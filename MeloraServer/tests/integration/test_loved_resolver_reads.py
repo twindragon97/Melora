@@ -1,4 +1,4 @@
-"""Lecturas del resolvedor de loved con el rol `melora_app` (M22b I-S4b-2).
+"""Lecturas del resolvedor de loved con el rol `melora_app`.
 
 Cubre `PostgresCandidateMemoryStore.durations` y `LovedFreeStages.find` contra PostgreSQL real. El
 propietario siembra; las lecturas corren con el motor del rol app, que es lo que prueba los GRANT de la 0049.
@@ -240,7 +240,7 @@ async def test_r0_gana_a_r2(seed: Seed) -> None:
 
 
 async def test_r0_hacia_pista_fusionada_acierta_por_r0_con_la_superviviente(seed: Seed) -> None:
-    """M24d S4b-2: antes devolvia `None` (el filtro `IS NULL` la descartaba). Ahora A cuenta como B."""
+    """Una memoria que apunta a una pista fusionada resuelve a la superviviente."""
     key = seed.new_key()
     survivor = await seed.track()
     merged = await seed.track(merged_into=survivor)

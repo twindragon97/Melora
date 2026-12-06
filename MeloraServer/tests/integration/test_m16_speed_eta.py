@@ -1,4 +1,4 @@
-"""M16 T1: velocidad y ETA de punta a punta (spec m16-progress §1, §8, §9).
+"""Velocidad y ETA de punta a punta.
 
 Aviso `v` del worker -> `pg_notify` real -> escucha real -> caché/hub -> salidas:
 `GET /me/downloads?view=rows` (`speed_bps`/`eta_s`), SSE `download.progress`

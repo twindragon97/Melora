@@ -1,7 +1,7 @@
-"""M22 S9: desvincular borra los datos de scrobbling del usuario, y sólo los suyos.
+"""Desvincular borra los datos de scrobbling del usuario, y sólo los suyos.
 
 Usa el rol `melora_app` (el de la API) y, para el lote en vuelo, el del worker. El encolado concurrente se
-ejercita con el `ScrobbleEnqueuer` real: es su `FOR SHARE` lo que `unlink` debe esperar (DM-15).
+ejercita con el `ScrobbleEnqueuer` real: es su `FOR SHARE` lo que `unlink` debe esperar.
 """
 
 from __future__ import annotations

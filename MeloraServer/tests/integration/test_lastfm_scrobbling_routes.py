@@ -1,4 +1,4 @@
-"""M22 S12a (spec `m22-scrobbling.md` §2.1, §2.3; filas C-1 y C-3): recuentos y reintento por HTTP real.
+"""Recuentos y reintento por HTTP real.
 
 Rol de la aplicación, SQL real contra `melora_ci`. Las filas se siembran con el propietario y
 desaparecen con el usuario (FK `ON DELETE CASCADE`), que limpia el `stack`.
@@ -65,12 +65,12 @@ async def _linked_with_everything(stack: Stack) -> tuple[uuid.UUID, dict[str, st
     for state in ("unconfirmed", "unconfirmed", "pending", "sending", "ignored", "accepted"):
         await _seed(stack, user_id, state)
     await _seed(stack, user_id, "dropped", drop_reason="expired")  # cuenta
-    await _seed(stack, user_id, "dropped", drop_reason="account_changed")  # no cuenta (DM-9)
+    await _seed(stack, user_id, "dropped", drop_reason="account_changed")  # no cuenta
     await _seed(stack, user_id, "dropped", drop_reason="expired", resolved_ago="40 days")  # fuera de retención
     return user_id, header
 
 
-# --- C-1: recuentos en el estado ------------------------------------------------------------
+# --- recuentos en el estado ------------------------------------------------------------
 
 
 async def test_linked_cuenta_unconfirmed_discarded_y_undelivered_sin_ignored(stack: Stack) -> None:
@@ -141,7 +141,7 @@ async def test_confirm_devuelve_scrobbling_con_la_misma_forma(stack: Stack) -> N
     assert response.json()["scrobbling"] == {"unconfirmed": 0, "discarded": 0, "undelivered": 0}
 
 
-# --- C-3: reintento -------------------------------------------------------------------------
+# --- reintento -------------------------------------------------------------------------
 
 
 async def test_reintentar_devuelve_a_pending_lo_que_esta_en_ventana(stack: Stack) -> None:

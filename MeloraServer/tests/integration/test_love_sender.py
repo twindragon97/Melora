@@ -1,4 +1,4 @@
-"""M22 S11b L-1/L-2: el worker envía loves y unloves contra PostgreSQL real, con Last.fm simulado.
+"""El worker envía loves y unloves contra PostgreSQL real, con Last.fm simulado.
 
 `ScrobbleSender`, `LoveQueueStore`, la puerta y el cliente de Last.fm son los reales; el motor es el
 del rol `melora_worker`. Sólo el transporte HTTP es un doble (`httpx.MockTransport`).
@@ -237,7 +237,7 @@ def make_stack(worker_engine, keyring):
     return build
 
 
-# --- L-1: la tabla de §6 ---------------------------------------------------------------------------
+# --- envío de loves y unloves ---------------------------------------------------------------------------
 
 
 async def test_love_is_sent_clears_the_queue_and_leaves_sent(
@@ -386,7 +386,7 @@ async def test_closed_gate_makes_no_call(test_db_env, owner_engine, users, keyri
     assert (await _queue_row(owner_engine, user_id, track_id))["state"] == "pending"
 
 
-# --- L-2: errores ----------------------------------------------------------------------------------
+# --- errores ----------------------------------------------------------------------------------
 
 
 async def test_error_8_retries_with_an_attempt_and_keeps_sent(

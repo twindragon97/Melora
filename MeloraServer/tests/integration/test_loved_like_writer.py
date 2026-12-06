@@ -1,4 +1,4 @@
-"""`LovedLikeWriter` contra PostgreSQL real (M22b I-S5a), con el motor del rol `api` (`melora_app`).
+"""`LovedLikeWriter` contra PostgreSQL real, con el motor del rol `api` (`melora_app`).
 
 El propietario siembra usuario, vinculo, items, señales y pistas; el escritor corre con la app, de modo que una
 concesion de columna que falte (track_like, lastfm_love_sent, lastfm_loved_item) fallaria aqui.
@@ -257,7 +257,7 @@ async def test_item_with_outcome_is_not_applicable_and_writes_nothing(h: Harness
     await _assert_nothing_written(h, user, before)
 
 
-# 4. R25: pista fusionada -----------------------------------------------------------------------------
+# 4. Pista fusionada -----------------------------------------------------------------------------
 
 
 async def test_merged_track_likes_the_live_one_and_updates_the_item(h: Harness) -> None:
@@ -291,7 +291,7 @@ async def test_null_loved_at_uses_now(h: Harness) -> None:
     assert abs(datetime.now(timezone.utc) - liked_at) < timedelta(minutes=1)
 
 
-# 6. R36: el vinculo bloqueado hace esperar al escritor -----------------------------------------------
+# 6. El vinculo bloqueado hace esperar al escritor -----------------------------------------------
 
 
 async def test_writer_waits_for_link_lock_then_aborts_when_unlinked(h: Harness) -> None:
@@ -323,7 +323,7 @@ async def test_writer_waits_for_link_lock_then_aborts_when_unlinked(h: Harness) 
     assert await h.likes(user) == []
 
 
-# 7. R42 / S5b: remove_unloved_without_like -----------------------------------------------------------
+# 7. remove_unloved_without_like -----------------------------------------------------------
 
 
 async def test_remove_unloved_keeps_items_with_like_outcome_or_signal(h: Harness) -> None:

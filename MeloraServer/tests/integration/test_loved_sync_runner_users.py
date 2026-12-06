@@ -1,4 +1,4 @@
-"""`LovedSyncRunner` entre usuarios y entre procesos contra PostgreSQL real con el rol app (M22b I2c).
+"""`LovedSyncRunner` entre usuarios y entre procesos contra PostgreSQL real con el rol app.
 
 El propietario siembra; stores, escritor de likes y runner corren con el motor de `melora_app`. Cubre el aislamiento
 entre dos usuarios en un mismo turno, la clave 13 con dos runners a la vez, la marca `initial_completed_at`
@@ -33,7 +33,7 @@ WAIT_SECONDS = 20
 
 
 class RecordingResolver:
-    """Anota a quien se le pide resolver y falla: la red F1 asienta el ítem como transitorio."""
+    """Anota a quien se le pide resolver y falla: la red asienta el ítem como transitorio."""
 
     def __init__(self) -> None:
         self.seen: list[LovedItem] = []
@@ -276,7 +276,7 @@ async def _until(predicate) -> None:
         await asyncio.sleep(0.02)
 
 
-# 2. R13: la clave 13 ----------------------------------------------------------------------------------
+# 2. La clave 13 ----------------------------------------------------------------------------------
 
 
 async def test_dos_runners_a_la_vez_solo_corre_uno_y_el_otro_se_salta_el_turno(h: Harness) -> None:
@@ -312,7 +312,7 @@ async def test_dos_runners_a_la_vez_solo_corre_uno_y_el_otro_se_salta_el_turno(h
             await asyncio.gather(first, return_exceptions=True)
 
 
-# 3. R14 / R55: initial_completed_at -------------------------------------------------------------------
+# 3. initial_completed_at -------------------------------------------------------------------
 
 
 async def test_lectura_completa_anterior_a_seeded_before_sin_pendientes_marca_la_importacion(h: Harness) -> None:
@@ -362,7 +362,7 @@ async def test_lectura_malformed_tambien_marca_la_importacion(h: Harness) -> Non
     assert await h.initial_completed_at(user) is not None
 
 
-# 4. R19: usuario desvinculado -------------------------------------------------------------------------
+# 4. Usuario desvinculado -------------------------------------------------------------------------
 
 
 async def test_usuario_desvinculado_pierde_sus_items_sin_like_y_la_fase_b_no_los_elige(h: Harness) -> None:

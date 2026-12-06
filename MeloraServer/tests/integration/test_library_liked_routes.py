@@ -1,7 +1,6 @@
-"""`GET /me/library/tracks` y `contains` (M10 S6) contra PostgreSQL real.
+"""`GET /me/library/tracks` y `contains` contra PostgreSQL real.
 
-Prueba corta de S6: una pista likeada que dejó de ser visible **sigue** en Liked
-(`m10-saves.md` §2.2.2). El resto de la integración del milestone es T1.
+Una pista likeada que dejó de ser visible **sigue** en Liked.
 """
 
 from __future__ import annotations
@@ -68,7 +67,7 @@ async def test_pista_likeada_que_no_es_visible_sigue_en_la_pagina_y_en_contains(
         ) as client:
             user_id, headers = await _login(test_db_env, client)
             async with engine.begin() as connection:
-                # Sin audio, sin álbum, sin escuchas: D-150 no la deja ver al usuario.
+                # Sin audio, sin álbum, sin escuchas: no la ve el usuario.
                 assert not await is_track_visible_to_user(connection, user_id, track_id)
                 await connection.execute(
                     text("INSERT INTO track_like (user_id, track_id) VALUES (:u, :t)"),
@@ -95,7 +94,7 @@ async def test_pista_likeada_que_no_es_visible_sigue_en_la_pagina_y_en_contains(
         assert row["user_state"]["added_at"] == body["items"][0]["added_at"]
         assert body["next_cursor"] is None
         assert contains.json() == {"liked": {str(track_id): True, str(missing): False}}
-        # `PUT` sobre un like que ya existe y dejó de verse: 200 con la fecha original (S5).
+        # `PUT` sobre un like que ya existe y dejó de verse: 200 con la fecha original.
         assert again.status_code == 200
         assert again.json()["liked_at"] == body["items"][0]["added_at"]
         # Aislamiento: otro usuario no ve ese like.

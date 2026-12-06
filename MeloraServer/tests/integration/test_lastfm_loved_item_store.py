@@ -1,4 +1,4 @@
-"""`LovedItemStore` contra PostgreSQL real (M22b I-S3), ejecutado con el motor del rol `api` (`melora_app`).
+"""`LovedItemStore` contra PostgreSQL real, ejecutado con el motor del rol `api` (`melora_app`).
 
 Si a ese rol le faltara una concesion de columna (p. ej. sobre `personalization_signal`) fallaria aqui. El
 propietario siembra usuarios, señales y estados; el store corre con el motor de la API.
@@ -337,7 +337,7 @@ async def test_retry_no_usa_la_lectura_de_otro_usuario(h: Harness) -> None:
 
 @pytest.mark.parametrize(("outcome", "reopened"), [("malformed", 0), ("empty", 1), ("ok", 1)])
 async def test_retry_solo_tras_una_lectura_completa_buena(h: Harness, outcome: str, reopened: int) -> None:
-    # R11: un barrido `malformed` tambien fija last_success_at, pero esta incompleto y no reabre nada.
+    # Un barrido `malformed` tambien fija last_success_at, pero esta incompleto y no reabre nada.
     user = await h.user()
     await h.item(user, "old", state="failed", updated_at=h.now - timedelta(hours=2))
     await h.full_read(user, h.now, outcome=outcome)
@@ -350,7 +350,7 @@ async def test_retry_solo_tras_una_lectura_completa_buena(h: Harness, outcome: s
 
 
 async def test_users_to_sync_incluye_a_quien_desmarco_todo(h: Harness) -> None:
-    # R10: sin filas de señal pero con fila de sync e items pendientes, el runner debe poder limpiarlos.
+    # Sin filas de señal pero con fila de sync e items pendientes, el runner debe poder limpiarlos.
     user = await h.user()
     await h.sync_row(user, initial_completed_at=h.now)
     await h.item(user, "pend")

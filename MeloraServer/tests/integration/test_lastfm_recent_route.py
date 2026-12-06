@@ -1,4 +1,4 @@
-"""M22 S12b (spec `m22-scrobbling.md` §2.2; fila C-2): `GET .../scrobbles/recent` por HTTP real.
+"""`GET .../scrobbles/recent` por HTTP real.
 
 Rol de la aplicación, SQL real contra `melora_ci`. Las lápidas del outbox desaparecen con el usuario
 (FK `ON DELETE CASCADE`); pistas y escuchas las limpia `World`.

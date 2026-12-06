@@ -1,6 +1,4 @@
-"""M21 T1: versiones de clave en uso, borrado de usuario y cifrado real contra la base.
-
-Spec `docs/specifications/m21-lastfm-link.md` §5 fila T1.
+"""Versiones de clave en uso, borrado de usuario y cifrado real contra la base.
 """
 
 from __future__ import annotations
@@ -84,7 +82,7 @@ async def test_read_key_versions_ve_los_tombstones_ademas_de_las_dos_tablas(
         survivor = await _new_user(connection)
         # El tombstone copia la versión del digest de la fila `app_user` (la función SQL
         # `delete_user_account`, nunca el llavero). Un trigger hace inmutable esa columna
-        # (M24a N3), así que el victim nace ya con la versión única en vez de actualizarse.
+        # así que el victim nace ya con la versión única en vez de actualizarse.
         victim = uuid.uuid4()
         victim_name = f"t1del{victim.hex[:8]}"
         await connection.execute(

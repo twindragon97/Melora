@@ -1,7 +1,7 @@
-"""Búsqueda local (M7 S11/S12, ADR-0020 §3) contra PostgreSQL real.
+"""Búsqueda local contra PostgreSQL real.
 
-Se prueba la **búsqueda**: acentos, prefijos, quién sale en «On your server»
-(D-150), el orden y los artistas visibles. La visibilidad de artistas en
+Se prueba la **búsqueda**: acentos, prefijos, quién sale en «On your server»,
+el orden y los artistas visibles. La visibilidad de artistas en
 Catalogue y el 404 ya los cubre `test_artist_visibility.py`.
 """
 

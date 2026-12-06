@@ -1,4 +1,4 @@
-"""Demanda de duraciones de los loved contra PostgreSQL real (M22b I-S4b-1), con el rol del worker.
+"""Demanda de duraciones de los loved contra PostgreSQL real, con el rol del worker.
 
 El propietario siembra; `LovedDurationDemandStore` y `SignalTurnStore` corren con `melora_worker`.
 """

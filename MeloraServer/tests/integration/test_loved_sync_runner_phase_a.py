@@ -1,4 +1,4 @@
-"""Fase A del `LovedSyncRunner` contra PostgreSQL real con el rol app (M22b I2a).
+"""Fase A del `LovedSyncRunner` contra PostgreSQL real con el rol app.
 
 El propietario siembra; los stores, el escritor de likes y el runner corren con el motor de `melora_app`,
 de modo que una concesion de columna que falte en cualquier paso 1-5 fallaria aqui. Cada escenario es un
@@ -297,7 +297,7 @@ async def test_clave_desaparecida_borra_el_item_sin_like_y_conserva_el_que_tiene
     assert result.removed == 1
 
 
-# 6. R25: pista fusionada ------------------------------------------------------------------------------
+# 6. Pista fusionada ------------------------------------------------------------------------------
 
 
 async def test_pista_fusionada_da_el_like_a_la_viva(h: Harness) -> None:
@@ -316,7 +316,7 @@ async def test_pista_fusionada_da_el_like_a_la_viva(h: Harness) -> None:
     assert (await h.item_row(user, "song"))["track_id"] == live_id
 
 
-# 7. A24: expediente ajeno -----------------------------------------------------------------------------
+# 7. Expediente ajeno -----------------------------------------------------------------------------
 
 
 async def test_expediente_ajeno_acaba_no_match_y_se_borra_si_su_clave_no_esta(h: Harness) -> None:

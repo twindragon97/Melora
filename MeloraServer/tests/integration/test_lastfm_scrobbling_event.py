@@ -1,4 +1,4 @@
-"""M22 S13 de extremo a extremo: `ScrobbleOutboxStore.apply_plan` real -> NOTIFY real
+"""De extremo a extremo: `ScrobbleOutboxStore.apply_plan` real -> NOTIFY real
 `melora_lastfm_scrobbling` -> `RealtimeListener` con LISTEN real -> `HubRegistry` -> sólo el dueño.
 """
 

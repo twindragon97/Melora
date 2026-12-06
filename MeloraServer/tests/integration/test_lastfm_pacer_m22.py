@@ -1,4 +1,4 @@
-"""M23a S5i: el pacer conectado al envío de M22, contra PostgreSQL real (`melora_ci`).
+"""El pacer conectado al envío de scrobbles, contra PostgreSQL real (`melora_ci`).
 
 Sender, pacer (`PostgresPacerStore`), puerta y almacenes son los reales con el motor del rol `melora_worker`;
 el rol `melora_app` hace de `api` en los 29 simultáneos. Sólo el transporte HTTP es un doble y el reloj del pacer

@@ -1,4 +1,4 @@
-"""M15 X4: rotar una pista en «Matching…» cambia de verdad el orden en que el
+"""Rotar una pista en «Matching…» cambia de verdad el orden en que el
 drenador la identifica, y la espera de 6 s ya no se paga sin petición al proveedor.
 
 Contra PostgreSQL real: la rotación va por HTTP (la misma ruta del cliente) y el

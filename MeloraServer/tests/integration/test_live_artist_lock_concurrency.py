@@ -1,7 +1,7 @@
-"""S10b: el bloqueo de `lock_live_artist_id` se ejerce de verdad, con dos conexiones.
+"""El bloqueo de `lock_live_artist_id` se ejerce de verdad, con dos conexiones.
 
-La conexion A (propietario) retiene `FOR UPDATE` sobre el artista, que es lo que hara el merge de artistas (S11a,
-aun no existe). La conexion B (rol del worker) llama al ayudante. La espera es en un solo sentido (A retiene y no
+La conexion A (propietario) retiene `FOR UPDATE` sobre el artista, que es lo que hace el merge de artistas.
+La conexion B (rol del worker) llama al ayudante. La espera es en un solo sentido (A retiene y no
 pide nada), para que el vencimiento sea `55P03` y no un `40P01` de deadlock.
 
 Sin `FOR KEY SHARE` en `_LOCK_ARTISTS` la consulta no espera a nadie y `test_espera_al_merge...` se pone roja.

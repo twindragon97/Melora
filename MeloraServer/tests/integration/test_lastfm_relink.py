@@ -1,4 +1,4 @@
-"""M22 S8b (R-2): revincular decide qué pasa con lo pendiente según sea la misma cuenta o otra.
+"""Revincular decide qué pasa con lo pendiente según sea la misma cuenta o otra.
 
 Los dos caminos que vinculan (`api` con el rol `melora_app`, `worker` con `melora_worker`) pasan por
 `LastFmLinkStore.attend_pending` + `PendingTurn.complete`; aquí se ejercitan los dos con sus permisos reales.

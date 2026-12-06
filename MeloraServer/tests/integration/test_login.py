@@ -4,7 +4,7 @@ Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), sin
 Uvicorn. La política de Argon2id se fuerza al mínimo duro válido
 (19456 KiB / t=2 / p=1) por velocidad de la suite: sigue siendo Argon2id de
 verdad, no un doble ni un `monkeypatch` del hasher, así que el coste medido
-en R4 es el coste real de producción, solo que más barato.
+en la prueba de tiempos es el coste real de producción, solo que más barato.
 """
 
 from __future__ import annotations
@@ -36,10 +36,9 @@ from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.platform.config import RefreshTokenSettings, Settings
 from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
-# Mismos valores por defecto que `platform/config.py:load_refresh_token_settings`
-# (§4.3/§5): los `LoginService` que esta suite construye a mano, fuera de
-# `create_app()`, necesitan pasarlos explícitamente desde la corrección que
-# hizo que el login emita refresh token.
+# Mismos valores por defecto que `platform/config.py:load_refresh_token_settings`:
+# los `LoginService` que esta suite construye a mano, fuera de `create_app()`,
+# necesitan pasarlos explícitamente porque el login emite refresh token.
 _TEST_REFRESH_TOKEN_SETTINGS = RefreshTokenSettings(
     grace_seconds=10, remembered_ttl_days=90, session_ttl_hours=24
 )
@@ -141,7 +140,7 @@ async def _login_service_only_app(test_db_env: Settings) -> tuple[object, LoginS
 
     Necesario para las pruebas que exigen más de 5 peticiones a la misma
     cuenta (el límite por IP de 5/min las bloquearía antes de llegar al
-    fallo 11 que interesa a R5).
+    fallo 11 que interesa al retardo progresivo).
     """
     app = create_app(settings=test_db_env)
     return app, app.state.login_service
@@ -170,9 +169,7 @@ async def test_successful_login_returns_the_documented_contract(
     assert len(body["access_token"]) == 43
     assert body["user"]["username"] == username
     assert body["user"]["display_name"] == username
-    # M4 §7.1: cambio aditivo sobre M3 -- `refresh_token`/`refresh_expires_in`
-    # son nuevos. El conjunto sigue siendo exacto a propósito (revisión de
-    # código, corrección posterior al paso 5 de M4 §9): esta prueba existe
+    # El conjunto de campos es exacto a propósito: esta prueba existe
     # para que nadie añada un campo a la respuesta del login sin darse
     # cuenta, y relajarla a "contiene al menos" le quitaría ese propósito.
     assert set(body.keys()) == {
@@ -191,7 +188,7 @@ async def test_successful_login_returns_the_documented_contract(
 
 
 async def test_successful_login_is_bound_to_a_real_session_row(test_db_env: Settings) -> None:
-    """§8.1 punto 3: la fila existe, su hash coincide, y `expires_in` no miente."""
+    """La fila existe, su hash coincide, y `expires_in` no miente."""
     username = _unique_username("owner")
     password = "una-contraseña-de-sobra-larga-9"
     await _insert_user(test_db_env, username=username, password=password)
@@ -248,10 +245,9 @@ async def test_login_persists_device_name_and_platform_and_remember_device(
 
 
 # ---------------------------------------------------------------------------
-# M4 §7.1/§5: el login emite el par completo, y "Remember this device" da
-# caducidades distintas de verdad -- corrección posterior al paso 5 de M4 §9
-# (el login no emitía refresh token, y `session.expires_at`/
-# `absolute_expires_at` no se calculaban según `remember_device`).
+# El login emite el par completo, y "Remember this device" da caducidades
+# distintas de verdad (`session.expires_at`/`absolute_expires_at` se calculan
+# según `remember_device`).
 # ---------------------------------------------------------------------------
 
 
@@ -269,7 +265,7 @@ async def test_login_issues_a_refresh_token_with_the_documented_contract(
 
     body = response.json()
     refresh_token = body["refresh_token"]
-    # Misma forma que §4.1: `"<session_id sin guiones>.<secreto>"`.
+    # Forma del refresh token: `"<session_id sin guiones>.<secreto>"`.
     prefix, _, secret = refresh_token.partition(".")
     assert prefix == uuid.UUID(body["session_id"]).hex
     assert len(secret) == 43
@@ -341,7 +337,7 @@ async def test_remember_device_true_gives_a_ninety_day_session_with_a_180_day_ca
     absolute_ttl = (
         session_row["absolute_expires_at"] - session_row["created_at"]
     ).total_seconds()
-    # `expires_at` es `min(refresh_ttl, absolute_expires_at)` (§2.1/§5): con
+    # `expires_at` es `min(refresh_ttl, absolute_expires_at)`: con
     # 90 días de refresh y 180 de tope, el mínimo es el refresh -- distinto
     # del caso sin marcar, donde los dos coinciden en 24h.
     assert abs(session_ttl - 90 * 24 * 3600) < 2
@@ -356,7 +352,7 @@ async def test_a_real_login_refresh_token_rotates_successfully_end_to_end(
     el refresh token que devuelve la respuesta real (nunca fabricado a mano
     en el dominio), rotado con éxito contra `/auth/refresh`. Sin esta prueba,
     un login que nunca emitiera refresh token seguía pasando toda la suite de
-    M4 -- las pruebas de `/auth/refresh` fabrican sus propios tokens
+    refresh: las pruebas de `/auth/refresh` fabrican sus propios tokens
     directamente en la base, sin pasar por el login real.
     """
     username = _unique_username("owner")
@@ -446,7 +442,7 @@ async def test_username_out_of_range_is_a_validation_error_not_a_failed_attempt(
 
 # ---------------------------------------------------------------------------
 # Rehash en línea: la única escritura del camino de
-# credenciales que no se ejercitaba (revisión de código de M3, A7 punto 1).
+# credenciales que no se ejercitaba.
 # ---------------------------------------------------------------------------
 
 
@@ -457,8 +453,7 @@ async def test_login_rehashes_a_password_with_outdated_hashing_parameters(
 
     `identity/login.py:_attempt_login` llama a `_rehash_password` cuando
     `hasher.needs_rehash(row["password_hash"])` es verdadero -- pero nunca
-    antes de verificar la contraseña, y solo en el mismo login correcto
-    (ADR-0006 §4).
+    antes de verificar la contraseña, y solo en el mismo login correcto.
     """
     username = _unique_username("rehash")
     password = "una-contraseña-de-sobra-larga-9"
@@ -514,7 +509,7 @@ async def test_login_rehashes_a_password_with_outdated_hashing_parameters(
 
 
 # ---------------------------------------------------------------------------
-# R1/R2: las tres causas de fallo son indistinguibles.
+# Las tres causas de fallo son indistinguibles.
 # ---------------------------------------------------------------------------
 
 
@@ -556,7 +551,7 @@ async def test_R1_R2_the_three_failure_causes_are_indistinguishable(
     bodies = [_body_without_request_id(response) for response in responses]
     assert bodies[0] == bodies[1] == bodies[2]
 
-    # R2: mismas cabeceras y mismos valores, salvo `X-Request-Id` y los
+    # Mismas cabeceras y mismos valores, salvo `X-Request-Id` y los
     # contadores `RateLimit-*` (dependen del uso, no del resultado).
     ignored_headers = {REQUEST_ID_HEADER.lower(), "ratelimit-remaining", "ratelimit-reset"}
 
@@ -572,7 +567,7 @@ async def test_R1_R2_the_three_failure_causes_are_indistinguishable(
 
 
 # ---------------------------------------------------------------------------
-# R4: tiempo indistinguible entre usuario inexistente y contraseña incorrecta.
+# Tiempo indistinguible entre usuario inexistente y contraseña incorrecta.
 # ---------------------------------------------------------------------------
 
 
@@ -584,13 +579,12 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
 
     Cada muestra de "contraseña incorrecta" usa una cuenta **real y
     distinta**: si reutilizara la misma cuenta 30 veces, el retardo
-    progresivo de §3.5 (deliberado, a partir del fallo 11) contaminaría la
+    progresivo (deliberado, a partir del fallo 11) contaminaría la
     medición que este requisito aísla. Cada muestra de "usuario inexistente"
     usa también un nombre distinto, por el mismo motivo.
 
-    **Sin calentamiento, y un servicio nuevo por muestra** (revisión de
-    código de M3, A1). La versión anterior de esta prueba construía **un
-    único** `LoginService` para las 30 muestras y hacía una llamada de
+    **Sin calentamiento, y un servicio nuevo por muestra**. La versión anterior de esta prueba
+    construía **un único** `LoginService` para las 30 muestras y hacía una llamada de
     calentamiento antes de medir, con el argumento de que el coste de
     calcular la cadena señuelo "no debía filtrarse a la primera muestra" —
     eso ocultaba justo el hallazgo: calcularla de forma perezosa en el
@@ -666,7 +660,7 @@ async def test_R4_timing_is_indistinguishable_between_nonexistent_user_and_wrong
 
 
 # ---------------------------------------------------------------------------
-# R5: el retardo progresivo cuenta sobre el identificador enviado, exista o no.
+# El retardo progresivo cuenta sobre el identificador enviado, exista o no.
 # ---------------------------------------------------------------------------
 
 
@@ -741,7 +735,7 @@ async def test_R5_a_successful_login_resets_the_per_account_counter(
 
 
 # ---------------------------------------------------------------------------
-# R6: nada de contraseñas, hashes ni tokens en el log.
+# Nada de contraseñas, hashes ni tokens en el log.
 # ---------------------------------------------------------------------------
 
 
@@ -765,7 +759,7 @@ async def test_R6_no_secret_leaks_into_logs_on_a_failed_login(
     assert password not in caplog.text
     assert "otra-contraseña-que-tampoco-debe-aparecer" not in caplog.text
     assert "$argon2id$" not in caplog.text
-    assert username in caplog.text  # R6: el username sí puede registrarse
+    assert username in caplog.text  # el username sí puede registrarse
 
 
 async def test_R6_no_secret_leaks_into_logs_on_a_successful_login(
@@ -798,9 +792,9 @@ async def test_R6_no_secret_leaks_into_logs_on_a_successful_login(
 async def test_ip_rate_limit_blocks_the_sixth_request_within_a_minute(
     test_db_env: Settings,
 ) -> None:
-    """Cuenta **todas** las peticiones, incluidas las que fallan validación
+    """Cuenta **todas** las peticiones, incluidas las que fallan validación.
 
-    (§3.5): se usa un `username` en blanco para no pagar Argon2id ni tocar
+    Se usa un `username` en blanco para no pagar Argon2id ni tocar
     la base cinco veces, y comprobar que el propio middleware -- que envuelve
     toda la ruta -- ya cuenta antes de llegar a la lógica de dominio.
     """
@@ -825,10 +819,9 @@ async def test_ip_rate_limit_blocks_the_sixth_request_within_a_minute(
 
 
 # ---------------------------------------------------------------------------
-# §3.3: puerta de versión mínima de cliente. `/api/v1/auth/login` es su
-# primera ruta de producción de verdad (revisión de código de M3, A7 punto
-# 2): hasta ahora `426 client.too_old` solo se probaba contra una ruta
-# montada exclusivamente en `tests/integration/test_client_version_gate.py`.
+# Puerta de versión mínima de cliente. `/api/v1/auth/login` es una ruta de
+# producción de verdad; `tests/integration/test_client_version_gate.py` prueba
+# `426 client.too_old` además contra una ruta montada solo para esa prueba.
 # ---------------------------------------------------------------------------
 
 
@@ -851,7 +844,7 @@ async def test_client_below_minimum_version_gets_426_on_the_login_route(
 
 
 # ---------------------------------------------------------------------------
-# §3.3: base de datos no disponible -> 503, nunca 401 (mentiría sobre la
+# Base de datos no disponible -> 503, nunca 401 (mentiría sobre la
 # credencial). Router aislado, sin pasar por `create_app()`/`melora_ci`: lo
 # único que hay que demostrar es que `DatabaseUnavailableError` se traduce
 # a la respuesta correcta, no ejercitar una base real que sí responde.

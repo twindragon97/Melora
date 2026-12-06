@@ -1,4 +1,4 @@
-"""`melora lastfm purge-data` y lo importado de loved, contra PostgreSQL real (M22b I8d, spec m22b-s8-purge §1.5).
+"""`melora lastfm purge-data` y lo importado de loved, contra PostgreSQL real.
 
 La purga de instancia borra ítems y sincronía de loved de todos, caduca los expedientes `loved_sync` abiertos y no toca
 los cerrados ni los `track_like`. Los dos usuarios no tienen vínculo: si reciben aviso es por lo de loved.

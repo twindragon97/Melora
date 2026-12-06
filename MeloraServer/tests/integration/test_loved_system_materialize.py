@@ -1,4 +1,4 @@
-"""El alta de un loved como actor de sistema, con el rol `melora_app` (M22b I-S4c).
+"""El alta de un loved como actor de sistema, con el rol `melora_app`.
 
 `ResolutionService.resolve_queued(..., system_actor=True)` da de alta la pista sin tope diario y la audita
 como `catalog.loved_sync.created/reused` con actor de sistema. Aquí NO se sustituye ninguna materializacion:
