@@ -1178,6 +1178,13 @@ bloquean y se dejan para el final:
    anuncia ventana TCP cero y no lee retiene su sitio del registro de streams hasta el apagado o
    la muerte del TCP (~15 min), no hasta el TTL. Opciones: abortar la respuesta N s después de
    la trama final, `TCP_USER_TIMEOUT` en el socket, o `send_timeout` en el proxy inverso (M26).
+   **Cerrado en M26 (P13-P13e, P13-I):** cada `send` del stream tiene plazo de 30 s. Al vencer, se libera el sitio del
+   registro, la suscripción al hub y sus tareas. Medido con uvicorn real y un cliente que no lee: registro y hub
+   vuelven a 0. Lo que queda es el socket. La app devuelve sin completar la respuesta, Uvicorn cierra el
+   transporte y, en cuanto el cliente drena lo pendiente, llega EOF (3/3, a 0.00-0.02 s; medido en Windows). Un
+   cliente que **nunca** lee mantiene sólo el búfer del kernel y del transporte hasta que muere el TCP; esto es
+   inferido, porque asyncio no cierra un transporte con datos pendientes, y no está medido. Eso lo corta el
+   `send_timeout` del proxy inverso, y P19 debe decirlo.
 10. **Decodificar las fotos grandes en un isolate** en el cliente (A9-L2, R14-M3): una foto de
     10 000 filas son ~4,6 MiB de JSON decodificados en el isolate principal.
 11. **Sondeo por job de la descarga externa** (auditoría de C9d, A17-H2): con
