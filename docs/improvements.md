@@ -7404,3 +7404,7 @@ Revisión y auditoría de `f191edc9` (P14a): PASS las dos. Los arreglos de la re
   nunca de quién. Es lo esperado en unas métricas.
 - E. Los 413, 426 y 429 que generan los middlewares se cuentan con `route="<unmatched>"` y `4xx`, igual que un 404.
   Un pico de 429 en el login no se distingue de un escaneo. Una petición cancelada no se cuenta.
+- F. **Sin `melora_worker_last_heartbeat_age_seconds`** (ADR-0050 la pedía). Medido en P14b: el worker no guarda
+  ningún latido. El de mantenimiento es sólo una línea de log, y el de descargas renueva `lease_expires_at` de cada
+  job. Se quitó en vez de exportar un NaN permanente. Para tenerla, el worker tendría que guardar el latido, con su
+  migración y su GRANT. `melora_metrics_refresh_success_timestamp_seconds` dice si los valores están viejos.

@@ -23,7 +23,7 @@ from melora.observability.metrics import (
 
 #: Etiquetas que una métrica puede llevar. Ampliarla es una decisión de cardinalidad, no un trámite:
 #: nada de usuario, pista, artista, IP ni ruta concreta.
-ALLOWED_LABELS = frozenset({"version", "route", "method", "status_class", "le"})
+ALLOWED_LABELS = frozenset({"version", "route", "method", "status_class", "le", "state"})
 
 
 def _build_app(metrics: ApiMetrics) -> FastAPI:

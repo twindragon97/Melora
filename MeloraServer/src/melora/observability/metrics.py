@@ -13,6 +13,8 @@ from typing import Any
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, start_http_server
 
+from melora.acquisition.models import JobState
+
 #: Etiqueta de las peticiones que ninguna ruta reclamó (404 y similares).
 UNMATCHED_ROUTE = "<unmatched>"
 #: Método de una petición con un verbo fuera de la lista: evita que un cliente infle la cardinalidad.
@@ -50,6 +52,34 @@ class ApiMetrics:
             "Segundos hasta que la respuesta empieza (cabeceras enviadas), por plantilla de ruta y método.",
             ["route", "method"],
             buckets=_DURATION_BUCKETS,
+            registry=self.registry,
+        )
+        self.download_jobs = Gauge(
+            "melora_download_jobs",
+            "Jobs de descarga por estado (todos los estados, también los que están a 0).",
+            ["state"],
+            registry=self.registry,
+        )
+        for state in JobState:
+            self.download_jobs.labels(state=state.value).set(0)
+        self.backup_last_success_timestamp = Gauge(
+            "melora_backup_last_success_timestamp_seconds",
+            "Instante (epoch UTC) de la última copia de seguridad buena; 0 si no hay ninguna.",
+            registry=self.registry,
+        )
+        self.sse_connections = Gauge(
+            "melora_sse_connections",
+            "Streams de eventos (SSE) abiertos en este proceso.",
+            registry=self.registry,
+        )
+        self.db_pool_in_use = Gauge(
+            "melora_db_pool_in_use",
+            "Conexiones del pool de la base de datos del api en uso.",
+            registry=self.registry,
+        )
+        self.refresh_success_timestamp = Gauge(
+            "melora_metrics_refresh_success_timestamp_seconds",
+            "Instante (epoch UTC) del último refresco en el que ninguna lectura falló; 0 si nunca.",
             registry=self.registry,
         )
 

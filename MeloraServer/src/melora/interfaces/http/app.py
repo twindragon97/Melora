@@ -74,6 +74,7 @@ from melora.identity.sessions import SessionService
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
 from melora.observability.metrics import ApiMetrics, MetricsMiddleware
+from melora.observability.refresh import MetricsRefresher, MetricsSources, build_download_job_counter
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.identity.permission_store import PermissionStore
 from melora.identity.profile import ProfileReader
@@ -804,6 +805,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     journal_flush_task = _start_security_journal_flush(app)
     avatar_sweeper_task = _start_avatar_sweeper(app)
     nightly_backup_task = _start_nightly_backup(app)
+    metrics_refresher: MetricsRefresher | None = getattr(app.state, "metrics_refresher", None)
+    if metrics_refresher is not None:
+        metrics_refresher.start()
     artwork_fetcher:ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -847,6 +851,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
             )
+        if metrics_refresher is not None:
+            try:
+                await metrics_refresher.stop()
+            except Exception as exc:
+                logging.getLogger(__name__).error(
+                    "No se pudo parar el refresco de métricas al apagar (%s).", type(exc).__name__
+                )
         try:
             await _stop_task(nightly_backup_task)
         except Exception as exc:
@@ -1860,6 +1871,20 @@ def create_app(
         )
         if resolved_settings.nightly_backup_enabled
         else None
+    )
+    # Sólo con puerto de métricas: sin él no hay tarea ni lecturas extra. Se arranca en el `lifespan`.
+    app.state.metrics_refresher = (
+        None
+        if metrics is None
+        else MetricsRefresher(
+            metrics,
+            MetricsSources(
+                download_job_counts=build_download_job_counter(app_engine),
+                last_good_backup_at=build_last_good_backup_at(app_engine, resolved_settings.backup_dir),
+                sse_connections=lambda: len(app.state.stream_registry),
+                db_pool_in_use=lambda: app_engine.sync_engine.pool.checkedout(),
+            ),
+        )
     )
     app.state.artwork_fetcher = ArtworkFetcher(
         store=artwork_fetch_store,
