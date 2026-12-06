@@ -22,8 +22,8 @@ import '../support/fake_signed_in_session.dart';
 
 const String _serverMessage =
     'No se puede escribir en /backups (Permission denied). La carpeta: '
-    'propietario 0:0, modo 0755. Usuario efectivo del proceso: 1000:1000. '
-    'Opción 1, en el compose: PUID=... PGID=... Opción 2, en el anfitrión: '
+    'propietario 1234:5678, modo 0755. Usuario efectivo del proceso: 1000:1000. '
+    'Opción 1, en el compose: PUID=1234 PGID=5678. Opción 2, en el anfitrión: '
     'chown 1000:1000 <carpeta del anfitrión montada en /backups>';
 
 class _AdminSession extends FakeSignedInSession {

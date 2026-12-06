@@ -444,8 +444,9 @@ donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de Zi
    un usuario concreto de ZimaOS) y `PUID`/`PGID` no coinciden con su dueño, con las pistas el `worker` se niega a
    arrancar («No se puede leer ...» o «No se puede escribir en ...», apartado 17); con las copias `api` arranca, deja
    el aviso en su log y en la pantalla de copias de Administración, y las copias fallan. Con acceso por SSH, `id -u <usuario>` e `id -g <usuario>` dan los
-   valores; también se ven con `ls -ln <carpeta>`. Si la carpeta es de root (`0:0`, lo habitual si la creó Docker o
-   en muchos NAS), `PUID=0` no se admite: usa `chown` sobre la carpeta (apartado 17).
+   valores; también se ven con `ls -ln <carpeta>`. Si el propietario o el grupo de la carpeta es 0 (root; `0:0` es
+   lo habitual si la creó Docker o en muchos NAS), `PUID`/`PGID` 0 no se admiten: usa `chown` sobre la carpeta
+   (apartado 17).
 6. **Primer arranque.** Arranca la app y mira el registro de `api`. La primera vez genera la clave maestra y lo
    avisa. Si el arranque falla, el registro dice por qué: busca el texto en el apartado 17.
 7. **Copia la clave maestra.** Guarda `/keyring/secret.key` (volumen `keyring`) fuera del NAS (apartado 7): las copias
@@ -453,7 +454,9 @@ donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de Zi
    o en un sitio de acceso restringido.
 8. **Quita la contraseña del Owner de la configuración.** Tras el primer arranque con éxito, vacía
    `MELORA_OWNER_PASSWORD` en la configuración de la app y recréala: ZimaOS la guarda en su compose y quedaría ahí a
-   la vista. Alternativa desde el principio: usar `MELORA_OWNER_PASSWORD_FILE` (apartado 6).
+   la vista. Alternativa desde el principio: usar `MELORA_OWNER_PASSWORD_FILE` (apartado 6). Si la contraseña
+   estuvo a la vista (ZimaOS puede conservar copias anteriores de la configuración), cámbiala desde la app tras el
+   primer acceso.
 9. **Entra desde la app** con la cuenta Owner del paso 2 e invita al resto de usuarios.
 10. **Actualizar.** Descarga las imágenes nuevas y recrea la app desde la interfaz (compruébalo en tu versión de
    ZimaOS), o con `docker compose pull` y `docker compose up -d` por SSH. Si cambias variables, recrea la app: reiniciar
@@ -476,8 +479,8 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
   - Causa: la carpeta del anfitrión pertenece a otro usuario que el del proceso. Ninguno de los dos contenedores
     cambia el propietario de una carpeta del anfitrión.
   - Arreglo: la «Opción 1» (poner `PUID` y `PGID` con los números que da el propio mensaje) o la «Opción 2»
-    (`chown`). Aplica una de las dos y recrea los servicios. Si la carpeta es de root (lo habitual en un NAS o
-    cuando Docker creó la ruta), el mensaje sólo ofrece `Arreglo, en el anfitrión: chown <uid>:<gid> ...`, porque
+    (`chown`). Aplica una de las dos y recrea los servicios. Si el propietario o el grupo de la carpeta es 0
+    (root; lo habitual en un NAS o cuando Docker creó la ruta), el mensaje sólo ofrece `Arreglo, en el anfitrión: chown <uid>:<gid> ...`, porque
     `PUID`/`PGID` 0 no se admiten. Para `/backups` el aviso no impide arrancar `api`: queda en su log y en la
     pantalla de copias de Administración, y las copias fallarán. El aviso no desaparece hasta reiniciar `api`
     después de arreglar la carpeta.
@@ -550,13 +553,13 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
 ### Código de salida 5: credencial rechazada o base inexistente
 
 - `PostgreSQL rechazó la conexión: PostgreSQL rechazó la autenticación al conectar con <el rol «<rol>» | alguno de los roles ...>: revisa el usuario (<variable>) y su contraseña (<variable>). Reintentar no lo arregla.`
-  - Causa: PostgreSQL no acepta el rol o su contraseña (el mismo error sale si el rol no existe). Lo habitual:
-    `postgres` no se recreó tras cambiar volúmenes, o una `MELORA_DB_*_PASSWORD` está puesta en un servicio y no en
-    otro. (En cada arranque con `pgdata` existente, `postgres` regenera las contraseñas que falten y realinea los
-    roles, así que borrar un volumen `dbsecret-<rol>` no suele ser la causa.) Menos habitual: `pgdata` es de otra
-    instalación con otras contraseñas.
-  - Arreglo: `docker compose up -d` de todo el stack, y revisa que ninguna `MELORA_DB_*_PASSWORD` esté definida
-    sólo en un servicio (apartado 8). No borres `pgdata` a ciegas: borra la base.
+  - Causa: PostgreSQL no acepta el rol o su contraseña (el mismo error sale si el rol no existe). En cada arranque
+    con `pgdata` existente, `postgres` regenera las contraseñas que falten y realinea los roles con ellas, así que
+    con este compose un código 5 suele significar que `postgres` no se ha reiniciado desde que cambiaron los
+    volúmenes `dbsecret-<rol>`, que `pgdata` es de otra instalación, o que el compose se ha modificado (por ejemplo,
+    pasando una `MELORA_DB_*_PASSWORD` a un servicio y no a otro; el compose publicado no las pasa, apartado 8).
+  - Arreglo: `docker compose up -d` de todo el stack, para que `postgres` arranque y realinee. Si modificaste el
+    compose, deshaz el cambio de credenciales. No borres `pgdata` a ciegas: borra la base.
 - `PostgreSQL rechazó la conexión: PostgreSQL no autoriza conectar con <el rol ...> desde este equipo (falta una entrada en pg_hba.conf o el rol no tiene permiso LOGIN). Reintentar no lo arregla.`
 - `PostgreSQL rechazó la conexión: La base de datos «<nombre>» no existe en PostgreSQL. Revisa la variable MELORA_DB_NAME; reintentar no lo arregla.`
   - Arreglo: deja `MELORA_DB_NAME` como en el compose, o pon el nombre de una base que exista.

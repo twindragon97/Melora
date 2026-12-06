@@ -7476,3 +7476,8 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   que encontró la revisión.
 - K. (Auditoría, informativo.) Con `MELORA_API_HOST=0.0.0.0` en la imagen, un `docker run --network host` suelto
   escucharía en todas las interfaces del anfitrión, y las métricas también si se fija su puerto.
+- N. (Revisión de `edd61990..b60cca81`, BLOCK por la causa del código 5 en PARAMETERS.md, corregida junto con los
+  bajos B1 y B3.) Queda abierto B2, bajo: la tarjeta del aviso de copias envuelve el título en
+  `Semantics(liveRegion: true)` y ninguna prueba lo comprueba, así que quitarlo no tiraría nada. La auditoría (PASS)
+  nota además que el aviso se calcula al arrancar y puede quedar desfasado hasta reiniciar `api`; es lo decidido en
+  D-454 y la tarjeta lo dice.
