@@ -1,0 +1,108 @@
+"""La pila de la release arranca limpia, atiende a un usuario real y sobrevive a un reinicio.
+
+Cubre, sobre el compose de despliegue tal cual: salud tras un arranque limpio, login del Owner con la contraseña
+del env-file (y rechazo de una incorrecta), una lectura autenticada que no sale a internet, el primer evento del
+flujo SSE y un reinicio de la pila que conserva lo creado por el usuario.
+
+Lo que NO se repite aquí porque ya vive en `test_restore_fresh_instance.py`: la copia de seguridad real y su
+restauración en una instancia nueva.
+
+Lo que se omite a propósito: pedir una descarga. No hay proveedor de descargas falso y la petición real
+necesitaría red externa, que una prueba de la release no debe exigir.
+"""
+
+from __future__ import annotations
+
+import time
+import urllib.request
+from contextlib import closing
+
+import pytest
+
+from .test_restore_fresh_instance import http_json, owner_login
+
+pytestmark = pytest.mark.e2e
+
+SSE_FIRST_EVENT_TIMEOUT_SECONDS = 20
+PLAYLIST_NAME = "release-compose-smoke"
+
+
+def login_token(stack) -> str:
+    status, token = owner_login(stack, stack.owner_username, stack.owner_password)
+    assert status == 200, f"el login del Owner dio {status}"
+    assert token, "el login no devolvió access_token"
+    return token
+
+
+def playlist_names(stack, token: str) -> list[str]:
+    status, body = http_json(f"{stack.base_url}/api/v1/me/playlists", token=token)
+    assert status == 200, f"listar playlists dio {status}"
+    return [item["name"] for item in body["items"]]
+
+
+def first_sse_event(stack, token: str) -> tuple[str, str]:
+    """(tipo, datos) del primer evento del flujo; cierra la conexión siempre."""
+    request = urllib.request.Request(
+        f"{stack.base_url}/api/v1/events",
+        headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
+    )
+    event_type = ""
+    deadline = time.monotonic() + SSE_FIRST_EVENT_TIMEOUT_SECONDS
+    with closing(urllib.request.urlopen(request, timeout=SSE_FIRST_EVENT_TIMEOUT_SECONDS)) as response:
+        assert response.status == 200
+        assert response.headers.get_content_type() == "text/event-stream"
+        while time.monotonic() < deadline:
+            line = response.readline().decode("utf-8").rstrip("\r\n")
+            if line.startswith("event:"):
+                event_type = line.partition(":")[2].strip()
+            elif line.startswith("data:") and event_type:
+                return event_type, line.partition(":")[2].strip()
+    raise AssertionError("el flujo SSE no entregó ningún evento a tiempo")
+
+
+def test_clean_start_is_healthy_and_login_works(compose_stack):
+    with urllib.request.urlopen(f"{compose_stack.base_url}/healthz", timeout=10) as response:
+        assert response.status == 200
+
+    assert login_token(compose_stack)
+
+    status, token = owner_login(compose_stack, compose_stack.owner_username, "contraseña-incorrecta-e2e")
+    assert status in (400, 401, 403), f"una contraseña incorrecta dio {status}"
+    assert token is None
+
+
+def test_authenticated_reads_work_without_internet(compose_stack):
+    token = login_token(compose_stack)
+
+    status, summary = http_json(f"{compose_stack.base_url}/api/v1/me/library/summary", token=token)
+    assert status == 200, f"el resumen de la biblioteca dio {status}"
+    assert isinstance(summary, dict)
+
+    assert isinstance(playlist_names(compose_stack, token), list)
+
+    status, _ = http_json(f"{compose_stack.base_url}/api/v1/me/library/summary")
+    assert status == 401, "una lectura sin token debe rechazarse"
+
+
+def test_sse_stream_sends_hello(compose_stack):
+    event_type, data = first_sse_event(compose_stack, login_token(compose_stack))
+    assert event_type == "hello"
+    assert data.startswith("{")
+
+
+def test_restart_keeps_health_login_and_user_data(compose_stack):
+    token = login_token(compose_stack)
+    status, _ = http_json(
+        f"{compose_stack.base_url}/api/v1/me/playlists", method="POST",
+        body={"name": PLAYLIST_NAME}, token=token,
+    )
+    assert status == 201, f"crear la playlist dio {status}"
+    assert PLAYLIST_NAME in playlist_names(compose_stack, token)
+
+    compose_stack.compose("restart")
+    compose_stack.up()
+
+    with urllib.request.urlopen(f"{compose_stack.base_url}/healthz", timeout=10) as response:
+        assert response.status == 200
+    new_token = login_token(compose_stack)
+    assert PLAYLIST_NAME in playlist_names(compose_stack, new_token)
