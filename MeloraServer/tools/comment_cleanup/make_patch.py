@@ -76,7 +76,7 @@ EXCLUDED_PATH_PARTS = (
 )
 
 BARE_COMMENT_LINE = re.compile(r"""\s*(?:#+|///?|/\*+|\*+/?|\"\"\"|''')?\s*""")
-TEXT_START_MARKERS = ("#", "//", "/*", '"""', "'''", "*")
+TEXT_START_MARKERS = ("#", "#:", "//", "/*", '"""', "'''", "*")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -197,7 +197,8 @@ def without_paren(line: str, open_index: int, close_index: int) -> str | None:
         return None
     if after[:1].isalnum() or after[:1] == "_":
         return None
-    if after[:1].isspace() and after.lstrip()[:1] in tuple(",;.:!?"):
+    hangs_punctuation = after.lstrip()[:1] in tuple(",;.:!?")
+    if hangs_punctuation and (starts_text or after[:1].isspace()):
         return None
     if starts_text:
         return before + after.lstrip(" \t") if after.strip() else None

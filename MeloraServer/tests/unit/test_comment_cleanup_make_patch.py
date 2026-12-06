@@ -125,6 +125,46 @@ def test_everything_else_is_left_untouched(tmp_path: Path, source: str) -> None:
     assert _cleaned(tmp_path, source) == source
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "#: (D-1). Texto\n",
+        "# (D-1): Texto\n",
+        '"""Resumen.\n\n(D-1). Texto\n"""\n',
+    ],
+)
+def test_leading_parenthesis_followed_by_punctuation_is_left_for_hand_editing(
+    tmp_path: Path, source: str
+) -> None:
+    assert _cleaned(tmp_path, source) == source
+
+
+@pytest.mark.parametrize(
+    ("line", "place"),
+    [("// (D-1). Texto", "comentario"), ("/// (D-1): Texto", "doc"), (" * (D-1). Texto", "comentario")],
+)
+def test_leading_parenthesis_followed_by_punctuation_in_dart_is_left_alone(
+    tmp_path: Path, line: str, place: str
+) -> None:
+    path = "MeloraClient/lib/features/admin/x.dart"
+    files = {path: line + "\nvoid f() {}\n"}
+    repo = _make_repo(tmp_path, files)
+    row = {
+        "ruta": "lib/features/admin/x.dart",
+        "linea": 1,
+        "columna": line.index("D-1") + 1,
+        "patron": "DECISION",
+        "lugar": place,
+        "texto": "D-1",
+    }
+    inventory_file = tmp_path / "dart.jsonl"
+    inventory_file.write_text(json.dumps(row), encoding="utf-8")
+    out = tmp_path / "dart.patch"
+    args = ["--inventory", str(inventory_file), "--prefix", "MeloraClient/lib", "--out", str(out)]
+    assert make_patch.main([*args, "--repo", str(repo)]) == 0
+    assert out.read_text(encoding="utf-8") == ""
+
+
 def test_a_literal_with_a_reference_is_not_touched_even_beside_a_comment(tmp_path: Path) -> None:
     source = 'a = "(D-1)"\nb = "(D-1)"  # texto (D-2)\n'
     assert _cleaned(tmp_path, source) == 'a = "(D-1)"\nb = "(D-1)"  # texto\n'
