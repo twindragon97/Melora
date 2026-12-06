@@ -1,8 +1,8 @@
-"""Reintento masivo de los jobs fallidos por un admin (M24c-6 S7e, spec m24c §6.3.1).
+"""Reintento masivo de los jobs fallidos por un admin.
 
-Compone en UNA transaccion las piezas ya probadas: la seleccion que bloquea (S7a/S7d), el
-traslado de solicitantes de cada job fallido F a un job vivo (S7b), el reapuntado de los
-items de lote y el recalculo del rango. Sin rastro no hay cambio: la auditoria (S7c, solo
+Compone en UNA transaccion las piezas ya probadas: la seleccion que bloquea, el
+traslado de solicitantes de cada job fallido F a un job vivo, el reapuntado de los
+items de lote y el recalculo del rango. Sin rastro no hay cambio: la auditoria (solo
 conteos) va en la misma transaccion y es estricta.
 """
 
@@ -105,7 +105,7 @@ async def _retry_one(
         )
         if live_job is None:
             # El job vivo que nos hizo perder terminó entre el choque y la lectura (el worker lo
-            # cerró o su último solicitante canceló): ventana real y transitoria, como en M24c-5.
+            # cerró o su último solicitante canceló): ventana real y transitoria.
             raise DatabaseUnavailableError(
                 "La convergencia perdió la carrera sin dejar un job vivo al que adjuntarse; "
                 "es transitorio, vuelve a intentarlo."

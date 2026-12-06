@@ -1,4 +1,4 @@
-"""Pausa propia de la cola: "Pausar todo" / "Reanudar todo" (M15 S7a1; ADR-0028 §1, §2.5).
+"""Pausa propia de la cola: "Pausar todo" / "Reanudar todo".
 
 Pausar: clave 5 -> solicitudes `active` del usuario (`ORDER BY job_id FOR UPDATE`,
 luego `state = 'paused'`) -> su fila `user_scheduler_state` (`paused_at = now()`).

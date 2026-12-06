@@ -25,17 +25,16 @@ un minuto entero; `Entre Dos Tierras` 26, `Lose Yourself` 4 e `Imagine` 4 --,
 pero corregirlas solo bajó de 5 a 3.
 
 Las tres que quedaron llevaron al defecto del separador de artistas invitados
-(§14.2 punto 3) y a dos casos sin diagnosticar. Decir que «las cinco eran
-errores míos» era exagerar en la dirección que me dejaba mejor, y lo
-contradecía la tabla de §14.1 de este mismo proyecto.
+y a dos casos sin diagnosticar. Decir que «las cinco eran
+errores míos» era exagerar en la dirección que me dejaba mejor.
 
 **Y `Clandestino` seguía mal después de esa corrección.** La dejé en 185 s, y
 la grabación de Manu Chao dura **150**: los 185 son los de una versión de otro
 artista (`Audio Imago`), que es la que aparece dos filas más abajo en el estante
 de canciones. O sea que el objetivo describía una versión y el motor rechazaba
 la grabación buena por 35 segundos de diferencia -- haciendo exactamente lo que
-debía. Durante dos días conté ese rechazo como un fallo del motor, y encima
-apoyé en él la justificación de D-113. Corregido a 150 s, medido contra el
+debía. Durante dos días conté ese rechazo como un fallo del motor.
+Corregido a 150 s, medido contra el
 álbum y contra el estante de canciones, que coinciden.
 
 Las duraciones están corregidas con la del catálogo. Eso quita mi error

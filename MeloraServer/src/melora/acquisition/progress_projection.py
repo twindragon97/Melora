@@ -1,6 +1,6 @@
-"""Proyección del progreso de un job: el aviso en memoria sobre lo persistido (M19 S7a).
+"""Proyección del progreso de un job: el aviso en memoria sobre lo persistido.
 
-Una sola definición de las reglas SA-1 para `GET /me/downloads?view=rows` y para
+Una sola definición de las reglas de progreso para `GET /me/downloads?view=rows` y para
 las filas de las listas (playlist, Liked, álbum, búsqueda, historial...): el aviso
 en memoria sólo manda si el job está `downloading` en la base y `notice.attempt_no`
 es el intento **abierto** de la base. `NOTIFY` no está autenticado, así que el
@@ -32,7 +32,7 @@ _PHASE_ORDER: Mapping[JobPhase, int] = {
 
 
 def percent_of(bytes_done: int, bytes_total: int | None) -> float | None:
-    """ADR-0005 §11, regla dura: sin `bytes_total` no hay `percent`.
+    """Regla dura: sin `bytes_total` no hay `percent`.
 
     `bytes_total == 0` cae también en `None` y no en una división por cero
     disimulada: un total de cero bytes es un dato degenerado, no un progreso
@@ -45,7 +45,7 @@ def percent_of(bytes_done: int, bytes_total: int | None) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class JobProgress:
-    """Progreso proyectado de un job `downloading` (spec m19 §2)."""
+    """Progreso proyectado de un job `downloading`."""
 
     bytes_done: int
     bytes_total: int | None
@@ -57,7 +57,7 @@ class JobProgress:
     eta_s: int | None = None
 
 
-# M16 §1.2: una descarga parada deja de avisar (el worker sólo avisa cuando
+# Una descarga parada deja de avisar (el worker sólo avisa cuando
 # llegan bytes), así que una velocidad más vieja que esto ya no es actual.
 SPEED_STALE_S = 5.0
 
@@ -188,7 +188,7 @@ async def live_progress_of_own_jobs(
     progress_cache: ProgressCache | None,
 ) -> dict[uuid.UUID, OwnJobProgress]:
     """`OwnJobProgress` por pista de los jobs propios, con el aviso en memoria
-    aplicado bajo las reglas SA-1 y con `phase`/`state` rellenos.
+    aplicado bajo las reglas de progreso y con `phase`/`state` rellenos.
 
     Lee los intentos en la **misma conexión** (la foto de `versioned_read`) y
     descarta de la caché los jobs que ya no están `downloading`.

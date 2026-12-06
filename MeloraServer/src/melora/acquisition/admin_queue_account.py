@@ -1,4 +1,4 @@
-"""Ficha de una cuenta en la cola de descargas del admin (M24c-4 S5a, spec m24c §4.2).
+"""Ficha de una cuenta en la cola de descargas del admin.
 
 Solo lectura. Los jobs de la ficha son los mismos que cuenta `jobs` en la lista de la cola:
 se reutilizan sus predicados (`_RUNNING_STATES_SQL`, `_WAITING_STATES_SQL` y
@@ -37,8 +37,8 @@ _RUNNING_JOB_STATES = frozenset({JobState.DOWNLOADING, JobState.VALIDATING})
 
 _ACCOUNT_SQL = text("SELECT id, username, display_name FROM app_user WHERE id = :user_id")
 
-# Orden de la spec §4.2: Downloading primero; en Queued, con prioridad de admin primero y luego
-# el orden de la cola de **esa cuenta** (ADR-0028 §5.2, el mismo `ORDER BY` que las filas de
+# Orden: Downloading primero; en Queued, con prioridad de admin primero y luego
+# el orden de la cola de **esa cuenta** (el mismo `ORDER BY` que las filas de
 # Downloads: rango local, lote reciente primero, fecha de petición, desempate por job).
 _ACCOUNT_JOBS_SQL = text(
     "SELECT j.id AS job_id, j.track_id, j.state, j.phase, j.bytes_done, j.bytes_total, "

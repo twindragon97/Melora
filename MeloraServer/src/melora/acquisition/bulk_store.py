@@ -1,4 +1,4 @@
-"""Las escrituras y lecturas de las descargas masivas (migración `0032`, M14 S2).
+"""Las escrituras y lecturas de las descargas masivas (migración `0032`).
 
 Mismo patrón que `acquisition/store.py`: funciones de módulo que reciben una
 `AsyncConnection` ya abierta, para vivir dentro de la transacción del servicio.
@@ -71,8 +71,8 @@ class BulkItemSnapshot:
     next_attempt_at: datetime | None
     created_at: datetime
     resolved_at: datetime | None
-    #: Sólo los llena `list_own_download_items`, para ordenar y numerar Downloads
-    #: (ADR-0028 §5.2/§5.3): `bulk.created_at` y si el dueño tiene `paused_at`.
+    #: Sólo los llena `list_own_download_items`, para ordenar y numerar Downloads:
+    #: `bulk.created_at` y si el dueño tiene `paused_at`.
     bulk_created_at: datetime | None = None
     owner_paused: bool = False
 
@@ -108,7 +108,7 @@ _ITEM_COLUMNS = (
     "item.next_attempt_at, item.created_at, item.resolved_at"
 )
 
-#: Estados de item que una cancelación del lote cierra (m14 §3.3).
+#: Estados de item que una cancelación del lote cierra.
 _LIVE_ITEM_STATES_SQL = "'deferred', 'active', 'needs_pick'"
 
 
@@ -162,7 +162,7 @@ async def insert_bulk(
     item_count: int,
 ) -> uuid.UUID | None:
     """Crea un lote `active` y devuelve su id, o `None` si el usuario ya tiene
-    uno activo para esa lista (`ux_bulk_download_request_one_active`, D-217).
+    uno activo para esa lista (`ux_bulk_download_request_one_active`).
 
     `None` y no una excepción: unirse al lote existente es el camino normal
     (`find_active_bulk`), no un fallo. `ON CONFLICT DO NOTHING` no aborta la
@@ -563,7 +563,7 @@ async def list_bulk_items(
 
 
 # ---------------------------------------------------------------------------
-# Drenador (M14 S5a). Lo que sigue lo usa `bulk_drainer.py`, que actúa sin
+# Drenador. Lo que sigue lo usa `bulk_drainer.py`, que actúa sin
 # usuario de petición: por eso estas funciones no filtran por `user_id` sino que
 # lo devuelven en cada candidato.
 # ---------------------------------------------------------------------------
@@ -602,7 +602,7 @@ _DRAIN_EXTRA_COLUMNS = (
 
 
 # Un item diferido es trabajo pedido antes de la pausa: con la pausa propia
-# (ADR-0028 1) el drenador no lo toca ni cuenta intento hasta "Reanudar todo".
+# el drenador no lo toca ni cuenta intento hasta "Reanudar todo".
 _USER_NOT_PAUSED_SQL = """NOT EXISTS (
                       SELECT 1 FROM user_scheduler_state AS scheduler
                       WHERE scheduler.user_id = bulk.user_id
@@ -697,7 +697,7 @@ async def list_due_deferred_items(
 ) -> list[DrainCandidate]:
     """Items `deferred(quota|daily_cap)` con pista del catálogo y
     `next_attempt_at` vencido, de lotes activos. Como mucho `per_user_limit` por
-    usuario, en el orden de ADR-0028 5.2 (`position`, lote más reciente): con reparto de uno por vuelta,
+    usuario, en el orden de `position` y lote más reciente: con reparto de uno por vuelta,
     nadie puede consumir más que el tamaño del turno.
     """
     result = await connection.execute(
@@ -730,7 +730,7 @@ async def list_due_deferred_items(
 async def list_due_provider_items(
     connection: AsyncConnection, *, now: datetime, per_user_limit: int
 ) -> list[DrainCandidate]:
-    """Items `deferred` que necesitan al proveedor (S5b): `identity` con pista, y
+    """Items `deferred` que necesitan al proveedor: `identity` con pista, y
     `materialization`/`daily_cap` **sin** pista (externas sin mapear). Mismo
     reparto y criterio de vencimiento que `list_due_deferred_items`, que se queda
     con los que solo esperan admisión.
@@ -943,7 +943,7 @@ async def repoint_active_items_from_failed_jobs(
     target_job_id: uuid.UUID,
 ) -> int:
     """Reapunta al job destino los items `active` del usuario que apuntan a un
-    job `failed` de la misma `(track_id, variant_key)` (M24c-5 §5.2.1, punto 2).
+    job `failed` de la misma `(track_id, variant_key)`.
 
     Sin esto, un «Try again» suelto cierra la solicitud sobre el job fallido y
     el drenador asienta el item como `failed(previous_failure)` mientras el
@@ -1025,7 +1025,7 @@ async def list_idle_active_bulk_ids(connection: AsyncConnection) -> list[uuid.UU
 
 async def purge_closed_bulks(connection: AsyncConnection, *, cutoff: datetime) -> int:
     """Borra los lotes `finished` o `cancelled` cerrados antes de `cutoff`; sus
-    items caen por la cascada (m14 §13.4). Devuelve cuántos lotes.
+    items caen por la cascada. Devuelve cuántos lotes.
     """
     result = await connection.execute(
         text(
@@ -1045,7 +1045,7 @@ async def read_user_standing(
     connection: AsyncConnection, *, user_id: uuid.UUID
 ) -> tuple[str, str] | None:
     """`(role, status)` de la cuenta, o `None` si ya no existe. El drenador lo
-    necesita para re-comprobar el permiso (m14 §13.1) sin sesión de petición.
+    necesita para re-comprobar el permiso sin sesión de petición.
     """
     result = await connection.execute(
         text("SELECT role, status FROM app_user WHERE id = :user_id"), {"user_id": user_id}
@@ -1068,7 +1068,7 @@ async def find_own_live_items_by_track(
     """`(state, deferred_reason)` de los ítems **propios** vivos, por pista.
 
     Una sola consulta para N pistas. El filtro `b.user_id = :user_id` es la
-    frontera de D-83: el lote de otro usuario sobre la misma pista no produce
+    frontera de aislamiento: el lote de otro usuario sobre la misma pista no produce
     fila. Una pista puede estar en varios lotes propios, de ahí la lista.
     `fulfilled`, `cancelled` y `active` no se traen: no aportan a la fila.
     """
@@ -1086,7 +1086,7 @@ async def find_own_live_items_by_track(
 
 
 # ---------------------------------------------------------------------------
-# Lecturas de las listas (M14 S7b): `active_bulk`, `cancelled` y el estado de
+# Lecturas de las listas: `active_bulk`, `cancelled` y el estado de
 # las filas externas. Todas filtran por `user_id`.
 # ---------------------------------------------------------------------------
 
@@ -1156,9 +1156,9 @@ _LIST_OWN_DOWNLOAD_ITEMS_SQL = text(
 async def list_own_download_items(
     connection: AsyncConnection, *, user_id: uuid.UUID
 ) -> list[BulkItemSnapshot]:
-    """Items **propios** diferidos, a la espera de pick o fallidos (M14 S8).
+    """Items **propios** diferidos, a la espera de pick o fallidos.
 
-    El filtro `b.user_id = :user_id` es la frontera de D-83: el lote de otro
+    El filtro `b.user_id = :user_id` es la frontera de aislamiento: el lote de otro
     usuario no produce fila. Los lotes cancelados no cuentan; los terminados
     sí mientras no se purguen.
     """
@@ -1189,7 +1189,7 @@ def video_id_lookup_keys(
     *sources: Iterable[_HasTrackAndVariant],
 ) -> set[tuple[uuid.UUID, str | None]]:
     """`(track_id, variant_key)` de las filas que el llamante va a fusionar."""
-    # Un pick de importación no tiene pista (M20 [DM-9]): no hay vid que buscarle por pista.
+    # Un pick de importación no tiene pista: no hay vid que buscarle por pista.
     return {
         (row.track_id, row.variant_key)
         for source in sources
@@ -1247,7 +1247,7 @@ _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(
 async def find_own_live_items_by_video_id(
     connection: AsyncConnection, *, user_id: uuid.UUID, video_ids: Sequence[str]
 ) -> dict[str, list[tuple[str, str | None]]]:
-    """Como `find_own_live_items_by_track`, para filas externas sin pista (m14 §3.5)."""
+    """Como `find_own_live_items_by_track`, para filas externas sin pista."""
     if not video_ids:
         return {}
     rows = (

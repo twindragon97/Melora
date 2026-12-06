@@ -1,10 +1,9 @@
 """Publicación atómica de un asset de audio ya descargado.
 
-ADR-0004 §3 ("Publicación atómica: descarga en `/data/tmp`, validación,
-`rename` al layout definitivo, y solo entonces `state = available`. Un asset
-a medias nunca es visible.") y ADR-0005 §9 (persistencia de jobs/workers, que
-depende de que un asset visible esté siempre completo). El orden es el punto
-entero de este módulo:
+Descarga en `/data/tmp`, validación, `rename` al layout definitivo, y solo
+entonces `state = available`: un asset a medias nunca es visible, y la
+persistencia de jobs depende de que un asset visible esté siempre completo.
+El orden es el punto entero de este módulo:
 
     1. medir con `ffprobe` (subproceso, igual que yt-dlp en
        `providers/youtube_music_audio.py`)
@@ -14,10 +13,9 @@ entero de este módulo:
     5. **solo entonces** `INSERT audio_asset (state='available')` y enlazar
        `track_asset`
 
-**El paso 4, medido el 2026-10-12 ejecutando una descarga real dentro del
-contenedor, no es un simple `os.replace`.** `docker-compose.yml` monta
+**El paso 4 no es un simple `os.replace`.** `docker-compose.yml` monta
 `media`, `cache` e `instance` en volúmenes, y deliberadamente **no** monta
-nada en `/data/tmp` (ADR-0004 §8.1 lo excluye del backup a propósito). Eso
+nada en `/data/tmp` (se excluye del backup a propósito). Eso
 deja los temporales del worker en la capa del contenedor (overlay) y el
 destino en otro dispositivo (el volumen de medios), y `rename(2)` nunca
 cruza dispositivos: `os.replace` falla con `OSError(errno.EXDEV)`
@@ -32,7 +30,7 @@ pruebas (que usan la misma raíz para origen y destino), nunca falla.
 **El paso 4 antes que el 5 no es un detalle de implementación: es la
 garantía.** Si una fila `audio_asset.state = 'available'` pudiera existir
 antes de que el fichero estuviera en su ruta final, cualquier lector de la
-pool (compartida entre usuarios, D-03) podría anunciar un asset reproducible
+pool (compartida entre usuarios) podría anunciar un asset reproducible
 cuyo fichero todavía no está donde la fila dice que está -- un asset "a
 medias" visible, que es exactamente lo que la publicación atómica prohíbe.
 Este módulo nunca escribe la fila antes de que el `rename` haya terminado.
@@ -66,14 +64,14 @@ from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 from melora.platform.subprocess_env import minimal_subprocess_env
 
-#: Reutiliza el mismo criterio que M11 aplica a los candidatos de matching
+#: Reutiliza el mismo criterio que el emparejado aplica a los candidatos
 #: (`matching/scoring.py::_duration_filter`), no se inventa un umbral nuevo
 #: para la publicación: `DurationThresholds.tolerated_s` es la misma
 #: hipótesis de partida (fades, silencios finales, radio edits) y vive en un
 #: solo sitio ajustable (`matching/settings.py`).
 _DEFAULT_DURATION_TOLERANCE_MS = DurationThresholds().tolerated_s * 1000
 
-#: A diferencia de yt-dlp (ADR-0010 §4.2: toolchain propio, con hot-swap en
+#: A diferencia de yt-dlp (toolchain propio, con hot-swap en
 #: `/data/toolchain/ytdlp/current` porque el extractor se desactualiza con
 #: YouTube), `ffprobe` no tiene esa historia: es una utilidad de FFmpeg que
 #: viaja empaquetada en la imagen del worker como cualquier otro binario de
@@ -81,7 +79,7 @@ _DEFAULT_DURATION_TOLERANCE_MS = DurationThresholds().tolerated_s * 1000
 #: conmutar en caliente.
 _DEFAULT_FFPROBE_BINARY = Path("ffprobe")
 
-#: ADR-0004 §3: `/data/media/audio/<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>`.
+#: Layout: `/data/media/audio/<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>`.
 _DEFAULT_MEDIA_AUDIO_ROOT = Path("/data/media/audio")
 
 _HASH_CHUNK_BYTES = 1024 * 1024
@@ -92,10 +90,9 @@ _FFPROBE_TIMEOUT_SECONDS = 60.0
 
 
 class AudioValidationError(MeloraError):
-    """ADR-0005 §8, fila "Validación fallida": duración fuera de tolerancia,
-    codec imposible o fichero corrupto. Siempre `FailureClass.VALIDATION`: el
-    ADR trata esas tres causas como una sola clase a efectos de reintento
-    (limitado, con otro candidato de fuente si lo hay).
+    """Validación fallida: duración fuera de tolerancia,
+    codec imposible o fichero corrupto. Siempre `FailureClass.VALIDATION`: las
+    tres causas son una sola clase a efectos de reintento.
     """
 
     def __init__(self, message: str) -> None:
@@ -116,8 +113,7 @@ async def _default_ffprobe_runner(argv: Sequence[str]) -> tuple[int, bytes, byte
         *argv,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        # H-1 (auditoría de seguridad M13), confirmado ejecutando un hijo real
-        # y preguntándole qué veía: sin `env=` explícito el hijo hereda
+        # Sin `env=` explícito el hijo hereda
         # `os.environ` completo, incluida `MELORA_DB_WORKER_PASSWORD`. Ver el
         # docstring de `minimal_subprocess_env` (mismo helper que
         # `providers/youtube_music_audio.py`, para que las tres llamadas no
@@ -129,7 +125,7 @@ async def _default_ffprobe_runner(argv: Sequence[str]) -> tuple[int, bytes, byte
             process.communicate(), timeout=_FFPROBE_TIMEOUT_SECONDS
         )
     except (asyncio.CancelledError, TimeoutError) as exc:
-        # Desde F13 la publicación no se cancela por lease perdida, así que un
+        # La publicación no se cancela por lease perdida, así que un
         # ffprobe colgado retendría el slot para siempre sin este plazo. Igual
         # que `youtube_music_audio.py`: matar y recoger antes de salir, para no
         # dejar un huérfano ni un zombi.
@@ -251,7 +247,7 @@ def _parse_metadata(stdout_text: str) -> _ProbedAudio:
     except (KeyError, TypeError, ValueError) as exc:
         # Un dato ausente o no numérico (el literal `"N/A"` incluido) es
         # exactamente "codec imposible" / "fichero corrupto" de la tabla de
-        # ADR-0005 §8: no se inventa un valor, se rechaza la publicación.
+        # fallos: no se inventa un valor, se rechaza la publicación.
         raise AudioValidationError(
             f"ffprobe devolvió metadatos incompletos o no numéricos: {exc}"
         ) from exc
@@ -272,8 +268,8 @@ def _validate_stream_shape(*, video_stream_count: int, audio_stream_count: int) 
     No es cortesía: es lo que hace honesto `format.bit_rate`. Medido:
     un `.mp4` con un stream de vídeo pegado reporta `format.bit_rate =
     106 379`, un número verosímil que no es el bitrate del audio y que nadie
-    notaría como roto -- un dato falso que parece bueno es peor que un fallo
-    (D-37). Por eso esta comprobación va **antes** de confiar en ningún
+    notaría como roto -- un dato falso que parece bueno es peor que un fallo.
+    Por eso esta comprobación va **antes** de confiar en ningún
     número del formato.
     """
     if video_stream_count > 0:
@@ -289,8 +285,8 @@ def _validate_stream_shape(*, video_stream_count: int, audio_stream_count: int) 
 
 
 def _validate_duration(*, measured_ms: int, expected_ms: int, tolerance_ms: int) -> None:
-    """ADR-0005 §8, última fila: "el audio obtenido no corresponde a la
-    pista". El criterio y el número son los de `matching/scoring.py`
+    """El audio obtenido no corresponde a la
+    pista. El criterio y el número son los de `matching/scoring.py`
     (`DurationThresholds.tolerated_s`), no un umbral nuevo.
     """
     delta_ms = abs(measured_ms - expected_ms)
@@ -356,7 +352,7 @@ def _derive_container(downloaded_file: Path) -> str:
 
 
 def _destination_path(media_root: Path, content_sha256: str, container: str) -> Path:
-    """ADR-0004 §3: `<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>`.
+    """`<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>`.
 
     La ruta no identifica la pista: solo depende del hash del
     fichero publicado y del container, nunca de `track_id` ni de
@@ -366,15 +362,15 @@ def _destination_path(media_root: Path, content_sha256: str, container: str) -> 
 
 
 def _storage_ref(content_sha256: str, container: str) -> str:
-    """Relativo a `/data/media`, nunca absoluto: ADR-0004 §3 permite montar
-    los directorios de medios en un volumen distinto, y una ruta absoluta
+    """Relativo a `/data/media`, nunca absoluto: los directorios
+    de medios pueden montarse en un volumen distinto, y una ruta absoluta
     ataría `storage_ref` al punto de montaje de hoy.
     """
     return f"audio/{content_sha256[0:2]}/{content_sha256[2:4]}/{content_sha256}.{container}"
 
 
 def _sha256_of_file(path: Path) -> str:
-    """Sobre el fichero **publicado** (ADR-0004 §3). En M13 no hay remux de
+    """Sobre el fichero **publicado**. Hoy no hay remux de
     ingesta, así que son los mismos bytes que se descargaron -- se dice aquí
     explícitamente para que nadie, el día que llegue el remux, asuma que esta
     función ya lo tiene en cuenta: ese día el hash se calculará sobre el
@@ -393,7 +389,7 @@ def _sha256_of_file(path: Path) -> str:
 class PublishedAudioAsset:
     """El resultado de `publish_audio`: el asset con el que `track_id` queda
     enlazado, y si fue éste el que lo creó o si reutilizó uno existente
-    (D-69, deduplicación de bytes).
+    (deduplicación de bytes).
     """
 
     asset_id: uuid.UUID
@@ -480,10 +476,9 @@ def _publish_bytes_to_destination(source: Path, destination: Path) -> None:
     """Paso 4: mueve `source` a `destination`, atómico en el destino incluso
     cuando origen y destino están en sistemas de ficheros distintos.
 
-    **Encontrado el 2026-10-12 ejecutando una descarga real dentro del
-    contenedor, no leyendo código:** `/data/tmp` vive en la capa overlay del
+    `/data/tmp` vive en la capa overlay del
     contenedor y `/data/media` en un volumen aparte (`docker-compose.yml` no
-    monta nada en `/data/tmp`, y ADR-0004 §8.1 lo excluye del backup a
+    monta nada en `/data/tmp`, y se excluye del backup a
     propósito), así que el `os.replace` directo entre ambos falla con
     `OSError(errno.EXDEV)` -- `rename(2)` nunca cruza dispositivos. Es el
     motivo de que exista este fallback: sin él, la publicación atómica
@@ -584,7 +579,7 @@ async def publish_audio(
     )
 
     byte_size = downloaded_file.stat().st_size
-    # H-5 (auditoría de seguridad M13): `_sha256_of_file` lee en bloques
+    # `_sha256_of_file` lee en bloques
     # síncronos y `_publish_bytes_to_destination` hace `shutil.copyfileobj` +
     # `fsync` también síncronos -- ambas, llamadas sin `to_thread`, bloquean
     # el bucle de eventos del worker mientras corren. `_heartbeat_loop` vive
@@ -596,8 +591,8 @@ async def publish_audio(
     # acabando como job envenenado. El camino `EXDEV` (copia completa, ver el
     # docstring de `_publish_bytes_to_destination`) es el que corre en
     # producción, así que esta ventana es la normal, no un caso raro. `to_thread`
-    # aquí no tiene el riesgo de saturación de M11-3
-    # (`providers/youtube_music.py`): ese hallazgo es del proceso `api`, donde
+    # aquí no tiene el riesgo de saturación de
+    # `providers/youtube_music.py`: ese riesgo es del proceso `api`, donde
     # el ejecutor por defecto también sirve el hasheo de contraseñas bajo
     # muchas peticiones concurrentes; este módulo vive en el proceso `worker`
     # (`worker/main.py`), que no hashea contraseñas y procesa un job a la vez

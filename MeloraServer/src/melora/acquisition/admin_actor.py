@@ -1,8 +1,8 @@
-"""Relectura del actor admin dentro de la transacción de una escritura (M24c-2/M24c-3).
+"""Relectura del actor admin dentro de la transacción de una escritura.
 
 La guarda de la ruta lee el permiso en otra conexión; en el hueco hasta la escritura el Owner pudo
 desactivar o degradar al actor. Aquí se bloquea su fila `app_user` (`FOR UPDATE`) y se vuelve a
-comprobar estado y permiso en la misma conexión. Orden de locks de M24a: `app_user` primero y
+comprobar estado y permiso en la misma conexión. Orden de locks: `app_user` primero y
 después lo que cada escritura bloquee.
 """
 

@@ -1,10 +1,10 @@
 """Añade unas pocas pistas **reales** al catálogo de desarrollo, para poder
-probar M12 a mano.
+probar a mano la hoja de «Needs your pick».
 
 El problema que resuelve: la semilla de demo es deliberadamente
 ficticia -- «Nebula Choir», «Midnight Ferris» --, así que ninguna de sus 45
 pistas existe en YouTube Music y **todas** acaban en `no_candidates`. Con ese
-catálogo la hoja de «Needs your pick» no se abre nunca, y M12 no se puede
+catálogo la hoja de «Needs your pick» no se abre nunca y no se puede
 verificar a mano.
 
 **No toca la semilla canónica**, y es a propósito: `catalog/demo_seed.py` tiene
@@ -21,7 +21,7 @@ el reset de demo se las lleva, en vez de quedarse en la base para siempre.
 
 **Las pistas están elegidas por lo que hacen, no por gusto.** Se midió cuál es
 el resultado de cada una contra YouTube Music real
-(`scripts/measure_ask_rate.py`, y `m11-matching.md` §14):
+(`scripts/measure_ask_rate.py`):
 
 - `Bohemian Rhapsody` resuelve **sola**, en banda Alta, 100 de 100. Es el camino
   normal: 28 de 30 canciones acaban así.
@@ -345,9 +345,8 @@ async def _next_track_no(connection, album_id: uuid.UUID) -> int:
 
     Hace falta desde que `Back in Black` mete tres pistas en el mismo álbum: la
     migración 0006 tiene `ux_album_track_position` -- `UNIQUE (album_id,
-    disc_no, track_no)` --, así que fijar `1` para toda pista (como hacía esta
-    función antes de M13) revienta la segunda inserción en cuanto dos pistas
-    comparten álbum.
+    disc_no, track_no)` --, así que fijar `1` para toda pista
+    revienta la segunda inserción en cuanto dos pistas comparten álbum.
     """
     siguiente = await connection.scalar(
         text(

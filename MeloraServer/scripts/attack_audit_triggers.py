@@ -1,10 +1,9 @@
 """Ataca de verdad las guardas *append-only* de `audit_event`.
 
-ADR-0006 §13.6 promete que **la aplicación no puede alterar ni borrar su propio
-rastro**. Hasta ahora esa promesa se había leído, nunca ejecutado: la auditoría
-de M5b intentó levantar un PostgreSQL de usar y tirar para atacarla y Windows le
-negó los puertos, así que devolvió BLOCK con los hallazgos marcados como
-inferidos.
+La promesa es que **la aplicación no puede alterar ni borrar su propio
+rastro**. Este script la ejecuta contra una base real en vez de darla por leída
+(levantar un PostgreSQL de usar y tirar para atacarla no es viable en Windows,
+que niega los puertos).
 
 Esto los ejecuta, contra `melora_ci` y con los roles reales. Cada ataque imprime
 si **pasó** (la promesa no se cumple) o si **fue rechazado**.
@@ -147,7 +146,7 @@ async def _llamar_borrado(c, objetivo) -> None:
 
 
 async def _atacar_borrado_de_cuentas(owner, app, worker) -> None:
-    """M24a-5: `public.delete_user_account` (0064) solo borra con una entrada `users.delete` en la misma tx."""
+    """`public.delete_user_account` (0064) solo borra con una entrada `users.delete` en la misma tx."""
     print("\n== M24a-5: borrado de cuentas (delete_user_account) ==")
     await _limpiar_borrado(owner)
     x = await _sembrar_usuario(owner)

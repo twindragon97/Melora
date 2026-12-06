@@ -1,13 +1,13 @@
-"""«Download all»: crear o unirse a un lote, y cancelarlo (m14 §3.1 y §3.3).
+"""«Download all»: crear o unirse a un lote, y cancelarlo.
 
 Es un servicio aparte y no métodos de `AcquisitionService` porque este último
 es el pipeline de admisión de **una** pista y ya pesa casi 800 líneas;
-el lote lo **compone** (llama a `ensure_playable_on`, el núcleo que M13 dejó
+el lote lo **compone** (llama a `ensure_playable_on`, el núcleo
 reutilizable sobre una conexión ajena) y añade la lista, el snapshot y los
 items. Sin herencia: recibe el servicio de adquisición.
 
-Fuentes: `playlist`, `album` y `liked` (S3) y `external_album` (S3b), con el
-aviso D-219 y `preview_bulk`.
+Fuentes: `playlist`, `album` y `liked` y `external_album`, con el
+aviso de diferidas y `preview_bulk`.
 
 El álbum externo **no se pide aquí**: lo trae el proveedor y eso es de la capa
 HTTP, que el dominio no puede importar. El llamador pasa la foto ya filtrada
@@ -15,7 +15,7 @@ HTTP, que el dominio no puede importar. El llamador pasa la foto ya filtrada
 catálogo.
 
 El permiso `downloads.request` **no** se comprueba aquí: la ruta lo exige con
-`requires_permission(Permission.DOWNLOADS_REQUEST)` (S6), igual que
+`requires_permission(Permission.DOWNLOADS_REQUEST)`, igual que
 `routes/downloads.py`; repetirlo en el servicio sería una segunda fuente de
 verdad para la misma regla.
 """
@@ -74,7 +74,7 @@ MAX_BULK_ITEMS = MAX_ITEMS_PER_PLAYLIST
 DEADLOCK_RETRIES = 2
 DEADLOCK_JITTER_SECONDS = (0.05, 0.2)
 
-#: `source_ref` de la lista Liked, que es una por usuario (m14 §2).
+#: `source_ref` de la lista Liked, que es una por usuario.
 LIKED_SOURCE_REF = "liked"
 
 
@@ -90,13 +90,13 @@ class BulkNotFoundError(MeloraError):
 
 
 class UnsupportedBulkSourceError(MeloraError):
-    """`source_kind` que esta pieza no admite (los demás llegan en S3b o después).
+    """`source_kind` que este servicio no admite.
     Intención HTTP: `422`.
     """
 
 
 class BulkDeferralNotAcknowledgedError(MeloraError):
-    """D-219: el álbum externo trae más pistas sin mapear de las que caben hoy
+    """El álbum externo trae más pistas sin mapear de las que caben hoy
     en el tope diario y la llamada no trae `acknowledge_deferral`. No se escribió
     nada. Intención HTTP: `409 bulk.deferral_not_acknowledged`, con `fits_today`
     y `later` en la raíz del cuerpo.
@@ -141,7 +141,7 @@ class CreateBulkResult:
 @dataclass(frozen=True, slots=True)
 class ExternalBulkTrack:
     """Una pista del álbum externo, ya filtrada por `videoType` permitido por el
-    llamador (S6) y en orden de álbum. `display_snapshot` es lo que el cliente
+    llamador y en orden de álbum. `display_snapshot` es lo que el cliente
     pinta de una pista sin `track_id`.
     """
 
@@ -151,7 +151,7 @@ class ExternalBulkTrack:
 
 @dataclass(frozen=True, slots=True)
 class BulkPreview:
-    """Respuesta de `preview_bulk` (m14 §3.2). `fits_today` y `later` solo para
+    """Respuesta de `preview_bulk`. `fits_today` y `later` solo para
     `external_album`; con `would_join` no hay aviso que dar (el `409` no ocurre
     al unirse), y es el cliente quien debe mirar `would_join` primero.
     """
@@ -241,14 +241,14 @@ class BulkDownloadService:
         acknowledge_deferral: bool = False,
     ) -> CreateBulkResult:
         """Crea el lote de una lista, se une al que ya está en curso, o dice que
-        no falta nada (m14 §3.1, pasos 1-6).
+        no falta nada.
 
         `external_tracks` es obligatorio para `external_album` y se rechaza para
-        el resto, salvo que se pase `copy_track_ids` (la copia del catálogo, S4c),
+        el resto, salvo que se pase `copy_track_ids` (la copia del catálogo),
         que lo sustituye. `acknowledge_deferral` solo importa en `external_album`.
 
         Lanza `UnsupportedBulkSourceError`, `BulkListNotFoundError`,
-        `BulkDeferralNotAcknowledgedError` (D-219, sin escribir nada) y
+        `BulkDeferralNotAcknowledgedError` (sin escribir nada) y
         `DatabaseUnavailableError`.
 
         `NOTHING_MISSING` **confirma** la transacción en vez de deshacerla: en
@@ -300,7 +300,7 @@ class BulkDownloadService:
         external_tracks: Sequence[ExternalBulkTrack] | None = None,
         copy_track_ids: Sequence[uuid.UUID] | None = None,
     ) -> BulkPreview:
-        """Lo que haría `create_bulk`, sin escribir (m14 §3.2): transacción de
+        """Lo que haría `create_bulk`, sin escribir: transacción de
         solo lectura (`SET TRANSACTION READ ONLY`, la base lo impone), sin la
         clave 5 y sin llamar a `ensure_playable_on`.
 
@@ -311,7 +311,7 @@ class BulkDownloadService:
         pistas que faltan igualmente, y clasificarlas exige las consultas de
         trabajos y fallos previos por pista. Es una vista consultiva, sin la
         clave 5: otra petición puede cambiarla antes del `create`, y el `409`
-        de D-219 del `create` es la verdad.
+        del `create` es la verdad.
 
         Lanza `UnsupportedBulkSourceError`, `BulkListNotFoundError` y
         `DatabaseUnavailableError`.
@@ -364,7 +364,7 @@ class BulkDownloadService:
     async def album_copy_track_ids(self, browse_id: str) -> list[uuid.UUID] | None:
         """Pistas de la copia de `browse_id` en orden de álbum, sin las marcadas
         sin audio; `None` si no hay copia o se convirtió sin lista de
-        pistas (§6: entonces manda la página viva). No llama al proveedor (S4c).
+        pistas (entonces manda la página viva). No llama al proveedor.
         """
         try:
             async with self._engine.begin() as connection:
@@ -376,7 +376,7 @@ class BulkDownloadService:
         return [p.track_id for p in copy.positions if not p.is_missing_upstream]
 
     async def cancel_bulk(self, *, user_id: uuid.UUID, bulk_id: uuid.UUID) -> BulkSnapshot:
-        """Cancela el lote (m14 §3.3) y devuelve su estado final. Idempotente:
+        """Cancela el lote y devuelve su estado final. Idempotente:
         uno ya `finished` o `cancelled` se devuelve igual, sin tocar nada.
 
         Lanza `BulkNotFoundError` si no existe o es de otro, y
@@ -458,14 +458,14 @@ class BulkDownloadService:
                 CreateBulkOutcome.JOINED, existing, _count(existing.item_count, items)
             )
 
-        # D-219 (paso 6) va antes de la primera escritura, incluido el asentado
+        # El aviso de diferidas va antes de la primera escritura, incluido el asentado
         # del lote terminado: un `409` no deja nada atrás.
         if source_kind is BulkSourceKind.EXTERNAL_ALBUM and not acknowledge_deferral:
             await self._ensure_deferral_acknowledged(connection, user_id, entries)
 
         if existing is not None:
             # Asentarlo aquí cierra la carrera con el drenador sin una segunda
-            # fuente de verdad (§3.1 paso 2).
+            # fuente de verdad.
             await bulk_store.mark_bulk_finished(connection, bulk_id=existing.id)
 
         admission = await self._admit_entries(connection, user_id=user_id, entries=entries)
@@ -502,7 +502,7 @@ class BulkDownloadService:
     async def _ensure_deferral_acknowledged(
         self, connection: AsyncConnection, user_id: uuid.UUID, entries: list[_BulkEntry]
     ) -> None:
-        """D-219: las externas sin mapear que no caben hoy exigen el «sí» del
+        """Las externas sin mapear que no caben hoy exigen el «sí» del
         usuario. Cuenta sobre la conexión del lote, ya con la clave 5 tomada.
         """
         unmapped = sum(1 for entry in entries if isinstance(entry, ExternalBulkTrack))
@@ -522,11 +522,11 @@ class BulkDownloadService:
     async def _admit_entries(
         self, connection: AsyncConnection, *, user_id: uuid.UUID, entries: list[_BulkEntry]
     ) -> _Admission:
-        """Una decisión por pista, **en el orden de la lista** (§3.1 paso 4, §3.6:
-        con cuota, las primeras posiciones son las que se descargan). Las ya
+        """Una decisión por pista, **en el orden de la lista**
+        (con cuota, las primeras posiciones son las que se descargan). Las ya
         disponibles no dan item. Una externa sin mapear siempre queda
-        `deferred(materialization)`: gastar el tope diario es cosa del drenador
-        (S5), no de la creación.
+        `deferred(materialization)`: gastar el tope diario es cosa del drenador,
+        no de la creación.
 
         Dos usuarios con las mismas pistas en orden cruzado pueden interbloquearse
         en el índice único de jobs vivos; lo resuelve el reintento de
@@ -593,13 +593,13 @@ class BulkDownloadService:
         external_tracks: Sequence[ExternalBulkTrack] | None,
         copy_track_ids: Sequence[uuid.UUID] | None,
     ) -> list[_BulkEntry]:
-        """Foto de la lista en su orden visible (§3.1 paso 3), con el tope de
+        """Foto de la lista en su orden visible, con el tope de
         `MAX_BULK_ITEMS` pistas para cualquier fuente.
         """
         if preloaded is not None:
             entries = preloaded
         elif copy_track_ids is not None:
-            # Copia del catálogo (S4c): pistas del catálogo, sin `ExternalBulkTrack`.
+            # Copia del catálogo: pistas del catálogo, sin `ExternalBulkTrack`.
             entries = _dedupe(_SnapshotEntry(track_id, None) for track_id in copy_track_ids)
         elif source_kind is BulkSourceKind.EXTERNAL_ALBUM:
             entries = await self._map_external_album(connection, user_id, external_tracks or [])
@@ -706,9 +706,9 @@ async def admit_track(
     track_id: uuid.UUID,
     variant_key: str,
 ) -> NewBulkItem | None:
-    """Una decisión de admisión de una pista (m14 §3.1 paso 4), con la clave 5
+    """Una decisión de admisión de una pista, con la clave 5
     del usuario ya tomada en `connection`. La comparten la creación del lote y
-    el drenador (S5). `None` si no hay nada que esperar: ya está en la pool, o
+    el drenador. `None` si no hay nada que esperar: ya está en la pool, o
     la pista o su variante ya no existen.
     """
     admission = await _admit(

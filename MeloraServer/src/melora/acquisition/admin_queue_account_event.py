@@ -1,4 +1,4 @@
-"""Cuerpo del evento `admin.downloads_account.changed` (M24c-4 S5c, spec m24c §4.3).
+"""Cuerpo del evento `admin.downloads_account.changed`.
 
 Es el cuerpo del `GET` de la ficha, leído sin sesión HTTP y con la carátula **sin firmar**: la firma
 lleva sesión, nonce y caducidad, así que un cuerpo no serviría para varias sesiones. Vive aquí, y no en

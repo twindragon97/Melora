@@ -1,8 +1,8 @@
-"""Estado derivado de un lote de «Download all» (ADR-0005 §16.10, m14 §4).
+"""Estado derivado de un lote de «Download all».
 
 Función pura: no lee la base de datos. Quien la llama le da los items y el estado
-de los jobs de los items `active`. La usan las listas (`active_bulk`, M14 S7b) y
-las rutas de lote (S6), para que haya una sola definición de «en curso».
+de los jobs de los items `active`. La usan las listas (`active_bulk`) y
+las rutas de lote, para que haya una sola definición de «en curso».
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class DerivedBulkState(StrEnum):
 
 
 #: Los estados que una lista anuncia como `active_bulk`: aún hay algo que hacer
-#: o algo que elegir (m14 §19.4).
+#: o algo que elegir.
 ACTIVE_BULK_STATES = frozenset({DerivedBulkState.IN_PROGRESS, DerivedBulkState.WAITING_FOR_CHOICES})
 
 
@@ -38,7 +38,7 @@ def effective_item_state(
     """El estado del item tal como se lee ahora.
 
     `fulfilled`/`failed` se derivan del job al leer y el drenador los asienta
-    después (enmienda M14 de §16.10). Un item `active` con job terminal es
+    después. Un item `active` con job terminal es
     `fulfilled` si el job quedó `available` y `failed` en otro caso. Devuelve
     `None` para un item `active` cuyo job ya no existe (purgado): no espera nada
     y tampoco consta como cumplido ni fallido.
@@ -58,7 +58,7 @@ def derive_bulk_state(
     items: Sequence[BulkItemSnapshot],
     job_states: Mapping[uuid.UUID, JobState],
 ) -> DerivedBulkState:
-    """La tabla de precedencia de ADR-0005 §16.10, en orden.
+    """La tabla de precedencia del estado del lote, en orden.
 
     `job_states` mapea `job_id` al estado del job para los items `active`; un
     job ausente del mapa se trata como purgado (mismo criterio que

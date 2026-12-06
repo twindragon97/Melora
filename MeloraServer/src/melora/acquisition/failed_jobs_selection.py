@@ -1,4 +1,4 @@
-"""Seleccion bloqueada de los jobs fallidos a reintentar (M24c-6 §6.2 y §6.3.1, Decision 3).
+"""Seleccion bloqueada de los jobs fallidos a reintentar.
 
 Usa los mismos fragmentos de `failed_predicate` que las cifras de la cola admin, para que el
 `expected` del POST case con el numero que ve el admin. Orden de bloqueos: la

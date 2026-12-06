@@ -1,4 +1,4 @@
-"""Predicado SQL unico de «job fallido que cuenta» (M24c-6 §6.3.1, Decision 2).
+"""Predicado SQL unico de «job fallido que cuenta».
 
 Lo comparten las cifras de la cola admin (`_STATS_SQL`) y el futuro reintento masivo, para que el
 `expected` del POST case siempre con el numero que ve el admin.

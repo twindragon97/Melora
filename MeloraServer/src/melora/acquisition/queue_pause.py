@@ -1,4 +1,4 @@
-"""Pausa global de la cola de descargas, por un admin (M24c-2 S3b-1, spec m24c §2.3 a §2.6).
+"""Pausa global de la cola de descargas, por un admin.
 
 Escribe `acquisition_scheduler.admin_paused_at/_by` (fila singleton, `id = 1`). No toca
 jobs (lo que ya descarga termina), ni `user_scheduler_state`, ni `brake_*`. El aviso
@@ -73,7 +73,7 @@ class QueuePauseState:
 
 
 def queue_pause_body(state: QueuePauseState) -> dict[str, object]:
-    """El objeto `pause` de §1.3."""
+    """El objeto `pause` del cuerpo de la cola."""
     paused_by: dict[str, object] | None = None
     if state.paused_by is not None:
         if state.paused_by.display_name is None:

@@ -1,8 +1,8 @@
 """Resuelve canciones reales contra YouTube Music y enseña qué decidió y por qué.
 
-Es la única prueba que ejercita M11 **entero**: el adaptador real, la red real,
+Es la única prueba que ejercita el emparejado **entero**: el adaptador real, la red real,
 las cuatro etapas, los filtros, el score y las bandas. Todo lo demás de la
-batería corre sin red a propósito (`m11-matching.md` §6), y eso es lo correcto
+batería corre sin red a propósito, y eso es lo correcto
 para fijar reglas -- pero no demuestra que el conjunto funcione contra el
 proveedor de verdad.
 

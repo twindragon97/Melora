@@ -1,4 +1,4 @@
-"""Lote de descarga perezoso de una importación de Spotify (M20 [DM-8], ADR-0032 §3.2).
+"""Lote de descarga perezoso de una importación de Spotify.
 
 El lote (`source_kind='playlist_import'`, `source_ref` = id del trabajo) no nace con la
 importación: nace con la **primera** fila que tiene identidad, porque antes no hay pista que

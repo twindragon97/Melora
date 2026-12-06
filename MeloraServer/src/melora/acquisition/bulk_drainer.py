@@ -1,12 +1,12 @@
-"""El drenador de descargas masivas, un turno (m14 §3.4 y §13; S5a).
+"""El drenador de descargas masivas, un turno.
 
 Asentar lo que ya terminó, purgar lotes viejos, reintentar la admisión de lo
-que esperaba cupo (S5a) y los dos pasos que hablan con el proveedor, `identity`
-y `materialization` (S5b). `run_turn` no tiene bucle ni espera entre turnos,
+que esperaba cupo y los dos pasos que hablan con el proveedor, `identity`
+y `materialization`. `run_turn` no tiene bucle ni espera entre turnos,
 para que una prueba de integración lo accione igual que accionó el worker de
-MusicBrainz; el bucle es `run_forever` y lo arranca el *lifespan* (S5c).
+MusicBrainz; el bucle es `run_forever` y lo arranca el *lifespan*.
 
-Dos conexiones, a propósito (m14 §3.4):
+Dos conexiones, a propósito:
 
 - una **dedicada** que sostiene la clave 9 **de sesión** durante todo el turno
   (en `AUTOCOMMIT`: ninguna transacción larga) y no escribe nada (solo lee,
@@ -88,7 +88,7 @@ _NEEDS_PICK_REVIEW_LIMIT = 500
 
 _ACTIVE_ACCOUNT_STATUS = "active"
 
-#: Tras 5 fallos transitorios del proveedor el item pasa a `failed` (m14 §3.4).
+#: Tras 5 fallos transitorios del proveedor el item pasa a `failed`.
 _MAX_PROVIDER_ATTEMPTS = 5
 
 #: Primer reintento a 60 s y luego se duplica (60, 120, 240, 480): diez veces el
@@ -103,7 +103,7 @@ _RETRY_BACKOFF_BASE_SECONDS = 60
 _RATE_LIMIT_COOLDOWN_BASE_SECONDS = 60
 _RATE_LIMIT_COOLDOWN_CAP_SECONDS = 30 * 60
 
-#: Rechazos de D-153: el vídeo no es descargable, y reintentar no lo cambia.
+#: Rechazos de materialización: el vídeo no es descargable, y reintentar no lo cambia.
 _MATERIALIZATION_REJECTIONS = (
     NotOfficialVideoError,
     VideoNotAudioError,
@@ -126,7 +126,7 @@ _DATABASE_NOW_SQL = text("SELECT now()")
 
 @dataclass(frozen=True, slots=True)
 class BulkDrainSettings:
-    """Ajustes del drenador (m14 §3.4). Los de proveedor los usa S5b."""
+    """Ajustes del drenador. Los de proveedor los usan los pasos `identity` y `materialization`."""
 
     interval_seconds: float = 5
     batch: int = 10
@@ -165,7 +165,7 @@ async def run_forever(
     settings: BulkDrainSettings,
     sleep: Callable[[float], Awaitable[None]] | None = None,
 ) -> None:
-    """Un turno tras otro hasta que lo cancelen (S5c).
+    """Un turno tras otro hasta que lo cancelen.
 
     Entre turnos espera `interval_seconds` **o** a `drainer.wake()` (lo que
     ocurra antes): "Reanudar todo" adelanta el turno en vez de esperar al sondeo.
@@ -221,7 +221,7 @@ class BulkDrainer:
         #: Freno por `RateLimited`: sobrevive de un turno a otro y se alarga con
         #: cada 429 seguido. Como el ritmo y el cursor, vive en la memoria de
         #: este proceso: la clave 9 solo impide dos drenadores a la vez, no los
-        #: comparte; Melora despliega UNA réplica de `api` (m14 §3.4).
+        #: comparte; Melora despliega UNA réplica de `api`.
         self._halted_until: datetime | None = None
         self._consecutive_rate_limits = 0
         #: Último usuario que gastó presupuesto: de ahí arranca el siguiente turno.
@@ -284,7 +284,7 @@ class BulkDrainer:
     ) -> None:
         """Un job `available` cumple el item; cualquier otro final lo da por
         fallido. La clase es `previous_failure` (la que ya produce la admisión
-        ante un job fallido, §3.1): no hay una clase propia de «la descarga
+        ante un job fallido): no hay una clase propia de «la descarga
         falló» y añadirla exige migración; el cliente proyecta ambas igual.
         """
         settleable = await bulk_store.list_settleable_items(lock_connection, limit=_SETTLE_LIMIT)
@@ -357,7 +357,7 @@ class BulkDrainer:
         reread_provider_items: Callable[[], Awaitable[list[DrainCandidate]]],
     ) -> None:
         """Hasta `batch` items por turno, **un item por usuario y vuelta**
-        (reparto barato; la equidad de verdad es M15). Si la cuota de un usuario sigue llena, el
+        (reparto barato). Si la cuota de un usuario sigue llena, el
         resto de sus items no se intenta este turno: seguirían igual de llenos.
         Los usuarios entran al reparto por `_user_start_order`; dentro de cada
         uno el orden es el de `_in_admission_order`.
@@ -370,8 +370,8 @@ class BulkDrainer:
         `batch * (ritmo + plazo)`. Los items que necesitan al proveedor, una vez
         que este limitó el ritmo, se saltan **sin gastar presupuesto**.
 
-        Los candidatos de proveedor se **releen tras cada item de proveedor**
-        (D-243): una llamada tarda 6-12 s, un turno puede durar minutos y una
+        Los candidatos de proveedor se **releen tras cada item de proveedor**:
+        una llamada tarda 6-12 s, un turno puede durar minutos y una
         rotación del usuario en mitad cambia `position`; con la lista tomada al
         principio no se vería hasta el turno siguiente. Se relee siempre y no
         solo con `wake()` pendiente porque la lectura es una consulta acotada
@@ -452,7 +452,7 @@ class BulkDrainer:
         al final a los demás. Si ese usuario ya no tiene candidatos, el
         siguiente es el primero que le seguía **en el orden del turno anterior**
         y sigue presente; sin eso volvería a la cabeza y los de siempre
-        acapararían. Vive en memoria del proceso (m14 §3.4: una sola réplica).
+        acapararían. Vive en memoria del proceso (una sola réplica).
         """
         user_ids = list(queues)
         previous_order = self._previous_turn_user_order
@@ -527,7 +527,7 @@ class BulkDrainer:
             )
 
     async def _may_request_downloads(self, lock_connection: AsyncConnection, user_id: uuid.UUID) -> bool:
-        """m14 §13.1: el usuario sigue activo y conserva `downloads.request`.
+        """El usuario sigue activo y conserva `downloads.request`.
         Se pregunta por item, justo antes de admitir.
         """
         standing = await bulk_store.read_user_standing(lock_connection, user_id=user_id)
@@ -545,7 +545,7 @@ class BulkDrainer:
     async def _is_paused_under_key_5(
         self, connection: AsyncConnection, user_id: uuid.UUID
     ) -> bool:
-        """ADR-0028 §1: una diferida de un usuario en pausa sigue en pausa. El
+        """Una diferida de un usuario en pausa sigue en pausa. El
         filtro del listado se evaluó antes de la clave 5 y la identidad o la
         materialización pueden tardar una llamada entera al proveedor; pausar
         también toma la clave 5, así que esta lectura simple ya es firme. Sin
@@ -655,7 +655,7 @@ class BulkDrainer:
     async def _identify(
         self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
     ) -> bool:
-        """Paso `identity` (m14 §3.4 punto 2). Devuelve verdadero si la cuota del
+        """Paso `identity`. Devuelve verdadero si la cuota del
         usuario sigue llena.
         """
         item = candidate.item
@@ -717,7 +717,7 @@ class BulkDrainer:
     async def _materialize(
         self, lock_connection: AsyncConnection, candidate: DrainCandidate, result: DrainTurnResult
     ) -> bool:
-        """Paso `materialization` (m14 §3.4 punto 3) de una externa sin pista.
+        """Paso `materialization` de una externa sin pista.
         Devuelve verdadero si la cuota del usuario sigue llena.
         """
         item = candidate.item
@@ -781,7 +781,7 @@ class BulkDrainer:
         mapped_track_id: uuid.UUID | None,
         plan: MaterializationPlan | None,
     ) -> bool:
-        """La transacción del item (m14 §3.4 punto 3): clave 5, item, permiso,
+        """La transacción del item: clave 5, item, permiso,
         alta (que cuenta el tope y **audita con el evento del clic**), pista del
         item y admisión. La admisión va **después** de la auditoría para que el
         tope ya cuente esta alta.
@@ -1102,7 +1102,7 @@ def _user_start_order(candidate: DrainCandidate) -> tuple[datetime, int]:
 
 
 def _in_admission_order(candidates: list[DrainCandidate]) -> list[DrainCandidate]:
-    """Orden de ADR-0028 5.2/5.3 para las diferidas, el mismo del `#n` de
+    """Orden de las diferidas, el mismo del `#n` de
     Downloads: `(position, lote mas reciente, bulk.id, item.created_at, item.id)`.
     Asi el numero que ve el usuario es el orden real de admision. Ordena en
     pasadas estables de la clave menos a la mas significativa porque la fecha

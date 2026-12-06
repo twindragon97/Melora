@@ -1,4 +1,4 @@
-"""Cuántas descargas corren a la vez, cambiado por un admin (M24c-3 S4a, spec m24c §3.3 a §3.5).
+"""Cuántas descargas corren a la vez, cambiado por un admin.
 
 Escribe `acquisition_scheduler.max_parallel_jobs` (fila singleton, `id = 1`; la base lo acota a
 1..4 con un `CHECK`). Rige desde la siguiente reclamación del worker; bajarlo no aborta lo que ya

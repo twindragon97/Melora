@@ -1,12 +1,11 @@
-"""Lectura de la cola global de descargas para el admin (M24c-1 S1, spec m24c §0.4 y §1.3).
+"""Lectura de la cola global de descargas para el admin.
 
 Solo lectura y solo agregados: nunca devuelve una fila de job ni una pista. Una
 sola transacción `REPEATABLE READ, READ ONLY` para que las cifras, las cuentas y
 el planificador cuadren entre sí.
 
 Un job compartido cuenta **una vez** en las cifras (se agrupa por job) y **una vez
-en cada cuenta** que lo pide; el resumen por cuenta no dice con quién lo comparte
-(D-343 P1).
+en cada cuenta** que lo pide; el resumen por cuenta no dice con quién lo comparte.
 """
 
 from __future__ import annotations

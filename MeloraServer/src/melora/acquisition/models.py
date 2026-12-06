@@ -1,7 +1,7 @@
 """El vocabulario de la adquisición: estados, fases, procedencias y fallos.
 
-ADR-0005 §2 y §8 los fijan. Aquí sólo se escriben como enums para que el resto
-del módulo no use cadenas sueltas y para que **AT-11** pueda comprobar que la
+Aquí sólo se escriben como enums para que el resto
+del módulo no use cadenas sueltas y para que un test de arquitectura pueda comprobar que la
 migración los admite todos.
 
 Está aparte del resto del módulo a propósito: la migración no puede importar
@@ -16,20 +16,20 @@ from enum import StrEnum
 
 
 class JobState(StrEnum):
-    """ADR-0005 §2. Es la máquina de estados **del job**, que es un objeto de
+    """La máquina de estados **del job**, que es un objeto de
     instancia compartido entre usuarios.
 
     No es lo que ve una fila de una lista: esa proyección es otra cosa, con sus
-    propias acciones, y el ADR advierte expresamente de que confundirlas es lo
+    propias acciones, y confundirlas es lo
     que llevaba a enseñar `awaiting_pick` y `failed` como si fueran el mismo
     tipo de problema.
     """
 
     REQUESTED = "requested"
     RESOLVING = "resolving"
-    #: Pick de **fuente**, no de identidad. En M13 el estado
+    #: Pick de **fuente**, no de identidad. El estado
     #: existe y **ningún camino lo produce**: con una sola fuente y el criterio
-    #: de D-70 siempre hay un stream que domina. Ver `m13-download.md` §2.1.
+    #: de elección siempre hay un stream que domina.
     AWAITING_PICK = "awaiting_pick"
     QUEUED = "queued"
     PAUSED = "paused"
@@ -66,8 +66,8 @@ class JobPhase(StrEnum):
 class RequesterOrigin(StrEnum):
     """De dónde salió la solicitud.
 
-    Es una **etiqueta de procedencia**, nunca una rama de comportamiento
-    (ADR-0003 frontera 12): ningún camino del código puede mirar esto para
+    Es una **etiqueta de procedencia**, nunca una rama de comportamiento:
+    ningún camino del código puede mirar esto para
     decidir qué hace.
     """
 
@@ -82,9 +82,9 @@ class RequesterState(StrEnum):
     """Estado de la relación entre un usuario y un job, no del job.
 
     `fulfilled` **no** es miembro de este enum, aunque el `CHECK` de la
-    migración `0016` (`_REQUESTER_STATES`) sí lo admite -- AT-11 permite
+    migración `0016` (`_REQUESTER_STATES`) sí lo admite -- el test de arquitectura permite
     justo eso, un esquema más permisivo que lo que Python produce hoy (ver
-    su docstring). Se retiró aquí (revisión de código, M13) porque ningún
+    su docstring). Se retiró aquí porque ningún
     camino del pipeline lo escribía nunca: el worker deja el job en
     `available` (`worker.py::_MARK_AVAILABLE_SQL`) sin tocar `job_requester`,
     así que una fila `active` se quedaba `active` para siempre después de
@@ -105,16 +105,11 @@ class RequesterState(StrEnum):
     `list_own_downloads`, `find_own_active_jobs`) -- cambio de alcance
     mayor que esta corrección y fuera de ella.
 
-    **Y el worker no puede hacerlo**, aunque la versión anterior de este
-    párrafo decía que la salida era «que el worker escriba la transición al
-    publicar». La auditoría de M13 lo corrigió: la migración `0016` no le
-    concede **ningún** privilegio sobre `job_requester`, y lo dice con su
-    motivo (*«la atribución es dato privado y el worker no necesita saber
-    quién espera»*); ADR-0003 frontera 7 lo prohíbe por diseño. Implementar
-    aquello al pie de la letra habría exigido un `GRANT` que rompe esa
-    frontera. Si algún día se cierra, tiene que ser desde el lado de la API.
-    Mientras tanto, documentarlo
-    como si existiera era peor que no tenerlo.
+    **Y el worker no puede hacerlo** (escribir la transición al publicar): la
+    migración `0016` no le concede **ningún** privilegio sobre `job_requester`,
+    y lo dice con su motivo (*«la atribución es dato privado y el worker no
+    necesita saber quién espera»*). Hacerlo habría exigido un `GRANT` que rompe
+    esa frontera. Si algún día se cierra, tiene que ser desde el lado de la API.
     """
 
     ACTIVE = "active"
@@ -140,7 +135,7 @@ def is_paused_by_you(requester_state: RequesterState, job_state: JobState) -> bo
 
 
 class FailureClass(StrEnum):
-    """Taxonomía de ADR-0005 §8, que a su vez descansa en ADR-0002 §5.3.
+    """Taxonomía de fallos de una descarga.
 
     La diferencia que importa no es el nombre: es **si se reintenta**. Ver
     `RETRYABLE_FAILURES`.
@@ -166,8 +161,8 @@ class FailureClass(StrEnum):
 #: actualice yt-dlp. Reintentarlo sería gastar los intentos y esconder la
 #: alarma de salud del proveedor.
 #:
-#: `VALIDATION` también queda fuera: el ADR deja abierto reintentar **con otro
-#: candidato de fuente**, y en M13 no hay un segundo candidato que ofrecer, así
+#: `VALIDATION` también queda fuera: reintentar **con otro
+#: candidato de fuente** sería posible, pero no hay un segundo candidato que ofrecer, así
 #: que reintentar con el mismo daría el mismo resultado.
 RETRYABLE_FAILURES = frozenset(
     {FailureClass.TRANSIENT, FailureClass.UNAVAILABLE, FailureClass.RATE_LIMITED}
@@ -175,14 +170,13 @@ RETRYABLE_FAILURES = frozenset(
 
 
 #: Mensaje persistido en `acquisition_job.failure_reason` / `job_attempt
-#: .error_detail` / `job_event.detail` (hallazgo H-2, auditoría de seguridad
-#: M13). **Uno fijo por clase, nunca el texto que vino de un proceso
+#: .error_detail` / `job_event.detail`. **Uno fijo por clase, nunca el texto que vino de un proceso
 #: externo**: el detalle crudo de yt-dlp (`_first_error_line` en
 #: `providers/youtube_music_audio.py`) o de ffprobe (`_run_text` en
 #: `acquisition/publication.py`) puede traer rutas internas del servidor,
-#: este mismo `job_id` dentro de una ruta de fichero, o -- el día que D-29
-#: traiga credenciales de instancia -- el nombre de un fichero de cookies o
-#: un token. ADR-0005 §11 y el comentario de la migración `0016` piden "texto
+#: este mismo `job_id` dentro de una ruta de fichero, o -- el día que haya
+#: credenciales de instancia -- el nombre de un fichero de cookies o
+#: un token. El comentario de la migración `0016` pide "texto
 #: legible, sin secretos": un catálogo fijo es la única forma de cumplir esa
 #: promesa pase lo que pase en el proceso externo. `worker.py::_finish_failure`
 #: es el único punto que sustituye; el detalle crudo se sigue viendo, pero
@@ -221,7 +215,7 @@ FAILURE_CATALOG_MESSAGES: dict[FailureClass, str] = {
 
 
 class BrakeReason(StrEnum):
-    """Por qué el planificador frenó la instancia (ADR-0028 §4, migración `0035`)."""
+    """Por qué el planificador frenó la instancia (migración `0035`)."""
 
     RATE_LIMITED = "rate_limited"
     BOT_CHECK = "bot_check"
@@ -239,7 +233,7 @@ class SchedulerOutcome(StrEnum):
 
 
 class BulkSourceKind(StrEnum):
-    """De dónde sale un lote de «Download all» (migración `0032`, m14 §2)."""
+    """De dónde sale un lote de «Download all» (migración `0032`)."""
 
     PLAYLIST = "playlist"
     ALBUM = "album"
@@ -289,7 +283,7 @@ class BulkFailureClass(StrEnum):
     PICK_DISMISSED = "pick_dismissed"
     MATERIALIZATION_REJECTED = "materialization_rejected"
     PROVIDER_EXHAUSTED = "provider_exhausted"
-    #: m14 §13.1: el usuario perdió `downloads.request` mientras el item esperaba.
+    #: El usuario perdió `downloads.request` mientras el item esperaba.
     PERMISSION_REVOKED = "permission_revoked"
 
 
@@ -302,12 +296,12 @@ class OwnJobProgress:
 
     bytes_done: int
     bytes_total: int | None
-    #: Fase y estado del job (M19 S7a2): el cliente aplica su criterio de fase
+    #: Fase y estado del job: el cliente aplica su criterio de fase
     #: (sin ella pinta una barra llena y quieta en la validación). `None` en
     #: quien construye el progreso sin pasar por la lectura de la base.
     phase: str | None = None
     state: str | None = None
-    #: M16: velocidad (bytes/s) y ETA (s) del aviso vigente; `None` sin aviso
+    #: Velocidad (bytes/s) y ETA (s) del aviso vigente; `None` sin aviso
     #: fresco, en pausa propia o fuera de `fetching`.
     speed_bps: int | None = None
     eta_s: int | None = None

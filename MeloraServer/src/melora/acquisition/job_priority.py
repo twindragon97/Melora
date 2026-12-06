@@ -1,4 +1,4 @@
-"""«Download next» y «Remove priority» de un job, por un admin (M24c-7 S8c, spec m24c §7.3 a §7.5).
+"""«Download next» y «Remove priority» de un job, por un admin.
 
 Escribe SOLO `acquisition_job.admin_priority` (1 o NULL). Nunca `state` ni nada más: las versiones
 de descarga de los usuarios no se mueven (los disparadores de la 0033/0034 no vigilan esa columna).
@@ -32,7 +32,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 #: Estados en los que se puede subir un job: aún no ha empezado a descargarse.
 _PRIORITISABLE_STATES = ("requested", "resolving", "queued")
-#: Un solicitante pausado por el propio usuario cuenta: no contarlo filtraría esa pausa privada (D-345 Q5).
+#: Un solicitante pausado por el propio usuario cuenta: no contarlo filtraría esa pausa privada.
 _LIVE_REQUESTER_STATES = ("active", "paused")
 
 _SET_LOCK_TIMEOUT = text("SET LOCAL lock_timeout = '5s'")

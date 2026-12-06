@@ -88,7 +88,7 @@ def main() -> int:
             f"-> es {modo_real:o}",
         )
 
-        # --- Un 0600 de OTRO usuario no vale (SEC-F5). Solo se puede comprobar
+        # --- Un 0600 de OTRO usuario no vale. Solo se puede comprobar
         # --- corriendo como root, que es el unico que puede regalar un fichero.
         if os.getuid() == 0:
             comprobar(

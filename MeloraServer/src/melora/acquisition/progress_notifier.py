@@ -1,12 +1,11 @@
-"""Aviso de progreso del worker por `pg_notify` (M19 S5, spec §1.3).
+"""Aviso de progreso del worker por `pg_notify`.
 
 Un `ProgressNotifier` vive lo que dura **un intento** de un job: su `seq`
 empieza en 1 y se reinicia en el siguiente intento. Cada aviso lleva un `seq`
 nuevo, y eso incluye los cambios de fase: si la fase cambiara sin `seq` nuevo,
-quien escucha descartaría el aviso por viejo y se quedaría con la fase anterior
-(re-revisión RR-M5).
+quien escucha descartaría el aviso por viejo y se quedaría con la fase anterior.
 
-Seguridad (auditoría RA-H2/A-H3): `LISTEN` no tiene control de privilegios, así
+Seguridad: `LISTEN` no tiene control de privilegios, así
 que cualquiera con `CONNECT` oye el canal. El payload lleva sólo el job, el
 intento, el contador, los bytes y la fase; ningún dato de usuario ni nada que
 lo deduzca.
@@ -32,7 +31,7 @@ logger = logging.getLogger(__name__)
 PROGRESS_CHANNEL = "melora_progress"
 MAX_PAYLOAD_BYTES = 300
 _FAILURE_LOG_INTERVAL_SECONDS = 60.0
-# Ventana de suavizado de la velocidad (M16 spec §1.1).
+# Ventana de suavizado de la velocidad.
 SPEED_WINDOW_SECONDS = 4.0
 SPEED_MAX_SAMPLES = 32
 SPEED_MIN_ELAPSED_SECONDS = 1.0
