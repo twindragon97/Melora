@@ -73,6 +73,7 @@ from melora.identity.session_validation import SessionValidator
 from melora.identity.sessions import SessionService
 from melora.interfaces.http.capability_audit import assert_all_routes_declare_capability
 from melora.interfaces.http.client_version_gate import ClientVersionGateMiddleware
+from melora.observability.metrics import ApiMetrics, MetricsMiddleware
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.identity.permission_store import PermissionStore
 from melora.identity.profile import ProfileReader
@@ -970,9 +971,13 @@ def create_app(
     artwork_root: Path | None = None,
     shutdown_event: asyncio.Event | None = None,
     restore_stop_event: asyncio.Event | None = None,
+    metrics: ApiMetrics | None = None,
 ) -> FastAPI:
     """La aplicación. `catalog_provider_factory`, `keyring`, `media_root` y
     `artwork_root` existen para las pruebas.
+
+    `metrics`, si se aporta, monta el middleware que cuenta las peticiones HTTP; el arranque
+    lo crea sólo cuando hay un puerto de métricas configurado.
 
     `shutdown_event` lo activa el arranque cuando Uvicorn empieza a apagarse
     (`api_entrypoint`); cada stream de eventos lo vigila y termina. Si no se
@@ -1964,6 +1969,9 @@ def create_app(
         raised_limits={("PUT", ME_AVATAR_PATH): _AVATAR_UPLOAD_BODY_LIMIT},
     )
     app.add_middleware(ResponseHeadersMiddleware)
+    if metrics is not None:
+        # La más externa: cuenta también los 413/426/429 que generan las demás.
+        app.add_middleware(MetricsMiddleware, metrics=metrics)
 
     assert_all_routes_declare_capability(app)
     assert_all_routes_require_session(app)

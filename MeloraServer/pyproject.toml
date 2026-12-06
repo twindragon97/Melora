@@ -36,6 +36,9 @@ dependencies = [
   # Cifrado AEAD de campos (ADR-0033 §2, M21): AES-256-GCM. 50.0.2 se publico el
   # 2026-09-30 (cuatro semanas antes de fijarla). Ruedas manylinux con OpenSSL dentro.
   "cryptography>=50.0.2,<51.0",
+  # Exposición de métricas en formato Prometheus del proceso `api` (Apache-2.0).
+  # Sin dependencias propias; el worker no la importa.
+  "prometheus-client>=0.21,<1.0",
 ]
 
 [project.scripts]

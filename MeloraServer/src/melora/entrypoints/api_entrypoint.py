@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import importlib.metadata
 import logging
 from dataclasses import replace
 from types import FrameType
@@ -54,6 +55,8 @@ from melora.data.keyring_check import read_key_versions_in_use, verify_or_record
 from melora.identity.bootstrap import bootstrap_owner
 from melora.identity.subject_digest_backfill import backfill_subject_digests
 from melora.interfaces.http.app import create_app
+from melora.interfaces.http.routes.server_stats import PACKAGE_NAME
+from melora.observability.metrics import ApiMetrics, MetricsHttpServer, start_metrics_server
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
 from melora.platform.config import backup_volume_directory, load_keyring_settings
 from melora.platform.storage_access import (
@@ -205,8 +208,18 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     # apagado tiene que ser el mismo objeto en la app y en el servidor.
     shutdown_event = asyncio.Event()
     restore_stop_event = asyncio.Event()
+    # Sin puerto configurado no se crea nada: ni registro, ni middleware, ni socket.
+    metrics = (
+        None
+        if serving_settings.metrics_port is None
+        else ApiMetrics(version=importlib.metadata.version(PACKAGE_NAME))
+    )
     try:
-        app = create_app(shutdown_event=shutdown_event, restore_stop_event=restore_stop_event)
+        app = create_app(
+            shutdown_event=shutdown_event,
+            restore_stop_event=restore_stop_event,
+            **({} if metrics is None else {"metrics": metrics}),
+        )
     except Exception as exc:  # noqa: BLE001 - la app no se pudo construir: nunca servir
         # La configuración ya se validó entera antes de migrar, así que el mensaje de
         # `ConfigurationError` sólo nombra variables y valores no secretos.
@@ -245,10 +258,30 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     # arrancar (fallo en el lifespan, puerto ocupado), para que el contenedor
     # no lo dé por bueno (R13-M1).
     server = ShutdownAwareServer(config, shutdown_event, restore_stop_event)
+    metrics_server: MetricsHttpServer | None = None
+    if metrics is not None and serving_settings.metrics_port is not None:
+        try:
+            metrics_server = start_metrics_server(
+                metrics, host=serving_settings.api_host, port=serving_settings.metrics_port
+            )
+        except OSError as exc:
+            logger.error(
+                "No se pudo abrir el puerto de métricas %s:%s (%s); no se abre el puerto",
+                serving_settings.api_host,
+                serving_settings.metrics_port,
+                exc,
+            )
+            return 1
+        logger.info(
+            "Métricas Prometheus en %s:%s", serving_settings.api_host, serving_settings.metrics_port
+        )
     try:
         server.run()
     except KeyboardInterrupt:
         pass
+    finally:
+        if metrics_server is not None:
+            metrics_server.stop()
     return _exit_code(server)
 
 

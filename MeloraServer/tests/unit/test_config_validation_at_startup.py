@@ -116,7 +116,7 @@ def test_api_with_valid_configuration_continues_to_prepare(monkeypatch: pytest.M
     monkeypatch.setattr(api_entrypoint, "_without_owner_credentials", lambda settings: settings)
     monkeypatch.setattr(api_entrypoint, "create_app", refuse_to_build_app)
 
-    settings = SimpleNamespace(api_host="127.0.0.1", api_port=8000, log_level="INFO")
+    settings = SimpleNamespace(api_host="127.0.0.1", api_port=8000, log_level="INFO", metrics_port=None)
     exit_code = api_entrypoint.run(settings)  # type: ignore[arg-type]
 
     assert exit_code == 1

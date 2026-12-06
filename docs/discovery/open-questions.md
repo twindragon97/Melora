@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-446 · M26 P14: `MELORA_METRICS_PORT` llega a `api` en los dos composes (2026-12-06, decidida)
+
+Las métricas Prometheus (ADR-0050) leen `MELORA_METRICS_PORT`, y si está vacía no se abre ningún puerto. Hay una
+prueba que exige que toda variable que lee el servidor llegue al contenedor. El owner elige, con la opción
+recomendada, **la misma línea `MELORA_METRICS_PORT: ${MELORA_METRICS_PORT:-}` en el servicio `api` de los dos
+composes**, igual que en D-443. El compose **no publica** el puerto: quien quiera las métricas lo publica en su red.
+Se descartaron ponerla sólo en el compose de desarrollo (y dejar la del release para P18b) y no ponerla en ninguno;
+las dos necesitaban una excepción en la prueba.
+
 ### D-445 · M26 P10: tope de tamaño en `MELORA_TRUSTED_PROXIES` (2026-12-06, decidida)
 
 La auditoría de P10b mostró que, aun rechazando `0.0.0.0/0` y `::/0`, rangos como `0.0.0.0/1,128.0.0.0/1` confían en

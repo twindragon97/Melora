@@ -511,6 +511,9 @@ class Settings:
     # Vacío: no se confía en ninguna cabecera `X-Forwarded-*` (comportamiento sin proxy).
     # Cada elemento es una IP o un CIDR ya validado y en forma canónica.
     trusted_proxies: tuple[str, ...] = ()
+    # `None`: no se sirven métricas. Con valor, la exposición Prometheus del `api` escucha en
+    # ese puerto, distinto del público, y no en el puerto de la API.
+    metrics_port: int | None = None
 
     @property
     def is_development(self) -> bool:
@@ -650,6 +653,9 @@ def load_settings() -> Settings:
     """Construye `Settings` a partir del entorno del proceso, cargando `.env` antes."""
     load_dotenv_into_environ()
 
+    api_port = parse_int_env(
+        f"{_ENV_PREFIX}API_PORT", _optional(f"{_ENV_PREFIX}API_PORT", "8000")
+    )
     return Settings(
         db_host=_optional(DB_HOST_ENV, DEFAULT_DB_HOST),
         db_port=parse_int_env(DB_PORT_ENV, _optional(DB_PORT_ENV, DEFAULT_DB_PORT)),
@@ -691,9 +697,7 @@ def load_settings() -> Settings:
             ),
         ),
         api_host=_optional(f"{_ENV_PREFIX}API_HOST", "127.0.0.1"),
-        api_port=parse_int_env(
-            f"{_ENV_PREFIX}API_PORT", _optional(f"{_ENV_PREFIX}API_PORT", "8000")
-        ),
+        api_port=api_port,
         log_level=parse_log_level(
             f"{_ENV_PREFIX}LOG_LEVEL", _optional(f"{_ENV_PREFIX}LOG_LEVEL", "INFO")
         ),
@@ -718,7 +722,31 @@ def load_settings() -> Settings:
         ),
         nightly_backup_enabled=_flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False),
         trusted_proxies=parse_trusted_proxies(_optional(TRUSTED_PROXIES_ENV, "")),
+        metrics_port=parse_metrics_port(_optional(METRICS_PORT_ENV, ""), api_port=api_port),
     )
+
+
+METRICS_PORT_ENV = f"{_ENV_PREFIX}METRICS_PORT"
+_MAX_TCP_PORT = 65535
+
+
+def parse_metrics_port(raw: str, *, api_port: int) -> int | None:
+    """Puerto de la exposición de métricas, o `None` si está vacío (apagada).
+
+    Un valor no numérico, fuera de 1-65535 o igual al puerto de la API es
+    `ConfigurationError`: servir las métricas en el puerto público las dejaría
+    al alcance de cualquiera, y el segundo `bind` fallaría de todos modos.
+    """
+    if not raw.strip():
+        return None
+    port = parse_int_env(METRICS_PORT_ENV, raw.strip(), minimum=1)
+    if port > _MAX_TCP_PORT:
+        raise ConfigurationError(f"{METRICS_PORT_ENV}={port} no es un puerto TCP válido (1-{_MAX_TCP_PORT}).")
+    if port == api_port:
+        raise ConfigurationError(
+            f"{METRICS_PORT_ENV}={port} coincide con el puerto de la API: las métricas van en un puerto aparte."
+        )
+    return port
 
 
 TRUSTED_PROXIES_ENV = f"{_ENV_PREFIX}TRUSTED_PROXIES"

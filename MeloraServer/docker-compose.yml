@@ -87,6 +87,8 @@ services:
       MELORA_API_PORT: "8000"
       # Proxies (IP o CIDR) cuyo X-Forwarded-For se cree; vacío, no se cree ninguno.
       MELORA_TRUSTED_PROXIES: ${MELORA_TRUSTED_PROXIES:-}
+      # Puerto de las métricas Prometheus; vacío, apagado. No se publica: quien lo quiera, lo publica él.
+      MELORA_METRICS_PORT: ${MELORA_METRICS_PORT:-}
       # Bootstrap del Owner (ADR-0006 §7, M3): solo se leen si no hay ya un
       # Owner activo (se ignoran y se registra, nunca se sobrescribe). Sin
       # valor por defecto que sirva de contraseña real: si faltan y no hay
