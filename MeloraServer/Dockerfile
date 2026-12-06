@@ -65,6 +65,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 
+# Defecto de contenedor: el usuario `melora` toma estos ids al arrancar. Sin
+# esto el punto de entrada usaria 999, y quien no los fije cambiaria de dueno
+# de sus volumenes.
+ENV PUID=1000 \
+    PGID=1000
+
 # UID/GID fijos a 999, que es el numero que ya tenian los contenedores
 # existentes, asi que no cambia nada en sus volumenes. Con un bind del anfitrion
 # como destino de copias (`MELORA_BACKUP_HOST_PATH`, ADR-0044 §3) los permisos
@@ -101,6 +107,11 @@ COPY --chmod=0755 docker/melora-entrypoint.sh /usr/local/bin/melora-entrypoint
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-api
 USER root
+# Defectos de contenedor, distintos de los del codigo: dentro de Docker la API
+# escucha en todas las interfaces (si no, el puerto publicado no llega) y la
+# copia nocturna esta encendida. Fuera de Docker siguen mandando los del codigo.
+ENV MELORA_API_HOST=0.0.0.0 \
+    MELORA_NIGHTLY_BACKUP_ENABLED=true
 # Cliente de PostgreSQL para `pg_dump` y `pg_restore` (ADR-0044). Solo en `api`;
 # el worker no lo recibe. El major se fija a proposito, no el metapaquete: una
 # reconstruccion futura no debe cambiarlo sin que nadie lo decida.
@@ -174,6 +185,9 @@ ENTRYPOINT ["melora-entrypoint", "melora", "api"]
 FROM runtime-base AS melora-worker
 
 USER root
+# Defecto de contenedor: cuatro ranuras, el tope de trabajos en paralelo; el
+# codigo arranca con una.
+ENV MELORA_WORKER_SLOTS=4
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
