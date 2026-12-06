@@ -7420,3 +7420,24 @@ Revisión y auditoría de `f191edc9` (P14a): PASS las dos. Los arreglos de la re
   Arreglo posible: recoger la tarea terminada al principio de cada pasada. Que `stop()` no avise de una excepción
   pendiente depende de un detalle de CPython (`cancel()` desactiva el aviso aunque la tarea ya haya terminado).
   Comparten nombre `TimeoutError` el plazo y el del pool de SQLAlchemy: en el log no se distinguen.
+
+## 123. Endurecimiento de contenedores (D-447, D-448): lo que queda (2026-12-06)
+
+La revisión y la auditoría de `9e204064..213c40c2` dieron PASS. La auditoría midió en contenedores efímeros que el
+proceso final de api y worker queda con `CapInh/CapPrm/CapEff/CapBnd/CapAmb = 0` y `NoNewPrivs = 1`. También midió
+que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volúmenes.
+
+- A. **`postgres` sigue con las capacidades por defecto de Docker** y sin `no-new-privileges`, en los dos composes.
+  No publica puertos. Endurecerlo exige decisión del owner y medir cada capacidad quitándola, como en D-447
+  (probablemente CHOWN, DAC_OVERRIDE, FOWNER, SETGID y SETUID). Sin medir.
+- B. **La imagen trae binarios setuid** (`su`, `mount`, `passwd`, `newgrp`…). Hoy los neutralizan `NoNewPrivs` y el
+  conjunto acotado vacío. Si alguien arranca la imagen a mano sin `cap_drop` ni `no-new-privileges`, vuelven a
+  contar. Arreglo posible en el Dockerfile: `find / -xdev -perm /6000 -type f -exec chmod a-s {} +`. Encaja con P18a.
+- C. **DAC_OVERRIDE en `restore` no está medida por sí sola.** Se mantiene por coherencia. No cambiarla por
+  DAC_READ_SEARCH: esa habilita `open_by_handle_at`, y por eso Docker no la concede por defecto.
+- D. **`/keyring` no está en los `owned_paths` de `restore`.** Su propietario depende de que api lo haya reasignado
+  antes. No es un riesgo de seguridad.
+- E. (Revisión.) En `test_events_write_deadline.py`, la prueba del corte con tramas pendientes no comprueba
+  `frames.ag_await is None` como hace su hermana de `test_events_close_frames.py`. Si las tramas no llegaran a quedar
+  pendientes, pasaría como un corte simple. Ya era así antes de `>= 1`. Además, el comentario del `>= 1` sólo está en
+  la hermana.
