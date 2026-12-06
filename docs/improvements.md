@@ -7487,3 +7487,7 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
 - P. (Medido al arreglar F2 de esa auditoría.) `uv.lock` decía `melora-server` 0.1.0 con `pyproject.toml` en 0.24.0;
   corregido. Como `compose-e2e` hace ahora `uv sync --locked`, **subir la versión en `pyproject.toml` sin `uv lock`
   tumba la publicación**: el paso de versión de cada release tiene que incluir el lock.
+- Q. (Re-revisión del comprobador de Dart de P22 en `5cd381b8`, PASS, hallazgo bajo, ya existía antes.) Con un `\r`
+  suelto (sin `\n` detrás) el comprobador puede dar IDENTICO aunque un `// ignore:` haya cambiado de línea: el
+  `LineInfo` del analyzer lo cuenta como salto de línea y el comprobador sólo busca `\n`. Es improbable en un `.dart` y
+  la limpieza no lo crea. Remedio: tratar ese `\r` como salto de línea o rechazar el fichero con error.
